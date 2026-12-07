@@ -366,41 +366,39 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
           </p>
           <p class={cn(ui.small, ui.muted)}>{t.t("settings.taxRegime.keepsOld")}</p>
         </div>
-        {editable
-          ? [
-              <div data-slot="form-grid" class={ui.formGridAuto}>
-                <SelectField
-                  id="kb-tax-regime-select"
-                  label={sCopy(ctx.locale, "tax.regime")}
-                  value={model.taxForm.nextRegime}
-                  options={regimeOptions}
-                  onChange={(value) =>
-                    Option.map(
-                      Arr.findFirst(TAX_REGIMES, (option) => option === value),
-                      (regime) => send(Message.ChangedTaxRegime({ regime })),
-                    ).pipe(Option.getOrUndefined)
-                  }
-                />
-                <TextField
-                  id="kb-tax-effective"
-                  label={t.t("settings.taxRegime.effectiveFrom")}
-                  type="date"
-                  mono={true}
-                  value={model.taxForm.effectiveFrom}
-                  onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
-                />
-              </div>,
-              <CardActions>
-                <Button
-                  label={sCopy(ctx.locale, "tax.schedule")}
-                  variant="primary"
-                  busy={model.taxForm.saving}
-                  disabled={isAwaitingRevision(model, "workspace")}
-                  onClick={send(Message.ClickedAskChangeTaxRegime())}
-                />
-              </CardActions>,
-            ]
-          : []}
+        {editable && [
+          <div data-slot="form-grid" class={ui.formGridAuto}>
+            <SelectField
+              id="kb-tax-regime-select"
+              label={sCopy(ctx.locale, "tax.regime")}
+              value={model.taxForm.nextRegime}
+              options={regimeOptions}
+              onChange={(value) =>
+                Option.map(
+                  Arr.findFirst(TAX_REGIMES, (option) => option === value),
+                  (regime) => send(Message.ChangedTaxRegime({ regime })),
+                ).pipe(Option.getOrUndefined)
+              }
+            />
+            <TextField
+              id="kb-tax-effective"
+              label={t.t("settings.taxRegime.effectiveFrom")}
+              type="date"
+              mono={true}
+              value={model.taxForm.effectiveFrom}
+              onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
+            />
+          </div>,
+          <CardActions>
+            <Button
+              label={sCopy(ctx.locale, "tax.schedule")}
+              variant="primary"
+              busy={model.taxForm.saving}
+              disabled={isAwaitingRevision(model, "workspace")}
+              onClick={send(Message.ClickedAskChangeTaxRegime())}
+            />
+          </CardActions>,
+        ]}
       </Card>
       <Card>
         <CardTitle title={sCopy(ctx.locale, "tax.history")} />
@@ -425,36 +423,32 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               />,
             ]}
       </Card>
-      {model.taxForm.confirmOpen
-        ? [
-            <Dialog
-              id="kb-tax-confirm-dialog"
-              title={t.t("settings.taxRegime.confirmTitle", {
-                regime: t.translate(
-                  I18n.enumText({ name: "taxRegime", value: model.taxForm.nextRegime }),
-                ),
-              })}
-              body={[
-                <p>
-                  {t.t("settings.taxRegime.confirmBody", { date: model.taxForm.effectiveFrom })}
-                </p>,
-              ]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={send(Message.ClickedCancelTaxRegime())}
-                />,
-                <Button
-                  label={t.t("common.action.confirm")}
-                  variant="primary"
-                  disabled={isAwaitingRevision(model, "workspace")}
-                  onClick={send(Message.ClickedConfirmTaxRegime())}
-                />,
-              ]}
-              onClose={send(Message.ClickedCancelTaxRegime())}
+      {model.taxForm.confirmOpen && (
+        <Dialog
+          id="kb-tax-confirm-dialog"
+          title={t.t("settings.taxRegime.confirmTitle", {
+            regime: t.translate(
+              I18n.enumText({ name: "taxRegime", value: model.taxForm.nextRegime }),
+            ),
+          })}
+          body={[
+            <p>{t.t("settings.taxRegime.confirmBody", { date: model.taxForm.effectiveFrom })}</p>,
+          ]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={send(Message.ClickedCancelTaxRegime())}
             />,
-          ]
-        : []}
+            <Button
+              label={t.t("common.action.confirm")}
+              variant="primary"
+              disabled={isAwaitingRevision(model, "workspace")}
+              onClick={send(Message.ClickedConfirmTaxRegime())}
+            />,
+          ]}
+          onClose={send(Message.ClickedCancelTaxRegime())}
+        />
+      )}
     </div>
   );
 };
@@ -484,9 +478,9 @@ const viewBankAccountTable = (
           return (
             <div class={ui.stack}>
               <span class={ui.mono}>{primary}</span>
-              {primary !== formattedIban
-                ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{formattedIban}</span>]
-                : []}
+              {primary !== formattedIban && (
+                <span class={cn(ui.small, ui.muted, ui.mono)}>{formattedIban}</span>
+              )}
             </div>
           );
         },
@@ -500,14 +494,12 @@ const viewBankAccountTable = (
         cell: (b) => (
           <div class={ui.row}>
             <Badge label={b.currency} tone={"outline"} />
-            {b.isDefault
-              ? [
-                  <Badge
-                    label={t.t("settings.bankAccounts.default", { currency: b.currency })}
-                    tone={"paid"}
-                  />,
-                ]
-              : []}
+            {b.isDefault && (
+              <Badge
+                label={t.t("settings.bankAccounts.default", { currency: b.currency })}
+                tone={"paid"}
+              />
+            )}
           </div>
         ),
       },
@@ -517,19 +509,17 @@ const viewBankAccountTable = (
         cell: (b) =>
           editable ? (
             <div class={ui.row}>
-              {!b.isDefault
-                ? [
-                    <Button
-                      label={t.t("settings.bankAccounts.makeDefault", {
-                        currency: b.currency,
-                      })}
-                      small={true}
-                      variant={"ghost"}
-                      testId={`bank-account-make-default-${b.id}`}
-                      onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
-                    />,
-                  ]
-                : []}
+              {!b.isDefault && (
+                <Button
+                  label={t.t("settings.bankAccounts.makeDefault", {
+                    currency: b.currency,
+                  })}
+                  small={true}
+                  variant={"ghost"}
+                  testId={`bank-account-make-default-${b.id}`}
+                  onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
+                />
+              )}
               <Button
                 data-row-primary="true"
                 label={t.t("common.action.edit")}
@@ -645,27 +635,23 @@ const viewBankAccountForm = (
             onToggle={(checked) => send(Message.ToggledBankDefault({ checked }))}
           />
           <CardActions>
-            {[
-              ...(f.editingId !== null
-                ? [
-                    <Button
-                      label={t.t("common.action.cancel")}
-                      variant={"ghost"}
-                      onClick={send(Message.ClickedResetBankForm())}
-                    />,
-                  ]
-                : []),
+            {f.editingId !== null && (
               <Button
-                label={
-                  f.editingId === null
-                    ? t.t("settings.bankAccounts.add")
-                    : t.t("common.action.saveChanges")
-                }
-                variant={"primary"}
-                busy={f.saving}
-                onClick={send(Message.ClickedSaveBank())}
-              />,
-            ]}
+                label={t.t("common.action.cancel")}
+                variant={"ghost"}
+                onClick={send(Message.ClickedResetBankForm())}
+              />
+            )}
+            <Button
+              label={
+                f.editingId === null
+                  ? t.t("settings.bankAccounts.add")
+                  : t.t("common.action.saveChanges")
+              }
+              variant={"primary"}
+              busy={f.saving}
+              onClick={send(Message.ClickedSaveBank())}
+            />
           </CardActions>
         </Card>,
       ]
@@ -811,18 +797,16 @@ const viewBrandingTemplate = (
         onChange={(choice) => send(Message.SelectedWorkspaceTheme({ choice }))}
       />
     </div>
-    {f.themeChoice === "seed"
-      ? [
-          <TextField
-            id={"kb-branding-seed"}
-            label={sCopy(ctx.locale, "branding.themeCustomSeed")}
-            value={f.themeSeed}
-            mono={true}
-            disabled={!editable}
-            onInput={(value) => send(Message.ChangedWorkspaceThemeSeed({ value }))}
-          />,
-        ]
-      : []}
+    {f.themeChoice === "seed" && (
+      <TextField
+        id={"kb-branding-seed"}
+        label={sCopy(ctx.locale, "branding.themeCustomSeed")}
+        value={f.themeSeed}
+        mono={true}
+        disabled={!editable}
+        onInput={(value) => send(Message.ChangedWorkspaceThemeSeed({ value }))}
+      />
+    )}
     <TextArea
       id={"kb-branding-footer"}
       label={t.t("settings.branding.footer")}
@@ -910,34 +894,30 @@ const viewBrandingImages = (
             </div>
           </div>
           <div class={ui.row}>
-            {editable
-              ? [
-                  <label class={buttonVariants({ size: "small" })}>
-                    {t.t("common.action.upload")}
-                    <input
-                      type="file"
-                      data-testid={`branding-${kind}-file-input`}
-                      use={(builder) => builder.attr("accept", "image/png,image/jpeg")}
-                      class={"sr-only"}
-                      onChange={({ files }) =>
-                        files[0] === undefined
-                          ? undefined
-                          : send(Message.SelectedBrandingImage({ kind, file: files[0] }))
-                      }
-                    />
-                  </label>,
-                ]
-              : []}
-            {editable && hasImg
-              ? [
-                  <Button
-                    label={t.t("common.action.remove")}
-                    small={true}
-                    variant={"danger"}
-                    onClick={send(Message.ClickedRemoveBrandingImage({ kind }))}
-                  />,
-                ]
-              : []}
+            {editable && (
+              <label class={buttonVariants({ size: "small" })}>
+                {t.t("common.action.upload")}
+                <input
+                  type="file"
+                  data-testid={`branding-${kind}-file-input`}
+                  use={(builder) => builder.attr("accept", "image/png,image/jpeg")}
+                  class={"sr-only"}
+                  onChange={({ files }) =>
+                    files[0] === undefined
+                      ? undefined
+                      : send(Message.SelectedBrandingImage({ kind, file: files[0] }))
+                  }
+                />
+              </label>
+            )}
+            {editable && hasImg && (
+              <Button
+                label={t.t("common.action.remove")}
+                small={true}
+                variant={"danger"}
+                onClick={send(Message.ClickedRemoveBrandingImage({ kind }))}
+              />
+            )}
           </div>
         </div>
       );
@@ -1058,9 +1038,9 @@ const viewNumberingList = (
                 cell: (s) => (
                   <div class={ui.row}>
                     <span>{s.name}</span>
-                    {s.isDefault
-                      ? [<Badge label={t.t("settings.numbering.default")} tone={"paid"} />]
-                      : []}
+                    {s.isDefault && (
+                      <Badge label={t.t("settings.numbering.default")} tone={"paid"} />
+                    )}
                   </div>
                 ),
               },
@@ -1078,17 +1058,15 @@ const viewNumberingList = (
                 cell: (s) =>
                   editable ? (
                     <div class={ui.row}>
-                      {!s.isDefault
-                        ? [
-                            <Button
-                              label={t.t("settings.numbering.makeDefault")}
-                              small={true}
-                              variant={"ghost"}
-                              testId={`numbering-series-make-default-${s.id}`}
-                              onClick={send(Message.ClickedMakeSeriesDefault({ id: s.id }))}
-                            />,
-                          ]
-                        : []}
+                      {!s.isDefault && (
+                        <Button
+                          label={t.t("settings.numbering.makeDefault")}
+                          small={true}
+                          variant={"ghost"}
+                          testId={`numbering-series-make-default-${s.id}`}
+                          onClick={send(Message.ClickedMakeSeriesDefault({ id: s.id }))}
+                        />
+                      )}
                       <Button
                         data-row-primary="true"
                         label={t.t("common.action.edit")}
@@ -1126,114 +1104,106 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
   return (
     <div class={ui.stack}>
       {viewNumberingList(model, ctx, send, t, editable, rows)}
-      {editable
-        ? [
-            <Card>
-              <CardTitle
-                title={sCopy(ctx.locale, f.editingId === null ? "numbering.new" : "numbering.edit")}
-              />
-              <div data-slot={"form-grid"} class={ui.formGridAuto}>
-                <SelectField
-                  id={"kb-series-kind"}
-                  label={sCopy(ctx.locale, "numbering.kind")}
-                  value={f.kind}
-                  disabled={f.editingId !== null}
-                  options={kindOptions}
-                  onChange={(value) =>
-                    Option.map(
-                      Arr.findFirst(DOCUMENT_KINDS, (option) => option === value),
-                      (kind) => send(Message.ChangedSeriesKind({ kind })),
-                    ).pipe(Option.getOrUndefined)
-                  }
-                />
-                <TextField
-                  id={"kb-series-name"}
-                  label={sCopy(ctx.locale, "numbering.name")}
-                  value={f.name}
-                  required={true}
-                  onInput={(value) => send(Message.ChangedSeriesField({ field: "name", value }))}
-                />
-                <TextField
-                  id={"kb-series-pattern"}
-                  label={t.t("settings.numbering.pattern")}
-                  hint={t.t("settings.numbering.patternHint")}
-                  error={preview.tooLong ? sCopy(ctx.locale, "numbering.tooLong") : undefined}
-                  value={f.pattern}
-                  mono={true}
-                  required={true}
-                  onInput={(value) => send(Message.ChangedSeriesField({ field: "pattern", value }))}
-                />
-                <TextField
-                  id={"kb-series-next"}
-                  label={sCopy(ctx.locale, "numbering.nextCounter")}
-                  type={"number"}
-                  mono={true}
-                  value={f.nextNumber}
-                  onInput={(value) =>
-                    send(Message.ChangedSeriesField({ field: "nextNumber", value }))
-                  }
-                />
-              </div>
-              <div class={"flex flex-wrap items-center gap-1.5"}>
-                {[
-                  <span class={cn(ui.small, ui.muted)}>
-                    {`${sCopy(ctx.locale, "numbering.insertToken")}:`}
-                  </span>,
-                  ...Arr.map(
-                    ["YYYY", "YY", "MM", "NNNN"] as const,
-                    (token): Markup => (
-                      <Button
-                        label={token}
-                        small={true}
-                        variant={"ghost"}
-                        onClick={send(Message.ClickedInsertToken({ token }))}
-                      />
-                    ),
-                  ),
-                ]}
-              </div>
-              <div class={bannerVariants({ tone: "info" })}>
-                <span class={ui.mono}>
-                  {preview.samples.length > 0
-                    ? t.t("settings.numbering.nextNumbers", {
-                        numbers: Arr.join(preview.samples, ", "),
-                      })
-                    : t.t("settings.numbering.patternHint")}
-                </span>
-              </div>
-              <Checkbox
-                id={"kb-series-default"}
-                label={t.t("settings.numbering.makeDefault")}
-                checked={f.isDefault}
-                onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
-              />
-              <CardActions>
-                {[
-                  ...(f.editingId !== null
-                    ? [
-                        <Button
-                          label={t.t("common.action.cancel")}
-                          variant={"ghost"}
-                          onClick={send(Message.ClickedResetSeriesForm())}
-                        />,
-                      ]
-                    : []),
+      {editable && (
+        <Card>
+          <CardTitle
+            title={sCopy(ctx.locale, f.editingId === null ? "numbering.new" : "numbering.edit")}
+          />
+          <div data-slot={"form-grid"} class={ui.formGridAuto}>
+            <SelectField
+              id={"kb-series-kind"}
+              label={sCopy(ctx.locale, "numbering.kind")}
+              value={f.kind}
+              disabled={f.editingId !== null}
+              options={kindOptions}
+              onChange={(value) =>
+                Option.map(
+                  Arr.findFirst(DOCUMENT_KINDS, (option) => option === value),
+                  (kind) => send(Message.ChangedSeriesKind({ kind })),
+                ).pipe(Option.getOrUndefined)
+              }
+            />
+            <TextField
+              id={"kb-series-name"}
+              label={sCopy(ctx.locale, "numbering.name")}
+              value={f.name}
+              required={true}
+              onInput={(value) => send(Message.ChangedSeriesField({ field: "name", value }))}
+            />
+            <TextField
+              id={"kb-series-pattern"}
+              label={t.t("settings.numbering.pattern")}
+              hint={t.t("settings.numbering.patternHint")}
+              error={preview.tooLong ? sCopy(ctx.locale, "numbering.tooLong") : undefined}
+              value={f.pattern}
+              mono={true}
+              required={true}
+              onInput={(value) => send(Message.ChangedSeriesField({ field: "pattern", value }))}
+            />
+            <TextField
+              id={"kb-series-next"}
+              label={sCopy(ctx.locale, "numbering.nextCounter")}
+              type={"number"}
+              mono={true}
+              value={f.nextNumber}
+              onInput={(value) => send(Message.ChangedSeriesField({ field: "nextNumber", value }))}
+            />
+          </div>
+          <div class={"flex flex-wrap items-center gap-1.5"}>
+            {[
+              <span class={cn(ui.small, ui.muted)}>
+                {`${sCopy(ctx.locale, "numbering.insertToken")}:`}
+              </span>,
+              ...Arr.map(
+                ["YYYY", "YY", "MM", "NNNN"] as const,
+                (token): Markup => (
                   <Button
-                    label={
-                      f.editingId === null
-                        ? t.t("settings.numbering.add")
-                        : t.t("common.action.saveChanges")
-                    }
-                    variant={"primary"}
-                    disabled={!preview.valid}
-                    busy={f.saving}
-                    onClick={send(Message.ClickedSaveSeries())}
-                  />,
-                ]}
-              </CardActions>
-            </Card>,
-          ]
-        : []}
+                    label={token}
+                    small={true}
+                    variant={"ghost"}
+                    onClick={send(Message.ClickedInsertToken({ token }))}
+                  />
+                ),
+              ),
+            ]}
+          </div>
+          <div class={bannerVariants({ tone: "info" })}>
+            <span class={ui.mono}>
+              {preview.samples.length > 0
+                ? t.t("settings.numbering.nextNumbers", {
+                    numbers: Arr.join(preview.samples, ", "),
+                  })
+                : t.t("settings.numbering.patternHint")}
+            </span>
+          </div>
+          <Checkbox
+            id={"kb-series-default"}
+            label={t.t("settings.numbering.makeDefault")}
+            checked={f.isDefault}
+            onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
+          />
+          <CardActions>
+            {f.editingId !== null && (
+              <Button
+                label={t.t("common.action.cancel")}
+                variant={"ghost"}
+                onClick={send(Message.ClickedResetSeriesForm())}
+              />
+            )}
+            <Button
+              label={
+                f.editingId === null
+                  ? t.t("settings.numbering.add")
+                  : t.t("common.action.saveChanges")
+              }
+              variant={"primary"}
+              disabled={!preview.valid}
+              busy={f.saving}
+              onClick={send(Message.ClickedSaveSeries())}
+            />
+          </CardActions>
+        </Card>
+      )}
     </div>
   );
 };
@@ -1419,41 +1389,37 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
           {Arr.map(f.offsetsDays, (day) => (
             <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
               <span class={ui.mono}>{sCopy(ctx.locale, "reminders.daysAfter", { days: day })}</span>
-              {editable
-                ? [
-                    <ActionButton
-                      look="removeChip"
-                      aria-label={`${t.t("common.action.remove")} +${day}`}
-                      onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
-                    >
-                      ×
-                    </ActionButton>,
-                  ]
-                : []}
+              {editable && (
+                <ActionButton
+                  look="removeChip"
+                  aria-label={`${t.t("common.action.remove")} +${day}`}
+                  onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
+                >
+                  ×
+                </ActionButton>
+              )}
             </span>
           ))}
         </div>
-        {editable
-          ? [
-              <TextField
-                id="kb-reminders-new-offset"
+        {editable && (
+          <TextField
+            id="kb-reminders-new-offset"
+            label={t.t("settings.reminders.addOffset")}
+            placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
+            type="number"
+            mono={true}
+            value={f.newOffset}
+            disabled={f.offsetsDays.length >= 10}
+            onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
+            action={
+              <Button
                 label={t.t("settings.reminders.addOffset")}
-                placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
-                type="number"
-                mono={true}
-                value={f.newOffset}
-                disabled={f.offsetsDays.length >= 10}
-                onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
-                action={
-                  <Button
-                    label={t.t("settings.reminders.addOffset")}
-                    disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
-                    onClick={send(Message.ClickedAddReminderOffset())}
-                  />
-                }
-              />,
-            ]
-          : []}
+                disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
+                onClick={send(Message.ClickedAddReminderOffset())}
+              />
+            }
+          />
+        )}
       </div>
       <Separator />
       <div class="flex flex-col gap-1">
@@ -1507,7 +1473,7 @@ const viewTeamMembers = (
         />,
       ]}
     />
-    {isOwner ? [<p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>] : []}
+    {isOwner && <p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>}
     {isInitialRead(model.members)
       ? [
           <SkeletonTable
@@ -1532,9 +1498,9 @@ const viewTeamMembers = (
                 cell: (m) => (
                   <div class={ui.row}>
                     <span>{m.name}</span>
-                    {m.userId === currentUserId
-                      ? [<Badge label={t.t("settings.team.you")} tone={"outline"} />]
-                      : []}
+                    {m.userId === currentUserId && (
+                      <Badge label={t.t("settings.team.you")} tone={"outline"} />
+                    )}
                   </div>
                 ),
               },
@@ -1979,60 +1945,56 @@ const viewApiKeys = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     <div class={ui.stack}>
       {viewApiKeyList(model, ctx, send, t, editable, f, rows)}
       {viewApiKeyCreation(ctx, send, t, editable, f, picker)}
-      {f.createdSecret !== null
-        ? [
-            <Dialog
-              id={"kb-apikey-secret-dialog"}
-              title={t.t("settings.apiKeys.secretTitle")}
-              body={[
-                <p>{t.t("settings.apiKeys.secretBody")}</p>,
-                <div
-                  class={
-                    "select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
-                  }
-                  data-testid={"api-key-secret"}
-                  data-feedback-private={""}
-                >
-                  {f.createdSecret}
-                </div>,
-              ]}
-              actions={[
-                <Button
-                  label={t.t("common.action.copy")}
-                  onClick={send(Message.ClickedCopyApiKeySecret())}
-                />,
-                <Button
-                  label={t.t("settings.apiKeys.storedIt")}
-                  variant={"primary"}
-                  onClick={send(Message.ClickedDismissApiKeySecret())}
-                />,
-              ]}
-              onClose={send(Message.ClickedDismissApiKeySecret())}
+      {f.createdSecret !== null && (
+        <Dialog
+          id={"kb-apikey-secret-dialog"}
+          title={t.t("settings.apiKeys.secretTitle")}
+          body={[
+            <p>{t.t("settings.apiKeys.secretBody")}</p>,
+            <div
+              class={
+                "select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
+              }
+              data-testid={"api-key-secret"}
+              data-feedback-private={""}
+            >
+              {f.createdSecret}
+            </div>,
+          ]}
+          actions={[
+            <Button
+              label={t.t("common.action.copy")}
+              onClick={send(Message.ClickedCopyApiKeySecret())}
             />,
-          ]
-        : []}
-      {revoking !== undefined
-        ? [
-            <Dialog
-              id={"kb-revoke-apikey-dialog"}
-              title={t.t("settings.apiKeys.revokeTitle", { name: revoking.name })}
-              alert={true}
-              body={[<p>{t.t("settings.apiKeys.revokeBody")}</p>]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={send(Message.ClickedCancelRevokeApiKey())}
-                />,
-                <Button
-                  label={t.t("common.action.revoke")}
-                  variant={"danger"}
-                  onClick={send(Message.ClickedConfirmRevokeApiKey())}
-                />,
-              ]}
-              onClose={send(Message.ClickedCancelRevokeApiKey())}
+            <Button
+              label={t.t("settings.apiKeys.storedIt")}
+              variant={"primary"}
+              onClick={send(Message.ClickedDismissApiKeySecret())}
             />,
-          ]
-        : []}
+          ]}
+          onClose={send(Message.ClickedDismissApiKeySecret())}
+        />
+      )}
+      {revoking !== undefined && (
+        <Dialog
+          id={"kb-revoke-apikey-dialog"}
+          title={t.t("settings.apiKeys.revokeTitle", { name: revoking.name })}
+          alert={true}
+          body={[<p>{t.t("settings.apiKeys.revokeBody")}</p>]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={send(Message.ClickedCancelRevokeApiKey())}
+            />,
+            <Button
+              label={t.t("common.action.revoke")}
+              variant={"danger"}
+              onClick={send(Message.ClickedConfirmRevokeApiKey())}
+            />,
+          ]}
+          onClose={send(Message.ClickedCancelRevokeApiKey())}
+        />
+      )}
     </div>
   );
 };
@@ -2147,28 +2109,26 @@ const viewConnectedApps = (model: Model, ctx: PageContext, send: Send<Message>):
   return (
     <div class={ui.stack}>
       {viewConnectedAppsList(model, ctx, send, t, editable, rows)}
-      {revoking !== undefined
-        ? [
-            <Dialog
-              id={"kb-revoke-app-dialog"}
-              title={t.t("settings.connectedApps.revokeTitle", { name: revoking.client.name })}
-              alert={true}
-              body={[<p>{t.t("settings.connectedApps.revokeBody")}</p>]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={send(Message.ClickedCancelRevokeApp())}
-                />,
-                <Button
-                  label={t.t("common.action.revoke")}
-                  variant={"danger"}
-                  onClick={send(Message.ClickedConfirmRevokeApp())}
-                />,
-              ]}
-              onClose={send(Message.ClickedCancelRevokeApp())}
+      {revoking !== undefined && (
+        <Dialog
+          id={"kb-revoke-app-dialog"}
+          title={t.t("settings.connectedApps.revokeTitle", { name: revoking.client.name })}
+          alert={true}
+          body={[<p>{t.t("settings.connectedApps.revokeBody")}</p>]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={send(Message.ClickedCancelRevokeApp())}
             />,
-          ]
-        : []}
+            <Button
+              label={t.t("common.action.revoke")}
+              variant={"danger"}
+              onClick={send(Message.ClickedConfirmRevokeApp())}
+            />,
+          ]}
+          onClose={send(Message.ClickedCancelRevokeApp())}
+        />
+      )}
     </div>
   );
 };
@@ -2262,28 +2222,26 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           />
         </CardActions>
       </Card>
-      {model.dangerForm.confirmTransfer && targetMember !== undefined
-        ? [
-            <Dialog
-              id="kb-transfer-confirm-dialog"
-              title={t.t("settings.dangerZone.transferConfirm", { name: targetMember.name })}
-              alert={true}
-              body={[<p>{t.t("settings.dangerZone.transferBody")}</p>]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={send(Message.ClickedCancelTransfer())}
-                />,
-                <Button
-                  label={t.t("common.action.confirm")}
-                  variant="danger"
-                  onClick={send(Message.ClickedConfirmTransfer())}
-                />,
-              ]}
-              onClose={send(Message.ClickedCancelTransfer())}
+      {model.dangerForm.confirmTransfer && targetMember !== undefined && (
+        <Dialog
+          id="kb-transfer-confirm-dialog"
+          title={t.t("settings.dangerZone.transferConfirm", { name: targetMember.name })}
+          alert={true}
+          body={[<p>{t.t("settings.dangerZone.transferBody")}</p>]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={send(Message.ClickedCancelTransfer())}
             />,
-          ]
-        : []}
+            <Button
+              label={t.t("common.action.confirm")}
+              variant="danger"
+              onClick={send(Message.ClickedConfirmTransfer())}
+            />,
+          ]}
+          onClose={send(Message.ClickedCancelTransfer())}
+        />
+      )}
     </div>
   );
 };
@@ -2357,25 +2315,23 @@ export const viewSettingsPage: {
   return (
     <Page>
       <PageHeader title={t.t("settings.title")} {...subtitle} />
-      {workspace === null
-        ? []
-        : [
-            <Tabs
-              label={t.t("settings.title")}
-              selected={section}
-              items={Arr.map(visibleSettingsSections(ctx), (s) => ({
-                id: s,
-                label: sectionLabel(t, s),
-                href: href({ _tag: "Settings", ws: workspace.slug, section: s }),
-              }))}
-            />,
-          ]}
-      {!editable ? [<Banner tone="info" text={t.t("settings.readOnly")} />] : []}
+      {workspace !== null && (
+        <Tabs
+          label={t.t("settings.title")}
+          selected={section}
+          items={Arr.map(visibleSettingsSections(ctx), (s) => ({
+            id: s,
+            label: sectionLabel(t, s),
+            href: href({ _tag: "Settings", ws: workspace.slug, section: s }),
+          }))}
+        />
+      )}
+      {!editable && <Banner tone="info" text={t.t("settings.readOnly")} />}
       {model.actionFailure !== null &&
-      model.route._tag === "Settings" &&
-      model.route.section === section
-        ? [<Banner tone="error" text={textOf(t, model.actionFailure.text)} />]
-        : []}
+        model.route._tag === "Settings" &&
+        model.route.section === section && (
+          <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+        )}
       {body}
       {sectionFailure(model, section, t, send)}
     </Page>

@@ -45,9 +45,7 @@ export function NotificationPreferencesView(props: {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("account.notifications.intro")}
       </Text>
-      {props.error === null ? null : (
-        <Banner tone="error" text={text(describeError(props.error).text)} />
-      )}
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {Arr.map(props.rows, (row) => (
         <Section key={row.topic} title={text(row.label)}>
           {Arr.map(row.cells, (cell) => (
@@ -127,7 +125,7 @@ export function NotificationPreferences() {
         return (
           <>
             <LoadedSettings prefs={prefs} channels={channels} />
-            {push ? <PushDevices /> : null}
+            {push && <PushDevices />}
           </>
         );
       }}

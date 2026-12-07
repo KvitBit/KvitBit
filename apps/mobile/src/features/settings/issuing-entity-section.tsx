@@ -154,8 +154,8 @@ function IssuingEntityForm({
 
   return (
     <View className="gap-4">
-      {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-      {errorState.banner === null ? null : (
+      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+      {errorState.banner !== null && (
         <Banner
           text={errorState.banner}
           tone="error"
@@ -272,7 +272,7 @@ function IssuingEntityForm({
         </Card>
       </Section>
 
-      {editable ? (
+      {editable && (
         <Button
           testID="issuing-entity-save"
           kind="filled"
@@ -280,7 +280,7 @@ function IssuingEntityForm({
           busy={saving}
           onPress={onSave}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -311,7 +311,7 @@ function AresLookupCard({
           error={fieldErrorText(errorState, ["ico"], i18n)}
           onChangeText={onChange}
         />
-        {editable ? (
+        {editable && (
           <View className="flex-row flex-wrap items-center gap-2">
             <Button
               testID="ares-refresh-button"
@@ -323,7 +323,7 @@ function AresLookupCard({
               onPress={ares.lookup}
             />
           </View>
-        ) : null}
+        )}
 
         <AresLookupFeedback ares={ares.state} onApply={ares.apply} onCancel={ares.reset} />
       </Card>
@@ -349,7 +349,7 @@ function AresLookupFeedback({
   const { terminatedOn } = ares.result;
   return (
     <View className="gap-2 pt-2">
-      {terminatedOn === null ? null : (
+      {terminatedOn !== null && (
         <Banner
           tone="warning"
           text={local({

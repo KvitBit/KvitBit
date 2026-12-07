@@ -1480,11 +1480,11 @@ const viewContactListBody = (
                 variant="primary"
               />
               {canOpenImport(ctx) &&
-              (route.query.text ?? "") === "" &&
-              route.query.role === undefined &&
-              route.query.archived !== true ? (
-                <LinkButton label={importCopy(ctx.locale).title} href={importHref(route.ws)} />
-              ) : null}
+                (route.query.text ?? "") === "" &&
+                route.query.role === undefined &&
+                route.query.archived !== true && (
+                  <LinkButton label={importCopy(ctx.locale).title} href={importHref(route.ws)} />
+                )}
             </div>
           ),
         }
@@ -1520,9 +1520,7 @@ const viewContactListBody = (
                 >
                   <strong>{c.name}</strong>
                 </a>
-                {legalForm === null
-                  ? []
-                  : [<span class={cn(ui.small, ui.muted)}>{legalForm}</span>]}
+                {legalForm !== null && <span class={cn(ui.small, ui.muted)}>{legalForm}</span>}
               </div>
             );
           },
@@ -1531,25 +1529,18 @@ const viewContactListBody = (
           header: tLocal(ctx.locale, "colRoles"),
           cell: (c) => (
             <div class={ui.row}>
-              {[
-                ...Arr.map(
-                  c.roles,
-                  (r): Markup => (
-                    <Badge
-                      label={enumLabel(tr, "contactRole", r)}
-                      tone={r === "customer" ? "proforma" : "neutral"}
-                    />
-                  ),
+              {Arr.map(
+                c.roles,
+                (r): Markup => (
+                  <Badge
+                    label={enumLabel(tr, "contactRole", r)}
+                    tone={r === "customer" ? "proforma" : "neutral"}
+                  />
                 ),
-                ...(c.archived
-                  ? [
-                      <Badge
-                        label={ctx.locale === "cs" ? "Archivovaný" : "Archived"}
-                        tone={"outline"}
-                      />,
-                    ]
-                  : []),
-              ]}
+              )}
+              {c.archived && (
+                <Badge label={ctx.locale === "cs" ? "Archivovaný" : "Archived"} tone={"outline"} />
+              )}
             </div>
           ),
         },
@@ -1558,7 +1549,7 @@ const viewContactListBody = (
           cell: (c) => (
             <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
               {c.ico !== null ? <Mono value={c.ico} /> : <span class={ui.muted}>{"—"}</span>}
-              {c.dic !== null ? [<span class={cn(ui.small, ui.mono, ui.muted)}>{c.dic}</span>] : []}
+              {c.dic !== null && <span class={cn(ui.small, ui.mono, ui.muted)}>{c.dic}</span>}
             </div>
           ),
         },
@@ -1636,7 +1627,7 @@ const viewAddressBookCards = (
             : []),
         ]}
       />
-      {state.cards.length === 0 ? null : (
+      {state.cards.length !== 0 && (
         <Button
           label={tLocal(ctx.locale, state.cursor === null ? "allCardsLoaded" : "moreCards")}
           ariaDisabled={state.cursor === null}
@@ -1666,13 +1657,13 @@ const viewAddressBooks = (
           onClick={send(Message.OpenedAddressBooks())}
         />
       </div>
-      {state.open ? (
+      {state.open && (
         <Card>
-          {state.failure === null ? null : (
+          {state.failure !== null && (
             <Banner tone={"error"} text={textOf(tr, state.failure.text)} />
           )}
-          {state.books === null && state.busy ? <SkeletonTable headers={[label]} rows={2} /> : null}
-          {state.books?.length === 0 ? <EmptyState title={tLocal(ctx.locale, "noBooks")} /> : null}
+          {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
+          {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
           <div class={ui.row}>
             {Arr.map(state.books ?? [], (book) => (
               <ToggleChip
@@ -1684,7 +1675,7 @@ const viewAddressBooks = (
           </div>
           {viewAddressBookCards(model, ctx, send, writable)}
         </Card>
-      ) : null}
+      )}
     </section>
   );
 };
@@ -2119,19 +2110,17 @@ const viewContactEditBilling = (
               : undefined
           }
         />
-        {ed.reminderMode === "custom"
-          ? [
-              <TextField
-                id={"contact-def-reminder-offsets"}
-                label={tr.t("contacts.editor.defaults.reminderOffsets")}
-                value={ed.reminderOffsets}
-                placeholder={tLocal(ctx.locale, "reminderOffsetsPlaceholder")}
-                onInput={(value) =>
-                  send(Message.ChangedEditorField({ field: "reminderOffsets", value }))
-                }
-              />,
-            ]
-          : []}
+        {ed.reminderMode === "custom" && (
+          <TextField
+            id={"contact-def-reminder-offsets"}
+            label={tr.t("contacts.editor.defaults.reminderOffsets")}
+            value={ed.reminderOffsets}
+            placeholder={tLocal(ctx.locale, "reminderOffsetsPlaceholder")}
+            onInput={(value) =>
+              send(Message.ChangedEditorField({ field: "reminderOffsets", value }))
+            }
+          />
+        )}
       </div>
       {View.text("")}
     </div>
@@ -2220,7 +2209,7 @@ const viewContactEditor = (
       <Card>
         <CardTitle title={"ARES"} />
         <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.icoFirst")}</p>
-        {ed.aresError !== null ? [<Banner text={ed.aresError} tone={"error"} />] : []}
+        {ed.aresError !== null && <Banner text={ed.aresError} tone={"error"} />}
         <TextField
           id={"contact-ares-ico"}
           label={tr.t("common.field.ico")}
@@ -2243,7 +2232,7 @@ const viewContactEditor = (
           element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
         }
       >
-        {ed.error !== null ? [<Banner text={ed.error} tone={"error"} />] : []}
+        {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
         {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
         {viewContactEditBilling(ctx, send, tr, ed)}
       </form>
@@ -2646,20 +2635,18 @@ const viewContactDetail = (
       {viewContactDetailHeader(model, ctx, send, tr, writable, route, contact)}
       {viewContactSource(model, ctx, send, tr, writable, contact)}
       <div class={ui.row}>
-        {[
-          ...Arr.map(
-            contact.roles,
-            (r): Markup => (
-              <Badge
-                label={enumLabel(tr, "contactRole", r)}
-                tone={r === "customer" ? "proforma" : "neutral"}
-              />
-            ),
+        {Arr.map(
+          contact.roles,
+          (r): Markup => (
+            <Badge
+              label={enumLabel(tr, "contactRole", r)}
+              tone={r === "customer" ? "proforma" : "neutral"}
+            />
           ),
-          ...(contact.archived
-            ? [<Badge label={ctx.locale === "cs" ? "Archivovaný" : "Archived"} tone={"outline"} />]
-            : []),
-        ]}
+        )}
+        {contact.archived && (
+          <Badge label={ctx.locale === "cs" ? "Archivovaný" : "Archived"} tone={"outline"} />
+        )}
       </div>
       <div
         class={
@@ -2729,18 +2716,18 @@ const viewContactSource = (
     <Card>
       <div class={ui.row}>
         <Badge tone={"neutral"} label={tLocal(ctx.locale, "source")} />
-        {writable && !contact.archived ? (
+        {writable && !contact.archived && (
           <Button
             label={tLocal(ctx.locale, "refreshSource")}
             busy={model.addressBook.busy}
             onClick={send(Message.RequestedSourceRefresh())}
           />
-        ) : null}
+        )}
       </div>
-      {model.addressBook.failure === null ? null : (
+      {model.addressBook.failure !== null && (
         <Banner tone={"error"} text={textOf(tr, model.addressBook.failure.text)} />
       )}
-      {model.addressBook.outcome === null ? null : (
+      {model.addressBook.outcome !== null && (
         <Banner
           tone={model.addressBook.outcome === "missing" ? "error" : "info"}
           text={tLocal(ctx.locale, model.addressBook.outcome)}

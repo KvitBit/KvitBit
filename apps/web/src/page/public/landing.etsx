@@ -206,9 +206,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
             <p class="max-w-[54ch] text-base leading-normal text-on-surface-variant">
               {t.t("public.landing.subtitle")}
             </p>
-            {!signUpEnabled
-              ? [<Banner text={t.t("public.landing.signUpDisabled")} tone="info" />]
-              : []}
+            {!signUpEnabled && <Banner text={t.t("public.landing.signUpDisabled")} tone="info" />}
             {landingActions(ctx, t, signUpEnabled)}
           </div>
           <aside
@@ -290,26 +288,22 @@ const landingActions = (
   signUpEnabled: boolean,
 ) => (
   <div class="mt-1 flex flex-wrap items-center gap-2.5">
-    {[
-      ...(signUpEnabled
-        ? [
-            <LinkButton
-              label={t.t("public.landing.cta.signUp")}
-              href={href({ _tag: "SignUp" })}
-              variant="primary"
-            />,
-          ]
-        : []),
+    {signUpEnabled && (
       <LinkButton
-        label={t.t("public.landing.cta.signIn")}
-        href={href({ _tag: "SignIn" })}
-        variant={signUpEnabled ? "secondary" : "primary"}
-      />,
-      <LinkButton
-        label={local(ctx.locale, "androidCta")}
-        href={href({ _tag: "AndroidDownload" })}
-        variant="ghost"
-      />,
-    ]}
+        label={t.t("public.landing.cta.signUp")}
+        href={href({ _tag: "SignUp" })}
+        variant="primary"
+      />
+    )}
+    <LinkButton
+      label={t.t("public.landing.cta.signIn")}
+      href={href({ _tag: "SignIn" })}
+      variant={signUpEnabled ? "secondary" : "primary"}
+    />
+    <LinkButton
+      label={local(ctx.locale, "androidCta")}
+      href={href({ _tag: "AndroidDownload" })}
+      variant="ghost"
+    />
   </div>
 );

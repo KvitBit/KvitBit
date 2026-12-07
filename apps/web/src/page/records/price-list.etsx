@@ -553,13 +553,11 @@ const viewPriceListToolbar = (
         checked={model.includeArchived}
         onToggle={(checked) => send(Message.ToggledIncludeArchived({ checked }))}
       />
-      {items !== undefined
-        ? [
-            <span class={cn(ui.small, ui.muted, ui.num)}>
-              {tLocal(ctx.locale, "countLabel", { count: items.length })}
-            </span>,
-          ]
-        : []}
+      {items !== undefined && (
+        <span class={cn(ui.small, ui.muted, ui.num)}>
+          {tLocal(ctx.locale, "countLabel", { count: items.length })}
+        </span>
+      )}
     </div>
   </div>
 );
@@ -567,9 +565,9 @@ const viewPriceListToolbar = (
 const viewPriceListItemName = (item: PriceListItemRecord): Markup => (
   <div class={cn(ui.stack, item.archived && "opacity-65")} style={{ "--kb-gap": "2px" }}>
     <strong>{item.name}</strong>
-    {item.description !== null && item.description !== ""
-      ? [<span class={cn(ui.small, ui.muted)}>{item.description}</span>]
-      : []}
+    {item.description !== null && item.description !== "" && (
+      <span class={cn(ui.small, ui.muted)}>{item.description}</span>
+    )}
   </div>
 );
 
@@ -712,7 +710,7 @@ const viewPriceListEditor = (
           element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
         }
       >
-        {model.editor.error !== null ? [<Banner text={model.editor.error} tone={"error"} />] : []}
+        {model.editor.error !== null && <Banner text={model.editor.error} tone={"error"} />}
         <TextField
           id={"pli-name"}
           label={tr.t("priceList.column.name")}

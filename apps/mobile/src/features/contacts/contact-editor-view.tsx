@@ -175,7 +175,7 @@ function ContactEditorNotices(
   );
   return (
     <>
-      {!props.isNew ? (
+      {!props.isNew && (
         <Banner
           tone="info"
           text={local({
@@ -183,29 +183,29 @@ function ContactEditorNotices(
             en: "Editing a contact does not change already issued documents.",
           })}
         />
-      ) : null}
+      )}
 
-      {props.staleRevision ? (
+      {props.staleRevision && (
         <Banner
           tone="warning"
           text={t("error.conflict.revision_changed")}
           action={{ label: t("common.action.reload"), onPress: props.onReloadLatest }}
         />
-      ) : null}
+      )}
 
-      {props.duplicateIco ? (
+      {props.duplicateIco && (
         <Banner
           tone="error"
           text={t("contacts.editor.duplicate")}
           action={{ label: t("contacts.editor.openExisting"), onPress: props.onOpenContactsSearch }}
         />
-      ) : null}
+      )}
 
-      {props.bannerError !== null && !props.staleRevision && !props.duplicateIco ? (
+      {props.bannerError !== null && !props.staleRevision && !props.duplicateIco && (
         <Banner tone="error" text={props.bannerError} />
-      ) : null}
+      )}
 
-      {partitioned.summary.length > 0 ? (
+      {partitioned.summary.length > 0 && (
         <Banner
           tone="error"
           text={Arr.join(
@@ -213,7 +213,7 @@ function ContactEditorNotices(
             " ",
           )}
         />
-      ) : null}
+      )}
     </>
   );
 }
@@ -267,14 +267,14 @@ function ContactRegistryFields(
   if (!czech && form.ico === "") return null;
   return (
     <Card>
-      {czech ? (
+      {czech && (
         <View className="flex-row items-center gap-2">
           <Icon icon={Building2} size={20} color="onSurfaceVariant" />
           <Text variant="titleMedium" className="flex-1">
             {t("contacts.editor.icoFirst")}
           </Text>
         </View>
-      ) : null}
+      )}
       <TextField
         label={t("common.field.ico")}
         value={form.ico}
@@ -284,7 +284,7 @@ function ContactRegistryFields(
         error={fieldError(["ico"])}
         testID="contact-ico-input"
       />
-      {czech ? (
+      {czech && (
         <Button
           kind="tonal"
           icon={Search}
@@ -293,10 +293,10 @@ function ContactRegistryFields(
           onPress={props.onLookupAres}
           testID="contact-ares-lookup"
         />
-      ) : null}
-      {czech && props.aresNotice !== null ? (
+      )}
+      {czech && props.aresNotice !== null && (
         <Banner tone={props.aresNotice.tone} text={props.aresNotice.text} />
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -351,11 +351,11 @@ function ContactIdentityFields({
           value={form.roles.includes("supplier")}
           onChange={(v) => toggleRole("supplier", v)}
         />
-        {fieldError(["roles"]) !== null ? (
+        {fieldError(["roles"]) !== null && (
           <Text variant="bodySmall" color="error">
             {fieldError(["roles"])}
           </Text>
-        ) : null}
+        )}
         <TextField
           label={t("common.field.phone")}
           value={form.phone}
@@ -636,7 +636,7 @@ function ContactReminderOverride({ form, onChangeForm, fieldError }: ValidatedCo
         }
       />
 
-      {currentReminderMode === "custom" ? (
+      {currentReminderMode === "custom" && (
         <TextField
           label={t("contacts.editor.defaults.reminderOffsets")}
           value={form.reminderOffsetsText}
@@ -646,7 +646,7 @@ function ContactReminderOverride({ form, onChangeForm, fieldError }: ValidatedCo
           placeholder="3, 7, 14"
           error={fieldError(["defaults", "reminderPolicy"])}
         />
-      ) : null}
+      )}
     </>
   );
 }

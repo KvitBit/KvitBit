@@ -45,11 +45,11 @@ export function EditorPartiesSection({
           testID="editor-contact-picker"
           {...(isLocked ? {} : { onPress: openPicker })}
         />
-        {validation?.contact !== undefined ? (
+        {validation?.contact !== undefined && (
           <Text variant="bodySmall" color="error">
             {validation.contact}
           </Text>
-        ) : null}
+        )}
         {Arr.map(issuesAt(serverIssues, ["contact"]), (iss) => (
           <Text
             key={`${Arr.join(Arr.map(iss.path, String), ".")}-${iss.text.key}`}
@@ -59,13 +59,13 @@ export function EditorPartiesSection({
             {resolveText(iss.text)}
           </Text>
         ))}
-        {isIssued && !isLocked ? (
+        {isIssued && !isLocked && (
           <SwitchRow
             label={t("documents.editor.refreshParties")}
             value={draft.refreshParties}
             onChange={(value) => setDraft({ ...draft, refreshParties: value })}
           />
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -98,7 +98,7 @@ export function EditorDatesSection({
           {...dateError(validation?.issuedOn)}
           testID="editor-issued-on"
         />
-        {showTaxableSupplyDate ? (
+        {showTaxableSupplyDate && (
           <TextField
             label={t("documents.editor.taxableSupplyDate")}
             value={draft.taxableSupplyOn}
@@ -108,7 +108,7 @@ export function EditorDatesSection({
             {...dateError(validation?.taxableSupplyOn)}
             testID="editor-taxable-supply-on"
           />
-        ) : null}
+        )}
         <TextField
           label={t("documents.editor.dueDate")}
           value={draft.dueOn}

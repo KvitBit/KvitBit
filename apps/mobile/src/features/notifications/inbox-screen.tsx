@@ -68,7 +68,7 @@ function InboxBody(props: {
       {Arr.map(items, (item) => (
         <InboxRow key={item.id} item={item} workspaces={props.workspaces} onOpen={inbox.open} />
       ))}
-      {nextCursor === null ? null : (
+      {nextCursor !== null && (
         <Button
           kind="text"
           label={t("notifications.loadMore")}
@@ -111,7 +111,7 @@ export function InboxView(props: {
           { value: "all", label: t("notifications.tab.all") },
         ]}
       />
-      {inbox.error === null ? null : (
+      {inbox.error !== null && (
         <Banner
           tone="error"
           text={t("notifications.loadFailed")}

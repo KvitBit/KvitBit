@@ -137,7 +137,7 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
         />
       }
     >
-      {editor.bannerError === null ? null : <Banner text={editor.bannerError} />}
+      {editor.bannerError !== null && <Banner text={editor.bannerError} />}
       <RemoteView state={detailRemote.state} onRetry={detailRemote.reload}>
         {(raw) => (
           <ExpenseDetailView

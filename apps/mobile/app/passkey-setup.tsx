@@ -38,7 +38,7 @@ export default function PasskeySetupRoute() {
 
   return (
     <Screen title={t("account.security.addPasskey")}>
-      {error === null ? null : <Banner tone="error" text={error} />}
+      {error !== null && <Banner tone="error" text={error} />}
       <Card>
         <Text variant="bodyMedium">{session.user.email}</Text>
         <Text variant="bodyMedium">{t("auth.passkey.prompt")}</Text>

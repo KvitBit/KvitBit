@@ -70,7 +70,7 @@ export function Section(props: {
 }) {
   return (
     <View className={cn("gap-2", props.className)}>
-      {props.title === undefined && props.action === undefined ? null : (
+      {!(props.title === undefined && props.action === undefined) && (
         <View className="min-h-12 flex-row items-center">
           <Text
             variant="titleSmall"
@@ -110,39 +110,40 @@ export function ListRow(props: ListRowProps) {
   const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
   const content = (
     <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
-      {props.leading === undefined ? null : <Icon icon={props.leading} />}
+      {props.leading !== undefined && <Icon icon={props.leading} />}
       <View className="flex-1">
         <Text variant="row" numberOfLines={1}>
           {props.title}
         </Text>
-        {props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
-          <Text
-            variant="meta"
-            color="onSurfaceVariant"
-            numberOfLines={props.wrapSubtitle === true ? 0 : 2}
-          >
-            {props.subtitle}
-          </Text>
-        ) : (
-          <MetaLine parts={props.subtitle} />
-        )}
+        {props.subtitle !== undefined &&
+          (Predicate.isString(props.subtitle) ? (
+            <Text
+              variant="meta"
+              color="onSurfaceVariant"
+              numberOfLines={props.wrapSubtitle === true ? 0 : 2}
+            >
+              {props.subtitle}
+            </Text>
+          ) : (
+            <MetaLine parts={props.subtitle} />
+          ))}
       </View>
       <View className="items-end gap-0.5">
-        {props.trailing === undefined ? null : (
+        {props.trailing !== undefined && (
           <Text variant="row" numeric>
             {props.trailing}
           </Text>
         )}
-        {props.trailingSub === undefined ? null : (
+        {props.trailingSub !== undefined && (
           <Text variant="meta" color="onSurfaceVariant" numeric>
             {props.trailingSub}
           </Text>
         )}
         {props.badge}
       </View>
-      {props.onPress !== undefined && props.chevron !== false ? (
+      {props.onPress !== undefined && props.chevron !== false && (
         <Icon icon={ChevronRight} size={20} />
-      ) : null}
+      )}
     </View>
   );
   if (props.onPress === undefined) {
@@ -198,12 +199,12 @@ export function EmptyState(props: {
       <Text variant="titleMedium" align="center">
         {props.title}
       </Text>
-      {props.body === undefined ? null : (
+      {props.body !== undefined && (
         <Text variant="bodyMedium" color="onSurfaceVariant" align="center">
           {props.body}
         </Text>
       )}
-      {props.action === undefined ? null : <Button kind="tonal" {...props.action} />}
+      {props.action !== undefined && <Button kind="tonal" {...props.action} />}
     </View>
   );
 }
@@ -231,10 +232,8 @@ export function Banner(props: {
       <Text variant="bodyMedium" color={fg} className="flex-1">
         {props.text}
       </Text>
-      {props.secondaryAction === undefined ? null : (
-        <Button kind="text" {...props.secondaryAction} />
-      )}
-      {props.action === undefined ? null : <Button kind="text" {...props.action} />}
+      {props.secondaryAction !== undefined && <Button kind="text" {...props.secondaryAction} />}
+      {props.action !== undefined && <Button kind="text" {...props.action} />}
     </View>
   );
 }

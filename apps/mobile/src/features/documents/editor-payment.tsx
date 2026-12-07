@@ -242,11 +242,11 @@ function SeriesChoice({
           if (!isLocked) setDraft({ ...draft, seriesId: seriesId === "keep" ? null : seriesId });
         }}
       />
-      {selectedSeries !== null ? (
+      {selectedSeries !== null && (
         <Text variant="meta" color="onSurfaceVariant" numeric>
           {t("documents.editor.numberHint", { number: selectedSeries.nextNumber })}
         </Text>
-      ) : null}
+      )}
     </>
   );
 }
@@ -274,14 +274,14 @@ function SavedTermsFields({
           if (!isLocked) setDraft({ ...draft, language: language === "keep" ? null : language });
         }}
       />
-      {showVat ? (
+      {showVat && (
         <VatPricingBasis
           draft={draft}
           setDraft={setDraft}
           isLocked={isLocked}
           hasSavedTerms={hasSavedTerms}
         />
-      ) : null}
+      )}
     </>
   );
 }

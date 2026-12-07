@@ -77,7 +77,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
 
   return (
     <Screen title={t(sectionTitleKey(section))} back>
-      {workspace.closed ? <Banner text={t("shell.closedWorkspace")} tone="warning" /> : null}
+      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
       {renderSection(section)}
     </Screen>
   );

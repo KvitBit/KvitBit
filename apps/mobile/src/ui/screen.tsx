@@ -58,7 +58,7 @@ export function AppBar(props: {
         : props.back;
   return (
     <View className="min-h-16 flex-row items-center bg-surface px-1">
-      {onBack === undefined ? null : (
+      {onBack !== undefined && (
         <IconButton icon={ArrowLeft} label={t("common.action.back")} onPress={onBack} />
       )}
       <Text
@@ -107,11 +107,11 @@ export function Screen(props: ScreenProps) {
   return (
     <SafeAreaView edges={edges} className="relative flex-1 bg-surface">
       {props.background ?? null}
-      {props.title === undefined && props.back === undefined ? null : (
+      {!(props.title === undefined && props.back === undefined) && (
         <AppBar title={props.title} back={props.back} actions={props.actions} />
       )}
       {body}
-      {props.footer === undefined ? null : (
+      {props.footer !== undefined && (
         <View className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3">
           {props.footer}
         </View>

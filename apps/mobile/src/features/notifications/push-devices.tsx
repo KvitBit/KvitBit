@@ -28,11 +28,9 @@ export function PushDevicesView(
   const { t, text, locale } = useI18n();
   return (
     <PushDevicesSection>
-      {props.error === null ? null : (
-        <Banner tone="error" text={text(describeError(props.error).text)} />
-      )}
-      {props.enrollment === undefined ? null : <Enrollment {...props.enrollment} />}
-      {props.rows.length === 0 ? <EmptyState title={t("account.pushDevices.empty")} /> : null}
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
+      {props.enrollment !== undefined && <Enrollment {...props.enrollment} />}
+      {props.rows.length === 0 && <EmptyState title={t("account.pushDevices.empty")} />}
       {Arr.map(props.rows, (row) => (
         <View key={row.id} className="gap-2 py-2">
           <Text variant="row">{row.label}</Text>
@@ -41,12 +39,12 @@ export function PushDevicesView(
               date: formatDateTime({ locale, instant: row.lastSeenAt }),
             })}`}
           </Text>
-          {props.notice?.id === row.id ? (
+          {props.notice?.id === row.id && (
             <Banner
               tone={props.notice.sent ? "info" : "error"}
               text={text(pushTestText(props.notice.sent))}
             />
-          ) : null}
+          )}
           <View className="flex-row flex-wrap gap-2">
             <Button
               label={t("account.pushDevices.test")}

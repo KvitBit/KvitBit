@@ -1176,28 +1176,26 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   return (
     <Page>
-      {[
-        <PageHeader
-          title={
-            isNew
-              ? txt(locale, "newTemplate")
-              : model.name === ""
-                ? txt(locale, "listTitle")
-                : model.name
-          }
-          actions={[
-            <LinkButton
-              label={txt(locale, "backToList")}
-              href={href({ _tag: "Templates", ws: slug })}
-              variant="ghost"
-            />,
-          ]}
-        />,
-        ...(model.formError !== null ? [<Banner text={model.formError} tone="error" />] : []),
-        ...tabBar,
-        activeTab,
-        ...renderArchiveDialog(model, send, locale),
-      ]}
+      <PageHeader
+        title={
+          isNew
+            ? txt(locale, "newTemplate")
+            : model.name === ""
+              ? txt(locale, "listTitle")
+              : model.name
+        }
+        actions={[
+          <LinkButton
+            label={txt(locale, "backToList")}
+            href={href({ _tag: "Templates", ws: slug })}
+            variant="ghost"
+          />,
+        ]}
+      />
+      {model.formError !== null && <Banner text={model.formError} tone="error" />}
+      {tabBar}
+      {activeTab}
+      {renderArchiveDialog(model, send, locale)}
     </Page>
   );
 };
@@ -1266,47 +1264,43 @@ const renderTemplateList = (
 
   return (
     <Page>
-      {[
-        <PageHeader
-          title={txt(locale, "listTitle")}
-          subtitle={txt(locale, "listSubtitle")}
-          actions={[
+      <PageHeader
+        title={txt(locale, "listTitle")}
+        subtitle={txt(locale, "listSubtitle")}
+        actions={[
+          <LinkButton
+            label={txt(locale, "newTemplate")}
+            href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
+            variant="primary"
+          />,
+        ]}
+      />
+      {renderTemplateUseError(model, send, ws, locale)}
+      {pausedTemplates.length > 0 && (
+        <Banner
+          text={txt(locale, "attentionBanner", { count: pausedTemplates.length })}
+          tone="error"
+        />
+      )}
+      {loaded === undefined ? (
+        <SkeletonTemplateCards cards={3} />
+      ) : templates.length === 0 ? (
+        <EmptyState
+          title={txt(locale, "emptyTitle")}
+          body={txt(locale, "emptyBody")}
+          action={
             <LinkButton
               label={txt(locale, "newTemplate")}
               href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
               variant="primary"
-            />,
-          ]}
-        />,
-        ...renderTemplateUseError(model, send, ws, locale),
-        ...(pausedTemplates.length > 0
-          ? [
-              <Banner
-                text={txt(locale, "attentionBanner", { count: pausedTemplates.length })}
-                tone="error"
-              />,
-            ]
-          : []),
-        loaded === undefined ? (
-          <SkeletonTemplateCards cards={3} />
-        ) : templates.length === 0 ? (
-          <EmptyState
-            title={txt(locale, "emptyTitle")}
-            body={txt(locale, "emptyBody")}
-            action={
-              <LinkButton
-                label={txt(locale, "newTemplate")}
-                href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
-                variant="primary"
-              />
-            }
-          />
-        ) : (
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
-            {Arr.map(templates, (tpl) => renderTemplateCard(send, locale, model, ws, loaded, tpl))}
-          </div>
-        ),
-      ]}
+            />
+          }
+        />
+      ) : (
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
+          {Arr.map(templates, (tpl) => renderTemplateCard(send, locale, model, ws, loaded, tpl))}
+        </div>
+      )}
     </Page>
   );
 };
@@ -1329,42 +1323,38 @@ const renderTemplateCard = (
   return (
     <Card data-entity-row="true">
       <div class="flex flex-col gap-3">
-        {[
-          <div class={ui.spread}>
-            <strong>{tpl.name}</strong>
-            <div class={ui.row}>{[kindBadge(locale, tpl.input.kind), schedBadge]}</div>
-          </div>,
-          <span class={cn(ui.small, ui.muted)}>{contactName}</span>,
-          ...(sched !== null && sched.nextOccurrence !== null
-            ? [
-                <span class={cn(ui.small, ui.num)}>
-                  {txt(locale, "nextRun", {
-                    date: fmtDate(locale, sched.nextOccurrence),
-                  })}
-                </span>,
-              ]
-            : []),
-          ...renderPausedSchedule(sched, send, locale, tpl, model),
-          <div class={ui.row}>
-            <Button
-              label={txt(locale, "useDraft")}
-              onClick={send(Message.ClickedUseTemplate({ templateId: tpl.id }))}
-              disabled={
-                !canRole(ws.role, "document.draft") ||
-                (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id)
-              }
-              variant="primary"
-              small={true}
-              busy={model.busy}
-            />
-            <LinkButton
-              data-row-primary="true"
-              label={txt(locale, "openTemplate")}
-              href={href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" })}
-              small={true}
-            />
-          </div>,
-        ]}
+        <div class={ui.spread}>
+          <strong>{tpl.name}</strong>
+          <div class={ui.row}>{[kindBadge(locale, tpl.input.kind), schedBadge]}</div>
+        </div>
+        <span class={cn(ui.small, ui.muted)}>{contactName}</span>
+        {sched !== null && sched.nextOccurrence !== null && (
+          <span class={cn(ui.small, ui.num)}>
+            {txt(locale, "nextRun", {
+              date: fmtDate(locale, sched.nextOccurrence),
+            })}
+          </span>
+        )}
+        {renderPausedSchedule(sched, send, locale, tpl, model)}
+        <div class={ui.row}>
+          <Button
+            label={txt(locale, "useDraft")}
+            onClick={send(Message.ClickedUseTemplate({ templateId: tpl.id }))}
+            disabled={
+              !canRole(ws.role, "document.draft") ||
+              (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id)
+            }
+            variant="primary"
+            small={true}
+            busy={model.busy}
+          />
+          <LinkButton
+            data-row-primary="true"
+            label={txt(locale, "openTemplate")}
+            href={href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" })}
+            small={true}
+          />
+        </div>
       </div>
     </Card>
   );
@@ -1678,126 +1668,121 @@ const renderScheduleTab = (
     <Banner text={txt(locale, "saveFirstForSchedule")} tone="info" />
   ) : (
     <Card>
-      {[
-        <CardTitle title={txt(locale, "scheduleTitle")} />,
-        ...(existing.schedule?.paused === true
-          ? [
-              <Banner
-                text={txt(locale, "pausedAlert", {
-                  reason:
-                    existing.schedule.pausedReason ?? existing.schedule.pausedError ?? "error",
-                })}
-                tone="error"
-                action={
-                  <Button
-                    label={txt(locale, "resumeSchedule")}
-                    onClick={send(Message.ClickedResumeSchedule({ templateId: existing.id }))}
-                    variant="primary"
-                    small={true}
-                    busy={model.busy}
-                  />
-                }
-              />,
-            ]
-          : []),
-        <div class={ui.stack}>
-          <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
-            <TextField
-              id="sched-count"
-              label={txt(locale, "cadenceCount")}
-              type="number"
-              value={model.cadenceCount}
-              onInput={(value) => send(Message.ChangedCadenceCount({ value }))}
-              mono={true}
-            />
-            <SelectField
-              id="sched-unit"
-              label={txt(locale, "cadenceUnit")}
-              value={model.cadenceUnit}
-              onChange={(value) =>
-                value === "weeks" || value === "months" || value === "years"
-                  ? send(Message.ChangedCadenceUnit({ value }))
-                  : undefined
-              }
-              options={[
-                {
-                  value: "weeks",
-                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "weeks" })),
-                },
-                {
-                  value: "months",
-                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "months" })),
-                },
-                {
-                  value: "years",
-                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "years" })),
-                },
-              ]}
-            />
-          </div>
-          <div class={ui.formGrid}>
-            <TextField
-              id="sched-start"
-              label={txt(locale, "startOn")}
-              type="date"
-              value={model.startOn}
-              onInput={(value) => send(Message.ChangedStartOn({ value }))}
-            />
-            <TextField
-              id="sched-end"
-              label={txt(locale, "endOn")}
-              type="date"
-              value={model.endOn}
-              onInput={(value) => send(Message.ChangedEndOn({ value }))}
-            />
-            <SelectField
-              id="sched-issue-as"
-              label={txt(locale, "issueAs")}
-              value={model.issueAs}
-              onChange={(value) =>
-                value === "invoice" || value === "proforma"
-                  ? send(Message.ChangedIssueAs({ value }))
-                  : undefined
-              }
-              options={[
-                {
-                  value: "invoice",
-                  label: textOf(t, I18n.enumText({ name: "issueAs", value: "invoice" })),
-                },
-                {
-                  value: "proforma",
-                  label: textOf(t, I18n.enumText({ name: "issueAs", value: "proforma" })),
-                },
-              ]}
-            />
-          </div>
-          <Checkbox
-            id="sched-autosend"
-            label={txt(locale, "autoSend")}
-            checked={model.autoSend}
-            onToggle={(checked) => send(Message.ToggledAutoSend({ checked }))}
-          />
-          <CardActions
-            start={
-              existing.schedule !== null ? (
-                <Button
-                  label={txt(locale, "removeSchedule")}
-                  onClick={send(Message.ClickedRemoveSchedule())}
-                  variant="danger"
-                  busy={model.busy}
-                />
-              ) : undefined
-            }
-          >
+      <CardTitle title={txt(locale, "scheduleTitle")} />
+      {existing.schedule?.paused === true && (
+        <Banner
+          text={txt(locale, "pausedAlert", {
+            reason: existing.schedule.pausedReason ?? existing.schedule.pausedError ?? "error",
+          })}
+          tone="error"
+          action={
             <Button
-              label={txt(locale, "saveSchedule")}
-              onClick={send(Message.SubmittedSchedule())}
+              label={txt(locale, "resumeSchedule")}
+              onClick={send(Message.ClickedResumeSchedule({ templateId: existing.id }))}
               variant="primary"
+              small={true}
               busy={model.busy}
             />
-          </CardActions>
-        </div>,
-      ]}
+          }
+        />
+      )}
+      <div class={ui.stack}>
+        <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
+          <TextField
+            id="sched-count"
+            label={txt(locale, "cadenceCount")}
+            type="number"
+            value={model.cadenceCount}
+            onInput={(value) => send(Message.ChangedCadenceCount({ value }))}
+            mono={true}
+          />
+          <SelectField
+            id="sched-unit"
+            label={txt(locale, "cadenceUnit")}
+            value={model.cadenceUnit}
+            onChange={(value) =>
+              value === "weeks" || value === "months" || value === "years"
+                ? send(Message.ChangedCadenceUnit({ value }))
+                : undefined
+            }
+            options={[
+              {
+                value: "weeks",
+                label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "weeks" })),
+              },
+              {
+                value: "months",
+                label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "months" })),
+              },
+              {
+                value: "years",
+                label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "years" })),
+              },
+            ]}
+          />
+        </div>
+        <div class={ui.formGrid}>
+          <TextField
+            id="sched-start"
+            label={txt(locale, "startOn")}
+            type="date"
+            value={model.startOn}
+            onInput={(value) => send(Message.ChangedStartOn({ value }))}
+          />
+          <TextField
+            id="sched-end"
+            label={txt(locale, "endOn")}
+            type="date"
+            value={model.endOn}
+            onInput={(value) => send(Message.ChangedEndOn({ value }))}
+          />
+          <SelectField
+            id="sched-issue-as"
+            label={txt(locale, "issueAs")}
+            value={model.issueAs}
+            onChange={(value) =>
+              value === "invoice" || value === "proforma"
+                ? send(Message.ChangedIssueAs({ value }))
+                : undefined
+            }
+            options={[
+              {
+                value: "invoice",
+                label: textOf(t, I18n.enumText({ name: "issueAs", value: "invoice" })),
+              },
+              {
+                value: "proforma",
+                label: textOf(t, I18n.enumText({ name: "issueAs", value: "proforma" })),
+              },
+            ]}
+          />
+        </div>
+        <Checkbox
+          id="sched-autosend"
+          label={txt(locale, "autoSend")}
+          checked={model.autoSend}
+          onToggle={(checked) => send(Message.ToggledAutoSend({ checked }))}
+        />
+        <CardActions
+          start={
+            existing.schedule !== null ? (
+              <Button
+                label={txt(locale, "removeSchedule")}
+                onClick={send(Message.ClickedRemoveSchedule())}
+                variant="danger"
+                busy={model.busy}
+              />
+            ) : undefined
+          }
+        >
+          <Button
+            label={txt(locale, "saveSchedule")}
+            onClick={send(Message.SubmittedSchedule())}
+            variant="primary"
+            busy={model.busy}
+          />
+        </CardActions>
+      </div>
     </Card>
   );
 };
@@ -1842,20 +1827,16 @@ const renderRunsBody = (
   if (runs.data.items.length === 0) return <EmptyState title={txt(locale, "runsEmpty")} />;
   return (
     <div class="flex flex-col gap-3">
-      {[
-        renderRunsTable(locale, slug, runs.data.items),
-        ...(runs.data.nextCursor === null
-          ? []
-          : [
-              <div class="flex justify-end">
-                <Button
-                  label={txt(locale, "runsLoadMore")}
-                  onClick={send(Message.ClickedLoadMoreRuns())}
-                  busy={model.runsLoadingMore}
-                />
-              </div>,
-            ]),
-      ]}
+      {renderRunsTable(locale, slug, runs.data.items)}
+      {runs.data.nextCursor !== null && (
+        <div class="flex justify-end">
+          <Button
+            label={txt(locale, "runsLoadMore")}
+            onClick={send(Message.ClickedLoadMoreRuns())}
+            busy={model.runsLoadingMore}
+          />
+        </div>
+      )}
     </div>
   );
 };

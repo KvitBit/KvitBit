@@ -40,11 +40,11 @@ export function EditorFxFields({
       ) : (
         <ManualFxFields draft={draft} setDraft={setDraft} isLocked={isLocked} />
       )}
-      {status.error !== undefined ? (
+      {status.error !== undefined && (
         <Text variant="bodySmall" color="error">
           {status.error}
         </Text>
-      ) : null}
+      )}
     </View>
   );
 }

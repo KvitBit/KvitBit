@@ -2120,23 +2120,19 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
 
   return (
     <Page>
-      {[
-        <PageHeader
-          eyebrow={
-            <div class={ui.row}>
-              {[kindBadge(locale, doc.kind), ...documentBadges(locale, doc)]}
-            </div>
-          }
-          title={doc.number ?? txt(locale, "draftTitle")}
-          {...(contact === undefined ? {} : { subtitle: contact.name })}
-          actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
-        />,
-        renderDetailTabs(locale, route, slug, doc, payments),
-        renderDetailTab(send, locale, model, ws, bundle, permissions),
-        ...(model.activeDialog !== null && permissions[model.activeDialog]
-          ? renderActiveDialog(send, model, locale)
-          : []),
-      ]}
+      <PageHeader
+        eyebrow={
+          <div class={ui.row}>{[kindBadge(locale, doc.kind), ...documentBadges(locale, doc)]}</div>
+        }
+        title={doc.number ?? txt(locale, "draftTitle")}
+        {...(contact === undefined ? {} : { subtitle: contact.name })}
+        actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
+      />
+      {renderDetailTabs(locale, route, slug, doc, payments)}
+      {renderDetailTab(send, locale, model, ws, bundle, permissions)}
+      {model.activeDialog !== null &&
+        permissions[model.activeDialog] &&
+        renderActiveDialog(send, model, locale)}
     </Page>
   );
 };
@@ -2615,27 +2611,23 @@ const renderShareTab = (
           data-slot="share-url"
           class="flex items-center gap-2 overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2"
         >
-          {[
-            <span class={cn(ui.mono, "flex-1")} data-feedback-private="">
-              {doc.share.url}
-            </span>,
+          <span class={cn(ui.mono, "flex-1")} data-feedback-private="">
+            {doc.share.url}
+          </span>
+          <Button
+            label={txt(locale, "shareCopy")}
+            onClick={send(Message.ClickedCopyShare({ url: doc.share.url }))}
+            small={true}
+          />
+          {canWriteShare && (
             <Button
-              label={txt(locale, "shareCopy")}
-              onClick={send(Message.ClickedCopyShare({ url: doc.share.url }))}
+              label={txt(locale, "shareRevoke")}
+              onClick={send(Message.ClickedRevokeShare())}
+              variant="danger"
               small={true}
-            />,
-            ...(canWriteShare
-              ? [
-                  <Button
-                    label={txt(locale, "shareRevoke")}
-                    onClick={send(Message.ClickedRevokeShare())}
-                    variant="danger"
-                    small={true}
-                    busy={busy}
-                  />,
-                ]
-              : []),
-          ]}
+              busy={busy}
+            />
+          )}
         </div>
         <span class={cn(ui.small, ui.muted, ui.num)}>
           {txt(locale, "shareStats", { views: doc.share.views })}
@@ -2691,22 +2683,18 @@ const renderHistoryTab = (
       <ul class={auditListClass}>
         {Arr.map(history, (entry) => (
           <li key={entry.id} class={auditItemClass}>
-            {[
-              <div class={historyRowClass} data-slot="history-entry">
-                <span class="font-medium sm:w-56 sm:shrink-0">
-                  {historyActionLabel(locale, entry.action)}
-                </span>
-                <span class={cn(ui.small, ui.muted, "min-w-0 flex-1 break-words")}>
-                  {historyDetails(locale, entry)}
-                </span>
-                <span class={cn(ui.small, ui.muted, ui.num, "sm:shrink-0")}>
-                  {fmtDateTime(locale, entry.at)}
-                </span>
-              </div>,
-              ...(entry.reason !== null
-                ? [<span class={cn(ui.small, ui.muted)}>{entry.reason}</span>]
-                : []),
-            ]}
+            <div class={historyRowClass} data-slot="history-entry">
+              <span class="font-medium sm:w-56 sm:shrink-0">
+                {historyActionLabel(locale, entry.action)}
+              </span>
+              <span class={cn(ui.small, ui.muted, "min-w-0 flex-1 break-words")}>
+                {historyDetails(locale, entry)}
+              </span>
+              <span class={cn(ui.small, ui.muted, ui.num, "sm:shrink-0")}>
+                {fmtDateTime(locale, entry.at)}
+              </span>
+            </div>
+            {entry.reason !== null && <span class={cn(ui.small, ui.muted)}>{entry.reason}</span>}
           </li>
         ))}
       </ul>
@@ -2740,134 +2728,118 @@ const renderPreviewTab = (
   return (
     <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
       <section class="flex flex-col gap-4 rounded-panel border border-outline-variant bg-surface-container-lowest p-5">
-        {[
-          // Totals belong at the foot of the document, not in its header (#201).
-          <div class={ui.row}>
-            {[
-              kindBadge(locale, doc.kind),
-              <Mono value={doc.number ?? txt(locale, "draftTitle")} />,
-            ]}
-          </div>,
-          renderDocumentParties(locale, ws.name, issuer, contact),
-          renderDocumentDates(locale, doc, issuer),
-          <Table<ReturnType<typeof readLines>[number]>
-            caption={txt(locale, "linesCaption")}
-            rows={lines}
-            rowKey={(l) => l.id}
-            columns={[
-              { header: txt(locale, "colDesc"), cell: (l) => l.description },
-              ...(Arr.some(lines, (l) => l.quantity !== null || (l.unit !== null && l.unit !== ""))
-                ? [
-                    {
-                      header: txt(locale, "colQty"),
-                      align: "end" as const,
-                      numeric: true,
-                      cell: (l: ReturnType<typeof readLines>[number]) =>
-                        l.quantity !== null
-                          ? `${fmtNum(locale, l.quantity)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`
-                          : l.unit !== null && l.unit !== ""
-                            ? l.unit
-                            : "",
-                    },
-                    {
-                      header: txt(locale, "colPrice"),
-                      align: "end" as const,
-                      numeric: true,
-                      cell: (l: ReturnType<typeof readLines>[number]) =>
-                        l.quantity === null && (l.unit === null || l.unit === "")
-                          ? ""
-                          : fmtNum(locale, l.unitPrice, 2),
-                    },
-                  ]
-                : []),
-              {
-                header: txt(locale, "colVat"),
-                align: "end",
-                numeric: true,
-                cell: (l) => fmtVatRate(locale, l.ratePercent),
-              },
-              {
-                header: lineTotalColumnHeader(locale, doc, issuer, lines),
-                align: "end",
-                numeric: true,
-                cell: (l) => fmtNum(locale, l.amount, 2),
-              },
-            ]}
-          />,
+        <div class={ui.row}>
+          {[kindBadge(locale, doc.kind), <Mono value={doc.number ?? txt(locale, "draftTitle")} />]}
+        </div>
+        {renderDocumentParties(locale, ws.name, issuer, contact)}
+        {renderDocumentDates(locale, doc, issuer)}
+        <Table<ReturnType<typeof readLines>[number]>
+          caption={txt(locale, "linesCaption")}
+          rows={lines}
+          rowKey={(l) => l.id}
+          columns={[
+            { header: txt(locale, "colDesc"), cell: (l) => l.description },
+            ...(Arr.some(lines, (l) => l.quantity !== null || (l.unit !== null && l.unit !== ""))
+              ? [
+                  {
+                    header: txt(locale, "colQty"),
+                    align: "end" as const,
+                    numeric: true,
+                    cell: (l: ReturnType<typeof readLines>[number]) =>
+                      l.quantity !== null
+                        ? `${fmtNum(locale, l.quantity)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`
+                        : l.unit !== null && l.unit !== ""
+                          ? l.unit
+                          : "",
+                  },
+                  {
+                    header: txt(locale, "colPrice"),
+                    align: "end" as const,
+                    numeric: true,
+                    cell: (l: ReturnType<typeof readLines>[number]) =>
+                      l.quantity === null && (l.unit === null || l.unit === "")
+                        ? ""
+                        : fmtNum(locale, l.unitPrice, 2),
+                  },
+                ]
+              : []),
+            {
+              header: txt(locale, "colVat"),
+              align: "end",
+              numeric: true,
+              cell: (l) => fmtVatRate(locale, l.ratePercent),
+            },
+            {
+              header: lineTotalColumnHeader(locale, doc, issuer, lines),
+              align: "end",
+              numeric: true,
+              cell: (l) => fmtNum(locale, l.amount, 2),
+            },
+          ]}
+        />
+        <div class={ui.stack}>
+          <div class={vatTotalRowClass}>
+            <span class={ui.muted}>{txt(locale, "netTotal")}</span>
+            <Amount value={fmtMoney(locale, doc.totals.net)} />
+          </div>
+          <div class={vatTotalRowClass}>
+            <span class={ui.muted}>{txt(locale, "vatTotal")}</span>
+            <Amount value={fmtMoney(locale, doc.totals.vat)} />
+          </div>
+          <div
+            class={cn(
+              vatTotalRowClass,
+              "mt-1 border-t border-outline-variant pt-2.5 font-display text-lg font-[var(--kb-font-display-weight)]",
+            )}
+          >
+            <span>{txt(locale, "grandTotal")}</span>
+            <Amount value={fmtMoney(locale, doc.totals.gross)} />
+          </div>
+          {doc.totals.vatCzk !== null && (
+            <div class={cn(vatTotalRowClass, ui.small, ui.muted)}>
+              <span>{txt(locale, "vatCzkTotal")}</span>
+              <Amount value={fmtMoney(locale, doc.totals.vatCzk)} />
+            </div>
+          )}
+        </div>
+        {doc.statutoryNotes.length > 0 && [
+          <Separator />,
           <div class={ui.stack}>
             {[
-              <div class={vatTotalRowClass}>
-                <span class={ui.muted}>{txt(locale, "netTotal")}</span>
-                <Amount value={fmtMoney(locale, doc.totals.net)} />
-              </div>,
-              <div class={vatTotalRowClass}>
-                <span class={ui.muted}>{txt(locale, "vatTotal")}</span>
-                <Amount value={fmtMoney(locale, doc.totals.vat)} />
-              </div>,
-              <div
-                class={cn(
-                  vatTotalRowClass,
-                  "mt-1 border-t border-outline-variant pt-2.5 font-display text-lg font-[var(--kb-font-display-weight)]",
-                )}
-              >
-                <span>{txt(locale, "grandTotal")}</span>
-                <Amount value={fmtMoney(locale, doc.totals.gross)} />
-              </div>,
-              ...(doc.totals.vatCzk !== null
-                ? [
-                    <div class={cn(vatTotalRowClass, ui.small, ui.muted)}>
-                      <span>{txt(locale, "vatCzkTotal")}</span>
-                      <Amount value={fmtMoney(locale, doc.totals.vatCzk)} />
-                    </div>,
-                  ]
-                : []),
+              <span class={cn(ui.small, ui.muted)}>{txt(locale, "statutoryNotes")}</span>,
+              ...Arr.map(doc.statutoryNotes, (n) => <p class={ui.small}>{n.text}</p>),
             ]}
           </div>,
-          ...(doc.statutoryNotes.length > 0
-            ? [
-                <Separator />,
-                <div class={ui.stack}>
-                  {[
-                    <span class={cn(ui.small, ui.muted)}>{txt(locale, "statutoryNotes")}</span>,
-                    ...Arr.map(doc.statutoryNotes, (n) => <p class={ui.small}>{n.text}</p>),
-                  ]}
-                </div>,
-              ]
-            : []),
         ]}
       </section>
       <div class={ui.stack}>
-        {[
-          ...(doc.related.length > 0
-            ? [
-                <Card>
-                  <CardTitle title={txt(locale, "relatedDocs")} />
-                  <div class="flex flex-col gap-2">
-                    {Arr.map(doc.related, (rel) => (
-                      <a
-                        class="flex items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 no-underline hover:border-outline"
-                        href={href({ _tag: "Document", ws: slug, id: rel.id, tab: "preview" })}
-                      >
-                        {[
-                          <div class={ui.stack}>
-                            <span class={cn(ui.small, ui.muted)}>
-                              {textOf(
-                                t,
-                                I18n.enumText({ name: "documentRelation", value: rel.relation }),
-                              )}
-                            </span>
-                            <Mono value={rel.number} />
-                          </div>,
-                          kindBadge(locale, rel.kind),
-                        ]}
-                      </a>
-                    ))}
-                  </div>
-                </Card>,
-              ]
-            : []),
-          renderDeliveries(locale, doc, t),
-        ]}
+        {doc.related.length > 0 && (
+          <Card>
+            <CardTitle title={txt(locale, "relatedDocs")} />
+            <div class="flex flex-col gap-2">
+              {Arr.map(doc.related, (rel) => (
+                <a
+                  class="flex items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 no-underline hover:border-outline"
+                  href={href({ _tag: "Document", ws: slug, id: rel.id, tab: "preview" })}
+                >
+                  {[
+                    <div class={ui.stack}>
+                      <span class={cn(ui.small, ui.muted)}>
+                        {textOf(
+                          t,
+                          I18n.enumText({ name: "documentRelation", value: rel.relation }),
+                        )}
+                      </span>
+                      <Mono value={rel.number} />
+                    </div>,
+                    kindBadge(locale, rel.kind),
+                  ]}
+                </a>
+              ))}
+            </div>
+          </Card>
+        )}
+        {renderDeliveries(locale, doc, t)}
       </div>
     </div>
   );
@@ -2911,42 +2883,34 @@ const renderDocumentParties = (
 ) => (
   <div class="grid grid-cols-1 gap-4 border-y border-outline-variant py-3 @[540px]:grid-cols-2">
     <div class="flex flex-col gap-1">
-      {[
-        <span class="text-xs uppercase tracking-[0.04em] text-on-surface-variant">
-          {txt(locale, "issuerLabel")}
-        </span>,
-        <strong>{issuer?.name ?? workspaceName}</strong>,
-        ...(issuer !== undefined
-          ? [
-              <span class={ui.small}>{formatAddress(issuer.address)}</span>,
-              ...(issuer.ico !== null
-                ? [<span class={cn(ui.small, ui.mono)}>{`IČO ${issuer.ico}`}</span>]
-                : []),
-              ...(issuer.dic !== null
-                ? [<span class={cn(ui.small, ui.mono)}>{`DIČ ${issuer.dic}`}</span>]
-                : []),
-            ]
-          : []),
-      ]}
+      <span class="text-xs uppercase tracking-[0.04em] text-on-surface-variant">
+        {txt(locale, "issuerLabel")}
+      </span>
+      <strong>{issuer?.name ?? workspaceName}</strong>
+      {issuer !== undefined && (
+        <>
+          <span class={ui.small}>{formatAddress(issuer.address)}</span>
+          {issuer.ico !== null && <span class={cn(ui.small, ui.mono)}>{`IČO ${issuer.ico}`}</span>}
+          {issuer.dic !== null && <span class={cn(ui.small, ui.mono)}>{`DIČ ${issuer.dic}`}</span>}
+        </>
+      )}
     </div>
     <div class="flex flex-col gap-1">
-      {[
-        <span class="text-xs uppercase tracking-[0.04em] text-on-surface-variant">
-          {txt(locale, "customerLabel")}
-        </span>,
-        <strong>{contact?.name ?? "—"}</strong>,
-        ...(contact !== undefined
-          ? [
-              <span class={ui.small}>{formatAddress(contact.address)}</span>,
-              ...(contact.ico !== null
-                ? [<span class={cn(ui.small, ui.mono)}>{`IČO ${contact.ico}`}</span>]
-                : []),
-              ...(contact.dic !== null
-                ? [<span class={cn(ui.small, ui.mono)}>{`DIČ ${contact.dic}`}</span>]
-                : []),
-            ]
-          : []),
-      ]}
+      <span class="text-xs uppercase tracking-[0.04em] text-on-surface-variant">
+        {txt(locale, "customerLabel")}
+      </span>
+      <strong>{contact?.name ?? "—"}</strong>
+      {contact !== undefined && (
+        <>
+          <span class={ui.small}>{formatAddress(contact.address)}</span>
+          {contact.ico !== null && (
+            <span class={cn(ui.small, ui.mono)}>{`IČO ${contact.ico}`}</span>
+          )}
+          {contact.dic !== null && (
+            <span class={cn(ui.small, ui.mono)}>{`DIČ ${contact.dic}`}</span>
+          )}
+        </>
+      )}
     </div>
   </div>
 );

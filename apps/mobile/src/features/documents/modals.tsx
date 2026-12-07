@@ -149,8 +149,8 @@ export function RecordPaymentModal(props: {
         </>
       }
     >
-      {error !== null ? <Banner text={error} /> : null}
-      {props.showPtdNotice ? <Banner tone="info" text={t("documents.payment.ptdNotice")} /> : null}
+      {error !== null && <Banner text={error} />}
+      {props.showPtdNotice && <Banner tone="info" text={t("documents.payment.ptdNotice")} />}
       <Text variant="meta" color="onSurfaceVariant">
         {t("documents.payment.currencyFixed", { currency: props.currency })}
       </Text>
@@ -232,7 +232,7 @@ export function RemovePaymentModal(props: {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("documents.payment.removeBody")}
       </Text>
-      {props.hasTaxDocument ? (
+      {props.hasTaxDocument && (
         <Banner
           tone="warning"
           text={local({
@@ -240,7 +240,7 @@ export function RemovePaymentModal(props: {
             en: "The issued payment tax document stays issued and needs a credit note if wrong.",
           })}
         />
-      ) : null}
+      )}
       <TextField
         label={t("common.confirm.reasonLabel")}
         value={reason}
@@ -365,14 +365,14 @@ export function SendEmailModal(props: {
         ]}
         onChange={setPurpose}
       />
-      {purpose === "document" ? (
+      {purpose === "document" && (
         <SwitchRow
           label={t("documents.send.reminders")}
           description={t("documents.send.remindersHint")}
           value={reminders}
           onChange={setReminders}
         />
-      ) : null}
+      )}
       <Text variant="meta" color="onSurfaceVariant">
         {t("documents.send.attachPdf")}
       </Text>
@@ -609,7 +609,7 @@ export function CreditNoteModal(props: {
         </>
       }
     >
-      {error !== null ? <Banner text={error} /> : null}
+      {error !== null && <Banner text={error} />}
       <Banner tone="info" text={t("documents.creditNote.inheritsRate")} />
       <SegmentedChoice
         value={mode}
@@ -632,14 +632,14 @@ export function CreditNoteModal(props: {
         onChangeText={setCorrectedOn}
         placeholder="YYYY-MM-DD"
       />
-      {mode === "partial" ? (
+      {mode === "partial" && (
         <CreditNoteLineFields
           lines={props.parsedLines}
           currency={props.doc.totals.gross.currency}
           quantities={form.quantities}
           setQuantities={form.setQuantities}
         />
-      ) : null}
+      )}
       <ServerPreviewCard preview={preview} rows={TOTALS_ROWS} testID="credit-note-preview">
         {(value) => <PreviewTotalsRows totals={value.totals} testID="credit-note-preview" />}
       </ServerPreviewCard>

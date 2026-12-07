@@ -114,7 +114,7 @@ function WizardControls() {
     <div>
       <output>{step.tag}</output>
       <button type="button" aria-label="provider" onClick={() => wizard.choose("fakturoid")} />
-      {step.tag === "upload" ? (
+      {step.tag === "upload" && (
         <>
           <ImportUpload provider={step.provider} wizard={wizard} />
           <button type="button" aria-label="picker" onClick={wizard.addFiles} />
@@ -125,8 +125,8 @@ function WizardControls() {
             onClick={() => wizard.inspect(step.provider)}
           />
         </>
-      ) : null}
-      {step.tag === "lossy" ? (
+      )}
+      {step.tag === "lossy" && (
         <>
           <ImportLossyDialog
             provider={step.provider}
@@ -135,14 +135,14 @@ function WizardControls() {
           />
           <button type="button" aria-label="replace" onClick={() => wizard.replaceLossy(step)} />
         </>
-      ) : null}
-      {step.tag === "preview" ? (
+      )}
+      {step.tag === "preview" && (
         <>
           <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
           <button type="button" aria-label="exclude" onClick={() => wizard.toggle("payments")} />
           <button type="button" aria-label="execute" onClick={() => wizard.execute(step)} />
         </>
-      ) : null}
+      )}
     </div>
   );
 }

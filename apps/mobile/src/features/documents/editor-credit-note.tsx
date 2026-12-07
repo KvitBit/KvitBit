@@ -92,7 +92,7 @@ export function CreditNoteCreatorScreen() {
         />
       }
     >
-      {error !== null ? <Banner text={error} /> : null}
+      {error !== null && <Banner text={error} />}
       <Banner tone="info" text={t("documents.creditNote.inheritsRate")} />
 
       <Section
@@ -114,11 +114,11 @@ export function CreditNoteCreatorScreen() {
         </RemoteView>
       </Section>
 
-      {selectedDocRemote.state._tag === "Ready" ? (
+      {selectedDocRemote.state._tag === "Ready" && (
         <Section title={t("documents.editor.section.lines")}>
           <CreditSourceLines document={selectedDocRemote.state.value} locale={locale} />
         </Section>
-      ) : null}
+      )}
 
       <Card>
         <TextField

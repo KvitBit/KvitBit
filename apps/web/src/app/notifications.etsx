@@ -53,7 +53,7 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
               <Icon name="alert" />
               {ViewModels.systemNoticeText({ notice, locale: ctx.locale })}
             </span>
-            {notice.dismissible ? (
+            {notice.dismissible && (
               <Button
                 label=""
                 ariaLabel={t.t("notifications.systemNotice.dismiss")}
@@ -62,7 +62,7 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
                 small={true}
                 onClick={send(Message.DismissedSystemNotice({ key }))}
               />
-            ) : null}
+            )}
           </section>
         );
       })}
@@ -89,7 +89,7 @@ const InboxRow = ({
           data-unread={item.unread ? "true" : undefined}
         >
           <span class={ui.row}>
-            {item.unread ? [<span class="size-2 flex-none rounded-full bg-primary" />] : []}
+            {item.unread && <span class="size-2 flex-none rounded-full bg-primary" />}
             <span>{textOf(t, item.title)}</span>
           </span>
           <span class={cn(ui.small, ui.muted)}>{textOf(t, item.body)}</span>
@@ -196,19 +196,17 @@ export const NotificationBell = ({ model, ctx, send }: Props): Markup => {
           data-testid="notification-bell"
         >
           <Icon name="bell" />
-          {badge === undefined
-            ? []
-            : [
-                <span
-                  class="absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-error px-1 text-center text-xs leading-4.5 text-on-error"
-                  aria-hidden="true"
-                >
-                  {badge}
-                </span>,
-              ]}
+          {badge !== undefined && (
+            <span
+              class="absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-error px-1 text-center text-xs leading-4.5 text-on-error"
+              aria-hidden="true"
+            >
+              {badge}
+            </span>
+          )}
         </ActionButton>
       </UiButton>
-      {model.notifications.inboxOpen ? [<Inbox model={model} ctx={ctx} send={send} />] : []}
+      {model.notifications.inboxOpen && <Inbox model={model} ctx={ctx} send={send} />}
     </div>
   );
 };

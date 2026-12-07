@@ -34,7 +34,7 @@ export function AuthMethods({
 
   return (
     <View className="gap-3" testID="auth-methods">
-      {dividerLabel === undefined ? null : (
+      {dividerLabel !== undefined && (
         <View className="flex-row items-center gap-2.5">
           <View className="h-px flex-1 bg-outline-variant" />
           <Text variant="bodySmall" color="onSurfaceVariant">
@@ -44,8 +44,8 @@ export function AuthMethods({
         </View>
       )}
       <View className="gap-2">
-        {large.length > 0 ? <LargeMethodGroup items={large} isWide={isWide} /> : null}
-        {compact.length > 0 ? <CompactMethodRow items={compact} /> : null}
+        {large.length > 0 && <LargeMethodGroup items={large} isWide={isWide} />}
+        {compact.length > 0 && <CompactMethodRow items={compact} />}
       </View>
     </View>
   );

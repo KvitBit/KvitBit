@@ -383,21 +383,19 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             ],
           ]}
         />
-        {model.acceptFailure !== null
-          ? [<Banner text={failureMessage(t, model.acceptFailure)} tone="error" />]
-          : []}
-        {model.oauthError !== null
-          ? [
-              <Banner
-                text={oauthCopy({
-                  locale: ctx.locale,
-                  provider: model.oauthError.provider,
-                  key: model.oauthError.error,
-                })}
-                tone="error"
-              />,
-            ]
-          : []}
+        {model.acceptFailure !== null && (
+          <Banner text={failureMessage(t, model.acceptFailure)} tone="error" />
+        )}
+        {model.oauthError !== null && (
+          <Banner
+            text={oauthCopy({
+              locale: ctx.locale,
+              provider: model.oauthError.provider,
+              key: model.oauthError.error,
+            })}
+            tone="error"
+          />
+        )}
         {invitationActions(model, ctx, send, t, peek, wrongAccount)}
       </Card>
     </div>

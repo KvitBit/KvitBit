@@ -93,7 +93,7 @@ export function DangerZoneSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
       <Section title={t("settings.dangerZone.transfer")}>
         <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>

@@ -97,7 +97,7 @@ function ReminderOffsets({
           </View>
         )}
 
-        {editable ? (
+        {editable && (
           <View className="flex-row items-end gap-2">
             <View className="flex-1">
               <TextField
@@ -118,7 +118,7 @@ function ReminderOffsets({
               onPress={addOffset}
             />
           </View>
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -199,7 +199,7 @@ export function RemindersSection() {
             errorState={errorState}
           />
 
-          {editable ? (
+          {editable && (
             <Button
               testID="reminders-save"
               kind="filled"
@@ -207,7 +207,7 @@ export function RemindersSection() {
               busy={saving}
               onPress={() => forkFeatureEffect(handleSave())}
             />
-          ) : null}
+          )}
         </View>
       )}
     </RemoteView>

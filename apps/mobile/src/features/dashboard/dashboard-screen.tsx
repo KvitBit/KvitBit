@@ -117,7 +117,7 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
         choices={periodChoices}
         onChange={props.onSelectPreset}
       />
-      {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
+      {writable && <QuickActions ws={ws} onNavigate={onNavigate} />}
       <DashboardOverview
         state={props.dashboard}
         onRetry={props.onRetryDashboard}
@@ -161,7 +161,7 @@ export function DashboardContent(props: DashboardContentProps) {
 
   return (
     <View className="gap-4">
-      {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      {workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
       {body}
     </View>
   );
@@ -189,7 +189,7 @@ function GettingStarted({
           title={t("dashboard.quick.firstInvoice")}
           onPress={() => onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
         />
-        {canManageInvitations(workspace.role, workspace.closed) ? (
+        {canManageInvitations(workspace.role, workspace.closed) && (
           <ListRow
             leading={MailPlus}
             title={local({
@@ -198,7 +198,7 @@ function GettingStarted({
             })}
             onPress={() => onNavigate({ _tag: "Settings", ws, section: "team" })}
           />
-        ) : null}
+        )}
       </Card>
     </Section>
   );

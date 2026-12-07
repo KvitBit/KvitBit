@@ -49,6 +49,11 @@
       "includes": ["**", "!**/generated/**"]
     },
     {
+      "path": "./lint/no-noop-element-ternary.grit",
+      "resolutionKind": "config",
+      "includes": ["**", "!**/generated/**"]
+    },
+    {
       "path": "./lint/no-known-value-widening.grit",
       "resolutionKind": "config",
       "includes": ["**", "!**/generated/**"]
@@ -410,7 +415,8 @@
       "suspicious": {
         "noExplicitAny": "error",
         "noConsole": "error",
-        "noBitwiseOperators": "off"
+        "noBitwiseOperators": "off",
+        "noLeakedRender": "off"
       },
       "nursery": {
         "noUnsafeTypeAssertion": "error",

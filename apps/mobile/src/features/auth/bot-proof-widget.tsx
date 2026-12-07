@@ -67,9 +67,7 @@ export function BotProofWidget(props: {
           />
         </View>
       </View>
-      {state._tag === "Solved" ? null : (
-        <Icon icon={ShieldAlert} size={16} color="onSurfaceVariant" />
-      )}
+      {state._tag !== "Solved" && <Icon icon={ShieldAlert} size={16} color="onSurfaceVariant" />}
     </View>
   );
 }

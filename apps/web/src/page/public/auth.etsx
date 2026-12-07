@@ -1152,20 +1152,16 @@ const signUpForm = (
   const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
   return (
     <div class={authFormClass} data-slot="auth-form">
-      {invited !== undefined
-        ? [<Banner text={t.t("auth.signUp.invitationNote")} tone="info" />]
-        : []}
-      {model.invitation._tag === "Failed"
-        ? [
-            <Banner text={local(ctx.locale, "invitationUnavailable")} tone="error" />,
-            <Button
-              label={t.t("common.action.retry")}
-              onClick={send(Message.ClickedRetryInvitation())}
-              variant="secondary"
-            />,
-          ]
-        : []}
-      {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
+      {invited !== undefined && <Banner text={t.t("auth.signUp.invitationNote")} tone="info" />}
+      {model.invitation._tag === "Failed" && [
+        <Banner text={local(ctx.locale, "invitationUnavailable")} tone="error" />,
+        <Button
+          label={t.t("common.action.retry")}
+          onClick={send(Message.ClickedRetryInvitation())}
+          variant="secondary"
+        />,
+      ]}
+      {errorText !== null && <Banner text={errorText} tone="error" />}
       <TextField
         id="auth-signup-email"
         label={t.t("common.field.email")}
@@ -1322,43 +1318,43 @@ const signInForm = (
   errorText: string | null,
 ) => (
   <div class={authFormClass} data-slot="auth-form">
-    {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
-    {model.signInMethod === "passkey"
-      ? [<p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>]
-      : [
+    {errorText !== null && <Banner text={errorText} tone="error" />}
+    {model.signInMethod === "passkey" ? (
+      <p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>
+    ) : (
+      <>
+        <TextField
+          id="auth-signin-email"
+          label={t.t("common.field.email")}
+          type="email"
+          value={model.email}
+          onInput={(value) => send(Message.ChangedEmail({ value }))}
+          autocomplete="email"
+          required={true}
+          error={fieldIssue(t, model.submitFailure, "email")}
+        />
+        {model.signInMethod === "password" && (
           <TextField
-            id="auth-signin-email"
-            label={t.t("common.field.email")}
-            type="email"
-            value={model.email}
-            onInput={(value) => send(Message.ChangedEmail({ value }))}
-            autocomplete="email"
+            id="auth-signin-password"
+            label={t.t("common.field.password")}
+            type="password"
+            value={model.password}
+            onInput={(value) => send(Message.ChangedPassword({ value }))}
+            autocomplete="current-password"
             required={true}
-            error={fieldIssue(t, model.submitFailure, "email")}
-          />,
-          ...(model.signInMethod === "password"
-            ? [
-                <TextField
-                  id="auth-signin-password"
-                  label={t.t("common.field.password")}
-                  type="password"
-                  value={model.password}
-                  onInput={(value) => send(Message.ChangedPassword({ value }))}
-                  autocomplete="current-password"
-                  required={true}
-                  error={fieldIssue(t, model.submitFailure, "password")}
-                  labelAction={
-                    <a
-                      class="text-xs text-on-surface-variant no-underline hover:underline"
-                      href={href({ _tag: "ResetPassword" })}
-                    >
-                      {local(ctx.locale, "forgotLink")}
-                    </a>
-                  }
-                />,
-              ]
-            : []),
-        ]}
+            error={fieldIssue(t, model.submitFailure, "password")}
+            labelAction={
+              <a
+                class="text-xs text-on-surface-variant no-underline hover:underline"
+                href={href({ _tag: "ResetPassword" })}
+              >
+                {local(ctx.locale, "forgotLink")}
+              </a>
+            }
+          />
+        )}
+      </>
+    )}
     {model.signInMethod === "passkey" ? (
       <Button
         label={t.t("auth.signIn.withPasskey")}
@@ -1498,8 +1494,8 @@ const checkEmailView = (
       </div>
       <p class={ui.muted}>{t.t("auth.checkEmail.body", { email: model.email })}</p>
     </div>
-    {model.infoNotice !== null ? [<Banner text={model.infoNotice} tone="info" />] : []}
-    {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
+    {model.infoNotice !== null && <Banner text={model.infoNotice} tone="info" />}
+    {errorText !== null && <Banner text={errorText} tone="error" />}
     <Button
       label={t.t("auth.checkEmail.resend")}
       onClick={send(Message.ClickedResendEmail())}
@@ -1565,7 +1561,7 @@ const resetPasswordForm = (
     return (
       <div class={authFormClass} data-slot="auth-form">
         <h1>{t.t("auth.resetPassword.title")}</h1>
-        {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
+        {errorText !== null && <Banner text={errorText} tone="error" />}
         <TextField
           id="auth-reset-new"
           label={t.t("auth.resetPassword.newPassword")}
@@ -1601,7 +1597,7 @@ const resetPasswordForm = (
         <h1>{t.t("auth.resetPassword.title")}</h1>
         <p class={ui.muted}>{t.t("auth.resetPassword.requestBody")}</p>
       </div>
-      {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
+      {errorText !== null && <Banner text={errorText} tone="error" />}
       <TextField
         id="auth-reset-email"
         label={t.t("common.field.email")}

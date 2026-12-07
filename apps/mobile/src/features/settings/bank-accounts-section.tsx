@@ -87,9 +87,9 @@ export function BankAccountsSection() {
         const { draft } = editor;
         return (
           <View className="gap-4">
-            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
-            {replacementTarget === null ? null : (
+            {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+            {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+            {replacementTarget !== null && (
               <ReplacementCard accounts={accounts} target={replacementTarget} removal={removal} />
             )}
             <BankAccountList
@@ -98,9 +98,9 @@ export function BankAccountsSection() {
               editor={editor}
               removal={removal}
             />
-            {editable && draft !== null ? (
+            {editable && draft !== null && (
               <BankAccountForm draft={draft} editor={editor} errorState={errorState} />
-            ) : null}
+            )}
           </View>
         );
       }}
@@ -425,22 +425,22 @@ function BankAccountCard({
         </View>
         <Badge label={account.currency} tone="info" />
       </View>
-      {account.isDefault ? (
+      {account.isDefault && (
         <Badge
           label={t("settings.bankAccounts.default", {
             currency: account.currency,
           })}
           tone="success"
         />
-      ) : null}
-      {editable ? (
+      )}
+      {editable && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             kind="outlined"
             label={t("common.action.edit")}
             onPress={() => openEdit(account)}
           />
-          {account.isDefault ? null : (
+          {!account.isDefault && (
             <Button
               kind="text"
               label={t("settings.bankAccounts.makeDefault", {
@@ -457,7 +457,7 @@ function BankAccountCard({
             onPress={() => forkFeatureEffect(handleRemove(account))}
           />
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }

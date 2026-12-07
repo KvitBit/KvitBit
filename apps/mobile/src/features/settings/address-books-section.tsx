@@ -58,7 +58,7 @@ export function AddressBooksSection() {
       >
         {(setting) => <BackendLabel setting={setting} />}
       </RemoteView>
-      {canReadBooks ? (
+      {canReadBooks && (
         <AddressBookManager
           key={workspace.id}
           editable={!workspace.closed}
@@ -66,7 +66,7 @@ export function AddressBooksSection() {
           backendReady={backendSetting !== null}
           onBackendChanged={backend.reload}
         />
-      ) : null}
+      )}
     </Section>
   );
 }
@@ -148,19 +148,19 @@ function AddressBookManager({
 
   return (
     <>
-      {editable ? (
+      {editable && (
         <Button
           label={local({ cs: "Připojit adresář", en: "Connect address book" })}
           onPress={() => select({ kind: "new" })}
         />
-      ) : null}
-      {canSwitch && activeBookId !== null ? (
+      )}
+      {canSwitch && activeBookId !== null && (
         <BackendSwitchButton
           {...backendSwitch}
           use={() => backendSwitch.use(null)}
           label={local({ cs: "Použít vestavěný adresář", en: "Use the built-in address book" })}
         />
-      ) : null}
+      )}
       <RemoteView
         state={books.state}
         onRetry={books.reload}
@@ -192,7 +192,7 @@ function AddressBookManager({
           )
         }
       </RemoteView>
-      {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
+      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
     </>
   );
 }
@@ -298,7 +298,7 @@ function BackendSwitchButton({
 }: BackendSwitch & { readonly label: string }) {
   return (
     <>
-      {error === null ? null : <Banner text={error} tone="error" />}
+      {error !== null && <Banner text={error} tone="error" />}
       <Button kind="outlined" label={label} disabled={busy} onPress={use} />
     </>
   );
@@ -331,7 +331,7 @@ function AddressBookDetail({
   return (
     <>
       <BackToBooks onPress={actions.onCancel} />
-      {backendSwitch === null ? null : (
+      {backendSwitch !== null && (
         <BackendSwitchButton
           {...backendSwitch}
           label={local({ cs: "Použít jako zdroj kontaktů", en: "Use as contact source" })}
@@ -388,9 +388,9 @@ function AddressBookDetailSkeleton({
           <Skeleton className="h-20 w-full" />
           <Skeleton className={hasCredentials ? "h-24 w-full" : "h-20 w-full"} />
           <Skeleton className="h-20 w-full" />
-          {hasCredentials ? <Skeleton className="h-12 w-64" /> : null}
+          {hasCredentials && <Skeleton className="h-12 w-64" />}
           <Skeleton className="h-12 w-28" />
-          {removable ? <Skeleton className="h-12 w-40" /> : null}
+          {removable && <Skeleton className="h-12 w-40" />}
         </View>
       ) : (
         <>
@@ -416,7 +416,7 @@ function AddressBookEditor({
   const mutation = useAddressBookMutation(book, actions.onComplete, actions.onSaving);
   return (
     <View className="gap-3">
-      {mutation.error.banner !== null ? <Banner text={mutation.error.banner} tone="error" /> : null}
+      {mutation.error.banner !== null && <Banner text={mutation.error.banner} tone="error" />}
       <AddressBookForm
         book={book}
         busy={mutation.busy}
@@ -427,12 +427,12 @@ function AddressBookEditor({
         onDirty={actions.onDirty}
         onCancel={actions.onCancel}
       />
-      {mutation.error.staleRevision && onReload !== undefined ? (
+      {mutation.error.staleRevision && onReload !== undefined && (
         <ReloadDetails
           onReload={onReload}
           disabled={reloading === true || mutation.busy !== null}
         />
-      ) : null}
+      )}
     </View>
   );
 }

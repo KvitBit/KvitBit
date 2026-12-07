@@ -64,7 +64,7 @@ export function OnboardingScreen(props: { readonly initialStep?: number }) {
       <Text variant="labelMedium" color="onSurfaceVariant">
         {t("onboarding.wizard.stepOf", { step, steps: TOTAL_STEPS })}
       </Text>
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
       {steps[step]}
       <View className="flex-row items-center gap-1 opacity-60">
         <Building2 size={14} />
@@ -96,7 +96,7 @@ function WizardFooter({
   const { t } = useI18n();
   return (
     <>
-      {canGoBack ? (
+      {canGoBack && (
         <Button
           kind="outlined"
           label={t("common.action.back")}
@@ -104,7 +104,7 @@ function WizardFooter({
           disabled={busy}
           testID="onboarding-back"
         />
-      ) : null}
+      )}
       {step < TOTAL_STEPS ? (
         <Button
           label={t("common.action.next")}
@@ -347,9 +347,9 @@ function BankStep({
             supporting={t("common.state.optional")}
             disabled={busy}
           />
-          {Str.trim(iban).length === 0 ? (
+          {Str.trim(iban).length === 0 && (
             <Banner tone="warning" text={t("onboarding.wizard.bank.noQrWarning")} />
-          ) : null}
+          )}
         </Card>
       </Section>
 
@@ -363,11 +363,11 @@ function BankStep({
               numbers: defaultSeriesPreview(taxRegime),
             })}
           </Text>
-          {showUnsavedNotice ? (
+          {showUnsavedNotice && (
             <Text variant="meta" color="onSurfaceVariant">
               {t("onboarding.wizard.nothingSaved")}
             </Text>
-          ) : null}
+          )}
         </Card>
       </Section>
     </>

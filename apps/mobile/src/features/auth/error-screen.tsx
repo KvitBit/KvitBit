@@ -22,11 +22,11 @@ export function ErrorScreen(props: { readonly kind: ErrorKind; readonly requestI
   return (
     <Screen title={t(titleKey)} maxWidth="narrow">
       <EmptyState title={t(titleKey)} body={t(bodyKey)} action={action} />
-      {props.kind === "server" && props.requestId !== undefined && props.requestId.length > 0 ? (
+      {props.kind === "server" && props.requestId !== undefined && props.requestId.length > 0 && (
         <Text variant="meta" color="onSurfaceVariant" align="center">
           {t("public.error.server.requestId", { requestId: props.requestId })}
         </Text>
-      ) : null}
+      )}
     </Screen>
   );
 }

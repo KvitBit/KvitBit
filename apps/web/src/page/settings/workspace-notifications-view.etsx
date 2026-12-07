@@ -50,18 +50,14 @@ const viewOverrideCell = (
     <span class={cn(ui.small, ui.muted)} data-source={cell.inherited ? "inherited" : "override"}>
       {textOf(t, cell.source)}
     </span>
-    {cell.inherited || cell.locked
-      ? []
-      : [
-          <Button
-            label={t.t("workspace.notifications.reset")}
-            small={true}
-            variant="ghost"
-            onClick={send(
-              Message.ClickedResetOverride({ topic: row.topic, channel: cell.channel }),
-            )}
-          />,
-        ]}
+    {!cell.inherited && !cell.locked && (
+      <Button
+        label={t.t("workspace.notifications.reset")}
+        small={true}
+        variant="ghost"
+        onClick={send(Message.ClickedResetOverride({ topic: row.topic, channel: cell.channel }))}
+      />
+    )}
   </div>
 );
 
@@ -150,7 +146,7 @@ const viewDraft = (
             onToggle={() => send(Message.ToggledWebhookDraftTopic({ topic }))}
           />
         ))}
-        {topicsError === undefined ? [] : [<Banner tone="error" text={topicsError} />]}
+        {topicsError !== undefined && <Banner tone="error" text={topicsError} />}
       </fieldset>
       <CardActions>
         <Button
@@ -183,14 +179,12 @@ const viewWebhook = (
         )}
       </span>
       <Badge label={textOf(t, row.status)} tone={row.failing ? "error" : "neutral"} />
-      {test?.id === row.id
-        ? [
-            <Banner
-              tone={test.result.delivered ? "info" : "error"}
-              text={textOf(t, ViewModels.webhookTestText(test.result))}
-            />,
-          ]
-        : []}
+      {test?.id === row.id && (
+        <Banner
+          tone={test.result.delivered ? "info" : "error"}
+          text={textOf(t, ViewModels.webhookTestText(test.result))}
+        />
+      )}
       <Checkbox
         id={`kb-webhook-enabled-${row.id}`}
         label={t.t("workspace.webhooks.enabled")}
@@ -307,9 +301,9 @@ const viewWebhooks = (model: Model, send: Send<Message>, t: T): Markup => {
         ]}
       />
       <p class={ui.muted}>{t.t("workspace.webhooks.intro")}</p>
-      {form.draft === null ? [] : [viewDraft(form, form.draft, send, t)]}
+      {form.draft !== null && viewDraft(form, form.draft, send, t)}
       {viewWebhookList(model, send, t)}
-      {form.secret === null ? [] : [viewSecretDialog(form.secret, send, t)]}
+      {form.secret !== null && viewSecretDialog(form.secret, send, t)}
       {Option.match(deleting, {
         onNone: () => [],
         onSome: (w) => [viewDeleteDialog(w.name, send, t)],
@@ -327,7 +321,7 @@ export const viewNotificationsSection: {
   return (
     <div class={ui.stack}>
       {viewOverrides(model, send, t)}
-      {manage ? [viewWebhooks(model, send, t)] : []}
+      {manage && viewWebhooks(model, send, t)}
     </div>
   );
 });

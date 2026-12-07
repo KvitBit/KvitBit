@@ -76,8 +76,8 @@ export function RefreshSourceContact({
         onPress={refresh}
         busy={busy}
       />
-      {error === null ? null : <ProviderError error={error} retry={refresh} />}
-      {status === null ? null : (
+      {error !== null && <ProviderError error={error} retry={refresh} />}
+      {status !== null && (
         <Banner tone={status === "missing" ? "warning" : "info"} text={local(copy[status])} />
       )}
     </View>

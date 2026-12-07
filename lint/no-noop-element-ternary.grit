@@ -1,0 +1,79 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Ban ternaries in JSX children where one branch is a noop (`null`,
+// `undefined`, `false`, or `[]`). Use `condition && <Element />` (or direct
+// JSX children instead of `{[...(cond ? [] : [<El />])]}`).
+file($name, $body) where {
+  $name <: r".*\.tsx$",
+  $body <: r"(?s).*\?.*:.*",
+  $body <: contains bubble or {
+    JsxExpressionChild(expression=or {
+      `$condition ? $consequent : $alternate` as $conditional,
+      `($condition ? $consequent : $alternate)` as $conditional
+    }) where {
+      or {
+        and {
+          $consequent <: or {
+            `null`,
+            `undefined`,
+            `false`,
+            `[]`
+          },
+          not $alternate <: or {
+            `null`,
+            `undefined`,
+            `false`,
+            `[]`
+          }
+        },
+        and {
+          $alternate <: or {
+            `null`,
+            `undefined`,
+            `false`,
+            `[]`
+          },
+          not $consequent <: or {
+            `null`,
+            `undefined`,
+            `false`,
+            `[]`
+          }
+        }
+      },
+      register_diagnostic(span=$conditional, message="[no-noop-element-ternary] Use `condition && <Element />` instead of a ternary with a noop branch (`null`, `undefined`, `false`, or `[]`).", severity="error")
+    },
+    `$condition ? $consequent : $alternate` as $conditional where {
+      $conditional <: within JsxExpressionChild(),
+      not $conditional <: within JsxExpressionChild(expression=or {
+        $conditional,
+        `($conditional)`
+      }),
+      not $conditional <: within JsxExpressionAttributeValue(),
+      or {
+        and {
+          $consequent <: `[]`,
+          $alternate <: JsArrayExpression() where {
+            $alternate <: contains or {
+              JsxElement(),
+              JsxSelfClosingElement(),
+              JsxFragment()
+            }
+          }
+        },
+        and {
+          $alternate <: `[]`,
+          $consequent <: JsArrayExpression() where {
+            $consequent <: contains or {
+              JsxElement(),
+              JsxSelfClosingElement(),
+              JsxFragment()
+            }
+          }
+        }
+      },
+      register_diagnostic(span=$conditional, message="[no-noop-element-ternary] Use `condition && <Element />` instead of a ternary with an empty array branch `[]`.", severity="error")
+    }
+  }
+}

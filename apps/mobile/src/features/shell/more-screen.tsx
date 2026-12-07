@@ -109,15 +109,15 @@ function WorkspaceSwitcher() {
           chevron={false}
           trailing={switcherOpen === true ? "▲" : "▼"}
         />
-        {switcherOpen === true ? (
+        {switcherOpen === true && (
           <View className="gap-2 pt-2">
-            {workspaces.length > 3 ? (
+            {workspaces.length > 3 && (
               <TextField
                 label={t("shell.workspaceSwitcher.search")}
                 value={search}
                 onChangeText={setSearch}
               />
-            ) : null}
+            )}
             {visibleWorkspaces.length === 0 ? (
               <Text variant="meta" color="onSurfaceVariant">
                 {t("shell.workspaceSwitcher.empty")}
@@ -135,7 +135,7 @@ function WorkspaceSwitcher() {
               />
             </View>
           </View>
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -240,7 +240,7 @@ export function MoreScreen() {
 
   return (
     <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
-      {workspace.closed ? <Banner text={t("shell.closedWorkspace")} tone="warning" /> : null}
+      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
 
       <WorkspaceSwitcher />
 

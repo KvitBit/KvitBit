@@ -73,11 +73,11 @@ export function TeamSection() {
 
   return (
     <View className="gap-4">
-      {canInvite ? null : <Banner text={i18n.t("settings.readOnly")} tone="info" />}
-      {mutation.errorState.banner === null ? null : (
+      {!canInvite && <Banner text={i18n.t("settings.readOnly")} tone="info" />}
+      {mutation.errorState.banner !== null && (
         <Banner text={mutation.errorState.banner} tone="error" />
       )}
-      {canInvite ? (
+      {canInvite && (
         <InviteForm
           draft={draft}
           choices={choices}
@@ -99,7 +99,7 @@ export function TeamSection() {
             )
           }
         />
-      ) : null}
+      )}
       <TeamMembers
         remote={lists.members}
         actions={actions}
@@ -107,9 +107,9 @@ export function TeamSection() {
         choices={choices}
         busyId={mutation.busyId}
       />
-      {canInvite ? (
+      {canInvite && (
         <TeamInvitations remote={lists.invitations} actions={actions} busyId={mutation.busyId} />
-      ) : null}
+      )}
       <LeaveWorkspace
         actions={actions}
         busy={mutation.busyId === "leave"}
@@ -425,10 +425,10 @@ function TeamMember(props: {
             {member.email}
           </Text>
         </View>
-        {isSelf ? <Badge label={t("settings.team.you")} tone="info" /> : null}
+        {isSelf && <Badge label={t("settings.team.you")} tone="info" />}
         <Badge label={t(`enum.role.${member.role}`)} tone="neutral" />
       </View>
-      {manageable ? (
+      {manageable && (
         <View className="gap-2 pt-1">
           <SegmentedChoice<InvitationRole>
             label={t("settings.team.changeRole")}
@@ -446,7 +446,7 @@ function TeamMember(props: {
             onPress={() => forkFeatureEffect(handleRemoveMember(actions, reload, member))}
           />
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -510,7 +510,7 @@ function TeamInvitation(props: {
           tone={pending ? "info" : "warning"}
         />
       </View>
-      {pending ? (
+      {pending && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             kind="outlined"
@@ -527,7 +527,7 @@ function TeamInvitation(props: {
             onPress={() => forkFeatureEffect(handleRevokeInvitation(actions, reload, inv))}
           />
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }

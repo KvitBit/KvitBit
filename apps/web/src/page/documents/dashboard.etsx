@@ -373,12 +373,9 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             {renderRecentActivity(locale, slug, dashData?.recentActivity)}
           </div>
           <div class={ui.stack}>
-            {[
-              renderMostOverdue(locale, slug, dashData?.overdueDocuments),
-              ...(model.checklistHidden
-                ? []
-                : renderChecklist(send, locale, slug, canCreateDraft, recentData)),
-            ]}
+            {renderMostOverdue(locale, slug, dashData?.overdueDocuments)}
+            {!model.checklistHidden &&
+              renderChecklist(send, locale, slug, canCreateDraft, recentData)}
           </div>
         </div>,
       ]}
@@ -503,7 +500,7 @@ const renderChecklist = (
                     : "border-outline text-on-surface-variant",
                 )}
               >
-                {item.done ? [<Icon name="check" size={14} />] : []}
+                {item.done && <Icon name="check" size={14} />}
               </span>
               <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                 <strong>{item.title}</strong>
@@ -582,16 +579,11 @@ const renderOverdueRow = (
           {linkLabel}
         </a>
         <div class={ui.row}>
-          {dueOn === null
-            ? []
-            : [
-                <time
-                  class={cn(ui.small, ui.muted)}
-                  use={(builder) => builder.attr("datetime", dueOn)}
-                >
-                  {txt(locale, "dueLabel", { date: fmtDate(locale, dueOn) })}
-                </time>,
-              ]}
+          {dueOn !== null && (
+            <time class={cn(ui.small, ui.muted)} use={(builder) => builder.attr("datetime", dueOn)}>
+              {txt(locale, "dueLabel", { date: fmtDate(locale, dueOn) })}
+            </time>
+          )}
           <Badge label={t("common.time.daysOverdue", { count: doc.daysOverdue })} tone="overdue" />
         </div>
       </div>

@@ -283,7 +283,7 @@ export function TaxRegimeSection() {
               taxRegimeHistory={parsed.taxRegimeHistory}
             />
 
-            {editable ? (
+            {editable && (
               <TaxRegimeChangeForm
                 selectedRegime={selectedRegime}
                 setSelectedRegime={setSelectedRegime}
@@ -294,7 +294,7 @@ export function TaxRegimeSection() {
                 unchanged={selectedRegime === parsed.taxRegime}
                 onSubmit={() => changeRegime(parsed.revision)}
               />
-            ) : null}
+            )}
           </View>
         );
       }}

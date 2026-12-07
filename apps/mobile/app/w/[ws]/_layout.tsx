@@ -51,7 +51,7 @@ export function WorkspaceTabs() {
   return (
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
-      {isWide ? <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} /> : null}
+      {isWide && <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} />}
       <View className="min-w-0 flex-1">
         <Tabs
           backBehavior="history"

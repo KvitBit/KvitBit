@@ -74,7 +74,7 @@ function ImportDone({
           ))}
         </View>
       </Card>
-      {result.warnings.length > 0 ? (
+      {result.warnings.length > 0 && (
         <View className="gap-2">
           <Banner
             text={
@@ -90,7 +90,7 @@ function ImportDone({
             onPress={() => wizard.share(result)}
           />
         </View>
-      ) : null}
+      )}
       <Button
         label={copy.invoices}
         icon={ArrowRight}
@@ -136,7 +136,7 @@ function Wizard() {
   const wizard = useImportWizard();
   return (
     <View className="gap-4">
-      {wizard.error === null ? null : <Banner text={wizard.error} />}
+      {wizard.error !== null && <Banner text={wizard.error} />}
       <WizardStep wizard={wizard} />
     </View>
   );

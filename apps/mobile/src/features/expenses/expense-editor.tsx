@@ -39,7 +39,7 @@ export function ExpenseEditor(props: ExpenseEditorProps) {
   const { t } = useI18n();
   return (
     <>
-      {bannerError === null ? null : <Banner text={bannerError} />}
+      {bannerError !== null && <Banner text={bannerError} />}
       {rejectedReceipts}
       <SegmentedChoice
         label={t("common.field.status")}
@@ -75,7 +75,7 @@ export function ExpenseEditorFooter({
   const { t } = useI18n();
   return (
     <>
-      {isNew ? null : <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />}
+      {!isNew && <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />}
       <Button
         label={t("common.action.save")}
         busy={saving}
@@ -176,7 +176,7 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
         ]}
         onChange={(deductibilityMode) => setForm((f) => ({ ...f, deductibilityMode }))}
       />
-      {form.deductibilityMode !== "partial" ? null : (
+      {form.deductibilityMode === "partial" && (
         <TextField
           label={local({ cs: "Procento odpočtu (1–99)", en: "Deductible % (1–99)" })}
           keyboardType="number-pad"
@@ -220,12 +220,12 @@ function ExpenseVatFields({ form, setForm, errMsg }: FormSectionProps) {
       {Arr.map(form.vatRows, (row, idx) => (
         <ExpenseVatRow key={row.id} row={row} idx={idx} setForm={setForm} errMsg={errMsg} />
       ))}
-      {vatDiff !== null && vatDiff !== 0 ? (
+      {vatDiff !== null && vatDiff !== 0 && (
         <Banner
           tone="warning"
           text={t("expenses.editor.difference", { amount: `${vatDiff} ${form.currency}` })}
         />
-      ) : null}
+      )}
     </Section>
   );
 }

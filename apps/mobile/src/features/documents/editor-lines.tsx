@@ -132,20 +132,20 @@ function EditorLine({
       </View>
 
       <EditorLineVat controls={controls} line={line} />
-      {lineCalc !== undefined ? (
+      {lineCalc !== undefined && (
         <EditorLineTotal
           lineCalc={lineCalc}
           showVat={controls.showVat}
           pricesIncludeVat={controls.pricesIncludeVat}
           currency={currency}
         />
-      ) : null}
+      )}
 
-      {lineError !== undefined ? (
+      {lineError !== undefined && (
         <Text variant="bodySmall" color="error">
           {lineError}
         </Text>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -193,7 +193,7 @@ function EditorLineHeader({
         {`#${index + 1}`}
       </Text>
       <View className="flex-row items-center gap-1">
-        {canPickPrice ? (
+        {canPickPrice && (
           <Button
             kind="text"
             icon={BookOpen}
@@ -201,8 +201,8 @@ function EditorLineHeader({
             testID={`editor-line-pricelist-${index}`}
             onPress={() => pickPrice(lineKey)}
           />
-        ) : null}
-        {canRemoveLine ? (
+        )}
+        {canRemoveLine && (
           <Button
             kind="text"
             icon={Trash2}
@@ -210,7 +210,7 @@ function EditorLineHeader({
             testID={`editor-line-remove-${index}`}
             onPress={() => removeLine(lineKey)}
           />
-        ) : null}
+        )}
       </View>
     </View>
   );

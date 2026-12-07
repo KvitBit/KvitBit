@@ -64,7 +64,7 @@ function SegmentedChoice<T extends string>(props: {
 }) {
   return (
     <div>
-      {props.label !== undefined ? <span>{props.label}</span> : null}
+      {props.label !== undefined && <span>{props.label}</span>}
       {Arr.map(props.choices, (c) => (
         <button
           key={c.value}
@@ -164,7 +164,7 @@ function SwitchRow(props: {
   return (
     <label>
       <span>{props.label}</span>
-      {props.description !== undefined ? <span>{props.description}</span> : null}
+      {props.description !== undefined && <span>{props.description}</span>}
       <input
         type="checkbox"
         checked={props.value}
@@ -197,8 +197,8 @@ function TextField(props: {
         onChange={(e) => props.onChangeText(e.target.value)}
       />
       {props.trailing}
-      {(props.error ?? "") !== "" ? <span>{props.error}</span> : null}
-      {(props.supporting ?? "") !== "" ? <span>{props.supporting}</span> : null}
+      {(props.error ?? "") !== "" && <span>{props.error}</span>}
+      {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
     </div>
   );
 }
@@ -228,7 +228,7 @@ function Screen(props: {
 }) {
   return (
     <div>
-      {props.title !== undefined ? <h1>{props.title}</h1> : null}
+      {props.title !== undefined && <h1>{props.title}</h1>}
       {props.actions}
       {props.children}
       {props.footer}
@@ -247,11 +247,11 @@ function Banner(props: {
   return (
     <div role="alert">
       <span>{props.text}</span>
-      {props.action !== undefined ? (
+      {props.action !== undefined && (
         <button type="button" onClick={props.action.onPress}>
           {props.action.label}
         </button>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -274,12 +274,12 @@ function EmptyState(props: {
   return (
     <div>
       <span>{props.title}</span>
-      {props.body !== undefined ? <span>{props.body}</span> : null}
-      {props.action !== undefined ? (
+      {props.body !== undefined && <span>{props.body}</span>}
+      {props.action !== undefined && (
         <button type="button" onClick={props.action.onPress}>
           {props.action.label}
         </button>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -310,16 +310,16 @@ function ListRow(props: {
         <button type="button" onClick={props.onPress}>
           <span>{props.title}</span>
           {subtitle}
-          {props.trailing !== undefined ? <span>{props.trailing}</span> : null}
-          {props.trailingSub !== undefined ? <span>{props.trailingSub}</span> : null}
+          {props.trailing !== undefined && <span>{props.trailing}</span>}
+          {props.trailingSub !== undefined && <span>{props.trailingSub}</span>}
           {props.badge}
         </button>
       ) : (
         <>
           <span>{props.title}</span>
           {subtitle}
-          {props.trailing !== undefined ? <span>{props.trailing}</span> : null}
-          {props.trailingSub !== undefined ? <span>{props.trailingSub}</span> : null}
+          {props.trailing !== undefined && <span>{props.trailing}</span>}
+          {props.trailingSub !== undefined && <span>{props.trailingSub}</span>}
           {props.badge}
         </>
       )}
@@ -354,7 +354,7 @@ function Section(props: {
 }) {
   return (
     <section>
-      {props.title !== undefined ? <h2>{props.title}</h2> : null}
+      {props.title !== undefined && <h2>{props.title}</h2>}
       {props.action}
       {props.children}
     </section>

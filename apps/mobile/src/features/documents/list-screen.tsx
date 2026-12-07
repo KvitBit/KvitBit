@@ -254,11 +254,11 @@ function DocumentsList({
           value={overdue === true}
           onChange={(checked) => setOverdue(checked ? true : undefined)}
         />
-        {hasFilters ? (
+        {hasFilters && (
           <View className="items-end">
             <Button kind="text" label={t("common.action.clearFilters")} onPress={clearFilters} />
           </View>
-        ) : null}
+        )}
       </Card>
 
       <RemoteView
@@ -321,7 +321,7 @@ function DocumentListResults({
           <DocumentRow key={doc.id} doc={doc} workspaceSlug={workspaceSlug} t={t} locale={locale} />
         ))}
       </Card>
-      {list.hasMore ? (
+      {list.hasMore && (
         <Button
           kind="outlined"
           label={t("common.action.loadMore")}
@@ -329,7 +329,7 @@ function DocumentListResults({
           disabled={list.refreshing}
           onPress={loadMore}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -405,13 +405,13 @@ function DocumentListEmpty({
           ? { action: { label: t("documents.list.empty.cta"), onPress: createInvoice } }
           : {})}
       />
-      {canImportData(workspace.role) && !workspace.closed ? (
+      {canImportData(workspace.role) && !workspace.closed && (
         <Button
           kind="text"
           label={t("settings.nav.importData")}
           onPress={() => navigate({ _tag: "Settings", ws: workspace.slug, section: "importData" })}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -446,12 +446,10 @@ function DocumentRow({
       leading={doc.locked ? Lock : Search}
       badge={
         <View className="flex-row flex-wrap justify-end gap-1">
-          {doc.kind !== "invoice" ? <Badge label={kind.label} tone={kind.tone} /> : null}
+          {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
           <Badge label={status.label} tone={status.tone} />
-          {doc.status === "issued" ? (
-            <Badge label={settlement.label} tone={settlement.tone} />
-          ) : null}
-          {doc.locked ? <Badge label={t("enum.badge.locked")} tone="neutral" /> : null}
+          {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
+          {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
         </View>
       }
       onPress={() => navigate({ _tag: "Document", ws: workspaceSlug, id: doc.id, tab: "preview" })}

@@ -94,7 +94,7 @@ export function AccountScreen(props: {
         ]}
       />
 
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
 
       {tabs[props.tab]}
     </Screen>
@@ -153,12 +153,12 @@ function AccountProfile({
 
       <Section title={t("account.profile.email")}>
         <Card>
-          {email === null ? null : (
+          {email !== null && (
             <Text variant="bodyMedium" color="onSurfaceVariant">
               {email}
             </Text>
           )}
-          {emailChangeSent === null ? null : (
+          {emailChangeSent !== null && (
             <Banner
               tone="info"
               text={t("account.profile.emailChangeSent", { email: emailChangeSent })}
@@ -240,7 +240,7 @@ function AccountAppearance() {
             { value: "high", label: text(enumText({ name: "themeContrast", value: "high" })) },
           ]}
         />
-        {appTheme.dynamicAvailable ? (
+        {appTheme.dynamicAvailable && (
           <SwitchRow
             label={t("account.appearance.dynamicColor")}
             description={t("account.appearance.dynamicColorHint")}
@@ -249,7 +249,7 @@ function AccountAppearance() {
               appTheme.setPreference({ ...appTheme.preference, dynamicColor })
             }
           />
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -516,7 +516,7 @@ function SessionRow({
           s.current ? <Badge tone="info" label={t("account.security.thisDevice")} /> : undefined
         }
       />
-      {s.current ? null : (
+      {!s.current && (
         <View className="flex-row justify-end gap-2">
           <Button
             kind="text"

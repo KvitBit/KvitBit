@@ -53,7 +53,7 @@ function QuietHoursSection(props: NotificationTimingViewProps) {
         value={quiet.enabled}
         onChange={(enabled) => props.onQuietCommit({ ...quiet, enabled })}
       />
-      {quiet.enabled ? (
+      {quiet.enabled && (
         <View className="gap-2">
           <View className="flex-row gap-2">
             <View className="flex-1">
@@ -71,14 +71,14 @@ function QuietHoursSection(props: NotificationTimingViewProps) {
               />
             </View>
           </View>
-          {props.quietError === null ? null : <Banner tone="error" text={text(props.quietError)} />}
+          {props.quietError !== null && <Banner tone="error" text={text(props.quietError)} />}
           <Button
             label={t("common.action.save")}
             kind="tonal"
             onPress={() => props.onQuietCommit(quiet)}
           />
         </View>
-      ) : null}
+      )}
     </Section>
   );
 }
@@ -112,9 +112,7 @@ export function NotificationTimingView(props: NotificationTimingViewProps) {
   const zones = timeZoneOptions({ supported: supportedTimeZones(), current: props.timeZone });
   return (
     <>
-      {props.error === null ? null : (
-        <Banner tone="error" text={text(describeError(props.error).text)} />
-      )}
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       <Section title={t("account.notifications.timeZone")}>
         <SearchableSelect
           label={t("account.notifications.timeZone")}

@@ -37,9 +37,7 @@ export function WorkspaceOverridesView(props: {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("workspace.notifications.intro")}
       </Text>
-      {props.error === null ? null : (
-        <Banner tone="error" text={text(describeError(props.error).text)} />
-      )}
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
       {Arr.map(props.rows, (row) => (
         <Section key={row.topic} title={text(row.label)}>
           {Arr.map(row.cells, (cell) => {
@@ -53,7 +51,7 @@ export function WorkspaceOverridesView(props: {
                   disabled={cell.locked || props.busy}
                   onChange={(enabled) => props.onToggle(intent, enabled)}
                 />
-                {cell.inherited ? null : (
+                {!cell.inherited && (
                   <View className="flex-row items-center gap-2">
                     <Button
                       label={t("workspace.notifications.reset")}
@@ -117,7 +115,7 @@ export function WorkspaceNotifications() {
           );
         }}
       </RemoteView>
-      {canManageWebhooks(workspace.role) ? <WebhooksPanel workspaceId={workspace.id} /> : null}
+      {canManageWebhooks(workspace.role) && <WebhooksPanel workspaceId={workspace.id} />}
     </View>
   );
 }
