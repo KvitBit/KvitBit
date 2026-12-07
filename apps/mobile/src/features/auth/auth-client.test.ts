@@ -424,7 +424,7 @@ describe("AuthClient", () => {
     const client = makeAuthClient({
       auth: (path) => {
         order.push(`auth:${path}`);
-        return Promise.resolve({ ok: true, status: 200, body: {}, setAuthToken: null });
+        return Promise.resolve({ ok: true, status: 200, body: {}, token: null });
       },
       signedIn: () => Promise.resolve(true),
       refresh: () => Promise.resolve(undefined),
@@ -432,11 +432,7 @@ describe("AuthClient", () => {
         order.push("clear");
         return Promise.resolve(undefined);
       },
-      passkeyBridge: {
-        supported: () => false,
-        create: () => Promise.resolve({ _tag: "Unsupported" }),
-        get: () => Promise.resolve({ _tag: "Unsupported" }),
-      },
+      passkeyBridge: unavailablePasskeys,
       beforeSignOut: () => {
         order.push("beforeSignOut");
         return Promise.reject(new Error("network down"));

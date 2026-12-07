@@ -3024,11 +3024,10 @@ describe("verify-deploy-config: push configuration", () => {
     });
     expect(adcResolved.ok).toBe(true);
     if (!adcResolved.ok) return;
-    const adcSender = await Effect.runPromise(
-      Effect.service(PushSender).pipe(
-        Effect.provide(makePushLayers({ env: "production", resolved: adcResolved.value })),
-        Effect.scoped,
-      ),
+    const adcSender = await Effect.service(PushSender).pipe(
+      Effect.provide(makePushLayers({ env: "production", resolved: adcResolved.value })),
+      Effect.scoped,
+      Effect.runPromise,
     );
     expect(adcSender.enabled).toBe(true);
     expect(adcSender.transports).toEqual({ fcm: true, webPush: false });
@@ -3091,15 +3090,19 @@ describe("verify-deploy-config: push configuration", () => {
           ),
         ),
       );
-      const serverEnv = Object.fromEntries([
-        ...serverPlainEnv({
-          config: loaded,
-          buckets: {
-            blobsBucket: loaded.blobsBucket,
-            mobileAssetsBucket: loaded.mobileAssetsBucket,
-          },
-        }).map((v) => [v.name, v.value] as const),
-        ...serverSecretEnv(loaded).map(
+      const serverEnv = EffectRecord.fromEntries([
+        ...Arr.map(
+          serverPlainEnv({
+            config: loaded,
+            buckets: {
+              blobsBucket: loaded.blobsBucket,
+              mobileAssetsBucket: loaded.mobileAssetsBucket,
+            },
+          }),
+          (v) => [v.name, v.value] as const,
+        ),
+        ...Arr.map(
+          serverSecretEnv(loaded),
           (v) =>
             [
               v.name,
@@ -3108,9 +3111,10 @@ describe("verify-deploy-config: push configuration", () => {
         ),
       ]);
       const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
-      const runnerEnv = Object.fromEntries([
-        ...runnerConfig.plainEnv.map((v) => [v.name, v.value] as const),
-        ...runnerConfig.secrets.map(
+      const runnerEnv = EffectRecord.fromEntries([
+        ...Arr.map(runnerConfig.plainEnv, (v) => [v.name, v.value] as const),
+        ...Arr.map(
+          runnerConfig.secrets,
           (v) =>
             [
               v.environmentVariable,

@@ -553,7 +553,9 @@ const signOutOperation =
       Effect.gen(function* () {
         const beforeSignOut = deps.beforeSignOut;
         if (beforeSignOut !== undefined) {
-          yield* Effect.tryPromise(beforeSignOut).pipe(Effect.ignore);
+          yield* Effect.tryPromise({ try: beforeSignOut, catch: () => undefined }).pipe(
+            Effect.ignore,
+          );
         }
         const res = yield* Effect.promise(() =>
           deps.auth("/sign-out", { method: "POST", body: {} }),
@@ -598,7 +600,9 @@ const deleteAccount =
         if (!res.ok) return err(mapAuthError(res));
         const afterDeleteAccount = deps.afterDeleteAccount;
         if (afterDeleteAccount !== undefined) {
-          yield* Effect.tryPromise(afterDeleteAccount).pipe(Effect.ignore);
+          yield* Effect.tryPromise({ try: afterDeleteAccount, catch: () => undefined }).pipe(
+            Effect.ignore,
+          );
         }
         yield* Effect.promise(() => deps.clear());
         return ok(undefined);

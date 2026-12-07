@@ -383,15 +383,15 @@ const revokeCurrentDevice = Effect.fn("MobilePush.revokeCurrent")(function* ({
   readonly session: EnrollmentSession;
   readonly update: UpdateEnrollment;
 }) {
+  const rawStored =
+    session.current === null
+      ? yield* fromMobilePromise(() => AsyncStorage.getItem(session.slot)).pipe(
+          Effect.orElseSucceed(() => null),
+        )
+      : null;
   const stored =
     session.current?.id ??
-    Option.getOrUndefined(
-      Schema.decodeUnknownOption(PushDeviceId)(
-        yield* fromMobilePromise(() => AsyncStorage.getItem(session.slot)).pipe(
-          Effect.orElseSucceed(() => null),
-        ),
-      ),
-    );
+    Option.getOrUndefined(Schema.decodeUnknownOption(PushDeviceId)(rawStored));
   if (stored !== undefined) {
     yield* Effect.promise(() =>
       api.run((client) => client.notifications.revokePushDevice({ params: { id: stored } })),
