@@ -94,7 +94,7 @@ describe("fetchChallenge", () => {
       const result = await fetchChallenge("https://kvitbit.test/", "magic_link", (url, init) => {
         requestedUrl = url;
         const headers = new Headers(init?.headers);
-        expect(headers.get("x-kvitbit-app-version")).toBe("15/1");
+        expect(headers.get("x-kvitbit-app-version")).toBe("15/2");
         expect(headers.get("accept")).toBe("application/json");
         expect(init?.credentials).toBe("include");
         return Promise.resolve(new Response(body, { status: 200 }));

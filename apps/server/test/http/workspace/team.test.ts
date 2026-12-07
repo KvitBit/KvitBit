@@ -272,8 +272,10 @@ describe("team group", () => {
       },
     });
     expect(keyRes.status).toBe(401);
-    expect(await keyRes.json()).toEqual({
+    expect(await keyRes.json()).toMatchObject({
       _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
       reason: "credential_not_allowed",
     });
 
@@ -281,8 +283,10 @@ describe("team group", () => {
     await h.run(TestClock.setTime(TEST_NOW + 6 * 60 * 1000));
     const staleRes = await req(owner, "/ownership-transfer", "POST", { to: teammate.id });
     expect(staleRes.status).toBe(401);
-    expect(await staleRes.json()).toEqual({
+    expect(await staleRes.json()).toMatchObject({
       _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
       reason: "reauthentication_required",
     });
 

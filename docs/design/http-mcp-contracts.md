@@ -397,7 +397,9 @@ Any other `Conflict` reason (for example `document_locked`) stays 409.
 
 ### 3.3 Errors and status mapping
 
-The five core errors carry their status through `HttpApiSchema.status` (core-ports section 3), so every endpoint lists them in `error` and the encoder needs no per-endpoint mapping. The body is the encoded tagged error, for example `{ "_tag": "Conflict", "reason": "document_locked" }`.
+The five core errors carry their status through `HttpApiSchema.status` (core-ports section 3), so every endpoint lists them in `error` and the encoder needs no per-endpoint mapping. The HTTP edge adds required `code` and `message` fields and an optional `hint` to the encoded tagged error. For example, a locked document returns `{ "_tag": "Conflict", "code": "Conflict", "message": "The request conflicts with the current resource state.", "reason": "document_locked" }`.
+
+Errors under `/api/*` use `application/json`. Unmatched paths return `404 RouteNotFound`. Known paths called with an unsupported method return `405 MethodNotAllowed` with `Allow`. OAuth protocol errors keep their OAuth `error` body. The OpenAPI document describes the error fields for each operation.
 
 | Error | Source | Status | Extra headers | Typical cause |
 |---|---|---|---|---|
@@ -442,7 +444,7 @@ export const WorkspaceEdgeErrors = [
 export const RevisionedEdgeErrors = [PreconditionFailed.schema, PreconditionRequired.schema] as const
 ```
 
-Defects (bugs, broken invariants) answer `500 { "_tag": "InternalError", "requestId": "..." }` and are logged with the request id. No stack, SQL or provider text crosses the wire. Schema decode failures of params, query, headers or payload are reported as `422 Invalid` with `code: "request.malformed"` and the failing path, through `HttpApiMiddleware.layerSchemaErrorTransform`, so clients see one validation shape.
+Unexpected failures return `500 InternalError` with a `requestId` that matches the `X-Request-Id` header. No stack, SQL or provider text crosses the wire. Schema decode failures of params, query, headers or payload are reported as `422 Invalid` with `code: "request.malformed"` and the failing path, through `HttpApiMiddleware.layerSchemaErrorTransform`, so clients see one validation shape.
 
 ui-port maps `PreconditionFailed` and `Conflict{revision_changed}` to one `StaleRevision` message (AG-UI-1).
 

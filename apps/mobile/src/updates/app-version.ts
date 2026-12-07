@@ -1,3 +1,4 @@
+import { UpgradeRequiredDetails } from "@kvitbit/api-contract";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -10,16 +11,11 @@ import { fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
 import { readAndroidAppInfo } from "./app-info";
 import { readVersionCode } from "./native-release";
 
-export const JS_API_VERSION = 1;
+export const JS_API_VERSION = 2;
 
-const floorFields = {
-  minSupportedVersionCode: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  minSupportedJsApiVersion: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-};
-const UpgradeRequiredBody = Schema.TaggedStruct("UpgradeRequired", {
-  ...floorFields,
-  reason: Schema.Literals(["native", "js"]),
-});
+const { minSupportedVersionCode, minSupportedJsApiVersion } = UpgradeRequiredDetails;
+const floorFields = { minSupportedVersionCode, minSupportedJsApiVersion };
+const UpgradeRequiredBody = Schema.TaggedStruct("UpgradeRequired", UpgradeRequiredDetails);
 const MobileConfigBody = Schema.Struct({
   mobile: Schema.optional(Schema.Struct(floorFields)),
 });

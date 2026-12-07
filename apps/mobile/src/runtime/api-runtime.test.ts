@@ -31,7 +31,7 @@ test("the session API sends the app version with existing auth and locale header
   try {
     await runtime.run((api) => api.config.getConfig());
     const headers = await received.promise;
-    expect(headers.get("x-kvitbit-app-version")).toBe("15/1");
+    expect(headers.get("x-kvitbit-app-version")).toBe("15/2");
     expect(headers.get("authorization")).toBe("Bearer token");
     expect(headers.get("accept-language")).toBe("en");
   } finally {

@@ -5,9 +5,11 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Types from "effect/Types";
 
+import { apiPath } from "../apiPaths";
+
 const appVersionPattern = /^([0-9]+)\/([0-9]+)$/;
-const versionedApiPath = /^\/api\/v[0-9]+(?:\/|$)/;
-const configPath = /^\/api\/v1\/config\/?$/;
+const versionedApiPath = /^\/api\/v[0-9]+(?:\/|$)/i;
+const configPath = /^\/api\/v1\/config\/?$/i;
 
 const upgradeReason = (version: string | undefined) => {
   const match = version === undefined ? null : appVersionPattern.exec(version);
@@ -21,7 +23,7 @@ export const MobileVersionLive = HttpRouter.middleware(
     handle: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>,
   ) {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const { pathname } = new URL(request.url, "http://localhost");
+    const pathname = apiPath(request.url);
     if (!versionedApiPath.test(pathname) || configPath.test(pathname)) {
       return yield* handle;
     }

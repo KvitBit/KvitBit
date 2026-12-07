@@ -5,6 +5,7 @@
  */
 
 import {
+  InternalErrorEnvelope,
   InvalidBotProof,
   OriginRejected,
   PayloadTooLarge,
@@ -195,6 +196,7 @@ const fromHttpClientError = (error: HttpClientError.HttpClientError): UiError =>
 export const toUiError = Match.type<unknown>().pipe(
   Match.when(isUiError, (error) => error),
   Match.when(HttpClientError.isHttpClientError, fromHttpClientError),
+  Match.when(Schema.is(InternalErrorEnvelope), (error) => unexpected(500, error.requestId)),
   Match.orElse((error): UiError => {
     const failed = Predicate.isObjectOrArray(error) ? failedResponses.get(error) : undefined;
     if (failed !== undefined) return unexpected(failed.status, failed.requestId);

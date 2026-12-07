@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fn from "effect/Function";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -17,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { POSTHOG_PROXY_PATH } from "../../src/http/analyticsProxy";
+import { preserveOAuthError } from "../../src/http/edge/apiErrors";
 import { RequestIdsLive } from "../../src/http/edge/requestId";
 import { captureAnalytics, posthogSettings } from "../analytics-fixture";
 import { as, type Harness, json, makeHarness } from "./harness";
@@ -25,6 +27,8 @@ const decodeWorkspace = Schema.decodeUnknownResult(Schema.Struct({ id: Schema.St
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
+
+const corsApiPath = /\/api\/v1\//i;
 
 const randomRequestId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -71,6 +75,124 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(missing.headers.get("x-request-id")).toMatch(randomRequestId);
   });
 
+  test("describes missing routes and unsupported methods as JSON", async () => {
+    const origin = "https://self-hosted.example";
+    harness = makeHarness({ config: { corsOrigins: [origin] } });
+    for (const [path, method] of [
+      ["/api/v1/does-not-exist", "GET"],
+      ["/api/v1/does-not-exist", "POST"],
+      ["/api/does-not-exist", "GET"],
+      ["/API/V1/does-not-exist", "GET"],
+      ["//api/v1/does-not-exist", "GET"],
+      ["/api/v1/segment/../does-not-exist", "GET"],
+      ["/api/auth/does-not-exist", "GET"],
+    ] as const) {
+      const response = await harness.fetch(path, { method, headers: { Origin: origin } });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(response.headers.get("x-request-id")).toMatch(randomRequestId);
+      expect(await response.json()).toMatchObject({
+        _tag: "RouteNotFound",
+        code: "RouteNotFound",
+        message: expect.any(String),
+        hint: expect.any(String),
+      });
+      expect(response.headers.get("access-control-allow-origin")).toBe(
+        corsApiPath.test(path) ? origin : null,
+      );
+    }
+
+    const response = await harness.fetch("/api/v1/config", { method: "DELETE" });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET, HEAD");
+    expect(await response.json()).toMatchObject({
+      _tag: "MethodNotAllowed",
+      code: "MethodNotAllowed",
+      message: expect.any(String),
+    });
+  });
+
+  test.each(["DELETE", "POST"])("reports unsupported Better Auth %s methods", async (method) => {
+    harness = makeHarness();
+    const response = await harness.fetch("/api/auth/get-session", { method });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET");
+    expect(await response.json()).toMatchObject({
+      _tag: "MethodNotAllowed",
+      code: expect.any(String),
+      message: expect.any(String),
+    });
+  });
+
+  test.each([
+    "/api/auth/get-session/",
+    "/api/auth/GET-SESSION",
+    "/api/auth/get-session;v=1",
+    "/api/auth/%67et-session",
+  ])("keeps Better Auth path matching strict for %s", async (path) => {
+    harness = makeHarness();
+    const responses = await Promise.all([
+      harness.fetch(path, { method: "GET" }),
+      harness.fetch(path, { method: "DELETE" }),
+    ]);
+    const results = await Promise.all(
+      Arr.map(responses, async (response) => ({
+        status: response.status,
+        allow: response.headers.get("allow"),
+        body: await response.json(),
+      })),
+    );
+    const notFound = {
+      status: 404,
+      allow: null,
+      body: { _tag: "RouteNotFound", code: "RouteNotFound" },
+    };
+    expect(results).toMatchObject([notFound, notFound]);
+  });
+
+  test("does not advertise methods for a route parameter beyond the production limit", async () => {
+    harness = makeHarness();
+    const workspaceId = EffectString.repeat(2049)("x");
+    const response = await harness.fetch(`/api/v1/workspaces/${workspaceId}/contacts`, {
+      method: "DELETE",
+    });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("allow")).toBeNull();
+    expect(await response.json()).toMatchObject({ _tag: "RouteNotFound", code: "RouteNotFound" });
+  });
+
+  test("keeps the OAuth authorize error protocol", async () => {
+    harness = makeHarness();
+    const response = await harness.fetch("/api/auth/oauth2/authorize");
+    expect(response.status).toBe(400);
+    const error = await response.json();
+    expect(error).toMatchObject({
+      error: "invalid_request",
+      error_description: expect.any(String),
+    });
+    expect(error).not.toHaveProperty("_tag");
+  });
+
+  test("normalizes an unhandled typed failure on an API route", async () => {
+    const routes = HttpRouter.add("GET", "/api/broken", Effect.fail("private failure"));
+    const app = HttpRouter.toWebHandler(Layer.merge(routes, RequestIdsLive), {
+      disableLogger: true,
+    });
+    try {
+      const response = await app.handler(new Request("https://kvitbit.test/api/broken"));
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        _tag: "InternalError",
+        code: "InternalError",
+        message: expect.any(String),
+        hint: expect.any(String),
+        requestId: response.headers.get("x-request-id"),
+      });
+    } finally {
+      await app.dispose();
+    }
+  });
+
   test("serves the public Scalar API reference", async () => {
     harness = makeHarness();
     const response = await harness.fetch("/api/v1/docs");
@@ -101,7 +223,90 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       method: "POST",
     });
     expect(response.status).toBe(413);
-    expect(await response.json()).toEqual({ _tag: "PayloadTooLarge", limitBytes: 1024 * 1024 });
+    expect(await response.json()).toMatchObject({
+      _tag: "PayloadTooLarge",
+      code: "PayloadTooLarge",
+      message: expect.any(String),
+      limitBytes: 1024 * 1024,
+    });
+  });
+
+  test("falls back to the error envelope for an invalid JSON handler response", async () => {
+    const route = HttpRouter.add(
+      "GET",
+      "/api/malformed-error",
+      HttpServerResponse.text("{", {
+        status: 400,
+        contentType: "application/json",
+      }),
+    );
+    const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
+      disableLogger: true,
+    });
+    try {
+      const response = await app.handler(new Request("https://kvitbit.test/api/malformed-error"));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        _tag: "BadRequest",
+        code: "BadRequest",
+        message: expect.any(String),
+      });
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  test("preserves OAuth error bytes and the bearer challenge", async () => {
+    const body = '{ "error": "invalid_token" }';
+    const challenge = 'Bearer error="invalid_token"';
+    const route = HttpRouter.add(
+      "GET",
+      "/api/auth/oauth2/userinfo",
+      preserveOAuthError(
+        HttpServerResponse.fromWeb(
+          new Response(body, {
+            status: 401,
+            headers: { "content-type": "application/json", "www-authenticate": challenge },
+          }),
+        ),
+      ),
+    );
+    const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
+      disableLogger: true,
+    });
+    try {
+      const response = await app.handler(
+        new Request("https://kvitbit.test/api/auth/oauth2/userinfo"),
+      );
+      expect(response.status).toBe(401);
+      expect(response.headers.get("www-authenticate")).toBe(challenge);
+      expect(await response.text()).toBe(body);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  test("normalizes a framework defect reached at an OAuth endpoint", async () => {
+    const route = HttpRouter.add("POST", "/api/auth/oauth2/token", Effect.die("private failure"));
+    const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
+      disableLogger: true,
+    });
+    try {
+      const response = await app.handler(
+        new Request("https://kvitbit.test/api/auth/oauth2/token", {
+          method: "POST",
+        }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({
+        _tag: "InternalError",
+        code: "InternalError",
+        message: expect.any(String),
+        requestId: response.headers.get("x-request-id"),
+      });
+    } finally {
+      await app.dispose();
+    }
   });
 
   test("a route defect returns a correlated error without its cause", async () => {
@@ -183,8 +388,10 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     ] as const) {
       const response = await harness.fetch(path, { headers: { [APP_VERSION_HEADER]: version } });
       expect(response.status).toBe(426);
-      expect(await response.json()).toEqual({
+      expect(await response.json()).toMatchObject({
         _tag: "UpgradeRequired",
+        code: "UpgradeRequired",
+        message: expect.any(String),
         ...MOBILE_COMPATIBILITY_FLOOR,
         reason,
       });

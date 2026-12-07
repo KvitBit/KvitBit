@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as OpenApi from "effect/http-api/OpenApi";
 import { DeprecationHeaders } from "./deprecation";
+import { describeApiErrors } from "./error-envelope";
 import {
   MeGroup,
   MyWorkspacesGroup,
@@ -87,4 +88,5 @@ export class Api extends HttpApi.make("kvitbit")
       "\n\n",
     ),
   )
-  .annotate(OpenApi.Version, "1.0.0") {}
+  .annotate(OpenApi.Version, "1.0.0")
+  .annotate(OpenApi.Transform, describeApiErrors) {}

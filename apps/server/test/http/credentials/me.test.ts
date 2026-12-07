@@ -110,14 +110,20 @@ describe("me preferences group", () => {
     // Missing If-Match -> 428 PreconditionRequired
     const missing = await patchPrefs(alice, { locale: "en" });
     expect(missing.status).toBe(428);
-    expect(await missing.json()).toEqual({ _tag: "PreconditionRequired" });
+    expect(await missing.json()).toMatchObject({
+      _tag: "PreconditionRequired",
+      code: "PreconditionRequired",
+      message: expect.any(String),
+    });
 
     // Stale revision before first insert -> 412 PreconditionFailed with currentRevision 1
     const staleBeforeInsert = await patchPrefs(alice, { locale: "en" }, { "if-match": '"5"' });
     expect(staleBeforeInsert.status).toBe(412);
     expect(staleBeforeInsert.headers.get("etag")).toBe('"1"');
-    expect(await staleBeforeInsert.json()).toEqual({
+    expect(await staleBeforeInsert.json()).toMatchObject({
       _tag: "PreconditionFailed",
+      code: "PreconditionFailed",
+      message: expect.any(String),
       currentRevision: 1,
     });
 
@@ -134,8 +140,10 @@ describe("me preferences group", () => {
     const staleAfterInsert = await patchPrefs(alice, { locale: "cs" }, { "if-match": '"1"' });
     expect(staleAfterInsert.status).toBe(412);
     expect(staleAfterInsert.headers.get("etag")).toBe('"2"');
-    expect(await staleAfterInsert.json()).toEqual({
+    expect(await staleAfterInsert.json()).toMatchObject({
       _tag: "PreconditionFailed",
+      code: "PreconditionFailed",
+      message: expect.any(String),
       currentRevision: 2,
     });
   });
@@ -276,6 +284,11 @@ describe("me preferences group", () => {
       headers: as.apiKey(alice, ws.workspaceId, ["workspace:read"]),
     });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ _tag: "Unauthorized", reason: "credential_not_allowed" });
+    expect(await res.json()).toMatchObject({
+      _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
+      reason: "credential_not_allowed",
+    });
   });
 });

@@ -97,6 +97,20 @@ const failWith = async (
   return result.error;
 };
 
+test("decodes a structured API error without losing its typed payload", async () => {
+  const error = await failWith(422, {
+    _tag: "Invalid",
+    code: "Invalid",
+    message: "The request failed validation.",
+    hint: "Correct the invalid fields and retry.",
+    issues: [{ path: ["name"], code: "ico.checksum" }],
+  });
+  expect(error).toMatchObject({
+    _tag: "Invalid",
+    issues: [{ path: ["name"], code: "ico.checksum" }],
+  });
+});
+
 describe("KvitbitApi round trips over a mock transport", () => {
   test("GET list: workspace path binding, paging and filters, cookie mode", async () => {
     const mock = mockFetch(() =>

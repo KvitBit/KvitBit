@@ -7,6 +7,7 @@
  *
  * Absent or non-existent directories are simply not mounted. Path traversal is rejected.
  */
+
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import { Routes } from "@kvitbit/ui-port/view-models";
@@ -23,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
+import { apiPath, isApiPath } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { loadLatestRelease } from "./mobile/releases";
 import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
@@ -169,6 +171,7 @@ const webAsset = Effect.fn("serveWebAsset")(function* (
   ssrRenderer: Option.Option<SsrRenderer>,
   ssrDeps: SsrSessionDeps,
 ) {
+  if (isApiPath(apiPath(request.url))) return notFound;
   const { pathname, search } = url;
   const headOnly = request.method === "HEAD";
   const rel = pathname === "/" ? "index.html" : Str.slice(1)(pathname);
@@ -291,7 +294,6 @@ const isHashedAsset = (rel: string): boolean =>
   Str.startsWith("assets/")(rel) || Str.startsWith("_expo/static/")(rel) || HASHED_ASSET.test(rel);
 
 const WEB_EXCLUDED_PREFIXES = [
-  "/api/",
   "/mcp/",
   "/dav/",
   "/app/",
@@ -300,7 +302,6 @@ const WEB_EXCLUDED_PREFIXES = [
   `${POSTHOG_PROXY_PATH}/`,
 ];
 const WEB_EXCLUDED_EXACT = new Set([
-  "/api",
   "/mcp",
   "/dav",
   "/app",
