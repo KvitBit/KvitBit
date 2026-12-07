@@ -35,6 +35,7 @@ import { command, config, decode, failure, json } from "./support";
 
 const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
   seal-manifest <draft.json>
+  preflight <manifest.json>
   adopt-active <manifest.json>
   deploy <manifest.json> [--force-contract]
   rollback [release-id]
@@ -111,11 +112,29 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   const cloudRun = makeCloudRun({ target });
   const http = yield* HttpClient.HttpClient;
   const convergence = makeConvergence(target);
+  const migrations = makeMigrations(fs);
+  const driftCheck = Effect.fn(function* (active: ReleaseManifest, candidate?: ReleaseManifest) {
+    yield* alchemy.verify(active);
+    const zones = driftDnsZones(active, candidate);
+    yield* cloudRun.check(active);
+    yield* checkConsoleDrift(target, zones).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      withReleaseConfig(active),
+    );
+    const credentials = yield* neonCredentials;
+    const identity = yield* productionDatabaseIdentity(target.stage, credentials);
+    yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
+    if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
+      const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
+      yield* checkMigrationEndpoint({ ...credentials, database, identity });
+      yield* alchemy.preflight(candidate, active);
+    }
+  });
   const release = makeReleaseOrchestrator({
     ledger,
     alchemy,
     snapshots: { create: createSnapshot },
-    migrations: makeMigrations(fs),
+    migrations,
     isAncestor: isSourceAncestor,
     convergence: {
       verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
@@ -124,25 +143,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
       candidate: cloudRun.candidate,
       active: (manifest) => cloudRun.active(manifest).pipe(withReleaseConfig(manifest)),
     },
-    drift: {
-      check: Effect.fn(function* (active, candidate?: ReleaseManifest) {
-        yield* alchemy.verify(active);
-        const zones = driftDnsZones(active, candidate);
-        yield* cloudRun.check(active);
-        yield* checkConsoleDrift(target, zones).pipe(
-          Effect.provideService(HttpClient.HttpClient, http),
-          withReleaseConfig(active),
-        );
-        const credentials = yield* neonCredentials;
-        const identity = yield* productionDatabaseIdentity(target.stage, credentials);
-        yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
-        if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
-          const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
-          yield* checkMigrationEndpoint({ ...credentials, database, identity });
-          yield* alchemy.preflight(candidate, active);
-        }
-      }),
-    },
+    drift: { check: driftCheck },
   });
   const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
     yield* alchemy.verify(manifest);
@@ -153,7 +154,17 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     );
     yield* release.rollback(manifest.releaseId);
   });
-  return { release, adoptActive };
+  const preflight = (manifest: ReleaseManifest) =>
+    preflightDeploy({
+      ledger,
+      candidate: manifest,
+      driftCheck,
+      migrationPreflight: (candidate) =>
+        migrations.preflight !== undefined
+          ? Effect.asVoid(migrations.preflight(candidate))
+          : Effect.asVoid(migrations.pending(candidate)),
+    });
+  return { release, adoptActive, preflight };
 });
 
 const driftDnsZones = (active: ReleaseManifest, candidate: ReleaseManifest | undefined) => {
@@ -234,9 +245,37 @@ const readInput = (fs: FileSystem.FileSystem, file: string) =>
     .readFileString(file)
     .pipe(Effect.mapError(() => failure("Could not read the release CLI input file")));
 
+export const preflightDeploy = Effect.fn(function* ({
+  ledger,
+  candidate,
+  driftCheck,
+  migrationPreflight,
+}: {
+  readonly ledger: Pick<ReleaseLedgerPort, "read">;
+  readonly candidate: ReleaseManifest;
+  readonly driftCheck: (
+    active: ReleaseManifest,
+    candidate?: ReleaseManifest,
+  ) => Effect.Effect<void, ReleaseError>;
+  readonly migrationPreflight: (candidate: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
+}) {
+  const before = yield* ledger.read;
+  if (before.phase !== "idle") return;
+  if (before.lkgManifest.releaseId === candidate.releaseId) {
+    yield* driftCheck(before.lkgManifest);
+  } else {
+    yield* driftCheck(before.lkgManifest, candidate);
+    yield* migrationPreflight(candidate);
+  }
+  const after = yield* ledger.read;
+  if (after.generation !== before.generation) {
+    return yield* failure("Release ledger changed during deploy preflight");
+  }
+});
+
 const runManifestCommand = Effect.fn(function* (
   fs: FileSystem.FileSystem,
-  action: "seal-manifest" | "adopt-active" | "deploy",
+  action: "seal-manifest" | "preflight" | "adopt-active" | "deploy",
   operand: string | undefined,
   forceContract: boolean,
 ) {
@@ -248,13 +287,14 @@ const runManifestCommand = Effect.fn(function* (
   if (action === "seal-manifest") return yield* printSealedManifest(manifest);
 
   yield* validateManifest(manifest);
-  const { release, adoptActive } = yield* loadRelease(fs);
+  const { release, adoptActive, preflight } = yield* loadRelease(fs);
   if (action === "adopt-active") return yield* adoptActive(manifest);
 
   const sourceSha = yield* resolveSourceSha("HEAD");
   if (manifest.sourceSha !== undefined && manifest.sourceSha !== sourceSha) {
     return yield* failure("Release manifest source SHA does not match the migration checkout");
   }
+  if (action === "preflight") return yield* preflight(manifest);
   yield* release.deploy(manifest, { forceContract, checkoutSourceSha: sourceSha });
 });
 
@@ -284,6 +324,7 @@ export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
       if (operand === undefined) return yield* failure(usage);
       return yield* readInput(fs, operand).pipe(Effect.flatMap(gateAdoptionPlan));
     case "seal-manifest":
+    case "preflight":
     case "adopt-active":
     case "deploy":
       return yield* runManifestCommand(fs, action, operand, forceContract);
