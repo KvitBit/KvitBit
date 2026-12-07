@@ -1698,6 +1698,7 @@ const renderDialogSend = (
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgSendSubmit")}
+        testId="document-send-submit"
         onClick={send(Message.SubmittedSend())}
         variant="primary"
         disabled={!previewReady(model)}
@@ -1888,6 +1889,7 @@ const renderDialogPayment = (
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgPaySubmit")}
+        testId="document-payment-submit"
         onClick={send(Message.SubmittedPayment())}
         variant="primary"
         busy={model.busy}
@@ -1959,6 +1961,7 @@ const renderDialogCorrect = (
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgCreditSubmit")}
+        testId="document-correct-submit"
         onClick={send(Message.SubmittedCreditNote())}
         variant="primary"
         disabled={Str.trim(model.reasonText) === "" || !previewReady(model)}
@@ -2054,6 +2057,7 @@ const renderDialogFinal = (
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgFinalSubmit")}
+        testId="document-final-submit"
         onClick={send(Message.SubmittedFinalInvoice())}
         variant="primary"
         disabled={!previewReady(model)}
@@ -2078,6 +2082,7 @@ const renderDialogIssue = (
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgIssueSubmit")}
+        testId="document-issue-submit"
         onClick={send(Message.SubmittedIssueDraft())}
         variant="primary"
         busy={model.busy}
@@ -2185,6 +2190,7 @@ const renderDocumentActions = (
           <Button
             label={txt(locale, action.label)}
             variant={action.variant}
+            testId={`document-action-${action.dialog}`}
             onClick={send(Message.OpenedDialog({ dialog: action.dialog }))}
           />,
         ]
@@ -2208,6 +2214,7 @@ const renderDocumentLinks = (
     actions.push(
       <LinkButton
         label={txt(locale, "editAction")}
+        testId="document-action-edit"
         href={href({ _tag: "DocumentEdit", ws: slug, id: doc.id })}
       />,
     );
@@ -2216,6 +2223,7 @@ const renderDocumentLinks = (
     actions.push(
       <Button
         label={txt(locale, "creditNoteAction")}
+        testId="document-action-correct"
         onClick={send(Message.OpenedDialog({ dialog: "correct" }))}
       />,
     );
@@ -2498,6 +2506,7 @@ const renderPaymentsTab = (
           ? [
               <Button
                 label={txt(locale, "recordPaymentAction")}
+                testId="document-payments-record"
                 onClick={send(Message.OpenedDialog({ dialog: "payment" }))}
                 variant="primary"
                 small={true}

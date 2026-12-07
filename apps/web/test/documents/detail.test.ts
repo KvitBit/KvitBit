@@ -358,6 +358,33 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(html).toContain("November settlement");
     expect(html).toContain(">Remove<");
     expect(html).toContain("Tax document");
+    // Header action and Payments-card button share one accessible name; hooks tell them apart.
+    expect(html).toContain('data-testid="document-action-payment"');
+    expect(html).toContain('data-testid="document-payments-record"');
+  });
+
+  test("exposes distinct test ids on document actions and dialog submits", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = loadedDetail(sampleProforma, ctx);
+    const page = await renderDetail(model, ctx);
+    for (const id of ["payment", "final", "send", "edit"]) {
+      expect(page.html).toContain(`data-testid="document-action-${id}"`);
+    }
+    const invoice = loadedDetail({ ...sampleProforma, kind: "invoice" }, ctx);
+    expect((await renderDetail(invoice.model, ctx)).html).toContain(
+      'data-testid="document-action-correct"',
+    );
+    const dialogHtml = async (dialog: "send" | "payment" | "final") =>
+      (await renderDetail({ ...model, activeDialog: dialog }, ctx)).html;
+    expect(await dialogHtml("send")).toContain('data-testid="document-send-submit"');
+    expect(await dialogHtml("payment")).toContain('data-testid="document-payment-submit"');
+    expect(await dialogHtml("final")).toContain('data-testid="document-final-submit"');
+    const correcting = await renderDetail({ ...invoice.model, activeDialog: "correct" }, ctx);
+    expect(correcting.html).toContain('data-testid="document-correct-submit"');
+    const draft = loadedDetail({ ...sampleProforma, status: "draft" }, ctx);
+    const issuing = await renderDetail({ ...draft.model, activeDialog: "issue" }, ctx);
+    expect(issuing.html).toContain('data-testid="document-action-issue"');
+    expect(issuing.html).toContain('data-testid="document-issue-submit"');
   });
 
   test("renders the sharing controls for an active link", async () => {

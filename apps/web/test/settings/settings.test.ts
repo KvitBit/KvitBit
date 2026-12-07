@@ -632,6 +632,9 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("19-2000145399/0800");
     expect(html).toContain("GIBACZPX");
+    expect(html).toContain(`data-testid="bank-account-edit-${accId}"`);
+    expect(html).toContain(`data-testid="bank-account-remove-${accId}"`);
+    expect(html).not.toContain("bank-account-make-default-");
 
     model = Settings.update(model, Settings.Message.ClickedEditBank({ id: accId }), ctx).model;
     expect(model.bankForm.editingId).toBe(accId);
@@ -662,6 +665,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const classicHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(classicHtml).toContain('data-slot="pdf-mini-classic"');
     expect(classicHtml).not.toContain('data-slot="pdf-mini-modern"');
+    expect(classicHtml).toContain('data-testid="branding-logo-file-input"');
+    expect(classicHtml).toContain('data-testid="branding-stamp-file-input"');
 
     model = Settings.update(
       model,
@@ -796,7 +801,10 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const items = workspaceFixture("numbering-series", Schema.Array(NumberingSeriesView));
     model = Settings.update(model, Settings.Message.GotSeries({ seq: 1, items }), ctx).model;
     const loaded = await renderText((send) => Settings.view(model, ctx, send));
-    for (const series of items) expect(loaded).toContain(series.name);
+    for (const series of items) {
+      expect(loaded).toContain(series.name);
+      expect(loaded).toContain(`data-testid="numbering-series-edit-${series.id}"`);
+    }
   });
 
   test("previews bilingual drafts and saves each email purpose independently", async () => {
@@ -1159,7 +1167,10 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     ).model;
     expect(model.apiKeys).toMatchObject({ data: [createdKey, existing] });
     expect(model.apiKeysForm.createdSecret).toBe(secret);
-    expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(secret);
+    const keysHtml = await renderText((send) => Settings.view(model, ctx, send));
+    expect(keysHtml).toContain(secret);
+    expect(keysHtml).toContain(`data-testid="api-key-revoke-${keyId}"`);
+    expect(keysHtml).toContain(`data-testid="api-key-revoke-${existing.id}"`);
 
     model = Settings.update(model, Settings.Message.ClickedDismissApiKeySecret(), ctx).model;
     expect(model.apiKeysForm.createdSecret).toBeNull();
@@ -1186,6 +1197,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("claude.ai");
+    expect(html).toContain('data-testid="connected-app-revoke-grant-1"');
 
     model = Settings.update(
       model,
@@ -1262,6 +1274,17 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("petr.dvorak@example.cz");
     expect(html).toContain("tomas.kral@example.cz");
+    const removable = Arr.filter(
+      members,
+      (member) => member.role !== "owner" && member.userId !== DEMO_USER.id,
+    );
+    for (const member of removable) {
+      expect(html).toContain(`data-testid="team-member-remove-${member.userId}"`);
+    }
+    for (const invitation of invitations) {
+      expect(html).toContain(`data-testid="team-invitation-resend-${invitation.id}"`);
+      expect(html).toContain(`data-testid="team-invitation-revoke-${invitation.id}"`);
+    }
   });
 
   test("places settings form submit buttons inside CardActions footers in cs and en", async () => {
