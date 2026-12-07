@@ -19,6 +19,7 @@ const checkEmailUrlPattern = /\/check-email\?email=/;
 const invalidTokenUrlPattern = /[?&]error=INVALID_TOKEN/;
 const resetTokenUrlPattern = /\/reset-password\?token=/;
 const googleAlertPattern = /Google/i;
+const nonBlankPattern = /\S/;
 // The botcheck retry uses the auth page's own copy ("Retry"), not `common.action.retry`.
 const retryPattern = /^(Retry|Zkusit znovu)$/;
 const passedBotcheckPattern = /Passed botcheck|Kontrola proti botům prošla/;
@@ -246,7 +247,8 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
 
     await test.step("1.2 a duplicate sign-up shows the same check-email screen", async () => {
       await signUp();
-      await expect(page.getByRole("alert")).toHaveCount(0);
+      // The UI SDK keeps an empty assertive announcer (`role="alert"`) mounted on every page.
+      await expect(page.getByRole("alert").filter({ hasText: nonBlankPattern })).toHaveCount(0);
     });
   });
 
@@ -390,7 +392,10 @@ test.describe("Group 1: account management", () => {
       await test.step("1.8 change the email through E07 and the follow-up E01", async () => {
         await page.locator("#kb-account-new-email").fill(newEmail);
         await page.getByRole("button", { name: "Change email" }).click();
-        await expect(page.getByText(`We sent a confirmation link to ${newEmail}.`)).toBeVisible();
+        // The same sentence also shows as a toast title, so the inline notice is matched in #main.
+        await expect(
+          page.locator("#main").getByText(`We sent a confirmation link to ${newEmail}.`),
+        ).toBeVisible();
         // E07 `notice_old` to the previous address is not wired in server code yet; only `confirm_new` is sent.
         await page.goto(await verifyLinkFrom(newEmail, "Confirm your new email"));
         await page.goto(await verifyLinkFrom(newEmail, "Verify your email"));
