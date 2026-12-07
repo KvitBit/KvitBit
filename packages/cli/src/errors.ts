@@ -75,6 +75,7 @@ const ApiErrorShape = Schema.Struct({
   action: Schema.optional(Schema.String),
   dependency: Schema.optional(Schema.String),
   retryAfterSeconds: Schema.optional(Schema.Finite),
+  limitBytes: Schema.optional(Schema.Finite),
   currentRevision: Schema.Int.pipe(Schema.NullOr, Schema.optional),
   issues: IssueShape.pipe(Schema.Array, Schema.optional),
 });
@@ -100,7 +101,9 @@ const DETAIL: Readonly<Record<string, (error: ApiErrorShape) => string | undefin
       : `Authentication failed: the API key is ${error.reason}`,
   Forbidden: (error) => (error.action === undefined ? undefined : `Not allowed: ${error.action}`),
   NotFound: (error) =>
-    error.entity === undefined ? undefined : `${error.entity} ${error.id ?? ""} not found`,
+    error.entity === undefined
+      ? undefined
+      : `${error.entity}${error.id === undefined ? "" : ` ${error.id}`} not found`,
   Invalid: (error) =>
     error.issues === undefined ? undefined : `Invalid input: ${describeIssues(error.issues)}`,
   Conflict: (error) => (error.reason === undefined ? undefined : `Conflict: ${error.reason}`),
@@ -114,6 +117,14 @@ const DETAIL: Readonly<Record<string, (error: ApiErrorShape) => string | undefin
       : `Rate limited; retry in ${error.retryAfterSeconds} s`,
   Unavailable: (error) =>
     error.dependency === undefined ? undefined : `${error.dependency} is unavailable`,
+  PreconditionRequired: () =>
+    "This write needs --if-match with the record's current revision (from the matching get command)",
+  PayloadTooLarge: (error) =>
+    error.limitBytes === undefined
+      ? undefined
+      : `The request body is over the ${error.limitBytes}-byte limit`,
+  OriginRejected: () => "The server rejected the request's origin",
+  InvalidBotProof: () => "The server asked for a bot check, which an API key request cannot pass",
 };
 
 const fromApiError = (error: ApiErrorShape, status: number) =>
@@ -126,14 +137,22 @@ const fromApiError = (error: ApiErrorShape, status: number) =>
     status,
   });
 
+/** Failures before any response: a bad URL is usage, an unencodable body is a CLI bug. */
+const NO_RESPONSE: Readonly<
+  Record<string, { readonly code: string; readonly exitCode: ExitCode }>
+> = {
+  InvalidUrlError: { code: "invalid_url", exitCode: ExitCode.usage },
+  EncodeError: { code: "internal", exitCode: ExitCode.internal },
+};
+
 const fromHttpClientError = (error: HttpClientError.HttpClientError) => {
   const response = error.response;
   if (response === undefined) {
-    return CliFailure.make({
+    const { code, exitCode } = NO_RESPONSE[error.reason._tag] ?? {
       code: "network",
-      message: `Request failed: ${error.message}`,
       exitCode: ExitCode.unavailable,
-    });
+    };
+    return CliFailure.make({ code, message: `Request failed: ${error.message}`, exitCode });
   }
   return CliFailure.make({
     code: "http",

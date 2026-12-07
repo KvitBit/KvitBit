@@ -17,8 +17,16 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import { decodeId } from "../api";
 import { usageError } from "../errors";
-import { decodeInput, readJson } from "../input";
-import { idArgument, inputFlag, inWorkspace, pageFlags } from "./common";
+import { decodeFlags, decodeInput, readJson } from "../input";
+import {
+  idArgument,
+  idempotencyHeaders,
+  idempotencyKeyFlag,
+  ifMatchHeaders,
+  inputFlag,
+  inWorkspace,
+  pageFlags,
+} from "./common";
 
 const documentId = decodeId(DocumentId);
 
@@ -50,7 +58,7 @@ const list = Command.make(
       cursor: flags.cursor,
       limit: flags.limit,
     };
-    const query = yield* decodeInput(ListQuery)(Rec.getSomes(filters));
+    const query = yield* decodeFlags(ListQuery)(Rec.getSomes(filters));
     const page = yield* client.documents.list({ params: { workspaceId }, query });
     yield* print.value(Page(DocumentSummary))(page);
   }),
@@ -70,14 +78,15 @@ const get = Command.make(
 
 const create = Command.make(
   "create",
-  { input: inputFlag },
-  Effect.fn("cli.documents.create")(function* ({ input }) {
+  { input: inputFlag, idempotencyKey: idempotencyKeyFlag },
+  Effect.fn("cli.documents.create")(function* ({ input, idempotencyKey }) {
     const { print, client, workspaceId } = yield* inWorkspace();
+    const headers = yield* idempotencyHeaders(idempotencyKey);
     const raw = yield* readJson(input);
     const payload = yield* decodeInput(DocumentInput)(raw);
     const document = yield* client.documents.createDraft({
       params: { workspaceId },
-      headers: {},
+      headers,
       payload,
     });
     yield* print.value(DocumentView)(document);
@@ -85,6 +94,50 @@ const create = Command.make(
 ).pipe(Command.withDescription("Create a draft document from JSON."));
 
 const isWrapped = Schema.is(Schema.Struct({ input: Schema.Json }));
+
+const missingRevision = usageError(
+  "Issuing a draft needs --if-match with its revision. Read it with `kvitbit documents get <id>`.",
+);
+const missingTarget = usageError("Pass a draft id, or --input with the document to issue.");
+
+interface IssueFlags {
+  readonly input: Option.Option<string>;
+  readonly ifMatch: Option.Option<string>;
+  readonly idempotencyKey: Option.Option<string>;
+}
+
+const issueDraft = Effect.fn("cli.documents.issueDraft")(function* (id: string, flags: IssueFlags) {
+  const { print, client, workspaceId } = yield* inWorkspace();
+  const documentIdValue = yield* documentId(id);
+  if (Option.isNone(flags.ifMatch)) return yield* missingRevision;
+  const revision = yield* ifMatchHeaders(flags.ifMatch.value);
+  const retry = yield* idempotencyHeaders(flags.idempotencyKey);
+  const raw = Option.isSome(flags.input) ? yield* readJson(flags.input.value) : {};
+  const payload = yield* decodeInput(IssueDraftPayload)(raw);
+  const document = yield* client.documents.issueDraft({
+    params: { workspaceId, documentId: documentIdValue },
+    headers: { ...revision, ...retry },
+    payload,
+  });
+  yield* print.value(DocumentView)(document);
+});
+
+const issueFromInput = Effect.fn("cli.documents.issueFromInput")(function* (flags: IssueFlags) {
+  if (Option.isNone(flags.input)) return yield* missingTarget;
+  if (Option.isSome(flags.ifMatch)) {
+    return yield* usageError("--if-match applies only when issuing a draft by id.");
+  }
+  const { print, client, workspaceId } = yield* inWorkspace();
+  const headers = yield* idempotencyHeaders(flags.idempotencyKey);
+  const raw = yield* readJson(flags.input.value);
+  const payload = yield* decodeInput(IssueFromInputPayload)(isWrapped(raw) ? raw : { input: raw });
+  const document = yield* client.documents.issueFromInput({
+    params: { workspaceId },
+    headers,
+    payload,
+  });
+  yield* print.value(DocumentView)(document);
+});
 
 /** Issues the draft `id`, or, without an id, a new document from `--input`. */
 const issue = Command.make(
@@ -95,32 +148,21 @@ const issue = Command.make(
       Argument.optional,
     ),
     input: inputFlag.pipe(Flag.optional),
+    ifMatch: Flag.String("if-match").pipe(
+      Flag.withDescription("The draft's revision, required with an id (see `documents get`)"),
+      Flag.optional,
+    ),
+    idempotencyKey: idempotencyKeyFlag,
   },
-  Effect.fn("cli.documents.issue")(function* ({ id, input }) {
-    const { print, client, workspaceId } = yield* inWorkspace();
-    if (Option.isSome(id)) {
-      const raw = Option.isSome(input) ? yield* readJson(input.value) : {};
-      const document = yield* client.documents.issueDraft({
-        params: { workspaceId, documentId: yield* documentId(id.value) },
-        headers: {},
-        payload: yield* decodeInput(IssueDraftPayload)(raw),
-      });
-      return yield* print.value(DocumentView)(document);
-    }
-    if (Option.isNone(input)) {
-      return yield* usageError("Pass a draft id, or --input with the document to issue.");
-    }
-    const raw = yield* readJson(input.value);
-    const document = yield* client.documents.issueFromInput({
-      params: { workspaceId },
-      headers: {},
-      payload: yield* decodeInput(IssueFromInputPayload)(isWrapped(raw) ? raw : { input: raw }),
+  Effect.fn("cli.documents.issue")(function* ({ id, ...flags }) {
+    return yield* Option.match(id, {
+      onNone: () => issueFromInput(flags),
+      onSome: (draft) => issueDraft(draft, flags),
     });
-    yield* print.value(DocumentView)(document);
   }),
 ).pipe(
   Command.withDescription(
-    "Issue a draft by id, or issue a new document from --input (a document, or {input, send}).",
+    "Issue a draft by id (with --if-match), or a new document from --input (a document, or {input, send}).",
   ),
 );
 

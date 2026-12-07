@@ -14,6 +14,9 @@ import type * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { run } from "../src/cli";
 
@@ -36,6 +39,8 @@ export interface Reply {
   readonly body?: Schema.Json;
   /** Fail at the transport instead of answering (connection refused, DNS, TLS). */
   readonly transportError?: boolean;
+  /** Fail before sending, as the client does for a URL it cannot build. */
+  readonly invalidUrl?: boolean;
 }
 
 export interface Recorded {
@@ -62,6 +67,8 @@ export interface Options {
   readonly replies?: ReadonlyArray<Reply>;
   /** Reuse a config directory from an earlier run. */
   readonly configDir?: string;
+  /** Standard input; empty when absent. */
+  readonly stdin?: string;
 }
 
 interface Invocation extends Options {
@@ -83,6 +90,13 @@ const respond = (request: HttpClientRequest.HttpClientRequest) => (reply: Reply)
     return Effect.fail(
       new HttpClientError.HttpClientError({
         reason: new HttpClientError.TransportError({ request, description: "connect refused" }),
+      }),
+    );
+  }
+  if (reply.invalidUrl === true) {
+    return Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.InvalidUrlError({ request, description: "bad url" }),
       }),
     );
   }
@@ -131,6 +145,15 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
     Effect.provideService(HttpClient.HttpClient, client),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
     Effect.provideService(Console.Console, capture(stdout, stderr)),
+    Effect.provideService(
+      Stdio.Stdio,
+      Stdio.make({
+        args: Effect.succeed([]),
+        stdout: () => Sink.drain,
+        stderr: () => Sink.drain,
+        stdin: Stream.make(new TextEncoder().encode(invocation.stdin ?? "")),
+      }),
+    ),
   );
   const out = Arr.join(stdout, "\n");
   const err = Arr.join(stderr, "\n");
@@ -172,6 +195,11 @@ const chmod = Effect.fn("test.chmod")(function* (file: string, mode: number) {
   yield* fs.chmod(file, mode);
 });
 
+const listDir = Effect.fn("test.list")(function* (dir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readDirectory(dir);
+});
+
 const permissions = Effect.fn("test.mode")(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const info = yield* fs.stat(file);
@@ -186,6 +214,7 @@ export const files = {
   write: (file: string, text: string) => withNode(writeFile(file, text)),
   exists: (file: string) => withNode(exists(file)),
   chmod: (file: string, mode: number) => withNode(chmod(file, mode)),
+  list: (dir: string) => withNode(listDir(dir)),
   /** Permission bits, e.g. 0o600. */
   mode: (file: string) => withNode(permissions(file)),
 };

@@ -2,6 +2,7 @@
  * The full command tree and the exit-code contract. `run` never fails: it prints the failure
  * (text, or JSON on stderr with `--json`) and returns the exit code.
  */
+import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as CliError from "effect/cli/CliError";
@@ -11,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import type * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { VERSION } from "./api";
 import { config } from "./commands/config";
 import { contacts } from "./commands/contacts";
@@ -25,10 +27,23 @@ export const command = root.pipe(
   Command.withSubcommands([config, workspaces, registry, contacts, documents, expenses]),
 );
 
-/** `--json` anywhere before a `--` separator; read before parsing so parse errors honour it. */
+/** The words the flag parser reads as false in `--json=<value>`. */
+const FALSE_WORDS: ReadonlyArray<string> = ["false", "0", "n", "no", "off"];
+
+const jsonSetting = (arg: string): Option.Option<boolean> => {
+  if (arg === "--json") return Option.some(true);
+  if (!Str.startsWith("--json=")(arg)) return Option.none();
+  return Option.some(!FALSE_WORDS.includes(Str.toLowerCase(Str.slice(7)(arg))));
+};
+
+/**
+ * The last `--json` or `--json=<value>` before a `--` separator, as the parser reads it. Read
+ * before parsing so that parse errors are reported as JSON too.
+ */
 const wantsJson = (args: ReadonlyArray<string>) => {
   const end = args.indexOf("--");
-  return (end === -1 ? args : args.slice(0, end)).includes("--json");
+  const settings = Arr.getSomes(Arr.map(end === -1 ? args : args.slice(0, end), jsonSetting));
+  return Option.getOrElse(Arr.last(settings), () => false);
 };
 
 const errorJson = (failure: CliFailure) =>

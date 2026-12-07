@@ -1,5 +1,5 @@
 /** `kvitbit contacts list|get|create|from-ico|update|archive`. */
-import { ContactRole } from "@kvitbit/api-contract";
+import { ContactRole, FromIcoInput } from "@kvitbit/api-contract";
 import { ContactId, ContactInput, ContactView, Page } from "@kvitbit/domain/contract";
 import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
@@ -10,10 +10,12 @@ import * as Rec from "effect/Record";
 import type * as Schema from "effect/Schema";
 import { decodeId } from "../api";
 import { usageError } from "../errors";
-import { decodeInput, readOptionalJson } from "../input";
+import { decodeFlags, decodeInput, readOptionalJson } from "../input";
 import { isJsonObject } from "../output";
 import {
   idArgument,
+  idempotencyHeaders,
+  idempotencyKeyFlag,
   ifMatchFlag,
   ifMatchHeaders,
   inputFlag,
@@ -102,12 +104,13 @@ const list = Command.make(
   },
   Effect.fn("cli.contacts.list")(function* (flags) {
     const { print, client, workspaceId } = yield* inWorkspace();
+    const paging = yield* pageQuery(flags);
     const page = yield* client.contacts.search({
       params: { workspaceId },
       query: {
         text: Option.getOrUndefined(flags.search),
         role: Option.getOrUndefined(flags.kind),
-        ...pageQuery(flags),
+        ...paging,
       },
     });
     yield* print.value(Page(ContactView))(page);
@@ -127,13 +130,14 @@ const get = Command.make(
 
 const create = Command.make(
   "create",
-  fieldFlags,
+  { ...fieldFlags, idempotencyKey: idempotencyKeyFlag },
   Effect.fn("cli.contacts.create")(function* (flags) {
     const { print, client, workspaceId } = yield* inWorkspace();
+    const headers = yield* idempotencyHeaders(flags.idempotencyKey);
     const payload = yield* contactPayload(flags);
     const contact = yield* client.contacts.create({
       params: { workspaceId },
-      headers: {},
+      headers,
       payload,
     });
     yield* print.value(ContactView)(contact);
@@ -145,10 +149,10 @@ const fromIco = Command.make(
   { ico: Argument.String("ico").pipe(Argument.withDescription("Company IČO")), kind: kindFlag },
   Effect.fn("cli.contacts.fromIco")(function* ({ ico, kind }) {
     const { print, client, workspaceId } = yield* inWorkspace();
-    const contact = yield* client.contacts.fromIco({
-      params: { workspaceId },
-      payload: Option.match(kind, { onNone: () => ({ ico }), onSome: (role) => ({ ico, role }) }),
-    });
+    const payload = yield* decodeFlags(FromIcoInput)(
+      Rec.getSomes<string, Schema.Json>({ ico: Option.some(ico), role: kind }),
+    );
+    const contact = yield* client.contacts.fromIco({ params: { workspaceId }, payload });
     yield* print.value(ContactView)(contact);
   }),
 ).pipe(
@@ -174,7 +178,7 @@ const update = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Update a contact. Fields you leave out keep their value; --if-match guards the revision.",
+    "Update a contact. Fields you leave out keep their value. --if-match takes the revision from `contacts get`.",
   ),
 );
 

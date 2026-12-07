@@ -36,6 +36,12 @@ describe("exit codes", () => {
       { code: "NotFound", message: `Contact ${contact.id} not found`, status: 404 },
     ],
     [
+      "404 NotFound without an id",
+      { status: 404, body: { _tag: "NotFound", entity: "Contact" } },
+      4,
+      { code: "NotFound", message: "Contact not found", status: 404 },
+    ],
+    [
       "409 the endpoint does not declare, read from the error envelope",
       { status: 409, body: { _tag: "Conflict", code: "conflict", message: "Try again." } },
       4,
@@ -67,10 +73,13 @@ describe("exit codes", () => {
   });
 
   test("409 Conflict declared by update is 4", async () => {
-    const result = await runCli(["contacts", "update", contact.id, "--name", "X", "--json"], {
-      env: authedEnv,
-      replies: [{ status: 409, body: { _tag: "Conflict", reason: "duplicate" } }],
-    });
+    const result = await runCli(
+      ["contacts", "update", contact.id, "--if-match", "1", "--name", "X", "--json"],
+      {
+        env: authedEnv,
+        replies: [{ status: 409, body: { _tag: "Conflict", reason: "duplicate" } }],
+      },
+    );
     expect(result.code).toBe(4);
     expect(result.errorJson).toEqual({
       error: { code: "Conflict", message: "Conflict: duplicate", status: 409 },
@@ -120,6 +129,33 @@ describe("exit codes", () => {
     expect(result.errorJson).toEqual({
       error: { code: "Invalid", message: "Invalid input: ico: ico.checksum", status: 422 },
     });
+  });
+
+  test("428 PreconditionRequired is 4 and names --if-match", async () => {
+    const result = await failWith({ status: 428, body: { _tag: "PreconditionRequired" } });
+    expect(result.code).toBe(4);
+    expect(result.errorJson).toEqual({
+      error: {
+        code: "PreconditionRequired",
+        message:
+          "This write needs --if-match with the record's current revision (from the matching get command)",
+        status: 428,
+      },
+    });
+  });
+
+  test("2 when the client cannot build the request URL", async () => {
+    const result = await failWith({ status: 0, invalidUrl: true });
+    expect(result.code).toBe(2);
+    expect(result.errorJson).toMatchObject({ error: { code: "invalid_url" } });
+  });
+
+  test("--json=true reports errors as JSON and --json=false as text", async () => {
+    const on = await runCli(["contacts", "get", "nope", "--json=true"], { env: authedEnv });
+    expect(on.errorJson).toMatchObject({ error: { code: "invalid_id" } });
+    const off = await runCli(["contacts", "get", "nope", "--json=false"], { env: authedEnv });
+    expect(off.errorJson).toBeUndefined();
+    expect(off.stderr).toContain("is not a valid id");
   });
 
   test("5 when the server cannot be reached", async () => {

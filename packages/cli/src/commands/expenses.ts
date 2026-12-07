@@ -14,6 +14,8 @@ import { decodeId } from "../api";
 import { decodeInput, readJson } from "../input";
 import {
   idArgument,
+  idempotencyHeaders,
+  idempotencyKeyFlag,
   ifMatchFlag,
   ifMatchHeaders,
   inputFlag,
@@ -36,9 +38,10 @@ const list = Command.make(
   },
   Effect.fn("cli.expenses.list")(function* (flags) {
     const { print, client, workspaceId } = yield* inWorkspace();
+    const paging = yield* pageQuery(flags);
     const page = yield* client.expenses.list({
       params: { workspaceId },
-      query: { incomplete: flags.incomplete ? true : undefined, ...pageQuery(flags) },
+      query: { incomplete: flags.incomplete ? true : undefined, ...paging },
     });
     yield* print.value(Page(ExpenseSummary))(page);
   }),
@@ -57,14 +60,15 @@ const get = Command.make(
 
 const create = Command.make(
   "create",
-  { input: inputFlag },
-  Effect.fn("cli.expenses.create")(function* ({ input }) {
+  { input: inputFlag, idempotencyKey: idempotencyKeyFlag },
+  Effect.fn("cli.expenses.create")(function* ({ input, idempotencyKey }) {
     const { print, client, workspaceId } = yield* inWorkspace();
+    const headers = yield* idempotencyHeaders(idempotencyKey);
     const raw = yield* readJson(input);
     const payload = yield* decodeInput(ExpenseInput)(raw);
     const expense = yield* client.expenses.record({
       params: { workspaceId },
-      headers: {},
+      headers,
       payload,
     });
     yield* print.value(ExpenseView)(expense);

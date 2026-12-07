@@ -4,13 +4,14 @@
  */
 import * as os from "node:os";
 import * as Config from "effect/Config";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { usageError } from "./errors";
+import { usageError, usageFailure } from "./errors";
 
 export const DEFAULT_BASE_URL = "https://kvitbit.com";
 
@@ -65,9 +66,13 @@ const pick = (
 export const configPath = Effect.fn("cli.configPath")(function* () {
   const path = yield* Path.Path;
   const xdg = yield* envValue("XDG_CONFIG_HOME");
-  const home = yield* Effect.sync(() => os.homedir());
-  const base = Option.getOrElse(xdg, () => path.join(home, ".config"));
-  return path.join(base, "kvitbit", "config.json");
+  if (Option.isSome(xdg)) return path.join(xdg.value, "kvitbit", "config.json");
+  // os.homedir() throws when neither HOME nor the user database names one.
+  const home = yield* Effect.try({
+    try: () => os.homedir(),
+    catch: () => usageError("Cannot find the home directory. Set XDG_CONFIG_HOME."),
+  });
+  return path.join(home, ".config", "kvitbit", "config.json");
 });
 
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
@@ -86,14 +91,22 @@ export interface StoredWrite {
   readonly stored: StoredConfig;
 }
 
+/**
+ * Writes a new file at mode 0600 next to the config and renames it over the old one, so the key
+ * is never in a file with wider permissions and a crash leaves the previous config intact.
+ */
 export const writeStored = Effect.fn("cli.writeStored")(function* ({ file, stored }: StoredWrite) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: DIRECTORY_MODE });
   const text = yield* Schema.encodeEffect(StoredConfigText)(stored);
-  yield* fs.writeFileString(file, `${text}\n`, { mode: FILE_MODE });
-  // `mode` applies only when the file is created; tighten a file written before.
-  yield* fs.chmod(file, FILE_MODE);
+  const suffix = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe());
+  const staged = `${file}.${suffix}.tmp`;
+  yield* Effect.gen(function* () {
+    yield* fs.writeFileString(staged, `${text}\n`, { mode: FILE_MODE, flag: "wx" });
+    yield* fs.chmod(staged, FILE_MODE);
+    yield* fs.rename(staged, file);
+  }).pipe(Effect.onError(() => Effect.ignore(fs.remove(staged))));
 });
 
 export const removeStored = Effect.fn("cli.removeStored")(function* (file: string) {
@@ -132,6 +145,26 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
     ]),
   } satisfies Settings;
 });
+
+const invalidBaseUrl = usageFailure("invalid_base_url");
+
+const isLoopback = (hostname: string) =>
+  hostname === "localhost" ||
+  hostname === "127.0.0.1" ||
+  hostname === "[::1]" ||
+  Str.endsWith(".localhost")(hostname);
+
+/** The API key travels in every request, so plain http is allowed only to this machine. */
+export const checkBaseUrl = (url: string) => {
+  if (!URL.canParse(url))
+    return Effect.fail(invalidBaseUrl(`The base URL "${url}" is not a valid URL.`));
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" || (protocol === "http:" && isLoopback(hostname))
+    ? Effect.succeed(url)
+    : Effect.fail(
+        invalidBaseUrl(`The base URL "${url}" must use https:// (http:// only for localhost).`),
+      );
+};
 
 /** Shows the key's `kvb_` prefix and last four characters, never the secret. */
 export const redactApiKey = (key: string) =>

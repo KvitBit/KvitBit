@@ -163,6 +163,20 @@ describe("contacts", () => {
     });
   });
 
+  test("from-ico rejects an empty IČO before any request", async () => {
+    const result = await runCli(["contacts", "from-ico", ""], { env: authedEnv });
+    expect(result.code).toBe(2);
+    expect(result.requests).toHaveLength(0);
+  });
+
+  test("list checks --limit against the API's bounds before any request", async () => {
+    for (const limit of ["0", "101"]) {
+      const result = await runCli(["contacts", "list", "--limit", limit], { env: authedEnv });
+      expect(result.code).toBe(2);
+      expect(result.requests).toHaveLength(0);
+    }
+  });
+
   test("from-ico posts the IČO and role", async () => {
     const result = await runCli(["contacts", "from-ico", "27074358", "--kind", "customer"], {
       env: authedEnv,
@@ -247,6 +261,15 @@ describe("documents", () => {
     expect(result.json).toEqual(draft);
   });
 
+  test("create rejects fields the API does not know, before any request", async () => {
+    const result = await runCli(
+      ["documents", "create", "--input", jsonText({ ...documentInput, colour: "red" }), "--json"],
+      { env: authedEnv },
+    );
+    expect(result.code).toBe(2);
+    expect(result.requests).toHaveLength(0);
+  });
+
   test("create rejects input that does not match the API", async () => {
     const result = await runCli(["documents", "create", "--input", '{"kind":"invoice"}'], {
       env: authedEnv,
@@ -256,14 +279,38 @@ describe("documents", () => {
     expect(result.stderr).toStartWith("Error: The input does not match the API");
   });
 
-  test("issue <id> issues the draft", async () => {
-    const result = await runCli(["documents", "issue", draft.id], {
-      env: authedEnv,
-      replies: [ok(document)],
-    });
+  test("issue <id> issues the draft at the revision given", async () => {
+    const result = await runCli(
+      ["documents", "issue", draft.id, "--if-match", "2", "--idempotency-key", "issue-0001"],
+      { env: authedEnv, replies: [ok(document)] },
+    );
     expect(result.code).toBe(0);
     expect(result.requests[0]?.url.href).toBe(`${base}/documents/${draft.id}/issue`);
+    expect(result.requests[0]?.headers["if-match"]).toBe('"2"');
+    expect(result.requests[0]?.headers["idempotency-key"]).toBe("issue-0001");
     expect(result.requests[0]?.body).toEqual({});
+  });
+
+  test("issue <id> without --if-match fails before any request", async () => {
+    const result = await runCli(["documents", "issue", draft.id, "--json"], { env: authedEnv });
+    expect(result.code).toBe(2);
+    expect(result.requests).toHaveLength(0);
+    expect(result.errorJson).toEqual({
+      error: {
+        code: "usage",
+        message:
+          "Issuing a draft needs --if-match with its revision. Read it with `kvitbit documents get <id>`.",
+      },
+    });
+  });
+
+  test("issue --input takes no --if-match", async () => {
+    const result = await runCli(
+      ["documents", "issue", "--input", jsonText(documentInput), "--if-match", "1"],
+      { env: authedEnv },
+    );
+    expect(result.code).toBe(2);
+    expect(result.requests).toHaveLength(0);
   });
 
   test("issue --input issues a new document; a bare document is wrapped", async () => {
@@ -324,13 +371,48 @@ describe("expenses", () => {
     expect(edited.requests[0]?.body).toEqual({ status: "complete" });
   });
 
-  test("delete confirms", async () => {
-    const result = await runCli(["expenses", "delete", expense.id, "--json"], {
+  test("delete sends If-Match and confirms", async () => {
+    const result = await runCli(["expenses", "delete", expense.id, "--if-match", "5", "--json"], {
       env: authedEnv,
       replies: [noContent],
     });
     expect(result.requests[0]?.method).toBe("DELETE");
-    expect(result.requests[0]?.headers["if-match"]).toBeUndefined();
+    expect(result.requests[0]?.headers["if-match"]).toBe('"5"');
     expect(result.json).toEqual({ id: expense.id, deleted: true });
+  });
+
+  test("update and delete need --if-match", async () => {
+    const update = await runCli(["expenses", "update", expense.id, "--input", "{}"], {
+      env: authedEnv,
+    });
+    const remove = await runCli(["expenses", "delete", expense.id], { env: authedEnv });
+    const contactUpdate = await runCli(["contacts", "update", contact.id, "--name", "X"], {
+      env: authedEnv,
+    });
+    for (const result of [update, remove, contactUpdate]) {
+      expect(result.code).toBe(2);
+      expect(result.requests).toHaveLength(0);
+    }
+  });
+
+  test("create sends --idempotency-key and rejects a malformed one", async () => {
+    const made = await runCli(
+      [
+        "expenses",
+        "create",
+        "--input",
+        '{"supplier":"Hosting Co"}',
+        "--idempotency-key",
+        "exp-0001",
+      ],
+      { env: authedEnv, replies: [created(expense)] },
+    );
+    expect(made.requests[0]?.headers["idempotency-key"]).toBe("exp-0001");
+    const bad = await runCli(
+      ["expenses", "create", "--input", '{"supplier":"Hosting Co"}', "--idempotency-key", "short"],
+      { env: authedEnv },
+    );
+    expect(bad.code).toBe(2);
+    expect(bad.requests).toHaveLength(0);
   });
 });

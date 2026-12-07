@@ -3,15 +3,20 @@ import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Stdio from "effect/Stdio";
+import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import { session } from "../api";
 import { usageError } from "../errors";
 import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
+  checkBaseUrl,
   configPath,
   type GlobalFlags,
   type Resolved,
@@ -22,46 +27,80 @@ import {
   writeStored,
 } from "../settings";
 
-const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (flags: GlobalFlags) {
-  if (Arr.every([flags.apiKey, flags.workspace, flags.baseUrl], Option.isNone)) {
-    return yield* usageError("Pass at least one of --api-key, --workspace or --base-url.");
-  }
-  if (Option.isSome(flags.workspace) && !Schema.is(WorkspaceId)(flags.workspace.value)) {
-    return yield* usageError(`"${flags.workspace.value}" is not a workspace id (a UUID).`);
-  }
-  if (Option.isSome(flags.baseUrl) && !URL.canParse(flags.baseUrl.value)) {
-    return yield* usageError(`The base URL "${flags.baseUrl.value}" is not a valid URL.`);
-  }
+/** The values `config set` writes; absent ones keep what the file has. */
+interface Update {
+  readonly apiKey: Option.Option<string>;
+  readonly workspace: Option.Option<string>;
+  readonly baseUrl: Option.Option<string>;
+}
+
+/** Reads the key from stdin, so it stays out of shell history and the process list. */
+const readStdinKey = Effect.fn("cli.config.readStdinKey")(function* () {
+  const stdio = yield* Stdio.Stdio;
+  const text = yield* stdio.stdin.pipe(Stream.decodeText, Stream.mkString);
+  return Str.trim(text);
 });
 
-const merge = (stored: StoredConfig, flags: GlobalFlags): StoredConfig => ({
+const readUpdate = Effect.fn("cli.config.readUpdate")(function* (
+  flags: GlobalFlags,
+  apiKeyStdin: boolean,
+) {
+  if (apiKeyStdin && Option.isSome(flags.apiKey)) {
+    return yield* usageError("Pass --api-key or --api-key-stdin, not both.");
+  }
+  const apiKey = apiKeyStdin
+    ? yield* Effect.asSome(readStdinKey())
+    : Option.map(flags.apiKey, Str.trim);
+  return { apiKey, workspace: flags.workspace, baseUrl: flags.baseUrl } satisfies Update;
+});
+
+const checkUpdate = Effect.fn("cli.config.checkUpdate")(function* (update: Update) {
+  if (Arr.every([update.apiKey, update.workspace, update.baseUrl], Option.isNone)) {
+    return yield* usageError(
+      "Pass at least one of --api-key, --api-key-stdin, --workspace or --base-url.",
+    );
+  }
+  if (Option.contains(update.apiKey, "")) return yield* usageError("The API key is empty.");
+  if (Option.isSome(update.workspace) && !Schema.is(WorkspaceId)(update.workspace.value)) {
+    return yield* usageError(`"${update.workspace.value}" is not a workspace id (a UUID).`);
+  }
+  if (Option.isSome(update.baseUrl)) yield* checkBaseUrl(update.baseUrl.value);
+});
+
+const merge = (stored: StoredConfig, update: Update): StoredConfig => ({
   ...stored,
-  ...Option.match(flags.apiKey, { onNone: () => ({}), onSome: (apiKey) => ({ apiKey }) }),
-  ...Option.match(flags.workspace, {
+  ...Option.match(update.apiKey, { onNone: () => ({}), onSome: (apiKey) => ({ apiKey }) }),
+  ...Option.match(update.workspace, {
     onNone: () => ({}),
     onSome: (workspaceId) => ({ workspaceId }),
   }),
-  ...Option.match(flags.baseUrl, { onNone: () => ({}), onSome: (baseUrl) => ({ baseUrl }) }),
+  ...Option.match(update.baseUrl, { onNone: () => ({}), onSome: (baseUrl) => ({ baseUrl }) }),
 });
 
 const set = Command.make(
   "set",
-  {},
-  Effect.fn("cli.config.set")(function* () {
+  {
+    apiKeyStdin: Flag.Boolean("api-key-stdin").pipe(
+      Flag.withDescription("Read the API key from stdin instead of --api-key"),
+      Flag.withDefault(false),
+    ),
+  },
+  Effect.fn("cli.config.set")(function* ({ apiKeyStdin }) {
     const flags = yield* root;
-    yield* checkUpdate(flags);
+    const update = yield* readUpdate(flags, apiKeyStdin);
+    yield* checkUpdate(update);
     const path = yield* configPath();
     const previous = yield* readStored(path);
-    const stored = merge(previous, flags);
+    const stored = merge(previous, update);
     yield* writeStored({ file: path, stored });
     yield* flags.json
       ? printJson({
           path,
           saved: Rec.keys(
             Rec.getSomes({
-              apiKey: flags.apiKey,
-              workspaceId: flags.workspace,
-              baseUrl: flags.baseUrl,
+              apiKey: update.apiKey,
+              workspaceId: update.workspace,
+              baseUrl: update.baseUrl,
             }),
           ),
         })
@@ -69,10 +108,9 @@ const set = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Save --api-key, --workspace and --base-url to the config file (mode 0600).",
+    "Save --api-key (or --api-key-stdin), --workspace and --base-url to the config file (mode 0600).",
   ),
 );
-
 const shown = (resolved: Resolved<string>, redact = false) => ({
   value: Option.getOrNull(Option.map(resolved.value, redact ? redactApiKey : (value) => value)),
   source: Option.getOrNull(resolved.source),

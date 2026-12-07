@@ -15,7 +15,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { usageFailure } from "./errors";
 import { type Printer, printer } from "./output";
 import { root } from "./root";
-import { DEFAULT_BASE_URL, resolveSettings, type Settings } from "./settings";
+import { checkBaseUrl, DEFAULT_BASE_URL, resolveSettings, type Settings } from "./settings";
 
 export const VERSION = packageJson.version;
 
@@ -43,10 +43,9 @@ const invalidId = usageFailure("invalid_id");
 export const connect = Effect.fn("cli.connect")(function* (settings: Settings) {
   if (Option.isNone(settings.apiKey.value)) return yield* missingKey;
   const apiKey = settings.apiKey.value.value;
-  const baseUrl = Option.getOrElse(settings.baseUrl.value, () => DEFAULT_BASE_URL);
-  if (!URL.canParse(baseUrl)) {
-    return yield* usageFailure("invalid_base_url")(`The base URL "${baseUrl}" is not a valid URL.`);
-  }
+  const baseUrl = yield* checkBaseUrl(
+    Option.getOrElse(settings.baseUrl.value, () => DEFAULT_BASE_URL),
+  );
   return yield* HttpApiClient.make(Api, {
     baseUrl,
     transformClient: HttpClient.mapRequest(

@@ -75,11 +75,55 @@ describe("config set / show / clear", () => {
     expect(none.errorJson).toEqual({
       error: {
         code: "usage",
-        message: "Pass at least one of --api-key, --workspace or --base-url.",
+        message: "Pass at least one of --api-key, --api-key-stdin, --workspace or --base-url.",
       },
     });
     expect((await runCli(["config", "set", "--workspace", "acme"])).code).toBe(2);
     expect((await runCli(["config", "set", "--base-url", "not a url"])).code).toBe(2);
+    expect((await runCli(["config", "set", "--api-key", "  "])).code).toBe(2);
+  });
+
+  test("set takes plain http only for localhost, since the key goes with every request", async () => {
+    const remote = await runCli(["config", "set", "--base-url", "http://api.example", "--json"]);
+    expect(remote.code).toBe(2);
+    expect(remote.errorJson).toEqual({
+      error: {
+        code: "invalid_base_url",
+        message:
+          'The base URL "http://api.example" must use https:// (http:// only for localhost).',
+      },
+    });
+    for (const local of ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"]) {
+      expect((await runCli(["config", "set", "--base-url", local])).code).toBe(0);
+    }
+  });
+
+  test("a plain http base URL from the environment fails before any request", async () => {
+    const result = await runCli(["contacts", "list", "--json"], {
+      env: { ...authedEnv, KVITBIT_BASE_URL: "http://api.example" },
+    });
+    expect(result.code).toBe(2);
+    expect(result.requests).toHaveLength(0);
+  });
+
+  test("--api-key-stdin reads the key from standard input", async () => {
+    const result = await runCli(["config", "set", "--api-key-stdin"], { stdin: `${API_KEY}\n` });
+    expect(result.code).toBe(0);
+    const stored = await files.read(configFile(result.configDir));
+    expect(stored).toContain(`"apiKey": "${API_KEY}"`);
+
+    const empty = await runCli(["config", "set", "--api-key-stdin"], { stdin: "\n" });
+    expect(empty.code).toBe(2);
+    const both = await runCli(["config", "set", "--api-key-stdin", "--api-key", API_KEY]);
+    expect(both.code).toBe(2);
+  });
+
+  test("set replaces the file in one step and leaves no temporary file", async () => {
+    const first = await runCli(["config", "set", "--api-key", API_KEY]);
+    await runCli(["config", "set", "--workspace", WORKSPACE], { configDir: first.configDir });
+    const entries = await files.list(`${first.configDir}/kvitbit`);
+    expect(entries).toEqual(["config.json"]);
+    expect(await files.mode(configFile(first.configDir))).toBe(0o600);
   });
 
   test("a corrupt config file is a usage error", async () => {
@@ -104,7 +148,7 @@ describe("precedence: flag, then environment, then config file, then default", (
       "--workspace",
       WORKSPACE,
       "--base-url",
-      "http://file.example",
+      "https://file.example",
     ]);
     const listed = await runCli(["contacts", "list"], {
       configDir: set.configDir,
@@ -112,7 +156,7 @@ describe("precedence: flag, then environment, then config file, then default", (
     });
     expect(listed.code).toBe(0);
     const [request] = listed.requests;
-    expect(request?.url.origin).toBe("http://file.example");
+    expect(request?.url.origin).toBe("https://file.example");
     expect(request?.url.pathname).toBe(`/api/v1/workspaces/${WORKSPACE}/contacts`);
     expect(request?.headers["authorization"]).toBe("Bearer kvb_file_key000000");
   });
@@ -124,19 +168,19 @@ describe("precedence: flag, then environment, then config file, then default", (
       "--api-key",
       "kvb_file_key000000",
       "--base-url",
-      "http://file.example",
+      "https://file.example",
     ]);
     const env = {
       KVITBIT_API_KEY: "kvb_env_key0000000",
       KVITBIT_WORKSPACE_ID: WORKSPACE,
-      KVITBIT_BASE_URL: "http://env.example",
+      KVITBIT_BASE_URL: "https://env.example",
     };
     const fromEnv = await runCli(["contacts", "list"], {
       configDir: set.configDir,
       env,
       replies: [contactsPage],
     });
-    expect(fromEnv.requests[0]?.url.origin).toBe("http://env.example");
+    expect(fromEnv.requests[0]?.url.origin).toBe("https://env.example");
     expect(fromEnv.requests[0]?.headers["authorization"]).toBe("Bearer kvb_env_key0000000");
 
     const fromFlags = await runCli(
@@ -148,12 +192,12 @@ describe("precedence: flag, then environment, then config file, then default", (
         "--workspace",
         otherWorkspace,
         "--base-url",
-        "http://flag.example",
+        "https://flag.example",
       ],
       { configDir: set.configDir, env, replies: [contactsPage] },
     );
     expect(fromFlags.requests[0]?.url.href).toBe(
-      `http://flag.example/api/v1/workspaces/${otherWorkspace}/contacts`,
+      `https://flag.example/api/v1/workspaces/${otherWorkspace}/contacts`,
     );
     expect(fromFlags.requests[0]?.headers["authorization"]).toBe("Bearer kvb_flag_key000000");
   });
