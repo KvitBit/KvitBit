@@ -359,8 +359,19 @@ const patchKeys = (patch: DocumentPatch) =>
 const malformed = (path: string, reason: string) =>
   Invalid.make({ issues: [{ path: [path], code: "request.malformed", params: { reason } }] });
 
+const resolvePatchedEmailTexts = (
+  current: GivenFields["emailTexts"],
+  patch: DocumentPatch["emailTexts"],
+): GivenFields["emailTexts"] => {
+  if (patch === null) return undefined;
+  return patch ?? current;
+};
+
 const patchGiven = (current: GivenFields, patch: DocumentPatch): GivenFields => {
-  const given = { ...current };
+  const given = {
+    ...current,
+    emailTexts: resolvePatchedEmailTexts(current.emailTexts, patch.emailTexts),
+  };
   if (patch.note !== undefined) given.note = patch.note;
   if (patch.language !== undefined) given.language = patch.language;
   if (patch.paymentMethod !== undefined) given.paymentMethod = patch.paymentMethod;

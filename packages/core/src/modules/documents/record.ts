@@ -19,6 +19,7 @@ import {
   DocumentSettlement,
   DocumentStatus,
   DueInput,
+  EmailTexts,
   FxOverride,
   IsoDate,
   LineId,
@@ -138,6 +139,7 @@ export const GivenFields = Schema.Struct({
   note: Schema.String.pipe(Schema.NullOr, Schema.optional),
   paymentMethod: Schema.optional(PaymentMethod),
   variableSymbol: Schema.optional(Schema.String),
+  emailTexts: Schema.optional(EmailTexts),
 });
 export type GivenFields = typeof GivenFields.Type;
 

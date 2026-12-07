@@ -25,6 +25,7 @@ import {
   DocumentId as DocumentIdSchema,
   Invalid,
   Locale as LocaleSchema,
+  resolveEmailText,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -164,6 +165,18 @@ export const plan = Effect.fn("plan")(function* (
   const language = input.language ?? record.language;
   const { today } = yield* now;
   const issuer = yield* (yield* DocumentIssuers).forDocument(caller, workspaceId, today);
+  const contact = yield* (yield* DocumentContacts).forDocument(workspaceId, record.contactId);
+  const template = resolveEmailText({
+    purpose,
+    language,
+    send:
+      input.subject !== undefined || input.body !== undefined
+        ? { subject: input.subject ?? null, body: input.body ?? null }
+        : undefined,
+    document: record.given.emailTexts,
+    contact: contact.defaults.emailTexts,
+    workspace: issuer.emailTexts,
+  });
   const choice = purpose === "document" ? choiceOf(input.reminders) : null;
   const armsReminders =
     choice === null
@@ -177,7 +190,7 @@ export const plan = Effect.fn("plan")(function* (
     to,
     language,
     subject: subjectOf(purpose, language, record),
-    template: issuer.emailTexts?.[purpose]?.[language],
+    template,
     replyTo: issuer.party.email,
     attachment: attachmentOf(record),
     choice,
@@ -305,6 +318,8 @@ const SendPayload = Schema.Struct({
       language: Schema.optional(LocaleSchema),
       reminders: Schema.optional(Schema.Boolean),
       purpose: Schema.optional(DeliveryPurposeSchema),
+      subject: Schema.optional(Schema.String),
+      body: Schema.optional(Schema.String),
     }),
   ),
 });
