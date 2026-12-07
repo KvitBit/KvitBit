@@ -226,6 +226,7 @@ describe("makeAuth configuration", () => {
     ]);
     const options = authOptions(config());
     expect(options.emailAndPassword.requireEmailVerification).toBe(true);
+    expect(options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
     expect(options.advanced.cookiePrefix).toBe("kvitbit");
     expect(options.user.changeEmail.enabled).toBe(true);
     expect(options.user.deleteUser.enabled).toBe(true);
@@ -379,6 +380,104 @@ describe("security notices", () => {
     );
     expect(changed.status).toBe(200);
     expect(notices()).toHaveLength(1);
+  });
+});
+
+const decodeSignedInReset = Schema.decodeUnknownOption(
+  Schema.Struct({ status: Schema.Literal(true), token: Schema.NonEmptyString }),
+);
+
+const waitFor = <A>(read: () => A | undefined, attempts = 50): Promise<A> => {
+  const found = read();
+  if (found !== undefined) return Promise.resolve(found);
+  if (attempts === 0) return Promise.reject(new Error("condition not met in time"));
+  return Bun.sleep(10).then(() => waitFor(read, attempts - 1));
+};
+
+describe("password reset (flow 1.6)", () => {
+  const cookieOf = (response: Response) =>
+    Arr.join(
+      Arr.map(response.headers.getSetCookie(), (c) => Str.split(";")(c)[0]),
+      "; ",
+    );
+
+  const resetToken = async (email: string) => {
+    await post(
+      "/request-password-reset",
+      { email, redirectTo: `${BASE}/reset-password` },
+      { "x-altcha": await proof("password_reset") },
+    );
+    // Better Auth sends the reset email in the background, after the response; waitFor fails if it never comes.
+    const link = await waitFor(() =>
+      Option.getOrUndefined(Arr.findLast(sent, (m) => m.kind === "reset" && m.to === email)),
+    );
+    return Str.split("/")(new URL(link.url).pathname).pop() ?? "";
+  };
+
+  const accountWithSession = async (email: string, verified: boolean) => {
+    await signUp(email, await proof());
+    if (verified) {
+      await pg.query("update auth.user set email_verified = true where email = $1", [email]);
+      await post(
+        "/sign-in/email",
+        { email, password: "correct horse battery staple" },
+        { "x-altcha": await proof("sign_in") },
+      );
+    }
+  };
+
+  const sessionTokens = async (email: string) =>
+    Arr.map(
+      (
+        await pg.query<{ token: string }>(
+          "select s.token from auth.session s join auth.user u on u.id = s.user_id where u.email = $1",
+          [email],
+        )
+      ).rows,
+      (row) => row.token,
+    );
+
+  test("a verified user ends signed in, with every other session revoked", async () => {
+    const email = "reset-verified@example.com";
+    await accountWithSession(email, true);
+    expect(await sessionTokens(email)).toHaveLength(1);
+    const token = await resetToken(email);
+    const reset = await post("/reset-password", { token, newPassword: "a fresh long passphrase" });
+    expect(reset.status).toBe(200);
+    const body = decodeSignedInReset(await reset.json());
+    expect(Option.isSome(body)).toBe(true);
+    const cookie = cookieOf(reset);
+    expect(cookie).toContain("kvitbit.session_token=");
+    expect(await sessionTokens(email)).toEqual([Option.getOrThrow(body).token]);
+    const session = await auth.handler(
+      new Request(`${BASE}/api/auth/get-session`, { headers: { cookie } }),
+    );
+    expect(await session.json()).toMatchObject({ user: { email } });
+    expect(Arr.some(sent, (m) => m.kind === "password_changed" && m.to === email)).toBe(true);
+  });
+
+  test("an unverified user gets no session and no token", async () => {
+    const email = "reset-unverified@example.com";
+    await accountWithSession(email, false);
+    const token = await resetToken(email);
+    const reset = await post("/reset-password", { token, newPassword: "a fresh long passphrase" });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({ status: true });
+    expect(cookieOf(reset)).not.toContain("session_token");
+    expect(await sessionTokens(email)).toHaveLength(0);
+  });
+
+  test("an invalid token signs nobody in and revokes nothing", async () => {
+    const email = "reset-invalid@example.com";
+    await accountWithSession(email, true);
+    const before = await sessionTokens(email);
+    const reset = await post("/reset-password", {
+      token: "not-a-token",
+      newPassword: "a fresh long passphrase",
+    });
+    expect(reset.status).toBe(400);
+    expect(cookieOf(reset)).not.toContain("session_token");
+    expect(await sessionTokens(email)).toEqual(before);
   });
 });
 

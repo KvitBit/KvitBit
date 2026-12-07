@@ -82,6 +82,6 @@ test("the legacy tool names, schemas, and annotations match the published contra
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "0590d459d173ccad54294ce779ba431c26f5858dcde93f93836b0b98f2dc929a",
+    "e64888827c0ae3e7b703522ff9d35544de36d5ee50ddaa3284bf07d530ebbd29",
   );
 });

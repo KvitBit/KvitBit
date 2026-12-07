@@ -164,8 +164,8 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       await page.locator("#auth-reset-new").fill(nextPassword);
       await page.locator("#auth-reset-confirm").fill(nextPassword);
       await page.locator('button[data-variant="primary"]').first().click();
-      await page.getByRole("main").locator('a[href="/sign-in"]').click();
-      await expect(page).toHaveURL("/sign-in");
+      // A verified account ends the reset signed in on the dashboard (flow 1.6).
+      await expect(page).toHaveURL(signedInUrlPattern);
     });
 
     await test.step("1.5 and 1.9 register a passkey, sign in with it, then delete the account", async () => {
@@ -222,11 +222,15 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       }
 
       await page.goto("/account/danger", { waitUntil: "domcontentloaded" });
+      const deleteButton = page.getByRole("button", { name: "Delete my account" });
       await page.locator("#kb-delete-account-confirm").fill("DELETE");
+      await expect(deleteButton).toBeDisabled();
+      await page.locator("#kb-delete-account-confirm").fill(email);
+      await expect(deleteButton).toBeEnabled();
       const deletion = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/auth/delete-user",
       );
-      await page.getByRole("button", { name: "Delete my account" }).click();
+      await deleteButton.click();
       expect((await deletion).ok()).toBe(true);
       const session = await page.request.get("/api/auth/get-session");
       expect(await session.json()).toBeNull();

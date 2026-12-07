@@ -1561,18 +1561,13 @@ const sessionHandlers = (model: Model, ctx: PageContext) =>
     },
   }) satisfies Partial<UpdateHandlers>;
 
-const accountDeletionHandlers = (
-  model: Model,
-  ctx: PageContext,
-  t: ReturnType<typeof translator>,
-) =>
+const accountDeletionHandlers = (model: Model, ctx: PageContext) =>
   ({
     ChangedDeleteConfirm: ({ value }) => ({
       model: { ...model, danger: { ...model.danger, confirmText: value } },
     }),
     ClickedDeleteAccount: () => {
-      const phrase = t.t("account.danger.confirmPhrase");
-      if (Str.trim(model.danger.confirmText) !== phrase) return { model };
+      if (!confirmsOwnEmail(ctx, model.danger.confirmText)) return { model };
       return {
         model: {
           ...model,
@@ -1633,7 +1628,7 @@ export const update: {
     ...passwordHandlers(model, ctx, t),
     ...oauthHandlers(model),
     ...sessionHandlers(model, ctx),
-    ...accountDeletionHandlers(model, ctx, t),
+    ...accountDeletionHandlers(model, ctx),
   } satisfies UpdateHandlers);
 });
 
@@ -2316,9 +2311,16 @@ const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Mark
   );
 };
 
+// Deletion is confirmed by typing the signed-in user's own email; a signed-out
+// session has no email to match, so it never confirms.
+const confirmsOwnEmail = (ctx: PageContext, typed: string): boolean =>
+  ctx.session._tag === "SignedIn" &&
+  ctx.session.user.email.length > 0 &&
+  Str.toLowerCase(Str.trim(typed)) === Str.toLowerCase(Str.trim(ctx.session.user.email));
+
 const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
-  const phrase = t.t("account.danger.confirmPhrase");
+  const email = ctx.session._tag === "SignedIn" ? ctx.session.user.email : "";
   const blockingWorkspaces =
     ctx.session._tag === "SignedIn"
       ? Arr.filter(
@@ -2327,7 +2329,7 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
         )
       : [];
   const blocked = blockingWorkspaces.length > 0;
-  const canSubmit = !blocked && Str.trim(model.danger.confirmText) === phrase;
+  const canSubmit = !blocked && confirmsOwnEmail(ctx, model.danger.confirmText);
 
   return (
     <Card tone="danger">
@@ -2338,7 +2340,7 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
       ))}
       <TextField
         id="kb-delete-account-confirm"
-        label={t.t("account.danger.confirm", { phrase })}
+        label={t.t("account.danger.confirm", { email })}
         value={model.danger.confirmText}
         disabled={blocked}
         mono={true}

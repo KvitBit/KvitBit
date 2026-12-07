@@ -908,9 +908,13 @@ const completeAuthSubmission = (
             : undefined,
       };
     case "reset_confirm":
-      return {
-        model: { ...model, submitting: false, resetDone: true },
-      };
+      // The server signs a verified user in after a reset; an unverified one gets the sign-in link.
+      return sessionEstablished === true
+        ? {
+            model: { ...model, submitting: false },
+            outMessage: Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
+          }
+        : { model: { ...model, submitting: false, resetDone: true } };
   }
 };
 

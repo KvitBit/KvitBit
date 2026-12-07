@@ -44,7 +44,9 @@ import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { DocumentContacts } from "../documents/ports";
 import { Alerts } from "../notifications/emit";
+import { lacksBillingEmail } from "./contactEmail";
 import { RecurringDocumentLink } from "./links";
 import type { RunRow, ScheduleRow } from "./repo";
 import { dieOnUnique, RecurringRepo } from "./repo";
@@ -170,6 +172,7 @@ interface RecurringDocumentDeps {
 }
 
 interface IssueDeps extends RecurringDocumentDeps {
+  readonly contacts: DocumentContacts["Service"];
   readonly links: RecurringDocumentLink["Service"];
 }
 
@@ -179,8 +182,9 @@ export const makeRecurringIssuance = Effect.gen(function* () {
   const repo = yield* RecurringRepo;
   const documents = yield* Documents;
   const links = yield* RecurringDocumentLink;
+  const contacts = yield* DocumentContacts;
   const alerts = yield* Alerts;
-  const deps = { store, repo, documents, links };
+  const deps = { store, repo, documents, links, contacts };
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(CoreStore, store),
@@ -305,7 +309,7 @@ const makeSweep = (
   });
 
 const issueLocked = Effect.fnUntraced(function* (
-  { store, repo, documents, links }: IssueDeps,
+  { store, repo, documents, links, contacts }: IssueDeps,
   caller: Caller,
   workspaceId: WorkspaceId,
   scheduleId: ScheduleId,
@@ -327,6 +331,16 @@ const issueLocked = Effect.fnUntraced(function* (
   }
   const template = yield* repo.getTemplate(workspaceId, schedule.templateId);
   if (template.archivedAt !== null) return { _tag: "Skipped", reason: "archived" } as const;
+  // The Contact may have lost its billing email since the schedule was saved (flow 4.3).
+  if (
+    schedule.autoSend &&
+    (yield* lacksBillingEmail(contacts, workspaceId, template.input.contact))
+  ) {
+    return yield* pauseWithoutIssue(repo, caller, schedule, occurrence, {
+      outcome: "failed",
+      reason: "schedule.contact_email_required",
+    });
+  }
   const input = {
     ...documentInputOf(template.input),
     kind: schedule.issueAs,
@@ -499,16 +513,34 @@ const pauseSchedule = Effect.fn("pauseSchedule")(function* (
 });
 
 /** The catch-up cap (core-ports 4.8): pause and record the occurrence as skipped_missed. */
-const pauseForMissed = Effect.fn("pauseForMissed")(function* (
+const pauseForMissed = (
   repo: RecurringRepo["Service"],
   caller: Caller,
   schedule: ScheduleRow,
   occurrence: IsoDate,
+) =>
+  pauseWithoutIssue(repo, caller, schedule, occurrence, {
+    outcome: "skipped_missed",
+    reason: "schedule.missed_occurrences",
+  });
+
+/**
+ * Pause before issuing: record the occurrence as data (J6) and alert owners and admins
+ * (`recurring.failed`, E08). The schedule keeps its `next_occurrence`, so a resume issues it.
+ */
+const pauseWithoutIssue = Effect.fn("pauseWithoutIssue")(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  schedule: ScheduleRow,
+  occurrence: IsoDate,
+  {
+    outcome,
+    reason,
+  }: { readonly outcome: "failed" | "skipped_missed"; readonly reason: IssueCode },
 ) {
-  const reason = "schedule.missed_occurrences" as const;
   yield* pauseSchedule(repo, caller, schedule, reason, occurrence);
   const run = yield* upsertRun(repo, schedule.workspaceId, schedule.id, occurrence, {
-    outcome: "skipped_missed",
+    outcome,
     documentId: null,
     documentNumber: null,
     deliveryId: null,
@@ -520,10 +552,16 @@ const pauseForMissed = Effect.fn("pauseForMissed")(function* (
 
 /**
  * `RecurringIssuance` on `RecurringRepo`. Needs CoreStore | IdGenerator | RecurringRepo |
- * RecurringDocumentLink | Documents.
+ * RecurringDocumentLink | Documents | DocumentContacts.
  */
 export const RecurringIssuanceLive: Layer.Layer<
   RecurringIssuance,
   never,
-  CoreStore | IdGenerator | RecurringRepo | RecurringDocumentLink | Documents | Alerts
+  | CoreStore
+  | IdGenerator
+  | RecurringRepo
+  | RecurringDocumentLink
+  | Documents
+  | DocumentContacts
+  | Alerts
 > = Layer.effect(RecurringIssuance, makeRecurringIssuance);

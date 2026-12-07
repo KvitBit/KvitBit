@@ -110,52 +110,99 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         expect(delivered.Attachments.some((a) => a.FileName.endsWith(".pdf"))).toBe(true);
       });
 
-      await test.step("4.5 recover a schedule paused by a missing delivery recipient", async () => {
-        const contactsPath = `/api/v1/workspaces/${ws.id}/contacts`;
-        const contactInput = {
-          name: "Recurring recovery client",
-          address: {
-            country: "CZ",
-            street: "Na Florenci 2116/15",
-            city: "Praha 1",
-            postalCode: "110 00",
-          },
-        };
-        const created = await user.api.post(contactsPath, { data: contactInput });
+      const contactsPath = `/api/v1/workspaces/${ws.id}/contacts`;
+      const contactInput = {
+        name: "Recurring recovery client",
+        address: {
+          country: "CZ",
+          street: "Na Florenci 2116/15",
+          city: "Praha 1",
+          postalCode: "110 00",
+        },
+      };
+      const scheduleView = Schema.Struct({
+        schedule: Schema.NullOr(
+          Schema.Struct({ paused: Schema.Boolean, pausedReason: Schema.NullOr(Schema.String) }),
+        ),
+      });
+      const createRecoveryTemplate = async (billingEmails: ReadonlyArray<string>) => {
+        const created = await user.api.post(contactsPath, {
+          data: { ...contactInput, billingEmails },
+        });
         expect(created.ok(), await created.text()).toBe(true);
         const recipient = await decodeJson(created, IdSchema);
-        const etag = created.headers()["etag"] ?? "";
-        expect(etag).toBeTruthy();
-
         const template = await createTemplate("Recurring recovery", recipient.id);
         expect(template.ok(), await template.text()).toBe(true);
         const recoveryTemplate = await decodeJson(template, IdSchema);
-        const templatePath = `/api/v1/workspaces/${ws.id}/templates/${recoveryTemplate.id}`;
+        return {
+          recipient,
+          contactEtag: created.headers()["etag"] ?? "",
+          templatePath: `/api/v1/workspaces/${ws.id}/templates/${recoveryTemplate.id}`,
+          templateEtag: template.headers()["etag"] ?? "",
+        };
+      };
+      const autoSendSchedule = (startOn: string) => ({
+        every: { months: 1 },
+        startOn,
+        issueAs: "invoice",
+        autoSend: true,
+      });
+
+      await test.step("4.3 saving an auto-send schedule needs a Contact billing email", async () => {
+        const noEmail = await createRecoveryTemplate([]);
+        const blocked = await user.api.put(`${noEmail.templatePath}/schedule`, {
+          headers: { "if-match": noEmail.templateEtag },
+          data: autoSendSchedule(today),
+        });
+        expect(blocked.status()).toBe(422);
+        expect(await blocked.text()).toContain("schedule.contact_email_required");
+
+        const withEmail = await user.api.put(`${contactsPath}/${noEmail.recipient.id}`, {
+          headers: { "if-match": noEmail.contactEtag },
+          data: { ...contactInput, billingEmails: [contact.email] },
+        });
+        expect(withEmail.ok(), await withEmail.text()).toBe(true);
+        const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+        const saved = await user.api.put(`${noEmail.templatePath}/schedule`, {
+          headers: { "if-match": noEmail.templateEtag },
+          data: autoSendSchedule(tomorrow),
+        });
+        expect(saved.ok(), await saved.text()).toBe(true);
+      });
+
+      await test.step("4.5 a schedule pauses when its Contact loses the billing email, then resumes", async () => {
+        const lost = await createRecoveryTemplate([contact.email]);
+        const { recipient, contactEtag, templatePath } = lost;
         const scheduled = await user.api.put(`${templatePath}/schedule`, {
-          headers: { "if-match": template.headers()["etag"] ?? "" },
-          data: { every: { months: 1 }, startOn: today, issueAs: "invoice", autoSend: true },
+          headers: { "if-match": lost.templateEtag },
+          data: autoSendSchedule(today),
         });
         expect(scheduled.ok(), await scheduled.text()).toBe(true);
-
-        const scheduleView = Schema.Struct({
-          schedule: Schema.NullOr(Schema.Struct({ paused: Schema.Boolean })),
+        // Removed straight after the save, well inside the 15 s preview sweep interval.
+        const removed = await user.api.put(`${contactsPath}/${recipient.id}`, {
+          headers: { "if-match": contactEtag },
+          data: { ...contactInput, billingEmails: [] },
         });
+        expect(removed.ok(), await removed.text()).toBe(true);
+
         await expect
           .poll(
             async () => {
               const current = await user.api.get(templatePath);
               expect(current.ok(), await current.text()).toBe(true);
-              return (await decodeJson(current, scheduleView)).schedule?.paused;
+              return (await decodeJson(current, scheduleView)).schedule?.pausedReason;
             },
             { timeout: 60_000 },
           )
-          .toBe(true);
+          .toBe("schedule.contact_email_required");
 
-        const updated = await user.api.put(`${contactsPath}/${recipient.id}`, {
-          headers: { "if-match": etag },
+        const restored = await user.api.get(`${contactsPath}/${recipient.id}`);
+        expect(restored.ok(), await restored.text()).toBe(true);
+        const fixed = await user.api.put(`${contactsPath}/${recipient.id}`, {
+          headers: { "if-match": restored.headers()["etag"] ?? "" },
           data: { ...contactInput, billingEmails: [contact.email] },
         });
-        expect(updated.ok(), await updated.text()).toBe(true);
+        expect(fixed.ok(), await fixed.text()).toBe(true);
 
         const resumed = await user.api.post(`${templatePath}/resume`);
         expect(resumed.ok(), await resumed.text()).toBe(true);

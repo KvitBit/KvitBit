@@ -241,7 +241,6 @@ export const settings = {
     "Váš účet bude smazán. Pracovní prostory, které vlastníte, musíte nejprve předat nebo uzavřít.",
   "account.danger.blocked":
     "Jste jediným vlastníkem prostoru {workspace}. Nejprve předejte vlastnictví nebo jej uzavřete.",
-  "account.danger.confirm": "Pro smazání účtu napište {phrase}",
-  "account.danger.confirmPhrase": "SMAZAT",
+  "account.danger.confirm": "Pro smazání účtu napište svou e-mailovou adresu {email}",
   "account.danger.submit": "Smazat můj účet",
 } as const satisfies CsSection<typeof en>;

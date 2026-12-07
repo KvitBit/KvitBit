@@ -235,8 +235,8 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
   2. User types their email to confirm.
   3. The account is deleted, sessions end, and the user lands on `/` with a confirmation banner.
 - Branches:
-  - User is the owner of a Workspace that has other Members: deletion is blocked until they transfer ownership (flow 2.8) or delete that Workspace (flow 2.9).
-  - User is the sole Member of a Workspace: the dialog says that Workspace will be deleted too and points to export first. See open question Q7 on retention.
+  - User is the owner of a Workspace that has other Members: deletion is blocked until they transfer ownership (flow 2.8) or close that Workspace (flow 2.9).
+  - User is the sole Member of a Workspace: the dialog says that Workspace will be closed too and points to export first. See open question Q7 on retention.
 - Outcome: account gone. Documents the user created stay in their Workspaces, attributed to "Deleted user" in audit history.
 
 #### 1.10 Log out
@@ -257,7 +257,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
   2. ARES lookup fills name, registered office, legal form, and DIČ. User confirms or edits.
   3. User picks the Tax Regime: not a VAT payer, VAT payer, or identified person. Each option has one sentence explaining it. ARES does not decide this, because a DIČ in ARES does not prove VAT-payer status.
   4. User enters a bank account: account number or IBAN, currency, optional BIC. They can add more later.
-  5. User reviews default Numbering Series, one per document kind: `YYYY-NNNN` for Invoices, `ZF-YYYY-NNNN` for Proformas, `DD-YYYY-NNNN` for Payment Tax Documents (VAT payers only), `OD-YYYY-NNNN` for Credit Notes. They can edit the pattern and starting number, for example to continue numbering from a previous tool.
+  5. User reviews default Numbering Series, one per document kind: `YYYY-NNNN` for Invoices, `ZF-YYYY-NNNN` for Proformas, `OD-YYYY-NNNN` for Credit Notes, and for VAT payers only `DD-YYYY-NNNN` for Payment Tax Documents. A non-VAT payer gets three series, a VAT payer four. They can edit the pattern and starting number, for example to continue numbering from a previous tool.
   6. Optional: upload a logo and pick a PDF template (Classic Czech or Modern Minimal). "Skip for now" is always visible.
   7. The Workspace opens on the dashboard with a "Getting started" checklist: add a Contact, create your first Invoice, invite your accountant.
 - Branches:
@@ -266,7 +266,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
   - IČO not found or entity has a termination date: inline error with the ARES result, user may continue manually.
   - Same IČO already used by another Workspace this user belongs to: warning "You already have a Workspace for this IČO", with a link to it. Creating a second one is allowed.
   - User quits mid-wizard: the next login resumes at the first incomplete step. Nothing is saved until step 3 completes.
-- Outcome: a Workspace with an Issuing Entity, Tax Regime, at least one bank account, four Numbering Series, and the user as owner.
+- Outcome: a Workspace with an Issuing Entity, Tax Regime, at least one bank account, three Numbering Series (four for a VAT payer), and the user as owner.
 
 #### 2.2 Create another Workspace
 
@@ -344,9 +344,9 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
 - Branches: no admins exist, so the dialog asks the owner to promote someone first.
 - Outcome: one new owner, both users get an email notice.
 
-#### 2.9 Delete a Workspace
+#### 2.9 Close workspace
 
-- Entry: Settings → Danger zone → "Delete Workspace".
+- Entry: Settings → Danger zone → "Close workspace".
 - Actor: owner.
 - Happy path:
   1. The dialog explains the retention duty for tax documents and offers "Export all data" first (flow 9.7, full export).
@@ -559,6 +559,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
   3. The run appears in the schedule's run history with a link to the document.
 - Branches:
   - Validation fails, for example a missing bank account for the currency: the run creates a Draft instead, marks the run "Needs attention", and emails owners and admins (E08).
+  - "Email to Contact" is on and the Contact's billing email was removed after the save (flow 4.3): the run issues nothing, the schedule pauses with the reason "Contact has no billing email", and owners and admins get the needs-attention notice (E08). After the email is restored, "Resume" issues the held run (flow 4.5).
   - Email bounces: the document shows the bounce like flow 3.3.
   - Workspace Tax Regime changed since template creation: the run uses the current regime and history notes it.
 - Outcome: one document per run, run history updated.
@@ -701,7 +702,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
 
 #### 7.3 Automatic overdue reminders
 
-- Entry: a daily check at 09:00 Europe/Prague.
+- Entry: a daily check at 09:00 Europe/Prague. Preview environments also run this sweep every 15 seconds (`KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS`, default 15), so end-to-end runs do not wait for 09:00.
 - Actor: system.
 - Happy path:
   1. For each unpaid Invoice past its due date, the workflow checks the Workspace reminder schedule. The default sends on day 3, 10, and 30 after the due date.
@@ -988,7 +989,7 @@ Exactly one owner per Workspace (see open question Q12). Rows marked "own" apply
 | Connect an MCP client | yes | yes | yes | read only |
 | Revoke MCP grants | all | all | own | own |
 | Leave Workspace | no, transfer first | yes | yes | yes |
-| Transfer ownership, delete Workspace | yes | no | no | no |
+| Transfer ownership, close Workspace | yes | no | no | no |
 
 ## 5. Screen inventory preview
 
@@ -1014,7 +1015,7 @@ IDs are the units screen-by-screen will design. One screen may have several stat
 | P14 | Public Share Link page | 8.2 to 8.4 | unpaid CZK, unpaid EUR, other currency, partially paid, paid, overdue, Proforma, Credit Note, Payment Tax Document, issuer viewing |
 | P15 | Share link unavailable | 8.2, 8.5 | revoked, unknown |
 | P16 | MCP OAuth consent | 10.8 | Workspace picker, accountant read only, no Workspace, bad redirect |
-| P17 | Error pages | all | 404, no access to Workspace, 500, maintenance |
+| P17 | Error pages | all | 404, no access to Workspace, 500, maintenance, offline (`/error/offline`) |
 
 ### 5.2 App Web (39)
 
@@ -1089,7 +1090,7 @@ Each document PDF has these variants: CZ or EN, the three Tax Regimes, QR Platba
 | E05 | Document delivery | 3.3, 4.4 |
 | E06 | Overdue reminder | 7.3, 7.4 |
 | E07 | Confirm email change, plus notice to the old address | 1.8 |
-| E08 | Needs attention notice for owners and admins | 4.4 |
+| E08 | Needs attention notice for owners and admins | 4.4, 4.5 |
 
 ### 5.5 Mobile, APK and PWA (19)
 

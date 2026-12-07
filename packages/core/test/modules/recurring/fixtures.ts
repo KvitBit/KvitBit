@@ -38,6 +38,7 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { type ContactForDocument, DocumentContacts } from "../../../src/modules/documents/ports";
 import { RecurringTestLayer, TemplateViewSchema } from "../../../src/modules/recurring";
 import { authorizeInWorkspace, type WorkspaceCaller } from "../../../src/policy/Policy";
 import { orUnavailable } from "../../../src/shared/errors";
@@ -118,6 +119,8 @@ export class DocumentsStub extends Context.Service<
     readonly failNextSend: Ref.Ref<SendError | null>;
     /** The next send dies after queueing its delivery: a crash inside the send step. */
     readonly crashNextSend: Ref.Ref<boolean>;
+    /** The billing emails of every Contact except MISSING_CONTACT; set `[]` to remove them. */
+    readonly billingEmails: Ref.Ref<ReadonlyArray<string>>;
   }
 >()("@kvitbit/core/test/modules/recurring/fixtures/DocumentsStub") {}
 
@@ -176,6 +179,7 @@ export const DocumentsStubLayer = Layer.effectContext(
     const failNextIssue = yield* Ref.make<CoreError | null>(null);
     const failNextSend = yield* Ref.make<SendError | null>(null);
     const crashNextSend = yield* Ref.make(false);
+    const billingEmails = yield* Ref.make<ReadonlyArray<string>>(["billing@example.test"]);
     const takeOnce = <A>(ref: Ref.Ref<A>, empty: A) => Ref.getAndSet(ref, empty);
 
     const create = (input: DocumentInput, status: "draft" | "issued", caller: WorkspaceCaller) =>
@@ -288,7 +292,32 @@ export const DocumentsStubLayer = Layer.effectContext(
       }),
     });
 
+    const contacts = DocumentContacts.of({
+      forDocument: (_workspaceId, id) =>
+        id === MISSING_CONTACT
+          ? Effect.fail(NotFound.make({ entity: "Contact", id }))
+          : Effect.map(
+              Ref.get(billingEmails),
+              (emails): ContactForDocument => ({
+                party: {
+                  contactId: id,
+                  name: "Customer s.r.o.",
+                  ico: null,
+                  dic: null,
+                  legalForm: null,
+                  address: { street: null, city: "Brno", postalCode: null, country: "CZ" },
+                },
+                defaults: { reminderPolicy: { mode: "inherit" } },
+                roles: ["customer"],
+                billingEmails: emails,
+                archived: false,
+                revision: 1,
+              }),
+            ),
+    });
+
     return Context.make(Documents, documents).pipe(
+      Context.add(DocumentContacts, contacts),
       Context.add(
         DocumentsStub,
         DocumentsStub.of({
@@ -298,6 +327,7 @@ export const DocumentsStubLayer = Layer.effectContext(
           failNextIssue,
           failNextSend,
           crashNextSend,
+          billingEmails,
         }),
       ),
     );

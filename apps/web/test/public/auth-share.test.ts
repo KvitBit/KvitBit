@@ -555,6 +555,33 @@ describe("Auth page (Screen 02)", () => {
       expect(result.outMessage).toHaveProperty("destination", expected);
     }
   });
+
+  test("a completed reset reloads into the signed-in app only when the server opened a session", () => {
+    const route: Auth.Route = { _tag: "ResetPassword", token: "reset-token" };
+    const ctx = ctxFor({ route, locale: "en", session: anonymous });
+    const complete = (outcome: { readonly sessionEstablished?: boolean }) => {
+      const { model } = Auth.init(route, ctx);
+      return Auth.update(
+        model,
+        Auth.Message.CompletedSubmit({
+          seq: model.submitSeq,
+          action: "reset_confirm",
+          ...outcome,
+        }),
+        ctx,
+      );
+    };
+    const signedIn = complete({ sessionEstablished: true });
+    expect(signedIn.outMessage).toMatchObject({
+      _tag: "ReloadSession",
+      destination: { _tag: "DefaultSignedIn" },
+    });
+    expect(signedIn.model.resetDone).toBe(false);
+    for (const unverified of [complete({ sessionEstablished: false }), complete({})]) {
+      expect(unverified.outMessage).toBeUndefined();
+      expect(unverified.model.resetDone).toBe(true);
+    }
+  });
 });
 
 describe("Public Share Link page (Screen 04)", () => {

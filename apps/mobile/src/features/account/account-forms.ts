@@ -9,6 +9,7 @@ import { useRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
 import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
 import { runFeatureEffect } from "../ui-effect";
+import { confirmsOwnEmail } from "./account-delete-confirm";
 import type { AccountTab } from "./account-tab";
 
 const MIN_PASSWORD_LENGTH = 10;
@@ -18,18 +19,20 @@ export function useAccountForms({
   initialName,
   tab,
   userId,
+  userEmail,
 }: {
   readonly auth: AuthClient;
   readonly initialName: string;
   readonly tab: AccountTab;
   readonly userId: string | undefined;
+  readonly userEmail: string | undefined;
 }) {
   const feedback = useAccountFeedback(auth);
   const profile = useAccountProfile(auth, feedback, initialName);
   const passkeys = useAccountPasskeys(auth, feedback);
   const password = useAccountPassword(auth, feedback);
   const sessions = useAccountSessions(auth, feedback);
-  const danger = useAccountDanger(auth, feedback, tab, userId);
+  const danger = useAccountDanger(auth, feedback, tab, userId, userEmail);
   return { feedback, profile, passkeys, password, sessions, danger };
 }
 
@@ -313,6 +316,7 @@ function useAccountDanger(
   feedback: AccountFeedback,
   tab: AccountTab,
   userId: string | undefined,
+  userEmail: string | undefined,
 ) {
   const { t } = useI18n();
   const workspaces = useRemote(
@@ -324,12 +328,12 @@ function useAccountDanger(
       [tab, userId],
     ),
   );
-  const [deletePhrase, setDeletePhrase] = useState("");
+  const [deleteEmail, setDeleteEmail] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
-  const expectedPhrase = t("account.danger.confirmPhrase");
+  const confirmed = confirmsOwnEmail(userEmail, deleteEmail);
 
   const handleDeleteAccount = () => {
-    if (Str.trim(deletePhrase) !== expectedPhrase) {
+    if (!confirmed) {
       feedback.setErrorBanner(t("issue.form.confirmation_mismatch"));
       return;
     }
@@ -341,11 +345,12 @@ function useAccountDanger(
 
   return {
     workspaces,
-    deletePhrase,
-    setDeletePhrase,
+    deleteEmail,
+    setDeleteEmail,
     deletePassword,
     setDeletePassword,
-    expectedPhrase,
+    expectedEmail: userEmail ?? "",
+    confirmed,
     handleDeleteAccount,
   };
 }

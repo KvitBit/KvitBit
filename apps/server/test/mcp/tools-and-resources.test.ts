@@ -120,6 +120,7 @@ const setupSeededWorkspace = async () => {
         name: "Office Depot s.r.o.",
         ico: "45274649",
         address: { city: "Praha", country: "CZ" },
+        billingEmails: ["fakturace@officedepot.cz"],
         roles: ["supplier", "customer"],
       });
       const supplierContactId = yield* Schema.decodeUnknownEffect(ContactId)(supplierContact["id"]);

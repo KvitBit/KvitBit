@@ -10,6 +10,7 @@
 import type {
   Action,
   Caller,
+  ContactId,
   DocumentInput,
   DocumentPatch,
   NotFound,
@@ -58,6 +59,8 @@ import { orUnavailable } from "../../shared/errors";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { DocumentContacts } from "../documents/ports";
+import { lacksBillingEmail } from "./contactEmail";
 import { DeliveryStatusLookup } from "./deliveries";
 import type { ScheduleRow, TemplateRow } from "./repo";
 import { dieOnUnique, RecurringRepo } from "./repo";
@@ -114,6 +117,7 @@ export interface TemplatesImpl {
 }
 
 interface TemplateServices {
+  readonly contacts: DocumentContacts["Service"];
   readonly store: CoreStore["Service"];
   readonly ids: IdGenerator["Service"];
   readonly repo: RecurringRepo["Service"];
@@ -295,6 +299,31 @@ const validateSchedule = (input: TemplateSchedule): Result.Result<ScheduleSettin
   }));
 };
 
+/** Flow 4.3: an auto-send schedule needs a billing email on the Template's Contact. */
+const requireBillingEmail = Effect.fnUntraced(function* (
+  contacts: DocumentContacts["Service"],
+  workspaceId: WorkspaceId,
+  contactId: ContactId,
+) {
+  if (!(yield* lacksBillingEmail(contacts, workspaceId, contactId))) return;
+  return yield* Invalid.make({
+    issues: [{ path: ["autoSend"], code: "schedule.contact_email_required", params: {} }],
+  });
+});
+
+/** The schedule settings of `input`, validated; auto-send also needs the Contact's email. */
+const validScheduleOf = Effect.fnUntraced(function* (
+  contacts: DocumentContacts["Service"],
+  workspaceId: WorkspaceId,
+  contactId: ContactId,
+  input: TemplateSchedule | null,
+) {
+  if (input === null) return null;
+  const valid = yield* Effect.fromResult(validateSchedule(input));
+  if (valid.autoSend) yield* requireBillingEmail(contacts, workspaceId, contactId);
+  return valid;
+});
+
 const PATCH_FIELDS = [
   "contact",
   "lines",
@@ -357,6 +386,7 @@ const decodeCursor = (raw: string) =>
 
 export const makeTemplates = Effect.gen(function* () {
   const services: TemplateServices = {
+    contacts: yield* DocumentContacts,
     store: yield* CoreStore,
     ids: yield* IdGenerator,
     repo: yield* RecurringRepo,
@@ -466,7 +496,7 @@ const archive = Effect.fn("archive")(
 
 const schedule = Effect.fn("schedule")(
   function* (
-    { store, repo }: TemplateServices,
+    { store, repo, contacts }: TemplateServices,
     caller: Caller,
     templateId: TemplateId,
     input: TemplateSchedule | null,
@@ -478,7 +508,7 @@ const schedule = Effect.fn("schedule")(
         // Lock and revision check first (C2): a stale or foreign call never sees Invalid.
         const current = yield* repo.lockTemplate(workspaceId, templateId, expectedRevision);
         if (current.archivedAt !== null) return yield* illegal();
-        const valid = input === null ? null : yield* Effect.fromResult(validateSchedule(input));
+        const valid = yield* validScheduleOf(contacts, workspaceId, current.input.contact, input);
         const before = yield* attachedLocked(repo, workspaceId, templateId);
         if (valid === null) {
           if (before === null) return templateView(current, null);
@@ -798,10 +828,11 @@ const audit = (
 
 /**
  * `Templates` on `RecurringRepo`. Needs CoreStore | IdGenerator | RecurringRepo |
- * DeliveryStatusLookup | Documents (the domain tag, for `use`).
+ * DeliveryStatusLookup | DocumentContacts (the auto-send guard) | Documents (the domain tag, for
+ * `use`).
  */
 export const TemplatesLive: Layer.Layer<
   Templates,
   never,
-  CoreStore | IdGenerator | RecurringRepo | DeliveryStatusLookup | Documents
+  CoreStore | IdGenerator | RecurringRepo | DeliveryStatusLookup | DocumentContacts | Documents
 > = Layer.effect(Templates, makeTemplates);

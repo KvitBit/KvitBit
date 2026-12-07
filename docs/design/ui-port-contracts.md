@@ -1493,7 +1493,7 @@ Every flow heading in `user-flows.md` section 3 (72 in total) maps to at least o
 | 2.6 Change role or remove | `settings.team` | `PUT ws/members/{userId}/role`, `DELETE ws/members/{userId}` |
 | 2.7 Leave a Workspace | `settings.team` | leave (remove self) |
 | 2.8 Transfer ownership | `settings.dangerZone` | transfer POST |
-| 2.9 Delete a Workspace | `settings.dangerZone` | close POST |
+| 2.9 Close workspace | `settings.dangerZone` | close POST |
 | 3.1 Create an Invoice draft | `documents.editor`, `contacts.editor` (inline) | `ChangedField`, `GotPreview`, autosave |
 | 3.2 Issue a document | `documents.issue`, `documents.detail` | issue POST, number preview |
 | 3.3 Send by email | `documents.send`, `shared.emailCopyPreview` | deliveries POST |

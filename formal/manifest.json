@@ -903,7 +903,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "407e6ec4d915e93fc77ec7b615f7e84c98ad39c20d3091df65adc740a7159abe"
+          "sha256": "e65f4453aab2fb4786f210b937c91ad0a00ccb2730d03f302a6534131ceab117"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -1051,7 +1051,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "407e6ec4d915e93fc77ec7b615f7e84c98ad39c20d3091df65adc740a7159abe"
+          "sha256": "e65f4453aab2fb4786f210b937c91ad0a00ccb2730d03f302a6534131ceab117"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -2013,7 +2013,7 @@
         },
         {
           "path": "packages/domain/src/action.ts",
-          "sha256": "58aa28af8e51860ec5d91924611248bfe5c8360adf2d1703e1a4995f8bbe2454"
+          "sha256": "182c7d864d0c40879958ce685aab17f1c7432d936eb2c1cafc8f470e454132a5"
         },
         {
           "path": "packages/domain/src/scope.ts",
@@ -2041,7 +2041,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "984ab4c983665c04f55f40defa1ac0280803473d8c201be1c5bfa69b020060ec"
+          "sha256": "035d428fd9df687e45c9f1bd77606f05309dff5698426aa31e46c319bb512cf6"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",

@@ -95,6 +95,7 @@ export const IssueCode = Schema.Literals([
   "attachment.type_rejected",
   "schedule.cadence_invalid",
   "schedule.missed_occurrences",
+  "schedule.contact_email_required",
   "workspace.slug_invalid",
   "workspace.slug_taken",
   "member.owner_cannot_leave",
