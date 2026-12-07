@@ -130,6 +130,36 @@ describe("MCP OAuth 2.1 Consent page (Screen 05)", () => {
     );
     expect(afterToggle.model.selectedScopes).not.toContain("documents:write");
   });
+
+  test("scope table has a localized caption", async () => {
+    const route: Consent.Route = { _tag: "McpConsent", consentId: "demo-consent" };
+    const render = async (locale: "en" | "cs") => {
+      const ctx = ctxFor({ route, locale, session: signedIn });
+      const consent = Effect.runSync(
+        Schema.decodeUnknownEffect(ConsentView)(
+          demoCall("GET", "/api/v1/oauth/consents/demo-consent"),
+        ),
+      );
+      const { model } = Consent.update(
+        Consent.init(route, ctx).model,
+        Consent.Message.GotConsent({ seq: 1, consent }),
+        ctx,
+      );
+      const component = Html.component({
+        name: "ConsentFixture",
+        model: Consent.Model,
+        message: Consent.Message,
+      }).make({
+        init: () => model,
+        update: ($) => $.model,
+        view: (h, current) =>
+          renderActions(h, Consent.view(current, ctx, createSend<Consent.Message>(Symbol("c")))),
+      });
+      return (await Effect.runPromise(HtmlServer.renderToHtml(component, {}))).html;
+    };
+    expect(await render("en")).toContain('<caption class="sr-only">Permissions by area</caption>');
+    expect(await render("cs")).toContain("<caption");
+  });
 });
 
 describe("Workspace Invitation Landing page (Screen 05)", () => {

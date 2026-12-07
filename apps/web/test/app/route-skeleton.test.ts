@@ -47,6 +47,12 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(en.html).toContain("kb-skeleton");
   });
 
+  test("workspace switcher exposes a stable hook on its create-workspace item", async () => {
+    const { html } = await renderPath(`/w/${WS}`, { locale: "en", session: signedIn });
+    expect(html).toContain('data-testid="workspace-switcher"');
+    expect(html).toContain('data-testid="workspace-switcher-create"');
+  });
+
   test("Document routes render matching splash and loading skeletons across tabs", async () => {
     const listSplash = await renderPath(`/w/${WS}/documents`, {
       locale: "en",

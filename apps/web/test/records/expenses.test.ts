@@ -278,6 +278,7 @@ describe("Expenses page TEA", () => {
 
     const capture = await renderPath(`/w/${WS}/expenses/capture`, { locale: "cs" });
     expect(capture.html).toContain('data-slot="capture-stage"');
+    expect(capture.html).toContain('data-testid="expense-capture-empty-file-input"');
 
     const newExp = await renderPath(`/w/${WS}/expenses/new?mode=edit`, { locale: "en" });
     expect(newExp.html).toContain('data-slot="expense-split"');
