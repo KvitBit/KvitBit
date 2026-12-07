@@ -1,24 +1,268 @@
-import { expect, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page, test } from "@playwright/test";
 import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
+  type BootstrappedWorkspace,
   bootstrapContact,
   bootstrapIssuedDocument,
   bootstrapWorkspace,
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
-import { decodeJson, IdSchema } from "../helpers/decode";
-import { MailpitClient } from "../helpers/mailpit";
+import { decodeJson } from "../helpers/decode";
+import { MailpitClient, type MailpitMessageDetail } from "../helpers/mailpit";
+import { normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
 const saveSettingsLabel = /^(Save changes|Uložit změny)$/;
+const removeOffsetLabel = /^Remove \+\d+$/;
+const daysOverduePattern = /(\d+) days overdue/;
+const fiveThousandPattern = /5,000\.00/;
+const threeThousandPattern = /3,000\.00/;
+const partialRowPattern = /Partial deposit/;
+const fullRowPattern = /Settled in full/;
+// The share link the API issues is the `/s/<token>` bearer URL.
+const shareUrlPathPattern = /^\/s\/v1\.[\w-]{8,}$/;
+const REMINDER_OFFSETS = [3, 10, 30] as const;
+const SettlementSchema = Schema.Struct({ settlement: Schema.String });
+const ShareSchema = Schema.Struct({ share: Schema.Struct({ url: Schema.String }) });
+
+interface Lane {
+  readonly page: Page;
+  readonly mailpit: MailpitClient;
+  readonly ws: BootstrappedWorkspace;
+  readonly api: APIRequestContext;
+  readonly contactEmail: string;
+  readonly invoice: { readonly id: string; readonly number: string };
+}
+
+const documentUrl = (lane: Lane, tab: string): string =>
+  `/w/${lane.ws.slug}/documents/${lane.invoice.id}?tab=${tab}`;
+
+/** The web select is a custom `ui-select`: open its trigger, then pick the item by value. */
+const selectUiOption = async (selectRoot: Locator, value: string) => {
+  await selectRoot.locator("ui-select-trigger button").click();
+  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
+};
+
+const saveSettings = async (page: Page, workspaceId: string) => {
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/v1/workspaces/${workspaceId}/settings` &&
+        response.request().method() === "PATCH",
+    ),
+    page.getByRole("button", { name: saveSettingsLabel }).click(),
+  ]);
+  expect(saved.ok(), await saved.text()).toBe(true);
+};
+
+const settlementOf = async (lane: Lane): Promise<string> => {
+  const res = await lane.api.get(`/api/v1/workspaces/${lane.ws.id}/documents/${lane.invoice.id}`);
+  expect(res.ok(), await res.text()).toBe(true);
+  return (await decodeJson(res, SettlementSchema)).settlement;
+};
+
+const configureEmailTemplates = async (lane: Lane) => {
+  const { page, ws } = lane;
+  await page.goto(`/w/${ws.slug}/settings/document-defaults`);
+  await page.locator("#kb-email-document-en-subject").fill("Your invoice {number} is ready");
+  await page.locator("#kb-email-document-en-body").fill("Please file invoice {number}.\n{link}");
+  await saveSettings(page, ws.id);
+};
+
+const offsetChip = (page: Page, day: number): Locator =>
+  page.getByText(`+${day} days`, { exact: true });
+
+const addOffset = async (page: Page, day: number) => {
+  await page.locator("#kb-reminders-new-offset").fill(String(day));
+  await page.getByRole("button", { name: "Add day" }).click();
+  await expect(offsetChip(page, day)).toBeVisible();
+};
+
+/** W34 + 7.5: enable automatic reminders, replace the day offsets and set the reminder text. */
+const configureReminders = async (lane: Lane) => {
+  const { page, ws } = lane;
+  await page.goto(`/w/${ws.slug}/settings/reminders`, { waitUntil: "domcontentloaded" });
+  await page.locator("#kb-reminders-enabled").check();
+  await expect(page.locator("#kb-reminders-enabled")).toBeChecked();
+
+  const removeButtons = page.getByRole("button", { name: removeOffsetLabel });
+  await expect(page.locator("#kb-reminders-new-offset")).toBeVisible();
+  await expect(async () => {
+    if ((await removeButtons.count()) > 0) await removeButtons.first().click();
+    expect(await removeButtons.count()).toBe(0);
+  }).toPass();
+  await REMINDER_OFFSETS.reduce(
+    (previous, day) => previous.then(() => addOffset(page, day)),
+    Promise.resolve(),
+  );
+
+  await page.locator("#kb-email-reminder-en-subject").fill("Please pay invoice {number}");
+  await page.locator("#kb-email-reminder-en-body").fill("Invoice {number} is overdue.\n{link}");
+  await saveSettings(page, ws.id);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator("#kb-reminders-enabled")).toBeChecked();
+  await Promise.all(REMINDER_OFFSETS.map((day) => expect(offsetChip(page, day)).toBeVisible()));
+};
+
+const openSendDialog = async (lane: Lane): Promise<Locator> => {
+  await lane.page.goto(documentUrl(lane, "preview"), { waitUntil: "domcontentloaded" });
+  await expect(lane.page.locator("#main")).toContainText(lane.invoice.number);
+  await lane.page.getByTestId("document-action-send").click();
+  const dialog = lane.page.locator("#dlg-send");
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+
+const submitSendDialog = async (dialog: Locator) => {
+  const submit = dialog.getByTestId("document-send-submit");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(dialog).toBeHidden();
+};
+
+const expectEmailLinksTo = (message: MailpitMessageDetail, shareUrl: string) => {
+  expect(message.Text).toContain(shareUrl);
+  expect(message.HTML).toContain(`href="${shareUrl}"`);
+};
+
+/** E06 body: reminder text, amount still owed, days overdue and the share link. */
+const expectReminderEmail = (
+  message: MailpitMessageDetail,
+  expected: { readonly invoiceNumber: string; readonly shareUrl: string; readonly amount: RegExp },
+) => {
+  const text = normalizeSpaces(message.Text);
+  expect(message.Subject).toBe(`Please pay invoice ${expected.invoiceNumber}`);
+  expect(text).toContain(`Invoice ${expected.invoiceNumber} is overdue.`);
+  expect(text).toContain("Amount overdue");
+  expect(text).toMatch(expected.amount);
+  const daysOverdue = Number(daysOverduePattern.exec(text)?.[1]);
+  expect(daysOverdue).toBeGreaterThanOrEqual(5);
+  expect(daysOverdue).toBeLessThanOrEqual(6);
+  expectEmailLinksTo(message, expected.shareUrl);
+};
+
+/** 7.3: send the invoice from the document dialog with reminders armed; E05 then the automatic E06. */
+const sendInvoiceAndAwaitAutoReminder = async (lane: Lane): Promise<string> => {
+  const dialog = await openSendDialog(lane);
+  await expect(dialog.locator("#send-reminders")).toBeChecked();
+  await submitSendDialog(dialog);
+
+  const issued = await lane.api.get(
+    `/api/v1/workspaces/${lane.ws.id}/documents/${lane.invoice.id}`,
+  );
+  expect(issued.ok(), await issued.text()).toBe(true);
+  const shareUrl = (await decodeJson(issued, ShareSchema)).share.url;
+
+  const invoiceEmail = await lane.mailpit.waitForMessage({
+    to: lane.contactEmail,
+    subjectIncludes: `Your invoice ${lane.invoice.number} is ready`,
+  });
+  expect(invoiceEmail.Subject).toBe(`Your invoice ${lane.invoice.number} is ready`);
+  expect(invoiceEmail.Text).toContain(`Please file invoice ${lane.invoice.number}.`);
+  expectEmailLinksTo(invoiceEmail, shareUrl);
+
+  const autoReminder = await lane.mailpit.waitForMessage({
+    to: lane.contactEmail,
+    subjectIncludes: `Please pay invoice ${lane.invoice.number}`,
+    timeoutMs: 60_000,
+  });
+  expectReminderEmail(autoReminder, {
+    invoiceNumber: lane.invoice.number,
+    shareUrl,
+    amount: fiveThousandPattern,
+  });
+  return shareUrl;
+};
+
+const recordPaymentViaUi = async (lane: Lane, amount: string, note: string) => {
+  const { page } = lane;
+  await page.goto(documentUrl(lane, "payments"), { waitUntil: "domcontentloaded" });
+  await page.getByTestId("document-payments-record").click();
+  const dialog = page.locator("#dlg-payment");
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#pay-amount").fill(amount);
+  await dialog.locator("#pay-note").fill(note);
+  await dialog.getByTestId("document-payment-submit").click();
+  await expect(dialog).toBeHidden();
+};
+
+const paymentsTable = (page: Page): Locator => page.getByRole("table");
+
+/** 7.1 (W09): a partial payment lands in the payments list and recalculates the settlement. */
+const recordPartialPayment = async (lane: Lane) => {
+  await recordPaymentViaUi(lane, "2000.00", "Partial deposit");
+  await expect(lane.page.getByText("Payments (1)", { exact: true })).toBeVisible();
+  const row = paymentsTable(lane.page).getByRole("row", { name: partialRowPattern });
+  await expect(row).toContainText("2,000.00");
+  await expect.poll(() => settlementOf(lane)).toBe("partially_paid");
+};
+
+/** 7.4 (W08): a manual reminder from the send dialog reflects the reduced amount still owed. */
+const sendManualReminder = async (lane: Lane, shareUrl: string) => {
+  const prior = await lane.mailpit.search(`to:${lane.contactEmail}`);
+  const dialog = await openSendDialog(lane);
+  await selectUiOption(dialog.locator("#send-lang"), "en");
+  await selectUiOption(dialog.locator("#send-purpose"), "reminder");
+  await expect(dialog.getByLabel("Server preview")).toContainText(
+    `Please pay invoice ${lane.invoice.number}`,
+  );
+  await submitSendDialog(dialog);
+
+  const reminder = await lane.mailpit.waitForMessage({
+    to: lane.contactEmail,
+    subjectIncludes: `Please pay invoice ${lane.invoice.number}`,
+    afterMessageIds: new Set(prior.map((message) => message.ID)),
+  });
+  expectReminderEmail(reminder, {
+    invoiceNumber: lane.invoice.number,
+    shareUrl,
+    amount: threeThousandPattern,
+  });
+};
+
+/** 7.2 (W09): removing a payment needs a reason and restores the unpaid settlement. */
+const removePayment = async (lane: Lane) => {
+  const { page } = lane;
+  await page.goto(documentUrl(lane, "payments"), { waitUntil: "domcontentloaded" });
+  await paymentsTable(page).getByRole("button", { name: "Remove", exact: true }).click();
+  const dialog = page.locator("#dlg-remove-pay");
+  await expect(dialog).toBeVisible();
+  await dialog.locator("#remove-pay-reason").fill("Entered wrong amount");
+  await dialog.getByRole("button", { name: "Remove payment" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("No payments recorded for this document.")).toBeVisible();
+  await expect(page.getByText("Payments (0)", { exact: true })).toBeVisible();
+  await expect.poll(() => settlementOf(lane)).toBe("unpaid");
+};
+
+/** 7.1 (W09): the full payment settles the invoice; detail badge, share page and history follow. */
+const recordFullPayment = async (lane: Lane, shareUrl: string) => {
+  const { page } = lane;
+  await recordPaymentViaUi(lane, "5000.00", "Settled in full");
+  await expect(paymentsTable(page).getByRole("row", { name: fullRowPattern })).toContainText(
+    "5,000.00",
+  );
+  await expect.poll(() => settlementOf(lane)).toBe("paid");
+
+  await page.goto(documentUrl(lane, "preview"), { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#main").getByText("Paid", { exact: true }).first()).toBeVisible();
+  await page.goto(shareUrl, { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("Paid. Thank you!")).toBeVisible();
+
+  await page.goto(documentUrl(lane, "history"), { waitUntil: "domcontentloaded" });
+  const entries = page.locator('[data-slot="history-entry"]');
+  await expect(entries.filter({ hasText: "Payment recorded" })).toHaveCount(2);
+  await expect(entries.filter({ hasText: "Payment removed" })).toHaveCount(1);
+  await expect(entries.filter({ hasText: "Document sent" })).not.toHaveCount(0);
+};
 
 test.describe("Group 7: Payments, manual reminders & automatic overdue reminder sweep", () => {
   test("7.1–7.5 record/remove payment, configure reminders, send manual & automatic overdue reminder (E06)", async ({
     browser,
   }, testInfo) => {
-    const mailpit = new MailpitClient(env);
     const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Receivables Co ${env.runId}`,
@@ -32,157 +276,41 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
       `debtor-${testInfo.retry}`,
     );
     const ctx = await openSignedInContext(browser, env, user);
-    const page = await ctx.newPage();
 
     try {
       const issueDate = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
       const pastDueDate = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
-      const today = new Date().toISOString().slice(0, 10);
-      const workspacePath = `/api/v1/workspaces/${ws.id}`;
-
-      await test.step("7.5 enable automatic reminders in workspace settings (day offset 3)", async () => {
-        const current = await user.api.get(workspacePath);
-        expect(current.ok(), await current.text()).toBe(true);
-        const etag = current.headers()["etag"] ?? "";
-        expect(etag).toBeTruthy();
-        const settingsRes = await user.api.patch(`${workspacePath}/settings`, {
-          headers: { "if-match": etag },
-          data: { reminderPolicy: { enabled: true, proformas: false, offsetsDays: [3, 10, 30] } },
-        });
-        expect(settingsRes.ok(), `reminder settings failed: ${await settingsRes.text()}`).toBe(
-          true,
-        );
-      });
-
-      await test.step("W34 save English delivery and reminder templates", async () => {
-        const saveSettings = async () => {
-          const [saved] = await Promise.all([
-            page.waitForResponse(
-              (response) =>
-                new URL(response.url()).pathname === `${workspacePath}/settings` &&
-                response.request().method() === "PATCH",
-            ),
-            page.getByRole("button", { name: saveSettingsLabel }).click(),
-          ]);
-          expect(saved.ok(), await saved.text()).toBe(true);
-        };
-
-        await page.goto(`/w/${ws.slug}/settings/document-defaults`);
-        await page.locator("#kb-email-document-en-subject").fill("Your invoice {number} is ready");
-        await page
-          .locator("#kb-email-document-en-body")
-          .fill("Please file invoice {number}.\n{link}");
-        await saveSettings();
-
-        await page.goto(`/w/${ws.slug}/settings/reminders`, { waitUntil: "domcontentloaded" });
-        await expect(page.locator("#kb-reminders-enabled")).toBeChecked();
-        await page.locator("#kb-email-reminder-en-subject").fill("Please pay invoice {number}");
-        await page
-          .locator("#kb-email-reminder-en-body")
-          .fill("Invoice {number} is overdue.\n{link}");
-        await saveSettings();
-      });
-
-      const overdueInvoice = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+      const invoice = await bootstrapIssuedDocument(user, ws.id, contact.id, {
         kind: "invoice",
         issueDate,
         dueDate: pastDueDate,
         unitPrice: "5000.00",
         vatRate: "0",
       });
+      const lane: Lane = {
+        page: await ctx.newPage(),
+        mailpit: new MailpitClient(env),
+        ws,
+        api: user.api,
+        contactEmail: contact.email,
+        invoice,
+      };
 
-      const deliverySubject = `Your invoice ${overdueInvoice.number} is ready`;
-      const reminderSubject = `Please pay invoice ${overdueInvoice.number}`;
-      const reminderBody = `Invoice ${overdueInvoice.number} is overdue.`;
-
+      await test.step("W34 save English delivery templates in settings", () =>
+        configureEmailTemplates(lane));
+      await test.step("W34 & 7.5 enable automatic reminders, set day offsets 3/10/30 and reminder text", () =>
+        configureReminders(lane));
       const shareUrl =
-        await test.step("7.3 send the invoice and verify the automatic overdue reminder in Mailpit", async () => {
-          const delivery = await user.api.post(
-            `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/deliveries`,
-            { data: { purpose: "document", reminders: true } },
-          );
-          expect(delivery.ok(), await delivery.text()).toBe(true);
-          const issued = await user.api.get(`${workspacePath}/documents/${overdueInvoice.id}`);
-          expect(issued.ok(), await issued.text()).toBe(true);
-          const { share } = await decodeJson(
-            issued,
-            Schema.Struct({
-              share: Schema.Struct({ url: Schema.String }),
-            }),
-          );
-          const issuedShareUrl = share.url;
-          const invoiceEmail = await mailpit.waitForMessage({
-            to: contact.email,
-            subjectIncludes: deliverySubject,
-          });
-          expect(invoiceEmail.Subject).toBe(deliverySubject);
-          expect(invoiceEmail.Text).toContain(`Please file invoice ${overdueInvoice.number}.`);
-          expect(invoiceEmail.Text).toContain(issuedShareUrl);
-          expect(invoiceEmail.HTML).toContain(`href="${issuedShareUrl}"`);
-
-          const autoReminder = await mailpit.waitForMessage({
-            to: contact.email,
-            subjectIncludes: reminderSubject,
-            timeoutMs: 60_000,
-          });
-          expect(autoReminder.Subject).toBe(reminderSubject);
-          expect(autoReminder.Text).toContain(reminderBody);
-          expect(autoReminder.Text).toContain(issuedShareUrl);
-          expect(autoReminder.HTML).toContain(`href="${issuedShareUrl}"`);
-          return issuedShareUrl;
-        });
-
-      await test.step("7.4 send a manual reminder and verify its email", async () => {
-        const prior = await mailpit.search(`to:${contact.email}`);
-        const response = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/deliveries`,
-          { data: { purpose: "reminder", language: "en" } },
-        );
-        expect(response.ok(), await response.text()).toBe(true);
-        const reminder = await mailpit.waitForMessage({
-          to: contact.email,
-          subjectIncludes: reminderSubject,
-          afterMessageIds: new Set(prior.map((message) => message.ID)),
-        });
-        expect(reminder.Subject).toBe(reminderSubject);
-        expect(reminder.Text).toContain(reminderBody);
-        expect(reminder.Text).toContain(shareUrl);
-        expect(reminder.HTML).toContain(`href="${shareUrl}"`);
-      });
-
-      await test.step("7.1 & 7.2 record partial payment, remove it, then record full payment", async () => {
-        const payRes = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
-          data: {
-            target: { document: overdueInvoice.id },
-            amount: { amount: "2000.00", currency: "CZK" },
-            paidOn: today,
-            method: "bank_transfer",
-          },
-        });
-        expect(payRes.ok()).toBe(true);
-        const { payment } = await decodeJson(payRes, Schema.Struct({ payment: IdSchema }));
-
-        const removeRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/payments/${payment.id}/remove`,
-          { data: { reason: "Entered wrong amount" } },
-        );
-        expect(removeRes.ok()).toBe(true);
-
-        const fullPay = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
-          data: {
-            target: { document: overdueInvoice.id },
-            amount: { amount: "5000.00", currency: "CZK" },
-            paidOn: today,
-            method: "bank_transfer",
-          },
-        });
-        expect(fullPay.ok()).toBe(true);
-
-        const paymentsList = await user.api.get(
-          `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/payments`,
-        );
-        expect(paymentsList.ok()).toBe(true);
-      });
+        await test.step("7.3 send invoice from the dialog; E05 then automatic E06 in Mailpit", () =>
+          sendInvoiceAndAwaitAutoReminder(lane));
+      await test.step("7.1 record a partial payment in the UI and see the settlement recalculated", () =>
+        recordPartialPayment(lane));
+      expect(new URL(shareUrl, env.baseUrl).pathname).toMatch(shareUrlPathPattern);
+      await test.step("7.4 send a manual reminder from the dialog (E06 shows the remaining amount)", () =>
+        sendManualReminder(lane, shareUrl));
+      await test.step("7.2 remove the payment with a reason", () => removePayment(lane));
+      await test.step("7.1 record the full payment; invoice becomes paid", () =>
+        recordFullPayment(lane, shareUrl));
     } finally {
       await ctx.close();
       await user.api.dispose();
