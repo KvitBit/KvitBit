@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { makeNeonSnapshots } from "../src/release/neon-snapshot";
@@ -28,36 +29,47 @@ test("the deployment gate allows only identified runner or mail replacement rows
   }
 });
 
-const snapshotName = /"name":"([^"]+)"/;
+const snapshotName = /^kvitbit-release-test-[0-9]+$/;
+const release = { releaseId: "test", revision: "server-test", imageDigest: "test", inputs: {} };
+const neon = { project: "project", branch: "main", apiKey: "test", retention: 2 };
 
 test("snapshot retention waits for creation and only prunes release snapshots on the selected branch", async () => {
-  const calls: string[] = [];
+  const calls: { url: URL; init: RequestInit }[] = [];
   const snapshot = (id: string, name: string, branch: string, day: string) => ({
     id,
     name,
     source_branch_id: branch,
+    expires_at: null,
     created_at: `2026-12-${day}T00:00:00Z`,
   });
+  const operation = {
+    id: "create",
+    project_id: "project",
+    action: "create_branch",
+    status: "finished",
+    failures_count: 0,
+    created_at: "2026-12-05T00:00:00Z",
+    updated_at: "2026-12-05T00:00:00Z",
+    total_duration_ms: 10,
+  };
   const snapshots = makeNeonSnapshots({
-    project: "project",
-    branch: "main",
-    apiKey: "test",
-    retention: 2,
+    ...neon,
     fetch: (url, init) => {
-      const path = Str.replace(new URL(url).pathname, "/api/v2/projects/project", "");
-      calls.push(`${init.method} ${path}`);
+      const request = new URL(url);
+      const path = Str.replace(request.pathname, "/api/v2/projects/project", "");
+      calls.push({ url: request, init });
       switch (path) {
         case "/branches/main/snapshot": {
-          const name = snapshotName.exec(String(init.body))?.[1] ?? "";
+          const name = request.searchParams.get("name") ?? "";
           return Promise.resolve(
             Response.json({
               snapshot: snapshot("new", name, "main", "05"),
-              operations: [{ id: "create" }],
+              operations: [operation],
             }),
           );
         }
         case "/operations/create":
-          return Promise.resolve(Response.json({ operation: { status: "finished" } }));
+          return Promise.resolve(Response.json({ operation }));
         case "/snapshots":
           return Promise.resolve(
             Response.json({
@@ -75,22 +87,68 @@ test("snapshot retention waits for creation and only prunes release snapshots on
             }),
           );
         default:
-          return Promise.resolve(new Response(null, { status: 204 }));
+          return Promise.resolve(Response.json({ operations: [] }, { status: 202 }));
       }
     },
   });
-  await Effect.runPromise(
-    snapshots.create({
-      releaseId: "test",
-      revision: "server-test",
-      imageDigest: "test",
-      inputs: {},
-    }),
-  );
-  expect(calls).toEqual([
-    "POST /branches/main/snapshot",
-    "GET /operations/create",
-    "GET /snapshots",
-    "DELETE /snapshots/old",
+  await snapshots.create(release).pipe(Effect.runPromise);
+  expect(Arr.map(calls, ({ url, init }) => `${init.method} ${url.pathname}`)).toEqual([
+    "POST /api/v2/projects/project/branches/main/snapshot",
+    "GET /api/v2/projects/project/operations/create",
+    "GET /api/v2/projects/project/snapshots",
+    "DELETE /api/v2/projects/project/snapshots/old",
   ]);
+  const create = calls[0];
+  const createdName = create?.url.searchParams.get("name") ?? "";
+  expect(create?.url.origin).toBe("https://console.neon.tech");
+  expect(createdName).toMatch(snapshotName);
+  expect([...(create?.url.searchParams ?? [])]).toEqual([["name", createdName]]);
+  expect(create?.init.body).toBeUndefined();
+  expect(new Headers(create?.init.headers).get("authorization")).toBe("Bearer test");
+  expect(create?.init.redirect).toBe("error");
+});
+
+test.each([
+  [
+    "server error",
+    () => Promise.resolve(Response.json({ message: "Unavailable" }, { status: 503 })),
+  ],
+  ["network error", () => Promise.reject(new TypeError("Connection reset"))],
+] as const)("snapshot creation does not retry after a transient %s", async (_label, respond) => {
+  const methods: (string | undefined)[] = [];
+  const snapshots = makeNeonSnapshots({
+    ...neon,
+    fetch: (_url, init) => {
+      methods.push(init.method);
+      return respond();
+    },
+  });
+  await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
+    "Neon could not create snapshot",
+  );
+  expect(methods).toEqual(["POST"]);
+});
+
+test("snapshot creation rejects a response without an ID before listing snapshots", async () => {
+  const methods: (string | undefined)[] = [];
+  const snapshots = makeNeonSnapshots({
+    ...neon,
+    fetch: (url, init) => {
+      methods.push(init.method);
+      return Promise.resolve(
+        Response.json({
+          snapshot: {
+            name: new URL(url).searchParams.get("name"),
+            source_branch_id: neon.branch,
+            created_at: "2026-12-05T00:00:00Z",
+          },
+          operations: [],
+        }),
+      );
+    },
+  });
+  await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
+    "Invalid Neon snapshot response",
+  );
+  expect(methods).toEqual(["POST"]);
 });
