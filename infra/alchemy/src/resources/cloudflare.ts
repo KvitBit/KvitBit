@@ -154,6 +154,11 @@ const owningZone = (host: string, zones: readonly string[]) =>
     zone.length > best.length && (host === zone || Str.endsWith(`.${zone}`)(host)) ? zone : best,
   ) || Str.replace(wwwPrefix, "")(host);
 
+export const cloudflareEdgeCaaRecords = [
+  { suffix: "CaaGoogle", content: { flags: 0, tag: "issue", value: "pki.goog" } },
+  { suffix: "CaaLetsEncrypt", content: { flags: 0, tag: "issue", value: "letsencrypt.org" } },
+] as const;
+
 export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns")(function* (
   config: KvitbitStackConfig,
   edge: KvitbitEdgeConfig,
@@ -167,16 +172,10 @@ export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns
     const hosts = edgeZones.get(domain);
     if (hosts !== undefined) {
       yield* declareZoneControls(domain, config, edge, [...hosts]);
-      yield* record("CaaGoogle", {
-        name: domain,
-        type: "CAA",
-        content: '0 issue "pki.goog"',
-      });
-      yield* record("CaaLetsEncrypt", {
-        name: domain,
-        type: "CAA",
-        content: '0 issue "letsencrypt.org"',
-      });
+      // Cloudflare's DNS API rejects CAA writes without structured data.flags.
+      for (const caa of cloudflareEdgeCaaRecords) {
+        yield* record(caa.suffix, { name: domain, type: "CAA", content: caa.content });
+      }
     }
     if (domain === config.mail?.domain) {
       yield* declareCloudflareMailDns(config.mail, record, mailIp, resendRecords);
