@@ -95,7 +95,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
-- Sync commit `2497b053` (updated). Added the typed edge provider, Cloudflare preflight, origin secret binding, and encrypted state. The runtime matrix and workflow credential cases pass on Bun 1.4.2. Removing the production Cloudflare secret requirement and broadening the Cloudflare account ID validator each failed the new oracle.
+- Sync commit `4620d875` (updated). Added the typed edge provider, Cloudflare preflight, origin secret binding, and encrypted state. The staged graph retains the serving Cloudflare revision's origin-secret grant. The runtime matrix and workflow credential cases pass on Bun 1.4.2. Removing the production Cloudflare secret requirement and broadening the Cloudflare account ID validator each failed the new oracle.
 
 - Sync commit `4ee6b516` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
 - Sync commit `cc1e062f`. The runtime and workflow preflight checks passed after merging the Node 24 action updates with the contraction preflight changes.
