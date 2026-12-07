@@ -173,7 +173,7 @@ export const edgeStaticBackendProps = ({
     loadBalancingScheme: "EXTERNAL_MANAGED" as const,
     protocol: "HTTPS" as const,
     ...links,
-    logConfig: { enable: true, sampleRate: 1 },
+    logConfig: { enable: true, sampleRate: 0.05 },
   };
   return edge.staticCdnEnabled
     ? {

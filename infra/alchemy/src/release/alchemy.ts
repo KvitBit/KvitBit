@@ -2,10 +2,12 @@ import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Record from "effect/Record";
+import * as Str from "effect/String";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
-import { command, failure } from "./support";
+import { command, config, failure } from "./support";
 
 const expandedInputs = [
   "KVITBIT_ALERT_EMAIL",
@@ -42,6 +44,7 @@ const originalInputs = [
   "KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS",
   "KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS",
   "KVITBIT_EDGE_DOMAINS",
+  "KVITBIT_EDGE_PROVIDER",
   "KVITBIT_DNS_ZONES",
   "KVITBIT_RUNNER_COUNT",
   "KVITBIT_MAIL_DOMAIN",
@@ -152,17 +155,33 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
   return {
     seal,
     verify,
-    preflight: (candidate, active) =>
-      verify(active).pipe(
-        Effect.andThen(runRelease(stage, "plan", candidate, active, true)),
-        Effect.asVoid,
-      ),
+    preflight: Effect.fn(function* (candidate, active) {
+      const current = releaseEdgeProvider(active);
+      const next = releaseEdgeProvider(candidate);
+      if (current !== next && !(yield* edgeCutoverEnabled)) {
+        return yield* failure("Changing the edge provider requires an explicit edge cutover");
+      }
+      yield* verify(active);
+      yield* runRelease(stage, "plan", candidate, active, true);
+    }),
     stage: (candidate, active) =>
       runRelease(stage, "apply", candidate, active, true).pipe(Effect.asVoid),
     adopt: (release) => runRelease(stage, "adopt", release, release, false).pipe(Effect.asVoid),
     activate: (release) => runRelease(stage, "apply", release, release, false).pipe(Effect.asVoid),
   };
 }
+
+const edgeCutoverEnabled = config(
+  Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
+);
+
+const presentOr = (value: string | undefined, fallback: string) => {
+  const trimmed = Str.trim(value ?? "");
+  return trimmed === "" ? fallback : trimmed;
+};
+
+export const releaseEdgeProvider = (release: ReleaseManifest) =>
+  presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
 
 const runRelease = Effect.fn(function* (
   stage: string,
@@ -180,6 +199,7 @@ const runRelease = Effect.fn(function* (
   if (action !== "seal" && (seal === undefined || !digestPattern.test(seal))) {
     return yield* failure("Release manifest must record its effective configuration fingerprint");
   }
+  const edgeActivation = !staged && action === "apply" && (yield* edgeCutoverEnabled);
   const overrides = Arr.map(
     Record.toEntries({
       ...replayInputs(release),
@@ -190,6 +210,15 @@ const runRelease = Effect.fn(function* (
       KVITBIT_SERVER_REVISION: release.revision,
       KVITBIT_SERVER_ACTIVE_REVISION: active.revision,
       KVITBIT_SERVER_STAGED_REVISION: staged ? release.revision : "",
+      KVITBIT_STAGED_SERVING_EDGE_PROVIDER: staged ? releaseEdgeProvider(active) : "",
+      KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS: staged
+        ? presentOr(
+            Option.getOrUndefined(
+              Record.get(active.inputs, "KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS"),
+            ),
+            "true",
+          )
+        : "",
     }),
     ([key, value]) => `${key}=${value}`,
   );
@@ -204,6 +233,7 @@ const runRelease = Effect.fn(function* (
       action,
       stage,
       seal ?? "",
+      edgeActivation ? releaseEdgeProvider(release) : "",
       "--env-file=/dev/null",
     ],
     { cwd: new URL("../../", import.meta.url).pathname, label: `Alchemy release ${action}` },

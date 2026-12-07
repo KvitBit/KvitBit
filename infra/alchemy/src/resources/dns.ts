@@ -3,8 +3,9 @@
 import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
 import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
-import { protect } from "alchemy/RemovalPolicy";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -19,6 +20,11 @@ import {
 import type { ResendDnsRecord, ResendDomain } from "./resend";
 
 const matchPattern = /^(\d+)\s+(\S+)$/;
+
+export const siteVerificationTxt = (domain: string) =>
+  domain === "kvitbit.com"
+    ? "google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"
+    : undefined;
 
 const zoneNameFor = (prefix: string, domain: string) => {
   const slug = Str.replaceAll(".", "-")(domain);
@@ -125,7 +131,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     description: `Kvitbit ${config.stage} public DNS for ${domain}`,
     visibility: "public",
     labels: stackLabels(config),
-  }).pipe(protect());
+  }).pipe(adopt(), retain());
   const record = zoneRecords(id, zone.zoneName);
 
   if (edgeAddressData !== undefined) {
@@ -139,9 +145,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
   const apexTxt = Arr.filter(
     [
       domain === config.mail?.domain ? config.mail.apexSpfTxt : undefined,
-      domain === "kvitbit.com"
-        ? "google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"
-        : undefined,
+      siteVerificationTxt(domain),
     ],
     (value) => value !== undefined,
   );
@@ -159,7 +163,9 @@ const zoneRecords =
     type: "A" | "CAA" | "CNAME" | "MX" | "TXT",
     rrdatas: Array<string> | NonNullable<AddressData>,
   ) =>
-    DNS.ResourceRecordSet(`${id}-${suffix}`, { managedZone, name, type, ttl: 300, rrdatas });
+    DNS.ResourceRecordSet(`${id}-${suffix}`, { managedZone, name, type, ttl: 300, rrdatas }).pipe(
+      retain(),
+    );
 
 const declareMailRecords = Effect.fnUntraced(function* (
   record: ReturnType<typeof zoneRecords>,
@@ -196,20 +202,35 @@ const resendRecordData = (
   dnsName: string,
   name: string,
   type: "CNAME" | "MX" | "TXT",
-) => {
+) =>
+  resendRecords.pipe(
+    Output.mapEffect((records) =>
+      findResendRecord({ records, dnsName, name, type }).pipe(
+        Effect.flatMap((record) => resendRrdata(record, type, name)),
+      ),
+    ),
+  );
+
+export const findResendRecord = ({
+  records,
+  dnsName,
+  name,
+  type,
+}: {
+  records: readonly ResendDnsRecord[];
+  dnsName: string;
+  name: string;
+  type: "CNAME" | "MX" | "TXT";
+}) => {
   const relativeName = Str.slice(0, -dnsName.length - 1)(name);
   const knownNames = [relativeName, Str.slice(0, -1)(name), name];
-  return resendRecords.pipe(
-    Output.mapEffect((records) => {
-      const match = Arr.findFirst(
-        records,
-        (item) => item.type === type && Arr.contains(knownNames, item.name),
-      );
-      if (Option.isNone(match))
-        return Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`));
-      return resendRrdata(match.value, type, name);
-    }),
+  const match = Arr.findFirst(
+    records,
+    (item) => item.type === type && Arr.contains(knownNames, item.name),
   );
+  return Option.isNone(match)
+    ? Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`))
+    : Effect.succeed(match.value);
 };
 
 const normalizeFqdn = (raw: string): string => {
@@ -225,5 +246,5 @@ const resendRrdata = (match: ResendDnsRecord, type: "CNAME" | "MX" | "TXT", name
   return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
 };
 
-const unquoteResendTxt = (value: string): string =>
+export const unquoteResendTxt = (value: string): string =>
   Str.startsWith('"')(value) && Str.endsWith('"')(value) ? Str.slice(1, -1)(value) : value;

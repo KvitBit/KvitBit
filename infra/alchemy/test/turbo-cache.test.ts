@@ -131,6 +131,7 @@ describe("Self-hosted Turborepo remote cache on GCP", () => {
     if (!(container !== undefined && "env" in container)) {
       throw new Error("expected ContainerSpec with env");
     }
+    expect(container.resources?.cpuIdle).toBe(true);
     expect(container.image).toBe(KVITBIT_TURBO_CACHE_DEFAULTS.image);
     expect(container.env).toEqual([
       { name: "STORAGE_PROVIDER", value: "google-cloud-storage" },

@@ -84,6 +84,7 @@ export const serverPlainEnv = ({
   const vars: Array<PlainEnvVar> = [
     { name: "NODE_ENV", value: "production" },
     { name: "KVITBIT_ENV", value: kvitbitEnvForStage(config.stage) },
+    { name: "KVITBIT_EDGE_PROVIDER", value: config.edge?.provider ?? "gcp" },
     { name: "HOST", value: "0.0.0.0" },
     { name: "GOOGLE_CLOUD_PROJECT", value: config.projectId },
     { name: "KVITBIT_RUNNER_MODE", value: "cluster" },

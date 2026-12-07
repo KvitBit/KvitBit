@@ -6,7 +6,7 @@ import { releaseConfigurationFingerprint } from "./replay-config";
 import { failure } from "./support";
 
 const run = Effect.fn(function* (args: readonly string[]) {
-  const [action, stage, expected] = args;
+  const [action, stage, expected, targetProvider] = args;
   const fingerprint = yield* releaseConfigurationFingerprint();
   if (action === "seal") {
     process.stdout.write(`${fingerprint}\n`);
@@ -20,7 +20,13 @@ const run = Effect.fn(function* (args: readonly string[]) {
     return yield* failure("Invalid native release command");
   }
   const stack = yield* Alchemist.importStack("alchemy.run.ts");
-  return yield* executeReleasePlan(stack, stage, action !== "plan", action === "adopt");
+  return yield* executeReleasePlan(
+    stack,
+    stage,
+    action !== "plan",
+    action === "adopt",
+    targetProvider === "cloudflare" || targetProvider === "gcp" ? targetProvider : undefined,
+  );
 });
 
 export const executeReleasePlan = Effect.fn(function* <A, R>(
@@ -28,6 +34,7 @@ export const executeReleasePlan = Effect.fn(function* <A, R>(
   stage: string,
   apply: boolean,
   adopting = false,
+  edgeActivation?: "cloudflare" | "gcp",
 ) {
   const plan = yield* Alchemist.plan({
     operation: "deploy",
@@ -36,7 +43,9 @@ export const executeReleasePlan = Effect.fn(function* <A, R>(
     stage,
     envFile: "/dev/null",
   });
-  yield* adopting ? gateNativeAdoptionPlan(plan.native) : gateNativeDeploymentPlan(plan.native);
+  yield* adopting
+    ? gateNativeAdoptionPlan(plan.native)
+    : gateNativeDeploymentPlan(plan.native, edgeActivation);
   if (apply) return yield* Effect.asVoid(Alchemist.apply(plan));
 });
 

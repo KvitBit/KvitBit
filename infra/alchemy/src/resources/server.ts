@@ -12,6 +12,7 @@ import { afterResources } from "./provider-inputs";
 export interface ServerServiceDeps {
   readonly networkName: string;
   readonly subnetworkName: string;
+  readonly ingressEdge?: KvitbitStackConfig["edge"];
   readonly blobsBucketName: string;
   readonly mobileAssetsBucketName: string;
   readonly serviceAccountEmail?: string;
@@ -34,6 +35,7 @@ export const serverServiceProps = ({
   readonly deps: ServerServiceDeps;
 }): ServiceProps => {
   const names = resourceNames(config);
+  const ingressEdge = deps.ingressEdge ?? config.edge;
   const saEmail =
     deps.serviceAccountEmail ??
     serviceAccountEmail({ projectId: config.projectId, accountId: names.serverServiceAccountId });
@@ -61,6 +63,7 @@ export const serverServiceProps = ({
         args: ["server"],
         ports: [{ containerPort: 8080 }],
         resources: {
+          cpuIdle: true,
           limits: {
             cpu: "2",
             memory: "2Gi",
@@ -103,7 +106,7 @@ export const serverServiceProps = ({
       workload: "server",
     },
     ingress:
-      config.edge?.restrictDirectIngress === true
+      ingressEdge?.restrictDirectIngress === true
         ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
         : "INGRESS_TRAFFIC_ALL",
     template,
@@ -116,6 +119,7 @@ export const serverServiceProps = ({
 export const declareServerService = Effect.fn("KvitbitStack.declareServerService")(function* (
   config: KvitbitStackConfig,
   deps: {
+    readonly ingressEdge?: KvitbitStackConfig["edge"];
     readonly networkName: Input<string>;
     readonly subnetworkName: Input<string>;
     readonly blobsBucketName: string;
@@ -127,6 +131,7 @@ export const declareServerService = Effect.fn("KvitbitStack.declareServerService
   const baseProps = serverServiceProps({
     config,
     deps: {
+      ingressEdge: deps.ingressEdge,
       networkName: resourceNames(config).networkName,
       subnetworkName: resourceNames(config).subnetworkName,
       blobsBucketName: deps.blobsBucketName,
