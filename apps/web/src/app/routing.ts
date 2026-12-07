@@ -214,5 +214,5 @@ export const BrowserRoutes = {
 const searchOrFragment = /[?#]/;
 const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
 const standaloneDiscoveryPath =
-  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|(?:index|android|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
+  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
 const pdfPath = /\.pdf$/i;

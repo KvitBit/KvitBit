@@ -95,6 +95,8 @@ const endpoints = [
   ...Arr.map(markdown, (path) => [path, "text/markdown"] as const),
   ["/llms.txt", "text/markdown"],
   ["/llms-full.txt", "text/markdown"],
+  ["/docs/api", "text/html"],
+  ["/docs/api.md", "text/markdown"],
   ["/robots.txt", "text/plain"],
   ["/sitemap.xml", "application/xml"],
   ["/.well-known/api-catalog", "application/linkset+json"],
@@ -143,6 +145,22 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     expect(await (await request("/llms-full.txt")).text()).toContain(
       "kvitbit_create_invoice_draft",
     );
+  }));
+
+test("publishes the REST versioning policy in discovery and public docs", () =>
+  withSite("production", async (request) => {
+    const discovery = await (await request("/llms.txt")).text();
+    expect(discovery).toContain(`[REST API versioning and deprecation](${origin}/docs/api.md)`);
+    const html = await (await request("/docs/api")).text();
+    const policyMarkdown = await (await request("/docs/api.md")).text();
+    expect(html).toContain("<h1>REST API versioning and deprecation</h1>");
+    expect(html).toContain('href="/docs/api.md"');
+    for (const page of [html, policyMarkdown]) {
+      expect(page).toContain("90 days");
+      expect(page).toContain("Breaking changes");
+      expect(page).toContain("Deprecation (RFC 9745)");
+      expect(page).toContain("Sunset (RFC 8594)");
+    }
   }));
 
 test("public pages negotiate Markdown and publish route metadata", () =>
@@ -209,7 +227,9 @@ test("only production advertises public URLs and private routes opt out of index
     expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);
     expect(robots).toContain("Content-Signal: ai-train=yes, search=yes, ai-input=yes");
     const sitemap = await (await request("/sitemap.xml")).text();
-    for (const page of pages) expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
+    for (const page of [...pages, "/docs/api"]) {
+      expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
+    }
     for (const path of ["/i/token", "/s/token"]) {
       const response = await request(path);
       expect(response.headers.get("cache-control")).toBe("private, no-store");

@@ -1,4 +1,11 @@
-import { MCP_PATH, MCP_SERVER_NAME, MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@kvitbit/api-contract";
+import {
+  MCP_PATH,
+  MCP_SERVER_NAME,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  REST_API_POLICY_PATH,
+  REST_API_POLICY_TITLE,
+  restApiPolicy,
+} from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -6,6 +13,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import { loadKvitbitEnv } from "../../config-contract";
 import { HttpConfig } from "../config";
+import { escapeHtml } from "./head";
 import { llmsText, pageMarkdown, publicPages, siteDescription } from "./pages";
 import {
   aiCatalogPath,
@@ -75,6 +83,7 @@ const apiCatalog = (origin: string) => ({
     {
       anchor: `${origin}/api/v1`,
       "service-desc": [{ href: `${origin}/api/v1/openapi.json`, type: "application/json" }],
+      "service-doc": [{ href: origin + REST_API_POLICY_PATH, type: "text/html" }],
     },
     {
       anchor: origin + MCP_PATH,
@@ -132,7 +141,10 @@ const robots = (origin: string, production: boolean) => {
 
 const sitemap = (origin: string, production: boolean) => {
   const entries = production
-    ? Arr.map(publicPages, ({ path }) => `  <url><loc>${origin}${path}</loc></url>`)
+    ? Arr.map(
+        [...Arr.map(publicPages, ({ path }) => path), REST_API_POLICY_PATH],
+        (path) => `  <url><loc>${origin}${path}</loc></url>`,
+      )
     : [];
   return Arr.join(
     [
@@ -148,11 +160,19 @@ const sitemap = (origin: string, production: boolean) => {
 
 const markdownRoutes = (origin: string) => {
   const summary = llmsText(origin);
-  const full = Arr.join([summary, ...Arr.map(publicPages, pageMarkdown(origin))], "\n");
+  const policy = `# ${REST_API_POLICY_TITLE}\n\n${Arr.join(restApiPolicy, "\n\n")}\n`;
+  const full = Arr.join([summary, policy, ...Arr.map(publicPages, pageMarkdown(origin))], "\n");
   const headers = { ...cache, ...markdownHeaders };
   return [
     ["/llms.txt", textResponse(markdownType)(headers)(summary)] as const,
     ["/llms-full.txt", textResponse(markdownType)(headers)(full)] as const,
+    [
+      `${REST_API_POLICY_PATH}.md`,
+      textResponse(markdownType)({
+        ...headers,
+        link: `<${origin}${REST_API_POLICY_PATH}>; rel="canonical"`,
+      })(policy),
+    ] as const,
     ...Arr.map(
       publicPages,
       (page) =>
@@ -166,6 +186,26 @@ const markdownRoutes = (origin: string) => {
     ),
   ];
 };
+
+const policyHtml = HttpServerResponse.html(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${REST_API_POLICY_TITLE} | Kvitbit</title>
+  <link rel="alternate" type="text/markdown" href="${REST_API_POLICY_PATH}.md">
+</head>
+<body>
+  <main>
+    <h1>${REST_API_POLICY_TITLE}</h1>
+    ${Arr.join(
+      Arr.map(restApiPolicy, (paragraph) => `<p>${escapeHtml(paragraph)}</p>`),
+      "\n    ",
+    )}
+    <p><a href="/api/v1/docs">API reference</a> · <a href="${REST_API_POLICY_PATH}.md">Markdown</a></p>
+  </main>
+</body>
+</html>`).pipe(HttpServerResponse.setHeaders(cache));
 
 const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (
   origin: string,
@@ -226,6 +266,7 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
     yield* router.add("OPTIONS", serverCardPath, preflight);
     yield* router.add("OPTIONS", legacyCardPath, preflight);
     const discovery = yield* discoveryRoutes(appOrigin, version);
+    yield* router.add("GET", REST_API_POLICY_PATH, Effect.succeed(policyHtml));
     for (const [path, response] of [...markdownRoutes(appOrigin), ...discovery]) {
       yield* router.add("GET", path, Effect.succeed(response));
     }

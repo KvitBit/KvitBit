@@ -1,5 +1,5 @@
 /**
- * The outermost HttpApi middleware (`SchemaErrors`, added API-wide last). Besides the
+ * The API-wide `SchemaErrors` middleware wraps the endpoint's security middleware. Besides the
  * `request.malformed` transform it carries the per-request response rules of section 3.2 and
  * 3.3 that need the endpoint, since the contract declares no separate middleware for them:
  *

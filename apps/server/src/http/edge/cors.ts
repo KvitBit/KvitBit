@@ -11,7 +11,7 @@ export const CorsLive = HttpRouter.use(
     const { corsOrigins, trustedOrigins } = yield* HttpConfig;
     if (corsOrigins.length === 0) return;
 
-    const withCors = (origins: ReadonlyArray<string>) =>
+    const withCors = (origins: ReadonlyArray<string>, extraHeaders: ReadonlyArray<string> = []) =>
       HttpMiddleware.cors({
         allowedOrigins: (origin) => origins.includes(origin),
         credentials: true,
@@ -24,10 +24,11 @@ export const CorsLive = HttpRouter.use(
           "Retry-After",
           "WWW-Authenticate",
           "X-Request-Id",
+          ...extraHeaders,
         ],
       });
 
-    const restCors = withCors(corsOrigins);
+    const restCors = withCors(corsOrigins, ["Deprecation", "Sunset", "Link"]);
     const mcpCors = withCors(Arr.filter(corsOrigins, (origin) => trustedOrigins.has(origin)));
     yield* router.addGlobalMiddleware((handle) =>
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {

@@ -78,6 +78,17 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(await response.text()).toContain("Scalar.createApiReference");
   });
 
+  test("publishes the versioning policy in the public OpenAPI document", async () => {
+    harness = makeHarness();
+    const response = await harness.fetch("/api/v1/openapi.json");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      info: {
+        description: expect.stringContaining("Kvitbit gives at least 90 days of public notice"),
+      },
+    });
+  });
+
   test("the Better Auth route bounds JSON bodies without Content-Length", async () => {
     harness = makeHarness();
     const response = await harness.fetch("/api/auth/sign-up/email", {
@@ -122,6 +133,13 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
 
     const allowed = await harness.fetch("/api/v1/config", { headers: { Origin: browser } });
     expect(allowed.headers.get("access-control-allow-origin")).toBe(browser);
+    const exposed = EffectString.toLowerCase(
+      allowed.headers.get("access-control-expose-headers") ?? "",
+    );
+    for (const header of ["deprecation", "sunset", "link"]) {
+      expect(exposed).toContain(header);
+      expect(allowed.headers.has(header)).toBe(false);
+    }
     const unlisted = await harness.fetch("/api/v1/config", {
       headers: { Origin: "https://unlisted.example" },
     });
