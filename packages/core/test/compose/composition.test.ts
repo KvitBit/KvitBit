@@ -19,7 +19,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { CoreLive, type CoreLiveRequires, type CoreRequirements } from "../../src/compose/CoreLive";
-import { AlertJobsMemory } from "../../src/modules/notifications";
+import { AddressBookProbeJobsMemory } from "../../src/modules/addressBooks";
+import { AlertJobsMemory, NotificationTimersMemory } from "../../src/modules/notifications";
 import { ExportJobs } from "../../src/modules/reports/exports";
 import { RecurringIssuance } from "../../src/runtime";
 import {
@@ -78,6 +79,8 @@ describe("CoreLive", () => {
       FakeReportPdfRenderer.layer,
       DeliveryJobsMemory,
       AlertJobsMemory,
+      NotificationTimersMemory,
+      AddressBookProbeJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       FakeRemoteBookLayer,

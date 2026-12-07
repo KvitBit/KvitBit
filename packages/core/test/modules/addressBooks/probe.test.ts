@@ -16,14 +16,21 @@ import { HEALTHY } from "../../../src/modules/addressBooks/health";
 import type { AddressBookHealthRow } from "../../../src/modules/addressBooks/healthRepo";
 import { AddressBookHealthRepo } from "../../../src/modules/addressBooks/healthRepo";
 import {
+  AddressBookProbeJobsMemory,
+  ScheduledProbeWakes,
+} from "../../../src/modules/addressBooks/jobs";
+import {
   RemoteAddressBook,
   RemoteUnavailable,
   SecretBoxError,
 } from "../../../src/modules/addressBooks/ports";
 import {
   AddressBookAnchors,
+  dueProbes,
   markCardMissing,
   probeBook,
+  recordRefresh,
+  refreshEvent,
 } from "../../../src/modules/addressBooks/probe";
 import {
   type AlertInput,
@@ -92,8 +99,12 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
     };
     const layer = Layer.mergeAll(
       IdGeneratorTest,
+      AddressBookProbeJobsMemory,
       Layer.succeed(AddressBookHealthRepo, {
-        listDue: () => Effect.map(Ref.get(fakes.row), (r) => [r]),
+        listDue: (until) =>
+          Effect.map(Ref.get(fakes.row), (r) =>
+            r.nextProbeAt !== null && Date.parse(r.nextProbeAt) <= Date.parse(until) ? [r] : [],
+          ),
         get: () => Ref.get(fakes.row),
         writeHealth: (_ws, _book, patch) => Ref.update(fakes.row, (r) => ({ ...r, ...patch })),
         markMissing: (_ws, contact) => Ref.update(fakes.missing, (m) => [...m, contact]),
@@ -168,7 +179,7 @@ const probeUntil = (
     (row) => row.nextProbeAt === null || Date.parse(row.nextProbeAt) > until,
     (row) =>
       TestClock.setTime(Date.parse(defined(row.nextProbeAt))).pipe(
-        Effect.andThen(probeBook(WORKSPACE_A, BOOK, row.probeAttempt)),
+        Effect.andThen(probeBook(WORKSPACE_A, BOOK, row.probeAttempt, row.nextProbeAt)),
         Effect.andThen(Effect.suspend(() => probeUntil(fakes, until))),
       ),
   );
@@ -185,7 +196,7 @@ describe("probeBook", () => {
         const { fakes, layer } = yield* makeFakes([contact]);
         return yield* Effect.gen(function* () {
           // Outage opens on the first probe failure.
-          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           const opened = yield* Ref.get(fakes.row);
           // Day 7 falls on 12-08; the 12-20 occurrence is not yet due, so make it due by then.
           const damagedRow = yield* probeUntil(
@@ -197,11 +208,8 @@ describe("probeBook", () => {
           yield* at("2026-12-21T09:00:00Z");
           const whilePaused = yield* sweep;
           yield* Ref.set(fakes.reachable, true);
-          const healed = yield* probeBook(
-            WORKSPACE_A,
-            BOOK,
-            (yield* Ref.get(fakes.row)).probeAttempt,
-          );
+          const due = yield* Ref.get(fakes.row);
+          const healed = yield* probeBook(WORKSPACE_A, BOOK, due.probeAttempt, due.nextProbeAt);
           const resumed = yield* view(templateId);
           yield* sweep;
           yield* sweep;
@@ -247,7 +255,7 @@ describe("probeBook", () => {
         const contact = (yield* view(templateId)).input.contact;
         const { fakes, layer } = yield* makeFakes([contact]);
         return yield* Effect.gen(function* () {
-          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           const opened = yield* Ref.get(fakes.row);
           yield* probeUntil(fakes, Date.parse(defined(opened.unstableSince)) + 8 * 24 * H);
           const started = yield* Effect.flatMap(StartedAlertJobs, Ref.get);
@@ -320,11 +328,11 @@ describe("probeBook", () => {
         const { fakes, layer } = yield* makeFakes([contact, MISSING_CONTACT]);
         return yield* Effect.gen(function* () {
           yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT);
-          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           yield* probeUntil(fakes, Date.parse("2026-12-27T09:00:00Z"));
           const damaged = yield* Ref.get(fakes.row);
           yield* Ref.set(fakes.reachable, true);
-          yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt);
+          yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt, damaged.nextProbeAt);
           return {
             damaged,
             views: yield* Effect.forEach([healthId, missingId, invalidId], view, {
@@ -351,9 +359,9 @@ describe("probeBook", () => {
         yield* at("2026-12-01T09:00:00Z");
         const { fakes, layer } = yield* makeFakes([]);
         return yield* Effect.gen(function* () {
-          const first = yield* probeBook(WORKSPACE_A, BOOK, 0);
+          const first = yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           const before = yield* Ref.get(fakes.row);
-          const replay = yield* probeBook(WORKSPACE_A, BOOK, 0);
+          const replay = yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           return { first, replay, before, after: yield* Ref.get(fakes.row) };
         }).pipe(Effect.provide(layer));
       }),
@@ -371,7 +379,7 @@ describe("probeBook", () => {
         const { fakes, layer } = yield* makeFakes([]);
         return yield* Effect.gen(function* () {
           yield* Ref.set(fakes.sealOk, false);
-          const first = yield* probeBook(WORKSPACE_A, BOOK, 0);
+          const first = yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           yield* probeUntil(fakes, Date.parse("2026-12-02T03:00:00Z"));
           return { first, alerts: yield* Ref.get(fakes.alerts) };
         }).pipe(Effect.provide(layer));
@@ -391,13 +399,13 @@ describe("probeBook", () => {
         const contact = (yield* view(templateId)).input.contact;
         const { fakes, layer } = yield* makeFakes([contact]);
         return yield* Effect.gen(function* () {
-          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
           yield* probeUntil(fakes, Date.parse("2026-12-08T09:00:00Z") + 24 * H);
           const damaged = yield* Ref.get(fakes.row);
           const pausedWhileDamaged = yield* view(templateId);
           yield* markCardMissing(WORKSPACE_A, contact);
           yield* Ref.set(fakes.reachable, true);
-          yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt);
+          yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt, damaged.nextProbeAt);
           return {
             damaged,
             pausedWhileDamaged,
@@ -412,5 +420,91 @@ describe("probeBook", () => {
     expect(r.pausedWhileDamaged.schedule?.paused).toBe(true);
     expect(r.row.health).toBe("healthy");
     expect(r.after.schedule?.paused).toBe(true);
+  });
+
+  test("a committed outage requests its exact-time wake; a healthy commit requests none", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const { fakes, layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
+          const opened = yield* Ref.get(fakes.row);
+          const afterOpen = yield* Effect.flatMap(ScheduledProbeWakes, Ref.get);
+          yield* at("2026-12-01T10:00:00Z");
+          yield* Ref.set(fakes.reachable, true);
+          const healed = yield* probeBook(
+            WORKSPACE_A,
+            BOOK,
+            opened.probeAttempt,
+            opened.nextProbeAt,
+          );
+          const afterHeal = yield* Effect.flatMap(ScheduledProbeWakes, Ref.get);
+          return { opened, afterOpen, healed, afterHeal };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const r = ok(exit);
+    expect(r.opened.nextProbeAt).toBe("2026-12-01T10:00:00.000Z");
+    expect(r.afterOpen).toEqual([
+      {
+        workspaceId: WORKSPACE_A,
+        bookId: BOOK,
+        probeAttempt: 1,
+        dueAt: "2026-12-01T10:00:00.000Z",
+      },
+    ]);
+    expect(r.healed._tag).toBe("Applied");
+    expect(r.afterHeal).toEqual(r.afterOpen);
+  });
+
+  test("a wake whose nextProbeAt no longer matches the row is stale", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const { fakes, layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
+          const opened = yield* Ref.get(fakes.row);
+          const attempt = opened.probeAttempt;
+          const otherInstant = yield* probeBook(WORKSPACE_A, BOOK, attempt, "2026-12-01T11:00:00Z");
+          // A refresh success heals the book while its wake is still pending.
+          yield* recordRefresh(WORKSPACE_A, BOOK, refreshEvent(null));
+          const healed = yield* Ref.get(fakes.row);
+          const pending = yield* probeBook(WORKSPACE_A, BOOK, attempt, opened.nextProbeAt);
+          return { otherInstant, healed, pending, after: yield* Ref.get(fakes.row) };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const r = ok(exit);
+    expect(r.otherInstant._tag).toBe("Stale");
+    expect(r.healed).toMatchObject({ health: "healthy", nextProbeAt: null, probeAttempt: 1 });
+    expect(r.pending._tag).toBe("Stale");
+    expect(r.after).toEqual(r.healed);
+  });
+
+  test("the daily safety net lists wakes due within the next day with their due instants", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const { fakes, layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          const healthy = yield* dueProbes();
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
+          const row = yield* Ref.get(fakes.row);
+          return { healthy, outage: yield* dueProbes(), row };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const r = ok(exit);
+    expect(r.healthy).toEqual([]);
+    expect(r.outage).toEqual([
+      {
+        workspaceId: WORKSPACE_A,
+        bookId: BOOK,
+        probeAttempt: r.row.probeAttempt,
+        dueAt: defined(r.row.nextProbeAt),
+      },
+    ]);
   });
 });

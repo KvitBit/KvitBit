@@ -5,8 +5,11 @@
  * - `RecurringIssuanceWorkflow`: `recurringJob.run` (issue + advance + auto-send)
  * - `DataExportWorkflow`: build ZIP (reporting CSVs + full workspace tables + attachments/PDFs)
  *   -> upload to `BlobStorage` -> `exportJob.finish` / `exportJob.fail`
- * - `AddressBookProbeWorkflow`: `AddressBookProbe.probeBook` for one due BYO book attempt
- *   (handler layer `addressBookProbeLayer`)
+ * - `AddressBookProbeWorkflow`: sleeps until a BYO book's `nextProbeAt`, then
+ *   `AddressBookProbe.probeBook` for that attempt (handler layer `addressBookProbeLayer`)
+ * - `NotificationReleaseWorkflow`: sleeps until a quiet window ends, then
+ *   `alertSteps.releaseDeferred` (ADR-0011)
+ * - `DigestWakeWorkflow`: sleeps until a user's digest slot, then `runDigestWake` (ADR-0011)
  * - `MemberInvitationWorkflow`: `invitationJob.getPending` -> E04 invitation email ->
  *   `DurableClock.sleep` until expiry -> `invitationJob.expirePending`
  *
@@ -25,10 +28,12 @@ import {
 import {
   AddressBookProbe,
   alertJob,
+  alertSteps,
   deliveryJob,
   exportJob,
   invitationJob,
   recurringJob,
+  runDigestWake,
   webhookJob,
 } from "@kvitbit/core/runtime";
 import {
@@ -43,6 +48,7 @@ import {
   NotificationDeliveryId,
   NotificationDeliveryStatus,
   ScheduleId,
+  UserId,
   WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -74,6 +80,7 @@ import * as DurableClock from "effect/workflow/DurableClock";
 import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
 import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
+import { sleepUntil } from "./sleepUntil";
 import { MAX_ZIP_BYTES, streamZip, type ZipEntry } from "./zip";
 
 // 1. Workflow definitions ---------------------------------------------------------------------
@@ -140,15 +147,40 @@ export const RecurringIssuanceWorkflow = Workflow.make("kvitbit/RecurringIssuanc
 
 const AddressBookProbeOutcome = Schema.Literals(["applied", "stale"]);
 
-/** One probe per (book, probeAttempt); `probeBook` is idempotent on the same pair. */
+/**
+ * One wake per scheduled probe. `dueAt` (the row's `nextProbeAt`) is part of the key: an edit
+ * resets `probeAttempt` to 0, so `bookId:probeAttempt` alone recurs after a completed run.
+ */
 export const AddressBookProbeWorkflow = Workflow.make("kvitbit/AddressBookProbe", {
   payload: {
     workspaceId: WorkspaceId,
     bookId: Schema.String,
     probeAttempt: Schema.Int,
+    dueAt: Schema.String,
   },
-  idempotencyKey: ({ bookId, probeAttempt }) => `${bookId}:${probeAttempt}`,
+  idempotencyKey: ({ bookId, probeAttempt, dueAt }) =>
+    `${bookId}:${probeAttempt}:${Date.parse(dueAt)}`,
   success: AddressBookProbeOutcome,
+});
+
+/** One quiet-hours release per window end; recipients whose windows end together share it. */
+export const NotificationReleaseWorkflow = Workflow.make("kvitbit/NotificationRelease", {
+  payload: { deliverAfter: Schema.String },
+  idempotencyKey: ({ deliverAfter }) => `release:${Date.parse(deliverAfter)}`,
+  success: Schema.Int,
+});
+
+const DigestWakeOutcome = Schema.Literals(["sent", "skipped", "stale"]);
+
+/** One digest wake per user, kind and slot; each run arms the next slot. */
+export const DigestWakeWorkflow = Workflow.make("kvitbit/DigestWake", {
+  payload: {
+    userId: UserId,
+    kind: Schema.Literals(["daily", "weekly"]),
+    slot: Schema.String,
+  },
+  idempotencyKey: ({ userId, kind, slot }) => `digest:${userId}:${kind}:${Date.parse(slot)}`,
+  success: DigestWakeOutcome,
 });
 
 const DataExportOutcome = Schema.Literals(["ready", "failed"]);
@@ -521,15 +553,40 @@ const recurringIssuanceLayer = () =>
 
 /** Probe handler; the address-book services come from the composition root. */
 export const addressBookProbeLayer = AddressBookProbeWorkflow.toLayer(
-  ({ workspaceId, bookId, probeAttempt }) =>
-    Activity.make({
+  Effect.fn("handleAddressBookProbe")(function* ({ workspaceId, bookId, probeAttempt, dueAt }) {
+    yield* sleepUntil("probe-due", Date.parse(dueAt));
+    return yield* Activity.make({
       name: "probe",
       success: AddressBookProbeOutcome,
-      execute: AddressBookProbe.probeBook(workspaceId, bookId, probeAttempt).pipe(
+      execute: AddressBookProbe.probeBook(workspaceId, bookId, probeAttempt, dueAt).pipe(
         Effect.map((outcome) => (outcome._tag === "Applied" ? "applied" : "stale")),
         Effect.orDie,
       ),
-    }),
+    });
+  }),
+);
+
+/** Releases every deferred row due by the window end (passed so a slightly early wake counts). */
+export const notificationReleaseLayer = NotificationReleaseWorkflow.toLayer(
+  Effect.fn("handleNotificationRelease")(function* ({ deliverAfter }) {
+    yield* sleepUntil("release-due", Date.parse(deliverAfter));
+    return yield* Activity.make({
+      name: "release",
+      success: Schema.Int,
+      execute: alertSteps.releaseDeferred(deliverAfter).pipe(Effect.map(Arr.length), Effect.orDie),
+    });
+  }),
+);
+
+export const digestWakeLayer = DigestWakeWorkflow.toLayer(
+  Effect.fn("handleDigestWake")(function* (wake) {
+    yield* sleepUntil("digest-due", Date.parse(wake.slot));
+    return yield* Activity.make({
+      name: "digest",
+      success: DigestWakeOutcome,
+      execute: runDigestWake(wake).pipe(Effect.orDie),
+    });
+  }),
 );
 
 const getReportingFiles = Effect.fnUntraced(function* (
@@ -809,7 +866,8 @@ const memberInvitationLayer = (
 
 /**
  * Registers handlers for all Kvitbit workflows (`DocumentDelivery`, `AlertFanout`,
- * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`, `AddressBookProbe`).
+ * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`, `AddressBookProbe`,
+ * `NotificationRelease`, `DigestWake`).
  */
 export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
   const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
@@ -826,6 +884,8 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     dataExportLayer(),
     memberInvitationLayer(normalizedOrigin, options.invitationExpiryDuration),
     addressBookProbeLayer,
+    notificationReleaseLayer,
+    digestWakeLayer,
   );
 };
 

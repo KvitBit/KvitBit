@@ -66,8 +66,13 @@ describe("cron table", () => {
     });
     expect(cronSpecs.outboxReconcile).toMatchObject({
       name: "kvitbit/outbox-reconcile",
-      expression: "*/30 * * * *",
+      expression: "0 */6 * * *",
       timeZone: "UTC",
+    });
+    expect(cronSpecs.addressBookProbe).toMatchObject({
+      name: "kvitbit/address-book-probe",
+      expression: "15 4 * * *",
+      timeZone: "Europe/Prague",
     });
     expect(cronSpecs.housekeeping).toMatchObject({
       name: "kvitbit/housekeeping",
@@ -77,6 +82,7 @@ describe("cron table", () => {
     cronSpecs.recurringSweep.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
     cronSpecs.outboxReconcile.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
     cronSpecs.housekeeping.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
+    cronSpecs.addressBookProbe.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
   });
 
   test("reminder sweep stays at 08:00 Prague across both 2026 DST switches", () => {
@@ -107,14 +113,28 @@ describe("cron table", () => {
     ]);
   });
 
-  test("recurring sweep and outbox reconcile align on 30-minute ticks", () => {
+  test("recurring sweep ticks every 30 minutes", () => {
     expect(nextAfter("recurringSweep", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
-    expect(nextAfter("outboxReconcile", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
+  });
+
+  test("outbox reconcile runs every 6 hours UTC; the probe safety net daily at 04:15 Prague", () => {
+    expect(sequenceAfter("outboxReconcile", "2026-05-01T10:07:30Z", 3)).toEqual([
+      "2026-05-01T12:00:00.000Z",
+      "2026-05-01T18:00:00.000Z",
+      "2026-05-02T00:00:00.000Z",
+    ]);
+    // CET before the spring switch, CEST after it.
+    expect(sequenceAfter("addressBookProbe", "2026-03-28T12:00:00Z", 2)).toEqual([
+      "2026-03-29T02:15:00.000Z",
+      "2026-03-30T02:15:00.000Z",
+    ]);
+    expect(nextAfter("addressBookProbe", "2026-03-27T12:00:00Z")).toBe("2026-03-28T03:15:00.000Z");
   });
 });
 
 describe("cron layers on the memory runner", () => {
-  const START = Date.parse("2026-05-01T10:00:30Z");
+  // Just before the 06:00 UTC outbox reconcile; its next tick is 12:00 UTC.
+  const START = Date.parse("2026-05-01T05:30:30Z");
 
   const runWithClock = <A, E>(effect: Effect.Effect<A, E>, start = START) =>
     Effect.runPromise(
@@ -127,9 +147,10 @@ describe("cron layers on the memory runner", () => {
       ),
     );
 
-  const advance = (minutes: number, step: "10 seconds" | "1 minute" = "10 seconds") =>
+  const STEPS_PER_MINUTE = { "10 seconds": 6, "1 minute": 1, "10 minutes": 0.1 } as const;
+  const advance = (minutes: number, step: keyof typeof STEPS_PER_MINUTE = "10 seconds") =>
     Effect.gen(function* () {
-      const steps = step === "1 minute" ? minutes : minutes * 6;
+      const steps = Math.ceil(minutes * STEPS_PER_MINUTE[step]);
       for (let i = 0; i < steps; i++) {
         yield* TestClock.adjust(step);
         yield* Effect.yieldNow;
@@ -149,13 +170,13 @@ describe("cron layers on the memory runner", () => {
             yield* Layer.build(
               cronLayer("outboxReconcile", handler).pipe(Layer.provide(testRunnerLayer)),
             );
-            yield* advance(65, "1 minute");
+            yield* advance(400, "10 minutes");
           }),
         );
         return yield* Ref.get(seen);
       }),
     );
-    expect(fired.slice(0, 2)).toEqual(["2026-05-01T10:30:00.000Z", "2026-05-01T11:00:00.000Z"]);
+    expect(fired.slice(0, 2)).toEqual(["2026-05-01T06:00:00.000Z", "2026-05-01T12:00:00.000Z"]);
   });
 
   test("cronsLayer registers every job; a failing handler does not stop the schedule", async () => {
@@ -191,8 +212,8 @@ describe("cron layers on the memory runner", () => {
       reminderSweep: 1, // 08:00
       cnbFixing: 1, // 14:45
       recurringSweep: 23, // 03:30 .. 14:30 every 30 min
-      addressBookProbe: 23, // same 30-minute cadence
-      outboxReconcile: 23, // 03:30 .. 14:30 every 30 min, once each despite failing
+      addressBookProbe: 1, // 04:15
+      outboxReconcile: 2, // 08:00 and 14:00 (06:00Z, 12:00Z), once each despite failing
     });
   }, 60_000);
 
@@ -227,7 +248,7 @@ describe("cron layers on the memory runner", () => {
                 Ref.update(seen, (n) => n + 1),
               ).pipe(Layer.provide(selfHostedRunnerLayer()), Layer.orDie, Layer.provide(runner)),
             );
-            yield* advance(65, "1 minute");
+            yield* advance(400, "10 minutes");
           }),
         );
         return yield* Ref.get(seen);
@@ -237,7 +258,7 @@ describe("cron layers on the memory runner", () => {
   test("selfHostedRunnerLayer runs as a DML-only role after deploy migrations (S5)", async () => {
     const pglite = PgliteClient.layer().pipe(Layer.orDie);
     const fired = await firesOnPglite(Layer.provideMerge(runtimeRoleSql, pglite).pipe(Layer.orDie));
-    expect(fired).toBe(2); // 10:30 and 11:00
+    expect(fired).toBe(2); // 06:00 and 12:00 UTC
   }, 60_000);
 
   test("selfHostedRunnerLayer with startup migrations fires on a fresh database", async () => {
@@ -257,7 +278,7 @@ describe("cron layers on the memory runner", () => {
                 Layer.provide(pglite),
               ),
             );
-            yield* advance(65, "1 minute");
+            yield* advance(400, "10 minutes");
           }),
         );
         return yield* Ref.get(seen);

@@ -1,7 +1,9 @@
 /**
- * Email digests (ADR-0011), run by the `notificationDigestSweep` cron: at 08:00 local (daily) and
- * Monday 08:00 local (weekly) each user with a digest-mode email topic gets one email listing
- * their notifications of those topics since the previous digest. The slot is claimed by
+ * Email digests (ADR-0011): at 08:00 local (daily) and Monday 08:00 local (weekly) each user with
+ * a digest-mode email topic gets one email listing their notifications of those topics since the
+ * previous digest. Each user and kind has a chain of exact-time wakes (`runDigestWake`), armed
+ * when the user starts using the kind or changes timing and re-armed by every wake; housekeeping's
+ * daily `sendDigests` sends what a lost wake missed and re-arms the chains. The slot is claimed by
  * compare-and-set before sending, so a crash after the claim loses that digest (at most once);
  * the inbox still holds every alert.
  */
@@ -19,8 +21,16 @@ import { WorkspacesRepo } from "../workspaces/repo";
 import type { NotificationRecord } from "./record";
 import { renderDigest } from "./render";
 import { NotificationsRepo } from "./repo";
-import { type DigestKind, defaultSettings, dueDigest, resolvePreference } from "./settings";
-import { NotificationSettingsRepo } from "./settings-repo";
+import {
+  type DigestKind,
+  defaultSettings,
+  digestSlot,
+  dueDigest,
+  nextDigestSlot,
+  resolvePreference,
+} from "./settings";
+import { digestKindsInUse, NotificationSettingsRepo } from "./settings-repo";
+import { type DigestWake, NotificationTimers } from "./timers";
 import { TOPIC_POLICY } from "./topics";
 
 const KINDS = ["daily", "weekly"] as const satisfies ReadonlyArray<DigestKind>;
@@ -140,6 +150,11 @@ const windowStart = (own: string | null, other: string | null, slot: string) => 
   return DateTime.formatIso(DateTime.makeUnsafe(Math.min(floor, ownAt, otherAt)));
 };
 
+const settingsOfUser = Effect.fn("settingsOfUser")(function* (userId: UserId) {
+  const [stored] = yield* (yield* NotificationSettingsRepo).settingsOf([userId]);
+  return stored ?? defaultSettings(userId);
+});
+
 /** Claims and sends one user's digest when due; `true` when an email went out. */
 const digestUser = Effect.fn("digestUser")(function* (
   kind: DigestKind,
@@ -173,7 +188,68 @@ const logFailure = (userId: UserId) => (cause: Cause.Cause<unknown>) =>
     ? Effect.interrupt
     : Effect.as(Effect.logWarning("Digest sweep: digest failed", userId, cause), false);
 
-/** Sends every due daily and weekly digest; one user's failure is logged. Returns emails sent. */
+/** Starts the wake of the user's next `kind` slot after `at` while the user still uses `kind`. */
+const rearm = Effect.fn("rearmDigest")(function* (userId: UserId, kind: DigestKind, at: string) {
+  const inUse = yield* digestKindsInUse(userId);
+  if (!inUse.includes(kind)) return;
+  const { timeZone } = yield* settingsOfUser(userId);
+  yield* (yield* NotificationTimers).digest({
+    userId,
+    kind,
+    slot: nextDigestSlot({ kind, timeZone, at }),
+  });
+});
+
+/**
+ * Arms the next slot's wake of each digest kind the user uses, after commit. Call inside the
+ * transaction that switched a kind on or changed the user's timing; a wake whose slot no longer
+ * matches the user's settings is a no-op that re-arms from the current settings.
+ */
+export const armDigests = Effect.fn("armDigests")(function* (userId: UserId, at: string) {
+  const kinds = yield* digestKindsInUse(userId);
+  if (kinds.length === 0) return;
+  const { timeZone } = yield* settingsOfUser(userId);
+  const store = yield* CoreStore;
+  const timers = yield* NotificationTimers;
+  for (const kind of kinds)
+    yield* store.afterCommit(
+      timers.digest({ userId, kind, slot: nextDigestSlot({ kind, timeZone, at }) }),
+    );
+});
+
+export type DigestWakeOutcome = "sent" | "skipped" | "stale";
+
+/**
+ * One digest wake: sends the user's digest only while `wake.slot` is still the user's current
+ * slot (a time-zone change makes older wakes stale), then arms the next slot. The claim keeps a
+ * slot to one email when a wake and the daily pass race.
+ */
+export const runDigestWake = Effect.fn("runDigestWake")(function* (wake: DigestWake) {
+  const now = yield* DateTime.now;
+  const nowMs = DateTime.toEpochMillis(now);
+  // A timer firing a little early still belongs to its slot.
+  const at = DateTime.formatIso(DateTime.makeUnsafe(Math.max(nowMs, Date.parse(wake.slot))));
+  const { timeZone } = yield* settingsOfUser(wake.userId);
+  const current = digestSlot({ kind: wake.kind, timeZone, at });
+  const outcome: DigestWakeOutcome =
+    Date.parse(current) !== Date.parse(wake.slot)
+      ? "stale"
+      : (yield* digestUser(wake.kind, wake.userId, at))
+        ? "sent"
+        : "skipped";
+  yield* rearm(wake.userId, wake.kind, at);
+  return outcome;
+});
+
+const logRearmFailure = (userId: UserId) => (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterrupts(cause)
+    ? Effect.interrupt
+    : Effect.logWarning("Digest sweep: re-arming the digest wake failed", userId, cause);
+
+/**
+ * Sends every due daily and weekly digest and re-arms each user's wake chain (housekeeping's
+ * daily safety net); one user's failure is logged. Returns emails sent.
+ */
 export const sendDigests = Effect.fn("sendDigests")(function* () {
   const nowUtc = yield* DateTime.now;
   const at = DateTime.formatIso(nowUtc);
@@ -188,6 +264,7 @@ export const sendDigests = Effect.fn("sendDigests")(function* () {
     for (const userId of users) {
       const ok = yield* digestUser(kind, userId, at).pipe(Effect.catchCause(logFailure(userId)));
       if (ok) sent += 1;
+      yield* rearm(userId, kind, at).pipe(Effect.catchCause(logRearmFailure(userId)));
     }
   }
   return sent;

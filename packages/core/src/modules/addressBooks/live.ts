@@ -24,6 +24,7 @@ import type { RecurringRepo } from "../recurring/repo";
 import { validateIco } from "../workspaces/registry";
 import { applyFetch, fetchAnchor, insertAnchor, nowIso, readCard } from "./anchors";
 import type { AddressBookHealthRepo } from "./healthRepo";
+import type { AddressBookProbeJobs } from "./jobs";
 import type {
   AddressBookInput,
   AddressBookRow,
@@ -66,6 +67,7 @@ export type Services =
   | SecretBox
   | AddressBookHealthRepo
   | AddressBookAnchors
+  | AddressBookProbeJobs
   | Alerts
   | RecurringRepo;
 

@@ -23,9 +23,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { PgliteTestDatabase } from "../../src/persistence";
-import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
-import { NotificationsRepoSql } from "../../src/persistence/repos/notifications";
 import {
   DEFAULT_CLUSTER_CRON_RETENTION_MS,
   DEFAULT_REQUEST_LOG_RETENTION_MS,
@@ -36,11 +33,13 @@ import {
   gcsAttachmentInventory,
   localAttachmentInventory,
 } from "../../src/wiring/attachmentInventory";
+import { SqlTestCore } from "../persistence/conformance/sqlCore";
 
-/** Pglite plus the SQL store and notifications repo the notification purge uses. */
-const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql).pipe(
-  Layer.provideMerge(PgliteTestDatabase),
-);
+/**
+ * The core on SQL persistence over PGlite: the notification purge and the daily release and
+ * digest pass run through it.
+ */
+const Database = SqlTestCore();
 
 const ExportJobs = Layer.succeed(RuntimeExportJobs, {
   purgeExpired: Effect.succeed(0),

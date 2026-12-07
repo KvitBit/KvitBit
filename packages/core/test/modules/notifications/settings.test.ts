@@ -6,6 +6,7 @@ import {
   dueDigest,
   isTimeZone,
   type NotificationSettings,
+  nextDigestSlot,
   quietUntil,
   resolvePreference,
   storedDigestMode,
@@ -80,6 +81,29 @@ describe("notification timing (ADR-0011)", () => {
     expect(
       digestSlot({ kind: "weekly", timeZone: "Europe/Prague", at: "2026-11-30T05:00:00.000Z" }),
     ).toBe("2026-11-23T07:00:00.000Z");
+  });
+
+  test("the next digest slot is strictly later, stays at 08:00 local across DST and weeks", () => {
+    const next = (kind: "daily" | "weekly", at: string, timeZone = "Europe/Prague") =>
+      nextDigestSlot({ kind, timeZone, at });
+    // Wed 2026-12-02 10:00 Prague -> Thu 08:00; exactly at a slot -> the following one
+    expect(next("daily", "2026-12-02T09:00:00.000Z")).toBe("2026-12-03T07:00:00.000Z");
+    expect(next("daily", "2026-12-02T07:00:00.000Z")).toBe("2026-12-03T07:00:00.000Z");
+    expect(next("daily", "2026-12-02T06:59:59.000Z")).toBe("2026-12-02T07:00:00.000Z");
+    // Autumn switch (2026-10-25): Sat 08:30 CEST -> Sun 08:00 CET = 07:00Z
+    expect(next("daily", "2026-10-24T06:30:00.000Z")).toBe("2026-10-25T07:00:00.000Z");
+    // Spring switch (2026-03-29): Sat 09:00 CET -> Sun 08:00 CEST = 06:00Z
+    expect(next("daily", "2026-03-28T08:00:00.000Z")).toBe("2026-03-29T06:00:00.000Z");
+    // Weekly: Sunday -> next day's Monday; at Monday's slot -> the next Monday
+    expect(next("weekly", "2026-12-06T10:00:00.000Z")).toBe("2026-12-07T07:00:00.000Z");
+    expect(next("weekly", "2026-12-07T07:00:00.000Z")).toBe("2026-12-14T07:00:00.000Z");
+    expect(next("weekly", "2026-12-07T06:59:00.000Z")).toBe("2026-12-07T07:00:00.000Z");
+    // A week over the spring switch is 167 hours: Mon 08:00 CET -> Mon 08:00 CEST
+    expect(next("weekly", "2026-03-23T07:00:00.000Z")).toBe("2026-03-30T06:00:00.000Z");
+    // Another zone: New York 08:00 EST = 13:00Z
+    expect(next("daily", "2026-12-02T14:00:00.000Z", "America/New_York")).toBe(
+      "2026-12-03T13:00:00.000Z",
+    );
   });
 
   test("a digest is due once per slot", () => {

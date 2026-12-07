@@ -38,6 +38,7 @@ import * as Layer from "effect/Layer";
 import {
   AddressBookAnchorsLive,
   AddressBookHealthRepoLive,
+  type AddressBookProbeJobs,
   AddressBooksLive,
   type AddressBooksRepo,
   type ContactsBackendRepo,
@@ -67,6 +68,7 @@ import {
   InboxLive,
   type NotificationSettingsRepo,
   type NotificationsRepo,
+  type NotificationTimers,
   WorkspaceAlertPreferencesLive,
 } from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
@@ -150,6 +152,8 @@ export type CoreExternalPorts =
   | ReportPdfRenderer
   | DeliveryJobs
   | AlertJobs
+  | NotificationTimers
+  | AddressBookProbeJobs
   | ExportWorkflow
   | ShareLinkKeys
   | RemoteAddressBook

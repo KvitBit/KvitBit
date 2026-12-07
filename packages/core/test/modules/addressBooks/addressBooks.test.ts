@@ -16,6 +16,7 @@ import {
   AddressBookAnchorsLive,
   AddressBookHealthRepo,
   AddressBookHealthRepoLive,
+  AddressBookProbeJobsMemory,
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
@@ -102,6 +103,7 @@ const setup = () => {
       Layer.mergeAll(
         AddressBookHealthRepoLive,
         AddressBookAnchorsLive,
+        AddressBookProbeJobsMemory,
         AlertsTestLayer,
         RecurringRepoMemory,
       ),
@@ -577,6 +579,7 @@ const racingSetup = () => {
       Layer.mergeAll(
         AddressBookHealthRepoLive,
         AddressBookAnchorsLive,
+        AddressBookProbeJobsMemory,
         AlertsTestLayer,
         RecurringRepoMemory,
       ),
