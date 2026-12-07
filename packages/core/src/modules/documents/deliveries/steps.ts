@@ -27,6 +27,8 @@ import { reminderState, stepBlock } from "../reminders/eligibility";
 import { stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now } from "../support";
+import { resolveEmailCopy } from "./emailCopy";
+import { DeliveryEmailRenderer, renderDeliveryEmail } from "./emailRenderer";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord } from "./record";
 import { isTerminal } from "./record";
@@ -142,6 +144,9 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
     },
     workspaceId,
   );
+  const copy = yield* resolveEmailCopy(row);
+  const renderEmail = yield* DeliveryEmailRenderer;
+  const message = yield* renderDeliveryEmail(renderEmail)(row, copy, bytes.length);
   const email = yield* EmailSender;
   const outcome = yield* email
     .send(
@@ -150,9 +155,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
         // OutboundEmail.replyTo is required; an Issuing Entity without an email leaves it to
         // the adapter's default sender (empty string).
         replyTo: row.replyTo ?? "",
-        subject: row.subject,
-        html: `<p>${escapeHtml(row.subject)}</p>`,
-        text: row.subject,
+        ...message,
         attachments: [
           { filename: row.attachment.filename, contentType: row.attachment.contentType, bytes },
         ],
@@ -275,20 +278,3 @@ export const reconcileStaleDeliveries = Effect.fn("reconcileStaleDeliveries")(fu
   );
   return restarted;
 });
-
-const ESCAPE_HTML = new Map([
-  ["&", "&#38;"],
-  ["<", "&#60;"],
-  [">", "&#62;"],
-  ['"', "&#34;"],
-  ["'", "&#39;"],
-]);
-
-const escapeHtml = (s: string) =>
-  EffectArray.join(
-    EffectArray.map(
-      EffectArray.fromIterable(s),
-      (character) => ESCAPE_HTML.get(character) ?? character,
-    ),
-    "",
-  );

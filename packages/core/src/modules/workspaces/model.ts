@@ -7,6 +7,7 @@ import {
   BankAccountId,
   CurrencyCode,
   DocumentKind,
+  EmailTexts,
   Hex,
   ImageRef,
   InvitationId,
@@ -119,6 +120,7 @@ export const WorkspaceRow = Schema.Struct({
   /** Default bank account per currency code. */
   bankAccountByCurrency: Schema.Record(Schema.String, BankAccountId),
   reminders: ReminderSchedule,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
   branding: Branding,
 });
 export type WorkspaceRow = typeof WorkspaceRow.Type;
@@ -227,6 +229,7 @@ export type SeriesByKind = typeof SeriesByKind.Type;
 
 /** Concrete extra fields of `WorkspaceSettingsPatch` (open in the domain). */
 export const SettingsPatchFields = Schema.Struct({
+  emailTexts: Schema.optional(EmailTexts),
   name: Schema.optional(Schema.String),
   slug: Schema.optional(Schema.String),
   branding: Schema.optional(
@@ -304,6 +307,7 @@ export const WorkspaceViewFields = Schema.Struct({
     preferredSeriesByKind: SeriesByKind,
   }),
   reminderPolicy: ReminderSchedule,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
   bankAccounts: Schema.Array(BankAccountViewFields),
   branding: Branding,
 });

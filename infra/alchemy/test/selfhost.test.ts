@@ -1338,7 +1338,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     });
   });
 
-  test("scheduled deploy ignores successful adoption at the current main SHA", async () => {
+  test("scheduled deploy ignores adoption and retains a successful rollout after notification failure", async () => {
     const deploy = await Effect.runPromise(
       fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
     );
@@ -1367,10 +1367,10 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     gh() {
       if [[ "$2" == *'&page=1' ]]; then
         jq -n '{workflow_runs: [range(100) | {display_title:"Production release maintenance",head_sha:"current",head_branch:"main",conclusion:"success"}]}'
-      elif [[ "$2" == */runs/25/attempts/2/jobs ]]; then
-        jq -n --arg status "$OLDER_DEPLOYMENT" '{jobs:[{name:"Deploy (prod)",conclusion:$status}]}'
+      elif [[ "\${4:-}" == */runs/25/jobs?filter=all* ]]; then
+        jq -n --arg status "$OLDER_DEPLOYMENT" '[{jobs:[{name:"Deploy (prod)",conclusion:$status,run_attempt:1},{name:"notify-mobile",conclusion:"failure",run_attempt:2}]}]'
       elif [[ "$OLDER_DEPLOYMENT" != absent ]]; then
-        printf '%s\n' '{"workflow_runs":[{"id":25,"run_attempt":2,"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"success"}]}'
+        printf '%s\n' '{"workflow_runs":[{"id":25,"run_attempt":2,"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"failure"}]}'
       else
         printf '%s\n' '{"workflow_runs":[]}'
       fi

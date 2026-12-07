@@ -1,6 +1,8 @@
 /** The one `HttpApi` (http-mcp-contracts section 3.1). */
+import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as OpenApi from "effect/http-api/OpenApi";
+import { DeprecationHeaders } from "./deprecation";
 import {
   MeGroup,
   MyWorkspacesGroup,
@@ -34,6 +36,7 @@ import {
   WorkspaceGroup,
 } from "./groups/workspace";
 import { SchemaErrors } from "./security";
+import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
 
 export const API_PREFIX = "/api/v1";
 
@@ -53,8 +56,9 @@ export class Api extends HttpApi.make("kvitbit")
   .add(PaymentsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
   .add(AddressBooksGroup)
   .prefix(API_PREFIX)
-  // Added last, so it wraps every endpoint outermost (see security.ts on execution order).
   .middleware(SchemaErrors)
+  // Register the response hook before any middleware can fail the request.
+  .middleware(DeprecationHeaders)
   // Strict request bodies and query strings (section 3.2). Scoped to requests: headers keep
   // Schema defaults (they carry undeclared transport headers) and responses are not affected.
   // Limits: a payload whose domain schema is open (OpenStruct or a branded Unknown, such as
@@ -63,4 +67,8 @@ export class Api extends HttpApi.make("kvitbit")
   .annotate(HttpApi.PayloadParseOptions, STRICT_REQUEST)
   .annotate(HttpApi.QueryParseOptions, STRICT_REQUEST)
   .annotate(OpenApi.Title, "kvitbit API")
+  .annotate(
+    OpenApi.Description,
+    Arr.join([...restApiPolicy, `[${REST_API_POLICY_TITLE}](${REST_API_POLICY_PATH})`], "\n\n"),
+  )
   .annotate(OpenApi.Version, "1.0.0") {}

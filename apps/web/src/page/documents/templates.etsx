@@ -1327,7 +1327,7 @@ const renderTemplateCard = (
   const schedBadge = scheduleBadge(sched, locale);
 
   return (
-    <Card>
+    <Card data-entity-row="true">
       <div class="flex flex-col gap-3">
         {[
           <div class={ui.spread}>
@@ -1358,6 +1358,7 @@ const renderTemplateCard = (
               busy={model.busy}
             />
             <LinkButton
+              data-row-primary="true"
               label={txt(locale, "openTemplate")}
               href={href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" })}
               small={true}
@@ -1906,6 +1907,7 @@ const renderRunsTable = (
               "—"
             ) : (
               <a
+                data-row-primary="true"
                 class="font-medium no-underline hover:underline"
                 href={href({ _tag: "Document", ws: slug, id: r.document.id, tab: "preview" })}
               >

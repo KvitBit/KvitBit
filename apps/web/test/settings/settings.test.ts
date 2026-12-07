@@ -41,8 +41,11 @@ import {
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { SyncTabsScroll } from "../../src/ui/sdk";
+import { runCommand } from "../documents/fixtures";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
+
+const EMAIL_SUBJECT_DISABLED = /id="kb-email-document-cs-subject"[^>]*\bdisabled\b/;
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
   const fixture = Html.component({
@@ -794,6 +797,237 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     model = Settings.update(model, Settings.Message.GotSeries({ seq: 1, items }), ctx).model;
     const loaded = await renderText((send) => Settings.view(model, ctx, send));
     for (const series of items) expect(loaded).toContain(series.name);
+  });
+
+  test("previews bilingual drafts and saves each email purpose independently", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "documentDefaults" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const edit = (
+      current: Settings.Model,
+      patch: Parameters<typeof Settings.Message.EditedEmailText>[0],
+    ) => Settings.update(current, Settings.Message.EditedEmailText(patch), ctx).model;
+    let { model } = Settings.init(route, ctx);
+    const loading = await renderText((send) => Settings.view(model, ctx, send));
+    expect(loading).toMatch(EMAIL_SUBJECT_DISABLED);
+    model = Settings.update(
+      model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
+    model = edit(model, {
+      purpose: "document",
+      language: "cs",
+      patch: { subject: "Faktura {number} {typo}" },
+    });
+    model = edit(model, { purpose: "reminder", language: "en", patch: { body: "Due {dueOn}" } });
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).toContain('for="kb-email-document-cs-subject"');
+    expect(html).not.toMatch(EMAIL_SUBJECT_DISABLED);
+    expect(html).toContain('id="kb-email-document-en-body"');
+    expect(html).toContain("Faktura 2026-0042 {typo}");
+    expect(html).toContain("Unknown placeholders: {typo}");
+    const reminderRoute = { ...route, section: "reminders" as const };
+    const reminderCtx = ctxFor({ route: reminderRoute, locale: "en", session: signedIn });
+    const reminderModel = { ...model, route: reminderRoute };
+    const reminderHtml = await renderText((send) =>
+      Settings.view(reminderModel, reminderCtx, send),
+    );
+    expect(reminderHtml).toContain("Due 2026-12-15");
+
+    const capturePatch = async (message: Settings.Message, pageCtx = ctx) => {
+      let payload: unknown;
+      await runCommand({
+        commands: Settings.update(model, message, pageCtx).commands,
+        fetch: async (request) => {
+          payload = await request.json();
+          return Response.json({}, { status: 500 });
+        },
+      });
+      return payload;
+    };
+    expect(await capturePatch(Settings.Message.ClickedSaveDefaults())).toMatchObject({
+      emailTexts: { document: { cs: { subject: "Faktura {number} {typo}" } } },
+    });
+    model = edit(model, {
+      purpose: "reminder",
+      language: "en",
+      patch: { body: null, subject: null },
+    });
+    const payload = await capturePatch(Settings.Message.ClickedSaveReminders(), reminderCtx);
+    expect(payload).toEqual(
+      expect.objectContaining({
+        emailTexts: { reminder: { en: { body: null, subject: null } } },
+      }),
+    );
+  });
+
+  test.each([
+    {
+      section: "documentDefaults",
+      purpose: "document",
+      save: Settings.Message.ClickedSaveDefaults,
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      save: Settings.Message.ClickedSaveReminders,
+    },
+  ] as const)(
+    "saves the local $purpose subject alongside refreshed email fields at the new revision",
+    async ({ section, purpose, save }) => {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+      const loaded = Settings.update(
+        Settings.init(route, ctx).model,
+        Settings.Message.GotWorkspace({
+          seq: 1,
+          data: {
+            ...sampleWorkspace,
+            emailTexts: { [purpose]: { cs: { body: "Old body" }, en: { subject: "Old English" } } },
+          },
+        }),
+        ctx,
+      ).model;
+      const edited = Settings.update(
+        loaded,
+        Settings.Message.EditedEmailText({
+          purpose,
+          language: "cs",
+          patch: { subject: "Local Czech" },
+        }),
+        ctx,
+      ).model;
+      const switched = Settings.update(
+        edited,
+        Settings.Message.OpenedSection({ section: "numbering" }),
+        numbering,
+      ).model;
+      const [item] = workspaceFixture(
+        "numbering-series",
+        Schema.NonEmptyArray(NumberingSeriesView),
+      );
+      const refreshing = Settings.update(
+        switched,
+        Settings.Message.SavedSeries({ item }),
+        numbering,
+      );
+      const reopened = Settings.update(
+        refreshing.model,
+        Settings.Message.OpenedSection({ section }),
+        ctx,
+      ).model;
+      const refreshed = Settings.update(
+        reopened,
+        Settings.Message.GotWorkspace({
+          seq: 2,
+          data: {
+            ...sampleWorkspace,
+            revision: 4,
+            emailTexts: {
+              [purpose]: { cs: { body: "Remote body" }, en: { subject: "Remote English" } },
+            },
+          },
+        }),
+        ctx,
+      ).model;
+      let outgoing: { revision: string | null; payload: unknown } | undefined;
+      await runCommand({
+        commands: Settings.update(refreshed, save(), ctx).commands,
+        fetch: async (request) => {
+          outgoing = { revision: request.headers.get("If-Match"), payload: await request.json() };
+          return Response.json({}, { status: 500 });
+        },
+      });
+      expect(outgoing).toMatchObject({
+        revision: '"4"',
+        payload: {
+          emailTexts: {
+            [purpose]: {
+              cs: { subject: "Local Czech", body: "Remote body" },
+              en: { subject: "Remote English" },
+            },
+          },
+        },
+      });
+    },
+  );
+
+  test.each([
+    {
+      section: "documentDefaults",
+      purpose: "document",
+      language: "cs",
+      text: "v příloze zasíláme fakturu 2026-0042.",
+    },
+    {
+      section: "documentDefaults",
+      purpose: "document",
+      language: "en",
+      text: "Please find attached your invoice 2026-0042.",
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      language: "cs",
+      text: "zatím jsme nezaznamenali úhradu faktury 2026-0042",
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      language: "en",
+      text: "We have not yet received payment for invoice 2026-0042",
+    },
+  ] as const)(
+    "previews the default $language $purpose body for a subject-only edit",
+    async ({ section, purpose, language, text }) => {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const initial = Settings.init(route, ctx).model;
+      const loaded = Settings.update(
+        initial,
+        Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+        ctx,
+      ).model;
+      const edited = Settings.update(
+        loaded,
+        Settings.Message.EditedEmailText({
+          purpose,
+          language,
+          patch: { subject: "Subject only sentinel", body: "" },
+        }),
+        ctx,
+      ).model;
+      const html = await renderText((send) => Settings.view(edited, ctx, send));
+      expect(html).toContain("<p>Subject only sentinel</p>");
+      expect(html).toContain(
+        `<p class="whitespace-pre-wrap">${language === "cs" ? "Dobrý den," : "Hello,"}\n${text}`,
+      );
+    },
+  );
+
+  test("merges and resets email texts through the demo settings endpoint", () => {
+    const path = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/settings`;
+    const settings = match(demoRoutes, "PATCH", path);
+    if (settings === undefined) throw new Error("Missing demo workspace settings route.");
+    const patch = (body: Schema.Json) =>
+      settings.route.respond({
+        method: "PATCH",
+        path,
+        params: settings.params,
+        query: new URLSearchParams(),
+        body,
+      });
+
+    expect(patch({ emailTexts: { document: false } })).toMatchObject({ status: 400 });
+    patch({ emailTexts: { document: { cs: { subject: "Faktura {number}" } } } });
+    patch({ emailTexts: { reminder: { en: { body: "Due {dueOn}" } } } });
+    expect(patch({ emailTexts: { document: { cs: { subject: null } } } })).toMatchObject({
+      emailTexts: {
+        document: { cs: { subject: null } },
+        reminder: { en: { body: "Due {dueOn}" } },
+      },
+    });
   });
 
   test("updates Document Defaults and Overdue Reminders offsets + auto-send PTD", () => {

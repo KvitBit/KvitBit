@@ -31,6 +31,10 @@ export class ShareLinksRepo extends Context.Service<
       workspaceId: WorkspaceId,
       documentId: DocumentId,
     ) => Effect.Effect<Option.Option<ShareLink>, StoreUnavailable>;
+    readonly hasHistory: (
+      workspaceId: WorkspaceId,
+      documentId: DocumentId,
+    ) => Effect.Effect<boolean, StoreUnavailable>;
     /**
      * Token lookup across Workspaces (the visitor has none yet), revoked links included.
      * Row-locks the link (`FOR UPDATE`) for the rest of the transaction, so a visitor's
@@ -161,6 +165,12 @@ export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTabl
         Effect.map(
           links.findUnique(SHARE_ONE_ACTIVE_PER_DOCUMENT, [documentId], workspaceId),
           Option.map(withoutRevision),
+        ),
+      ),
+      hasHistory: Effect.fn("ShareLinksRepo.hasHistory")((workspaceId, documentId) =>
+        Effect.map(
+          links.list(workspaceId, { where: { documentId }, limit: 1 }),
+          (rows) => rows.length > 0,
         ),
       ),
       lockByTokenHash: makeLockByTokenHash(links),

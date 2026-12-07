@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { DeliveryJobs } from "@kvitbit/core";
+import { escapeHtml } from "@kvitbit/adapters/templates/email";
+import { DeliveryJobs, ShareLinkKeys } from "@kvitbit/core";
+import { shareLinkKeysTest } from "@kvitbit/core/testing";
 import {
   Caller,
   ContactId,
@@ -8,11 +10,14 @@ import {
   DeliveryId,
   Documents,
   IsoDate,
+  PublicShareLinks,
+  ShareToken,
   UserId,
+  VisitorHash,
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
-import { EmailNotAccepted, EmailSender } from "@kvitbit/domain/ports";
+import { EmailNotAccepted, EmailSender, type OutboundEmail } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Cause from "effect/Cause";
@@ -22,6 +27,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as DurableClock from "effect/workflow/DurableClock";
@@ -34,30 +40,51 @@ import {
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
+import { DeliveryEmailRendererLive } from "../../src/wiring/delivery-email";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 
 test.each([
-  { succeeds: true, expired: false, expectedAttempts: 2, terminal: "sent" },
-  { succeeds: false, expired: false, expectedAttempts: 3, terminal: "failed" },
-  { succeeds: false, expired: true, expectedAttempts: 0, terminal: "failed" },
+  {
+    succeeds: true,
+    expired: false,
+    expectedAttempts: 2,
+    terminal: "sent",
+    purpose: "reminder" as const,
+  },
+  {
+    succeeds: false,
+    expired: false,
+    expectedAttempts: 3,
+    terminal: "failed",
+    purpose: "document" as const,
+  },
+  {
+    succeeds: false,
+    expired: true,
+    expectedAttempts: 0,
+    terminal: "failed",
+    purpose: "document" as const,
+  },
 ])(
   "delivery persists $terminal after $expectedAttempts attempts",
-  async ({ succeeds, expired, expectedAttempts, terminal }) => {
+  async ({ succeeds, expired, expectedAttempts, terminal, purpose }) => {
     const user = {
       userId: UserId.make("01950000-0000-7000-8000-000000000001"),
       name: "Owner",
       email: "owner@example.test",
     };
     const attemptedKeys: string[] = [];
+    const messages: OutboundEmail[] = [];
     const workflow = makeWorkflowHandlersLayer({ deliveryRetrySchedule: Schedule.recurs(2) }).pipe(
       Layer.provide([DisabledPushPortsForTests, DisabledWebhookPortsForTests]),
       Layer.provideMerge(WorkflowEngine.layerMemory),
     );
     const email = EmailSender.of({
-      send: (_, { idempotencyKey }) =>
+      send: (message, { idempotencyKey }) =>
         Effect.suspend(() => {
           attemptedKeys.push(idempotencyKey);
+          messages.push(message);
           return succeeds && attemptedKeys.length === 2
             ? Effect.succeed({ provider: "fixture", providerMessageId: "sent" })
             : Effect.fail(EmailNotAccepted.make({}));
@@ -91,19 +118,66 @@ test.each([
             ],
           },
         });
+        const current = yield* workspaces.current(caller);
+        yield* workspaces.updateSettings(
+          caller,
+          {
+            emailTexts: {
+              [purpose]: { en: { subject: "Custom subject", body: "Ordinary custom copy" } },
+            },
+          },
+          current.revision,
+        );
+        const share = yield* PublicShareLinks;
+        yield* TestClock.setTime(Date.UTC(2026, 11, 10, 9));
         const { deliveryId: id } = yield* documents.send(caller, doc.id, {
+          language: "en",
+          purpose,
           to: ["buyer@example.test"],
         });
+        const sentDocument = yield* documents.get(caller, doc.id);
+        const url = sentDocument.share?.url;
+        if (url === undefined) return yield* Effect.die("Sending should create a share link");
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql`SELECT subject, body, email_link_snapshot, render_model
+          FROM deliveries WHERE id = ${id}`;
+        expect(JSON.stringify(rows)).not.toContain(url);
+        const token = ShareToken.make(Str.split("/")(new URL(url).pathname).at(-1) ?? "");
+        const visitor = Caller.shareLinkVisitor({
+          token,
+          visitor: VisitorHash.make("fixture"),
+          locale: "en",
+        });
+        yield* share.open(visitor);
+        yield* share.revoke(caller, doc.id);
+        const revoked = yield* Effect.flip(share.open(visitor));
+        expect(revoked).toMatchObject({ _tag: "NotFound" });
         if (expired) {
           // A recovered intent keeps its original time budget even without a live execution.
-          const sql = yield* SqlClient.SqlClient;
           yield* sql`UPDATE deliveries SET workflow_started_at = '2020-01-01T00:00:00Z'
                 WHERE workspace_id = ${caller.workspaceId} AND id = ${id}`;
         }
         const outcome = yield* DocumentDeliveryWorkflow.execute({
           workspaceId: caller.workspaceId,
           deliveryId: id,
-        }).pipe(Effect.provide(workflow), Effect.provideService(EmailSender, email));
+        }).pipe(
+          Effect.provide([workflow, DeliveryEmailRendererLive]),
+          Effect.provideService(EmailSender, email),
+          Effect.provideService(ShareLinkKeys, shareLinkKeysTest(2)),
+        );
+        const first = Arr.head(messages);
+        for (const message of messages) {
+          expect(message).toEqual(Option.getOrThrow(first));
+          expect(message.subject).toBe("Custom subject");
+          expect(message.html).toContain(`href="${url}"`);
+          expect(message.html).toContain("Ordinary custom copy");
+          expect(message.text).toContain(url);
+          expect(message.text).toContain("Ordinary custom copy");
+          expect(message.text).toContain(purpose === "reminder" ? "Amount overdue" : "Total due");
+          const layoutText = purpose === "reminder" ? "3 days overdue" : "View invoice";
+          expect(message.text).toContain(layoutText);
+          expect(message.html).toContain(escapeHtml(layoutText));
+        }
         const updated = yield* documents.get(caller, doc.id);
         return {
           id,

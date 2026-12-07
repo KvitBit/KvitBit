@@ -69,6 +69,7 @@ type Child<R = never> = Markup<R> | string;
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 export interface ButtonOptions {
+  readonly "data-row-primary"?: "true" | undefined;
   readonly label: string;
   readonly onClick?: Action | undefined;
   readonly variant?: ButtonVariant;
@@ -104,6 +105,7 @@ export const Button = (o: ButtonOptions): Markup => {
         aria-busy={o.busy === true ? true : undefined}
         aria-label={o.ariaLabel}
         data-testid={o.testId}
+        data-row-primary={o["data-row-primary"]}
       >
         {o.icon}
         {o.label}
@@ -114,6 +116,7 @@ export const Button = (o: ButtonOptions): Markup => {
 
 /** An in-app link styled as a button; the Shell intercepts the click (internal navigation). */
 export const LinkButton = (o: {
+  readonly "data-row-primary"?: "true" | undefined;
   readonly label: string;
   readonly href: string;
   readonly variant?: ButtonVariant;
@@ -131,6 +134,7 @@ export const LinkButton = (o: {
           }),
           o.class,
         )}
+        data-row-primary={o["data-row-primary"]}
         data-variant={variant}
         href={o.href}
       >
@@ -148,7 +152,8 @@ export interface FieldOptions {
   readonly onPaste?: (text: string) => Action | undefined;
   readonly type?: string;
   readonly placeholder?: string;
-  readonly hint?: string;
+  readonly hint?: string | undefined;
+  readonly nativeLabel?: boolean;
   readonly error?: string | undefined;
   readonly required?: boolean;
   readonly disabled?: boolean;
@@ -166,67 +171,78 @@ const FieldShell = ({
   readonly options: {
     readonly id: string;
     readonly label: string;
-    readonly hint?: string;
+    readonly hint?: string | undefined;
+    readonly nativeLabel?: boolean;
     readonly error?: string | undefined;
     readonly disabled?: boolean;
     readonly action?: Markup | undefined;
     readonly labelAction?: Markup | undefined;
   };
   readonly control: Markup;
-}): Markup => (
-  <UiField
-    use={(builder) => (o.error === undefined ? builder.invalid(undefined) : builder)}
-    class={ui.field}
-    data-slot="field"
-    name={o.id}
-    disabled={o.disabled === true}
-    invalid={o.error === undefined ? undefined : true}
-  >
-    {[
-      o.labelAction === undefined ? (
-        <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
-      ) : (
-        <div class={ui.fieldLabelRow}>
-          <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
-          {o.labelAction}
-        </div>
-      ),
-      o.action === undefined ? (
-        control
-      ) : (
-        <div
-          data-slot="field-control"
-          class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_160px]"
-        >
-          {control}
-          {o.action}
-        </div>
-      ),
-      ...(o.error !== undefined
-        ? [
-            <UiFieldError
-              use={(builder) =>
-                builder
-                  .class(ui.fieldError)
-                  .id(`${o.id}-error`)
-                  .match(true)
-                  .attr("match", "true")
-                  .attr("role", "alert")
-              }
-            >
-              {o.error}
-            </UiFieldError>,
-          ]
-        : o.hint !== undefined
+}): Markup => {
+  const label =
+    o.nativeLabel === true ? (
+      <label class={ui.fieldLabel} for={o.id}>
+        {o.label}
+      </label>
+    ) : (
+      <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
+    );
+  return (
+    <UiField
+      use={(builder) => (o.error === undefined ? builder.invalid(undefined) : builder)}
+      class={ui.field}
+      data-slot="field"
+      name={o.id}
+      disabled={o.disabled === true}
+      invalid={o.error === undefined ? undefined : true}
+    >
+      {[
+        o.labelAction === undefined ? (
+          label
+        ) : (
+          <div class={ui.fieldLabelRow}>
+            {label}
+            {o.labelAction}
+          </div>
+        ),
+        o.action === undefined ? (
+          control
+        ) : (
+          <div
+            data-slot="field-control"
+            class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_160px]"
+          >
+            {control}
+            {o.action}
+          </div>
+        ),
+        ...(o.error !== undefined
           ? [
-              <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
-                {o.hint}
-              </UiFieldDescription>,
+              <UiFieldError
+                use={(builder) =>
+                  builder
+                    .class(ui.fieldError)
+                    .id(`${o.id}-error`)
+                    .match(true)
+                    .attr("match", "true")
+                    .attr("role", "alert")
+                }
+              >
+                {o.error}
+              </UiFieldError>,
             ]
-          : []),
-    ]}
-  </UiField>
-);
+          : o.hint !== undefined
+            ? [
+                <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
+                  {o.hint}
+                </UiFieldDescription>,
+              ]
+            : []),
+      ]}
+    </UiField>
+  );
+};
 
 export const TextField = (o: FieldOptions): Markup => (
   <FieldShell
@@ -608,7 +624,6 @@ export const Table = <Row, R = never>(o: {
   readonly columns: ReadonlyArray<Column<Row, R>>;
   readonly rows: ReadonlyArray<Row>;
   readonly rowKey: (row: Row) => string;
-  readonly onRowClick?: (row: Row) => Action;
 }): Markup<R> => (
   <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">
     <table class="w-full border-collapse text-xs">
@@ -636,24 +651,8 @@ export const Table = <Row, R = never>(o: {
       <tbody>
         {Arr.map(o.rows, (row) => (
           <tr
-            use={(builder) =>
-              withAttributes(
-                builder
-                  .key(o.rowKey(row))
-                  .class(
-                    cn(
-                      "hover:bg-surface-container-low [&:last-child>td]:border-b-0",
-                      o.onRowClick !== undefined && "cursor-pointer",
-                    ),
-                  ),
-                o.onRowClick === undefined
-                  ? []
-                  : [
-                      (element) => element.on("click", () => o.onRowClick?.(row)),
-                      (element) => element.attr("data-href", "1"),
-                    ],
-              )
-            }
+            key={o.rowKey(row)}
+            class="hover:bg-surface-container-low [&:last-child>td]:border-b-0"
           >
             {Arr.map(o.columns, (c) => (
               <td

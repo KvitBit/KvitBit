@@ -414,6 +414,8 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/.well-known/oauth-protected-resource/mcp",
       "/manifest.webmanifest",
       "/llms.txt",
+      "/docs/api",
+      "/docs/api.md",
       "/llms-full.txt",
       "/robots.txt",
       "/sitemap.xml",

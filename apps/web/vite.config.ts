@@ -89,6 +89,7 @@ export default defineConfig({
       "/sitemap.xml": "http://localhost:8080",
       "/.well-known": "http://localhost:8080",
       "/index.md": "http://localhost:8080",
+      "^/docs/api(?:\\.md)?(?:\\?|$)": "http://localhost:8080",
       "/docs/mcp.md": "http://localhost:8080",
       "/android.md": "http://localhost:8080",
       "/legal/privacy.md": "http://localhost:8080",

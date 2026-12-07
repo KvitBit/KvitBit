@@ -171,7 +171,7 @@ const shareLinkOperations = (
   sql: SqlClient.SqlClient,
 ): Pick<
   ShareLinksRepo["Service"],
-  "activeFor" | "lockByTokenHash" | "insert" | "revoke" | "markViewed"
+  "activeFor" | "hasHistory" | "lockByTokenHash" | "insert" | "revoke" | "markViewed"
 > => {
   const linkWriteFailure = writeErrors("share_links");
   return {
@@ -186,6 +186,13 @@ const shareLinkOperations = (
               `,
         ),
         (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeLink(rows[0]))),
+      ),
+    ),
+    hasHistory: Effect.fn("ShareLinksRepo.hasHistory")((workspaceId, documentId) =>
+      Effect.map(
+        unavailable(sql`select 1 from share_links
+          where workspace_id = ${workspaceId} and document_id = ${documentId} limit 1`),
+        (rows) => rows.length > 0,
       ),
     ),
     lockByTokenHash: Effect.fn("ShareLinksRepo.lockByHash")((tokenHash) =>

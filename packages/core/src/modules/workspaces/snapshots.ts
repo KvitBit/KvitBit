@@ -8,6 +8,7 @@
 
 import type {
   BankAccountId,
+  EmailTexts,
   IsoDate,
   TaxRegime,
   WorkspaceId,
@@ -44,6 +45,7 @@ export interface WorkspaceSnapshot {
   readonly paymentTaxDocumentAutoSend: boolean;
   /** The Workspace level of `resolveReminders`. */
   readonly reminders: WorkspaceReminderPolicy;
+  readonly emailTexts?: EmailTexts | null | undefined;
   /** Active accounts; `isDefault` marks the default per currency. */
   readonly bankAccounts: ReadonlyArray<BankAccountViewFields>;
   readonly branding: Branding;
@@ -108,6 +110,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
           paymentRounding: row.defaults.paymentRounding,
           paymentTaxDocumentAutoSend: row.defaults.paymentTaxDocumentAutoSend,
           reminders: row.reminders,
+          emailTexts: row.emailTexts,
           bankAccounts: EffectArray.map(accounts, (a) => ({
             id: a.id,
             name: a.name,

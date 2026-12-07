@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { BankAccountId, NumberingSeriesView, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  BankAccountId,
+  EmailTexts,
+  NumberingSeriesView,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -20,6 +25,7 @@ const decodeWorkspace = Fn.flow(
       revision: Schema.Int,
       closed: Schema.Boolean,
       issuingEntity: Schema.Struct({ name: Schema.String }),
+      emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
       defaults: Schema.Struct({ dueDays: Schema.Int }),
     }),
   ),
@@ -110,20 +116,26 @@ describe("workspace group", () => {
     expect(ok.headers.get("etag")).toBe(`"${updated.revision}"`);
   });
 
-  test("updateSettings enforces If-Match and updates defaults", async () => {
+  test("updateSettings enforces If-Match and updates defaults and email texts", async () => {
     const cur = decodeWorkspace(await (await req("", "GET")).json());
     const missing = await req("/settings", "PATCH", { defaults: { dueDays: 30 } });
     expect(missing.status).toBe(428);
 
+    const emailTexts = {
+      document: { cs: { subject: "Doklad {number}" } },
+      reminder: { en: { body: "Due {dueOn}" } },
+    };
     const ok = await req(
       "/settings",
       "PATCH",
-      { defaults: { dueDays: 30 } },
+      { defaults: { dueDays: 30 }, emailTexts },
       { "if-match": `"${cur.revision}"` },
     );
     expect(ok.status).toBe(200);
     const updated = decodeWorkspace(await ok.json());
     expect(updated.defaults.dueDays).toBe(30);
+    expect(updated.emailTexts).toEqual(emailTexts);
+    expect(decodeWorkspace(await (await req("", "GET")).json()).emailTexts).toEqual(emailTexts);
     expect(ok.headers.get("etag")).toBe(`"${updated.revision}"`);
   });
 

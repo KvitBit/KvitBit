@@ -47,6 +47,7 @@ import {
   InvitationId as InvitationIdSchema,
   InvitationView as InvitationViewSchema,
   Locale,
+  mergeEmailTexts,
   NotFound,
   NumberingSeriesId as NumberingSeriesIdSchema,
   NumberingSeriesView,
@@ -83,6 +84,7 @@ import { type IdempotencyOptions, withIdempotency } from "../../shared/idempoten
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { Alerts } from "../notifications/emit";
+import { emailTextIssues } from "./emailTexts";
 import {
   BankAccountFields,
   type BankAccountRow,
@@ -387,6 +389,7 @@ const workspaceView = Effect.fn("workspaceView")(function* (
     taxRegimeHistory: row.taxRegimes,
     defaults: { ...row.defaults, preferredSeriesByKind: defaultSeries(seriesViews) },
     reminderPolicy: row.reminders,
+    emailTexts: row.emailTexts ?? null,
     bankAccounts: EffectArray.map(accounts, (a) => accountView(a, row)),
     branding: row.branding,
   };
@@ -1311,7 +1314,7 @@ const prepareSettings = Effect.fnUntraced(function* (
   date: IsoDate,
 ) {
   const { name, slugChanged, issues } = yield* settingsIdentity(services, row, fields, now);
-  issues.push(...brandingIssues(fields.branding ?? {}));
+  issues.push(...brandingIssues(fields.branding ?? {}), ...emailTextIssues(fields.emailTexts));
   const defaults = fields.defaults ?? {};
   if (defaults.dueDays !== undefined && (defaults.dueDays < 0 || defaults.dueDays > MAX_DUE_DAYS)) {
     issues.push(issue(["defaults", "dueDays"], "request.malformed"));
@@ -1329,6 +1332,7 @@ const prepareSettings = Effect.fnUntraced(function* (
     slug: fields.slug === undefined ? row.slug : WorkspaceSlug.make(fields.slug),
     defaults: mergeWorkspaceDefaults(row, defaults),
     reminders: mergeReminderPolicy(row, fields),
+    emailTexts: mergeEmailTexts(fields.emailTexts)(row.emailTexts),
     branding: mergeBranding(row.branding, fields.branding),
   };
   return { next, slugChanged, seriesViews, promote: preferred.promote };

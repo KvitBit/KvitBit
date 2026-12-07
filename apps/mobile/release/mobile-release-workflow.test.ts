@@ -13,6 +13,7 @@ import { runReleaseProcess } from "./release-process.testkit";
 
 const stepSchema = Schema.Struct({
   id: Schema.optional(Schema.String),
+  if: Schema.optional(Schema.String),
   uses: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -23,6 +24,8 @@ const workflowSchema = Schema.Struct({
     Schema.String,
     Schema.Struct({
       uses: Schema.optional(Schema.String),
+      if: Schema.optional(Schema.String),
+      concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
       environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       steps: stepSchema.pipe(Schema.Array, Schema.optional),
@@ -33,6 +36,7 @@ const workflowPath = new URL("../../../.github/workflows/mobile-release.yml", im
 const workflow = Schema.decodeUnknownOption(workflowSchema)(
   Bun.YAML.parse(await Bun.file(workflowPath).text()),
 ).pipe(Option.getOrThrow);
+const pinnedSource = /^\$\{\{ needs\.prepare\.outputs\.source-sha \}\}$/;
 const channelInput = /^\$\{\{ inputs\.channel \}\}$/;
 const runtimeInput = /^\$\{\{ inputs\.runtime_version \}\}$/;
 const shellInterpolation = /\$\{\{\s*(?:inputs\.|needs\.prepare\.outputs\.)/;
@@ -52,7 +56,7 @@ test("every workload-identity release job can request a GitHub OIDC token and se
   );
   expect(Arr.map(authenticated, ([name]) => name)).toEqual([
     "plan-auto",
-    "build-and-publish-apk",
+    "publish-apk",
     "publish-ota",
     "rollback",
   ]);
@@ -66,10 +70,20 @@ test("every workload-identity release job can request a GitHub OIDC token and se
   }
 });
 
-test("keeps the Android signing keystore isolated to build-and-publish-apk", () => {
-  expect(Rec.get(workflow.jobs, "build-and-publish-apk").pipe(Option.getOrThrow).environment).toBe(
+test("only the APK build step receives the Android signing keystore", () => {
+  expect(Rec.get(workflow.jobs, "publish-apk").pipe(Option.getOrThrow).environment).toBe(
     "mobile-release",
   );
+  expect(Rec.get(workflow.jobs, "build-apk").pipe(Option.getOrThrow).environment).toBe(
+    "mobile-release",
+  );
+  for (const [name, job] of Rec.toEntries(workflow.jobs)) {
+    const receivesKeystore = Arr.some(
+      job.steps ?? [],
+      (step) => step.env?.["ANDROID_KEYSTORE_BASE64"] !== undefined,
+    );
+    expect(receivesKeystore).toBe(name === "build-apk");
+  }
   for (const name of ["plan-auto", "publish-ota", "rollback"] as const) {
     expect(Rec.get(workflow.jobs, name).pipe(Option.getOrThrow).environment).toBe("mobile-ota");
   }
@@ -98,6 +112,7 @@ test("release mode validates dispatch values loaded through the step environment
         ChildProcess.make("bash", ["-c", mode.run ?? ""], {
           env: {
             EVENT_NAME: "workflow_dispatch",
+            GITHUB_REF: "refs/heads/main",
             INPUT_ACTION: "ota-only",
             INPUT_DRY_RUN: "false",
             INPUT_CHANNEL: channel,
@@ -135,11 +150,125 @@ test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero terna
   for (const value of withStrings) {
     expect(value).not.toMatch(falsyTernary);
   }
-  for (const jobName of ["prepare", "publish-ota"] as const) {
-    const job = Rec.get(workflow.jobs, jobName).pipe(Option.getOrThrow);
+  const checkout = Arr.findFirst(workflow.jobs["prepare"]?.steps ?? [], (step) =>
+    Str.startsWith("actions/checkout@")(step.uses ?? ""),
+  ).pipe(Option.getOrThrow);
+  expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
+});
+
+test("release jobs consume the one SHA selected in prepare", () => {
+  for (const name of ["plan-auto", "build-apk", "publish-apk", "publish-ota", "rollback"]) {
+    const job = Rec.get(workflow.jobs, name).pipe(Option.getOrThrow);
     const checkout = Arr.findFirst(job.steps ?? [], (step) =>
       Str.startsWith("actions/checkout@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
-    expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
+    expect(checkout.with?.["ref"]).toMatch(pinnedSource);
+    expect(Str.includes("needs.prepare.outputs.dry-run == 'false'")(job.if ?? "")).toBe(
+      name !== "publish-apk",
+    );
   }
+});
+
+test.each([
+  ["workflow_dispatch", "refs/heads/main", "auto", "auto", "false"],
+  ["workflow_dispatch", "refs/heads/main", "dry-run", "dry-run", "true"],
+  ["workflow_dispatch", "refs/heads/main", "apk-and-ota", "apk-and-ota", "false"],
+  ["workflow_dispatch", "refs/heads/main", "ota-only", "ota-only", "false"],
+  ["workflow_dispatch", "refs/heads/main", "rollback", "rollback", "false"],
+  ["push", "refs/tags/mobile-v1.2.3", "", "apk-and-ota", "false"],
+  ["pull_request", "refs/pull/42/merge", "", "dry-run", "true"],
+])("%s on %s with action %s selects %s", async (event, ref, input, action, dryRun) => {
+  const mode = Arr.findFirst(workflow.jobs["prepare"]?.steps ?? [], ({ id }) => id === "mode").pipe(
+    Option.getOrThrow,
+  );
+  const result = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      [
+        "-c",
+        `GITHUB_OUTPUT=$(mktemp)
+trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+${mode.run ?? ""}`,
+      ],
+      {
+        env: {
+          EVENT_NAME: event,
+          GITHUB_REF: ref,
+          INPUT_ACTION: input,
+          INPUT_DRY_RUN: "false",
+          INPUT_CHANNEL: "production",
+          INPUT_PLATFORM: "android",
+          INPUT_RUNTIME_VERSION: "",
+        },
+      },
+    ),
+  );
+  expect(result.stderr).toBe("");
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString()).toContain(`action=${action}\ndry-run=${dryRun}\n`);
+});
+
+test("only source selection and publish jobs share the production deployment queue", () => {
+  const serialized = Arr.filter(Rec.toEntries(workflow.jobs), ([, job]) =>
+    Str.includes("deploy-prod")(job.concurrency?.group ?? ""),
+  );
+  expect(Arr.map(serialized, ([name]) => name)).toEqual([
+    "select-source",
+    "publish-apk",
+    "publish-ota",
+  ]);
+});
+
+test.each([
+  ["push", "refs/heads/main", "", "false", "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "false", "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "true", "explicit"],
+  ["workflow_dispatch", "refs/heads/main", "ota-only", "false", "explicit"],
+  ["push", "refs/tags/mobile-v1.2.3", "", "false", "explicit"],
+  ["pull_request", "refs/pull/42/merge", "", "false", "explicit"],
+])(
+  "source selection handles %s on %s with action %s and dry-run %s",
+  async (event, ref, action, dryRun, source) => {
+    const step = Arr.findFirst(
+      workflow.jobs["select-source"]?.steps ?? [],
+      ({ id }) => id === "source",
+    ).pipe(Option.getOrThrow);
+    const fixture = `
+    GITHUB_OUTPUT=$(mktemp)
+    trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+    git() { echo explicit; }
+    bash() { echo source-sha=eligible >> "$GITHUB_OUTPUT"; }
+    ${step.run ?? ""}
+  `;
+    const result = await runReleaseProcess(
+      ChildProcess.make("bash", ["-c", fixture], {
+        env: {
+          GITHUB_EVENT_NAME: event,
+          GITHUB_REF: ref,
+          GITHUB_SHA: "event",
+          BEFORE_SHA: "before",
+          DEPLOYED_SHA: "",
+          INPUT_ACTION: action,
+          INPUT_DRY_RUN: dryRun,
+        },
+      }),
+    );
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain(`source-sha=${source}\n`);
+  },
+);
+
+test("an unsuccessful production operation leaves its serving-source marker unconfirmed", async () => {
+  const deploy = Schema.decodeUnknownOption(workflowSchema)(
+    Bun.YAML.parse(
+      await Bun.file(new URL("../../../.github/workflows/deploy.yml", import.meta.url)).text(),
+    ),
+  ).pipe(Option.getOrThrow);
+  const production = Rec.get(deploy.jobs, "deploy").pipe(Option.getOrThrow);
+  const completion = Arr.findFirst(
+    production.steps ?? [],
+    (step) => step.id === "record-source",
+  ).pipe(Option.getOrThrow);
+  expect(completion.if).toBe("success() && steps.record-start.outputs.deployment-id != ''");
 });

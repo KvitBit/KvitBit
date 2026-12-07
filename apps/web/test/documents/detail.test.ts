@@ -176,58 +176,74 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(copied.outMessage?._tag).toBe("Toast");
   });
 
-  test("send dialog fetches a server preview, drops stale replies and gates confirmation", async () => {
-    const { model, update, ctx } = loadedDetail({ ...sampleProforma, kind: "invoice" });
-    const opened = update(model, Detail.Message.OpenedDialog({ dialog: "send" }));
-    const bodies: Array<unknown> = [];
-    const fetch = async (request: Request) => {
-      bodies.push({ path: new URL(request.url).pathname, body: await request.json() });
-      return Response.json({
-        purpose: "document",
-        to: ["fakturace@alza.example.cz"],
-        language: "en",
-        subject: "Invoice ZF-2026-0011",
-        attachments: [{ filename: "ZF-2026-0011.pdf", contentType: "application/pdf" }],
-        armsReminders: true,
+  test.each(["document", "reminder"] as const)(
+    "send dialog shows the %s preview and gates confirmation",
+    async (purpose) => {
+      const { model, update, ctx } = loadedDetail({ ...sampleProforma, kind: "invoice" });
+      const opened = update(model, Detail.Message.OpenedDialog({ dialog: "send" }));
+      const selected =
+        purpose === "document"
+          ? opened
+          : update(opened.model, Detail.Message.ChangedSendPurpose({ value: purpose }));
+      const pending =
+        purpose === "document"
+          ? opened
+          : update(
+              selected.model,
+              Detail.Message.DebouncedDialogPreview({ seq: selected.model.dialogPreviewSeq }),
+            );
+      const bodies: Array<unknown> = [];
+      const fetch = async (request: Request) => {
+        bodies.push({ path: new URL(request.url).pathname, body: await request.json() });
+        return Response.json({
+          purpose,
+          to: ["fakturace@alza.example.cz"],
+          language: "en",
+          subject: "Invoice ZF-2026-0011",
+          body: `Preview message for ${purpose}`,
+          attachments: [{ filename: "ZF-2026-0011.pdf", contentType: "application/pdf" }],
+          armsReminders: true,
+        });
+      };
+      const reply = await runCommand({ commands: pending.commands, fetch });
+      expect(bodies[0]).toMatchObject({
+        path: expect.stringContaining("/deliveries/preview"),
+        body: { to: ["fakturace@alza.example.cz"], purpose },
       });
-    };
-    const reply = await runCommand({ commands: opened.commands, fetch });
-    expect(bodies[0]).toMatchObject({
-      path: expect.stringContaining("/deliveries/preview"),
-      body: { to: ["fakturace@alza.example.cz"], purpose: "document" },
-    });
 
-    // Editing invalidates the preview, so the earlier reply is stale and confirmation is blocked.
-    const edited = update(opened.model, Detail.Message.ChangedSendLanguage({ value: "cs" }));
-    expect(edited.model.dialogPreview._tag).toBe("Loading");
-    expect(update(edited.model, reply).model.dialogPreview._tag).toBe("Loading");
-    expect(update(edited.model, Detail.Message.SubmittedSend()).commands).toBeUndefined();
+      // Editing invalidates the preview, so the earlier reply is stale and confirmation is blocked.
+      const edited = update(selected.model, Detail.Message.ChangedSendLanguage({ value: "cs" }));
+      expect(edited.model.dialogPreview._tag).toBe("Loading");
+      expect(update(edited.model, reply).model.dialogPreview._tag).toBe("Loading");
+      expect(update(edited.model, Detail.Message.SubmittedSend()).commands).toBeUndefined();
 
-    const debounced = update(
-      edited.model,
-      Detail.Message.DebouncedDialogPreview({ seq: edited.model.dialogPreviewSeq }),
-    );
-    const fresh = update(
-      debounced.model,
-      await runCommand({ commands: debounced.commands, fetch }),
-    );
-    expect(bodies[1]).toMatchObject({ body: { language: "cs" } });
-    expect(fresh.model.dialogPreview._tag).toBe("Loaded");
-    const html = (await renderDetail(fresh.model, ctx)).html;
-    expect(html).toContain("Invoice ZF-2026-0011");
-    expect(html).toContain("ZF-2026-0011.pdf");
-    expect(update(fresh.model, Detail.Message.SubmittedSend()).model.busy).toBe(true);
+      const debounced = update(
+        edited.model,
+        Detail.Message.DebouncedDialogPreview({ seq: edited.model.dialogPreviewSeq }),
+      );
+      const fresh = update(
+        debounced.model,
+        await runCommand({ commands: debounced.commands, fetch }),
+      );
+      expect(bodies[1]).toMatchObject({ body: { language: "cs" } });
+      expect(fresh.model.dialogPreview._tag).toBe("Loaded");
+      const html = (await renderDetail(fresh.model, ctx)).html;
+      expect(html).toContain("Invoice ZF-2026-0011");
+      expect(html).toContain(`Preview message for ${purpose}`);
+      expect(html).toContain("ZF-2026-0011.pdf");
+      expect(update(fresh.model, Detail.Message.SubmittedSend()).model.busy).toBe(true);
 
-    const offline = () => {
-      throw new TypeError("preview offline");
-    };
-    const failed = update(
-      debounced.model,
-      await runCommand({ commands: debounced.commands, fetch: offline }),
-    );
-    expect(failed.model.dialogPreview._tag).toBe("Failed");
-    expect(update(failed.model, Detail.Message.ClickedRetryPreview()).commands?.length).toBe(1);
-  });
+      const offline = () => {
+        throw new TypeError("preview offline");
+      };
+      const failed = update(
+        debounced.model,
+        await runCommand({ commands: debounced.commands, fetch: offline }),
+      );
+      expect(failed.model.dialogPreview._tag).toBe("Failed");
+      expect(update(failed.model, Detail.Message.ClickedRetryPreview()).commands?.length).toBe(1);
+    },
+  );
 
   test("reopening a payment after a lost response replays the same request and closes on success", async () => {
     const { model, update } = loadedDetail(sampleProforma);

@@ -1505,23 +1505,27 @@ const viewContactListBody = (
       columns={[
         {
           header: tLocal(ctx.locale, "colName"),
-          cell: (c) => (
-            <div class={cn(ui.stack, c.archived && "opacity-65")} style={{ "--kb-gap": "2px" }}>
-              <a
-                href={href({
-                  _tag: "Contact",
-                  ws: route.ws,
-                  id: ContactId.make(c.id),
-                  mode: "view",
-                })}
-              >
-                <strong>{c.name}</strong>
-              </a>
-              {c.legalForm !== null
-                ? [<span class={cn(ui.small, ui.muted)}>{c.legalForm}</span>]
-                : []}
-            </div>
-          ),
+          cell: (c) => {
+            const legalForm = Format.legalFormLabel(c.legalForm, ctx.locale);
+            return (
+              <div class={cn(ui.stack, c.archived && "opacity-65")} style={{ "--kb-gap": "2px" }}>
+                <a
+                  data-row-primary="true"
+                  href={href({
+                    _tag: "Contact",
+                    ws: route.ws,
+                    id: ContactId.make(c.id),
+                    mode: "view",
+                  })}
+                >
+                  <strong>{c.name}</strong>
+                </a>
+                {legalForm === null
+                  ? []
+                  : [<span class={cn(ui.small, ui.muted)}>{legalForm}</span>]}
+              </div>
+            );
+          },
         },
         {
           header: tLocal(ctx.locale, "colRoles"),
@@ -1612,6 +1616,7 @@ const viewAddressBookCards = (
                   header: actions,
                   cell: (card: ContactCard) => (
                     <Button
+                      data-row-primary={card.contactId === null ? undefined : "true"}
                       small={true}
                       label={tLocal(
                         ctx.locale,
@@ -1834,6 +1839,7 @@ const viewContactEditParticulars = (
         id={"contact-legal-form"}
         label={tLocal(ctx.locale, "legalForm")}
         value={ed.legalForm}
+        hint={Format.legalFormHint(ed.legalForm, ctx.locale)}
         onInput={(value) => send(Message.ChangedEditorField({ field: "legalForm", value }))}
       />
       <TextField
@@ -2327,6 +2333,7 @@ const viewContactDocuments = (
             header: tLocal(ctx.locale, "docNumber"),
             cell: (d) => (
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Document",
                   ws: route.ws,
@@ -2378,6 +2385,7 @@ const viewContactExpenses = (
             header: tLocal(ctx.locale, "docNumber"),
             cell: (ex) => (
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Expense",
                   ws: route.ws,
@@ -2447,7 +2455,10 @@ const viewContactParticulars = (
         rows={[
           [tr.t("common.field.ico"), contact.ico !== null ? <Mono value={contact.ico} /> : "—"],
           [tr.t("common.field.dic"), contact.dic !== null ? <Mono value={contact.dic} /> : "—"],
-          [tLocal(ctx.locale, "legalForm"), contact.legalForm ?? "—"],
+          [
+            tLocal(ctx.locale, "legalForm"),
+            Format.legalFormLabel(contact.legalForm, ctx.locale) ?? "—",
+          ],
           [tr.t("common.field.address"), addressLine || "—"],
           [
             tr.t("contacts.editor.invoicingEmails"),

@@ -9,6 +9,7 @@
  */
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
+import { Routes } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -25,9 +26,16 @@ import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { HttpConfig } from "./config";
 import { loadLatestRelease } from "./mobile/releases";
 import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
+import { prefersMarkdown } from "./site/accept";
 import { publicPages } from "./site/pages";
 import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
-import { isRestrictedPath, noIndex, originTrialTokens, textResponse } from "./site/response";
+import {
+  isRestrictedPath,
+  markdownType,
+  noIndex,
+  originTrialTokens,
+  textResponse,
+} from "./site/response";
 import {
   collectSsrDeps,
   loadSsrRenderer,
@@ -85,7 +93,8 @@ const webHandler = Effect.fn("serveWeb")(function* (
   ssrDeps: SsrSessionDeps,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const pathname = new URL(request.url, "http://localhost").pathname;
+  const url = new URL(request.url, "http://localhost");
+  const { pathname } = url;
   const canonicalPath = canonicalWebPath(pathname);
   const page = Arr.findFirst(publicPages, (entry) => entry.path === canonicalPath);
   const indexPath = safeResolve(path, rootDir, "index.html");
@@ -112,7 +121,7 @@ const webHandler = Effect.fn("serveWeb")(function* (
       },
     );
   }
-  const response = yield* webAsset(fs, path, rootDir, pathname, request, ssrRenderer, ssrDeps);
+  const response = yield* webAsset(fs, path, rootDir, url, request, ssrRenderer, ssrDeps);
   return HttpServerResponse.setHeaders(
     response,
     webResponseHeaders(pathname, trial, response.headers["content-type"]),
@@ -155,11 +164,12 @@ const webAsset = Effect.fn("serveWebAsset")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   rootDir: string,
-  pathname: string,
+  url: URL,
   request: HttpServerRequest.HttpServerRequest,
   ssrRenderer: Option.Option<SsrRenderer>,
   ssrDeps: SsrSessionDeps,
 ) {
+  const { pathname, search } = url;
   const headOnly = request.method === "HEAD";
   const rel = pathname === "/" ? "index.html" : Str.slice(1)(pathname);
   const candidate = safeResolve(path, rootDir, rel);
@@ -167,13 +177,61 @@ const webAsset = Effect.fn("serveWebAsset")(function* (
     return yield* serveFile(fs, path, candidate, webCacheControl(rel), headOnly);
   }
   if (isWebFallbackExcluded(pathname)) return notFound;
+  // The consent page also has a browser route when the consent ID is missing.
+  const knownRoute =
+    canonicalWebPath(pathname) === "/oauth/consent" ||
+    Option.isSome(Routes.fromPath(pathname + search, "/"));
+  if (!knownRoute && prefersMarkdown(request.headers["accept"])) return markdownNotFound;
+  const response = yield* webIndex(fs, path, rootDir, request, ssrRenderer, ssrDeps);
+  return knownRoute ? response : htmlNotFound(response);
+});
+
+const webIndex = Effect.fn("serveWebIndex")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  rootDir: string,
+  request: HttpServerRequest.HttpServerRequest,
+  ssrRenderer: Option.Option<SsrRenderer>,
+  ssrDeps: SsrSessionDeps,
+) {
   const index = safeResolve(path, rootDir, "index.html");
   if (index === undefined || !(yield* isPathType(fs, index, "File"))) return notFound;
+  const headOnly = request.method === "HEAD";
   if (headOnly || Option.isNone(ssrRenderer)) {
     return yield* serveFile(fs, path, index, "no-cache", headOnly);
   }
   return yield* serveSsrIndex(fs, index, request, ssrRenderer, ssrDeps);
 });
+
+const markdownNotFound = HttpServerResponse.text(
+  `# 404 Page not found
+
+The requested page does not exist.
+
+- [Agent guide](/llms.txt)
+- [Sitemap](/sitemap.xml)
+- [MCP documentation](/docs/mcp)
+- [API documentation](/api/v1/docs)
+`,
+  {
+    status: 404,
+    contentType: markdownType,
+    headers: {
+      ...noIndex,
+      vary: "Accept",
+      "cache-control": "no-cache",
+      "x-content-type-options": "nosniff",
+    },
+  },
+);
+
+const htmlNotFound = (response: HttpServerResponse.HttpServerResponse) => {
+  const vary = response.headers["vary"];
+  return response.pipe(
+    HttpServerResponse.setStatus(404),
+    HttpServerResponse.setHeader("vary", vary === undefined ? "Accept" : `Accept, ${vary}`),
+  );
+};
 
 const isPathType = (fs: FileSystem.FileSystem, filePath: string, type: FileSystem.File.Type) =>
   fs

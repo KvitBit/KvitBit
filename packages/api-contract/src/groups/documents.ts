@@ -239,6 +239,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
         to: Schema.Array(Schema.String),
         language: Locale,
         subject: Schema.String,
+        body: Schema.String.pipe(Schema.NullOr, Schema.optional),
         attachments: Schema.Array(
           Schema.Struct({ filename: Schema.String, contentType: Schema.String }),
         ),

@@ -23,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
@@ -184,6 +185,7 @@ const CopyTable: Copy<
   | "dlgPreviewRecipients"
   | "dlgPreviewNoRecipients"
   | "dlgPreviewSubject"
+  | "dlgPreviewBody"
   | "dlgPreviewAttachments"
   | "dlgPreviewReminders"
   | "dlgPreviewRemindersOn"
@@ -303,6 +305,7 @@ const CopyTable: Copy<
     dlgPreviewRecipients: "Příjemci",
     dlgPreviewNoRecipients: "Žádní příjemci",
     dlgPreviewSubject: "Předmět",
+    dlgPreviewBody: "Zpráva",
     dlgPreviewAttachments: "Přílohy",
     dlgPreviewReminders: "Upomínky",
     dlgPreviewRemindersOn: "Zapnuty",
@@ -422,6 +425,7 @@ const CopyTable: Copy<
     dlgPreviewRecipients: "Recipients",
     dlgPreviewNoRecipients: "No recipients",
     dlgPreviewSubject: "Subject",
+    dlgPreviewBody: "Message",
     dlgPreviewAttachments: "Attachments",
     dlgPreviewReminders: "Reminders",
     dlgPreviewRemindersOn: "On",
@@ -492,6 +496,7 @@ const SendPreview = Schema.Struct({
   to: Schema.Array(Schema.String),
   language: Locale,
   subject: Schema.String,
+  body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   attachments: Schema.Array(Schema.Struct({ filename: Schema.String, contentType: Schema.String })),
   armsReminders: Schema.Boolean,
 });
@@ -1725,6 +1730,14 @@ const renderSendPreview = (
         email.to.length > 0 ? Arr.join(email.to, ", ") : txt(locale, "dlgPreviewNoRecipients"),
       ],
       [txt(locale, "dlgPreviewSubject"), email.subject],
+      ...(Predicate.isNullish(email.body)
+        ? []
+        : [
+            [
+              txt(locale, "dlgPreviewBody"),
+              <span class="whitespace-pre-wrap break-words">{email.body}</span>,
+            ] as const,
+          ]),
       [
         txt(locale, "dlgPreviewAttachments"),
         Arr.join(
@@ -2525,6 +2538,7 @@ const renderPaymentsTab = (
                 "—"
               ) : (
                 <LinkButton
+                  data-row-primary="true"
                   label={txt(locale, "viewTaxDoc")}
                   href={href({ _tag: "Document", ws: slug, id: p.taxDocument, tab: "preview" })}
                   small={true}

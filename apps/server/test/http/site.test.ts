@@ -19,16 +19,28 @@ import { StaticRoutesLive } from "../../src/http/static";
 
 const origin = "https://public.example";
 const fixture =
-  '<html><head><title>Default title</title><meta name="description" content="Default"><link href="/index.md" type="text/markdown" rel="alternate"></head><body>App shell</body></html>';
+  '<html><head><title>Default title</title><meta name="description" content="Default"><link href="/index.md" type="text/markdown" rel="alternate"></head><body><!-- App shell --><div id="root"></div></body></html>';
 
 const withSite = async (
   env: string,
   run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
   appOrigin = origin,
+  renderSsr?: string,
 ) => {
   const files = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
     Effect.runPromise(effect.pipe(Effect.provide(BunFileSystem.layer)));
-  const directory = await files(FileSystem.FileSystem.use((fs) => fs.makeTempDirectory()));
+  const root = await files(FileSystem.FileSystem.use((fs) => fs.makeTempDirectory()));
+  const directory = `${root}/dist`;
+  await files(FileSystem.FileSystem.use((fs) => fs.makeDirectory(directory)));
+  if (renderSsr !== undefined) {
+    await files(
+      FileSystem.FileSystem.use((fs) =>
+        fs
+          .makeDirectory(`${root}/dist-ssr`)
+          .pipe(Effect.andThen(fs.writeFileString(`${root}/dist-ssr/entry-server.js`, renderSsr))),
+      ),
+    );
+  }
   await files(
     FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
   );
@@ -65,7 +77,7 @@ const withSite = async (
   } finally {
     await app.dispose();
     await files(
-      FileSystem.FileSystem.use((fs) => fs.remove(directory, { recursive: true, force: true })),
+      FileSystem.FileSystem.use((fs) => fs.remove(root, { recursive: true, force: true })),
     );
   }
 };
@@ -83,6 +95,8 @@ const endpoints = [
   ...Arr.map(markdown, (path) => [path, "text/markdown"] as const),
   ["/llms.txt", "text/markdown"],
   ["/llms-full.txt", "text/markdown"],
+  ["/docs/api", "text/html"],
+  ["/docs/api.md", "text/markdown"],
   ["/robots.txt", "text/plain"],
   ["/sitemap.xml", "application/xml"],
   ["/.well-known/api-catalog", "application/linkset+json"],
@@ -131,6 +145,22 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     expect(await (await request("/llms-full.txt")).text()).toContain(
       "kvitbit_create_invoice_draft",
     );
+  }));
+
+test("publishes the REST versioning policy in discovery and public docs", () =>
+  withSite("production", async (request) => {
+    const discovery = await (await request("/llms.txt")).text();
+    expect(discovery).toContain(`[REST API versioning and deprecation](${origin}/docs/api.md)`);
+    const html = await (await request("/docs/api")).text();
+    const policyMarkdown = await (await request("/docs/api.md")).text();
+    expect(html).toContain("<h1>REST API versioning and deprecation</h1>");
+    expect(html).toContain('href="/docs/api.md"');
+    for (const page of [html, policyMarkdown]) {
+      expect(page).toContain("90 days");
+      expect(page).toContain("Breaking changes");
+      expect(page).toContain("Deprecation (RFC 9745)");
+      expect(page).toContain("Sunset (RFC 8594)");
+    }
   }));
 
 test("public pages negotiate Markdown and publish route metadata", () =>
@@ -197,7 +227,9 @@ test("only production advertises public URLs and private routes opt out of index
     expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);
     expect(robots).toContain("Content-Signal: ai-train=yes, search=yes, ai-input=yes");
     const sitemap = await (await request("/sitemap.xml")).text();
-    for (const page of pages) expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
+    for (const page of [...pages, "/docs/api"]) {
+      expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
+    }
     for (const path of ["/i/token", "/s/token"]) {
       const response = await request(path);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -286,10 +318,91 @@ test("public aliases identify the canonical page and other SPA pages are noindex
         },
       ),
     );
-    const fallback = await request("/missing-page");
+    const fallback = await request("/sign-in");
     expect(fallback.status).toBe(200);
     expect(fallback.headers.get("x-robots-tag")).toBe("noindex");
     expect(await fallback.text()).toContain("App shell");
+  }));
+
+test("unknown web paths return a negotiated 404", () =>
+  withSite("production", async (request) => {
+    const path = "/some-path-that-does-not-exist";
+    const markdownError = await request(path, { headers: { accept: "text/markdown" } });
+    expect(markdownError.status).toBe(404);
+    expect(markdownError.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(markdownError.headers.get("vary")).toBe("Accept");
+    const body = await markdownError.text();
+    expect(body.length).toBeGreaterThanOrEqual(20);
+    expect(body).toContain("404");
+    for (const link of ["/llms.txt", "/sitemap.xml", "/docs/mcp", "/api/v1/docs"]) {
+      expect(body).toContain(`](${link})`);
+    }
+
+    const html = await request(path, { headers: { accept: "text/html" } });
+    expect(html.status).toBe(404);
+    expect(html.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(html.headers.get("vary")).toBe("Accept");
+    expect(html.headers.get("x-robots-tag")).toBe("noindex");
+    expect(await html.text()).toContain("App shell");
+  }));
+
+test("web route validation preserves supported routes and assets", () =>
+  withSite("production", async (request) => {
+    const headers = { accept: "text/markdown" };
+    for (const path of [
+      "/",
+      "/docs/mcp",
+      "/sign-in",
+      "/w/acme/documents",
+      "/w/acme/account?tab=profile",
+      "/i/test-token",
+      "/s/test-token",
+      "/invite/test-token",
+      "/oauth/consent",
+      "/oauth/consent?consent_id=example",
+      "/consent/example",
+      "/onboarding",
+      "/error/not-found",
+      "/main.js",
+    ]) {
+      expect((await request(path, { headers })).status).toBe(200);
+    }
+    for (const path of ["/w/acme/missing", "/account/missing", "/sign-in/missing"]) {
+      expect((await request(path, { headers })).status).toBe(404);
+    }
+  }));
+
+test("HTML 404 retains SSR and cookie-aware caching", () =>
+  withSite(
+    "production",
+    async (request) => {
+      const response = await request("/missing-page?source=test", {
+        headers: { accept: "text/html", cookie: "test=1" },
+      });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("vary")).toBe("Accept, Cookie");
+      expect(response.headers.get("cache-control")).toBe("private, no-cache");
+      expect(await response.text()).toContain("<main>/missing-page?source=test</main>");
+    },
+    origin,
+    `export const renderSsr = async (input) => ({
+      html: "<main>" + input.path + "</main>",
+      head: "",
+      hydration: "{}",
+      locale: "en",
+      style: "elegant",
+    });`,
+  ));
+
+test("HEAD preserves the negotiated 404 headers", () =>
+  withSite("production", async (request) => {
+    for (const accept of ["text/html", "text/markdown"]) {
+      const response = await request("/missing-page", { method: "HEAD", headers: { accept } });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toBe(`${accept}; charset=utf-8`);
+      expect(response.headers.get("vary")).toBe("Accept");
+      expect(await response.text()).toBe("");
+    }
   }));
 
 test("WebMCP origin trial headers accompany HTML for GET and HEAD", () =>

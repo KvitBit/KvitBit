@@ -10,6 +10,7 @@ import {
   ImageRef,
   IsoDate,
   Locale,
+  Money,
   PdfTemplate,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -63,6 +64,8 @@ const readLocale = decodeStored(Locale);
 const readText = decodeStored(Schema.String);
 const readContactId = decodeStored(ContactId);
 
+const readLinkSnapshot = parseJson(Schema.NullOr(DocumentsModule.DeliveryLinkSnapshot));
+
 type DeliveryRecord = Effect.Success<ReturnType<DeliveriesRepo["Service"]["get"]>>;
 
 const documentViewJson = Schema.toCodecJson(DocumentsModule.DocumentViewCodec);
@@ -87,6 +90,9 @@ const DeliverySnapshotJson = Schema.Struct({
 });
 
 const readRenderModel = parseJson(Schema.JsonObject);
+const emailAmountJson = Schema.toCodecJson(Money);
+const readEmailAmount = decodeStored(emailAmountJson);
+const encodeEmailAmount = encodeStored(emailAmountJson);
 const readSnapshot = decodeStored(DeliverySnapshotJson);
 const readJsonObject = decodeStored(Schema.JsonObject);
 const readAttachment = parseJson(
@@ -106,10 +112,10 @@ const readImageRef = parseJson(ImageRef);
 const readIssuer = decodeStored(DocumentsModule.DocumentRecord.fields.issuer);
 
 const decodeRenderModel = (
-  raw: DbValue,
+  raw: Schema.JsonObject,
   meta: { readonly deliveryId: DeliveryId; readonly workspaceId: WorkspaceId },
 ): DeliveryRecord["view"] => {
-  const { __snapshot, ...viewJson } = readRenderModel(raw);
+  const { __snapshot, ...viewJson } = raw;
   const view = decodeDocumentView(viewJson);
   if (__snapshot !== undefined) {
     const snapshotRaw = readSnapshot(__snapshot);
@@ -126,10 +132,14 @@ const decodeRenderModel = (
   return markLegacyDeliveryView(view, meta);
 };
 
-const encodeRenderModel = (view: DeliveryRecord["view"]): string => {
+const encodeRenderModel = ({ view, emailAmount }: DeliveryRecord): string => {
   const encoded = readJsonObject(encodeDocumentView(view));
+  const model =
+    emailAmount === undefined
+      ? encoded
+      : { ...encoded, __emailAmount: encodeEmailAmount(emailAmount) };
   const snapshot = readDeliverySnapshot(view);
-  if (snapshot === undefined) return encodeJson(encoded);
+  if (snapshot === undefined) return encodeJson(model);
   const serialized: typeof DeliverySnapshotJson.Type = {
     variableSymbol: snapshot.variableSymbol,
     orderNumber: snapshot.orderNumber,
@@ -138,7 +148,7 @@ const encodeRenderModel = (view: DeliveryRecord["view"]): string => {
     template: snapshot.template,
     branding: snapshot.branding,
   };
-  return encodeJson({ ...encoded, __snapshot: serialized });
+  return encodeJson({ ...model, __snapshot: serialized });
 };
 
 const decodeRow = (row: DbRow): DeliveryRecord => {
@@ -158,7 +168,8 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
 
   const deliveryId = readDeliveryId(row["id"]);
   const workspaceId = decodeWorkspaceId(row["workspace_id"]);
-  const view = decodeRenderModel(row["render_model"], { deliveryId, workspaceId });
+  const { __emailAmount, ...renderModel } = readRenderModel(row["render_model"]);
+  const view = decodeRenderModel(renderModel, { deliveryId, workspaceId });
   const attachment =
     (Predicate.isNullish(row["attachment"]) || row["attachment"] === "null") &&
     readLegacyDeliveryInfo(view) !== undefined
@@ -178,6 +189,9 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
     replyTo: readNullableText(row["reply_to"] ?? null),
     language: readLocale(row["language"]),
     subject: readText(row["subject"]),
+    body: readNullableText(row["body"] ?? null),
+    emailAmount: __emailAmount === undefined ? undefined : readEmailAmount(__emailAmount),
+    linkSnapshot: readLinkSnapshot(row["email_link_snapshot"] ?? null),
     view,
     attachment,
     contactId: readContactId(row["contact_id"]),
@@ -212,6 +226,8 @@ const spec: TableSpec<DeliveryRecord> = {
       "reply_to",
       "language",
       "subject",
+      "body",
+      "email_link_snapshot",
       "render_model",
       "attachment",
       "contact_id",
@@ -243,7 +259,9 @@ const spec: TableSpec<DeliveryRecord> = {
     reply_to: row.replyTo,
     language: row.language,
     subject: row.subject,
-    render_model: encodeRenderModel(row.view),
+    body: row.body ?? null,
+    email_link_snapshot: toJsonb(row.linkSnapshot ?? null),
+    render_model: encodeRenderModel(row),
     attachment: row.attachment === missingLegacyAttachment ? null : toJsonb(row.attachment),
     contact_id: row.contactId,
     arms: row.arms,

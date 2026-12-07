@@ -16,6 +16,7 @@ import { formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
@@ -263,6 +264,7 @@ export interface SendEmailFormValues {
 export interface SendPreview {
   readonly to: ReadonlyArray<string>;
   readonly subject: string;
+  readonly body?: string | null | undefined;
   readonly attachments: ReadonlyArray<{ readonly filename: string }>;
 }
 
@@ -391,6 +393,9 @@ function SendPreviewCard({ preview }: { readonly preview: ServerPreview<SendPrev
             testID="send-preview-to"
           />
           <PreviewRow label={local({ cs: "Předmět", en: "Subject" })} value={value.subject} />
+          {Predicate.isNotNullish(value.body) && (
+            <PreviewRow label={local({ cs: "Zpráva", en: "Message" })} value={value.body} />
+          )}
           <PreviewRow
             label={local({ cs: "Přílohy", en: "Attachments" })}
             value={Arr.join(

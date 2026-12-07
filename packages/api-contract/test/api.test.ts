@@ -13,6 +13,7 @@ import * as Str from "effect/String";
 import {
   Api,
   Authentication,
+  DeprecationHeaders,
   EdgeGuard,
   FreshSession,
   InvalidBotProof,
@@ -380,7 +381,7 @@ describe("Api definition integrity", () => {
         (r.group === "team" && r.name === "transferOwnership");
       expect([`${r.group}.${r.name}`, [...r.middleware].reverse()]).toEqual([
         `${r.group}.${r.name}`,
-        fresh ? [...expected, FreshSession.key] : expected,
+        [DeprecationHeaders.key, ...expected, ...(fresh ? [FreshSession.key] : [])],
       ]);
     }
   });

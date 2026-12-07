@@ -8,7 +8,13 @@
  * "16 Nov 2026"), and between a count and its unit ("24 hodin", "64 KB"). The plain-text part
  * keeps U+00A0 as is; the HTML part writes it as `&nbsp;` (see `escapeHtml`).
  */
-import { type IsoDate, type Locale, type Money, MoneyMath } from "@kvitbit/domain/contract";
+import {
+  formatEmailDate,
+  type IsoDate,
+  type Locale,
+  type Money,
+  MoneyMath,
+} from "@kvitbit/domain/contract";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 
@@ -44,33 +50,11 @@ export const formatMoney: {
   return `${sign}${money.currency}${NBSP}${number}`;
 });
 
-const EN_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-/** Calendar date without zero padding. cs: "16. 11. 2026"; en: "16 Nov 2026". */
+/** Calendar date without zero padding, with nonbreaking spaces. */
 export const formatDate: {
   (locale: Locale): (date: IsoDate) => string;
   (date: IsoDate, locale: Locale): string;
-} = Fn.dual(2, (date: IsoDate, locale: Locale): string => {
-  const [year, month = "", day = ""] = Str.split(date, "-");
-  const d = Number(day);
-  const m = Number(month);
-  return locale === "cs"
-    ? `${d}.${NBSP}${m}.${NBSP}${year}`
-    : `${d}${NBSP}${EN_MONTHS[m - 1] ?? month}${NBSP}${year}`;
-});
+} = Fn.dual(2, (date: IsoDate, locale: Locale) => formatEmailDate(locale)(date));
 
 /** Czech plural form for a count: 1, 2-4, everything else (including 0 and 11-14). */
 const csPlural = (n: number, one: string, few: string, many: string): string =>

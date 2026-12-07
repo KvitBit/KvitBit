@@ -16,7 +16,8 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
-import { DocumentsRepo } from "../documents";
+import type { DocumentRecord } from "../documents/record";
+import { DocumentsRepo } from "../documents/repo";
 import { ShareLinkKeys } from "./ports";
 import { type ShareLink, ShareLinkId } from "./record";
 import { ShareLinksRepo } from "./repo";
@@ -29,6 +30,39 @@ const currentToken = Effect.fn("currentToken")(function* (linkId: string) {
   const keys = yield* ShareLinkKeys;
   const token = yield* deriveToken(linkId, keys.version, keys.secret);
   return { token, tokenHash: yield* sha256Hex(token), version: keys.version };
+});
+
+/** Insert and audit a link while the caller holds the document lock. */
+export const insertShareLink = Effect.fn("insertShareLink")(function* (
+  caller: Caller,
+  document: DocumentRecord,
+  at: string,
+  previousId: ShareLink["id"] | null = null,
+) {
+  const { workspaceId, id } = document;
+  const repo = yield* ShareLinksRepo;
+  const linkId = yield* newId(ShareLinkId.make);
+  const { token, tokenHash, version } = yield* currentToken(linkId);
+  const link: ShareLink = {
+    id: linkId,
+    workspaceId,
+    documentId: id,
+    tokenHash,
+    keyVersion: version,
+    createdBy: caller._tag === "Member" ? caller.userId : null,
+    viewedAt: null,
+    revokedAt: null,
+    createdAt: at,
+  };
+  yield* repo.insert(link).pipe(Effect.catchTag("UniqueViolation", Effect.die));
+  yield* appendAudit(caller, {
+    workspaceId,
+    subject: { entity: "Document", id },
+    action: "share.create",
+    revision: document.revision,
+    changes: [{ path: "share", before: previousId, after: linkId }],
+  });
+  return token;
 });
 
 /**
@@ -61,27 +95,7 @@ export const create = Effect.fn("create")(
         const at = yield* nowIso;
         const expired = Option.getOrNull(active);
         if (expired !== null) yield* repo.revoke(workspaceId, expired.id, at);
-        const linkId = yield* newId(ShareLinkId.make);
-        const { token, tokenHash, version } = yield* currentToken(linkId);
-        const link: ShareLink = {
-          id: linkId,
-          workspaceId,
-          documentId: id,
-          tokenHash,
-          keyVersion: version,
-          createdBy: workspaceCaller._tag === "Member" ? workspaceCaller.userId : null,
-          viewedAt: null,
-          revokedAt: null,
-          createdAt: at,
-        };
-        yield* repo.insert(link).pipe(Effect.catchTag("UniqueViolation", Effect.die));
-        yield* appendAudit(workspaceCaller, {
-          workspaceId,
-          subject: { entity: "Document", id },
-          action: "share.create",
-          revision: document.revision,
-          changes: [{ path: "share", before: expired?.id ?? null, after: linkId }],
-        });
+        const token = yield* insertShareLink(workspaceCaller, document, at, expired?.id ?? null);
         return { url: keys.pageUrl(token) };
       }),
     );

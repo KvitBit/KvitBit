@@ -8,9 +8,9 @@
  * Execution order. HttpApiBuilder wraps the handler with an endpoint's middleware in the order
  * they were added, so the last one added runs first (outermost). `.middleware()` on a group or
  * the API appends to the endpoints already added. Groups therefore add, innermost first,
- * WorkspaceMember, SessionOnly, EdgeGuard, Authentication, and the API adds SchemaErrors
- * last, giving SchemaErrors → Authentication → EdgeGuard → SessionOnly → WorkspaceMember →
- * handler.
+ * WorkspaceMember, SessionOnly, EdgeGuard, Authentication. The API adds SchemaErrors and
+ * DeprecationHeaders, giving DeprecationHeaders → SchemaErrors → Authentication → EdgeGuard →
+ * SessionOnly → WorkspaceMember → handler.
  */
 
 import {
@@ -82,8 +82,7 @@ export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principa
 /**
  * Request decode failures (params, query, headers, payload) as `Invalid` with code
  * `request.malformed` (section 3.3), so typed clients see 422 in the endpoint error union.
- * Declared API-wide and outermost. apps/server provides it with
- * `HttpApiMiddleware.layerSchemaErrorTransform(SchemaErrors, schemaErrorToInvalid)`.
+ * Declared API-wide outside group security. apps/server provides it with `SchemaErrorsLive`.
  */
 export class SchemaErrors extends HttpApiMiddleware.Service<SchemaErrors>()(
   "kvitbit/edge/SchemaErrors",

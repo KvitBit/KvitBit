@@ -302,7 +302,7 @@ describe("Settings sections wired to KvitbitApi", () => {
             name: "Acme Updated s.r.o.",
             address: { street: "New 99", city: "Praha", postalCode: "11000", country: "CZ" },
             dic: "CZ27082440",
-            legalForm: "s.r.o.",
+            legalForm: "112",
             registerEntry: "C 12345",
             terminatedOn: null,
           });
@@ -785,7 +785,17 @@ describe("Settings sections wired to KvitbitApi", () => {
       expect(content).toContain("Refresh from ARES");
       expect(content).toContain("Save changes");
     }
-    await Effect.runPromise(Effect.sleep("50 millis"));
+    await act(() => {
+      root.container().querySelector<HTMLElement>('[data-testid="ares-refresh-button"]')?.click();
+    });
+    await Effect.runPromise(
+      eventually(() =>
+        Str.includes("s.r.o. → Limited liability company (s.r.o.)")(
+          root.container().textContent ?? "",
+        ),
+      ),
+    );
+    expect(root.container().textContent).toContain("Legal form");
 
     expect(lastIfMatch).toBeNull();
   });

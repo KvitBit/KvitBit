@@ -112,6 +112,8 @@ import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
 import { AlertsTestLayer } from "../notifications/emit";
 import { NumberingTestLayer } from "../numbering";
+import { ShareLinkKeysTest } from "../sharelinks/ports";
+import { ShareLinksRepoMemory } from "../sharelinks/repo";
 import { type DocumentActivity, DocumentActivityNone } from "./activity";
 import { DeliveriesRepoMemory, DeliveryJobsMemory, DocumentSenderLive } from "./deliveries";
 import { DocumentDeliveryReadsLive } from "./delivery";
@@ -121,6 +123,8 @@ import { DocumentsRepoMemory } from "./repo";
 import { DocumentSenderStub } from "./sender";
 import { DocumentsLive } from "./service";
 import { DocumentViewCodec as ConcreteDocumentViewCodec } from "./view";
+
+export { DeliveryLinkSnapshot } from "./deliveries/record";
 
 export const DocumentViewCodec: Schema.Codec<DocumentView, unknown> = ConcreteDocumentViewCodec;
 
@@ -278,6 +282,8 @@ export const documentsDeliveryTestLayer = <R>(activity: Layer.Layer<DocumentActi
         DocumentFakesLive,
         DeliveriesRepoMemory,
         DeliveryJobsMemory,
+        ShareLinkKeysTest,
+        ShareLinksRepoMemory,
         AlertsTestLayer,
         activity,
       ),

@@ -2,10 +2,12 @@
  * Browser and React Native safe contract surface (`@kvitbit/domain/contract`): everything in
  * the package except the driven ports, which only server code provides or consumes.
  */
+
 export * from "./action";
 export * from "./caller";
 export * from "./contact";
 export * from "./currencies";
+export * from "./emailTexts";
 export * from "./errors";
 export * from "./ids";
 export * from "./modules/audit";

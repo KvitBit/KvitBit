@@ -11,7 +11,7 @@ export interface TextFieldProps
   readonly onChangeText: (value: string) => void;
   /** Field-level error (already translated). */
   readonly error?: string | null;
-  readonly supporting?: string;
+  readonly supporting?: string | undefined;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
   readonly labelAction?: ReactNode;

@@ -915,11 +915,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "aa657c01159f8d8c4a0f4d751512ace8ac8e0a9f218528d2400bf0c3699fa354"
+          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "1210cc7f5c5a70edad9276d14b0b40521dca304a25b440181aefd46f50dd9f4b"
+          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -947,7 +947,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "d3b442d8051e050c5d52daf00029c2c4982870f861d576406f840c74bc34b654"
+          "sha256": "de6c32e54d520ecc64b1d3633e49a6d9bb4e269615375a6a32b62fd6b6a8784f"
         },
         {
           "path": "formal/outbox/OutboxRecurring.tla",
@@ -1063,11 +1063,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "aa657c01159f8d8c4a0f4d751512ace8ac8e0a9f218528d2400bf0c3699fa354"
+          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "1210cc7f5c5a70edad9276d14b0b40521dca304a25b440181aefd46f50dd9f4b"
+          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1095,7 +1095,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "d3b442d8051e050c5d52daf00029c2c4982870f861d576406f840c74bc34b654"
+          "sha256": "de6c32e54d520ecc64b1d3633e49a6d9bb4e269615375a6a32b62fd6b6a8784f"
         },
         {
           "path": "formal/outbox/outbox.replay.test.ts",
@@ -2045,7 +2045,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "dab58eb8217f5d085d6dc3162789019d38d5db016926d574a04a7828d40a7f18"
+          "sha256": "bbde3f2669281d65b5f87a1b71dd5d536244710a7fd720749b431fc753d6fe7a"
         }
       ],
       "guardedSymbols": [
@@ -2390,7 +2390,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "cc1e062f",
+      "syncCommit": "996ae65f933f8dd48115e8b08f8e2c21348dc8c1",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2475,7 +2475,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "dec691236160b5b977243dcb70da1f4d45f055d731b631b8aa5e18ccfe70b12f"
+          "sha256": "497b21fa0a27e7b84585203aa75d3a8a6095d19f1e53a1b611ddec04d93582ad"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -2487,7 +2487,7 @@
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
-          "sha256": "19c46aa18a6d386ed00adbd96cc29bdfa674efd2ee524edbe5614a3941aa0452"
+          "sha256": "1e6c7ab2c1d3d2e8ab19a7ca8292cc38e36de8c5438876620b64f575e3cac754"
         }
       ],
       "guardedSymbols": [

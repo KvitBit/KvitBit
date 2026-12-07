@@ -18,6 +18,8 @@ import {
 import {
   BankAccountId,
   CurrencyCode,
+  EmailText,
+  EmailTexts,
   ImageRef,
   InvitationId,
   InvitationView,
@@ -157,8 +159,8 @@ const RemindersForm = Schema.Struct({
 const WorkspaceSubmission = Schema.Union([
   Schema.TaggedStruct("entityForm", { draft: EntityForm }),
   Schema.TaggedStruct("taxForm", { draft: TaxRegimeForm }),
-  Schema.TaggedStruct("defaultsForm", { draft: DefaultsForm }),
-  Schema.TaggedStruct("remindersForm", { draft: RemindersForm }),
+  Schema.TaggedStruct("defaultsForm", { draft: DefaultsForm, emailTexts: EmailTexts }),
+  Schema.TaggedStruct("remindersForm", { draft: RemindersForm, emailTexts: EmailTexts }),
 ]);
 export type WorkspaceSubmission = typeof WorkspaceSubmission.Type;
 
@@ -256,6 +258,7 @@ export const Model = Schema.Struct({
   brandingImages: BrandingImages,
   numberingForm: NumberingForm,
   defaultsForm: DefaultsForm,
+  emailTexts: EmailTexts,
   remindersForm: RemindersForm,
   teamForm: TeamForm,
   apiKeysForm: ApiKeysForm,
@@ -465,6 +468,11 @@ export const Message = UiSchema.TaggedEnum({
   ChangedDefaultNote: { value: Schema.String },
   ToggledDefaultAutoSendPtd: { checked: Schema.Boolean },
   ClickedSaveDefaults: {},
+  EditedEmailText: {
+    purpose: Schema.Literals(["document", "reminder"]),
+    language: Schema.Literals(["cs", "en"]),
+    patch: EmailText,
+  },
 
   // Reminders
   ToggledRemindersEnabled: { checked: Schema.Boolean },

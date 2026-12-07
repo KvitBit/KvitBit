@@ -192,6 +192,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
         const tok = ShareToken.make("tok_abc123");
         return {
           version: keys.version,
+          previous: yield* keys.deliverySecret(1),
           page: keys.pageUrl(tok),
           pdf: keys.pdfUrl(tok),
         };
@@ -207,6 +208,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
     );
 
     expect(urls.version).toBe(3);
+    expect(urls.previous).toEqual(k1);
     expect(urls.page).toBe("https://kvitbit.com/s/tok_abc123");
     expect(urls.pdf).toBe("https://kvitbit.com/api/v1/share/tok_abc123/pdf");
   });
