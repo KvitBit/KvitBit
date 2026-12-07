@@ -113,6 +113,14 @@ export const serverServiceProps = ({
   };
   if (traffic !== undefined) props.traffic = traffic;
   if (revision !== undefined) template.revision = revision;
+  // Promotion and rollback route to an immutable revision that has already been deployed.
+  if (
+    revision !== undefined &&
+    config.serverActiveRevision === revision &&
+    config.serverStagedRevision === undefined
+  ) {
+    props.useExistingRevision = true;
+  }
   return props;
 };
 
