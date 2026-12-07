@@ -1,10 +1,13 @@
 import {
+  ALL_SCOPES,
   MCP_PATH,
   MCP_RESOURCES,
   mcpToolDiscovery,
   OAUTH_SCOPES_SUPPORTED,
+  READ_SCOPES,
   REST_API_POLICY_PATH,
   REST_API_POLICY_TITLE,
+  SCOPE_AREAS,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import { RATE_LIMITS } from "../edge/RateLimiter";
@@ -85,7 +88,9 @@ Kvitbit supports Czech and English, multiple currencies with CNB exchange rates,
 
 const mcpDocs = (
   origin: string,
-) => `Connect an MCP client using Streamable HTTP at \`${origin}${MCP_PATH}\`. Authorize the client with OAuth for the workspace you want to use. Workspace access and granted scopes control which operations are available. For workspace REST requests, use a scoped API key.
+) => `${freeProject} [Sign up](${origin}/sign-up) and create a workspace, then connect an MCP client to it. ${noHostedSandbox} To test an agent safely, run the [local Docker sandbox](${origin}/developers.md#local-sandbox) and connect the client to that instance instead.
+
+Connect an MCP client using Streamable HTTP at \`${origin}${MCP_PATH}\`. Authorize the client with OAuth for the workspace you want to use. Workspace access and granted scopes control which operations are available. For workspace REST requests, use a scoped API key.
 
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource/mcp)
 - [REST API OpenAPI document](${origin}/api/v1/openapi.json)
@@ -125,15 +130,43 @@ The invoice tool creates an unissued draft and opens it for review. Issue or ema
 
 const perMinute = (max: number) => max.toLocaleString("en-US");
 
+const sourceRepoUrl = `${githubOrgUrl}/KvitBit`;
+
+const freeProject =
+  "Kvitbit is a free personal project. Registration is self-serve: there are no pricing tiers, no sales form, and no paid plan.";
+
+const noHostedSandbox =
+  "Kvitbit has no hosted write sandbox API: API keys and OAuth grants on a hosted instance always act on a real workspace.";
+
+const onboardingSteps = (
+  origin: string,
+) => `1. [Sign up](${origin}/sign-up). If Kvitbit emails you a confirmation link, open it to confirm your address.
+2. Create a workspace. After you sign in without one, the app opens workspace setup at \`/onboarding\`.
+3. Create a scoped API key in Workspace Settings → API keys (\`/w/<workspace-slug>/settings/api-keys\` in the app). Workspace owners and admins create keys from a signed-in session.
+4. Send the key with every REST request in the header \`Authorization: Bearer <key>\`. A key has the form \`kvb_<key id>_<secret>\`.`;
+
+const scopeList = Arr.join(
+  Arr.map(SCOPE_AREAS, (area) => `\`${area}\``),
+  ", ",
+);
+
 const developersDocs = (
   origin: string,
 ) => `Build on Kvitbit with the REST API, Remote MCP, or WebMCP.
+
+${freeProject}
+
+## Get started
+
+${onboardingSteps(origin)}
+
+To test an agent without touching real data, use the [local sandbox](#local-sandbox).
 
 ## Quickstart: REST API
 
 The REST API lives under \`${origin}/api/v1\` and exchanges JSON. Every workspace request authenticates with an API key.
 
-1. Create an API key in Workspace Settings → API keys (\`/w/<workspace>/settings/api-keys\` in the app, after you [sign in](${origin}/sign-in)).
+1. Create an API key as described in [Get started](#get-started).
 2. Send the key as a bearer token and call a workspace endpoint:
 
 \`\`\`sh
@@ -152,6 +185,16 @@ WebMCP runs in a supported browser. Public tools work without signing in, and wo
 ## API keys
 
 API keys let scripts and integrations act as you, limited by the permissions you choose. A key belongs to one workspace and cannot hold more permissions than your own role. The secret is shown once when you create the key, so store it right away. A revoked key stops working immediately.
+
+Create keys in Workspace Settings → API keys (\`/w/<workspace-slug>/settings/api-keys\`). Only workspace owners and admins can create or revoke keys, and only from a signed-in session: an API key cannot create keys. The app path uses the workspace slug, while REST paths use the workspace ID.
+
+When you create a key, choose its access:
+
+- \`read\` (Read only): the ${READ_SCOPES.length} \`<area>:read\` scopes.
+- \`read_write\` (Read and write): all ${ALL_SCOPES.length} scopes.
+- \`custom\` (Custom): only the scopes you select.
+
+A scope has the form \`<area>:<level>\`, for example \`documents:write\`. The level is \`read\` or \`write\`, and \`write\` includes \`read\`. Areas: ${scopeList}.
 
 ## Authentication
 
@@ -174,9 +217,31 @@ The major version is part of the URL (\`/api/v1\`). Backward-compatible changes,
 
 Kvitbit gives at least 90 days of notice before retiring an endpoint or major version. Deprecated operations carry \`Deprecation\` and \`Sunset\` headers and a \`rel="sunset"\` link to migration guidance. Read the [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md) policy.
 
-## Demo and sandbox
+## Local sandbox
 
-Kvitbit has no separate sandbox environment: an API key always acts on a real workspace. To experiment safely, create a dedicated workspace, issue a key with only the permissions you need (start with read access), and revoke it when you finish. You can also run Kvitbit on your own server. The source is on [GitHub](${githubOrgUrl}).
+${noHostedSandbox} To test an agent safely, run a local Kvitbit sandbox with Docker Compose from the [source repository](${sourceRepoUrl}). PostgreSQL, Kvitbit, and a Mailpit inbox run on your machine, so nothing reaches production.
+
+\`\`\`sh
+git clone ${sourceRepoUrl}.git
+cd KvitBit
+cat > .env <<EOF
+BETTER_AUTH_SECRET=$(openssl rand -hex 32)
+KVITBIT_ENV=development
+KVITBIT_EMAIL_MODE=smtp
+KVITBIT_SMTP_URL=smtp://mailpit:1025
+EOF
+docker compose up -d --build
+docker run -d --name mailpit --network kvitbit_default -p 8025:8025 axllent/mailpit
+docker compose logs -f kvitbit
+\`\`\`
+
+- Git ignores \`.env\`, and Compose reads it for every command, so \`docker compose logs\` and \`docker compose down\` also see \`BETTER_AUTH_SECRET\`. \`docker-compose.yml\` refuses to run without \`BETTER_AUTH_SECRET\`.
+- \`KVITBIT_ENV=development\` turns on local defaults: files stay in a Docker volume, sign-up has no bot check, and the app runs at \`http://localhost:8080\`. Without it, the container applies production rules and stops when real email, storage, HTTPS, and bot protection settings are missing.
+- The SMTP settings send email to Mailpit, which joins the Compose network \`kvitbit_default\` as \`mailpit\`. Open \`http://localhost:8080/sign-up\`, then find the confirmation email in the Mailpit inbox at \`http://localhost:8025\`. Follow [Get started](#get-started) with \`http://localhost:8080\` as the base URL.
+- Do not copy \`.env.example\` to \`.env\`: its \`DATABASE_URL\` points at \`localhost\`, which the containers cannot reach. Leave \`DATABASE_URL\`, \`DATABASE_URL_UNPOOLED\`, and \`DATABASE_MIGRATION_URL\` unset in \`.env\` and your shell so the sandbox uses its bundled database.
+- To use another host port, add \`KVITBIT_PORT=8081\` and \`APP_ORIGIN=http://localhost:8081\` to \`.env\`.
+- \`docker compose logs -f kvitbit\` follows the server log. To remove the sandbox with its database and files, run \`docker rm -f mailpit\` and then \`docker compose down -v\`.
+- No Docker? On a hosted instance, create a dedicated workspace, give the key only the scopes you need (start with \`read\`), and revoke it when you finish.
 
 ## Resources
 
@@ -209,7 +274,7 @@ export const publicPages: readonly PublicPage[] = [
     mirror: "/developers.md",
     title: "Kvitbit Developers — API & MCP Documentation",
     description:
-      "Quickstarts, API keys, authentication, rate limits, and versioning for the Kvitbit REST API and MCP server.",
+      "Free sign-up, quickstarts, API keys and scopes, authentication, rate limits, versioning, and a local sandbox for the Kvitbit REST API and MCP server.",
     schemaType: "TechArticle",
     content: developersDocs,
   },
@@ -280,6 +345,14 @@ ${overview}
 
 Use [Remote MCP](${origin}${MCP_PATH}) over Streamable HTTP for workspace actions. Authorize the client with OAuth for the target workspace. In a supported browser, sign in and select the workspace to use the available [WebMCP tools](${origin}/docs/mcp.md#webmcp). For programmatic integrations, call the [REST API](${origin}/api/v1/openapi.json) with a scoped API key.
 
+## Get started
+
+${freeProject}
+
+${onboardingSteps(origin)}
+
+${noHostedSandbox} To test an agent safely, run a [local Docker sandbox](${origin}/developers.md#local-sandbox) with \`docker compose\` from the [source repository](${sourceRepoUrl}).
+
 ## Pages
 
 ${Arr.join(
@@ -293,7 +366,7 @@ ${Arr.join(
 - [WebMCP](${origin}/docs/mcp.md#webmcp): Public tools include ${Arr.join(webMcpTools.public, ", ")}. Signed-in workspace tools include ${Arr.join(webMcpTools.workspace, ", ")}.
 - [REST API](${origin}/api/v1/openapi.json): OpenAPI document.
 - [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md)
-- [Developer portal](${origin}/developers.md): Quickstarts, API keys, authentication, rate limits, and versioning.
+- [Developer portal](${origin}/developers.md): Sign-up, quickstarts, API keys and scopes, authentication, rate limits, versioning, and the local sandbox.
 - [API catalog](${origin}/.well-known/api-catalog): API endpoints and documentation.
 - [AI catalog](${origin}/.well-known/ai-catalog.json): MCP server discovery.
 - [MCP server card](${origin}${MCP_PATH}/server-card): MCP connection metadata.

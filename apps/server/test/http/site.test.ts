@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@kvitbit/api-contract";
+import {
+  ALL_SCOPES,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  READ_SCOPES,
+  SCOPE_AREAS,
+} from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,7 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { validateServerRuntimeEnv } from "../../src/config-contract";
 import { HttpConfigTest } from "../../src/http/config";
 import { RATE_LIMITS } from "../../src/http/edge/RateLimiter";
 import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
@@ -203,6 +209,146 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
     }
   }));
 
+const onboardingFacts = [
+  "Kvitbit is a free personal project",
+  "no pricing tiers, no sales form, and no paid plan",
+  `[Sign up](${origin}/sign-up)`,
+  "`/onboarding`",
+  "Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`",
+  "Workspace owners and admins create keys from a signed-in session",
+  "`Authorization: Bearer <key>`",
+  "`kvb_<key id>_<secret>`",
+  "no hosted write sandbox API",
+  `${origin}/developers.md#local-sandbox`,
+];
+
+const sandboxEnvLines = [
+  "BETTER_AUTH_SECRET=$(openssl rand -hex 32)",
+  "KVITBIT_ENV=development",
+  "KVITBIT_EMAIL_MODE=smtp",
+  "KVITBIT_SMTP_URL=smtp://mailpit:1025",
+];
+
+const requiredAuthSecret = /BETTER_AUTH_SECRET: \$\{BETTER_AUTH_SECRET:\?/;
+
+/** Compose `${...}` interpolation, spelled without a template placeholder. */
+const composeVar = (expression: string): string => `\${${expression}}`;
+
+const readRepoFile = (path: string) =>
+  Effect.runPromise(
+    FileSystem.FileSystem.use((fs) => fs.readFileString(`${repoRoot}/${path}`)).pipe(
+      Effect.provide(BunFileSystem.layer),
+    ),
+  );
+
+test("publishes free self-serve onboarding and the local sandbox in llms.txt and MCP docs", () =>
+  withSite("production", async (request) => {
+    for (const path of ["/llms.txt", "/llms-full.txt"]) {
+      const discovery = await (await request(path)).text();
+      const [, start = ""] = Str.split(discovery, "## Get started\n");
+      const [section] = Str.split(start, "\n## ");
+      for (const fact of [...onboardingFacts, "`docker compose`"]) {
+        expect(section).toContain(fact);
+      }
+    }
+    const mcp = await (await request("/docs/mcp.md")).text();
+    for (const fact of [
+      "Kvitbit is a free personal project",
+      `[Sign up](${origin}/sign-up)`,
+      "no hosted write sandbox API",
+      `${origin}/developers.md#local-sandbox`,
+    ]) {
+      expect(mcp).toContain(fact);
+    }
+  }));
+
+test("documents API key scopes and a local sandbox that matches docker-compose.yml", () =>
+  withSite("production", async (request) => {
+    const guide = await (await request("/developers.md")).text();
+    for (const fact of Arr.filter(
+      onboardingFacts,
+      (line) => !Str.includes("#local-sandbox")(line),
+    )) {
+      expect(guide).toContain(fact);
+    }
+    for (const fact of [
+      `\`read\` (Read only): the ${READ_SCOPES.length} \`<area>:read\` scopes`,
+      `\`read_write\` (Read and write): all ${ALL_SCOPES.length} scopes`,
+      "`custom` (Custom): only the scopes you select",
+      "`write` includes `read`",
+      "an API key cannot create keys",
+      ...Arr.map(SCOPE_AREAS, (area) => `\`${area}\``),
+    ]) {
+      expect(guide).toContain(fact);
+    }
+    expect(READ_SCOPES).toHaveLength(SCOPE_AREAS.length);
+    expect(ALL_SCOPES).toHaveLength(SCOPE_AREAS.length * 2);
+
+    const [, sandbox = ""] = Str.split(guide, "## Local sandbox\n");
+    for (const fact of [
+      "no hosted write sandbox API",
+      "https://github.com/KvitBit/KvitBit",
+      `cat > .env <<EOF\n${Arr.join(sandboxEnvLines, "\n")}\nEOF\n`,
+      "docker compose up -d --build",
+      "docker run -d --name mailpit --network kvitbit_default -p 8025:8025 axllent/mailpit",
+      "docker compose logs -f kvitbit",
+      "`docker rm -f mailpit` and then `docker compose down -v`",
+      "`docker-compose.yml` refuses to run without `BETTER_AUTH_SECRET`",
+      "`http://localhost:8080/sign-up`",
+      "Mailpit inbox at `http://localhost:8025`",
+      "Do not copy `.env.example` to `.env`",
+      "`KVITBIT_PORT=8081` and `APP_ORIGIN=http://localhost:8081`",
+      "No Docker?",
+    ]) {
+      expect(sandbox).toContain(fact);
+    }
+    // The server's console mailer logs no message body, so the guide must not promise one.
+    expect(sandbox).not.toContain("appears in `docker compose logs");
+    // The commands above must keep matching the compose file they describe.
+    const compose = await readRepoFile("docker-compose.yml");
+    for (const contract of [
+      "\n  kvitbit:\n",
+      'command: ["server"]',
+      `"${composeVar("KVITBIT_PORT:-8080")}:8080"`,
+      "name: kvitbit\n",
+      `KVITBIT_ENV: ${composeVar("KVITBIT_ENV:-")}`,
+      `KVITBIT_EMAIL_MODE: ${composeVar("KVITBIT_EMAIL_MODE:-")}`,
+      `KVITBIT_SMTP_URL: ${composeVar("KVITBIT_SMTP_URL:-")}`,
+      `APP_ORIGIN: ${composeVar("APP_ORIGIN:-")}`,
+    ]) {
+      expect(compose).toContain(contract);
+    }
+    expect(compose).toMatch(requiredAuthSecret);
+    for (const name of ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "DATABASE_MIGRATION_URL"]) {
+      expect(compose).toContain(`$\{${name}:-`);
+    }
+    expect(await readRepoFile(".gitignore")).toContain("\n.env\n");
+
+    // The documented .env, applied over compose's fixed NODE_ENV=production, passes the
+    // server's runtime config contract with the local defaults the guide describes.
+    const sandboxEnv = Rec.fromEntries(
+      Arr.map(Arr.append(sandboxEnvLines, "NODE_ENV=production"), (line): [string, string] => {
+        const [name = "", value = ""] = Str.split(line, "=");
+        return [name, name === "BETTER_AUTH_SECRET" ? "sandbox-secret" : value];
+      }),
+    );
+    const databaseUrl = "postgres://kvitbit_app:kvitbit_app@postgres:5432/kvitbit";
+    expect(validateServerRuntimeEnv({ ...sandboxEnv, DATABASE_URL: databaseUrl })).toMatchObject({
+      ok: true,
+      value: {
+        env: "development",
+        appOrigin: "http://localhost:8080",
+        email: { mode: "smtp" },
+        blob: { driver: "local" },
+        botProtection: { mode: "none" },
+      },
+    });
+    const { KVITBIT_ENV: _, ...withoutDevelopment } = sandboxEnv;
+    expect(validateServerRuntimeEnv({ ...withoutDevelopment, DATABASE_URL: databaseUrl }).ok).toBe(
+      false,
+    );
+  }));
+
 test("publishes the developer portal in Markdown, discovery files, and the sitemap", () =>
   withSite("production", async (request) => {
     const guide = await (await request("/developers.md")).text();
@@ -221,10 +367,10 @@ test("publishes the developer portal in Markdown, discovery files, and the sitem
       "https://github.com/KvitBit",
       "at least 90 days",
       "Before general availability, a breaking change can also ship within a major version",
-      "no separate sandbox",
     ]) {
       expect(guide).toContain(fact);
     }
+    expect(guide).not.toContain("no separate sandbox");
     for (const tier of [
       RATE_LIMITS.apiKey,
       RATE_LIMITS.session,

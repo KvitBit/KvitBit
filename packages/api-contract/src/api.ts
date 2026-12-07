@@ -53,6 +53,17 @@ const rateLimitDescription = Arr.join(
   " ",
 );
 
+// Static text: the OpenAPI document carries no origin, so links stay relative.
+const onboardingDescription = Arr.join(
+  [
+    "Kvitbit is a free personal project. Registration is self-serve: there are no pricing tiers, no sales form, and no paid plan.",
+    "To get an API key: sign up at `/sign-up`, confirm your email address if Kvitbit sends a link, create a workspace (the app opens `/onboarding`), then, as a workspace owner or admin in a signed-in session, create a scoped key in Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`). Choose `read`, `read_write`, or `custom` access; scopes take the form `<area>:read` or `<area>:write`.",
+    "Authenticate workspace requests with `Authorization: Bearer <key>`, where the key has the form `kvb_<key id>_<secret>`.",
+    "There is no hosted write sandbox API: API keys and OAuth grants on a hosted instance always act on a real workspace. To test safely, run a local Docker sandbox with `docker compose` as described in the [developer guide](/developers.md#local-sandbox).",
+  ],
+  " ",
+);
+
 export class Api extends HttpApi.make("kvitbit")
   // public
   .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup)
@@ -81,6 +92,7 @@ export class Api extends HttpApi.make("kvitbit")
     OpenApi.Description,
     Arr.join(
       [
+        onboardingDescription,
         ...restApiPolicy,
         `[${REST_API_POLICY_TITLE}](${REST_API_POLICY_PATH})`,
         rateLimitDescription,

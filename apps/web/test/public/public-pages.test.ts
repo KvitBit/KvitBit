@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigView, ReleaseInfo } from "@kvitbit/api-contract";
+import { ConfigView, ReleaseInfo, SCOPE_AREAS } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -227,6 +228,20 @@ describe("MCP documentation", () => {
     expect(en.html).toContain("/api/v1/openapi.json");
     expect(en.html).toContain("/llms.txt");
   });
+
+  test("points agents to free sign-up and the local sandbox in both locales", async () => {
+    const cs = await renderPath("/docs/mcp", { locale: "cs", session: anonymous });
+    const en = await renderPath("/docs/mcp", { locale: "en", session: anonymous });
+    for (const page of [cs, en]) {
+      expect(page.html).toContain('href="/sign-up"');
+      expect(page.html).toContain('href="/developers#get-started"');
+      expect(page.html).toContain("Authorization: Bearer &lt;");
+    }
+    expect(en.html).toContain("Kvitbit is a free personal project");
+    expect(en.html).toContain("no hosted write sandbox API");
+    expect(cs.html).toContain("Kvitbit je bezplatný osobní projekt");
+    expect(cs.html).toContain("nemá hostované sandboxové API pro zápis");
+  });
 });
 
 describe("Developer portal", () => {
@@ -252,6 +267,60 @@ describe("Developer portal", () => {
       for (const text of ["/api/v1", "/mcp", "WebMCP", "settings/api-keys", "kvb_"]) {
         expect(page.html).toContain(text);
       }
+    }
+  });
+
+  test("explains free self-serve onboarding, key scopes, and the local sandbox", async () => {
+    for (const locale of ["cs", "en"] as const) {
+      const page = await renderPath("/developers", { locale, session: anonymous });
+      for (const text of [
+        'id="get-started"',
+        'href="/sign-up"',
+        'href="#sandbox"',
+        'href="https://github.com/KvitBit/KvitBit"',
+        "/sign-up",
+        "/onboarding",
+        "/w/&lt;workspace-slug&gt;/settings/api-keys",
+        "Authorization: Bearer &lt;",
+        "git clone https://github.com/KvitBit/KvitBit.git",
+        "cat &gt; .env &lt;&lt;EOF",
+        "BETTER_AUTH_SECRET=$(openssl rand -hex 32)",
+        "KVITBIT_ENV=development",
+        "KVITBIT_EMAIL_MODE=smtp",
+        "KVITBIT_SMTP_URL=smtp://mailpit:1025",
+        "docker compose up -d --build",
+        "docker run -d --name mailpit --network kvitbit_default -p 8025:8025 axllent/mailpit",
+        "docker compose logs -f kvitbit",
+        "docker rm -f mailpit",
+        "docker compose down -v",
+        "http://localhost:8025",
+        "docker-compose.yml",
+        "http://localhost:8080/sign-up",
+        ...Arr.map(SCOPE_AREAS, (area) => `<code>${area}</code>`),
+      ]) {
+        expect(page.html).toContain(text);
+      }
+    }
+    const en = await renderPath("/developers", { locale: "en", session: anonymous });
+    for (const text of [
+      "Kvitbit is a free personal project",
+      "no pricing tiers, no sales form, and no paid plan",
+      "read (Read only): the 10 &lt;area&gt;:read scopes.",
+      "read_write (Read and write): all 20 scopes.",
+      "custom (Custom): only the scopes you select.",
+      "no hosted write sandbox API",
+    ]) {
+      expect(en.html).toContain(text);
+    }
+    expect(en.html).not.toContain("no separate sandbox");
+    const cs = await renderPath("/developers", { locale: "cs", session: anonymous });
+    for (const text of [
+      "Kvitbit je bezplatný osobní projekt",
+      "read (Jen čtení): 10 oprávnění &lt;oblast&gt;:read.",
+      "read_write (Čtení i zápis): všech 20 oprávnění.",
+      "nemá hostované sandboxové API pro zápis",
+    ]) {
+      expect(cs.html).toContain(text);
     }
   });
 
