@@ -295,7 +295,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "2dece9f2080b0d295b966565313448ce67745994e22e984ba2b3c787eabe0880"
+          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -327,7 +327,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
+          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
         },
         {
           "path": "formal/lifecycle/DocumentLifecycle.tla",
@@ -448,7 +448,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "2dece9f2080b0d295b966565313448ce67745994e22e984ba2b3c787eabe0880"
+          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
@@ -480,7 +480,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
+          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
         },
         {
           "path": "formal/lifecycle/lifecycle.replay.test.ts",
@@ -919,7 +919,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
+          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -943,7 +943,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
+          "sha256": "4e73ccbd7b09e46b2c0a67598927f1c2750531dadf1f7f30bc6c3939d095ed6d"
         },
         {
           "path": "packages/core/src/modules/recurring/links.ts",
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
+          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1100,7 +1100,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
+          "sha256": "4e73ccbd7b09e46b2c0a67598927f1c2750531dadf1f7f30bc6c3939d095ed6d"
         },
         {
           "path": "packages/core/src/modules/recurring/links.ts",
@@ -1622,7 +1622,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "2dece9f2080b0d295b966565313448ce67745994e22e984ba2b3c787eabe0880"
+          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -1630,7 +1630,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
+          "sha256": "4e73ccbd7b09e46b2c0a67598927f1c2750531dadf1f7f30bc6c3939d095ed6d"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -1740,7 +1740,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/lifecycle.ts",
-          "sha256": "2dece9f2080b0d295b966565313448ce67745994e22e984ba2b3c787eabe0880"
+          "sha256": "d6ea6fa8423c75dd87cdfc874b5d016e98450ce8269d24402cbe55e159d324e0"
         },
         {
           "path": "packages/core/src/modules/documents/service.ts",
@@ -1748,7 +1748,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
+          "sha256": "4e73ccbd7b09e46b2c0a67598927f1c2750531dadf1f7f30bc6c3939d095ed6d"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -2366,7 +2366,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
+          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
         },
         {
           "path": "packages/core/src/modules/documents/reports.ts",
