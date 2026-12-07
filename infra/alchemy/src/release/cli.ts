@@ -51,7 +51,8 @@ provided, or obtains an access token from gcloud for each request. Deploy and
 drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
 Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
 --force-contract bypasses the production promotion and soak requirement.
-KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
+KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 1 for Neon's free plan.
+Set it higher on projects with room to create a snapshot before pruning.
 For managed Resend parity, set KVITBIT_MANAGE_RESEND_DOMAIN and KVITBIT_MAIL_DOMAIN.
 Managed production Neon requires KVITBIT_NEON_DATABASE_NAME, KVITBIT_NEON_OWNER_ROLE,
 and KVITBIT_NEON_RUNTIME_DATABASE_URL for the separate DML login.
@@ -98,7 +99,7 @@ const neonCredentials = config(
 const createSnapshot = Effect.fn(function* (candidate: ReleaseManifest) {
   const credentials = yield* neonCredentials;
   const retention = yield* config(
-    Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(5)),
+    Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(1)),
   );
   yield* makeNeonSnapshots({ ...credentials, retention }).create(candidate);
 });

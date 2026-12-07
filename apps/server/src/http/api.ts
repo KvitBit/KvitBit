@@ -1,12 +1,20 @@
 /** The `Api` HttpApi at `/api/v1` with every group, its middleware and `openapi.json`. */
-import { Api } from "@kvitbit/api-contract";
+import { API_PREFIX, Api } from "@kvitbit/api-contract";
 import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as Layer from "effect/Layer";
+import type * as Types from "effect/Types";
+import { HttpConfig } from "./config";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
+import { RATE_LIMITS, RateLimiter } from "./edge/RateLimiter";
+import { consumeRestRateLimit } from "./edge/rateLimitHeaders";
+import { clientIp } from "./edge/request";
 import { SchemaErrorsLive } from "./edge/response";
 import { AddressBooksGroupLive } from "./groups/addressBooks";
 import { ApiKeysGroupLive } from "./groups/apiKeys";
@@ -64,10 +72,41 @@ const ApiGroupsLive = Layer.mergeAll(
   WorkspaceNotificationsGroupLive,
 ).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 
+const openapiPath = `${API_PREFIX}/openapi.json`;
+const docsPath = `${API_PREFIX}/docs`;
+const metadataPaths = new Set<string>([`${API_PREFIX}/config`, openapiPath, docsPath]);
+
+const PublicMetadataLimitLive = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const config = yield* HttpConfig;
+    const limiter = yield* RateLimiter;
+    const policy = { name: "public-metadata", rule: RATE_LIMITS.publicMetadata };
+
+    return Effect.fnUntraced(function* (
+      handle: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>,
+    ) {
+      const { route } = yield* HttpRouter.RouteContext;
+      if (!metadataPaths.has(route.path)) return yield* handle;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+
+      return yield* consumeRestRateLimit(limiter, policy, clientIp(request, config)).pipe(
+        Effect.matchEffect({
+          onSuccess: () => handle,
+          onFailure: ({ retryAfterSeconds }) =>
+            Effect.succeed(
+              HttpServerResponse.jsonUnsafe(
+                { _tag: "RateLimited", retryAfterSeconds },
+                { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
+              ),
+            ),
+        }),
+      );
+    });
+  }),
+).layer;
+
 /** Registers the HttpApi, OpenAPI document, and public API reference. */
 export const ApiRoutesLive = Layer.merge(
-  HttpApiBuilder.layer(Api, { openapiPath: "/api/v1/openapi.json" }).pipe(
-    Layer.provide(ApiGroupsLive),
-  ),
-  HttpApiScalar.layer(Api, { path: "/api/v1/docs" }),
-).pipe(HttpRouter.provideRequest(Digest.layerWebCrypto));
+  HttpApiBuilder.layer(Api, { openapiPath }).pipe(Layer.provide(ApiGroupsLive)),
+  HttpApiScalar.layer(Api, { path: docsPath }),
+).pipe(Layer.provide(PublicMetadataLimitLive), HttpRouter.provideRequest(Digest.layerWebCrypto));

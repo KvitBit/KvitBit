@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { generateId } from "@kvitbit/adapters/auth";
 import { APP_VERSION_HEADER, MOBILE_COMPATIBILITY_FLOOR } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -75,18 +76,22 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     const response = await harness.fetch("/api/v1/docs");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
     expect(await response.text()).toContain("Scalar.createApiReference");
   });
 
-  test("publishes the versioning policy in the public OpenAPI document", async () => {
+  test("publishes the versioning and quota policies in the public OpenAPI document", async () => {
     harness = makeHarness();
     const response = await harness.fetch("/api/v1/openapi.json");
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      info: {
-        description: expect.stringContaining("Kvitbit gives at least 90 days of public notice"),
-      },
-    });
+    const document = await response.json();
+    const { info } = await Effect.runPromise(
+      Schema.decodeUnknownEffect(
+        Schema.Struct({ info: Schema.Struct({ description: Schema.String }) }),
+      )(document),
+    );
+    expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
+    expect(info.description).toContain('"api-key";q=600;w=60');
   });
 
   test("the Better Auth route bounds JSON bodies without Content-Length", async () => {
@@ -133,6 +138,9 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
 
     const allowed = await harness.fetch("/api/v1/config", { headers: { Origin: browser } });
     expect(allowed.headers.get("access-control-allow-origin")).toBe(browser);
+    expect(allowed.headers.get("ratelimit")).toBe('"public-metadata";a=119;w=60');
+    expect(allowed.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
+    expect(allowed.headers.get("cache-control")).toBe("no-store");
     const exposed = EffectString.toLowerCase(
       allowed.headers.get("access-control-expose-headers") ?? "",
     );
@@ -140,6 +148,9 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       expect(exposed).toContain(header);
       expect(allowed.headers.has(header)).toBe(false);
     }
+    const exposedNames = Arr.map(EffectString.split(exposed, ","), EffectString.trim);
+    expect(exposedNames).toContain("ratelimit");
+    expect(exposedNames).toContain("ratelimit-policy");
     const unlisted = await harness.fetch("/api/v1/config", {
       headers: { Origin: "https://unlisted.example" },
     });

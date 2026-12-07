@@ -1,4 +1,12 @@
 import {
+  Credentials,
+  DEFAULT_API_BASE_URL,
+  DEFAULT_USER_AGENT,
+} from "@distilled.cloud/github/Credentials";
+import * as Issues from "@distilled.cloud/github/issues";
+import * as Retry from "@distilled.cloud/github/Retry";
+import * as Repos from "@distilled.cloud/github/repos";
+import {
   type FeedbackAttachment,
   type FeedbackElement,
   type FeedbackIssue,
@@ -17,6 +25,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import type { FeedbackConfig } from "./access";
 
@@ -159,8 +168,8 @@ const issueContent = (
 const PositiveInt = Schema.Int.check(
   Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
 );
-const GitHubIssueNumber = Schema.Struct({ number: PositiveInt });
 const GitHubRepository = Schema.Struct({ id: PositiveInt });
+const GitHubIssueNumber = Schema.Struct({ number: PositiveInt });
 const GitHubAttachment = Schema.Struct({ url: Schema.String });
 const attachmentPath = /^\/user-attachments\/assets\/[a-zA-Z0-9_-]+$/;
 
@@ -186,24 +195,30 @@ const githubHeaders = HttpClientRequest.setHeaders({
   "x-github-api-version": "2022-11-28",
 });
 
+const repositoryParams = (config: FeedbackConfig) => {
+  const [owner, repo] = Str.split(config.repository, "/");
+  return { owner, repo: repo ?? "" };
+};
+
 const lookupRepositoryId = Effect.fnUntraced(function* (
   client: HttpClient.HttpClient,
   config: FeedbackConfig,
 ) {
-  const repoResponse = yield* HttpClient.withScope(client).execute(
-    HttpClientRequest.get(`https://api.github.com/repos/${config.repository}`).pipe(
-      githubHeaders,
-      HttpClientRequest.bearerToken(Redacted.value(config.token)),
+  const repositoryClient = client.pipe(
+    HttpClient.tap((response) =>
+      response.status === 200
+        ? Effect.void
+        : Effect.logWarning("Feedback screenshot repository lookup failed", {
+            status: response.status,
+          }),
     ),
+    HttpClient.filterStatus((status) => status === 200),
   );
-  if (repoResponse.status !== 200) {
-    yield* Effect.logWarning("Feedback screenshot repository lookup failed", {
-      status: repoResponse.status,
-    });
-    return;
-  }
-  const rawRepo = yield* repoResponse.json;
-  const { id } = yield* Schema.decodeUnknownEffect(GitHubRepository)(rawRepo);
+  const repository = yield* Repos.get(repositoryParams(config)).pipe(
+    Effect.provideService(HttpClient.HttpClient, repositoryClient),
+    Retry.none,
+  );
+  const { id } = yield* Schema.decodeEffect(GitHubRepository)(repository);
   return id;
 });
 
@@ -219,7 +234,7 @@ const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
   uploadUrl.searchParams.set("content_type", screenshot.mimeType);
   uploadUrl.searchParams.set("repository_id", String(repositoryId));
 
-  const uploadResponse = yield* HttpClient.withScope(client).execute(
+  const uploadResponse = yield* client.execute(
     HttpClientRequest.post(uploadUrl.href).pipe(
       githubHeaders,
       HttpClientRequest.bearerToken(Redacted.value(config.token)),
@@ -248,7 +263,6 @@ const uploadFeedbackScreenshots = Effect.fnUntraced(function* (
   screenshots: ReadonlyArray<FeedbackScreenshotUpload>,
 ) {
   const repositoryId = yield* lookupRepositoryId(client, config);
-  if (repositoryId === undefined) return;
   const uploads: UploadedScreenshot[] = [];
   for (const screenshot of screenshots) {
     const uploaded = yield* uploadFeedbackScreenshot(client, config, repositoryId, screenshot);
@@ -266,26 +280,38 @@ export const createFeedbackIssue = Effect.fnUntraced(
     page: Parameters<typeof issueContent>[1],
     screenshots: ReadonlyArray<FeedbackScreenshotUpload>,
   ) {
-    const uploads = yield* uploadFeedbackScreenshots(client, config, screenshots);
+    const scope = yield* Effect.scope;
+    const scopedClient = HttpClient.withScope(client).pipe(
+      HttpClient.transformResponse(Effect.provideService(Scope.Scope, scope)),
+    );
+    const uploads = yield* uploadFeedbackScreenshots(scopedClient, config, screenshots);
     if (uploads === undefined) return;
 
     const issue = issueContent(submission, page, uploads);
-    const response = yield* HttpClient.withScope(client).execute(
-      HttpClientRequest.post(`https://api.github.com/repos/${config.repository}/issues`).pipe(
-        githubHeaders,
-        HttpClientRequest.bearerToken(Redacted.value(config.token)),
-        HttpClientRequest.bodyJsonUnsafe(issue),
+    const response = yield* Issues.create({ ...repositoryParams(config), ...issue }).pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.filterStatus(scopedClient, (status) => status === 201),
       ),
+      Retry.none,
     );
-    if (response.status !== 201) return;
-    const rawIssue = yield* response.json;
-    const { number } = yield* Schema.decodeUnknownEffect(GitHubIssueNumber)(rawIssue);
+    const { number } = yield* Schema.decodeEffect(GitHubIssueNumber)(response);
     return {
       issueNumber: number,
       issueUrl: `https://github.com/${config.repository}/issues/${number}`,
       title: issue.title,
     } satisfies FeedbackIssue;
   },
+  (effect, _client, config) =>
+    Effect.provideService(
+      effect,
+      Credentials,
+      Effect.succeed({
+        token: config.token,
+        apiBaseUrl: DEFAULT_API_BASE_URL,
+        userAgent: DEFAULT_USER_AGENT,
+      }),
+    ),
   Effect.scoped,
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
   Effect.timeout("60 seconds"),

@@ -202,9 +202,14 @@ Core gap G7 (section 9, resolved): audit entries show "X via <client name>" for 
 
 Limits run in the edge before auth where possible, keyed as stated. Breaches answer `429 RateLimited{retryAfterSeconds}` plus `Retry-After`.
 
+When a REST request reaches a quota check and the counter is available, the response exposes `RateLimit` and `RateLimit-Policy` to permitted browser origins. Both fields use the [IETF RateLimit draft](https://www.ietf.org/archive/id/draft-ietf-httpapi-ratelimit-headers-12.html) syntax. For example, `RateLimit: "api-key";a=599;w=60` reports the requests still available after this request and the seconds until the oldest counted request expires. `RateLimit-Policy: "api-key";q=600;w=60` gives the policy's quota and full window in seconds.
+
+When both credential and endpoint limits are checked, the fields report the one with fewer requests remaining. A tie favors the longer wait until the quota starts to recover. A 429 identifies the policy that denied the request and uses the same wait for `Retry-After`. If an applicable counter fails open, an admitted response omits quota fields. Responses with quota fields default to `Cache-Control: no-store` and preserve existing cache directives on responses other than 429.
+
 | Surface | Key | Limit |
 |---|---|---|
 | `/api/auth/*` sign-up, sign-in, magic link, password reset | IP and email | Better Auth `rateLimit`: 5 per minute per email, 20 per minute per IP |
+| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared across all three endpoints |
 | `GET /api/v1/bot-protection/challenges/{scope}` | IP | 30 per minute |
 | `GET /api/v1/registry/companies/{ico}`, `POST .../contacts/from-ico` | user | 20 per minute (protects ARES) |
 | `POST /api/v1/themes/resolve`, `POST .../branding/preview-pdf` | user | 60 and 30 per minute |

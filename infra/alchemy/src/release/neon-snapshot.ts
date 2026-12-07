@@ -36,6 +36,46 @@ const newestFirst = Order.make<typeof Snapshot.Type>((left, right) =>
 );
 const prefix = "kvitbit-release-";
 
+const waitForSnapshotOperation = (
+  call: ReturnType<typeof neonRequest>,
+  project_id: string,
+  operation_id: string,
+) =>
+  call(Neon.getProjectOperation({ project_id, operation_id }), "get snapshot operation").pipe(
+    Effect.flatMap(operationStatus),
+    Effect.flatMap(({ operation }) =>
+      operation.status === "finished"
+        ? Effect.void
+        : failure("Neon snapshot operation has not finished"),
+    ),
+    Effect.retry({ schedule: Schedule.spaced("2 seconds"), times: 30 }),
+  );
+
+const pruneReleaseSnapshots = Effect.fn(function* (
+  call: ReturnType<typeof neonRequest>,
+  { project, branch }: { readonly project: string; readonly branch: string },
+  keepCount: number,
+  keepId?: string,
+) {
+  const { snapshots } = yield* call(
+    Neon.listSnapshots({ project_id: project }),
+    "list snapshots",
+  ).pipe(Effect.flatMap(listSnapshots));
+  const older = Arr.filter(
+    snapshots,
+    (entry) =>
+      entry.id !== keepId &&
+      entry.source_branch_id === branch &&
+      Str.startsWith(entry.name, prefix),
+  );
+  yield* Effect.forEach(
+    Arr.drop(Arr.sort(older, newestFirst), keepCount),
+    (entry) =>
+      call(Neon.deleteSnapshot({ project_id: project, snapshot_id: entry.id }), "delete snapshot"),
+    { discard: true, concurrency: 1 },
+  );
+});
+
 export function makeNeonSnapshots(options: {
   readonly project: string;
   readonly branch: string;
@@ -51,6 +91,11 @@ export function makeNeonSnapshots(options: {
       if (!Number.isSafeInteger(options.retention) || options.retention < 1) {
         return yield* failure("Neon snapshot retention must be a positive integer");
       }
+      // Free projects need their single manual snapshot slot cleared before creation.
+      if (options.retention === 1) {
+        yield* pruneReleaseSnapshots(call, options, 0);
+      }
+
       const now = yield* Clock.currentTimeMillis;
       const name = `${prefix}${release.releaseId}-${now}`;
       const { snapshot, operations } = yield* call(
@@ -61,37 +106,15 @@ export function makeNeonSnapshots(options: {
         return yield* failure("Neon returned an unexpected snapshot");
       }
 
-      for (const operation of operations) {
-        const status = call(
-          Neon.getProjectOperation({ project_id, operation_id: operation.id }),
-          "get snapshot operation",
-        ).pipe(
-          Effect.flatMap(operationStatus),
-          Effect.flatMap(({ operation: state }) =>
-            state.status === "finished"
-              ? Effect.void
-              : failure("Neon snapshot operation has not finished"),
-          ),
-        );
-        yield* status.pipe(Effect.retry({ schedule: Schedule.spaced("2 seconds"), times: 30 }));
-      }
-
-      const { snapshots } = yield* call(Neon.listSnapshots({ project_id }), "list snapshots").pipe(
-        Effect.flatMap(listSnapshots),
-      );
-      const older = Arr.filter(
-        snapshots,
-        (entry) =>
-          entry.id !== snapshot.id &&
-          entry.source_branch_id === options.branch &&
-          Str.startsWith(entry.name, prefix),
-      );
       yield* Effect.forEach(
-        Arr.drop(Arr.sort(older, newestFirst), options.retention - 1),
-        (entry) =>
-          call(Neon.deleteSnapshot({ project_id, snapshot_id: entry.id }), "delete snapshot"),
+        operations,
+        ({ id }) => waitForSnapshotOperation(call, project_id, id),
         { discard: true, concurrency: 1 },
       );
+
+      if (options.retention > 1) {
+        yield* pruneReleaseSnapshots(call, options, options.retention - 1, snapshot.id);
+      }
     }),
   };
 }

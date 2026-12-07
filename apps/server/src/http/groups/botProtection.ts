@@ -1,6 +1,6 @@
 /** `botProtection` group handler (http-mcp-contracts 2.6, 3.5.1): ALTCHA v2 challenge issuance. */
 import { BotProtection } from "@kvitbit/adapters/altcha";
-import { AltchaChallenge, Api, RateLimited } from "@kvitbit/api-contract";
+import { AltchaChallenge, Api } from "@kvitbit/api-contract";
 import { Unavailable } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import { HttpConfig } from "../config";
 import { compact } from "../conventions";
 import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { clientIp } from "../edge/request";
 
 export const BotProtectionGroupLive = HttpApiBuilder.group(
@@ -26,10 +27,11 @@ export const BotProtectionGroupLive = HttpApiBuilder.group(
       Effect.fnUntraced(function* ({ params }) {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const ip = clientIp(request, config);
-        const decision = yield* limiter.consume(`bot-challenge:${ip}`, RATE_LIMITS.botChallenge);
-        if (!decision.allowed) {
-          return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
-        }
+        yield* consumeRestRateLimit(
+          limiter,
+          { name: "bot-challenge", rule: RATE_LIMITS.botChallenge },
+          ip,
+        );
 
         const challenge = yield* botProtection
           .issue(params.scope)
