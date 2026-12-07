@@ -539,7 +539,11 @@ test.each([201, 503])("feedback stops after repository lookup returns %i", async
 
   const response = await submit(ownerHeaders());
   expect(response.status).toBe(502);
-  expect(await response.text()).toBe("");
+  expect(await response.json()).toEqual({
+    _tag: "BadGateway",
+    code: "BadGateway",
+    message: expect.any(String),
+  });
   expect(upstream).toHaveBeenCalledTimes(1);
   const lookup = upstreamRequest();
   expect(lookup.method).toBe("GET");
@@ -552,7 +556,11 @@ test("feedback rejects issue creation with a valid issue number and status 200",
 
   const response = await submit(ownerHeaders());
   expect(response.status).toBe(502);
-  expect(await response.text()).toBe("");
+  expect(await response.json()).toEqual({
+    _tag: "BadGateway",
+    code: "BadGateway",
+    message: expect.any(String),
+  });
   expect(upstream).toHaveBeenCalledTimes(3);
   expect(upstreamRequest().method).toBe("POST");
 });
