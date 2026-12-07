@@ -261,6 +261,34 @@ docker compose logs -f kvitbit
 - [llms.txt for agents](${origin}/llms.txt)
 - [Kvitbit on GitHub](${githubOrgUrl})`;
 
+// Same lines as commandReference in apps/web/src/page/public/cli.etsx.
+const commandReference = Arr.join(
+  [
+    "kvitbit config set [--api-key <key> | --api-key-stdin] [--workspace <uuid>] [--base-url <url>]",
+    "kvitbit config show",
+    "kvitbit config clear",
+    "kvitbit workspaces get [<id>]",
+    "kvitbit registry lookup <ico>",
+    "kvitbit contacts list [--search <text>] [--kind customer|supplier]",
+    "kvitbit contacts get <id>",
+    "kvitbit contacts create [field flags] [--input <json|@file>] [--idempotency-key <key>]",
+    "kvitbit contacts from-ico <ico> [--kind customer|supplier]",
+    "kvitbit contacts update <id> --if-match <revision> [field flags] [--input <json|@file>]",
+    "kvitbit contacts archive <id>",
+    "kvitbit documents list [--kind <kind>] [--status <status>] [--contact <id>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--search <text>]",
+    "kvitbit documents get <id>",
+    "kvitbit documents create --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit documents issue <draft-id> --if-match <revision> [--input <json|@file>] [--idempotency-key <key>]",
+    "kvitbit documents issue --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit expenses list [--incomplete]",
+    "kvitbit expenses get <id>",
+    "kvitbit expenses create --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit expenses update <id> --if-match <revision> --input <json|@file>",
+    "kvitbit expenses delete <id> --if-match <revision>",
+  ],
+  "\n",
+);
+
 /** Mirrors apps/web/src/page/public/cli.etsx; keep both in step with packages/cli. */
 const cliDocs = (
   origin: string,
@@ -283,7 +311,7 @@ The CLI authenticates with an API key of the form \`kvb_<id>_<secret>\`. Create 
 
 Each key belongs to one workspace, so the CLI also needs that workspace's UUID. Set it with \`kvitbit config set --workspace <uuid>\`, the \`KVITBIT_WORKSPACE_ID\` variable, or the \`--workspace\` flag.
 
-\`kvitbit config set\` saves your settings to \`~/.config/kvitbit/config.json\`. When \`XDG_CONFIG_HOME\` is set, it uses \`$XDG_CONFIG_HOME/kvitbit/config.json\` instead. The file has mode \`0600\`, so only your user can read it.
+\`kvitbit config set\` saves your settings to \`~/.config/kvitbit/config.json\`. When \`XDG_CONFIG_HOME\` is set, it uses \`$XDG_CONFIG_HOME/kvitbit/config.json\` instead. The file has mode \`0600\`, so only your user can read it. To keep the key out of your shell history, pipe it in with \`--api-key-stdin\` instead of \`--api-key\`.
 
 \`\`\`sh
 kvitbit config set --api-key kvb_<id>_<secret> --workspace <workspace-uuid>
@@ -294,7 +322,7 @@ Environment variables:
 
 - \`KVITBIT_API_KEY\`: API key.
 - \`KVITBIT_WORKSPACE_ID\`: Workspace UUID.
-- \`KVITBIT_BASE_URL\`: Server address, \`https://kvitbit.com\` by default. Change it for a self-hosted server or a local sandbox.
+- \`KVITBIT_BASE_URL\`: Server address, \`https://kvitbit.com\` by default. Change it for a self-hosted server or a local sandbox. Every request carries the API key, so the address must use \`https://\`. Plain \`http://\` works only for localhost, such as \`http://localhost:8080\`.
 
 Global flags apply to a single command:
 
@@ -314,10 +342,27 @@ Every command works in the workspace that the API key belongs to.
 - \`kvitbit documents list | get | create | issue\`: List and show invoices and other documents, create a draft, and issue it. Issuing assigns the document number.
 - \`kvitbit expenses list | get | create | update | delete\`: List, show, create, update, and delete expenses.
 
+Run any command with \`--help\` to see its flags. List commands take \`--limit\` and \`--cursor\`, and print the cursor of the next page when there is one.
+
+\`\`\`text
+${commandReference}
+\`\`\`
+
+\`--input\` takes the request body in the API's JSON format, inline or as \`@path/to/file.json\`. The CLI checks it against the API schema before sending it. The contact field flags (\`--name\`, \`--ico\`, \`--dic\`, \`--email\`, \`--phone\`, \`--street\`, \`--city\`, \`--postal-code\`, \`--country\`, \`--kind\`) override the same fields from \`--input\`.
+
+Updates, deletes, and issuing a draft need \`--if-match\` with the record's current \`revision\`, which \`get\` prints. If someone changed the record since you read it, the write fails with exit code \`4\` and nothing is overwritten.
+
+\`documents issue <id>\` issues a draft. Without an id, it takes a new document in \`--input\`, the same JSON as \`documents create\`, and issues it in one step.
+
 \`\`\`sh
 kvitbit registry lookup 27082440
 kvitbit contacts from-ico 27082440
 kvitbit documents list --json
+\`\`\`
+
+\`\`\`sh
+kvitbit documents create --input @invoice.json --json
+kvitbit documents issue <draft-id> --if-match <revision>
 \`\`\`
 
 ## Scripting and exit codes
@@ -328,8 +373,10 @@ With \`--json\`, commands print JSON that a script or \`jq\` can parse. The exit
 - \`1\`: Unexpected error.
 - \`2\`: Usage error, invalid input, or missing configuration.
 - \`3\`: Authentication or authorization error (HTTP 401 or 403).
-- \`4\`: Not found or conflict (HTTP 404, 409, or 412).
+- \`4\`: Not found or conflict (HTTP 404, 409, 412, or 428).
 - \`5\`: Rate limit, server, or network error (HTTP 429, 5xx, or transport).
+
+A create or issue that ends with exit code \`5\` may still have reached the server, and running it again can create a second record. So \`contacts create\`, \`documents create\`, \`documents issue\`, and \`expenses create\` take \`--idempotency-key\` with a value you choose (8 to 128 letters, digits, \`-\` or \`_\`; a UUID works). Repeat the same command with the same key within 24 hours, and the server answers with the first result instead of creating again.
 
 ## Resources
 

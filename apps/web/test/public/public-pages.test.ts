@@ -444,6 +444,16 @@ describe("CLI page", () => {
         "kvitbit contacts list | get | create | from-ico | update | archive",
         "kvitbit documents list | get | create | issue",
         "kvitbit expenses list | get | create | update | delete",
+        "--api-key-stdin",
+        "http://localhost:8080",
+        'id="commands-reference"',
+        "kvitbit contacts update &lt;id&gt; --if-match &lt;revision&gt;",
+        "kvitbit expenses update &lt;id&gt; --if-match &lt;revision&gt; --input",
+        "kvitbit expenses delete &lt;id&gt; --if-match &lt;revision&gt;",
+        "kvitbit documents issue &lt;draft-id&gt; --if-match &lt;revision&gt;",
+        "kvitbit documents create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
+        "kvitbit expenses create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
+        "--idempotency-key",
         'href="/developers#api-keys"',
         'href="/developers"',
         'href="/api/v1/docs"',
@@ -462,7 +472,7 @@ describe("CLI page", () => {
     }
     for (const text of [
       "HTTP 401 or 403",
-      "HTTP 404, 409, or 412",
+      "HTTP 404, 409, 412, or 428",
       "HTTP 429, 5xx, or transport",
     ]) {
       expect(page.html).toContain(text);

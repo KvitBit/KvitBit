@@ -36,12 +36,14 @@ const local = copy({
       "Každý klíč patří jednomu pracovnímu prostoru, takže CLI potřebuje i UUID tohoto prostoru. Nastavíte ho přes kvitbit config set --workspace <uuid>, proměnnou KVITBIT_WORKSPACE_ID nebo přepínač --workspace.",
     configFile:
       "Příkaz kvitbit config set uloží údaje do ~/.config/kvitbit/config.json. Když je nastavená proměnná XDG_CONFIG_HOME, použije místo toho $XDG_CONFIG_HOME/kvitbit/config.json. Soubor má práva 0600, takže ho čte jen váš uživatel.",
+    configStdin:
+      "Aby klíč nezůstal v historii shellu, předejte ho na standardní vstup přepínačem --api-key-stdin místo --api-key.",
     configCaption: "Uložení klíče a pracovního prostoru",
     configEnv: "Proměnné prostředí:",
     envKey: "API klíč.",
     envWorkspace: "UUID pracovního prostoru.",
     envBaseUrl:
-      "Adresa serveru, výchozí je https://kvitbit.com. Změňte ji pro vlastní instalaci nebo lokální sandbox.",
+      "Adresa serveru, výchozí je https://kvitbit.com. Změňte ji pro vlastní instalaci nebo lokální sandbox. Každý požadavek nese API klíč, proto adresa musí používat https://. Prosté http:// projde jen pro localhost, třeba http://localhost:8080.",
     configFlags: "Globální přepínače platí pro jeden příkaz:",
     flagKey: "API klíč.",
     flagWorkspace: "UUID pracovního prostoru.",
@@ -57,7 +59,17 @@ const local = copy({
     cmdDocuments:
       "Vypíše a zobrazí faktury a další doklady, založí koncept a vystaví ho. Vystavení přidělí číslo dokladu.",
     cmdExpenses: "Vypíše, zobrazí, založí, upraví a smaže náklady.",
+    commandsHelp:
+      "Přepínače každého příkazu vypíše --help. Výpisy berou --limit a --cursor a vypíšou kurzor další stránky, pokud nějaká je.",
+    referenceCaption: "Všechny příkazy a jejich přepínače",
+    commandsInput:
+      "--input přijímá tělo požadavku ve formátu JSON podle API, přímo nebo jako @cesta/k/souboru.json. CLI ho před odesláním ověří proti schématu API. Přepínače polí kontaktu (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) přepíšou stejná pole z --input.",
+    commandsRevision:
+      "Úprava, smazání a vystavení konceptu vyžadují --if-match s aktuální revizí záznamu (pole revision), kterou vypíše get. Pokud záznam mezitím někdo změnil, zápis skončí návratovým kódem 4 a nic se nepřepíše.",
+    commandsIssue:
+      "documents issue <id> vystaví koncept. Bez ID vezme z --input nový doklad ve stejném JSON jako documents create a rovnou ho vystaví.",
     commandsCaption: "Příklad: firma z ARES jako kontakt",
+    issueCaption: "Příklad: založení konceptu faktury a jeho vystavení",
     scriptingTitle: "Skripty a návratové kódy",
     scriptingJson:
       "S přepínačem --json vypisují příkazy JSON, který zpracujete ve skriptu nebo v jq. Podle návratového kódu skript pozná, co selhalo:",
@@ -65,8 +77,10 @@ const local = copy({
     exit1: "Neočekávaná chyba.",
     exit2: "Chybné použití, neplatný vstup nebo chybějící nastavení.",
     exit3: "Chyba ověření nebo oprávnění (HTTP 401 nebo 403).",
-    exit4: "Záznam nenalezen nebo konflikt (HTTP 404, 409 nebo 412).",
+    exit4: "Záznam nenalezen nebo konflikt (HTTP 404, 409, 412 nebo 428).",
     exit5: "Limit požadavků, chyba serveru nebo sítě (HTTP 429, 5xx nebo přenos).",
+    scriptingRetry:
+      "Založení nebo vystavení, které skončí kódem 5, mohlo na server přesto dorazit a opakování může vytvořit druhý záznam. Příkazy contacts create, documents create, documents issue a expenses create proto berou --idempotency-key s hodnotou, kterou zvolíte (8 až 128 písmen, číslic, - nebo _; poslouží i UUID). Spusťte stejný příkaz se stejným klíčem do 24 hodin a server odpoví prvním výsledkem, místo aby záznam založil znovu.",
     resourcesTitle: "Odkazy",
     developers: "Vývojářský portál: API klíče, oprávnění a limity",
     apiReference: "Interaktivní reference API",
@@ -92,12 +106,14 @@ const local = copy({
       "Each key belongs to one workspace, so the CLI also needs that workspace's UUID. Set it with kvitbit config set --workspace <uuid>, the KVITBIT_WORKSPACE_ID variable, or the --workspace flag.",
     configFile:
       "kvitbit config set saves your settings to ~/.config/kvitbit/config.json. When XDG_CONFIG_HOME is set, it uses $XDG_CONFIG_HOME/kvitbit/config.json instead. The file has mode 0600, so only your user can read it.",
+    configStdin:
+      "To keep the key out of your shell history, pipe it in with --api-key-stdin instead of --api-key.",
     configCaption: "Save the key and workspace",
     configEnv: "Environment variables:",
     envKey: "API key.",
     envWorkspace: "Workspace UUID.",
     envBaseUrl:
-      "Server address, https://kvitbit.com by default. Change it for a self-hosted server or a local sandbox.",
+      "Server address, https://kvitbit.com by default. Change it for a self-hosted server or a local sandbox. Every request carries the API key, so the address must use https://. Plain http:// works only for localhost, such as http://localhost:8080.",
     configFlags: "Global flags apply to a single command:",
     flagKey: "API key.",
     flagWorkspace: "Workspace UUID.",
@@ -113,7 +129,17 @@ const local = copy({
     cmdDocuments:
       "List and show invoices and other documents, create a draft, and issue it. Issuing assigns the document number.",
     cmdExpenses: "List, show, create, update, and delete expenses.",
+    commandsHelp:
+      "Run any command with --help to see its flags. List commands take --limit and --cursor, and print the cursor of the next page when there is one.",
+    referenceCaption: "Every command with its flags",
+    commandsInput:
+      "--input takes the request body in the API's JSON format, inline or as @path/to/file.json. The CLI checks it against the API schema before sending it. The contact field flags (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) override the same fields from --input.",
+    commandsRevision:
+      "Updates, deletes, and issuing a draft need --if-match with the record's current revision, which get prints. If someone changed the record since you read it, the write fails with exit code 4 and nothing is overwritten.",
+    commandsIssue:
+      "documents issue <id> issues a draft. Without an id, it takes a new document in --input, the same JSON as documents create, and issues it in one step.",
     commandsCaption: "Example: add a company from ARES as a contact",
+    issueCaption: "Example: create a draft invoice and issue it",
     scriptingTitle: "Scripting and exit codes",
     scriptingJson:
       "With --json, commands print JSON that a script or jq can parse. The exit code tells a script what failed:",
@@ -121,8 +147,10 @@ const local = copy({
     exit1: "Unexpected error.",
     exit2: "Usage error, invalid input, or missing configuration.",
     exit3: "Authentication or authorization error (HTTP 401 or 403).",
-    exit4: "Not found or conflict (HTTP 404, 409, or 412).",
+    exit4: "Not found or conflict (HTTP 404, 409, 412, or 428).",
     exit5: "Rate limit, server, or network error (HTTP 429, 5xx, or transport).",
+    scriptingRetry:
+      "A create or issue that ends with exit code 5 may still have reached the server, and running it again can create a second record. So contacts create, documents create, documents issue, and expenses create take --idempotency-key with a value you choose (8 to 128 letters, digits, - or _; a UUID works). Repeat the same command with the same key within 24 hours, and the server answers with the first result instead of creating again.",
     resourcesTitle: "Resources",
     developers: "Developer portal: API keys, scopes, and rate limits",
     apiReference: "Interactive API reference",
@@ -158,6 +186,42 @@ const commandsExample = Arr.join(
     "kvitbit registry lookup 27082440",
     "kvitbit contacts from-ico 27082440",
     "kvitbit documents list --json",
+  ],
+  "\n",
+);
+
+// Same lines as commandReference in apps/server/src/http/site/pages.ts.
+const commandReference = Arr.join(
+  [
+    "kvitbit config set [--api-key <key> | --api-key-stdin] [--workspace <uuid>] [--base-url <url>]",
+    "kvitbit config show",
+    "kvitbit config clear",
+    "kvitbit workspaces get [<id>]",
+    "kvitbit registry lookup <ico>",
+    "kvitbit contacts list [--search <text>] [--kind customer|supplier]",
+    "kvitbit contacts get <id>",
+    "kvitbit contacts create [field flags] [--input <json|@file>] [--idempotency-key <key>]",
+    "kvitbit contacts from-ico <ico> [--kind customer|supplier]",
+    "kvitbit contacts update <id> --if-match <revision> [field flags] [--input <json|@file>]",
+    "kvitbit contacts archive <id>",
+    "kvitbit documents list [--kind <kind>] [--status <status>] [--contact <id>] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--search <text>]",
+    "kvitbit documents get <id>",
+    "kvitbit documents create --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit documents issue <draft-id> --if-match <revision> [--input <json|@file>] [--idempotency-key <key>]",
+    "kvitbit documents issue --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit expenses list [--incomplete]",
+    "kvitbit expenses get <id>",
+    "kvitbit expenses create --input <json|@file> [--idempotency-key <key>]",
+    "kvitbit expenses update <id> --if-match <revision> --input <json|@file>",
+    "kvitbit expenses delete <id> --if-match <revision>",
+  ],
+  "\n",
+);
+
+const issueExample = Arr.join(
+  [
+    "kvitbit documents create --input @invoice.json --json",
+    "kvitbit documents issue <draft-id> --if-match <revision>",
   ],
   "\n",
 );
@@ -251,6 +315,7 @@ const configSection = ({ locale }: PageContext): Markup => (
       </p>,
       <p>{local(locale, "configWorkspace")}</p>,
       <p>{local(locale, "configFile")}</p>,
+      <p>{local(locale, "configStdin")}</p>,
       <CodeBlock
         id="config-example"
         caption={local(locale, "configCaption")}
@@ -271,11 +336,21 @@ const commandsSection = ({ locale }: PageContext): Markup => (
     items={[
       <p>{local(locale, "commandsIntro")}</p>,
       <Terms locale={locale} entries={commands} />,
+      <p>{local(locale, "commandsHelp")}</p>,
+      <CodeBlock
+        id="commands-reference"
+        caption={local(locale, "referenceCaption")}
+        code={commandReference}
+      />,
+      <p>{local(locale, "commandsInput")}</p>,
+      <p>{local(locale, "commandsRevision")}</p>,
+      <p>{local(locale, "commandsIssue")}</p>,
       <CodeBlock
         id="commands-example"
         caption={local(locale, "commandsCaption")}
         code={commandsExample}
       />,
+      <CodeBlock id="issue-example" caption={local(locale, "issueCaption")} code={issueExample} />,
     ]}
   />
 );
@@ -284,7 +359,11 @@ const scriptingSection = ({ locale }: PageContext): Markup => (
   <Section
     id="scripting"
     heading={local(locale, "scriptingTitle")}
-    items={[<p>{local(locale, "scriptingJson")}</p>, <Terms locale={locale} entries={exitCodes} />]}
+    items={[
+      <p>{local(locale, "scriptingJson")}</p>,
+      <Terms locale={locale} entries={exitCodes} />,
+      <p>{local(locale, "scriptingRetry")}</p>,
+    ]}
   />
 );
 
