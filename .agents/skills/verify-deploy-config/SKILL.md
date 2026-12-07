@@ -47,7 +47,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/resources/foundation.ts` looks up the two pre-provisioned Google OAuth secrets for normal production deploys and grants access to the Cloud Run service account.
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
-If `git diff cc1e062f -- <those paths>` is non-empty, run the check.
+If `git diff 842f665a -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -100,6 +100,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 - Sync commit `a4bcdf18` (updated). Added the typed edge provider, Cloudflare preflight, origin secret binding, and encrypted state. Credential tests cover ordinary rollback to Cloudflare and cutover. The staged graph retains the serving Cloudflare revision's origin-secret grant and serves no traffic to the untagged GCP candidate. The runtime matrix and workflow credential cases pass on Bun 1.4.2. Removing the production Cloudflare secret requirement and broadening the Cloudflare account ID validator each failed the new oracle.
 
 - Sync commit `4ee6b516` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
+- Sync commit `842f665a` (in sync: `resolveOAuthPair` drops a redundant `rawClientSecret === undefined` check flagged by Biome 2.6.9; `hasSecret` already implies it; deploy-config and OAuth checks pass).
 - Sync commit `cc1e062f`. The runtime and workflow preflight checks passed after merging the Node 24 action updates with the contraction preflight changes.
 - Sync commit `c603068c`. The deployment config matrices and Google OAuth checks passed at the audit revision.
 - Sync commit `d1cdd5fa`. The Alchemy entry point changed how it wraps GCS state. It still loads and validates stack configuration through the same path. The deploy-config and Google OAuth checks passed after the change.
