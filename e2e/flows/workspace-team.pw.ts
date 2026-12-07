@@ -51,9 +51,14 @@ interface Invite {
 const openGuestContext = (browser: Browser, e2e: E2EEnvironment): Promise<BrowserContext> =>
   browser.newContext({ baseURL: e2e.baseUrl, locale: "en-US" });
 
-/** Server-rendered buttons are inert until the ui-sdk elements upgrade and the page hydrates. */
+// Server-rendered controls are inert until hydration; registerUiSdk then defines each element
+// from its own chunk (apps/web/src/ui/sdk.ts), so wait for every element the flow drives.
+const drivenElements = ["ui-button", "ui-checkbox", "ui-menu", "ui-select"];
+
 const waitForHydration = async (page: Page) => {
-  await expect(page.locator("ui-button:defined").first()).toBeAttached();
+  await page.evaluate(async (names) => {
+    await Promise.all(names.map((name) => customElements.whenDefined(name)));
+  }, drivenElements);
 };
 
 const gotoAndHydrate = async (page: Page, path: string) => {
@@ -217,7 +222,7 @@ const acceptBySignUp = async (page: Page, invite: Invite, email: string, slug: s
   await expect(page).toHaveURL((url) => url.pathname === `/w/${slug}`, { timeout: 30_000 });
 };
 
-/** The dialog closes before its request settles, so wait for the request the UI sends. */
+/** A confirm dialog can close before its request settles, so wait for the response the UI gets. */
 const confirmInDialog = async (page: Page, dialogId: string, button: string, endpoint: RegExp) => {
   const dialog = page.locator(dialogId);
   await expect(dialog).toBeVisible();
@@ -302,10 +307,11 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
         const pending = teamTable(ownerPage, "Pending invitations");
 
         await inviteMember(ownerPage, adminEmail, "admin");
-        adminInvite = await inviteFromMail(mailpit, adminEmail, ws1Name);
-        // Within the 60 s resend cooldown (C6) the server keeps the emailed token valid.
+        // Resent within the 60 s cooldown (C6), the server sends nothing and keeps the token,
+        // so the first email's link must still accept in 2.5.
         await rowFor(pending, adminEmail).getByTestId(resendTestId).click();
         await expectToast(ownerPage, "Invitation resent");
+        adminInvite = await inviteFromMail(mailpit, adminEmail, ws1Name);
 
         await inviteMember(ownerPage, revokedEmail, "accountant");
         const revoked = await inviteFromMail(mailpit, revokedEmail, ws1Name);
@@ -360,7 +366,9 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
           root.locator('ui-select-item[value="accountant"]'),
         );
         await expectToast(ownerPage, "Role updated");
-        await expect(rowFor(members, adminEmail)).toContainText("Admin");
+        // Closed selects keep every option in the DOM, so read the selected value's label.
+        await expect(row.locator("ui-select-value")).toHaveText("Accountant");
+        await expect(rowFor(members, adminEmail).locator("ui-select-value")).toHaveText("Admin");
 
         await row.getByTestId(removeMemberTestId).click();
         await confirmInDialog(
@@ -407,6 +415,7 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
 
         await ownerPage.goto("/", { waitUntil: "domcontentloaded" });
         await expect(ownerPage).toHaveURL((url) => url.pathname === `/w/${ws2}`);
+        await waitForHydration(ownerPage);
         const switcher = await switcherOn(ownerPage, ws2Name);
         await switcher.click();
         await expect(ownerPage.getByRole("menu")).toBeVisible();
