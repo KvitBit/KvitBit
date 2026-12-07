@@ -187,6 +187,20 @@ export const switchedDigest = (change: {
   return mode === "daily" || mode === "weekly" ? mode : null;
 };
 
+const DIGEST_KINDS: ReadonlyArray<DigestKind> = ["daily", "weekly"];
+
+/** The digest kinds of the user's enabled email topics (user preference or any override). */
+export const digestKindsInUse = Effect.fn("digestKindsInUse")(function* (userId: UserId) {
+  const user = yield* (yield* NotificationsRepo).preferencesOfUser(userId);
+  const overrides = yield* (yield* NotificationSettingsRepo).overridesOfUser(userId);
+  return EffectArray.filter(DIGEST_KINDS, (kind) =>
+    EffectArray.some(
+      [...user, ...overrides],
+      (p) => p.channel === "email" && p.enabled && p.digestMode === kind,
+    ),
+  );
+});
+
 /**
  * The kinds among `kinds` the user has no email topic in yet (user preference or any override).
  * Only a first topic restarts that digest's schedule (its first digest waits for the next slot);
@@ -197,14 +211,8 @@ export const firstDigestKinds = Effect.fn("firstDigestKinds")(function* (
   kinds: ReadonlyArray<DigestKind>,
 ) {
   if (kinds.length === 0) return [];
-  const user = yield* (yield* NotificationsRepo).preferencesOfUser(userId);
-  const overrides = yield* (yield* NotificationSettingsRepo).overridesOfUser(userId);
-  const inUse = (kind: DigestKind) =>
-    EffectArray.some(
-      [...user, ...overrides],
-      (p) => p.channel === "email" && p.enabled && p.digestMode === kind,
-    );
-  return EffectArray.filter(EffectArray.dedupe(kinds), (k) => !inUse(k));
+  const inUse = yield* digestKindsInUse(userId);
+  return EffectArray.filter(EffectArray.dedupe(kinds), (k) => !inUse.includes(k));
 });
 
 /**

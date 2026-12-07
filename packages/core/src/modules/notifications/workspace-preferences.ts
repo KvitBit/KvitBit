@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import { orUnavailable } from "../../shared/errors";
 import { CoreStore } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
+import { armDigests } from "./digests";
 import { isMandatory, PERSONAL_CHANNELS, refusedChange } from "./inbox";
 import { NotificationsRepo } from "./repo";
 import { resolvePreference, storedDigestMode } from "./settings";
@@ -33,6 +34,7 @@ import {
   switchedDigest,
   type WorkspacePreferenceRecord,
 } from "./settings-repo";
+import type { NotificationTimers } from "./timers";
 
 export interface WorkspacePreferenceView {
   readonly topic: AlertTopic;
@@ -142,12 +144,12 @@ const switchedKinds = (
 export const WorkspaceAlertPreferencesLive: Layer.Layer<
   WorkspaceAlertPreferences,
   never,
-  CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+  CoreStore | NotificationsRepo | NotificationSettingsRepo | NotificationTimers | WorkspacesRepo
 > = Layer.effect(
   WorkspaceAlertPreferences,
   Effect.gen(function* () {
     const context = yield* Effect.context<
-      CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+      CoreStore | NotificationsRepo | NotificationSettingsRepo | NotificationTimers | WorkspacesRepo
     >();
     const get = Effect.fn("WorkspaceAlertPreferences.get")(function* (caller: Caller) {
       const member = yield* memberOf(caller);
@@ -182,6 +184,8 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
             concurrency: 1,
           });
           yield* restartDigests(member.userId, fresh, at);
+          // Re-arm from the saved state: a dropped override can bring a digest kind back.
+          yield* armDigests(member.userId, at);
         }),
       );
       return yield* viewsOf(member);

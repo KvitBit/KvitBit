@@ -48,6 +48,13 @@ export {
   type WorkspacePreferenceRecord,
 } from "./settings-repo";
 export { NOTIFICATION_RETENTION_MILLIS, NotificationRetry } from "./steps";
+export {
+  type DigestWake,
+  NotificationTimers,
+  NotificationTimersMemory,
+  type StartedNotificationTimer,
+  StartedNotificationTimers,
+} from "./timers";
 export { TOPIC_POLICY, type TopicPolicy } from "./topics";
 export {
   type WebhookDeliveryStatus,

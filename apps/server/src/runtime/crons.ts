@@ -1,19 +1,23 @@
 /**
  * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core/runtime` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
- * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
+ * - `recurringSweep`: daily safety net, `RecurringIssuance.sweep` starting
+ *   `RecurringIssuanceWorkflow` under the wake's key (dedupes against a pending or finished wake)
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
  * - `outboxReconcile`: `deliveryJob.reconcileStaleDeliveries` + `recurringJob.reconcilePendingSends`
  *   + stale `running` exports + stale `pending` invitations + stale Member Alert events and
  *   notification deliveries (ADR-0009)
- * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
- *   90-day TTL of notifications, finished alert events and ended System Notices
- * - `addressBookProbe`: starts `AddressBookProbeWorkflow` for each BYO address book due a probe
+ * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups, the
+ *   90-day TTL of notifications, finished alert events and ended System Notices, and the daily
+ *   quiet-hours release and digest safety net (`notificationDigestSweep`, ADR-0011)
+ * - `addressBookProbe`: daily safety net that (re)starts `AddressBookProbeWorkflow` wakes for BYO
+ *   address books due a probe within the next day
  *
- * plus the server-local `notificationDigestSweep` (ADR-0011), registered outside `cronSpecs`.
+ * Probes, quiet-hours releases and digests otherwise run as exact-time workflow wakes started
+ * after commit (`AddressBookProbeJobs`, `NotificationTimers`).
  */
 
-import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
+import { cronSpecs, cronsLayer } from "@kvitbit/adapters/jobs";
 import { FxFixings, ReportsModule } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
@@ -34,13 +38,14 @@ import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import * as ClusterCron from "effect/cluster/ClusterCron";
+import * as MessageStorage from "effect/cluster/MessageStorage";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -48,23 +53,54 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
+import { pruneCompletedWorkflow } from "./wakeRetention";
 import {
   AddressBookProbeWorkflow,
   DataExportWorkflow,
+  DigestWakeWorkflow,
   MemberInvitationWorkflow,
+  NotificationReleaseWorkflow,
   RecurringIssuanceWorkflow,
 } from "./workflows";
+
+/** Completed exact-time wake executions past retention (every wake re-checks state, J3a). */
+const pruneCompletedWakes = (completedBefore: number) =>
+  Effect.all(
+    [
+      pruneCompletedWorkflow(AddressBookProbeWorkflow, completedBefore),
+      pruneCompletedWorkflow(NotificationReleaseWorkflow, completedBefore),
+      pruneCompletedWorkflow(DigestWakeWorkflow, completedBefore),
+      pruneCompletedWorkflow(RecurringIssuanceWorkflow, completedBefore),
+    ],
+    { concurrency: 1, discard: true },
+  );
 
 /** Default staleness threshold for OutboxReconcile (2 minutes, rule J1a). */
 const DEFAULT_RECONCILE_STALE_MS = 2 * 60 * 1000;
 
 /** Default retention window for `request_log` rows (24 hours, rule J3a). */
 export const DEFAULT_REQUEST_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+/** Default retention window for completed `ClusterCron` rows (24 hours; max `skipIfOlderThan` is 6 h). */
+export const DEFAULT_CLUSTER_CRON_RETENTION_MS = 24 * 60 * 60 * 1000;
+const CLUSTER_CRON_PRUNE_BATCH_SIZE = 1000;
 const ATTACHMENT_STAGING_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Retired ClusterCrons whose persisted history housekeeping still prunes. The 30-minute
+ * notification digest sweep became exact-time wakes plus housekeeping's daily pass.
+ */
+const RETIRED_CLUSTER_CRON_NAMES: ReadonlyArray<string> = ["kvitbit/notification-digest-sweep"];
+
+/** Persisted entity types for all Kvitbit ClusterCrons (none use `calculateNextRunFromPrevious`). */
+const CLUSTER_CRON_ENTITY_TYPES: ReadonlyArray<string> = Arr.map(
+  [...Arr.map(Rec.values(cronSpecs), (spec) => spec.name), ...RETIRED_CLUSTER_CRON_NAMES],
+  (name) => `ClusterCron/${name}`,
+);
 
 interface CronHandlerOptions {
   readonly staleThresholdMs?: number | undefined;
   readonly requestLogRetentionMs?: number | undefined;
+  readonly clusterCronRetentionMs?: number | undefined;
 }
 
 const recurringSweep = Effect.gen(function* () {
@@ -76,23 +112,27 @@ const recurringSweep = Effect.gen(function* () {
         workspaceId: decision.workspaceId,
         scheduleId: decision.scheduleId,
         occurrence: decision.occurrence,
+        revision: decision.revision,
       },
       { discard: true, detached: true },
     ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine), Effect.asVoid),
   );
 });
 
-/** Starts one `AddressBookProbeWorkflow` per due book (keyed `bookId:probeAttempt`). */
+/**
+ * Daily safety net: (re)starts the wake of every book due within the next day, keyed
+ * `bookId:probeAttempt:dueAtMs` like the after-commit start, so a running wake is not duplicated
+ * and a lost start (or a book in outage before wakes existed) gets one.
+ */
 export const addressBookProbeSweep = Effect.gen(function* () {
   const engine = yield* WorkflowEngine.WorkflowEngine;
   const due = yield* AddressBookProbe.dueProbes();
   yield* Effect.forEach(
     due,
-    (row) =>
-      AddressBookProbeWorkflow.execute(
-        { workspaceId: row.workspaceId, bookId: row.bookId, probeAttempt: row.probeAttempt },
-        { discard: true, detached: true },
-      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine)),
+    (wake) =>
+      AddressBookProbeWorkflow.execute(wake, { discard: true, detached: true }).pipe(
+        Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
+      ),
     { concurrency: 1, discard: true },
   );
 });
@@ -287,7 +327,52 @@ const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
   yield* reconcileInvitations(sql, cutoffIso, nowMs);
 });
 
-const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: number) {
+const pruneClusterCronHistory = Effect.fnUntraced(function* (completedBefore: number) {
+  const storage = yield* MessageStorage.MessageStorage;
+  yield* Effect.forEach(
+    CLUSTER_CRON_ENTITY_TYPES,
+    (entityType) =>
+      storage
+        .deleteProcessed({
+          entityType,
+          completedBefore,
+          limit: CLUSTER_CRON_PRUNE_BATCH_SIZE,
+        })
+        .pipe(
+          Effect.repeat({ while: (deleted) => deleted >= CLUSTER_CRON_PRUNE_BATCH_SIZE }),
+          Effect.catchCause((cause) =>
+            Cause.hasInterrupts(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Housekeeping: cluster cron history purge failed", cause).pipe(
+                  Effect.annotateLogs({ entityType }),
+                ),
+          ),
+        ),
+    { concurrency: 1, discard: true },
+  );
+});
+
+const logSweepFailure = (step: string) => (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterrupts(cause)
+    ? Effect.interrupt
+    : Effect.logWarning(`NotificationDigestSweep: ${step} failed`, cause);
+
+/**
+ * Daily safety net under housekeeping (ADR-0011): quiet-hours release, then due digests, which
+ * also re-arm every digest user's wake chain. Each step logs its own failure so a failed release
+ * never blocks digests.
+ */
+export const notificationDigestSweep = Effect.gen(function* () {
+  yield* alertSteps
+    .releaseDeferred()
+    .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
+  yield* sendDigests().pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("digests")));
+});
+
+const runHousekeeping = Effect.fnUntraced(function* (
+  requestLogRetentionMs: number,
+  clusterCronRetentionMs: number,
+) {
   const sql = yield* SqlClient.SqlClient;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
@@ -312,6 +397,9 @@ const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: numb
           : Effect.logWarning("Housekeeping: notification purge failed", cause),
       ),
     );
+
+  // 1b. Quiet-hours releases and digests a lost wake missed (ADR-0011); logs its own failures
+  yield* notificationDigestSweep;
 
   // 1c. System Notices ended more than 90 days ago (ADR-0009)
   yield* sql`
@@ -348,6 +436,17 @@ const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: numb
     WHERE (existing.views, existing.downloads) IS DISTINCT FROM (EXCLUDED.views, EXCLUDED.downloads)
   `;
 
+  // 4. Completed ClusterCron messages & replies past retention (prevents unbounded cluster_* growth)
+  yield* pruneClusterCronHistory(nowMs - clusterCronRetentionMs);
+  // 4b. Completed exact-time wake executions past the same retention
+  yield* pruneCompletedWakes(nowMs - clusterCronRetentionMs).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.logWarning("Housekeeping: wake workflow purge failed", cause),
+    ),
+  );
+
   const inventory = yield* AttachmentInventory;
   const blobs = yield* BlobStorage;
   yield* inventory.olderThan(nowMs - ATTACHMENT_STAGING_GRACE_MS).pipe(
@@ -377,41 +476,10 @@ export const makeCronHandlers = (options: CronHandlerOptions = {}) =>
     outboxReconcile: reconcileOutbox(options.staleThresholdMs ?? DEFAULT_RECONCILE_STALE_MS),
     housekeeping: runHousekeeping(
       options.requestLogRetentionMs ?? DEFAULT_REQUEST_LOG_RETENTION_MS,
+      options.clusterCronRetentionMs ?? DEFAULT_CLUSTER_CRON_RETENTION_MS,
     ),
     addressBookProbe: addressBookProbeSweep,
   }) as const;
-
-const logSweepFailure = (step: string) => (cause: Cause.Cause<unknown>) =>
-  Cause.hasInterrupts(cause)
-    ? Effect.interrupt
-    : Effect.logWarning(`NotificationDigestSweep: ${step} failed`, cause);
-
-/**
- * Quiet-hours release, then due digests (ADR-0011). Each step logs its own failure so a failed
- * release never blocks digests.
- */
-export const notificationDigestSweep = Effect.gen(function* () {
-  yield* alertSteps
-    .releaseDeferred()
-    .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
-  yield* sendDigests().pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("digests")));
-});
-
-/** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */
-export const notificationDigestSweepSpec: CronSpec = {
-  name: "kvitbit/notification-digest-sweep",
-  expression: "*/5 * * * *",
-  timeZone: "Europe/Prague",
-  skipIfOlderThan: Duration.minutes(10),
-  purpose: "Release due quiet-hours deferrals, then send due daily and weekly digest emails.",
-};
-
-const notificationDigestSweepLive = ClusterCron.make({
-  name: notificationDigestSweepSpec.name,
-  cron: parseCron(notificationDigestSweepSpec),
-  execute: notificationDigestSweep,
-  skipIfOlderThan: notificationDigestSweepSpec.skipIfOlderThan,
-});
 
 const previewSweepLoopLive = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -447,8 +515,6 @@ const previewSweepLoopLive = Layer.effectDiscard(
 );
 
 /** Live ClusterCrons layer with production defaults (plus optional preview fast-sweep loop). */
-export const CronsLive = Layer.mergeAll(
-  cronsLayer(makeCronHandlers()),
-  notificationDigestSweepLive,
-  previewSweepLoopLive,
-).pipe(Layer.provide(AttachmentInventoryLive));
+export const CronsLive = Layer.mergeAll(cronsLayer(makeCronHandlers()), previewSweepLoopLive).pipe(
+  Layer.provide(AttachmentInventoryLive),
+);

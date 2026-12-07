@@ -1727,6 +1727,26 @@ describe("Pure-Alchemy Compute Engine runner pool (#908)", () => {
     expect(vm.tags).toEqual([names.runnerTag]);
   });
 
+  test("runner count reaches the Cloud Run server and every runner as KVITBIT_RUNNER_COUNT", () => {
+    for (const runnerCount of [1, 3]) {
+      const config = { ...sampleProdConfig(), runnerCount };
+      const countOf = (vars: ReadonlyArray<{ readonly name: string; readonly value: string }>) =>
+        Arr.findFirst(vars, (v) => v.name === "KVITBIT_RUNNER_COUNT").pipe(
+          Option.map((v) => v.value),
+        );
+      const server = serverPlainEnv({
+        config,
+        buckets: {
+          blobsBucket: config.blobsBucket,
+          mobileAssetsBucket: config.mobileAssetsBucket,
+        },
+      });
+      const runner = runnerPlainEnv({ config, blobsBucket: config.blobsBucket });
+      expect(countOf(server)).toEqual(Option.some(String(runnerCount)));
+      expect(countOf(runner)).toEqual(Option.some(String(runnerCount)));
+    }
+  });
+
   test("startup script configures COS host iptables, /bin/bash reconciler invocation (noexec-safe), systemd digest+config reconciliation, backoff retries, and S5 runner DB secrets", async () => {
     const config = sampleProdConfig();
     const script = buildRunnerStartupScript();

@@ -125,6 +125,24 @@ export const digestSlot = ({
   return localInstant(localDay(at, timeZone, -back), DIGEST_HOUR * 60, timeZone);
 };
 
+/**
+ * The first digest slot strictly after `at`: 08:00 local on the next day (daily) or on the next
+ * Monday (weekly). Steps whole local days, so a DST change keeps the slot at 08:00 local.
+ */
+export const nextDigestSlot = ({
+  kind,
+  timeZone,
+  at,
+}: {
+  readonly kind: DigestKind;
+  readonly timeZone: string;
+  readonly at: string;
+}): string => {
+  const latest = digestSlot({ kind, timeZone, at });
+  const days = kind === "daily" ? 1 : 7;
+  return localInstant(localDay(latest, timeZone, days), DIGEST_HOUR * 60, timeZone);
+};
+
 /** The slot to claim when the digest is due at `at`, else null. */
 export const dueDigest = ({
   kind,

@@ -6,6 +6,12 @@ import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import { BlobKey } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
+import * as MachineId from "effect/cluster/MachineId";
+import * as MessageStorage from "effect/cluster/MessageStorage";
+import * as ShardingConfig from "effect/cluster/ShardingConfig";
+import * as Snowflake from "effect/cluster/Snowflake";
+import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
+import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -17,20 +23,23 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import { PgliteTestDatabase } from "../../src/persistence";
-import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
-import { NotificationsRepoSql } from "../../src/persistence/repos/notifications";
-import { DEFAULT_REQUEST_LOG_RETENTION_MS, makeCronHandlers } from "../../src/runtime/crons";
+import {
+  DEFAULT_CLUSTER_CRON_RETENTION_MS,
+  DEFAULT_REQUEST_LOG_RETENTION_MS,
+  makeCronHandlers,
+} from "../../src/runtime/crons";
 import {
   AttachmentInventory,
   gcsAttachmentInventory,
   localAttachmentInventory,
 } from "../../src/wiring/attachmentInventory";
+import { SqlTestCore } from "../persistence/conformance/sqlCore";
 
-/** Pglite plus the SQL store and notifications repo the notification purge uses. */
-const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql).pipe(
-  Layer.provideMerge(PgliteTestDatabase),
-);
+/**
+ * The core on SQL persistence over PGlite: the notification purge and the daily release and
+ * digest pass run through it.
+ */
+const Database = SqlTestCore();
 
 const ExportJobs = Layer.succeed(RuntimeExportJobs, {
   purgeExpired: Effect.succeed(0),
@@ -121,6 +130,7 @@ test("housekeeping retains consumed confirmations through the request-log replay
       Effect.provide([
         Database,
         ExportJobs,
+        MessageStorage.layerNoop,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
       ]),
@@ -175,6 +185,7 @@ test("housekeeping collects only old uncommitted attachments and rolls up closed
       Effect.provide([
         Database,
         ExportJobs,
+        MessageStorage.layerNoop,
         LocalDiskBlobStorage.layer({ root }),
         localAttachmentInventory(root),
       ]),
@@ -212,10 +223,116 @@ test("housekeeping deletes System Notices ended more than 90 days ago", async ()
       Effect.provide([
         Database,
         ExportJobs,
+        MessageStorage.layerNoop,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
       ]),
     ),
   );
   expect(kept).toEqual(["Open", "Recent"]);
+}, 30_000);
+
+test("housekeeping prunes old processed ClusterCron history while keeping recent, pending, and workflow rows", async () => {
+  const SqlClusterStorage = SqlMessageStorage.layer.pipe(
+    Layer.provideMerge(Database),
+    Layer.provide([Digest.layerWebCrypto, ShardingConfig.layer()]),
+  );
+  const kept = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* Clock.currentTimeMillis;
+      const snowflakeAt = (offsetMs: number, sequence: number) =>
+        String(
+          Snowflake.make({
+            timestamp: now + offsetMs,
+            machineId: MachineId.make(0),
+            sequence,
+          }),
+        );
+      const oldOffset = -DEFAULT_CLUSTER_CRON_RETENTION_MS - 60_000;
+      const recentOffset = -60_000;
+
+      const fixtures = [
+        {
+          id: snowflakeAt(oldOffset, 1),
+          replyId: snowflakeAt(oldOffset, 2),
+          messageId: "ClusterCron/kvitbit/outbox-reconcile/old/run/",
+          entityType: "ClusterCron/kvitbit/outbox-reconcile",
+          processed: true,
+        },
+        {
+          id: snowflakeAt(oldOffset, 3),
+          replyId: snowflakeAt(oldOffset, 4),
+          messageId: "ClusterCron/kvitbit/notification-digest-sweep/old/run/",
+          entityType: "ClusterCron/kvitbit/notification-digest-sweep",
+          processed: true,
+        },
+        {
+          id: snowflakeAt(recentOffset, 1),
+          replyId: snowflakeAt(recentOffset, 2),
+          messageId: "ClusterCron/kvitbit/outbox-reconcile/recent/run/",
+          entityType: "ClusterCron/kvitbit/outbox-reconcile",
+          processed: true,
+        },
+        {
+          id: snowflakeAt(oldOffset, 5),
+          replyId: null,
+          messageId: "ClusterCron/kvitbit/outbox-reconcile/pending/run/",
+          entityType: "ClusterCron/kvitbit/outbox-reconcile",
+          processed: false,
+        },
+        {
+          id: snowflakeAt(oldOffset, 6),
+          replyId: snowflakeAt(oldOffset, 7),
+          messageId: "Workflow/kvitbit/DocumentDelivery/old/run/",
+          entityType: "Workflow/kvitbit/DocumentDelivery",
+          processed: true,
+        },
+      ];
+
+      for (const row of fixtures) {
+        yield* sql`
+          INSERT INTO cluster_messages
+            (id, message_id, shard_id, entity_type, entity_id, kind, tag, processed, request_id, last_reply_id)
+          VALUES
+            (${row.id}::bigint, ${row.messageId}, 'default:1', ${row.entityType}, 'entity', 0, 'run',
+              ${row.processed}, ${row.id}::bigint, ${row.replyId}::bigint)
+        `;
+        if (row.replyId !== null) {
+          yield* sql`
+            INSERT INTO cluster_replies (id, kind, request_id, payload, acked)
+            VALUES (${row.replyId}::bigint, 0, ${row.id}::bigint, '{"_tag":"Success","value":null}', false)
+          `;
+        }
+      }
+
+      yield* makeCronHandlers().housekeeping;
+
+      const messages = yield* sql<{ readonly message_id: string }>`
+        SELECT message_id FROM cluster_messages ORDER BY message_id
+      `;
+      const replies = yield* sql<{ readonly cnt: string }>`
+        SELECT count(*)::text AS cnt FROM cluster_replies
+      `;
+      return {
+        messages: Arr.map(messages, ({ message_id }) => message_id),
+        replyCount: Number(replies[0]?.cnt ?? "0"),
+      };
+    }).pipe(
+      Effect.provide([
+        SqlClusterStorage,
+        ExportJobs,
+        MemoryBlobStorage.layer,
+        Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
+      ]),
+    ),
+  );
+  expect(kept).toEqual({
+    messages: [
+      "ClusterCron/kvitbit/outbox-reconcile/pending/run/",
+      "ClusterCron/kvitbit/outbox-reconcile/recent/run/",
+      "Workflow/kvitbit/DocumentDelivery/old/run/",
+    ],
+    replyCount: 2,
+  });
 }, 30_000);

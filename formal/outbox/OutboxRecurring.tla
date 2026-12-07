@@ -1,7 +1,7 @@
 --------------------------- MODULE OutboxRecurring ---------------------------
 (***************************************************************************)
 (* Recurring issuance and its delivery outbox (core-ports 7.2, 7.3, J1-J4), *)
-(* at sync commit 154383a.                                                  *)
+(* at sync commit 154383a; line references refreshed at 206a1d2a.         *)
 (*                                                                         *)
 (* One schedule with autoSend, occurrences 1..N, all due. Recurring job    *)
 (* executions run on Workers; each delivery has one workflow execution     *)
@@ -10,15 +10,16 @@
 (* external call of the real code; the comments name it.                   *)
 (*                                                                         *)
 (* Paths are under packages/core/src/:                                      *)
-(*   modules/recurring/issuance.ts   issue 239-312, send 315-359, run 363, *)
-(*                                   pendingSends 393, sweep 410          *)
-(*   modules/documents/deliveries/send.ts   insert queued row 210,         *)
-(*                                   afterCommit(jobs.start) 242          *)
-(*   modules/documents/deliveries/steps.ts  claim 73, dispatch 101,         *)
-(*                                   record 139-160, giveUp 175, deliver 188 *)
-(*                                   reconcileStaleDeliveries 208          *)
-(*   store/memory.ts   frames: afterCommit kept only on commit 162-168,     *)
-(*                     drained after the outermost commit 180-197          *)
+(*   modules/recurring/issuance.ts   issueLocked 324-406, sendLocked     *)
+(*                                   408-451, run 225, pendingSends 258,  *)
+(*                                   sweep 290, check 280 (wakeups.ts)    *)
+(*   modules/documents/deliveries/send.ts   insert queued row 244,         *)
+(*                                   afterCommit(jobs.start) 296          *)
+(*   modules/documents/deliveries/steps.ts  claim 105, dispatch 135,        *)
+(*                                   record 177, giveUp 213, deliver 228   *)
+(*                                   reconcileStaleDeliveries 252          *)
+(*   store/memory.ts   frames: transaction 136, afterCommit passed to the  *)
+(*                     parent only on commit 250, drainAfterCommit 260     *)
 (*                                                                         *)
 (* The flags in the base config describe the code at 154383a, including    *)
 (* DeliveryReconcile (reconcileStaleDeliveries, J1a); before 154383a core   *)
@@ -38,14 +39,14 @@ CONSTANTS
   MaxSmtpFail,  \* provider failures (not accepted, unknown, rejected)
   MaxAttempts,  \* dispatch attempts per execution before giveUp
   \* guards of the real code (TRUE = present at 154383a)
-  LockSchedule,       \* issuance.ts:244/320 repo.lockSchedule row lock
-  CasAdvance,         \* issuance.ts:303-307 updateSchedule(.., schedule.revision)
-  UniqueLink,         \* issuance.ts:268-273 links.link, unique documents(schedule_id, occurrence)
-  ReplayGuard,        \* issuance.ts:246-248 an issued run is returned, not re-issued
-  StartAfterCommit,   \* send.ts:242 afterCommit(jobs.start), memory.ts:162-197
-  DeliveryReconcile,  \* steps.ts:208 reconcileStaleDeliveries, restart queued/sending (J1a)
-  RecurringReconcile, \* issuance.ts:393 pendingSends, rerun `run` (J1a)
-  SendReplayGuard,    \* issuance.ts:326-332 only a pending run sends; a queued one replays
+  LockSchedule,       \* issuance.ts:331/415 repo.lockSchedule row lock
+  CasAdvance,         \* issuance.ts:400-403 updateSchedule(.., schedule.revision)
+  UniqueLink,         \* issuance.ts:368-369 links.link, unique documents(schedule_id, occurrence)
+  ReplayGuard,        \* issuance.ts:333 an issued run is returned, not re-issued
+  StartAfterCommit,   \* send.ts:296 afterCommit(jobs.start), memory.ts drainAfterCommit
+  DeliveryReconcile,  \* steps.ts:252 reconcileStaleDeliveries, restart queued/sending (J1a)
+  RecurringReconcile, \* issuance.ts:258 pendingSends, rerun `run` (J1a)
+  SendReplayGuard,    \* issuance.ts:421-425 only a pending run sends; a queued one replays
   AdvanceBy,          \* occurrences next_occurrence moves per issue (occurrenceAfter: 1)
   \* breaks (FALSE in the base)
   ClaimFailsQueued,   \* claim marks a queued delivery failed without sending
@@ -129,8 +130,8 @@ ForgetRead(w) ==
   /\ seenRev' = [seenRev EXCEPT ![w] = 0]
 
 (***************************************************************************)
-(* Recurring job: issue transaction (issuance.ts:239-312). Begin = the     *)
-(* transaction takes the schedule row lock (244) and reads the run (245)   *)
+(* Recurring job: issue transaction (issuance.ts:324-406). Begin = the     *)
+(* transaction takes the schedule row lock (331) and reads the run (332)   *)
 (* and the schedule (eligibility 250-253). Commit = the writes. With the    *)
 (* lock held nothing changes in between, so Begin+Commit is the one real    *)
 (* transaction; without the lock (mutant) the read can be stale.           *)
@@ -144,23 +145,28 @@ Begin(w, o) ==
   /\ seenNext' = [seenNext EXCEPT ![w] = next]
   /\ seenRev' = [seenRev EXCEPT ![w] = rev]
 
-\* RecurringSweep tick (issuance.ts:410, sweep.ts decideDue): starts the
-\* RecurringIssuance workflow for the schedule's next occurrence.
+\* A start for the schedule's next occurrence: the exact-time wake that the
+\* last schedule write requested after commit (wakeups.ts requestWake; its
+\* `check` found the schedule still at that occurrence and revision), or
+\* the daily RecurringSweep tick (issuance.ts:290, sweep.ts decideDue), which
+\* starts the same workflow key and is the safety net for a lost wake.
 SweepStart(w) ==
   /\ next \in Occs
   /\ Begin(w, next)
   /\ UNCHANGED <<next, rev, docs, run, delVars, budgets>>
 
 \* A duplicate or stale start (a workflow retry, a second sweep tick that
-\* read an older next_occurrence, a concurrent run): any occurrence already
-\* reached. Bounded by MaxDupes.
+\* read an older next_occurrence, a wake whose `check` passed before a
+\* concurrent advance, a concurrent run): any occurrence already reached.
+\* `check` only ends a wake early (Superseded), so it adds no start.
+\* Bounded by MaxDupes.
 DupStart(w, o) ==
   /\ dupes < MaxDupes /\ o \in Occs /\ o <= next
   /\ Begin(w, o)
   /\ dupes' = dupes + 1
   /\ UNCHANGED <<next, rev, docs, run, delVars, crashes, smtpFails>>
 
-\* OutboxReconcile -> RecurringIssuance.pendingSends (issuance.ts:393,
+\* OutboxReconcile -> RecurringIssuance.pendingSends (issuance.ts:258,
 \* repo.ts pendingSendRuns): an issued run whose send is still pending is
 \* rerun with `run` (it replays the issue and sends only).
 ReconcileRecurring(w, o) ==
@@ -202,11 +208,11 @@ IssueCommit(w) ==
   /\ UNCHANGED <<delVars, budgets>>
 
 (***************************************************************************)
-(* Recurring job: send transaction (issuance.ts:315-359), one transaction  *)
+(* Recurring job: send transaction (issuance.ts:408-451), one transaction  *)
 (* under the schedule lock (320). A pending run calls Documents.send as a   *)
-(* savepoint (333): it inserts the queued delivery (send.ts:210) and        *)
-(* registers afterCommit(jobs.start) (send.ts:242); then the run records    *)
-(* send "queued" (351-355). A queued run replays (326-328).                *)
+(* savepoint (428): it inserts the queued delivery (send.ts:244) and        *)
+(* registers afterCommit(jobs.start) (send.ts:296); then the run records    *)
+(* send "queued" (448). A queued run replays (421-424).                     *)
 (***************************************************************************)
 SendCommit(w) ==
   LET o == occ[w] IN
@@ -273,9 +279,9 @@ CrashWorker(w) ==
 
 (***************************************************************************)
 (* DocumentDelivery execution of o's delivery: deliver = claim then        *)
-(* dispatch (steps.ts:188), retries, giveUp.                              *)
+(* dispatch (steps.ts:228), retries, giveUp.                              *)
 (***************************************************************************)
-\* steps.ts:73-98 claim: one transaction under the row lock. queued ->
+\* steps.ts:105-132 claim: one transaction under the row lock. queued ->
 \* sending; a sending row stays sending and is dispatched again (79-81:
 \* both are re-checked for J3, which holds in this model; deliver dispatches
 \* any non-terminal status); a terminal row ends the execution.
@@ -294,7 +300,7 @@ Claim(o) ==
           /\ UNCHANGED dstatus
   /\ UNCHANGED <<recVars, dcount, dout, dtry, smtp, calls, fwhy, started, budgets>>
 
-\* steps.ts:101-135 dispatch: reads the row (104); not sending -> returns;
+\* steps.ts:135-210 dispatch: reads the row (137); not sending -> returns;
 \* else EmailSender.send with idempotencyKey = delivery id (117). The
 \* provider accepts (ok), does not take it (not_accepted), rejects it, or
 \* reports outcome_unknown having taken it (unknown_sent) or not
@@ -312,7 +318,7 @@ Dispatch(o, out) ==
             /\ dpc' = [dpc EXCEPT ![o] = "record"]
   /\ UNCHANGED <<recVars, dstatus, dcount, dtry, fwhy, started, crashes, dupes>>
 
-\* steps.ts:139-171: the record transaction. Success -> sent (also over a
+\* steps.ts:177: the record transaction. Success -> sent (also over a
 \* failed row); rejected -> failed; not_accepted/outcome_unknown leave it sending
 \* and DeliveryRetry makes the Activity retry dispatch, or giveUp.
 Record(o) ==
@@ -337,7 +343,7 @@ Record(o) ==
          IF dout[o] = "rejected" /\ dstatus[o] = "sending" THEN "rejected" ELSE @]
   /\ UNCHANGED <<recVars, dcount, smtp, calls, started, budgets>>
 
-\* steps.ts:175-185 giveUp: sending -> failed once retries are exhausted.
+\* steps.ts:213-225 giveUp: sending -> failed once retries are exhausted.
 GiveUp(o) ==
   /\ dpc[o] = "giveup"
   /\ dstatus' = [dstatus EXCEPT ![o] = IF @ = "sending" THEN "failed" ELSE @]
@@ -361,7 +367,7 @@ CrashDelivery(o) ==
   /\ dtry' = [dtry EXCEPT ![o] = 0]
   /\ UNCHANGED <<recVars, dstatus, dcount, smtp, calls, fwhy, started, dupes, smtpFails>>
 
-\* J1a OutboxReconcile, steps.ts:208 reconcileStaleDeliveries: the cron
+\* J1a OutboxReconcile, steps.ts:252 reconcileStaleDeliveries: the cron
 \* selects queued and sending rows (repo.ts findStaleQueuedOrSending) and
 \* calls DeliveryJobs.start with the delivery id; the restarted body is
 \* steps.ts deliver. A start for a live execution attaches to it (J1), so

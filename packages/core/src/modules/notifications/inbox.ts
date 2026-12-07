@@ -26,9 +26,11 @@ import * as Str from "effect/String";
 import { orUnavailable } from "../../shared/errors";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
+import { armDigests } from "./digests";
 import type { NotificationRecord } from "./record";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
 import {
+  type DigestKind,
   defaultSettings,
   isClockTime,
   isTimeZone,
@@ -43,6 +45,7 @@ import {
   restartDigests,
   switchedDigest,
 } from "./settings-repo";
+import { NotificationTimers } from "./timers";
 import { TOPIC_POLICY } from "./topics";
 
 export interface InboxUser {
@@ -191,6 +194,7 @@ interface Deps {
   readonly store: CoreStore["Service"];
   readonly repo: NotificationsRepo["Service"];
   readonly settings: NotificationSettingsRepo["Service"];
+  readonly timers: NotificationTimers["Service"];
   readonly liveWorkspaces: (
     userId: UserId,
   ) => Effect.Effect<ReadonlyArray<WorkspaceId>, StoreUnavailable>;
@@ -329,18 +333,40 @@ const setPreferencesOp = (deps: Deps) =>
       Effect.provideService(NotificationsRepo, repo),
     );
     const at = yield* now;
-    const timing = { timeZone: patch.timeZone, quietHours: patch.quietHours };
     yield* store.transaction(
       Effect.gen(function* () {
         yield* Effect.forEach(changes, save, { discard: true, concurrency: 1 });
-        yield* restartDigests(user.userId, fresh, at).pipe(
-          Effect.provideService(NotificationSettingsRepo, settings),
-        );
-        if (hasTiming(patch)) yield* settings.saveTiming(user.userId, timing);
+        yield* saveDigestTiming(deps)(user.userId, patch, fresh, at);
       }),
     );
     return yield* loadView(deps, user.userId);
   }, orUnavailable);
+
+/** Restarts switched digests, saves timing and re-arms digest wakes; inside the transaction. */
+const saveDigestTiming = (deps: Deps) =>
+  Effect.fn("Inbox.saveDigestTiming")(
+    function* (
+      userId: UserId,
+      patch: PreferencesPatch,
+      fresh: ReadonlyArray<DigestKind>,
+      at: string,
+    ) {
+      yield* restartDigests(userId, fresh, at);
+      const timed = hasTiming(patch);
+      if (timed)
+        yield* deps.settings.saveTiming(userId, {
+          timeZone: patch.timeZone,
+          quietHours: patch.quietHours,
+        });
+      // Any change (a new kind, re-enabled topic, new timing) re-arms from the saved state; a wake
+      // already armed for the same slot dedupes by key.
+      yield* armDigests(userId, at);
+    },
+    Effect.provideService(CoreStore, deps.store),
+    Effect.provideService(NotificationsRepo, deps.repo),
+    Effect.provideService(NotificationSettingsRepo, deps.settings),
+    Effect.provideService(NotificationTimers, deps.timers),
+  );
 
 const liveIds = (
   rows: ReadonlyArray<{ readonly workspaceId: WorkspaceId; readonly removedAt: string | null }>,
@@ -352,7 +378,7 @@ const liveIds = (
 export const InboxLive: Layer.Layer<
   Inbox,
   never,
-  CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+  CoreStore | NotificationsRepo | NotificationSettingsRepo | NotificationTimers | WorkspacesRepo
 > = Layer.effect(
   Inbox,
   Effect.gen(function* () {
@@ -361,6 +387,7 @@ export const InboxLive: Layer.Layer<
       store: yield* CoreStore,
       repo: yield* NotificationsRepo,
       settings: yield* NotificationSettingsRepo,
+      timers: yield* NotificationTimers,
       liveWorkspaces: (userId) => Effect.map(workspaces.listMembershipsOfUser(userId), liveIds),
     };
     return Inbox.of({

@@ -6,10 +6,12 @@
 
 // Module test layers, memory repositories, fakes and their controls -------------------------
 export {
+  AddressBookProbeJobsMemory,
   AddressBooksRepoMemory,
   ContactsBackendRepoMemory,
   FakeRemoteBook,
   FakeRemoteBookLayer,
+  ScheduledProbeWakes,
   SecretBoxTest,
 } from "../modules/addressBooks";
 export { ContactsRepoMemory, ContactsTestLayer, FakeContactSeries } from "../modules/contacts";
@@ -38,7 +40,9 @@ export {
   AlertsTestLayer,
   NotificationSettingsRepoMemory,
   NotificationsRepoMemory,
+  NotificationTimersMemory,
   StartedAlertJobs,
+  StartedNotificationTimers,
 } from "../modules/notifications";
 export { NumberingSeriesRepoMemory, NumberingTestLayer } from "../modules/numbering";
 export {
@@ -53,6 +57,8 @@ export {
   FakeDocumentLinks,
   RecurringRepoMemory,
   RecurringTestLayer,
+  RecurringWakeupsMemory,
+  RequestedRecurringWakes,
 } from "../modules/recurring";
 export {
   ExportsRepoMemory,

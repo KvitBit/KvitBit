@@ -10,7 +10,8 @@
  * recorded start; a crash is a recorded start that is dropped, or a step that is not run.
  * ReconcileEvent and ReconcileDelivery are the real `reconcileStaleAlerts` past its threshold.
  * Quiet hours (ADR-0011) come from NotificationSettingsRepoMemory; Release is the real
- * `releaseDeferred` once TestClock passes the window end.
+ * `releaseDeferred`, as the fan-out's release wake (`NotificationTimers.release`, passing the
+ * window end) or housekeeping's daily pass (no argument).
  */
 
 import { describe, expect, test } from "bun:test";
@@ -20,7 +21,11 @@ import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { Alerts, StartedAlertJobs } from "../../packages/core/src/modules/notifications";
+import {
+  Alerts,
+  StartedAlertJobs,
+  StartedNotificationTimers,
+} from "../../packages/core/src/modules/notifications";
 import { PushDevicesRepo } from "../../packages/core/src/modules/notifications/devices-repo";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
 import { NotificationSettingsRepo } from "../../packages/core/src/modules/notifications/settings-repo";
@@ -464,7 +469,7 @@ describe("AlertFanout replay", () => {
       return job;
     });
 
-  test("FanoutRun(quiet), FanoutHook, DupDispatch, Claim(deferred untouched), ReconcileDelivery skips deferred, Release, ReleaseHook, Claim, Send(ok), Record", async () => {
+  test("FanoutRun(quiet), FanoutHook, DupDispatch, Claim(deferred untouched), ReconcileDelivery skips deferred, Release(wake), ReleaseHook, Claim, Send(ok), Record", async () => {
     await scenarioPush(
       Effect.gen(function* () {
         const job = yield* quietFanout("q1");
@@ -475,9 +480,11 @@ describe("AlertFanout replay", () => {
           WINDOW_END,
           WINDOW_END,
         ]);
-        // FanoutHook starts only queued rows.
+        // FanoutHook starts only queued rows; the deferred rows share one release wake.
         const v1 = yield* started;
         expect(v1).toEqual([]);
+        const timers = yield* Effect.flatMap(StartedNotificationTimers, Ref.get);
+        expect(timers).toEqual([{ _tag: "Release", deliverAfter: WINDOW_END }]);
         // DeferredNotSentEarly: a stray dispatch (DupDispatch) leaves the row deferred.
         for (const row of before.rows) {
           const v2 = yield* steps.deliver(row.workspaceId, row.id);
@@ -492,12 +499,13 @@ describe("AlertFanout replay", () => {
         // Not due yet: release moves nothing.
         const v4 = yield* steps.releaseDeferred();
         expect(v4).toEqual([]);
-        yield* TestClock.adjust("90 minutes");
-        const v5 = yield* steps.releaseDeferred();
+        // The release wake fires on a clock a minute behind: its own instant still counts.
+        yield* TestClock.adjust("89 minutes");
+        const v5 = yield* steps.releaseDeferred(WINDOW_END);
         expect(v5).toHaveLength(2);
         const jobs = yield* started;
         expect(EffectArray.map(jobs, (j) => j._tag)).toEqual(["Dispatch", "Dispatch"]);
-        // A second release pass finds nothing to move.
+        // Housekeeping's daily release pass finds nothing left to move.
         const v6 = yield* steps.releaseDeferred();
         expect(v6).toEqual([]);
         yield* drain;
@@ -518,7 +526,7 @@ describe("AlertFanout replay", () => {
         yield* TestClock.adjust("2 hours");
         const v7 = yield* steps.releaseDeferred();
         expect(v7).toHaveLength(2);
-        // The sweep dies after commit: its afterCommit starts never run.
+        // The release dies after commit: its afterCommit starts never run.
         yield* takeStarted;
         const queued = yield* rowsOf(job.workspaceId, job.id);
         expect(EffectArray.map(queued.rows, (r) => r.status)).toEqual(["queued", "queued"]);

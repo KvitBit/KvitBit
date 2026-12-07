@@ -1303,7 +1303,7 @@ import * as ClusterWorkflowEngine from "effect/cluster/ClusterWorkflowEngine"
 - J1a. **Reconcile reads intent state, not workflow history.** `OutboxReconcile` selects intent rows that are not terminal (`queued`, `sending`, `pending`) and older than a threshold, whatever `workflow_started_at` says, and re-executes them with the same key. If that execution already finished, the returned result is written back to the intent row. Workflow history may be pruned; intent rows are the record. For deliveries the threshold is measured from the row's last change (`updated_at`), which `claim` and every recorded dispatch attempt advance, so a job still working is not selected until it has been silent for the threshold. Core implements this half as `reconcileStaleDeliveries(olderThanMillis)` (modules/documents/deliveries/steps.ts) over `DeliveriesRepo.findStaleQueuedOrSending`: it calls `DeliveryJobs.start` with the delivery id for each row, and the restarted job runs `deliver`, so a queued row is re-checked (J3) and a `sending` row is dispatched again with the same provider key (J2). A start that still overlaps a live dispatch attaches to it by key; if it does not, the overlap can only send twice, which at-least-once delivery accepts. A start that finds a finished execution while the row is still `queued` or `sending` (the workflow failed after `claim` or after the provider call) must run `deliver` again, not only return the stored exit: the `DeliveryJobs` binding in apps/server owns this, for example by starting a new execution. The provider key stays the delivery id either way.
 - J2. **Every Activity that writes or sends is idempotent by key.** Effect memoizes completed Activity results, but a crash after the side effect and before the result is persisted replays the Activity. Writes therefore use the workflow key as a `requestKey` or a unique constraint, and email uses the delivery id as the provider idempotency key.
 - J3. **Content is snapshotted, eligibility is re-checked.** What a delivery sends (recipients, language, subject, and the `DocumentRenderModel` at the revision current when it was queued) is frozen on the `deliveries` row, so a retry after an edit sends the same content. Whether to send at all (document cancelled, reminder no longer due) is re-checked against current state just before dispatch.
-- J3a. **Retention.** Intent rows (`deliveries`, `invitations`, `schedule_runs`, documents' `schedule_id, occurrence`) are kept for the life of the Workspace; `exports` rows only until 7 days after they are ready. Request-log rows live 24 hours. Cluster message and workflow history retention follows the Effect storage defaults; nothing in core depends on old history.
+- J3a. **Retention.** Intent rows (`deliveries`, `invitations`, `schedule_runs`, documents' `schedule_id, occurrence`) are kept for the life of the Workspace; `exports` rows only until 7 days after they are ready. Request-log rows live 24 hours. Housekeeping deletes `cluster_*` history older than 24 hours for completed ClusterCron runs and for completed exact-time wake executions (AddressBookProbe, NotificationRelease, DigestWake, RecurringIssuance) with their durable-clock rows; a wake counts as completed only when `WorkflowEngine.poll` reports `Complete`, so a sleeping wake is never cut. A pruned wake key runs again if restarted, which is safe because every wake re-checks its row. Other workflow history follows the Effect storage defaults; nothing in core depends on old history.
 - J4. **No compensation in v1.** `Workflow.withCompensation` is reserved for Activities that create a reversible local reservation, and no v1 workflow has one. A numbered document is never un-issued (gapless numbering, no hard delete), and a sent email cannot be retracted. Failures instead mark the delivery `failed` or pause the schedule, both visible to users.
 - J5. **Workflows run as System.** Each workflow builds its `SystemCaller` for its Workspace and job, and calls module operations through the same internal code paths, so policy, audit and invariants apply.
 - J6. **Failure is data.** Expected failures end in a visible state (delivery `failed`, schedule paused). Only defects surface as workflow failures for operators.
@@ -1356,14 +1356,21 @@ export const PaymentReminders = Workflow.make("kvitbit/PaymentReminders", {
 //     ON CONFLICT DO NOTHING. No row inserted and none existing → end.
 //   Then execute DocumentDelivery with that id (its "claim" re-checks eligibility).
 
-/** One occurrence of a Recurring Schedule. */
+/** One occurrence of one revision of a Recurring Schedule: an exact-time wake. */
 export const RecurringIssuance = Workflow.make("kvitbit/RecurringIssuance", {
-  payload: { workspaceId: WorkspaceId, scheduleId: ScheduleId, occurrence: IsoDate },
-  idempotencyKey: ({ scheduleId, occurrence }) => `${scheduleId}:${occurrence}`,
-  success: DocumentId,
-  error: RecurringIssuanceFailed, // carries an IssueCode; the schedule is already paused
+  payload: { workspaceId: WorkspaceId, scheduleId: ScheduleId, occurrence: IsoDate, revision: Int },
+  // Every pause, resume, edit and advance bumps the revision, so a finished run (paused,
+  // superseded) never dedupes a later legitimate run of the same occurrence.
+  idempotencyKey: ({ scheduleId, occurrence, revision }) => `${scheduleId}:${occurrence}:${revision}`,
+  success: Literals(["issued", "paused", "skipped", "superseded"]),
 })
-// Started by: RecurringSweep. Steps:
+// Started by: RecurringWakeups.schedule after the commit of every write that leaves the schedule
+// attached, unpaused and with a next occurrence (create, edit, resume, health resume, advance),
+// and by the daily RecurringSweep safety net with the same key. Steps:
+//   sleepUntil 00:00 Europe/Prague on `occurrence` + 1 minute (durable clock, deliver_at).
+//   Activity "check": the schedule is still at `revision`, attached, unpaused and waiting for
+//                     `occurrence`, else end "superseded" without writing. A current wake woken
+//                     before the Prague date sleeps again; it never ends without issuing.
 //   Activity "issue": Documents issue from the template as System, requestKey
 //                     `recurring:${scheduleId}:${occurrence}`; documents(schedule_id, occurrence)
 //                     is UNIQUE, so a replay returns the existing document.
@@ -1407,12 +1414,14 @@ Crons are layers registered at the composition root. Their bodies only query and
 ```ts
 export const RecurringSweep = ClusterCron.make({
   name: "kvitbit/recurring-sweep",
-  cron: Cron.parseUnsafe("*/15 * * * *", "Europe/Prague"),
+  cron: Cron.parseUnsafe("5 0 * * *", "Europe/Prague"),
   execute: sweepDueSchedules,
-  // For each active schedule with next_occurrence <= today (Prague): start RecurringIssuance
-  // for that occurrence, or pause the schedule when it is more than 7 days late (section 4.8).
-  // One occurrence per schedule per tick; catch-up happens tick by tick.
-  skipIfOlderThan: Duration.hours(1),
+  // Daily safety net behind the exact-time wakes (a lost after-commit start, catch-up): for each
+  // active schedule with next_occurrence <= today (Prague), start RecurringIssuance under the
+  // wake's key `${scheduleId}:${occurrence}:${revision}` (it joins a pending or finished wake),
+  // or pause the schedule when it is more than 7 days late (section 4.8). One occurrence per
+  // schedule per tick; a further catch-up occurrence is woken by the advance.
+  skipIfOlderThan: Duration.hours(6),
 })
 
 export const CnbFixingWarmup = ClusterCron.make({
@@ -1424,22 +1433,43 @@ export const CnbFixingWarmup = ClusterCron.make({
 
 export const OutboxReconcile = ClusterCron.make({
   name: "kvitbit/outbox-reconcile",
-  cron: Cron.parseUnsafe("* * * * *", "UTC"),
+  cron: Cron.parseUnsafe("0 */6 * * *", "UTC"),
   execute: reconcileOutbox,
   // Re-executes DocumentDelivery for deliveries in queued or sending older than 2 min,
-  // MemberInvitation for pending invitations older than 2 min (current send epoch), and
-  // DataExport for running exports older than 2 min, with the same keys (rule J1a).
-  skipIfOlderThan: Duration.minutes(5),
+  // MemberInvitation for pending invitations older than 2 min (current send epoch),
+  // DataExport for running exports older than 2 min, and stale Member Alert events and
+  // notification deliveries, with the same keys (rule J1a). After-commit starts are the
+  // primary path, so this only bounds how long a lost start waits (up to 6 hours).
+  skipIfOlderThan: Duration.hours(6),
 })
 
 export const Housekeeping = ClusterCron.make({
   name: "kvitbit/housekeeping",
   cron: Cron.parseUnsafe("30 3 * * *", "Europe/Prague"),
   execute: housekeeping,            // request_log > 24 h, staged blobs > 24 h, share view rollups,
-                                    // export rows and ZIPs past expires_at
+                                    // export rows and ZIPs past expires_at, old ClusterCron history,
+                                    // then the daily quiet-hours release and digest pass (ADR-0011)
+  skipIfOlderThan: Duration.hours(6),
+})
+
+export const AddressBookProbe = ClusterCron.make({
+  name: "kvitbit/address-book-probe",
+  cron: Cron.parseUnsafe("15 4 * * *", "Europe/Prague"),
+  execute: addressBookProbeSweep,   // safety net: start the probe wake of every book whose
+                                    // nextProbeAt falls within the next 25 hours
   skipIfOlderThan: Duration.hours(6),
 })
 ```
+
+Address-book probes, quiet-hours releases and digests do not poll. Each runs as a workflow that sleeps on the durable clock until its instant and is started after the commit that sets that instant:
+
+| Wake | Started by | Key | At the instant |
+|---|---|---|---|
+| `AddressBookProbe` | every health write with a `nextProbeAt` (`AddressBookProbeJobs`) | `bookId:probeAttempt:dueAtMs` | `probeBook`, a no-op unless the row's `probeAttempt` and `nextProbeAt` still match |
+| `NotificationRelease` | fan-out of a `deferred` row (`NotificationTimers.release`) | `release:deliverAfterMs`, shared by rows with one window end | `releaseDeferred` up to that instant |
+| `DigestWake` | a first digest-mode topic, a timing change, and every digest wake (`NotificationTimers.digest`) | `digest:userId:kind:slotMs` | the user's digest, only if the slot is still the user's current one; then it arms the next slot while the user keeps the kind |
+
+A failed start is logged and recovered by a daily safety net: the `AddressBookProbe` cron for probes, and `Housekeeping`'s release and digest pass, which also re-arms each digest user's chain. A probe keyed only by `bookId:probeAttempt` could collide with a completed run after an edit resets `probeAttempt` to 0, so `dueAt` is part of the key.
 
 Lookups never depend on `CnbFixingWarmup`: `ExchangeRates` is read through the `fx_fixings` cache, so a missed warm-up only costs one CNB request.
 
@@ -1451,8 +1481,8 @@ Lookups never depend on `CnbFixingWarmup`: `ExchangeRates` is read through the `
 - S2. **Row locks plus revisions, no Cluster Entities in v1.** A mutation of an existing aggregate runs `SELECT … FOR UPDATE` on its row (scoped by `workspace_id`), checks `revision`, applies the change, bumps `revision`, and writes audit and request-log rows, all in one transaction at `READ COMMITTED`. Entities were rejected for v1: every edit would become a persisted cluster message with a hop from Cloud Run to a Compute Engine runner, which adds latency and Neon writes, and complicates read-your-writes and tests, while the row lock already serializes writers per document. An Entity can be introduced later behind the same module interface.
 - S3. **Numbering allocation.** `issue` upserts `numbering_counters(series_id, period)` and locks it with `FOR UPDATE` in the issue transaction, formats the next number with `Numbering.format`, skips reserved numbers, inserts the reservation and the number, and increments the counter. A rollback reverts both, so allocation leaves no gap. `number_reservations(workspace_id, kind, number)` is unique and insert-only: a number stays reserved after an override moves the document to another number (rule D4), so manual renumbering can leave a visible gap but never a reuse.
 - S4. **Lock order.** Lock the root document first, then dependent documents, then counters. `Payments.record` and `Documents.issueFinalInvoice` both lock the Proforma first. Deadlocks (`40P01`) and serialization failures (`40001`) are retried up to three times inside the module, then surface as `Unavailable{database}`.
-- S5. **Neon connections.** Application queries use Neon's pooled endpoint (PgBouncer in transaction mode, so no session state and no named prepared statements). Only runner processes open `SqlRunnerStorage`, over the direct endpoint, because Postgres runner storage holds session advisory locks (`effect/cluster/SqlRunnerStorage`). Migrations for domain and cluster tables run at deploy with an owner role; runtime processes use the DML-only storage layers that 4.1.4 provides. Self-hosted installs use one direct pool for everything.
-- S6. **Topology.** Hosted Compute Engine runners execute workflows and crons through `NodeClusterHttp`. Cloud Run API instances are clients only: `NodeClusterHttp` with `storage: "byo"`, `SqlMessageStorage` on the pooled endpoint, and in-memory `RunnerStorage`; they only start workflows with `discard: true`. Runners pick those messages up on their storage poll, so a start can wait up to the configured poll interval (10 s by default). Nothing user-facing waits on a workflow, so this latency is accepted pending a hosted proof. Self-hosted: one process with `SingleRunner.layer({ runnerStorage: "sql" })`. Module code is identical in all three.
+- S5. **Neon connections.** Application queries use Neon's pooled endpoint (PgBouncer in transaction mode, so no session state and no named prepared statements). Only runner processes open `SqlRunnerStorage`, over the direct endpoint, because Postgres runner storage holds session advisory locks (`effect/cluster/SqlRunnerStorage`). With one runner (`KVITBIT_RUNNER_COUNT=1`, the default) the runner keeps runners and shard locks in memory and writes `cluster_runners` only at boot (prune every other row, upsert its own) and shutdown, so it sends no heartbeats or lock queries. Migrations for domain and cluster tables run at deploy with an owner role; runtime processes use the DML-only storage layers that 4.1.4 provides. Self-hosted installs use one direct pool for everything.
+- S6. **Topology.** Hosted Compute Engine runners execute workflows and crons through `NodeClusterHttp`. Cloud Run API instances are clients only: `NodeClusterHttp` with `storage: "byo"`, `SqlMessageStorage` on the pooled endpoint, and a read-only `RunnerStorage` over `cluster_runners` (checked every minute; with one runner `last_heartbeat` is ignored and the table is read again only after the instance has persisted a send, so a warm idle instance kept up by uptime checks runs no SQL, while a send to a replaced runner's stale address heals at the next check); they only start workflows with `discard: true`. A start is persisted and pushed to the owning runner over HTTP. An instance does not finish starting until its first discovery that finds a runner (10 s cap), because a send with no known owner is only stored. In production and staging, an idle single runner runs no periodic SQL: its storage poll is 24 h, and after each storage read it arms one timer for the earliest `deliver_at` of an unclaimed row (durable sleeps, cron runs) or for an open claim (rechecked after 30 s, reclaimable at `last_read` + 10 min), with a 5 s floor; a failed lookup retries after a minute. It also reads storage once, 2 minutes after boot, for pushes a stale API instance dropped during a runner replacement. Several runners keep `SqlRunnerStorage` and 30-minute polls. With one runner, a replacement must stop the old runner before the new one starts, since both would claim every shard. Self-hosted: one process with `SingleRunner.layer({ runnerStorage: "sql" })`. Module code is identical in all three.
 - S7. **Tenancy.** Every domain table carries `workspace_id`, every query filters on the caller's Workspace, and composite foreign keys include `workspace_id` so a row cannot reference another Workspace's row.
 
 ---

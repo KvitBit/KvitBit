@@ -1,6 +1,7 @@
 /**
  * Recurring module, Templates part (core-ports 4.8, 5.6, 7.2, 7.3): Invoice Templates, their
- * Recurring Schedules, and the steps RecurringIssuance / RecurringSweep call. Reminders and
+ * Recurring Schedules, the steps RecurringIssuance / RecurringSweep call, and the
+ * `RecurringWakeups` starter port (./wakeups). Reminders and
  * deliveries live in the Documents module.
  *
  * - `TemplatesLive`: the domain `Templates` tag.
@@ -15,6 +16,7 @@ import { RecurringIssuanceLive } from "./issuance";
 import { FakeDocumentLinks } from "./links";
 import { RecurringRepoMemory } from "./repo";
 import { TemplatesLive } from "./service";
+import { RecurringWakeupsMemory } from "./wakeups";
 
 export type { DeliveryStatus } from "./deliveries";
 export { DeliveryStatusLookup, FakeDeliveryStatuses } from "./deliveries";
@@ -58,6 +60,17 @@ export {
   TemplateViewSchema,
   templateView,
 } from "./view";
+export type { RecurringWake, WakeStatus } from "./wakeups";
+export {
+  RecurringWakeups,
+  RecurringWakeupsMemory,
+  RequestedRecurringWakes,
+  WAKE_MARGIN_MS,
+  wakeDueAt,
+  wakeKey,
+  wakeOf,
+  wakeStatus,
+} from "./wakeups";
 
 /**
  * `Templates` + `RecurringIssuance` on the in-memory repo, fake delivery statuses and fake
@@ -71,6 +84,7 @@ export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanc
       FakeDeliveryStatuses.layer,
       FakeDocumentLinks.layer,
       AlertsTestLayer,
+      RecurringWakeupsMemory,
     ),
   ),
 );

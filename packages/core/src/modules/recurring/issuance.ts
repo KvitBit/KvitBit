@@ -53,6 +53,8 @@ import { dieOnUnique, RecurringRepo } from "./repo";
 import { documentInputOf } from "./service";
 import type { SweepDecision } from "./sweep";
 import { decideDue, isMissed, issueEligibility, occurrenceAfter, ruleOf } from "./sweep";
+import type { RecurringWake, WakeStatus } from "./wakeups";
+import { checkWake, RecurringWakeups, requestWake } from "./wakeups";
 
 /** Request key of the occurrence's issue (core-ports 7.2); also the workflow key's suffix. */
 export const occurrenceKey: {
@@ -137,6 +139,8 @@ export class RecurringIssuance extends Context.Service<
     readonly sweep: <E>(
       start: (caller: Caller, decision: SweepDecision) => Effect.Effect<void, E>,
     ) => Effect.Effect<ReadonlyArray<SweepDecision>, StepError>;
+    /** A woken RecurringIssuance: issue now, sleep again, or end (`wakeStatus`). */
+    readonly check: (wake: RecurringWake) => Effect.Effect<WakeStatus, StepError>;
   }
 >()("@kvitbit/core/modules/recurring/issuance/RecurringIssuance") {}
 
@@ -174,6 +178,7 @@ interface RecurringDocumentDeps {
 interface IssueDeps extends RecurringDocumentDeps {
   readonly contacts: DocumentContacts["Service"];
   readonly links: RecurringDocumentLink["Service"];
+  readonly wakeups: RecurringWakeups["Service"];
 }
 
 export const makeRecurringIssuance = Effect.gen(function* () {
@@ -184,7 +189,8 @@ export const makeRecurringIssuance = Effect.gen(function* () {
   const links = yield* RecurringDocumentLink;
   const contacts = yield* DocumentContacts;
   const alerts = yield* Alerts;
-  const deps = { store, repo, documents, links, contacts };
+  const wakeups = yield* RecurringWakeups;
+  const deps = { store, repo, documents, links, contacts, wakeups };
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(CoreStore, store),
@@ -271,7 +277,14 @@ export const makeRecurringIssuance = Effect.gen(function* () {
 
   const sweep = makeSweep(due, pauseMissed);
 
-  return RecurringIssuance.of({ issue, send, run, pauseMissed, due, pendingSends, sweep });
+  const check: RecurringIssuance["Service"]["check"] = (wake) =>
+    checkWake(wake).pipe(
+      Effect.provideService(CoreStore, store),
+      Effect.provideService(RecurringRepo, repo),
+      orUnavailable,
+    );
+
+  return RecurringIssuance.of({ issue, send, run, pauseMissed, due, pendingSends, sweep, check });
 });
 
 const makeSweep = (
@@ -309,7 +322,7 @@ const makeSweep = (
   });
 
 const issueLocked = Effect.fnUntraced(function* (
-  { store, repo, documents, links, contacts }: IssueDeps,
+  { store, repo, documents, links, contacts, wakeups }: IssueDeps,
   caller: Caller,
   workspaceId: WorkspaceId,
   scheduleId: ScheduleId,
@@ -383,11 +396,12 @@ const issueLocked = Effect.fnUntraced(function* (
     send: schedule.autoSend ? "pending" : "none",
     failure: null,
   });
-  // "advance": compare-and-set on the schedule row locked above.
-  yield* repo.updateSchedule(
+  // "advance": compare-and-set on the schedule row locked above; wake the next occurrence.
+  const advanced = yield* repo.updateSchedule(
     { ...schedule, nextOccurrence: occurrenceAfter(ruleOf(schedule), occurrence) },
     schedule.revision,
   );
+  yield* requestWake(advanced, store, wakeups);
   return { _tag: "Issued", run, replayed: false } as const;
 });
 
@@ -560,6 +574,7 @@ export const RecurringIssuanceLive: Layer.Layer<
   | CoreStore
   | IdGenerator
   | RecurringRepo
+  | RecurringWakeups
   | RecurringDocumentLink
   | Documents
   | DocumentContacts

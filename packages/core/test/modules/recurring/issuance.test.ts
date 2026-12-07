@@ -32,6 +32,7 @@ import {
   RecurringIssuanceLive,
   RecurringRepo,
   RecurringRepoMemory,
+  RecurringWakeupsMemory,
   TemplatesLive,
 } from "../../../src/modules/recurring";
 import { RecurringIssuance } from "../../../src/runtime";
@@ -279,6 +280,7 @@ describe("RecurringIssuance: exactly once", () => {
           FakeDeliveryStatuses.layer,
           FakeDocumentLinks.layer,
           AlertsTestLayer,
+          RecurringWakeupsMemory,
         ),
       ),
       Layer.provideMerge(DocumentsStubLayer),

@@ -151,6 +151,7 @@ cat <<'ENVEOF' > /run/kvitbit/worker.env
 NODE_ENV=production
 KVITBIT_ENV=preview
 KVITBIT_RUNNER_MODE=cluster
+KVITBIT_RUNNER_COUNT=1
 KVITBIT_EMAIL_MODE=smtp
 KVITBIT_SMTP_URL=smtp://127.0.0.1:1025
 EMAIL_FROM=Kvitbit Preview <noreply@kvitbit.test>
@@ -256,6 +257,7 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
             { name: "NODE_ENV", value: "production" },
             { name: "KVITBIT_ENV", value: "preview" },
             { name: "KVITBIT_RUNNER_MODE", value: "cluster" },
+            { name: "KVITBIT_RUNNER_COUNT", value: "1" },
             { name: "KVITBIT_EMAIL_MODE", value: "smtp" },
             { name: "KVITBIT_SMTP_URL", value: smtpUrl },
             { name: "EMAIL_FROM", value: "Kvitbit Preview <noreply@kvitbit.test>" },

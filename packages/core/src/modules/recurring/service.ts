@@ -66,6 +66,7 @@ import type { ScheduleRow, TemplateRow } from "./repo";
 import { dieOnUnique, RecurringRepo } from "./repo";
 import { startingOccurrence } from "./sweep";
 import { runView, scheduleView, TemplateViewSchema, templateView } from "./view";
+import { RecurringWakeups, requestWake } from "./wakeups";
 
 /** Default and maximum page sizes of `runs` (PageRequest). */
 const DEFAULT_PAGE = 50;
@@ -123,6 +124,7 @@ interface TemplateServices {
   readonly repo: RecurringRepo["Service"];
   readonly deliveries: DeliveryStatusLookup["Service"];
   readonly documents: Documents["Service"];
+  readonly wakeups: RecurringWakeups["Service"];
 }
 
 type SaveInput = Parameters<TemplatesImpl["save"]>[1];
@@ -392,6 +394,7 @@ export const makeTemplates = Effect.gen(function* () {
     repo: yield* RecurringRepo,
     deliveries: yield* DeliveryStatusLookup,
     documents: yield* Documents,
+    wakeups: yield* RecurringWakeups,
   };
 
   return {
@@ -496,7 +499,7 @@ const archive = Effect.fn("archive")(
 
 const schedule = Effect.fn("schedule")(
   function* (
-    { store, repo, contacts }: TemplateServices,
+    { store, repo, contacts, wakeups }: TemplateServices,
     caller: Caller,
     templateId: TemplateId,
     input: TemplateSchedule | null,
@@ -520,6 +523,7 @@ const schedule = Effect.fn("schedule")(
           return templateView(row, null);
         }
         const next = yield* setSchedule(repo, workspaceId, templateId, before, valid);
+        yield* requestWake(next, store, wakeups);
         const row = yield* touch(repo, current);
         yield* audit(caller, row, "template.schedule", [
           {
@@ -538,7 +542,7 @@ const schedule = Effect.fn("schedule")(
 );
 
 const resume = Effect.fn("resume")(
-  function* ({ store, repo }: TemplateServices, caller: Caller, templateId: TemplateId) {
+  function* ({ store, repo, wakeups }: TemplateServices, caller: Caller, templateId: TemplateId) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "schedule.write");
     return yield* store.transaction(
       Effect.gen(function* () {
@@ -553,11 +557,12 @@ const resume = Effect.fn("resume")(
             pausedAt: null,
             pausedReason: null,
             pausedError: null,
-            // The missed occurrences up to today issue on the following sweeps.
+            // The held occurrence and the missed ones up to today issue on their wakes.
             catchUpThrough: yield* today,
           },
           before.revision,
         );
+        yield* requestWake(next, store, wakeups);
         const row = yield* touch(repo, current);
         yield* audit(caller, row, "template.resume", [
           { path: "schedule.pausedReason", before: before.pausedReason, after: null },
@@ -834,5 +839,11 @@ const audit = (
 export const TemplatesLive: Layer.Layer<
   Templates,
   never,
-  CoreStore | IdGenerator | RecurringRepo | DeliveryStatusLookup | DocumentContacts | Documents
+  | CoreStore
+  | IdGenerator
+  | RecurringRepo
+  | RecurringWakeups
+  | DeliveryStatusLookup
+  | DocumentContacts
+  | Documents
 > = Layer.effect(Templates, makeTemplates);

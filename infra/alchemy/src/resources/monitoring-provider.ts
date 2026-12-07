@@ -600,7 +600,8 @@ export const UptimeCheckProvider = Provider.succeed(
     mutable: ({ port }) => ({
       httpCheck: {
         requestMethod: "GET",
-        path: "/readyz",
+        // Use /healthz so 60s global uptime probes don't wake Neon Postgres (scale-to-zero).
+        path: "/healthz",
         port,
         useSsl: true,
         validateSsl: true,

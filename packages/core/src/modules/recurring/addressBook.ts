@@ -13,8 +13,10 @@ import * as Effect from "effect/Effect";
 import { pragueDate } from "../../engines/calendar";
 import { systemCaller } from "../../internal/system";
 import { appendAudit } from "../../shared/audit";
+import { CoreStore } from "../../store/CoreStore";
 import type { ScheduleRow } from "./repo";
 import { RecurringRepo } from "./repo";
+import { RecurringWakeups, requestWake } from "./wakeups";
 
 /** Every schedule on the book, paused at day 7 of an outage; resumed when the book is healthy. */
 export const ADDRESS_BOOK_DAMAGED = "address_book_damaged";
@@ -54,6 +56,10 @@ const write = Effect.fn("writePause")(
     // Re-check under the lock: a concurrent run may have paused or resumed it meanwhile.
     if (!applies(locked)) return 0;
     const next = yield* repo.updateSchedule({ ...locked, ...patch }, locked.revision);
+    // A resume wakes the held occurrence; a pause needs none (wakeOf is none while paused).
+    const store = yield* CoreStore;
+    const wakeups = yield* RecurringWakeups;
+    yield* requestWake(next, store, wakeups);
     // The pending occurrence names the System job; it is the one held back (J1).
     const occurrence = locked.nextOccurrence;
     if (occurrence !== null) {
@@ -114,7 +120,7 @@ export const pauseForContacts = Effect.fn("Recurring.pauseForContacts")(function
 
 /**
  * Resume only the schedules paused with `why`. Like `Templates.resume`, the held occurrence
- * issues once on the next sweep (`catchUpThrough = today`, J1): never skipped, never doubled.
+ * issues once on its wake (`catchUpThrough = today`, J1): never skipped, never doubled.
  */
 export const resumeForContacts = Effect.fn("Recurring.resumeForContacts")(function* (
   workspaceId: WorkspaceId,

@@ -24,7 +24,7 @@ From the repo root (TLC 1.7.4 and JDK 17 come from `formal/toolchain/`; Bun 1.4.
 bun run verify:formal --only outbox.recurring --only outbox.replay
 ```
 
-Expected: `PASSED: 2 passed`, about 40 s. The base passes, all eleven mutants report a violation, and the replay gives 11 pass, 0 fail. The base explores 9,281 distinct states; the TLC log's last line gives that count. The nightly wide bounds run with `bun run verify:formal --wide --only outbox.recurring` (about 3 minutes, 195,456 distinct states). To run one harness alone: `bun test ./formal/outbox/outbox.replay.test.ts`. TLC logs are in `formal/.cache/logs/outbox.recurring.*.log`.
+Expected: `PASSED: 2 passed`, about 40 s. The base passes, all eleven mutants report a violation, and the replay gives 12 pass, 0 fail. The base explores 9,281 distinct states; the TLC log's last line gives that count. The nightly wide bounds run with `bun run verify:formal --wide --only outbox.recurring` (about 3 minutes, 195,456 distinct states). To run one harness alone: `bun test ./formal/outbox/outbox.replay.test.ts`. TLC logs are in `formal/.cache/logs/outbox.recurring.*.log`.
 
 Read every TLC result, pass or counterexample, with the `/statechart` skill. Run it on `formal/outbox/OutboxRecurring.tla` with the config in question, from a scratch folder outside the repo. Its report gives the shortest path to each broken rule as steps in plain words. A view module that labels the states per occurrence ("email queued", "email claimed", "delivery job died") makes the paths readable. The base has more states than the chart budget, so `/statechart` draws only bug paths.
 
@@ -34,13 +34,14 @@ Yes, if the diff touches a file below, or anything that changes what one transac
 
 | Covered file (packages/core/src/) | Guarded symbols |
 |---|---|
-| `modules/recurring/issuance.ts` | `RecurringIssuance.issue` (239-312), `.send` (315-359), `.run` (363), `.pendingSends` (393), `.sweep` (410) |
-| `modules/recurring/repo.ts`, `sweep.ts` | `lockSchedule`, `updateSchedule` (CAS), `findRun`/`insertRun`/`updateRun`, `pendingSendRuns`, `issueEligibility`, `occurrenceAfter` |
-| `modules/documents/deliveries/send.ts` | the queued insert (210), `afterCommit(jobs.start(...))` (242) |
-| `modules/documents/deliveries/steps.ts` | `claim` (73), `dispatch` (101), the record transaction (139-160), `giveUp` (175), `deliver` (188), `reconcileStaleDeliveries` (208) |
+| `modules/recurring/issuance.ts` | `RecurringIssuance.issue` (`issueLocked` 324-406; the advance and `requestWake` 400-404), `.send` (`sendLocked` 408-451), `.run` (225), `.pendingSends` (258), `.sweep` (`makeSweep` 290), `.check` (280) |
+| `modules/recurring/repo.ts`, `sweep.ts` | `lockSchedule`, `updateSchedule` (CAS), `findRun`/`insertRun`/`updateRun`, `pendingSendRuns`, `issueEligibility`, `occurrenceAfter`, `decideDue` (its `SweepDecision.revision` gives the sweep the wake's workflow key) |
+| `modules/recurring/wakeups.ts` | `requestWake` (afterCommit `RecurringWakeups.schedule`), `wakeKey`, `wakeStatus`/`checkWake` (Due, Early, Superseded) |
+| `modules/documents/deliveries/send.ts` | the queued insert (244), `afterCommit(jobs.start(...))` (296) |
+| `modules/documents/deliveries/steps.ts` | `claim` (105), `dispatch` (135), the record transaction (177), `giveUp` (213), `deliver` (228), `reconcileStaleDeliveries` (252) |
 | `modules/documents/deliveries/jobs.ts`, `repo.ts` | `DeliveryJobs.start`, `DeliveriesRepo.lock`/`update`/`findStaleQueuedOrSending` |
-| `modules/recurring/links.ts`, `modules/documents/record.ts` | `RecurringDocumentLink.link`, the `documents(schedule_id, occurrence)` unique key (`record.ts:241`) |
-| `store/memory.ts`, `store/CoreStore.ts` | `transaction` frames: rollback (166-169), hooks passed to the parent (172-174), `drainAfterCommit` after the outermost commit (184-196); `afterCommit` |
+| `modules/recurring/links.ts`, `modules/documents/record.ts` | `RecurringDocumentLink.link`, the `documents(schedule_id, occurrence)` unique key (`record.ts` `SCHEDULE_OCCURRENCE`, 231) |
+| `store/memory.ts`, `store/CoreStore.ts` | `transaction` (136): hooks passed to the parent only on commit (250), `drainAfterCommit` after the outermost commit (260); `afterCommit` |
 
 ## What it promises
 
@@ -60,7 +61,7 @@ Each property is declared in `OutboxRecurring.cfg` (and `_wide.cfg`).
 
 Model actions and the code they stand for. Each is one transaction or one external call:
 
-- `SweepStart`, `DupStart`: RecurringSweep starts `run` for the next occurrence. A duplicate or stale start is a workflow retry, a second tick, or a run that read an older `next_occurrence`.
+- `SweepStart`, `DupStart`: a RecurringIssuance start of `run` for the next occurrence. The primary start is the exact-time wake that the last schedule write (create, edit, resume, health resume, or `issueLocked`'s advance) requested after commit, keyed `scheduleId:occurrence:revision` (`wakeups.ts` `requestWake`, `wakeKey`). The wake sleeps until the occurrence's Prague midnight plus a minute, and `RecurringIssuance.check` reads the schedule under its lock: `Superseded` (detached, paused, deleted, or another revision or occurrence) ends the wake without a run, and `Early` sleeps again. The daily RecurringSweep (00:05 Prague) starts the same key as the safety net for a lost wake. A duplicate or stale start is a workflow retry, a second tick, a wake whose `check` passed before a concurrent advance, or a run that read an older `next_occurrence`. `check` is a read-only transaction that only removes starts, so it adds no model action.
 - `IssueCommit`: the issue transaction. It takes the lock, then replays an issued run or skips an ineligible one. Otherwise it calls `Documents.issue` plus `links.link` (savepoint), upserts the run as `issued`/`pending`, and advances `next_occurrence` with CAS.
 - `SendCommit`: the send transaction. Under the lock, `Documents.send` (savepoint) inserts a `queued` delivery and registers `afterCommit(jobs.start)`, and the run records `queued`. A queued run replays.
 - `Hook`: the afterCommit drain starts DocumentDelivery, keyed by the delivery id. A start for a live execution attaches to it, so the model gives each delivery one execution slot.
@@ -97,11 +98,11 @@ All are `.cfg` files over the same spec. Each flips flags (constants). Most are 
 | Mutant | Break | Fails with |
 |---|---|---|
 | `no-occurrence-guard` | `LockSchedule`, `CasAdvance`, `UniqueLink` off (each alone keeps the invariant) | `OneDocumentPerOccurrence`: two runs read `next = 1`, both issue |
-| `no-replay-guard` | `ReplayGuard` off (`issuance.ts:246-248`) | `NoLostSend`: a crash after the issue commit; every rerun is Skipped `not_next`, so the send is never queued |
-| `start-before-commit` | `StartAfterCommit` off (`send.ts:242`) | `StartedOnlyCommitted`: the job starts, then the send transaction rolls back |
-| `no-reconcile-h3` | `DeliveryReconcile` off (`steps.ts:208` removed), crash only at `dispatch` | `NoLostSend`: the H3 path above (deadlock allowed so TLC reports the liveness break) |
+| `no-replay-guard` | `ReplayGuard` off (`issuance.ts:333`) | `NoLostSend`: a crash after the issue commit; every rerun is Skipped `not_next`, so the send is never queued |
+| `start-before-commit` | `StartAfterCommit` off (`send.ts:296`) | `StartedOnlyCommitted`: the job starts, then the send transaction rolls back |
+| `no-reconcile-h3` | `DeliveryReconcile` off (`steps.ts:252` removed), crash only at `dispatch` | `NoLostSend`: the H3 path above (deadlock allowed so TLC reports the liveness break) |
 | `no-reconcile-lost-start` | `DeliveryReconcile` off, crash only in a recurring job | `NoLostSend`: the afterCommit start is lost, the delivery stays `queued` |
-| `no-send-replay-guard` | `SendReplayGuard` off (`issuance.ts:326-332`: the queued replay and the pending-only check) | `OneDeliveryPerOccurrence`: a second run queues a second delivery |
+| `no-send-replay-guard` | `SendReplayGuard` off (`issuance.ts:421-425`: the queued replay and the pending-only check) | `OneDeliveryPerOccurrence`: a second run queues a second delivery |
 | `skip-occurrence` | `AdvanceBy = 2` (2 occurrences, no crash) | `NextFollowsIssued`: occurrence 2 is before `next` but never issued |
 | `skip-occurrence-liveness` | as `skip-occurrence`, liveness only (deadlock allowed) | `EveryOccurrenceIssued` |
 | `claim-fails` | `ClaimFailsQueued`: claim marks a queued delivery `failed` | `FailedOnlyAfterCall` (the reviewer's case: `NoLostSend` alone passes it) |
@@ -113,6 +114,7 @@ Temporal mutants declare only the one liveness property they target under `PROPE
 ## Bounds and assumptions
 
 - Base: 1 occurrence, 2 recurring workers, 2 crashes at any crash point, 1 duplicate or stale start, 2 provider failures (any of the 4 failure outcomes), and 2 dispatch attempts per execution, so both a retry and a giveUp are reachable. Wide (nightly): 2 occurrences, 1 provider failure, 2 attempts.
+- Recurring starts: the model's `SweepStart` and `DupStart` are free and cover both the exact-time wake and the daily sweep. `check` only ends or delays a wake, so it removes starts and adds none. Liveness (`EveryOccurrenceIssued`) rests on the daily sweep alone, which the code keeps as the safety net for a lost or failed wake start. Not checked here (integration, `apps/server/src/runtime/recurringWake.ts` and `crons.ts`): the durable sleep, `Early` re-sleeps, that a current wake never ends without issuing, and that a completed workflow key never blocks a later legitimate run (each schedule write and each advance bumps the revision and so the key).
 - Fairness is per component: the sweep and the recurring reconcile get strong fairness (lock waits make them flicker), the delivery reconcile, each job execution and each delivery execution get weak fairness. Crashes, duplicate starts and provider failures get no fairness and are bounded.
 - Bundled steps: a start (sweep, duplicate or reconcile) is bundled with the job's entry into the issue transaction. Dispatch's row read, render and provider call are one step; a crash between the read and the call is the same state as a crash before the read. Neither split adds a state the model can tell apart.
 - One execution slot per delivery: a re-start attaches to a live execution (J1, by key), so two overlapping dispatches of one delivery are not modelled. They could only add provider duplicates, which `NoLostSend` allows. The pg-contention list covers the overlap.
@@ -133,7 +135,9 @@ The replay tests use TestCore's `InMemoryCorePorts`, `CoreReposMemory` and `Test
 
 `ReconcileDelivery` is the real `reconcileStaleDeliveries(120_000)` after `TestClock.adjust("3 minutes")`. TestCore's `DeliveryJobsMemory` only records starts, so the harness then runs `deliver` for each delivery the pass started (Hook). The lost-start test passes a recording `DeliveryJobs` to the pass, because its scenario's `DeliveryJobs` always dies.
 
-The job's sealed System caller is the one a RecurringSweep tick hands to its `start` callback (`issuance.ts:425`), so the harness needs no internal import.
+The job's sealed System caller is the one a RecurringSweep tick hands to its `start` callback (`issuance.ts:301`), so the harness needs no internal import.
+
+The wake test reads `RequestedRecurringWakes` (TestCore's `RecurringWakeupsMemory`): `Templates.schedule` requests TODAY's wake after commit, the sweep's decision has the same `wakeKey`, `check` returns `Due`, `run` issues, the advance requests the next occurrence's wake at a higher revision, the spent wake then checks `Superseded`, and the next one `Early` at `wakeDueAt`. A revision-only supersede (an edit that keeps the occurrence) is covered by `packages/core/test/modules/recurring/wakeups.test.ts`, not the replay.
 
 Seams that core lacks (do not patch product code for them; integration owns them):
 
@@ -160,11 +164,11 @@ The pg-contention job (`*.contention.ts`) should later cover:
 
 Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 3 minutes on the 2026-12-01 run. The base passes with 88,940 distinct states (157 s that run), all seven mutants report a violation, and the replay gives 16 pass, 0 fail. The base timeout is 360 s.
 
-Quiet hours (ADR-0011) share the model under `QuietHours = TRUE`, which only `outbox.alerts-quiet` sets (the base keeps it off, so its state count is unchanged). `FanoutRun` may write its new rows `deferred` (`steps.ts` `fanoutUser`, `queuedDelivery`); the model has no clock, so whether a fan-out falls in the window is a free choice, and the critical bypass is that choice being "no". `FanoutHook` starts only `queued` rows, `Claim` returns a `deferred` row untouched (`ClaimSkipsDeferred`), and `ReconcileDelivery` reads only `queued` and `sending` rows. `Release` is `releaseDeferred`: one transaction moves every deferred row to `queued`, and `ReleaseHook` starts their dispatch after commit (`ReleaseStart`); `ReleaseCrash` loses those starts, and `ReconcileDelivery` recovers the queued rows. Release fires at any time, with weak fairness like the other crons. Run: `bun run verify:formal --only outbox.alerts-quiet` : expect `PASS` with 15,767 distinct states (about 12 s), and both mutants report a violation.
+Quiet hours (ADR-0011) share the model under `QuietHours = TRUE`, which only `outbox.alerts-quiet` sets (the base keeps it off, so its state count is unchanged). `FanoutRun` may write its new rows `deferred` (`steps.ts` `fanoutUser`, `queuedDelivery`); the model has no clock, so whether a fan-out falls in the window is a free choice, and the critical bypass is that choice being "no". `FanoutHook` starts only `queued` rows, `Claim` returns a `deferred` row untouched (`ClaimSkipsDeferred`), and `ReconcileDelivery` reads only `queued` and `sending` rows. `Release` is `releaseDeferred`: one transaction moves every deferred row to `queued`, and `ReleaseHook` starts their dispatch after commit (`ReleaseStart`); `ReleaseCrash` loses those starts, and `ReconcileDelivery` recovers the queued rows. In the code a release runs from the release wake that `fanout` requests after commit for each deferred row's window end (`NotificationTimers.release`; a retried fan-out requests it again), which passes its own instant as `notBefore` so a clock a little behind still releases the rows, and from housekeeping's daily pass (`crons.ts` `notificationDigestSweep`), which recovers a lost wake. The model's Release fires at any time with weak fairness, which covers both; the `notBefore` cutoff is timing and only the replay checks it. Run: `bun run verify:formal --only outbox.alerts-quiet` : expect `PASS` with 15,767 distinct states (about 12 s), and both mutants report a violation.
 
 Push (ADR-0010) shares the model: `device[u]` is the target device's non-revoked state and joins `Eligible` (the J3 `deviceIneligible` re-check), `Churn` may revoke it, and the provider outcome `token_invalid` makes `Record` revoke the device and fail the row without retry (`steps.ts` `sendPush`, `dispatch`). The model allows `token_invalid` on every key, which over-approximates email.
 
-Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/{memory,CoreStore}.ts` and `apps/server/src/runtime/workflows.ts` (the dispatch workflow: claim, dispatch retried while `NotificationRetry`, give-up).
+Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/{memory,CoreStore}.ts` and `apps/server/src/runtime/workflows.ts` (the dispatch workflow: claim, dispatch retried while `NotificationRetry`, give-up). The `NotificationRelease` and `DigestWake` workflows in `workflows.ts` (durable sleep to the window end or digest slot, then one retried activity) are integration: the model's Release abstracts their timing, and digests are not modelled.
 
 | Property | Meaning | Mutant that breaks it |
 |---|---|---|
@@ -192,6 +196,8 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 | `releaseDeferred` registers no `afterCommit(startDispatch)` (2026-12-01) | `notifications/steps.ts` `releaseDeferred` | 1 fail: the same test (no Dispatch start after release) |
 | Fan-out writes every row `queued` (no deferral) (2026-12-01) | `notifications/steps.ts` `queuedDelivery` | 2 fail: both quiet-hours tests |
 | `findStaleDeliveries` also reads `deferred` rows (2026-12-01) | `notifications/repo.ts` | 1 fail: "FanoutRun(quiet), ..." (the reconcile restarts a deferred row) |
+| `fanout` requests no release wake (the `NotificationTimers.release` afterCommit loop removed) (206a1d2a) | `notifications/steps.ts` `fanout` | 1 fail: "FanoutRun(quiet), ..., Release(wake), ..." (no Release timer recorded) |
+| `releaseDeferred` ignores `notBefore` (cutoff is always now) (206a1d2a) | `notifications/steps.ts` `releaseDeferred` | 1 fail: the same test (the wake a minute early releases nothing) |
 | Status guard off alone | `notifications/steps.ts:143` | none: the `notifications(user_id, alert_event_id)` unique key is the backstop (model: `no-inbox-dedupe` needs both off) |
 
 ## Updating
@@ -203,6 +209,10 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
+- Sync commit `206a1d2a` (2026-12-07; commits read: 0ed36d46, cc4c33fa, a66f8e9e, 01476f30, db392dd1, 95313e79, 206a1d2a since the last confirmed digests at 00db25fb).
+  - `outbox.recurring`, `outbox.replay`: updated. RecurringIssuance is now started mainly by exact-time wakes that `issueLocked`'s advance and the schedule writes request after commit (`wakeups.ts`, now a covered file); the daily RecurringSweep starts the same `scheduleId:occurrence:revision` key (`SweepDecision.revision`). `check` is a read-only locked read that only ends (`Superseded`) or delays (`Early`) a wake, so the model's actions are unchanged: `SweepStart`/`DupStart` now also stand for wake starts (TLA comments and line references refreshed, no semantic edit, bounds unchanged). The replay gained "SweepStart(wake), IssueCommit: ..." (12 tests). Base 9,281 distinct states, eleven mutants violate as listed, replay 12 pass; wide (`--wide`, 2 occurrences) passed with 195,456 distinct states (126.7 s; 137.3 s with the mutants). Breaks: the three 206a1d2a rows in the able-to-fail table.
+  - `outbox.alerts`, `outbox.alerts-quiet`, `outbox.alerts-replay`: updated. `fanout` requests a release wake per deferred window end after commit (`NotificationTimers.release`), `releaseDeferred(notBefore?)` lets the wake count its own instant, the notification-digest-sweep cron is gone and housekeeping runs release and digests daily as the safety net; `workflows.ts` gained the `NotificationRelease` and `DigestWake` workflows and left fan-out and dispatch unchanged; `emit.ts` only adds `NotificationTimersMemory` to its test layer. The model's free, weakly fair `Release` covers the wake and the daily pass (comments updated, no semantic edit). The quiet-hours replay now asserts the release wake and releases through `releaseDeferred(WINDOW_END)` a minute early. `outbox.alerts` base 88,940 distinct states (105.6 s), seven mutants violate; `outbox.alerts-quiet` base 15,767 (9.2 s), both mutants violate; replay 16 pass. Breaks: the two 206a1d2a rows in the Member Alerts table.
+  - Full `bun run verify:formal`: `PASSED: 16 passed, 0 failed, 9 skipped` in 211.6 s, no digest drift. The pre-update run at 206a1d2a passed every model, mutant and replay with digest drift only, so the old pass was on a stale description of the start and release paths, not a bug.
 - Sync commit `da81bf38`. Worker-only imports moved to the runtime port. The worker registration and workflow steps retain their behavior.
 - The recurring replay imports `deliveryJob` from the runtime entry point introduced in `2cc237af`. The model, mutants, and replay passed with the same delivery operations.
 - Alerts sync commit `2cc237af`. Workflow handlers import the same job entries from `@kvitbit/core/runtime`. The alert and quiet-hours models, their mutants, and the replay remain in sync and passed.
@@ -231,6 +241,9 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
   | Advance skips an occurrence: `occurrenceAfter` applied twice (77a5bb7) | `modules/recurring/issuance.ts:305` | 1 fail: "SweepStart, IssueCommit, ..." (the schedule's next occurrence is not 2026-12-23) |
   | `outcome_unknown` recorded as `sent` (77a5bb7) | `modules/documents/deliveries/steps.ts:125` | 1 fail: "Dispatch failures, ..." (the unknown attempt ends `sent` at once) |
   | `claim` marks a queued delivery `failed` without sending (77a5bb7) | `modules/documents/deliveries/steps.ts:73` | 7 fail, including the happy path and every recovery test (run with 11 tests) |
+| The advance requests no wake (`requestWake(advanced, ...)` removed) (206a1d2a) | `modules/recurring/issuance.ts:404` | 1 fail: "SweepStart(wake), IssueCommit: ..." (one wake requested, want 2) |
+| The sweep decision carries revision 0 (206a1d2a) | `modules/recurring/sweep.ts` `decideDue` | 1 fail: the same test (the sweep's key differs from the wake's) |
+| `wakeStatus` never supersedes (revision and occurrence checks removed) (206a1d2a) | `modules/recurring/wakeups.ts:125-126` | 1 fail: the same test (the spent wake checks `Due`) |
 | `EmailNotAccepted` recorded `failed` like a rejection (no retry) (77a5bb7) | `modules/documents/deliveries/steps.ts:135` | 3 fail: "Dispatch failures, ..." and both crash-before-giveUp tests (the row is `failed` after the first attempt) |
 
   The `documents(schedule_id, occurrence)` unique key is a backstop behind the schedule lock and the CAS, so removing it alone changes no replay (the lock serializes the runs). It is covered by the model (`no-occurrence-guard`, and the single-guard runs above) and by the digest check on `record.ts` and `links.ts`.

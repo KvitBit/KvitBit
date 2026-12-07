@@ -60,12 +60,13 @@ export interface CronSpec {
 export const cronSpecs = {
   recurringSweep: {
     name: "kvitbit/recurring-sweep",
-    expression: "*/15 * * * *",
+    expression: "5 0 * * *",
     timeZone: PRAGUE,
-    skipIfOlderThan: Duration.hours(1),
+    skipIfOlderThan: Duration.hours(6),
     purpose:
-      "Start RecurringIssuance for each active schedule with next_occurrence <= today (Prague), " +
-      "or pause it when more than 7 days late; one occurrence per schedule per tick.",
+      "Daily safety net behind the exact-time wakes: start RecurringIssuance (same " +
+      "scheduleId:occurrence:revision key) for each active schedule with next_occurrence <= " +
+      "today (Prague), or pause it when more than 7 days late; one occurrence per schedule per tick.",
   },
   reminderSweep: {
     name: "kvitbit/reminder-sweep",
@@ -88,12 +89,13 @@ export const cronSpecs = {
   },
   outboxReconcile: {
     name: "kvitbit/outbox-reconcile",
-    expression: "* * * * *",
+    expression: "0 */6 * * *",
     timeZone: "UTC",
-    skipIfOlderThan: Duration.minutes(5),
+    skipIfOlderThan: Duration.hours(6),
     purpose:
-      "Re-execute DocumentDelivery (queued/sending), MemberInvitation (pending) and DataExport " +
-      "(running) intents older than 2 minutes with their original keys (rules J1, J1a).",
+      "Every 6 hours, re-execute DocumentDelivery (queued/sending), MemberInvitation (pending), " +
+      "DataExport (running) and Member Alert intents older than 2 minutes with their original " +
+      "keys (rules J1, J1a). After-commit starts are the primary path; this recovers lost ones.",
   },
   housekeeping: {
     name: "kvitbit/housekeeping",
@@ -106,11 +108,12 @@ export const cronSpecs = {
   },
   addressBookProbe: {
     name: "kvitbit/address-book-probe",
-    expression: "*/15 * * * *",
+    expression: "15 4 * * *",
     timeZone: PRAGUE,
-    skipIfOlderThan: Duration.hours(1),
+    skipIfOlderThan: Duration.hours(6),
     purpose:
-      "Start AddressBookProbe for each BYO book whose next probe is due (one per bookId:probeAttempt).",
+      "Daily safety net for the exact-time probe wakes: start AddressBookProbe for each BYO book " +
+      "due within the next day (one per bookId:probeAttempt:dueAt; a running wake is not duplicated).",
   },
 } as const satisfies Record<string, CronSpec>;
 

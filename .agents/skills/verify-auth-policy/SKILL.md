@@ -88,6 +88,7 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- Sync commit `206a1d2a` (in sync: `docs/design/core-ports.md` changed only in section 7 (J3a retention of completed wake executions; 7.2-7.3 exact-time RecurringIssuance, release and digest wakes, the Housekeeping safety net) and in S5-S6 (single-runner Neon connections and topology); the oracle's sections 2.1-2.3 (lines 157-300) are unchanged. The three-file check (74 tests) and the wide enumeration (`-t wide`, 50.5 s) pass on Bun 1.4.4.)
 - Sync commit `c603068c`. The normalized and wide enumerations passed for all 56 Actions.
 
 - Sync commit `04c8bfb4`. The oracle now expects session credentials for `webhook.manage`, `workspace.close`, and `workspace.transferOwnership`. The normalized and wide enumerations passed. Removing the session requirement for `webhook.manage` made the grant enumeration fail.

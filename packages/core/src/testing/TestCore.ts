@@ -20,6 +20,7 @@
 import * as Layer from "effect/Layer";
 import { CoreModulesLive } from "../compose/CoreLive";
 import {
+  AddressBookProbeJobsMemory,
   AddressBooksRepoMemory,
   ContactsBackendRepoMemory,
   FakeRemoteBookLayer,
@@ -37,11 +38,12 @@ import {
   AlertJobsMemory,
   NotificationSettingsRepoMemory,
   NotificationsRepoMemory,
+  NotificationTimersMemory,
 } from "../modules/notifications";
 import { NumberingSeriesRepoMemory } from "../modules/numbering";
 import { PaymentsRepoMemory } from "../modules/payments";
 import { PriceListRepoMemory } from "../modules/pricelist";
-import { RecurringRepoMemory } from "../modules/recurring";
+import { RecurringRepoMemory, RecurringWakeupsMemory } from "../modules/recurring";
 import {
   ExportsRepoMemory,
   FakeExportWorkflow,
@@ -90,6 +92,9 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     FakeReportPdfRenderer.layer,
     DeliveryJobsMemory,
     AlertJobsMemory,
+    NotificationTimersMemory,
+    AddressBookProbeJobsMemory,
+    RecurringWakeupsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
     FakeRemoteBookLayer,

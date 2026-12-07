@@ -67,6 +67,7 @@ export * as AddressBooksModule from "./modules/addressBooks";
 export {
   AddressBookHealthRepo,
   AddressBookHealthRepoLive,
+  AddressBookProbeJobs,
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
@@ -110,6 +111,7 @@ export {
   type InboxPage,
   NotificationSettingsRepo,
   NotificationsRepo,
+  NotificationTimers,
   type PreferenceChange,
   type PreferencesPatch,
   type PreferencesView,
@@ -132,7 +134,16 @@ export { PaymentDocumentsLive, PaymentsLive, PaymentsRepo } from "./modules/paym
 export * as PriceListModule from "./modules/pricelist";
 export { PriceListItemsLive, PriceListLive, PriceListRepo } from "./modules/pricelist";
 export * as RecurringModule from "./modules/recurring";
-export { RecurringIssuanceLive, RecurringRepo, TemplatesLive } from "./modules/recurring";
+export {
+  RecurringIssuanceLive,
+  RecurringRepo,
+  type RecurringWake,
+  RecurringWakeups,
+  TemplatesLive,
+  type WakeStatus,
+  wakeDueAt,
+  wakeKey,
+} from "./modules/recurring";
 export * as ReportsModule from "./modules/reports";
 export {
   ExportJobsLive,

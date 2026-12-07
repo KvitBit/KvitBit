@@ -2,10 +2,12 @@
  * The BYO health probe (carddav-design §5, §5.1). The network call runs outside any
  * transaction; the health write, its alert and the schedule pauses commit together in one
  * `CoreStore.transaction`, so an alert exists if and only if its transition committed.
- * Idempotent on `(bookId, probeAttempt)`: a replayed or overtaken probe changes nothing.
+ * Idempotent on `(bookId, probeAttempt, nextProbeAt)`: a replayed or overtaken probe changes
+ * nothing. Every committed state with a `nextProbeAt` requests its exact-time wake after commit.
  */
 
 import type { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -23,6 +25,7 @@ import type { FailureReason, HealthAlert, HealthEvent, Transition } from "./heal
 import { transition } from "./health";
 import type { AddressBookHealthRow } from "./healthRepo";
 import { AddressBookHealthRepo } from "./healthRepo";
+import { AddressBookProbeJobs, type ProbeWake } from "./jobs";
 import type {
   RemoteBookConnection,
   RemoteRefused,
@@ -53,6 +56,9 @@ export type ProbeOutcome =
   | { readonly _tag: "Stale" };
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+
+/** How far ahead the daily safety net arms wakes: past the longest probe gap (one day). */
+const SAFETY_NET_HORIZON_HOURS = 25;
 
 const failure = (reason: FailureReason): HealthEvent => ({
   _tag: "Failure",
@@ -132,6 +138,18 @@ const commit = Effect.fn("AddressBookProbe.commit")(function* (
   const alerts = yield* Alerts;
   const step = transition({ bookId: row.bookId, state: row, event, now, freshOutageId });
   yield* repo.writeHealth(row.workspaceId, row.bookId, step.next);
+  const { nextProbeAt, probeAttempt } = step.next;
+  if (nextProbeAt !== null) {
+    const jobs = yield* AddressBookProbeJobs;
+    yield* (yield* CoreStore).afterCommit(
+      jobs.schedule({
+        workspaceId: row.workspaceId,
+        bookId: row.bookId,
+        probeAttempt,
+        dueAt: nextProbeAt,
+      }),
+    );
+  }
   const paused = yield* applySchedules(row, step.schedules);
   const reason = event._tag === "Failure" ? event.reason : "ok";
   yield* Effect.forEach(
@@ -142,34 +160,50 @@ const commit = Effect.fn("AddressBookProbe.commit")(function* (
   return step;
 });
 
-/** Re-read under the transaction: only the attempt this run was started for may apply. */
+const sameInstant = (a: string | null, b: string | null) =>
+  a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
+
+/**
+ * Re-read under the transaction: only the probe this run was scheduled for may apply, so both
+ * `probeAttempt` and `nextProbeAt` must still match. An edit resets `probeAttempt` to 0, and a
+ * refresh can heal the book or move its outage, so the attempt alone does not identify a wake.
+ */
 const current = Effect.fn("AddressBookProbe.current")(function* (
   workspaceId: WorkspaceId,
   bookId: string,
-  attempt: number,
+  scheduled: { readonly attempt: number; readonly dueAt: string | null },
 ) {
   const repo = yield* AddressBookHealthRepo;
   const row = yield* repo
     .get(workspaceId, bookId)
     .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
-  return row !== null && row.probeAttempt === attempt ? row : null;
+  return row !== null &&
+    row.probeAttempt === scheduled.attempt &&
+    sameInstant(row.nextProbeAt, scheduled.dueAt)
+    ? row
+    : null;
 });
 
-/** Probe one book for `attempt` (the row's `probeAttempt` when it was found due). */
+/**
+ * Probe one book for `attempt` and `dueAt` (the row's `probeAttempt` and `nextProbeAt` when the
+ * wake was scheduled; a null `dueAt` probes a healthy book).
+ */
 export const probeBook = Effect.fn("AddressBookProbe.probeBook")(function* (
   workspaceId: WorkspaceId,
   bookId: string,
   attempt: number,
+  dueAt: string | null,
 ) {
   const store = yield* CoreStore;
-  const before = yield* current(workspaceId, bookId, attempt);
+  const scheduled = { attempt, dueAt };
+  const before = yield* current(workspaceId, bookId, scheduled);
   if (before === null) return { _tag: "Stale" } satisfies ProbeOutcome;
   const event = yield* reach(before);
   const now = yield* nowIso;
   const outageId = yield* newId();
   return yield* store.transaction(
     Effect.gen(function* () {
-      const row = yield* current(workspaceId, bookId, attempt);
+      const row = yield* current(workspaceId, bookId, scheduled);
       if (row === null) return { _tag: "Stale" } satisfies ProbeOutcome;
       const step = yield* commit(row, event, now, outageId);
       return { _tag: "Applied", transition: step } satisfies ProbeOutcome;
@@ -177,11 +211,29 @@ export const probeBook = Effect.fn("AddressBookProbe.probeBook")(function* (
   );
 });
 
-/** Books whose next probe is due, for the probe cron to start one workflow each. */
+/**
+ * Books whose next probe is due within the safety-net horizon, for the daily probe cron to
+ * (re)start one wake each: overdue ones run at once, the rest sleep until their `nextProbeAt`.
+ */
 export const dueProbes = Effect.fn("AddressBookProbe.dueProbes")(function* () {
   const repo = yield* AddressBookHealthRepo;
-  const now = yield* nowIso;
-  return yield* repo.listDue(now);
+  const now = yield* DateTime.now;
+  const until = DateTime.add(now, { hours: SAFETY_NET_HORIZON_HOURS });
+  const rows = yield* repo.listDue(DateTime.formatIso(until));
+  return EffectArray.flatMap(
+    rows,
+    (row): ReadonlyArray<ProbeWake> =>
+      row.nextProbeAt === null
+        ? []
+        : [
+            {
+              workspaceId: row.workspaceId,
+              bookId: row.bookId,
+              probeAttempt: row.probeAttempt,
+              dueAt: row.nextProbeAt,
+            },
+          ],
+  );
 });
 
 /**
