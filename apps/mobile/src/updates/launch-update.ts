@@ -1,4 +1,10 @@
-import { brandColors, type MarkMaster } from "@kvitbit/brand";
+import {
+  brandColors,
+  LOADER_GRID_HEIGHT,
+  LOADER_GRID_WIDTH,
+  MARK_GRID_SIZE,
+  type MarkMaster,
+} from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -44,6 +50,20 @@ export const resolveLaunchGate = ({
   if (launchPhase === "checking") return "checking";
   return restoring ? "restoring" : "ready";
 };
+
+/**
+ * Matches `expo-splash-screen`'s `imageWidth: 160` in `app.json`, keeping the
+ * 256×256 canonical mark's ink (120dp tall, 84dp corner radius) inside Android
+ * 12+'s 192dp circular splash mask without clipping.
+ */
+export const SPLASH_MARK_HEIGHT = 160;
+
+/**
+ * Horizontal offset in dp that pins `MarkLoader`'s canonical K mark (centered at
+ * x=128 inside the 348×256 loader viewBox) to the exact native splash center.
+ */
+export const SPLASH_LOADER_OFFSET_X =
+  ((LOADER_GRID_WIDTH - MARK_GRID_SIZE) / 2) * (SPLASH_MARK_HEIGHT / LOADER_GRID_HEIGHT);
 
 /**
  * Surface palette for the full-screen launch update screen, matching the native

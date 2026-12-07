@@ -7,9 +7,7 @@ import { useAppTheme } from "../theme/theme-context";
 import { MarkLoader } from "../ui/brand-loader";
 import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
-import { launchUpdateSurface } from "./launch-update";
-
-const SPLASH_MARK_HEIGHT = 120;
+import { launchUpdateSurface, SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
 
 /**
  * Full-screen surface replacing the static native splash screen while an
@@ -31,7 +29,9 @@ export function LaunchUpdateScreen() {
     <View style={[styles.screen, { backgroundColor: surface.backgroundColor }]}>
       <StatusBar style={surface.statusBarStyle} />
       <View style={styles.logoAnchor}>
-        <MarkLoader height={SPLASH_MARK_HEIGHT} master={surface.master} label={message} />
+        <View style={{ transform: [{ translateX: SPLASH_LOADER_OFFSET_X }] }}>
+          <MarkLoader height={SPLASH_MARK_HEIGHT} master={surface.master} label={message} />
+        </View>
       </View>
       <View
         style={[
