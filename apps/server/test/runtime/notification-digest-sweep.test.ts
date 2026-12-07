@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { CoreStore, NotificationSettingsRepo, NotificationsRepo } from "@kvitbit/core";
+import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import { CaptureEmailSender, StartedAlertJobs } from "@kvitbit/core/testing";
 import {
   AlertEventId,
@@ -11,10 +12,14 @@ import {
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as MessageStorage from "effect/cluster/MessageStorage";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { notificationDigestSweep } from "../../src/runtime/crons";
+import { makeCronHandlers, notificationDigestSweep } from "../../src/runtime/crons";
+import { AttachmentInventory } from "../../src/wiring/attachmentInventory";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 
 // runSqlCore's clock: 2026-11-23T09:00:00Z, a Monday, 10:00 in Prague (daily slot 07:00Z).
@@ -213,5 +218,62 @@ test("digest sweep sends one email per due user and none on a rerun", async () =
   expect(exit).toMatchObject({
     _tag: "Success",
     value: { recipients: [[alice.email], [bob.email]], attempts: 2 },
+  });
+}, 30_000);
+
+const housekeepingPorts = Layer.mergeAll(
+  Layer.succeed(RuntimeExportJobs, {
+    purgeExpired: Effect.succeed(0),
+    reportingTables: () => Effect.die("Unexpected reporting table lookup"),
+    finish: () => Effect.die("Unexpected export completion"),
+    fail: () => Effect.die("Unexpected export failure"),
+  }),
+  MessageStorage.layerNoop,
+  Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
+);
+
+test("housekeeping's daily pass releases stranded deferrals and sends due digests", async () => {
+  const exit = await runSqlCore({
+    effect: Effect.gen(function* () {
+      const { workspaceId } = yield* createWorkspace(alice);
+      const repo = yield* NotificationsRepo;
+      const store = yield* CoreStore;
+      // A deferral whose release wake was lost, due at 08:00Z.
+      const releaseFor = yield* seedNotification(
+        1,
+        workspaceId,
+        alice.userId,
+        "2026-11-23T06:00:00.000Z",
+      );
+      const stranded = deferred(1, workspaceId, releaseFor, "2026-11-23T08:00:00.000Z");
+      yield* store.transaction(repo.insertDelivery(stranded));
+      // A daily digest whose 07:00Z wake was lost.
+      yield* seedNotification(2, workspaceId, alice.userId, "2026-11-23T06:30:00.000Z");
+      yield* repo.setPreference({
+        userId: alice.userId,
+        topic: "member.joined",
+        channel: "email",
+        enabled: true,
+        digestMode: "daily",
+      });
+      yield* makeCronHandlers().housekeeping.pipe(Effect.provide(housekeepingPorts));
+      const released = yield* repo.getDelivery(workspaceId, stranded.id);
+      const capture = yield* CaptureEmailSender;
+      const sent = yield* Ref.get(capture.sent);
+      return {
+        released: released.status,
+        recipients: Arr.map(sent, (m) => m.message.to),
+        started: yield* Effect.flatMap(StartedAlertJobs, Ref.get),
+      };
+    }),
+    options: { users: [alice] },
+  });
+  expect(exit).toMatchObject({
+    _tag: "Success",
+    value: {
+      released: "queued",
+      recipients: [[alice.email]],
+      started: [{ _tag: "Dispatch", id: id(901) }],
+    },
   });
 }, 30_000);

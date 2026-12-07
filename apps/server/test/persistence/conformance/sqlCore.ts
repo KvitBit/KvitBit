@@ -4,8 +4,9 @@
  * (packages/core/test/helpers/run.ts), so the e2e scenarios ported here run unchanged against
  * the SQL store; directory users are seeded into `auth.user` instead of the fake directory.
  */
-import { CoreModulesLive } from "@kvitbit/core";
+import { type AddressBookProbeJobs, CoreModulesLive, type NotificationTimers } from "@kvitbit/core";
 import {
+  AddressBookProbeJobsMemory,
   AlertJobsMemory,
   BrandingPreviewFake,
   CaptureEmailSender,
@@ -20,6 +21,7 @@ import {
   IdGeneratorTest,
   InvitationTokensFake,
   MemoryBlobStorage,
+  NotificationTimersMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   type TestCoreOptions,
@@ -45,8 +47,15 @@ const seedUsers = (users: NonNullable<TestCoreOptions["users"]>) =>
     }).pipe(Effect.orDie),
   );
 
+export interface SqlTestCoreOptions extends TestCoreOptions {
+  /** Exact-time wake starters in place of the recording twins (e.g. on a memory engine). */
+  readonly wakes?: Layer.Layer<AddressBookProbeJobs | NotificationTimers>;
+}
+
 /** `TestCore`, with `PersistenceLive` over PGlite in place of the memory store and repos. */
-export const SqlTestCore = (options: TestCoreOptions = {}) => {
+export const SqlTestCore = (options: SqlTestCoreOptions = {}) => {
+  const wakes: Layer.Layer<AddressBookProbeJobs | NotificationTimers> =
+    options.wakes ?? Layer.mergeAll(NotificationTimersMemory, AddressBookProbeJobsMemory);
   const database = PgliteTestDatabase.pipe(Layer.orDie);
   const persistence = Layer.merge(PersistenceLive, seedUsers(options.users ?? [])).pipe(
     Layer.provideMerge(database),
@@ -59,10 +68,14 @@ export const SqlTestCore = (options: TestCoreOptions = {}) => {
     FakeReportPdfRenderer.layer,
     DeliveryJobsMemory,
     AlertJobsMemory,
+    NotificationTimersMemory,
+    AddressBookProbeJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    // Later layers win: live wake starters replace the recording twins when given.
+    wakes,
   );
   const ports = Layer.mergeAll(
     IdGeneratorTest,

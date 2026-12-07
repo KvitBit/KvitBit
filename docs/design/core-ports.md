@@ -1424,22 +1424,43 @@ export const CnbFixingWarmup = ClusterCron.make({
 
 export const OutboxReconcile = ClusterCron.make({
   name: "kvitbit/outbox-reconcile",
-  cron: Cron.parseUnsafe("* * * * *", "UTC"),
+  cron: Cron.parseUnsafe("0 */6 * * *", "UTC"),
   execute: reconcileOutbox,
   // Re-executes DocumentDelivery for deliveries in queued or sending older than 2 min,
-  // MemberInvitation for pending invitations older than 2 min (current send epoch), and
-  // DataExport for running exports older than 2 min, with the same keys (rule J1a).
-  skipIfOlderThan: Duration.minutes(5),
+  // MemberInvitation for pending invitations older than 2 min (current send epoch),
+  // DataExport for running exports older than 2 min, and stale Member Alert events and
+  // notification deliveries, with the same keys (rule J1a). After-commit starts are the
+  // primary path, so this only bounds how long a lost start waits (up to 6 hours).
+  skipIfOlderThan: Duration.hours(1),
 })
 
 export const Housekeeping = ClusterCron.make({
   name: "kvitbit/housekeeping",
   cron: Cron.parseUnsafe("30 3 * * *", "Europe/Prague"),
   execute: housekeeping,            // request_log > 24 h, staged blobs > 24 h, share view rollups,
-                                    // export rows and ZIPs past expires_at
+                                    // export rows and ZIPs past expires_at, old ClusterCron history,
+                                    // then the daily quiet-hours release and digest pass (ADR-0011)
+  skipIfOlderThan: Duration.hours(6),
+})
+
+export const AddressBookProbe = ClusterCron.make({
+  name: "kvitbit/address-book-probe",
+  cron: Cron.parseUnsafe("15 4 * * *", "Europe/Prague"),
+  execute: addressBookProbeSweep,   // safety net: start the probe wake of every book whose
+                                    // nextProbeAt falls within the next 25 hours
   skipIfOlderThan: Duration.hours(6),
 })
 ```
+
+Address-book probes, quiet-hours releases and digests do not poll. Each runs as a workflow that sleeps on the durable clock until its instant and is started after the commit that sets that instant:
+
+| Wake | Started by | Key | At the instant |
+|---|---|---|---|
+| `AddressBookProbe` | every health write with a `nextProbeAt` (`AddressBookProbeJobs`) | `bookId:probeAttempt:dueAtMs` | `probeBook`, a no-op unless the row's `probeAttempt` and `nextProbeAt` still match |
+| `NotificationRelease` | fan-out of a `deferred` row (`NotificationTimers.release`) | `release:deliverAfterMs`, shared by rows with one window end | `releaseDeferred` up to that instant |
+| `DigestWake` | a first digest-mode topic, a timing change, and every digest wake (`NotificationTimers.digest`) | `digest:userId:kind:slotMs` | the user's digest, only if the slot is still the user's current one; then it arms the next slot while the user keeps the kind |
+
+A failed start is logged and recovered by a daily safety net: the `AddressBookProbe` cron for probes, and `Housekeeping`'s release and digest pass, which also re-arms each digest user's chain. A probe keyed only by `bookId:probeAttempt` could collide with a completed run after an edit resets `probeAttempt` to 0, so `dueAt` is part of the key.
 
 Lookups never depend on `CnbFixingWarmup`: `ExchangeRates` is read through the `fx_fixings` cache, so a missed warm-up only costs one CNB request.
 

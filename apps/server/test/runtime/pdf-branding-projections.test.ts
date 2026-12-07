@@ -23,6 +23,7 @@ import {
 } from "@kvitbit/core";
 import { deliveryJob } from "@kvitbit/core/runtime";
 import {
+  AddressBookProbeJobsMemory,
   AlertJobsMemory,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -34,6 +35,7 @@ import {
   IdGeneratorTest,
   InMemoryCorePorts,
   InvitationTokensFake,
+  NotificationTimersMemory,
   SecretBoxTest,
   ShareLinkKeysTest,
   UserDirectoryFake,
@@ -142,6 +144,8 @@ const makeLivePdfCore = (
     InvitationTokensFake,
     DeliveryJobsMemory,
     AlertJobsMemory,
+    NotificationTimersMemory,
+    AddressBookProbeJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
@@ -1062,6 +1066,8 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       InvitationTokensFake,
       DeliveryJobsMemory,
       AlertJobsMemory,
+      NotificationTimersMemory,
+      AddressBookProbeJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
@@ -1496,6 +1502,8 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       InvitationTokensFake,
       DeliveryJobsMemory,
       AlertJobsMemory,
+      NotificationTimersMemory,
+      AddressBookProbeJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
