@@ -14,18 +14,30 @@ import { sleepUntil } from "./sleepUntil";
 export const RecurringOutcome = Schema.Literals(["issued", "paused", "skipped", "superseded"]);
 export type RecurringOutcome = typeof RecurringOutcome.Type;
 
-const WakeCheck = Schema.Literals(["Due", "Early", "Superseded"]);
+/** The journaled "check": what to do, and when to look again if the wake was early. */
+const WakeCheck = Schema.Struct({
+  status: Schema.Literals(["Due", "Early", "Superseded"]),
+  retryAtMs: Schema.Finite,
+});
+
+const check = (wake: RecurringWake, round: number) =>
+  Activity.make({
+    name: `check/${round}`,
+    success: WakeCheck,
+    execute: Effect.map(recurringJob.check(wake), (s) => ({
+      status: s._tag,
+      retryAtMs: s._tag === "Early" ? s.dueAtMs : 0,
+    })).pipe(Effect.orDie),
+  });
 
 /** Sleeps until the occurrence is due; an early wake (clock skew) sleeps again. */
 const awaitDue = Effect.fnUntraced(function* (wake: RecurringWake) {
+  let dueAtMs = wakeDueAt(wake.occurrence);
   for (let round = 0; ; round += 1) {
-    yield* sleepUntil(`wake/${round}`, wakeDueAt(wake.occurrence));
-    const status = yield* Activity.make({
-      name: `check/${round}`,
-      success: WakeCheck,
-      execute: Effect.map(recurringJob.check(wake), (s) => s._tag).pipe(Effect.orDie),
-    });
-    if (status !== "Early") return status;
+    yield* sleepUntil(`wake/${round}`, dueAtMs);
+    const checked = yield* check(wake, round);
+    if (checked.status !== "Early") return checked.status;
+    dueAtMs = checked.retryAtMs;
   }
 });
 

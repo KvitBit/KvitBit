@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { RecurringModule, type RecurringWake, RecurringWakeups } from "@kvitbit/core";
-import { RecurringIssuance } from "@kvitbit/core/runtime";
 import { RequestedRecurringWakes } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -45,11 +44,28 @@ const MONTHLY: TemplateSchedule = {
 const BEFORE_WAKE = Date.parse("2026-11-30T23:00:30Z");
 const AFTER_WAKE = Date.parse("2026-11-30T23:01:30Z");
 
+/** A memory engine that also records the execution id of every start it receives. */
+const recordingEngine = (started: Array<string>) =>
+  Layer.effect(
+    WorkflowEngine.WorkflowEngine,
+    Effect.map(WorkflowEngine.WorkflowEngine, (engine) =>
+      WorkflowEngine.WorkflowEngine.of({
+        ...engine,
+        execute: (workflow, options) =>
+          Effect.andThen(
+            Effect.sync(() => started.push(options.executionId)),
+            engine.execute(workflow, options),
+          ),
+      }),
+    ),
+  ).pipe(Layer.provide(WorkflowEngine.layerMemory));
+
 /** The RecurringIssuance handler and the real `RecurringWakeups` binding on one memory engine. */
-const workflows = Layer.mergeAll(
-  RecurringIssuanceWorkflow.toLayer(runWake),
-  RecurringWakeupsLive,
-).pipe(Layer.provideMerge(WorkflowEngine.layerMemory));
+const workflowsRecording = (started: Array<string>) =>
+  Layer.mergeAll(RecurringIssuanceWorkflow.toLayer(runWake), RecurringWakeupsLive).pipe(
+    Layer.provideMerge(recordingEngine(started)),
+  );
+const workflows = workflowsRecording([]);
 
 const decodeView = Schema.decodeUnknownEffect(RecurringModule.TemplateViewSchema);
 
@@ -102,7 +118,7 @@ const drain = Effect.gen(function* () {
 const resultOf = (wake: RecurringWake) =>
   Effect.gen(function* () {
     const executionId = yield* RecurringIssuanceWorkflow.executionId(wake);
-    for (let wait = 0; wait < 200; wait++) {
+    for (let wait = 0; wait < 100; wait++) {
       const result = yield* RecurringIssuanceWorkflow.poll(executionId);
       if (Option.isSome(result)) return result.value;
       yield* Effect.promise(() => Bun.sleep(5));
@@ -113,7 +129,7 @@ const resultOf = (wake: RecurringWake) =>
 /** Waits for `wake` to finish and returns its outcome. */
 const outcomeOf = (wake: RecurringWake) =>
   Effect.gen(function* () {
-    for (let wait = 0; wait < 200; wait++) {
+    for (let wait = 0; wait < 100; wait++) {
       const result = yield* resultOf(wake);
       if (result._tag === "Complete") return result.exit;
       yield* Effect.promise(() => Bun.sleep(5));
@@ -267,6 +283,7 @@ test("an edit supersedes the pending wake; only the new revision issues", async 
 });
 
 test("the daily safety-net sweep joins a pending wake: one execution, one document", async () => {
+  const started: Array<string> = [];
   const exit = await runSqlCore({
     options: { users: [owner] },
     effect: Effect.gen(function* () {
@@ -274,29 +291,22 @@ test("the daily safety-net sweep joins a pending wake: one execution, one docume
       const wake = yield* drainOne;
       // 00:00:30 Prague: the occurrence is due by date, the wake still sleeps until 00:01.
       yield* TestClock.setTime(BEFORE_WAKE);
-      const decisions = yield* Effect.flatMap(RecurringIssuance, (svc) => svc.due);
       const sweep = makeCronHandlers().recurringSweep;
       yield* sweep;
-      const swept = yield* Effect.forEach(
-        decisions,
-        (x) => RecurringIssuanceWorkflow.executionId(x),
-        {
-          concurrency: 1,
-        },
-      );
       const woken = yield* RecurringIssuanceWorkflow.executionId(wake);
       const beforeWake = yield* documentsOf(s.caller.workspaceId);
       yield* TestClock.setTime(AFTER_WAKE);
       const outcome = yield* outcomeOf(wake);
       yield* sweep;
       yield* Effect.promise(() => Bun.sleep(50));
-      return { swept, woken, beforeWake, outcome, docs: yield* documentsOf(s.caller.workspaceId) };
-    }).pipe(Effect.provide(workflows)),
+      return { woken, beforeWake, outcome, docs: yield* documentsOf(s.caller.workspaceId) };
+    }).pipe(Effect.provide(workflowsRecording(started))),
   });
   expect(exit._tag).toBe("Success");
   if (exit._tag !== "Success") return;
   const r = exit.value;
-  expect(r.swept).toEqual([r.woken]);
+  // The wake and the sweep tick started one execution; the second tick found nothing due.
+  expect(started).toEqual([r.woken, r.woken]);
   expect(r.beforeWake).toEqual([]);
   expect(r.outcome).toMatchObject({ _tag: "Success", value: "issued" });
   expect(r.docs).toEqual(["2026-12-01"]);

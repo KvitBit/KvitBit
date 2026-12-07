@@ -132,7 +132,10 @@ export const wakeStatus: {
     : { _tag: "Due" };
 });
 
-/** Reads the schedule and decides the wake (`wakeStatus`); a deleted schedule supersedes it. */
+/**
+ * Reads the schedule and decides the wake (`wakeStatus`); a deleted schedule supersedes it. An
+ * early wake retries no sooner than a margin from now, so clock skew between workers cannot spin.
+ */
 export const checkWake = Effect.fn("RecurringWakeups.check")(function* (
   wake: RecurringWake,
 ): Effect.fn.Return<WakeStatus, StoreUnavailable, CoreStore | RecurringRepo> {
@@ -143,5 +146,8 @@ export const checkWake = Effect.fn("RecurringWakeups.check")(function* (
     Effect.catchTag("NotFound", () => Effect.succeed(null)),
   );
   const nowMs = yield* Clock.currentTimeMillis;
-  return wakeStatus(row, wake, pragueDate(nowMs));
+  const status = wakeStatus(row, wake, pragueDate(nowMs));
+  return status._tag === "Early"
+    ? { _tag: "Early", dueAtMs: Math.max(status.dueAtMs, nowMs + WAKE_MARGIN_MS) }
+    : status;
 });
