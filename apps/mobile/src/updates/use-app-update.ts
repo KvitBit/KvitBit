@@ -137,6 +137,7 @@ export function useAppUpdate({
   });
   useMobileConfigCheck();
   const { release, readyUpdate, setRelease } = useReleaseChecks(versionCode, initialReadyUpdate);
+  const currentReadyUpdate = nextReadyUpdate(readyUpdate, initialReadyUpdate);
   const optionalApk = useOptionalApk(
     updater,
     managedBy === null && requirement === undefined ? release : undefined,
@@ -144,7 +145,7 @@ export function useAppUpdate({
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
   const prompt = selectUpdatePrompt({
     nativeUpdate: optionalApk,
-    readyUpdate,
+    readyUpdate: currentReadyUpdate,
     runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
     dismissals,
   });
@@ -162,12 +163,12 @@ export function useAppUpdate({
   useAutoRequiredJsUpdate({
     requirement,
     launchSettled,
-    apply: () => actions.applyRequiredJs(readyUpdate),
+    apply: () => actions.applyRequiredJs(currentReadyUpdate),
   });
   return {
     activity: actions.activity,
     prompt,
-    accept: () => actions.accept(prompt, readyUpdate),
+    accept: () => actions.accept(prompt, currentReadyUpdate),
     dismiss: () => {
       if (prompt === undefined) return;
       actions.clear();

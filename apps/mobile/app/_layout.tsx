@@ -45,11 +45,11 @@ function Navigator() {
   const nativeRequired = requirement?.reason === "native";
   const jsRequired = requirement?.reason === "js";
   const required = nativeRequired || jsRequired;
-  const launchUpdate = useLaunchUpdate(nativeRequired);
+  const launchUpdate = useLaunchUpdate({ blocked: nativeRequired });
   const appUpdate = useAppUpdate({
     initialReadyUpdate: launchUpdate.lateReadyUpdate,
     requirement,
-    launchSettled: launchUpdate.phase === "done",
+    launchSettled: launchUpdate.settled,
   });
   const session = useSession();
   useCaptureDrain(session.state.status);

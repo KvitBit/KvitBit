@@ -167,8 +167,8 @@ export const runLaunchUpdate = ({
   readonly updates: LaunchUpdateSource;
   readonly onPhase: (phase: LaunchUpdatePhase) => void;
   readonly onLateReadyUpdate: (update: ReadyUpdate) => void;
-  readonly checkTimeoutMs?: number;
-  readonly downloadTimeoutMs?: number;
+  readonly checkTimeoutMs?: number | undefined;
+  readonly downloadTimeoutMs?: number | undefined;
 }): Effect.Effect<void> =>
   Effect.gen(function* () {
     const check = yield* checkLaunchManifest(updates, checkTimeoutMs);

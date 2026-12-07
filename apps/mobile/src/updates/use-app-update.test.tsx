@@ -11,6 +11,7 @@ import { expoUpdatesStandIn } from "./expo-updates-stand-in";
 mock.module("expo-updates", () => expoUpdatesStandIn);
 const Updates = await import("expo-updates");
 const { useAppUpdate } = await import("./use-app-update");
+const { useLaunchUpdate } = await import("./use-launch-update");
 
 const release = {
   version: "2.0.0",
@@ -50,6 +51,31 @@ function Probe({
         <button type="button" aria-label="Download in browser" onClick={update.fallback} />
       )}
     </div>
+  );
+}
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
+function LaunchProbe({
+  requirement,
+  downloadTimeoutMs,
+}: {
+  readonly requirement?: UpgradeRequired;
+  readonly downloadTimeoutMs?: number;
+}) {
+  const launch = useLaunchUpdate({
+    blocked: requirement?.reason === "native",
+    downloadTimeoutMs,
+    enabled: true,
+  });
+  const update = useAppUpdate({
+    initialReadyUpdate: launch.lateReadyUpdate,
+    requirement,
+    launchSettled: launch.settled,
+  });
+  return (
+    <output
+      data-launch={`${launch.phase}:${launch.settled ? "settled" : "running"}:${update.activity.kind}`}
+    />
   );
 }
 
@@ -235,6 +261,72 @@ describe("mobile update controller", () => {
       expect(check).toHaveBeenCalledTimes(1);
       expect(fetchUpdate).toHaveBeenCalledTimes(1);
       expect(fixture.calls).toEqual([]);
+    } finally {
+      check.mockRestore();
+      fetchUpdate.mockRestore();
+      reload.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+  test("waits for a slow cold-start download before applying a required JS update without duplicate fetches", async () => {
+    const fixture = nativeFixture(null, false);
+    const manifest = {
+      id: "ota-slow-1",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      runtimeVersion: "1.0.0",
+      launchAsset: {
+        hash: "abc",
+        key: "bundle",
+        contentType: "application/javascript",
+        url: "https://example.invalid/bundle.js",
+      },
+      assets: [],
+      metadata: {},
+    };
+    const pendingFetch = Promise.withResolvers<{
+      readonly isNew: true;
+      readonly isRollBackToEmbedded: false;
+      readonly manifest: typeof manifest;
+    }>();
+    const check = spyOn(Updates, "checkForUpdateAsync").mockResolvedValue({
+      isAvailable: true,
+      isRollBackToEmbedded: false,
+      manifest,
+      reason: undefined,
+    });
+    const fetchUpdate = spyOn(Updates, "fetchUpdateAsync").mockImplementation(
+      () => pendingFetch.promise,
+    );
+    const reload = spyOn(Updates, "reloadAsync").mockResolvedValue(undefined);
+    try {
+      await root.render(
+        <LaunchProbe requirement={{ ...required, reason: "js" }} downloadTimeoutMs={5} />,
+      );
+      await waitForRender({
+        check: () =>
+          root.container().querySelector("output")?.getAttribute("data-launch") ===
+          "done:running:idle",
+        attempts: 100,
+        label: "background download phase after timeout",
+      });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(() => {
+        pendingFetch.resolve({ isNew: true, isRollBackToEmbedded: false, manifest });
+      });
+      await waitForRender({
+        check: () => reload.mock.calls.length === 1,
+        attempts: 100,
+        label: "automatic reload after slow cold-start download",
+      });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+      expect(root.container().querySelector("output")?.getAttribute("data-launch")).toBe(
+        "done:settled:idle",
+      );
     } finally {
       check.mockRestore();
       fetchUpdate.mockRestore();
