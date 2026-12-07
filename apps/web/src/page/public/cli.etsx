@@ -30,15 +30,15 @@ const local = copy({
     installBrew: "Homebrew",
     configTitle: "Ověření a nastavení",
     configKey:
-      "CLI se ověřuje API klíčem ve tvaru kvb_<id klíče>_<tajný klíč>. Klíč vytvoříte v Nastavení pracovního prostoru → API klíče.",
-    configKeyGuide: "Jak vytvořit klíč a zvolit oprávnění",
+      "Spusťte kvitbit login. CLI vypíše jednorázovou tajnou adresu (a v interaktivním terminálu ji otevře v prohlížeči), kde vyberete pracovní prostor a oprávnění. Po schválení CLI samo uloží vystavený API klíč i UUID pracovního prostoru.",
+    configKeyGuide: "Jak fungují API klíče a oprávnění",
     configWorkspace:
-      "Každý klíč patří jednomu pracovnímu prostoru, takže CLI potřebuje i UUID tohoto prostoru. Nastavíte ho přes kvitbit config set --workspace <uuid>, proměnnou KVITBIT_WORKSPACE_ID nebo přepínač --workspace.",
+      "Pro neinteraktivní skripty a CI předejte existující klíč přes kvitbit login --api-key-stdin (pracovní prostor se zjistí automaticky), nebo nastavte proměnné KVITBIT_API_KEY a KVITBIT_WORKSPACE_ID či příkaz kvitbit config set --workspace <uuid>.",
     configFile:
-      "Příkaz kvitbit config set uloží údaje do ~/.config/kvitbit/config.json. Když je nastavená proměnná XDG_CONFIG_HOME, použije místo toho $XDG_CONFIG_HOME/kvitbit/config.json. Soubor má práva 0600, takže ho čte jen váš uživatel.",
+      "Příkazy kvitbit login a kvitbit config set uloží API klíč do systémového trezoru hesel (macOS Keychain, Linux Secret Service nebo Windows Credential Manager) a ostatní nastavení do ~/.config/kvitbit/config.json (nebo $XDG_CONFIG_HOME/kvitbit/config.json). Pokud trezor není dostupný, klíč se uloží do config.json s právy 0600.",
     configStdin:
-      "Aby klíč nezůstal v historii shellu, předejte ho na standardní vstup přepínačem --api-key-stdin místo --api-key.",
-    configCaption: "Uložení klíče a pracovního prostoru",
+      "Přes SSH nebo bez prohlížeče použijte kvitbit login --no-browser. Aby klíč v neinteraktivním režimu nezůstal v historii shellu, předejte ho na standardní vstup přepínačem --api-key-stdin místo --api-key.",
+    configCaption: "Přihlášení v prohlížeči nebo neinteraktivně",
     configEnv: "Proměnné prostředí:",
     envKey: "API klíč.",
     envWorkspace: "UUID pracovního prostoru.",
@@ -51,6 +51,9 @@ const local = copy({
     flagJson: "Výstup ve formátu JSON místo textu.",
     commandsTitle: "Příkazy",
     commandsIntro: "Každý příkaz pracuje s pracovním prostorem, ke kterému patří API klíč.",
+    cmdLogin:
+      "Přihlásí CLI přes jednorázovou tajnou adresu v prohlížeči nebo neinteraktivně klíčem.",
+    cmdLogout: "Odhlásí CLI smazáním lokálního nastavení.",
     cmdConfig: "Uloží, vypíše nebo smaže lokální nastavení.",
     cmdWorkspaces: "Vypíše nastavený pracovní prostor, případně prostor se zadaným ID.",
     cmdRegistry: "Dohledá českou firmu podle IČO v registru ARES.",
@@ -100,15 +103,15 @@ const local = copy({
     installBrew: "Homebrew",
     configTitle: "Authentication and configuration",
     configKey:
-      "The CLI authenticates with an API key of the form kvb_<id>_<secret>. Create one in Workspace Settings → API keys.",
-    configKeyGuide: "How to create a key and choose its scopes",
+      "Run kvitbit login. The CLI prints a one-time secret URL (and opens it in your browser on an interactive terminal) where you pick a workspace and scopes. Once approved, the CLI stores the issued API key and workspace UUID automatically.",
+    configKeyGuide: "How API keys and scopes work",
     configWorkspace:
-      "Each key belongs to one workspace, so the CLI also needs that workspace's UUID. Set it with kvitbit config set --workspace <uuid>, the KVITBIT_WORKSPACE_ID variable, or the --workspace flag.",
+      "For non-interactive scripts and CI, pipe an existing key to kvitbit login --api-key-stdin (the workspace is detected automatically), or set KVITBIT_API_KEY and KVITBIT_WORKSPACE_ID or kvitbit config set --workspace <uuid>.",
     configFile:
-      "kvitbit config set saves your settings to ~/.config/kvitbit/config.json. When XDG_CONFIG_HOME is set, it uses $XDG_CONFIG_HOME/kvitbit/config.json instead. The file has mode 0600, so only your user can read it.",
+      "kvitbit login and kvitbit config set store the API key in your system secrets service (macOS Keychain, Linux Secret Service, or Windows Credential Manager) and save other settings to ~/.config/kvitbit/config.json (or $XDG_CONFIG_HOME/kvitbit/config.json). When no keyring is available, the key falls back to config.json with mode 0600.",
     configStdin:
-      "To keep the key out of your shell history, pipe it in with --api-key-stdin instead of --api-key.",
-    configCaption: "Save the key and workspace",
+      "Over SSH or on a headless host, pass --no-browser. To keep a non-interactive key out of your shell history, pipe it in with --api-key-stdin instead of --api-key.",
+    configCaption: "Sign in via browser or non-interactively",
     configEnv: "Environment variables:",
     envKey: "API key.",
     envWorkspace: "Workspace UUID.",
@@ -121,6 +124,8 @@ const local = copy({
     flagJson: "Print JSON instead of text.",
     commandsTitle: "Commands",
     commandsIntro: "Every command works in the workspace that the API key belongs to.",
+    cmdLogin: "Sign in via a secret browser URL, or non-interactively with an API key.",
+    cmdLogout: "Sign out by deleting the local configuration.",
     cmdConfig: "Save, print, or delete the local configuration.",
     cmdWorkspaces: "Show the configured workspace, or the workspace with the given ID.",
     cmdRegistry: "Look up a Czech company by IČO in the ARES register.",
@@ -175,7 +180,9 @@ const sections = [
 
 const configExample = Arr.join(
   [
-    "kvitbit config set --api-key kvb_<id>_<secret> --workspace <workspace-uuid>",
+    "kvitbit login",
+    "# or non-interactive (auto-detects workspace):",
+    'printf "%s" "$KVITBIT_API_KEY" | kvitbit login --api-key-stdin',
     "kvitbit config show",
   ],
   "\n",
@@ -193,6 +200,8 @@ const commandsExample = Arr.join(
 // Same lines as commandReference in apps/server/src/http/site/pages.ts.
 const commandReference = Arr.join(
   [
+    "kvitbit login [--name <label>] [--no-browser] [--api-key <key> | --api-key-stdin]",
+    "kvitbit logout",
     "kvitbit config set [--api-key <key> | --api-key-stdin] [--workspace <uuid>] [--base-url <url>]",
     "kvitbit config show",
     "kvitbit config clear",
@@ -240,6 +249,8 @@ const globalFlags = [
 ] as const;
 
 const commands = [
+  ["kvitbit login", "cmdLogin"],
+  ["kvitbit logout", "cmdLogout"],
   ["kvitbit config set | show | clear", "cmdConfig"],
   ["kvitbit workspaces get [<id>]", "cmdWorkspaces"],
   ["kvitbit registry lookup <ico>", "cmdRegistry"],

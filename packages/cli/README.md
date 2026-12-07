@@ -14,16 +14,24 @@ brew install KvitBit/tap/kvitbit
 
 ## Sign in
 
-Create an API key in Kvitbit under Workspace Settings, API keys. A key belongs to one workspace, so store that workspace's id with it:
+Run `kvitbit login` to sign in through your browser with a one-time secret URL:
 
 ```sh
-kvitbit config set --api-key kvb_... --workspace 0192f0c4-...
+kvitbit login
 kvitbit config show
 ```
 
-`config set` writes `${XDG_CONFIG_HOME:-~/.config}/kvitbit/config.json` with mode 0600. To keep the key out of your shell history, pipe it in with `--api-key-stdin` instead of `--api-key`. `config show` prints the key as `kvb_****` plus its last four characters. `config clear` deletes the file.
+`kvitbit login` prints a secret authorization URL (and opens it in your browser on an interactive terminal). Pick a workspace and scopes in Kvitbit, approve, and the CLI receives a scoped API key and workspace id automatically—no manual copying. Use `--no-browser` over SSH or in headless terminals, and `--name <label>` to customize the key label.
 
-Each setting is read from, in order, a flag, an environment variable, the config file, then the default.
+For CI or non-interactive scripts, pipe an API key from stdin (the workspace is detected automatically) or pass environment variables:
+
+```sh
+printf '%s' "$KVITBIT_API_KEY" | kvitbit login --api-key-stdin
+```
+
+`login` and `config set` store the API key in your platform's secrets service (macOS Keychain, Linux Secret Service via `secret-tool`, or Windows Credential Manager under `com.kvitbit.cli`), and save non-secret settings (workspace id and base URL) to `${XDG_CONFIG_HOME:-~/.config}/kvitbit/config.json`. On headless systems without an available keyring, the key falls back to `config.json` with mode 0600 (set `KVITBIT_NO_KEYRING=1` to skip the keyring explicitly). `config show` prints the key as `kvb_****` plus its last four characters and names its source. `kvitbit logout` (or `config clear`) removes both the keyring entry and the file. You can revoke any CLI key in Workspace Settings → API keys.
+
+Each setting is read from, in order, a flag, an environment variable, the system keyring (API key), the config file, then the default.
 
 | Flag | Environment variable | Default |
 |---|---|---|
@@ -36,6 +44,8 @@ Use `--base-url http://localhost:8080` against a local Docker sandbox. Every req
 ## Commands
 
 ```text
+kvitbit login [--name <label>] [--no-browser] [--api-key <key> | --api-key-stdin]
+kvitbit logout
 kvitbit config set|show|clear
 kvitbit workspaces get [<id>]
 kvitbit registry lookup <ico>

@@ -136,6 +136,7 @@ const webRoutes = UiRoute.union({
   ShareAlias: UiRoute.make("/s/:token", { params: { token: Schema.String } }),
   McpConsent: UiRoute.make("/oauth/consent", { search: search("consent_id") }),
   McpConsentAlias: UiRoute.make("/consent/:id", { params: { id: Schema.String } }),
+  CliAuthorize: UiRoute.make("/cli/authorize", { search: search("token") }),
   Invitation: UiRoute.make("/invite/:token", { params: { token: Schema.String } }),
   ErrorPage: UiRoute.make("/error/:kind", { params: { kind: Schema.String } }),
   Onboarding: UiRoute.make("/onboarding", { search: search("step") }),

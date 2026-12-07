@@ -44,6 +44,7 @@ const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "ResetPassword", token: "r" },
   { _tag: "AndroidDownload" },
   { _tag: "McpConsent", consentId: "c-1" },
+  { _tag: "CliAuthorize", token: "tok-1" },
   { _tag: "Invitation", token: "inv" },
   { _tag: "Error", kind: "not_found" },
   { _tag: "Error", kind: "no_access" },

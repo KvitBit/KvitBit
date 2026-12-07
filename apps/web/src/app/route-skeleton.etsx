@@ -1035,7 +1035,8 @@ const dispatchRouteSkeleton = <Tag extends Route["_tag"]>(
   label: string,
 ): Markup => {
   if (route._tag === "Onboarding") return onboardingSkeleton(locale, label);
-  if (route._tag === "McpConsent") return consentSkeleton(locale, label);
+  if (route._tag === "McpConsent" || route._tag === "CliAuthorize")
+    return consentSkeleton(locale, label);
   const builder = ROUTE_SKELETONS[route._tag];
   return builder !== undefined ? builder(locale, route, label) : authFallbackSkeleton(label);
 };

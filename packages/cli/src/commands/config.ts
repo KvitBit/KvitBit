@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { session } from "../api";
 import { usageError } from "../errors";
+import { Keyring } from "../keyring";
 import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
@@ -91,7 +92,13 @@ const set = Command.make(
     yield* checkUpdate(update);
     const path = yield* configPath();
     const previous = yield* readStored(path);
-    const stored = merge(previous, update);
+    const keyring = yield* Keyring;
+    const storedInKeyring = Option.isSome(update.apiKey)
+      ? yield* keyring.set(update.apiKey.value)
+      : false;
+    const fileUpdate: Update = storedInKeyring ? { ...update, apiKey: Option.none() } : update;
+    const { apiKey: _legacyKey, ...basePrevious } = previous;
+    const stored = merge(storedInKeyring ? basePrevious : previous, fileUpdate);
     yield* writeStored({ file: path, stored });
     yield* flags.json
       ? printJson({
@@ -146,13 +153,16 @@ const clear = Command.make(
   {},
   Effect.fn("cli.config.clear")(function* () {
     const { json } = yield* root;
+    const keyring = yield* Keyring;
     const path = yield* configPath();
-    const removed = yield* removeStored(path);
+    const removedKeyring = yield* keyring.remove;
+    const removedFile = yield* removeStored(path);
+    const removed = removedKeyring || removedFile;
     yield* json
       ? printJson({ path, removed })
       : Console.log(removed ? `Removed ${path}` : `No config file at ${path}`);
   }),
-).pipe(Command.withDescription("Delete the config file."));
+).pipe(Command.withDescription("Delete stored credentials from the keyring and config file."));
 
 export const config = Command.make("config").pipe(
   Command.withDescription("Manage the stored API key, workspace and base URL."),

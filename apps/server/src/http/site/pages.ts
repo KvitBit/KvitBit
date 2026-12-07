@@ -264,6 +264,8 @@ docker compose logs -f kvitbit
 // Same lines as commandReference in apps/web/src/page/public/cli.etsx.
 const commandReference = Arr.join(
   [
+    "kvitbit login [--name <label>] [--no-browser] [--api-key <key> | --api-key-stdin]",
+    "kvitbit logout",
     "kvitbit config set [--api-key <key> | --api-key-stdin] [--workspace <uuid>] [--base-url <url>]",
     "kvitbit config show",
     "kvitbit config clear",
@@ -307,14 +309,16 @@ To run it once without installing, use \`npx @kvitbit/cli\`.
 
 ## Authentication and configuration
 
-The CLI authenticates with an API key of the form \`kvb_<id>_<secret>\`. Create one in Workspace Settings → API keys. The [developer portal](${origin}/developers.md#api-keys) covers the steps and the scopes.
+Run \`kvitbit login\` to sign in through your browser with a one-time secret URL. Pick a workspace and scopes in Kvitbit, approve, and the CLI stores the issued API key and workspace UUID automatically. Use \`--no-browser\` over SSH or on headless hosts. The [developer portal](${origin}/developers.md#api-keys) covers API keys and scopes.
 
-Each key belongs to one workspace, so the CLI also needs that workspace's UUID. Set it with \`kvitbit config set --workspace <uuid>\`, the \`KVITBIT_WORKSPACE_ID\` variable, or the \`--workspace\` flag.
+For non-interactive scripts and CI, pipe an existing key to \`kvitbit login --api-key-stdin\` (the workspace is detected automatically), or set \`KVITBIT_API_KEY\` and \`KVITBIT_WORKSPACE_ID\` or \`kvitbit config set --workspace <uuid>\`.
 
-\`kvitbit config set\` saves your settings to \`~/.config/kvitbit/config.json\`. When \`XDG_CONFIG_HOME\` is set, it uses \`$XDG_CONFIG_HOME/kvitbit/config.json\` instead. The file has mode \`0600\`, so only your user can read it. To keep the key out of your shell history, pipe it in with \`--api-key-stdin\` instead of \`--api-key\`.
+\`kvitbit login\` and \`kvitbit config set\` store the API key in your system secrets service (macOS Keychain, Linux Secret Service, or Windows Credential Manager) and save other settings to \`~/.config/kvitbit/config.json\` (or \`$XDG_CONFIG_HOME/kvitbit/config.json\`). When no keyring is available, the key falls back to \`config.json\` with mode \`0600\`. To keep a non-interactive key out of your shell history, pipe it in with \`--api-key-stdin\` instead of \`--api-key\`.
 
 \`\`\`sh
-kvitbit config set --api-key kvb_<id>_<secret> --workspace <workspace-uuid>
+kvitbit login
+# or non-interactive (auto-detects workspace):
+printf "%s" "$KVITBIT_API_KEY" | kvitbit login --api-key-stdin
 kvitbit config show
 \`\`\`
 
@@ -335,6 +339,8 @@ Global flags apply to a single command:
 
 Every command works in the workspace that the API key belongs to.
 
+- \`kvitbit login\`: Sign in via a secret browser URL, or non-interactively with an API key.
+- \`kvitbit logout\`: Sign out by deleting the local configuration.
 - \`kvitbit config set | show | clear\`: Save, print, or delete the local configuration.
 - \`kvitbit workspaces get [<id>]\`: Show the configured workspace, or the workspace with the given ID.
 - \`kvitbit registry lookup <ico>\`: Look up a Czech company by IČO in the ARES register.

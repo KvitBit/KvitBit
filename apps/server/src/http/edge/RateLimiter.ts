@@ -62,6 +62,8 @@ export const RATE_LIMITS = {
   feedback: { max: 12, windowSeconds: 60 },
   analyticsProxy: { max: 120, windowSeconds: 60 },
   dav: { max: 120, windowSeconds: 60 },
+  cliAuthStart: { max: 20, windowSeconds: 60 },
+  cliAuthPoll: { max: 60, windowSeconds: 60 },
 } as const satisfies Record<string, RateRule>;
 
 const MAX_EDGE_WINDOW_MS =

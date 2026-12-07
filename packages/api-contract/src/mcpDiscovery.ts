@@ -121,6 +121,13 @@ const endpointPolicies: EndpointPolicies = {
   },
   publicShare: { open: publicShare, pdf: publicShare, logo: publicShare },
   invitations: { peek: invitation, accept: invitation },
+  cliAuth: {
+    start: channel("CLI sign-in provisions workspace API keys for the terminal client."),
+    poll: channel("CLI sign-in provisions workspace API keys for the terminal client."),
+    getSession: oauth,
+    decide: oauth,
+    whoami: channel("CLI identity lookup resolves the workspace bound to an API key."),
+  },
   me: { getPreferences: account, updatePreferences: account },
   myWorkspaces: { listMine: account, create: account },
   oauthConsent: { getConsent: oauth, decide: oauth },

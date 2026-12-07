@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
+import { Keyring } from "./keyring";
 
 export const DEFAULT_BASE_URL = "https://kvitbit.com";
 
@@ -28,7 +29,7 @@ export type StoredConfig = typeof StoredConfig.Type;
 const StoredConfigJson = Schema.fromJsonString(StoredConfig);
 const StoredConfigText = Schema.fromJsonString(StoredConfig, { space: 2 });
 
-export type Source = "flag" | "env" | "config" | "default";
+export type Source = "flag" | "env" | "keychain" | "config" | "default";
 
 export interface Resolved<A> {
   readonly value: Option.Option<A>;
@@ -119,6 +120,9 @@ export const removeStored = Effect.fn("cli.removeStored")(function* (file: strin
 export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags: GlobalFlags) {
   const path = yield* configPath();
   const stored = yield* readStored(path);
+  const keyring = yield* Keyring;
+  const keyringValue = yield* keyring.get;
+  const fromKeyring = nonEmpty(keyringValue);
   const env = {
     apiKey: yield* envValue("KVITBIT_API_KEY"),
     workspaceId: yield* envValue("KVITBIT_WORKSPACE_ID"),
@@ -130,6 +134,7 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
     apiKey: pick([
       [nonEmpty(flags.apiKey), "flag"],
       [env.apiKey, "env"],
+      [fromKeyring, "keychain"],
       [fromFile(stored.apiKey), "config"],
     ]),
     workspaceId: pick([

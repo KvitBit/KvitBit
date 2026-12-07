@@ -21,6 +21,7 @@ import { AddressBooksGroupLive } from "./groups/addressBooks";
 import { ApiKeysGroupLive } from "./groups/apiKeys";
 import { BotProtectionGroupLive } from "./groups/botProtection";
 import { BrandingGroupLive } from "./groups/branding";
+import { CliAuthGroupLive } from "./groups/cliAuth";
 import { ConfigGroupLive } from "./groups/config";
 import { ConnectedAppsGroupLive } from "./groups/connectedApps";
 import { ContactsGroupLive } from "./groups/contacts";
@@ -49,6 +50,7 @@ const ApiGroupsLive = Layer.mergeAll(
   BotProtectionGroupLive,
   PublicShareGroupLive,
   InvitationsGroupLive,
+  CliAuthGroupLive,
   MeGroupLive,
   MyWorkspacesGroupLive,
   NotificationsGroupLive,

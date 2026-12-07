@@ -18,13 +18,23 @@ import { config } from "./commands/config";
 import { contacts } from "./commands/contacts";
 import { documents } from "./commands/documents";
 import { expenses } from "./commands/expenses";
+import { login, logout } from "./commands/login";
 import { registry, workspaces } from "./commands/workspaces";
 import { type CliFailure, describeFailure, ExitCode, usageError } from "./errors";
 import { jsonLine } from "./output";
 import { root } from "./root";
 
 export const command = root.pipe(
-  Command.withSubcommands([config, workspaces, registry, contacts, documents, expenses]),
+  Command.withSubcommands([
+    login,
+    logout,
+    config,
+    workspaces,
+    registry,
+    contacts,
+    documents,
+    expenses,
+  ]),
 );
 
 /** The words the flag parser reads as false in `--json=<value>`. */

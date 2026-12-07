@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { apiKeyMatches } from "@kvitbit/adapters/auth";
+import {
+  ALL_SCOPES,
+  CliAuthDecideResponse,
+  CliAuthPollResponse,
+  CliAuthSessionView,
+  CliAuthStartResponse,
+  CliAuthWhoamiResponse,
+  READ_SCOPES,
+} from "@kvitbit/api-contract";
+import type { MemberCaller } from "@kvitbit/domain/contract";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { captureAnalytics } from "../../analytics-fixture";
+import { as, type Harness, json, makeHarness, TEST_NOW, type TestUser } from "../harness";
+import { createSeededWorkspace, joinMember } from "./seed";
+
+let h: Harness;
+let owner: TestUser;
+let admin: TestUser;
+let member: TestUser;
+let ownerCaller: MemberCaller;
+let analytics: ReturnType<typeof captureAnalytics>;
+
+beforeEach(async () => {
+  analytics = captureAnalytics();
+  h = makeHarness({ analytics: analytics.layer });
+  await h.run(TestClock.setTime(TEST_NOW));
+  owner = h.addUser("Olga");
+  admin = h.addUser("Adam");
+  member = h.addUser("Marie");
+  ownerCaller = await createSeededWorkspace(h, owner, "alfa-sro", "Alfa s.r.o.");
+  await joinMember(h, ownerCaller, admin, "admin");
+  await joinMember(h, ownerCaller, member, "member");
+}, 20_000);
+
+afterEach(async () => {
+  await h.dispose();
+});
+
+const decodeStart = Fn.flow(Schema.decodeUnknownEffect(CliAuthStartResponse), Effect.runSync);
+const decodePoll = Fn.flow(Schema.decodeUnknownEffect(CliAuthPollResponse), Effect.runSync);
+const decodeSession = Fn.flow(Schema.decodeUnknownEffect(CliAuthSessionView), Effect.runSync);
+const decodeDecide = Fn.flow(Schema.decodeUnknownEffect(CliAuthDecideResponse), Effect.runSync);
+const decodeWhoami = Fn.flow(Schema.decodeUnknownEffect(CliAuthWhoamiResponse), Effect.runSync);
+
+const startLogin = async (deviceName?: string) => {
+  const res = await h.fetch("/api/v1/cli-auth/start", {
+    ...json(deviceName === undefined ? {} : { deviceName }),
+    method: "POST",
+  });
+  if (res.status !== 200) throw new Error(`Expected 200 from start, got ${res.status}`);
+  const started = decodeStart(await res.json());
+  const url = new URL(started.authorizeUrl);
+  const token = url.searchParams.get("token");
+  if (token === null || token.length === 0) throw new Error("Missing token in authorizeUrl");
+  return { ...started, token };
+};
+
+const pollLogin = async (pollToken: string) => {
+  const res = await h.fetch("/api/v1/cli-auth/poll", {
+    ...json({ pollToken }),
+    method: "POST",
+  });
+  if (res.status !== 200) throw new Error(`Expected 200 from poll, got ${res.status}`);
+  return decodePoll(await res.json());
+};
+
+describe("cliAuth group", () => {
+  test("full secret-URL sign-in lifecycle: start -> inspect -> approve -> one-time poll -> whoami & API call", async () => {
+    const started = await startLogin("filip-laptop");
+    expect(started.authorizeUrl).toContain("/cli/authorize?token=");
+    expect(started.pollIntervalMs).toBeGreaterThan(0);
+
+    // Polling before approval stays Pending.
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Pending" });
+
+    // Unauthenticated inspection is rejected.
+    const anonRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`);
+    expect(anonRes.status).toBe(401);
+
+    // Signed-in owner sees the device name and their eligible workspace.
+    const inspectRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      headers: as.mobile(owner),
+    });
+    expect(inspectRes.status).toBe(200);
+    const view = decodeSession(await inspectRes.json());
+    expect(view.deviceName).toBe("filip-laptop");
+    expect(view.defaultKeyName).toBe("CLI (filip-laptop)");
+    expect(view.workspaces).toHaveLength(1);
+    expect(view.workspaces[0]?.id).toBe(ownerCaller.workspaceId);
+    expect(view.workspaces[0]?.grantableScopes).toEqual(ALL_SCOPES);
+
+    // Owner approves with read_write access.
+    const decideRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      ...json({
+        _tag: "Approve",
+        workspace: ownerCaller.workspaceId,
+        name: "CLI (filip-laptop)",
+        grant: { access: "read_write" },
+      }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(owner) },
+    });
+    expect(decideRes.status).toBe(200);
+    const decided = decodeDecide(await decideRes.json());
+    expect(decided).toEqual({
+      _tag: "Approved",
+      workspaceId: ownerCaller.workspaceId,
+      workspaceName: "Alfa s.r.o.",
+      keyName: "CLI (filip-laptop)",
+    });
+
+    // Re-approving the same secret URL fails with 404.
+    const replayRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      ...json({ _tag: "Deny" }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(owner) },
+    });
+    expect(replayRes.status).toBe(404);
+
+    // Poll delivers the freshly minted API key exactly once.
+    const polled = await pollLogin(started.pollToken);
+    expect(polled._tag).toBe("Approved");
+    if (polled._tag !== "Approved") return;
+    expect(polled.apiKey).toStartWith("kvb_");
+    expect(polled.workspaceId).toBe(ownerCaller.workspaceId);
+    expect(polled.workspaceName).toBe("Alfa s.r.o.");
+    expect(polled.keyName).toBe("CLI (filip-laptop)");
+    expect(polled.access).toBe("read_write");
+    expect(polled.scopes).toEqual(ALL_SCOPES);
+
+    // Second poll after consumption returns Expired (one-time delivery).
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+
+    // Stored row in auth.apikey holds only the SHA-256 hash matching the delivered token.
+    const stored = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{ key: string; workspace_id: string; enabled: boolean }>`
+          select key, workspace_id, enabled from auth.apikey where id = ${polled.keyId}
+        `;
+        return rows[0];
+      }),
+    );
+    expect(stored?.enabled).toBe(true);
+    expect(stored?.workspace_id).toBe(ownerCaller.workspaceId);
+    expect(apiKeyMatches(polled.apiKey, stored?.key ?? "")).toBe(true);
+
+    // /cli-auth/whoami returns the workspace bound to an API key credential.
+    const whoamiRes = await h.fetch("/api/v1/cli-auth/whoami", {
+      headers: as.apiKey(owner, ownerCaller.workspaceId, ALL_SCOPES),
+    });
+    expect(whoamiRes.status).toBe(200);
+    const whoami = decodeWhoami(await whoamiRes.json());
+    expect(whoami.workspaceId).toBe(ownerCaller.workspaceId);
+    expect(whoami.workspaceName).toBe("Alfa s.r.o.");
+    expect(whoami.scopes).toEqual(ALL_SCOPES);
+  });
+
+  test("deny ends the session and notifies the polling CLI once", async () => {
+    const started = await startLogin();
+    const decideRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      ...json({ _tag: "Deny" }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(admin) },
+    });
+    expect(decideRes.status).toBe(200);
+    expect(decodeDecide(await decideRes.json())).toEqual({ _tag: "Denied" });
+
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Denied" });
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+  });
+
+  test("non-manager members see no eligible workspaces and cannot approve", async () => {
+    const started = await startLogin("ci-box");
+    const inspectRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      headers: as.mobile(member),
+    });
+    expect(inspectRes.status).toBe(200);
+    const view = decodeSession(await inspectRes.json());
+    expect(view.workspaces).toEqual([]);
+
+    const decideRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      ...json({
+        _tag: "Approve",
+        workspace: ownerCaller.workspaceId,
+        name: "CLI",
+        grant: { access: "read" },
+      }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(member) },
+    });
+    expect(decideRes.status).toBe(403);
+  });
+
+  test("sessions expire after 10 minutes and whoami rejects session tokens", async () => {
+    const started = await startLogin();
+    await h.run(TestClock.adjust(Duration.minutes(11)));
+
+    const inspectRes = await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+      headers: as.mobile(owner),
+    });
+    expect(inspectRes.status).toBe(404);
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+
+    // Session bearer is rejected on /cli-auth/whoami (API key only).
+    const whoamiSession = await h.fetch("/api/v1/cli-auth/whoami", {
+      headers: as.mobile(owner),
+    });
+    expect(whoamiSession.status).toBe(401);
+
+    // Custom read-only grant is preserved on whoami.
+    const started2 = await startLogin("readonly-host");
+    const decideRes = await h.fetch(`/api/v1/cli-auth/sessions/${started2.token}`, {
+      ...json({
+        _tag: "Approve",
+        workspace: ownerCaller.workspaceId,
+        name: "Read-only CLI",
+        grant: { access: "read" },
+      }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(admin) },
+    });
+    expect(decideRes.status).toBe(200);
+    const polled = await pollLogin(started2.pollToken);
+    expect(polled._tag).toBe("Approved");
+    if (polled._tag !== "Approved") return;
+    expect(polled.scopes).toEqual(READ_SCOPES);
+  });
+});

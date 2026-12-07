@@ -3,7 +3,14 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
 import { run } from "./cli";
+import { KeyringLive } from "./keyring";
+
+const appLayer = KeyringLive.pipe(
+  Layer.provideMerge(NodeServices.layer),
+  Layer.merge(FetchHttpClient.layer),
+);
 
 const program = run(process.argv.slice(2)).pipe(
   Effect.flatMap((code) =>
@@ -11,7 +18,7 @@ const program = run(process.argv.slice(2)).pipe(
       process.exitCode = code;
     }),
   ),
-  Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
+  Effect.provide(appLayer),
 );
 
 NodeRuntime.runMain(program);
