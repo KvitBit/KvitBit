@@ -113,23 +113,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   const http = yield* HttpClient.HttpClient;
   const convergence = makeConvergence(target);
   const migrations = makeMigrations(fs);
-  const driftCheck = Effect.fn(function* (active: ReleaseManifest, candidate?: ReleaseManifest) {
-    yield* alchemy.verify(active);
-    const zones = driftDnsZones(active, candidate);
-    yield* cloudRun.check(active);
-    yield* checkConsoleDrift(target, zones).pipe(
-      Effect.provideService(HttpClient.HttpClient, http),
-      withReleaseConfig(active),
-    );
-    const credentials = yield* neonCredentials;
-    const identity = yield* productionDatabaseIdentity(target.stage, credentials);
-    yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
-    if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
-      const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
-      yield* checkMigrationEndpoint({ ...credentials, database, identity });
-      yield* alchemy.preflight(candidate, active);
-    }
-  });
+  const driftCheck = makeDriftCheck({ target, alchemy, cloudRun, http });
   const release = makeReleaseOrchestrator({
     ledger,
     alchemy,
@@ -159,13 +143,72 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
       ledger,
       candidate: manifest,
       driftCheck,
-      migrationPreflight: (candidate) =>
-        migrations.preflight !== undefined
-          ? Effect.asVoid(migrations.preflight(candidate))
-          : Effect.asVoid(migrations.pending(candidate)),
+      migrationPreflight: (candidate) => runMigrationPreflight(migrations, candidate),
     });
   return { release, adoptActive, preflight };
 });
+
+const checkCandidateDrift = Effect.fn(function* ({
+  active,
+  candidate,
+  credentials,
+  identity,
+  alchemy,
+}: {
+  readonly active: ReleaseManifest;
+  readonly candidate: ReleaseManifest | undefined;
+  readonly credentials: {
+    readonly project: string;
+    readonly branch: string;
+    readonly apiKey: string;
+  };
+  readonly identity: Awaited<ReturnType<typeof productionDatabaseIdentity>> extends Effect.Effect<
+    infer A,
+    infer _E,
+    infer _R
+  >
+    ? A
+    : never;
+  readonly alchemy: ReturnType<typeof makeAlchemyRelease>;
+}) {
+  if (candidate === undefined || candidate.releaseId === active.releaseId) return;
+  const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
+  yield* checkMigrationEndpoint({ ...credentials, database, identity });
+  yield* alchemy.preflight(candidate, active);
+});
+
+const makeDriftCheck = ({
+  target,
+  alchemy,
+  cloudRun,
+  http,
+}: {
+  readonly target: { readonly stage: string; readonly project: string; readonly region: string };
+  readonly alchemy: ReturnType<typeof makeAlchemyRelease>;
+  readonly cloudRun: ReturnType<typeof makeCloudRun>;
+  readonly http: HttpClient.HttpClient;
+}) =>
+  Effect.fn(function* (active: ReleaseManifest, candidate?: ReleaseManifest) {
+    yield* alchemy.verify(active);
+    const zones = driftDnsZones(active, candidate);
+    yield* cloudRun.check(active);
+    yield* checkConsoleDrift(target, zones).pipe(
+      Effect.provideService(HttpClient.HttpClient, http),
+      withReleaseConfig(active),
+    );
+    const credentials = yield* neonCredentials;
+    const identity = yield* productionDatabaseIdentity(target.stage, credentials);
+    yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
+    yield* checkCandidateDrift({ active, candidate, credentials, identity, alchemy });
+  });
+
+const runMigrationPreflight = (
+  migrations: ReturnType<typeof makeMigrations>,
+  candidate: ReleaseManifest,
+) =>
+  migrations.preflight !== undefined
+    ? Effect.asVoid(migrations.preflight(candidate))
+    : Effect.asVoid(migrations.pending(candidate));
 
 const driftDnsZones = (active: ReleaseManifest, candidate: ReleaseManifest | undefined) => {
   const cloudflare =
