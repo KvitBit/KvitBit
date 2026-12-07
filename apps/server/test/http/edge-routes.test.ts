@@ -84,17 +84,11 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     harness = makeHarness();
     const response = await harness.fetch("/api/v1/openapi.json");
     expect(response.status).toBe(200);
-    const document = await response.json();
-    expect(document).toMatchObject({
-      info: {
-        description: expect.stringContaining("Kvitbit gives at least 90 days of public notice"),
-      },
-    });
-    expect(document).toMatchObject({
-      info: {
-        description: expect.stringContaining('"api-key";q=600;w=60'),
-      },
-    });
+    const { info } = Schema.decodeUnknownSync(
+      Schema.Struct({ info: Schema.Struct({ description: Schema.String }) }),
+    )(await response.json());
+    expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
+    expect(info.description).toContain('"api-key";q=600;w=60');
   });
 
   test("the Better Auth route bounds JSON bodies without Content-Length", async () => {
