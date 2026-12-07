@@ -3,9 +3,11 @@
  * - `SingleRunnerRuntimeLive`: self-hosted single process (`KVITBIT_RUNNER_MODE=single`),
  *   DML-only SQL message + runner storage via `selfHostedRunnerLayer` from `@kvitbit/adapters/jobs`.
  * - `ClusterClientRuntimeLive`: API server in cluster mode (`KVITBIT_RUNNER_MODE=cluster`),
- *   HTTP client-only with DML-only `SqlMessageStorage` + in-memory `RunnerStorage`.
+ *   HTTP client-only with DML-only `SqlMessageStorage` + read-only `cluster_runners` discovery.
  * - `ClusterWorkerRuntimeLive`: standalone worker (`worker.ts`) with HTTP transport, DML-only SQL
- *   message + runner storage, `RunnerAddress = HOST:PORT`, and listen address `0.0.0.0:PORT`.
+ *   message storage with exact-time wakeups, `RunnerAddress = HOST:PORT`, listen `0.0.0.0:PORT`.
+ *   Runner storage depends on `KVITBIT_RUNNER_COUNT`: one worker keeps runners and shard locks in
+ *   memory and only writes `cluster_runners` at boot and shutdown; several use `SqlRunnerStorage`.
  */
 import { BunClusterHttp } from "@effect/platform-bun";
 import * as NodeClusterHttp from "@effect/platform-node/NodeClusterHttp";
@@ -14,12 +16,16 @@ import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ClusterError from "effect/cluster/ClusterError";
 import * as ClusterWorkflowEngine from "effect/cluster/ClusterWorkflowEngine";
+import * as MachineId from "effect/cluster/MachineId";
+import * as Runner from "effect/cluster/Runner";
 import * as RunnerAddress from "effect/cluster/RunnerAddress";
 import * as RunnerStorage from "effect/cluster/RunnerStorage";
+import * as Sharding from "effect/cluster/Sharding";
 import * as ShardingConfig from "effect/cluster/ShardingConfig";
 import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
 import * as SqlRunnerStorage from "effect/cluster/SqlRunnerStorage";
 import * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as HttpServerError from "effect/http/HttpServerError";
@@ -27,6 +33,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import { type KvitbitEnv, loadKvitbitEnv } from "../config-contract";
+import {
+  StorageWakeupLive,
+  StorageWakeupPollLive,
+  WakeupSqlMessageStorageLive,
+} from "./deliverAtWakeup";
 
 // Effect's Node HTTP layer uses Undici's Agent dispatcher, which Bun does not implement.
 const ClusterHttp = process.versions.bun === undefined ? NodeClusterHttp : BunClusterHttp;
@@ -34,76 +45,170 @@ const ClusterHttp = process.versions.bun === undefined ? NodeClusterHttp : BunCl
 /** Default cluster worker RPC port (board #899/#908). */
 const DEFAULT_WORKER_PORT = 34431;
 
+type ShardingOverrides = Partial<ShardingConfig.ShardingConfig["Service"]>;
+
+/** Number of cluster workers in the stack (`KVITBIT_RUNNER_COUNT`, Alchemy `runnerCount`). */
+export const RunnerCountConfig: Config.Config<number> = Config.Int("KVITBIT_RUNNER_COUNT").pipe(
+  Config.withDefault(1),
+);
+
+/** One worker owns every shard, so it needs no shared lease locks or heartbeats. */
+export const isSingleRunner = (runnerCount: number): boolean => runnerCount <= 1;
+
 /**
- * Low-idle-wake sharding overrides for production/staging so Neon Postgres can reach its
- * 5-minute scale-to-zero timeout instead of staying awake 24/7 on 3s–10s cluster polling.
+ * Low-idle-wake overrides so Neon Postgres can reach its 5-minute scale-to-zero timeout.
  * Row-based lease locks (`shardLockDisableAdvisory: true`) survive Neon suspend cleanly;
  * live workflows still run immediately via HTTP push from `ClusterClientRuntimeLive`.
  */
-export const clusterShardingOverridesForEnv = (
-  env: KvitbitEnv,
-): Partial<ShardingConfig.ShardingConfig["Service"]> =>
-  env === "production" || env === "staging"
-    ? {
-        shardLockDisableAdvisory: true,
-        shardLockRefreshInterval: Duration.minutes(30),
-        shardLockExpiration: Duration.minutes(90),
-        refreshAssignmentsInterval: Duration.minutes(30),
-        entityMessagePollInterval: Duration.minutes(30),
-        runnerHealthCheckInterval: Duration.minutes(30),
-      }
-    : {};
+const LOW_IDLE_WAKE_OVERRIDES: ShardingOverrides = {
+  shardLockDisableAdvisory: true,
+  shardLockRefreshInterval: Duration.minutes(30),
+  shardLockExpiration: Duration.minutes(90),
+  refreshAssignmentsInterval: Duration.minutes(30),
+  entityMessagePollInterval: Duration.minutes(30),
+  runnerHealthCheckInterval: Duration.minutes(30),
+};
+
+/**
+ * Single-worker poll interval. Sharding also uses it as a retry spacing, so it must stay finite.
+ * Due `deliver_at` rows are read at their time by the worker's storage wakeup instead.
+ */
+export const SINGLE_RUNNER_POLL_INTERVAL: Duration.Duration = Duration.hours(24);
+
+/** Production/staging sharding overrides; other environments keep Effect's defaults. */
+export const clusterShardingOverridesForEnv = ({
+  env,
+  runnerCount,
+}: {
+  readonly env: KvitbitEnv;
+  readonly runnerCount: number;
+}): ShardingOverrides => {
+  if (env !== "production" && env !== "staging") return {};
+  return isSingleRunner(runnerCount)
+    ? { ...LOW_IDLE_WAKE_OVERRIDES, entityMessagePollInterval: SINGLE_RUNNER_POLL_INTERVAL }
+    : LOW_IDLE_WAKE_OVERRIDES;
+};
+
+const encodeAddress = (address: RunnerAddress.RunnerAddress): string =>
+  `${address.host}:${address.port}`;
+
+interface RunnerRow {
+  readonly runner: string;
+  readonly healthy: boolean;
+}
+
+const discoveredRunners = (rows: ReadonlyArray<RunnerRow>) =>
+  Arr.map(rows, (row) => [String(row.runner), Boolean(row.healthy)] as const);
+
+const expirationSecondsOf = (config: ShardingConfig.ShardingConfig["Service"]): number =>
+  Math.max(
+    1,
+    Math.ceil(Duration.fromInputUnsafe(config.shardLockExpiration).pipe(Duration.toMillis) / 1000),
+  );
 
 /**
  * Pooled-endpoint-safe read-only `RunnerStorage` for `ClusterClientRuntimeLive` (`clientOnly: true`).
- * Discovers active workers from `cluster_runners` without reserving a connection or taking session
+ * Discovers workers from `cluster_runners` without reserving a connection or taking session
  * advisory locks, so Cloud Run pushes workflows to `worker.ts` immediately over VPC HTTP.
+ * A single worker never heartbeats, so its row is read regardless of `last_heartbeat`.
  */
-export const readOnlySqlRunnerStorageLayer: Layer.Layer<
+export const readOnlySqlRunnerStorageLayer = ({
+  runnerCount,
+  onDiscovered = Effect.void,
+}: {
+  readonly runnerCount: number;
+  /** Runs after each successful read. */
+  readonly onDiscovered?: Effect.Effect<void> | undefined;
+}): Layer.Layer<
   RunnerStorage.RunnerStorage,
   never,
   SqlClient.SqlClient | ShardingConfig.ShardingConfig
+> =>
+  Layer.effect(
+    RunnerStorage.RunnerStorage,
+    Effect.gen(function* () {
+      const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+      const config = yield* ShardingConfig.ShardingConfig;
+      const expirationSeconds = expirationSecondsOf(config);
+      const rows = isSingleRunner(runnerCount)
+        ? sql<RunnerRow>`SELECT runner, healthy FROM cluster_runners`
+        : sql<RunnerRow>`
+            SELECT runner, healthy
+            FROM cluster_runners
+            WHERE last_heartbeat > NOW() - (${expirationSeconds} * interval '1 second')
+          `;
+      return RunnerStorage.makeEncoded({
+        getRunners: rows.pipe(
+          ClusterError.PersistenceError.refail,
+          Effect.map(discoveredRunners),
+          Effect.tap(() => onDiscovered),
+        ),
+        register: () => Effect.succeed(0),
+        unregister: () => Effect.void,
+        setRunnerHealth: () => Effect.void,
+        acquire: () => Effect.succeed([]),
+        refresh: () => Effect.succeed([]),
+        release: () => Effect.void,
+        releaseAll: () => Effect.void,
+      });
+    }),
+  );
+
+const missingMachineId = () =>
+  ClusterError.PersistenceError.make({ cause: "cluster_runners upsert returned no machine_id" });
+
+/**
+ * Single-worker `RunnerStorage`: in-memory runners and shard locks, plus one SQL write at
+ * `register` (prune every other `cluster_runners` row, upsert self, take its `machine_id` for
+ * Snowflake ids) and `unregister`. No heartbeats or lock queries, so an idle worker issues no SQL.
+ */
+export const singleRunnerStorageLayer: Layer.Layer<
+  RunnerStorage.RunnerStorage,
+  never,
+  SqlClient.SqlClient
 > = Layer.effect(
   RunnerStorage.RunnerStorage,
   Effect.gen(function* () {
+    const memory = yield* RunnerStorage.makeMemory;
     const sql = (yield* SqlClient.SqlClient).withoutTransforms();
-    const config = yield* ShardingConfig.ShardingConfig;
-    const expirationSeconds = Math.max(
-      1,
-      Math.ceil(
-        Duration.fromInputUnsafe(config.shardLockExpiration).pipe(Duration.toMillis) / 1000,
-      ),
-    );
-    return RunnerStorage.makeEncoded({
-      getRunners: sql<{ readonly runner: string; readonly healthy: boolean }>`
-        SELECT runner, healthy
-        FROM cluster_runners
-        WHERE last_heartbeat > NOW() - (${expirationSeconds} * interval '1 second')
-      `.pipe(
-        ClusterError.PersistenceError.refail,
-        Effect.map(Arr.map((row) => [String(row.runner), Boolean(row.healthy)] as const)),
-      ),
-      register: () => Effect.succeed(0),
-      unregister: () => Effect.void,
-      setRunnerHealth: () => Effect.void,
-      acquire: () => Effect.succeed([]),
-      refresh: () => Effect.succeed([]),
-      release: () => Effect.void,
-      releaseAll: () => Effect.void,
+    const upsertSelf = (address: string, runner: string, healthy: boolean) =>
+      sql.withTransaction(
+        Effect.andThen(
+          sql`DELETE FROM cluster_runners WHERE address <> ${address}`,
+          sql<{ readonly machine_id: number }>`
+            INSERT INTO cluster_runners (address, runner, last_heartbeat, healthy)
+            VALUES (${address}, ${runner}, NOW(), ${healthy})
+            ON CONFLICT (address) DO UPDATE
+            SET runner = EXCLUDED.runner,
+                last_heartbeat = EXCLUDED.last_heartbeat,
+                healthy = EXCLUDED.healthy
+            RETURNING machine_id
+          `,
+        ),
+      );
+    const register = Effect.fn("SingleRunnerStorage.register")(function* (
+      runner: Runner.Runner,
+      healthy: boolean,
+    ) {
+      const address = encodeAddress(runner.address);
+      const rows = yield* ClusterError.PersistenceError.refail(
+        upsertSelf(address, Runner.Runner.encodeSync(runner), healthy),
+      );
+      const row = yield* Effect.fromOption(Arr.head(rows)).pipe(Effect.mapError(missingMachineId));
+      yield* memory.register(runner, healthy);
+      return MachineId.make(Number(row.machine_id));
     });
+    const unregister = Effect.fn("SingleRunnerStorage.unregister")(function* (
+      address: RunnerAddress.RunnerAddress,
+    ) {
+      yield* ClusterError.PersistenceError.refail(
+        sql`DELETE FROM cluster_runners WHERE address = ${encodeAddress(address)}`,
+      );
+      yield* memory.unregister(address);
+    });
+    return RunnerStorage.RunnerStorage.of({ ...memory, register, unregister });
   }),
 );
-
-interface ClusterWorkerOptions {
-  /** Advertised runner host (internal IP on GCE, e.g. `HOST`). */
-  readonly host: string;
-  /** Advertised and listen port (default 34431, e.g. `PORT`). */
-  readonly port: number;
-  /** Bind interface (default `0.0.0.0`). */
-  readonly listenHost?: string | undefined;
-  /** Runtime environment for sharding poll-interval tuning. */
-  readonly env: KvitbitEnv;
-}
 
 /**
  * Self-hosted single-node runner (`KVITBIT_RUNNER_MODE=single`).
@@ -115,6 +220,75 @@ export const SingleRunnerRuntimeLive: Layer.Layer<
   SqlClient.SqlClient
 > = selfHostedRunnerLayer({ migrations: "deploy" });
 
+export interface ClusterClientOptions {
+  readonly env: KvitbitEnv;
+  readonly runnerCount: number;
+  /** Applied last, for tests. */
+  readonly shardingOverrides?: ShardingOverrides | undefined;
+}
+
+const FIRST_DISCOVERY_TIMEOUT = Duration.seconds(10);
+const ASSIGNMENT_SETTLE = Duration.millis(50);
+
+/**
+ * Holds the client build until its first runner discovery. A persisted send with no known shard
+ * owner is only stored, and an idle single worker would not read it until its 24h poll.
+ */
+const awaitFirstDiscovery = (discovered: Deferred.Deferred<void>) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* Sharding.Sharding;
+      const found = yield* Deferred.await(discovered).pipe(
+        Effect.timeoutOption(FIRST_DISCOVERY_TIMEOUT),
+      );
+      if (Option.isNone(found)) {
+        return yield* Effect.logWarning("Cluster client started before discovering a worker");
+      }
+      // Sharding publishes shard assignments on its own fiber right after the read returns.
+      yield* Effect.sleep(ASSIGNMENT_SETTLE);
+    }),
+  );
+
+/** Client-only cluster runtime for the API server; `ClusterClientRuntimeLive` reads its options. */
+export const makeClusterClientRuntimeLayer = (
+  options: ClusterClientOptions,
+): Layer.Layer<RunnerServices, Config.ConfigError, SqlClient.SqlClient> => {
+  const shardingOverrides: ShardingOverrides = {
+    ...clusterShardingOverridesForEnv(options),
+    // Cloud Run scales to zero when idle; while warm, refresh runner discovery every minute.
+    refreshAssignmentsInterval: Duration.minutes(1),
+    ...options.shardingOverrides,
+  };
+  const shardingConfig = ShardingConfig.layerFromEnv(shardingOverrides);
+  return Layer.unwrap(
+    Effect.map(Deferred.make<void>(), (discovered) =>
+      Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
+        Layer.provideMerge(
+          ClusterHttp.layer({
+            transport: "http",
+            clientOnly: true,
+            storage: "byo",
+            shardingConfig: shardingOverrides,
+          }),
+        ),
+        Layer.provideMerge(SqlMessageStorage.layerStorage({})),
+        Layer.provide([
+          readOnlySqlRunnerStorageLayer({
+            runnerCount: options.runnerCount,
+            onDiscovered: Effect.asVoid(Deferred.succeed(discovered, undefined)),
+          }).pipe(Layer.provide(shardingConfig)),
+          shardingConfig,
+          Digest.layerWebCrypto,
+        ]),
+      ),
+    ),
+  );
+};
+
+const loadEnvOrDevelopment = loadKvitbitEnv.pipe(
+  Effect.orElseSucceed(() => "development" as const),
+);
+
 /**
  * API server cluster client (`KVITBIT_RUNNER_MODE=cluster`, core-ports S6).
  * Dispatches workflows to remote runners via `SqlMessageStorage` + read-only `cluster_runners`
@@ -125,38 +299,33 @@ export const ClusterClientRuntimeLive: Layer.Layer<
   Config.ConfigError,
   SqlClient.SqlClient
 > = Layer.unwrap(
-  Effect.map(loadKvitbitEnv.pipe(Effect.orElseSucceed(() => "development" as const)), (env) => {
-    const shardingOverrides: Partial<ShardingConfig.ShardingConfig["Service"]> = {
-      ...clusterShardingOverridesForEnv(env),
-      // Cloud Run scales to zero when idle; while warm, refresh runner discovery every minute.
-      refreshAssignmentsInterval: Duration.minutes(1),
-    };
-    const shardingConfig = ShardingConfig.layerFromEnv(shardingOverrides);
-    return ClusterWorkflowEngine.layer.pipe(
-      Layer.provideMerge(
-        ClusterHttp.layer({
-          transport: "http",
-          clientOnly: true,
-          storage: "byo",
-          shardingConfig: shardingOverrides,
-        }),
-      ),
-      Layer.provideMerge(SqlMessageStorage.layerStorage({})),
-      Layer.provide([
-        readOnlySqlRunnerStorageLayer.pipe(Layer.provide(shardingConfig)),
-        shardingConfig,
-        Digest.layerWebCrypto,
-      ]),
-    );
+  Effect.gen(function* () {
+    const runnerCount = yield* RunnerCountConfig;
+    const env = yield* loadEnvOrDevelopment;
+    return makeClusterClientRuntimeLayer({ env, runnerCount });
   }),
 );
 
+export interface ClusterWorkerOptions {
+  /** Advertised runner host (internal IP on GCE, e.g. `HOST`). */
+  readonly host: string;
+  /** Advertised and listen port (default 34431, e.g. `PORT`). */
+  readonly port: number;
+  /** Bind interface (default `0.0.0.0`). */
+  readonly listenHost?: string | undefined;
+  /** Runtime environment for sharding poll-interval tuning. */
+  readonly env: KvitbitEnv;
+  /** Workers in the stack; one selects in-memory runner storage. */
+  readonly runnerCount: number;
+  /** Applied last, for tests. */
+  readonly shardingOverrides?: ShardingOverrides | undefined;
+}
+
 /**
- * Standalone cluster worker (`worker.ts`, board #908/#913):
- * plain Effect Cluster runner over HTTP with DML-only SQL message + runner storage,
- * advertising `HOST:PORT` and listening on `0.0.0.0:PORT`.
+ * Standalone cluster worker (`worker.ts`, board #908/#913): plain Effect Cluster runner over HTTP
+ * with DML-only SQL message storage plus storage wakeups, advertising `HOST:PORT`.
  */
-const makeClusterWorkerRuntimeLayer = (
+export const makeClusterWorkerRuntimeLayer = (
   options: ClusterWorkerOptions,
 ): Layer.Layer<
   RunnerServices,
@@ -164,17 +333,18 @@ const makeClusterWorkerRuntimeLayer = (
   SqlClient.SqlClient
 > => {
   const listenHost = options.listenHost ?? "0.0.0.0";
-  const shardingOverrides: Partial<ShardingConfig.ShardingConfig["Service"]> = {
-    ...clusterShardingOverridesForEnv(options.env),
+  const shardingOverrides: ShardingOverrides = {
+    ...clusterShardingOverridesForEnv(options),
     runnerAddress: Option.some(RunnerAddress.make(options.host, options.port)),
     runnerListenAddress: Option.some(RunnerAddress.make(listenHost, options.port)),
+    ...options.shardingOverrides,
   };
-  const storage = Layer.merge(
-    SqlMessageStorage.layerStorage({}),
-    SqlRunnerStorage.layerStorage({}),
-  );
+  const runnerStorage = isSingleRunner(options.runnerCount)
+    ? singleRunnerStorageLayer
+    : SqlRunnerStorage.layerStorage({});
 
-  return ClusterWorkflowEngine.layer.pipe(
+  // StorageWakeupLive is provided once, so the storage wrapper and the poll binding share it.
+  return Layer.merge(ClusterWorkflowEngine.layer, StorageWakeupPollLive).pipe(
     Layer.provideMerge(
       ClusterHttp.layer({
         transport: "http",
@@ -182,8 +352,12 @@ const makeClusterWorkerRuntimeLayer = (
         shardingConfig: shardingOverrides,
       }),
     ),
-    Layer.provideMerge(storage),
-    Layer.provide([ShardingConfig.layerFromEnv(shardingOverrides), Digest.layerWebCrypto]),
+    Layer.provideMerge(Layer.merge(WakeupSqlMessageStorageLive, runnerStorage)),
+    Layer.provide([
+      ShardingConfig.layerFromEnv(shardingOverrides),
+      Digest.layerWebCrypto,
+      StorageWakeupLive,
+    ]),
   );
 };
 
@@ -191,17 +365,21 @@ const WorkerAddressConfig = Config.all({
   host: Config.String("HOST").pipe(Config.withDefault("127.0.0.1")),
   port: Config.Int("PORT").pipe(Config.withDefault(DEFAULT_WORKER_PORT)),
   listenHost: Config.String("LISTEN_HOST").pipe(Config.withDefault("0.0.0.0")),
+  runnerCount: RunnerCountConfig,
 });
 
-/** Live cluster worker runtime reading `HOST`, `PORT` (default 34431), and `LISTEN_HOST` (`0.0.0.0`). */
+/**
+ * Live cluster worker runtime reading `HOST`, `PORT` (default 34431), `LISTEN_HOST` (`0.0.0.0`),
+ * and `KVITBIT_RUNNER_COUNT` (default 1).
+ */
 export const ClusterWorkerRuntimeLive: Layer.Layer<
   RunnerServices,
   HttpServerError.ServeError | Config.ConfigError,
   SqlClient.SqlClient
 > = Layer.unwrap(
   Effect.gen(function* () {
-    const address = yield* WorkerAddressConfig;
-    const env = yield* loadKvitbitEnv.pipe(Effect.orElseSucceed(() => "development" as const));
-    return makeClusterWorkerRuntimeLayer({ ...address, env });
+    const options = yield* WorkerAddressConfig;
+    const env = yield* loadEnvOrDevelopment;
+    return makeClusterWorkerRuntimeLayer({ ...options, env });
   }),
 );

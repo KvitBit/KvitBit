@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Runner from "effect/cluster/Runner";
 import * as RunnerAddress from "effect/cluster/RunnerAddress";
 import * as RunnerStorage from "effect/cluster/RunnerStorage";
@@ -8,41 +9,74 @@ import * as SqlRunnerStorage from "effect/cluster/SqlRunnerStorage";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PgliteTestDatabase } from "../../src/persistence";
 import {
   clusterShardingOverridesForEnv,
+  isSingleRunner,
+  RunnerCountConfig,
   readOnlySqlRunnerStorageLayer,
 } from "../../src/runtime/runner";
 
 const toMillis = (input: Duration.Input | undefined) =>
   Duration.fromInputUnsafe(input ?? Duration.zero).pipe(Duration.toMillis);
 
-test("clusterShardingOverridesForEnv enables 30m low-idle-wake polling only in production/staging", () => {
+const lowIdleWake = (overrides: ReturnType<typeof clusterShardingOverridesForEnv>) => ({
+  shardLockDisableAdvisory: overrides.shardLockDisableAdvisory,
+  shardLockRefreshInterval: toMillis(overrides.shardLockRefreshInterval),
+  shardLockExpiration: toMillis(overrides.shardLockExpiration),
+  refreshAssignmentsInterval: toMillis(overrides.refreshAssignmentsInterval),
+  runnerHealthCheckInterval: toMillis(overrides.runnerHealthCheckInterval),
+});
+
+const LOW_IDLE_WAKE = {
+  shardLockDisableAdvisory: true,
+  shardLockRefreshInterval: 30 * 60_000,
+  shardLockExpiration: 90 * 60_000,
+  refreshAssignmentsInterval: 30 * 60_000,
+  runnerHealthCheckInterval: 30 * 60_000,
+};
+
+test("clusterShardingOverridesForEnv polls every 24h with one worker and every 30m with several", () => {
   for (const env of ["production", "staging"] as const) {
-    const overrides = clusterShardingOverridesForEnv(env);
-    expect(overrides.shardLockDisableAdvisory).toBe(true);
-    expect(toMillis(overrides.shardLockRefreshInterval)).toBe(30 * 60_000);
-    expect(toMillis(overrides.shardLockExpiration)).toBe(90 * 60_000);
-    expect(toMillis(overrides.refreshAssignmentsInterval)).toBe(30 * 60_000);
-    expect(toMillis(overrides.entityMessagePollInterval)).toBe(30 * 60_000);
-    expect(toMillis(overrides.runnerHealthCheckInterval)).toBe(30 * 60_000);
+    for (const runnerCount of [0, 1]) {
+      const single = clusterShardingOverridesForEnv({ env, runnerCount });
+      expect(lowIdleWake(single)).toEqual(LOW_IDLE_WAKE);
+      expect(toMillis(single.entityMessagePollInterval)).toBe(24 * 60 * 60_000);
+    }
+    for (const runnerCount of [2, 10]) {
+      const multi = clusterShardingOverridesForEnv({ env, runnerCount });
+      expect(lowIdleWake(multi)).toEqual(LOW_IDLE_WAKE);
+      expect(toMillis(multi.entityMessagePollInterval)).toBe(30 * 60_000);
+    }
   }
 
   for (const env of ["preview", "development", "test"] as const) {
-    expect(clusterShardingOverridesForEnv(env)).toEqual({});
+    for (const runnerCount of [1, 2]) {
+      expect(clusterShardingOverridesForEnv({ env, runnerCount })).toEqual({});
+    }
   }
 });
 
-test("readOnlySqlRunnerStorageLayer discovers active runners within shardLockExpiration and ignores expired ones", async () => {
+test("RunnerCountConfig reads KVITBIT_RUNNER_COUNT and defaults to one worker", async () => {
+  const read = (env: Record<string, string>) =>
+    Effect.runPromise(RunnerCountConfig.parse(ConfigProvider.fromEnv({ env })));
+  expect(await read({})).toBe(1);
+  expect(await read({ KVITBIT_RUNNER_COUNT: "3" })).toBe(3);
+  expect(isSingleRunner(1)).toBe(true);
+  expect(isSingleRunner(2)).toBe(false);
+});
+
+const discover = async (runnerCount: number) => {
   const shardingConfig = ShardingConfig.layer({
     shardLockExpiration: Duration.minutes(90),
   });
   const dbWithClusterTables = SqlRunnerStorage.layerMigrations({}).pipe(
     Layer.provideMerge(PgliteTestDatabase),
   );
-  const storageLayer = readOnlySqlRunnerStorageLayer.pipe(
+  const storageLayer = readOnlySqlRunnerStorageLayer({ runnerCount }).pipe(
     Layer.provideMerge(dbWithClusterTables),
     Layer.provide(shardingConfig),
   );
@@ -81,5 +115,19 @@ test("readOnlySqlRunnerStorageLayer discovers active runners within shardLockExp
     }).pipe(Effect.provide(storageLayer)),
   );
 
-  expect(discovered).toEqual([{ address: "10.42.0.2:34431", healthy: true }]);
+  return Arr.sort(
+    discovered,
+    Order.mapInput(Order.String, (runner: { readonly address: string }) => runner.address),
+  );
+};
+
+test("readOnlySqlRunnerStorageLayer with several workers ignores runners past shardLockExpiration", async () => {
+  expect(await discover(2)).toEqual([{ address: "10.42.0.2:34431", healthy: true }]);
+}, 30_000);
+
+test("readOnlySqlRunnerStorageLayer with one worker discovers it despite a stale heartbeat", async () => {
+  expect(await discover(1)).toEqual([
+    { address: "10.42.0.2:34431", healthy: true },
+    { address: "10.42.0.3:34431", healthy: true },
+  ]);
 }, 30_000);
