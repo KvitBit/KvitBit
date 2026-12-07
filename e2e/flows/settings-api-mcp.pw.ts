@@ -271,18 +271,21 @@ const switchToVatPayer = async ({ page, ws }: Session, effectiveFrom: string) =>
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
   await expect(page.locator("#kb-tax-confirm-dialog")).toHaveCount(0);
 
+  // A creation-day switch shares its date with the baseline row, so match the row by regime.
   const history = page.getByRole("table", { name: "Tax regime history" });
-  await expect(history.getByRole("cell", { name: "VAT payer", exact: true })).toHaveCount(1);
+  const vatPayerRow = history
+    .getByRole("row")
+    .filter({ has: page.getByRole("cell", { name: "VAT payer", exact: true }) });
+  await expect(vatPayerRow).toHaveCount(1);
+  await expect(vatPayerRow).toContainText(effectiveFrom);
   await expect(history.getByRole("cell", { name: "Not a VAT payer", exact: true })).toHaveCount(1);
-  await expect(history.getByRole("row").filter({ hasText: effectiveFrom })).toContainText(
-    "VAT payer",
-  );
 };
 
+/** Checks a switch effective today: new documents follow the VAT payer regime at once. */
 const expectVatPayerImpact = async (session: Session, effectiveFrom: string) => {
   const { page, ws, user, contact } = session;
-  // Until the effective date, new documents still follow the non-VAT regime.
-  expect(await editorVatTreatments(session)).not.toContain("standard");
+  expect(await editorVatTreatments(session)).toContain("standard");
+  await expect(page.getByText("Non-VAT payer — no VAT is charged on this document.")).toBeHidden();
 
   // Becoming a VAT payer adds the default Payment Tax Document series.
   await openSettings(page, ws, "numbering");
@@ -743,13 +746,12 @@ test.describe("Group 10: Settings, API Keys, Remote MCP & WebMCP", () => {
         await test.step("10.2 as a non-VAT payer the editor and PDF charge no VAT", () =>
           expectNonVatBaseline(session));
       expect(baselinePdf).toContain("The supplier is not a VAT payer.");
-      // Tomorrow, not today: a switch effective on the creation day returns 500 because
-      // tax_regime_periods is keyed by (workspace_id, effective_from) while the core keeps the
-      // creation-day baseline period (W2). Move this to today once that fix ships.
-      const effectiveFrom = pragueDate(1);
-      await test.step("10.2 schedule and confirm the switch to VAT payer from tomorrow", () =>
+      // Today is the Workspace's creation day, so the switch and the baseline period share a
+      // date (W2, #380).
+      const effectiveFrom = pragueDate(0);
+      await test.step("10.2 schedule and confirm the switch to VAT payer from today", () =>
         switchToVatPayer(session, effectiveFrom));
-      await test.step("10.2 the PTD series appears and a payment on the effective date issues a PTD", () =>
+      await test.step("10.2 the editor offers standard VAT, the PTD series appears and a payment today issues a PTD", () =>
         expectVatPayerImpact(session, effectiveFrom));
     });
   });
