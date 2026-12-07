@@ -6,7 +6,7 @@ import {
   type Response,
   test,
 } from "@playwright/test";
-import { loadE2EEnvironment } from "../env";
+import { loadE2EEnvironment, syntheticEmail } from "../env";
 import {
   type BootstrappedContact,
   type BootstrappedUser,
@@ -18,6 +18,7 @@ import {
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
+import { extractPdfText } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
 const documentNumberPattern = /\d{4}-\d{4}/;
@@ -151,10 +152,14 @@ const seedTemplate = async (
   return (await decodeJson(res, IdSchema)).id;
 };
 
-/** Prerequisite only: a Contact that starts without a billing email (flow 4.3 branch). */
-const seedContactWithoutEmail = async (
+/**
+ * Prerequisite only: a second Contact in the session's workspace. It has no IČO because
+ * bootstrapContact's fixed IČO is already held there (contacts/live.ts ensureIcoFree).
+ */
+const seedContact = async (
   { user, ws }: Pick<Session, "user" | "ws">,
   name: string,
+  billingEmails: ReadonlyArray<string>,
 ): Promise<string> => {
   const res = await user.api.post(`/api/v1/workspaces/${ws.id}/contacts`, {
     data: {
@@ -165,7 +170,7 @@ const seedContactWithoutEmail = async (
         city: "Praha 1",
         postalCode: "110 00",
       },
-      billingEmails: [],
+      billingEmails,
       defaults: { currency: "CZK", language: "en", dueDays: 14 },
     },
   });
@@ -299,12 +304,17 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       await test.step("4.2 create a draft document from the template", async () => {
         const card = templateCard(page, template.name);
         await card.getByRole("button", { name: "Create document", exact: true }).click();
-        await page.waitForURL((url) =>
-          new RegExp(`^/w/${ws.slug}/documents/[^/]+/edit$`).test(url.pathname),
-        );
+        const editPattern = new RegExp(`^/w/${ws.slug}/documents/([^/]+)/edit$`);
+        await page.waitForURL((url) => editPattern.test(url.pathname));
+        const draftId = editPattern.exec(new URL(page.url()).pathname)?.[1] ?? "";
         await expect(page.locator('[id^="line-desc-"]').first()).toHaveValue(template.line);
         await expect(page.locator('[id^="line-price-"]').first()).toHaveValue(unitPricePattern);
-        await expect(page.locator("#editor-note")).toHaveValue(template.note);
+        // The editor hydrates from DocumentView, which omits the stored note (documents/service.ts,
+        // deferred #430/#478), so the draft PDF is where the template's note shows.
+        const pdf = await page.request.get(`/api/v1/workspaces/${ws.id}/documents/${draftId}/pdf`);
+        expect(pdf.ok(), `draft PDF failed (${pdf.status()})`).toBe(true);
+        const pdfText = extractPdfText(await pdf.body()).text.replace(/\s+/g, " ");
+        expect(pdfText).toContain(template.note);
       });
 
       await test.step("4.3 save a monthly auto-send schedule starting today in W16", async () => {
@@ -332,7 +342,8 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
     browser,
   }) => {
     await withSession(browser, "gate", async ({ user, ws, contact, page }) => {
-      const contactId = await seedContactWithoutEmail({ user, ws }, "No-email subscriber s.r.o.");
+      // Flow 4.3 branch: the Contact starts without a billing email.
+      const contactId = await seedContact({ user, ws }, "No-email subscriber s.r.o.", []);
       const templateId = await seedTemplate({ user, ws }, "Gated retainer", contactId);
       // A future start keeps the sweep from issuing; this test covers only the save gate.
       const startOn = isoDate(30);
@@ -366,13 +377,11 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
   }) => {
     await withSession(browser, "pause", async ({ user, ws, contact, page }) => {
       const mailpit = new MailpitClient(env);
-      const lapsing = await bootstrapContact(
-        user,
-        ws.id,
-        env,
-        "templates-recurring-pause",
-        "lapsing",
-      );
+      const lapsingEmail = syntheticEmail(env.runId, "templates-recurring-pause", "lapsing");
+      const lapsing = {
+        id: await seedContact({ user, ws }, "Lapsing subscriber s.r.o.", [lapsingEmail]),
+        email: lapsingEmail,
+      };
       const pacerId = await seedTemplate({ user, ws }, "Pacer retainer", contact.id);
       const lapsingName = "Lapsing retainer";
       const lapsingId = await seedTemplate({ user, ws }, lapsingName, lapsing.id);
