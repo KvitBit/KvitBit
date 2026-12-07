@@ -320,6 +320,8 @@ test("submits one labeled issue with structured Markdown and no active user-supp
   expect(outbound.method).toBe("POST");
   expect(outbound.redirect).toBe("error");
   expect(outbound.headers.get("authorization")).toBe(`Bearer ${token}`);
+  expect(outbound.headers.get("accept")).toBe("application/vnd.github+json");
+  expect(outbound.headers.get("x-github-api-version")).toBe("2022-11-28");
   const issue = issueFields(await outbound.json()).pipe(Effect.runSync);
   expect(issue.labels).toEqual(["visual-feedback"]);
   expect(issue.body).toContain(
@@ -381,6 +383,7 @@ test("uploads every attachment to GitHub and embeds each in the issue", async ()
   expect(seenRequests).toHaveLength(4);
   const [repoReq, pngReq, webpReq, issueReq] = seenRequests;
   expect(repoReq?.method).toBe("GET");
+  expect(repoReq?.authorization).toBe(`Bearer ${token}`);
   expect(repoReq?.url).toBe("https://api.github.com/repos/example/kvitbit");
   expect(pngReq?.method).toBe("POST");
   expect(pngReq?.url).toBe(
@@ -524,6 +527,16 @@ test("rate limits validated submissions per verified user before calling GitHub"
   await app.run(TestClock.adjust("1 minute"));
   expect((await submit(ownerHeaders())).status).toBe(201);
   expect(upstream).toHaveBeenCalledTimes(42);
+});
+
+test("feedback never retries a failed GitHub issue creation", async () => {
+  upstream.mockImplementation(
+    routeGitHub(() => Response.json({ message: "Unavailable" }, { status: 503 })),
+  );
+
+  expect((await submit(ownerHeaders())).status).toBe(502);
+  expect(upstream).toHaveBeenCalledTimes(3);
+  expect(upstreamRequest().method).toBe("POST");
 });
 
 test("GitHub errors and invented issue URLs do not reach the caller", async () => {

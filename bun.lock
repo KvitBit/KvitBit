@@ -83,6 +83,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@better-auth/oauth-provider": "1.7.27",
+        "@distilled.cloud/github": "1.0.0-rc.20",
         "@effect/platform-bun": "4.2.0",
         "@effect/platform-node": "4.2.0",
         "@effect/sql-pg": "4.2.0",
