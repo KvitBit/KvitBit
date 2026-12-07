@@ -223,3 +223,14 @@ test("a failure report survives interruption and self-referential causes", async
   expect(report).toStartWith("loop\n  caused by: interrupted\ncycle\n  caused by: cycle\n");
   expect(report).toEndWith("caused by: (further causes omitted)");
 });
+
+test("a failure report bounds self-containing arrays and skips null causes", async () => {
+  const loop: unknown[] = [];
+  loop.push(loop);
+  const report = await formatReleaseFailure([
+    loop,
+    ReleaseError.make({ message: "no cause", cause: null }),
+  ]).pipe(Effect.runPromise);
+
+  expect(report).toBe("(further causes omitted)\nno cause");
+});

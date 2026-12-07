@@ -92,11 +92,16 @@ interface Drained {
   readonly tail: ReadonlyArray<string>;
 }
 
-// Alchemy and Effect's logger write progress and errors to stdout, so a failure needs both tails.
+// A diagnostic line is redacted, copied to this process's stderr, and kept in the failure tail.
+const diagnose = (tail: ReadonlyArray<string>, line: string) => {
+  process.stderr.write(`${line}\n`);
+  return Arr.takeRight([...tail, line], outputTail);
+};
+
 const drain = (
   stream: ReadableStream<Uint8Array>,
   redact: (line: string) => string,
-  options: { readonly name: string; readonly echo: boolean; readonly keep: boolean },
+  options: { readonly name: string; readonly diagnostic: boolean; readonly keep: boolean },
 ) =>
   Stream.fromReadableStream({
     evaluate: () => stream,
@@ -107,14 +112,10 @@ const drain = (
     Stream.runFoldEffect(
       (): Drained => ({ text: "", tail: [] }),
       (drained, line) =>
-        Effect.sync(() => {
-          const redacted = redact(line);
-          if (options.echo) process.stderr.write(`${redacted}\n`);
-          return {
-            text: options.keep ? `${drained.text}${line}\n` : "",
-            tail: Arr.takeRight([...drained.tail, redacted], outputTail),
-          };
-        }),
+        Effect.sync(() => ({
+          text: options.keep ? `${drained.text}${line}\n` : "",
+          tail: options.diagnostic ? diagnose(drained.tail, redact(line)) : drained.tail,
+        })),
     ),
   );
 
@@ -132,9 +133,10 @@ const failureDetail = (code: number, stdout: Drained, stderr: Drained) =>
   );
 
 /**
- * Runs a subprocess and returns its trimmed stdout. Both streams are redacted and their tails
- * are included in the failure. Stderr is copied to this process's stderr while it runs, and
- * so is stdout with `echoStdout`, which keeps this process's stdout for the returned value.
+ * Runs a subprocess and returns its trimmed stdout, with `\r\n` and lone `\r` read as line ends.
+ * Stderr is redacted, copied to this process's stderr while it runs, and its tail is included in
+ * the failure. `diagnosticStdout` treats stdout the same way, for callers whose stdout is logs
+ * (Alchemy and Effect's logger write there) rather than data such as tokens or JSON.
  */
 export const command = Effect.fn(function* (
   args: readonly [string, ...string[]],
@@ -142,7 +144,7 @@ export const command = Effect.fn(function* (
     readonly cwd: string;
     readonly label?: string;
     readonly allowExitCode?: number;
-    readonly echoStdout?: boolean;
+    readonly diagnosticStdout?: boolean;
   },
 ) {
   const label = options?.label ?? args[0];
@@ -161,10 +163,10 @@ export const command = Effect.fn(function* (
       Effect.promise(() => child.exited),
       drain(child.stdout, redact, {
         name: `${label} output`,
-        echo: options?.echoStdout === true,
+        diagnostic: options?.diagnosticStdout === true,
         keep: true,
       }),
-      drain(child.stderr, redact, { name: `${label} errors`, echo: true, keep: false }),
+      drain(child.stderr, redact, { name: `${label} errors`, diagnostic: true, keep: false }),
     ],
     { concurrency: "unbounded" },
   ).pipe(Effect.onInterrupt(() => Effect.sync(() => child.kill())));

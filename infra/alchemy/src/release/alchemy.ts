@@ -246,8 +246,8 @@ const runRelease = Effect.fn(function* (
     {
       cwd: new URL("../../", import.meta.url).pathname,
       label: releaseLabel(action, staged),
-      // Alchemy logs progress and errors to stdout; the CLI's own stdout carries sealed manifests.
-      echoStdout: true,
+      // Alchemy logs to stdout. Echoed lines go to stderr, as the CLI's stdout carries manifests.
+      diagnosticStdout: true,
     },
   );
 });

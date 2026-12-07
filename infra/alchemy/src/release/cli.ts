@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
@@ -412,11 +413,11 @@ const describeReason = (reason: Cause.Reason<unknown>, depth: number) => {
 const describeCause = (cause: unknown, depth: number): ReadonlyArray<string> => {
   if (depth > maxCauseDepth) return ["(further causes omitted)"];
   if (Cause.isCause(cause)) {
-    return Arr.flatMap(cause.reasons, (reason) => describeReason(reason, depth));
+    return Arr.flatMap(cause.reasons, (reason) => describeReason(reason, depth + 1));
   }
-  if (Arr.isArray(cause)) return Arr.flatMap(cause, (item) => describeCause(item, depth));
+  if (Arr.isArray(cause)) return Arr.flatMap(cause, (item) => describeCause(item, depth + 1));
   if (!isFailure(cause)) return [String(cause)];
-  const nested = cause.cause === undefined ? [] : describeCause(cause.cause, depth + 1);
+  const nested = Predicate.isNullish(cause.cause) ? [] : describeCause(cause.cause, depth + 1);
   return [Arr.join([cause.message, ...Arr.map(nested, causedBy)], "\n")];
 };
 
@@ -432,15 +433,18 @@ if (import.meta.main) {
     runReleaseCli(process.argv.slice(2)).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
       Effect.provide(Layer.merge(BunFileSystem.layer, FetchHttpClient.layer)),
-      Effect.catch((error) =>
-        formatReleaseFailure(error).pipe(
-          Effect.flatMap((report) =>
-            Effect.sync(() => {
-              process.stderr.write(`${report}\n`);
-              process.exitCode = 1;
-            }),
+      // Defects get the redacting report too; interrupt-only causes keep the runtime's teardown.
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          formatReleaseFailure(cause).pipe(
+            Effect.flatMap((report) =>
+              Effect.sync(() => {
+                process.stderr.write(`${report}\n`);
+                process.exitCode = 1;
+              }),
+            ),
           ),
-        ),
       ),
     ),
   );

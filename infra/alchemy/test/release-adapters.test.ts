@@ -240,7 +240,7 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
       `console.error("token=${token} pass=" + process.env.STATE_PASSPHRASE + " lower=${lowerKey}");`,
       'console.error("Authorization: Bearer abc.def.ghi");',
       'console.error("authorization: basic dXNlcjpwYXNz postgres://app:db-pass-9012@db.example/app ya29.a0Af-token_x");',
-      'console.log("stdout tail line");',
+      'console.log("stdout stays out");',
       "process.exit(3);",
     ],
     "\n",
@@ -260,7 +260,7 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
   );
 
   expect(failure.message).toStartWith(
-    "Alchemy release stage apply failed with exit code 3\nlast stdout lines:\nstdout tail line\nlast stderr lines:\n",
+    "Alchemy release stage apply failed with exit code 3\nlast stderr lines:\n",
   );
   expect(failure.message).toContain("token=[redacted] pass=[redacted] lower=[redacted]");
   expect(failure.message).toContain(
@@ -272,7 +272,8 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
   expect(failure.message).not.toContain("abc.def.ghi");
   expect(failure.message).not.toContain("noise 12\n");
   expect(failure.message).toContain("noise 13\n");
-  expect(Str.split(failure.message, "\n")).toHaveLength(64);
+  expect(failure.message).not.toContain("stdout stays out");
+  expect(Str.split(failure.message, "\n")).toHaveLength(62);
 });
 
 // Alchemy and Effect's logger write progress and failures to stdout, not stderr.
@@ -302,7 +303,7 @@ test("a failing subprocess that writes only to stdout echoes and reports its red
     command(["bun", "-e", stdoutOnlyFailure(token)], {
       cwd: process.cwd(),
       label: "Alchemy release activate apply",
-      echoStdout: true,
+      diagnosticStdout: true,
     }).pipe(withEnvironment({ CF_API_TOKEN: token }), Effect.flip, Effect.runPromise),
   );
 
@@ -318,7 +319,7 @@ test("a failing subprocess that writes only to stdout echoes and reports its red
   expect(Str.split(failure.message, "\n")).toHaveLength(62);
 });
 
-test("stdout is echoed only on request and returned unredacted", async () => {
+test("diagnostic stdout is echoed only on request and returned unredacted", async () => {
   const token = "cf-token-value-1234";
   const script = `console.log(" ${token} ")`;
   const quiet = await captureStderr(() =>
@@ -328,7 +329,7 @@ test("stdout is echoed only on request and returned unredacted", async () => {
     ),
   );
   const echoed = await captureStderr(() =>
-    command(["bun", "-e", script], { cwd: process.cwd(), echoStdout: true }).pipe(
+    command(["bun", "-e", script], { cwd: process.cwd(), diagnosticStdout: true }).pipe(
       withEnvironment({ CF_API_TOKEN: token }),
       Effect.runPromise,
     ),
