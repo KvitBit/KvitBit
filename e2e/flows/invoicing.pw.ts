@@ -302,6 +302,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         await expect(unlock).toBeVisible();
         await expect(edit).toHaveCount(0);
         await expect(lock).toHaveCount(0);
+        // Issued documents cannot be deleted in the UI ("Discard draft" is draft-only); locking additionally blocks editing.
         await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
       });
 

@@ -64,10 +64,13 @@ const expectToast = async (page: Page, text: string | RegExp): Promise<string> =
 
 const documentPath = (slug: string): RegExp => new RegExp(`^/w/${slug}/documents/(?!new$)([^/]+)$`);
 
-/** Waits for a document detail page and returns the id from its URL. */
-const currentDocumentId = async (page: Page, slug: string): Promise<string> => {
+/** Waits for a document detail page (optionally leaving a prior document id) and returns its id. */
+const currentDocumentId = async (page: Page, slug: string, excludeId?: string): Promise<string> => {
   const pattern = documentPath(slug);
-  await page.waitForURL((url) => pattern.test(url.pathname));
+  await page.waitForURL((url) => {
+    const match = pattern.exec(url.pathname);
+    return match !== null && match[1] !== excludeId;
+  });
   const id = pattern.exec(new URL(page.url()).pathname)?.[1];
   expect(id, `document id in ${page.url()}`).toBeDefined();
   return id ?? "";
@@ -156,7 +159,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
         await expect(related).toBeVisible();
         await related.click();
         await expect(heading(page)).toHaveText(ptdNumber);
-        const ptdId = await currentDocumentId(page, ws.slug);
+        const ptdId = await currentDocumentId(page, ws.slug, proformaId);
         expect(ptdId).not.toBe(proformaId);
         expectIssuedPdf(await downloadLinkPdfText(page), ptdNumber);
       });
@@ -169,7 +172,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
         await expect(dialog).toBeVisible();
         await page.getByTestId("document-final-submit").click();
 
-        const finalId = await currentDocumentId(page, ws.slug);
+        const finalId = await currentDocumentId(page, ws.slug, proformaId);
         expect(finalId).not.toBe(proformaId);
         await expect(heading(page)).not.toHaveText(proformaNumber);
         const finalNumber = await trimmedText(heading(page));
@@ -199,7 +202,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       await page.locator("#credit-reason").fill("Post-delivery discount agreed");
       await page.getByTestId("document-correct-submit").click();
 
-      const creditId = await currentDocumentId(page, ws.slug);
+      const creditId = await currentDocumentId(page, ws.slug, invoice.id);
       expect(creditId).not.toBe(invoice.id);
       await expect(heading(page)).not.toHaveText(invoice.number);
       const creditNumber = await trimmedText(heading(page));
