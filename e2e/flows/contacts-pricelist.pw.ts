@@ -161,8 +161,20 @@ const editPriceItem = async (page: Page, name: string) => {
   await expect(page.locator("#pli-name")).toHaveValue(name);
 };
 
+// A hydrated page shows its server-rendered controls before `registerUiSdk` defines the UI SDK
+// elements; a click before then reaches only the native control and dispatches no action.
+const ADDRESS_BOOK_UI_TAGS = ["ui-alert-dialog", "ui-button", "ui-select", "ui-tabs", "ui-toggle"];
+
+const waitForUiSdk = async (page: Page) => {
+  await page.waitForFunction(
+    (tags) => tags.every((tag) => customElements.get(tag) !== undefined),
+    ADDRESS_BOOK_UI_TAGS,
+  );
+};
+
 const addressBookSettings = async (page: Page, slug: string) => {
   await page.goto(`/w/${slug}/settings/issuing-entity`, { waitUntil: "domcontentloaded" });
+  await waitForUiSdk(page);
   await page.getByText("Address books", { exact: true }).click();
   await expect(button(page, "Connect address book")).toBeVisible();
 };
@@ -421,6 +433,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
 
       await test.step("contacts lists the connected book under Browse address books", async () => {
         await page.goto(contactsPath(ws.slug), { waitUntil: "domcontentloaded" });
+        await waitForUiSdk(page);
         await button(page, "Browse address books").click();
         await button(page, updated).click();
         await expect(
