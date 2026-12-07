@@ -243,9 +243,13 @@ const runRelease = Effect.fn(function* (
       edgeActivation ? releaseEdgeProvider(release) : "",
       "--env-file=/dev/null",
     ],
-    { cwd: new URL("../../", import.meta.url).pathname, label: `Alchemy release ${action}` },
+    { cwd: new URL("../../", import.meta.url).pathname, label: releaseLabel(action, staged) },
   );
 });
+
+// Stage and activate both apply; name them apart so a failure says which one ran.
+const releaseLabel = (action: string, staged: boolean) =>
+  `Alchemy release ${action === "apply" ? `${staged ? "stage" : "activate"} ` : ""}${action}`;
 
 const presentOr = (value: string | undefined, fallback: string) => {
   const trimmed = Str.trim(value ?? "");
