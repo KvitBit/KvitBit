@@ -130,6 +130,7 @@ const DocumentsPage = definePage("Documents", {
   update: Documents.update,
   view: Documents.view,
   title: Documents.title,
+  subscriptions: Documents.subscriptions,
 });
 const DocumentEditorPage = definePage("DocumentEditor", {
   Route: DocumentEditor.Route,
@@ -261,7 +262,7 @@ export const RoutePage = <Message,>({
     case "Dashboard":
       return <DashboardPage handle={handle} {...options} />;
     case "Documents":
-      return <DocumentsPage handle={handle} {...options} />;
+      return <DocumentsPage handle={handle} {...options} key={Documents.instanceKey(ctx)} />;
     case "DocumentNew":
     case "DocumentEdit":
       return <DocumentEditorPage handle={handle} {...options} />;

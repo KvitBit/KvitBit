@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import type { PageContext, PageReturn } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
@@ -56,6 +57,13 @@ const LOAD = '{"name":"LoadDocuments"}';
 
 const commandLabels = (reply: Reply) =>
   Arr.map(reply.commands ?? [], (command) => `${command._tag}:${command.groupKey ?? command.name}`);
+
+// The URL the reply writes with a history replace, which keeps the page mounted.
+const replacedPath = (reply: Reply) => {
+  if (reply.outMessage?._tag !== "Navigate" || !reply.outMessage.replace)
+    throw new Error("Expected a replace navigation");
+  return reply.outMessage.path;
+};
 
 const navigatedQuery = (reply: Reply) => {
   if (reply.outMessage?._tag !== "Navigate") throw new Error("Expected a navigation intent");
@@ -157,7 +165,7 @@ describe("Documents list page (Screen 09)", () => {
     expect(performance.now() - started).toBeGreaterThanOrEqual(240);
 
     const applied = Documents.update(retyped.model, Documents.Message.DebouncedSearch(), ctx);
-    expect(applied.outMessage).toBeUndefined();
+    expect(replacedPath(applied)).toBe(`/w/${WS}/documents?text=Alza`);
     expect(applied.model.route.query).toEqual({ text: "Alza" });
     expect(applied.model.list._tag).toBe("Refreshing");
     expect(Remote.dataOf(applied.model.list)?.items.length).toBe(1);
@@ -182,6 +190,7 @@ describe("Documents list page (Screen 09)", () => {
     );
     const unchanged = Documents.update(padded.model, Documents.Message.DebouncedSearch(), ctx);
     expect(unchanged.model).toEqual(padded.model);
+    expect(unchanged.outMessage).toBeUndefined();
     expect(unchanged.commands ?? []).toEqual([]);
   });
 
@@ -191,7 +200,7 @@ describe("Documents list page (Screen 09)", () => {
     const loaded = loadedFrom(searched, ctx);
     const cleared = Documents.update(loaded, Documents.Message.ChangedSearch({ value: "" }), ctx);
     const applied = Documents.update(cleared.model, Documents.Message.DebouncedSearch(), ctx);
-    expect(applied.outMessage).toBeUndefined();
+    expect(replacedPath(applied)).toBe(`/w/${WS}/documents`);
     expect(applied.model.route.query).toEqual({});
     expect(applied.model.list._tag).toBe("Refreshing");
     expect(await requestedQuery(applied)).toEqual({ limit: "25" });
@@ -202,7 +211,7 @@ describe("Documents list page (Screen 09)", () => {
     const loaded = loadedFrom(route, ctx);
     const typed = Documents.update(loaded, Documents.Message.ChangedSearch({ value: "Alza" }), ctx);
     const submitted = Documents.update(typed.model, Documents.Message.SubmittedSearch(), ctx);
-    expect(submitted.outMessage).toBeUndefined();
+    expect(replacedPath(submitted)).toBe(`/w/${WS}/documents?text=Alza`);
     expect(submitted.model.route.query).toEqual({ text: "Alza" });
     expect(commandLabels(submitted)).toEqual([
       "Interrupt:documents.search",
@@ -216,12 +225,12 @@ describe("Documents list page (Screen 09)", () => {
     expect(late.commands ?? []).toEqual([]);
   });
 
-  test("clear filters reloads in place when the URL is already unfiltered", async () => {
+  test("clear filters reloads in place when only the search text is applied", async () => {
     const ctx = ctxFor({ route });
     const live = applyLiveSearch(loadedFrom(route, ctx), ctx, "Alza");
     const typing = Documents.update(live, Documents.Message.ChangedSearch({ value: "Alzab" }), ctx);
     const cleared = Documents.update(typing.model, Documents.Message.ClickedClearFilters(), ctx);
-    expect(cleared.outMessage).toBeUndefined();
+    expect(replacedPath(cleared)).toBe(`/w/${WS}/documents`);
     expect(cleared.model.searchInput).toBe("");
     expect(cleared.model.route.query).toEqual({});
     expect(cleared.model.list._tag).toBe("Refreshing");
@@ -245,6 +254,51 @@ describe("Documents list page (Screen 09)", () => {
       replace: true,
     });
     expect(navigated.commands ?? []).toEqual([]);
+  });
+
+  test("a text-only URL change keeps the page mounted", async () => {
+    const at = (query: Documents.Route["query"]) =>
+      Documents.instanceKey(ctxFor({ route: { ...route, query } }));
+    expect(at({ text: "Alza" })).toBe(at({}));
+    expect(at({ status: "issued", text: "Alza" })).toBe(at({ status: "issued" }));
+    expect(at({ status: "issued" })).not.toBe(at({}));
+    expect(at({ kind: "invoice" })).not.toBe(at({}));
+
+    const [subscription] = Documents.subscriptions(
+      ctxFor({ route: { ...route, query: { text: "Alza" } } }),
+    );
+    const [unfiltered] = Documents.subscriptions(ctxFor({ route }));
+    expect(subscription?.key).not.toBe(unfiltered?.key);
+    if (subscription === undefined) throw new Error("Expected a URL text subscription");
+    const emitted = await subscription.stream.pipe(Stream.runCollect, Effect.runPromise);
+    expect(Arr.fromIterable(emitted)).toEqual([Documents.Message.ChangedUrlText({ text: "Alza" })]);
+  });
+
+  test("a URL that drops or changes the text re-applies it in place", async () => {
+    const ctx = ctxFor({ route });
+    const live = applyLiveSearch(loadedFrom(route, ctx), ctx, "Alza");
+
+    // The page's own URL write comes back as the text it already applied.
+    const echoed = Documents.update(live, Documents.Message.ChangedUrlText({ text: "Alza" }), ctx);
+    expect(echoed.model).toEqual(live);
+    expect(echoed.commands ?? []).toEqual([]);
+    expect(echoed.outMessage).toBeUndefined();
+
+    // The All tab links to the unfiltered path, which keeps the page mounted.
+    const dropped = Documents.update(live, Documents.Message.ChangedUrlText({ text: "" }), ctx);
+    expect(dropped.outMessage).toBeUndefined();
+    expect(dropped.model.searchInput).toBe("");
+    expect(dropped.model.route.query).toEqual({});
+    expect(dropped.model.list._tag).toBe("Refreshing");
+    expect(await requestedQuery(dropped)).toEqual({ limit: "25" });
+
+    const changed = Documents.update(
+      live,
+      Documents.Message.ChangedUrlText({ text: "Nordic" }),
+      ctx,
+    );
+    expect(changed.model.searchInput).toBe("Nordic");
+    expect(await requestedQuery(changed)).toEqual({ limit: "25", text: "Nordic" });
   });
 
   test("filters, pagination and retry follow the live search", async () => {

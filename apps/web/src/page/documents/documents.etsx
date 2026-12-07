@@ -1,4 +1,4 @@
-import { Command, UiSchema } from "@effect/ui";
+import { Command, Subscription, UiSchema } from "@effect/ui";
 /**
  * Screen 09 — Documents List: Invoices, Proformas, Payment Tax Documents, Credit Notes.
  * Kind/status/settlement/overdue/search filters, badges, cursor pagination, zero-CLS loading
@@ -18,6 +18,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { Failure } from "../../app/api";
 import { type PageCommand, RunApi } from "../../app/commands";
@@ -172,6 +173,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
   DebouncedSearch: {},
+  ChangedUrlText: { text: Schema.String },
   SelectedStatus: { value: Schema.String },
   SelectedSettlement: { value: Schema.String },
   ToggledOverdue: { checked: Schema.Boolean },
@@ -263,30 +265,58 @@ const navigateWithQuery = (model: Model, patch: QueryPatch) =>
     true,
   );
 
-// Live search stays on the mounted page: navigating would remount it (pages are keyed by path)
-// and drop focus from the search box.
-const reloadInPlace = (
-  model: Model,
-  ctx: PageContext,
-  route: Route,
-  searchInput: string,
-): PageReturn<Model, Message> => {
+const withoutText = (route: Route): Route => routeWithQuery(route, { text: undefined });
+
+/**
+ * Pages are keyed by path, so the search text is left out: a text-only URL change keeps the page,
+ * and the search box keeps focus.
+ */
+export const instanceKey = ({ route, path }: PageContext): string =>
+  route._tag === "Documents" ? href(withoutText(route)) : path;
+
+// The text arrives here after the page writes it to the URL, and when a link (the All tab) drops it.
+export const subscriptions = ({ route }: PageContext) =>
+  route._tag === "Documents"
+    ? [
+        Subscription.make("documents-url-text", route.query.text ?? "", (text) =>
+          Stream.make(Message.ChangedUrlText({ text })),
+        ),
+      ]
+    : [];
+
+const reloadInPlace = (next: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const ws = ctx.workspace;
-  if (ws === null) return { model: { ...model, route, searchInput } };
-  const list = Remote.load(model.list);
+  if (ws === null) return { model: next };
+  const list = Remote.load(next.list);
   return {
-    model: { ...model, route, searchInput, list },
+    model: { ...next, list },
     commands: [
       cancelLoads(),
-      loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false),
+      loadDocumentsCommand(ws.id, next.route.query, Remote.seqOf(list), undefined, false),
     ],
   };
 };
 
+// Mirrors the applied query in the URL; the replace keeps history clean and the page mounted.
+const syncUrl = (result: PageReturn<Model, Message>): PageReturn<Model, Message> => ({
+  ...result,
+  outMessage: Intent_.navigate(href(result.model.route), true),
+});
+
 const applySearch = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const text = searchText(model.searchInput);
   if (text === model.route.query.text) return { model };
-  return reloadInPlace(model, ctx, routeWithQuery(model.route, { text }), model.searchInput);
+  return syncUrl(reloadInPlace({ ...model, route: routeWithQuery(model.route, { text }) }, ctx));
+};
+
+const followUrlText = (
+  model: Model,
+  ctx: PageContext,
+  text: string,
+): PageReturn<Model, Message> => {
+  const route = routeWithQuery(model.route, { text });
+  if (route.query.text === model.route.query.text) return { model };
+  return reloadInPlace({ ...model, route, searchInput: text }, ctx);
 };
 
 const withCommand = (
@@ -300,21 +330,40 @@ const submitSearch = (model: Model, ctx: PageContext): PageReturn<Model, Message
 
 const clearFilters = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const cleared: Route = { _tag: "Documents", ws: model.route.ws, query: {} };
-  const path = href(cleared);
-  // Navigating to the URL already shown keeps the page mounted, so a live search reloads here.
-  if (href(ctx.route) !== path) {
-    return { model: { ...model, searchInput: "" }, outMessage: Intent_.navigate(path, true) };
+  // Other filters are part of the page key, so clearing them remounts the page, which loads.
+  if (href(withoutText(model.route)) !== href(cleared)) {
+    return {
+      model: { ...model, searchInput: "" },
+      outMessage: Intent_.navigate(href(cleared), true),
+    };
   }
-  return withCommand(reloadInPlace(model, ctx, cleared, ""), cancelPendingSearch());
+  const result = syncUrl(reloadInPlace({ ...model, route: cleared, searchInput: "" }, ctx));
+  return withCommand(result, cancelPendingSearch());
 };
 
-const updateImpl = (
-  model: Model,
-  message: Message,
-  ctx: PageContext,
-): PageReturn<Model, Message> => {
-  const route = model.route;
-  return Message.match(message, {
+// A pending list may still hold the previous query's cursor, so the next page waits for it.
+const loadMore = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const ws = ctx.workspace;
+  const data = Remote.dataOf(model.list);
+  if (
+    ws === null ||
+    data === undefined ||
+    data.nextCursor === null ||
+    Remote.isPending(model.list)
+  ) {
+    return { model };
+  }
+  const list = Remote.load(model.list);
+  return {
+    model: { ...model, list },
+    commands: [
+      loadDocumentsCommand(ws.id, model.route.query, Remote.seqOf(list), data.nextCursor, true),
+    ],
+  };
+};
+
+const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
+  Message.match(message, {
     Loaded: ({ seq, data, append }) => {
       if (append) {
         const existing = Remote.dataOf(model.list);
@@ -338,6 +387,7 @@ const updateImpl = (
       commands: [DebounceSearch.make()],
     }),
     DebouncedSearch: () => applySearch(model, ctx),
+    ChangedUrlText: ({ text }) => followUrlText(model, ctx, text),
     SubmittedSearch: () => submitSearch(model, ctx),
     SelectedStatus: ({ value }) => ({
       model,
@@ -356,36 +406,9 @@ const updateImpl = (
       outMessage: navigateWithQuery(model, { overdue: checked ? true : undefined }),
     }),
     ClickedClearFilters: () => clearFilters(model, ctx),
-    ClickedLoadMore: () => {
-      const ws = ctx.workspace;
-      const data = Remote.dataOf(model.list);
-      if (
-        ws === null ||
-        data === undefined ||
-        data.nextCursor === null ||
-        Remote.isPending(model.list)
-      ) {
-        return { model };
-      }
-      const list = Remote.load(model.list);
-      return {
-        model: { ...model, list },
-        commands: [
-          loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), data.nextCursor, true),
-        ],
-      };
-    },
-    ClickedRetry: () => {
-      const ws = ctx.workspace;
-      if (ws === null) return { model };
-      const list = Remote.load(model.list);
-      return {
-        model: { ...model, list },
-        commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
-      };
-    },
+    ClickedLoadMore: () => loadMore(model, ctx),
+    ClickedRetry: () => reloadInPlace(model, ctx),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
-};
 
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
