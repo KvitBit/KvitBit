@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Str from "effect/String";
-import { runReleaseCli, seedAdoption } from "../src/release/cli";
+import { preflightDeploy, runReleaseCli, seedAdoption } from "../src/release/cli";
 import { ReleaseError, type ReleaseLedger, type ReleaseLedgerPort } from "../src/release/ledger";
 import { contracts, tableActions } from "../src/release/migration-contracts";
 
@@ -120,4 +120,52 @@ test("migration contract parser splits multi-action ALTER TABLE statements acros
     },
   ]);
   expect([...tableActions(found[0]?.statement.tokens ?? [])]).toHaveLength(3);
+});
+
+test("preflightDeploy runs read-only drift and migration checks only while idle", async () => {
+  const candidate = { ...manifest, releaseId: "next-release", revision: "next-revision" };
+  let ledgerState: ReleaseLedger = {
+    generation: "5",
+    phase: "idle",
+    lkgManifest: manifest,
+    candidateManifest: null,
+    history: [],
+  };
+  const calls: string[] = [];
+  const ledger = { read: Effect.suspend(() => Effect.succeed(ledgerState)) };
+  const driftCheck = (active: typeof manifest, next?: typeof manifest) =>
+    Effect.sync(() => {
+      calls.push(`drift:${active.releaseId}:${next?.releaseId ?? "none"}`);
+    });
+  const migrationPreflight = (next: typeof manifest) =>
+    Effect.sync(() => {
+      calls.push(`migrations:${next.releaseId}`);
+    });
+
+  await Effect.runPromise(preflightDeploy({ ledger, candidate, driftCheck, migrationPreflight }));
+  expect(calls).toEqual(["drift:fixture:next-release", "migrations:next-release"]);
+
+  calls.length = 0;
+  await Effect.runPromise(
+    preflightDeploy({ ledger, candidate: manifest, driftCheck, migrationPreflight }),
+  );
+  expect(calls).toEqual(["drift:fixture:none"]);
+
+  calls.length = 0;
+  ledgerState = { ...ledgerState, phase: "rolling_out", candidateManifest: candidate };
+  await Effect.runPromise(preflightDeploy({ ledger, candidate, driftCheck, migrationPreflight }));
+  expect(calls).toEqual([]);
+
+  ledgerState = { ...ledgerState, phase: "idle", candidateManifest: null };
+  await expect(
+    preflightDeploy({
+      ledger,
+      candidate,
+      driftCheck: () =>
+        Effect.sync(() => {
+          ledgerState = { ...ledgerState, generation: "6" };
+        }),
+      migrationPreflight,
+    }).pipe(Effect.runPromise),
+  ).rejects.toThrow("Release ledger changed during deploy preflight");
 });

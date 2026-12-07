@@ -1290,6 +1290,25 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     expect(release?.run).toContain('seal-manifest "$draft"');
     expect(release?.run).toContain("operation=deploy");
     expect(release?.run).toContain("operation=adopt-active");
+    const releaseRun = release?.run ?? "";
+    expect(releaseRun).toContain('preflight "$manifest"');
+    const preflightIdx = Option.getOrElse(
+      Str.indexOf('preflight "$manifest"')(releaseRun),
+      () => -1,
+    );
+    const beginIdx = Option.getOrElse(
+      Str.lastIndexOf("record-production-backend.sh begin")(releaseRun),
+      () => -1,
+    );
+    const deployIdx = Option.getOrElse(
+      Str.indexOf('"$operation" "$manifest"')(releaseRun),
+      () => -1,
+    );
+    expect(preflightIdx).toBeGreaterThan(-1);
+    expect(beginIdx).toBeGreaterThan(preflightIdx);
+    expect(deployIdx).toBeGreaterThan(beginIdx);
+    const recordSource = findStep("Record the serving production source");
+    expect(recordSource?.if).toContain("steps.release.outputs.deployment-id");
     expect(Bun.YAML.parse(deploy)).toMatchObject({
       jobs: {
         deploy: {
