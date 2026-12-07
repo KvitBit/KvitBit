@@ -95,6 +95,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `6aabce33` (in sync: `.github/workflows/deploy.yml` defers `record-production-backend.sh begin` until after read-only `preflight` inside `Execute production release operation`; no runtime or deploy-config contract change; all tests in `deploy-config.exhaustive.test.ts`, `google-oauth-config.test.ts`, and `infra/alchemy/test/selfhost.test.ts` pass on Bun 1.4.4).
 - Sync commit `a4bcdf18` (updated). Added the typed edge provider, Cloudflare preflight, origin secret binding, and encrypted state. Credential tests cover ordinary rollback to Cloudflare and cutover. The staged graph retains the serving Cloudflare revision's origin-secret grant and serves no traffic to the untagged GCP candidate. The runtime matrix and workflow credential cases pass on Bun 1.4.2. Removing the production Cloudflare secret requirement and broadening the Cloudflare account ID validator each failed the new oracle.
 
 - Sync commit `4ee6b516` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
