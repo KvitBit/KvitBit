@@ -541,6 +541,8 @@
         "apps/web/*.config.*",
         "infra/alchemy/**",
         "packages/adapters/**",
+        // The CLI is a Node.js executable.
+        "packages/cli/**",
         "packages/db/**",
         "**/test/**",
         "formal/**",

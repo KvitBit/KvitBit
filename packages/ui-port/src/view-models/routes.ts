@@ -111,6 +111,7 @@ export const Route = Schema.Union([
   Schema.TaggedStruct("McpDocs", {}),
   Schema.TaggedStruct("Developers", {}),
   Schema.TaggedStruct("About", {}),
+  Schema.TaggedStruct("Cli", {}),
   // `Contact` is the workspace contact record route.
   Schema.TaggedStruct("SiteContact", {}),
   Schema.TaggedStruct("Legal", { page: Schema.Literals(["terms", "privacy"]) }),
@@ -239,6 +240,8 @@ const pathOf = (r: Route): string => {
       return "/developers";
     case "About":
       return "/about";
+    case "Cli":
+      return "/cli";
     case "SiteContact":
       return "/contact";
     case "Legal":
@@ -401,6 +404,7 @@ const FIXED_PAGES: Readonly<Record<string, Route>> = {
   android: { _tag: "AndroidDownload" },
   developers: { _tag: "Developers" },
   about: { _tag: "About" },
+  cli: { _tag: "Cli" },
   contact: { _tag: "SiteContact" },
   privacy: { _tag: "Legal", page: "privacy" },
 };
@@ -580,6 +584,7 @@ const PUBLIC_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
   "McpDocs",
   "Developers",
   "About",
+  "Cli",
   "SiteContact",
   "Legal",
   "SignUp",

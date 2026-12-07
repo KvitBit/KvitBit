@@ -263,6 +263,7 @@
               "apps/server/src/worker.ts",
               "infra/alchemy/src/preflight-cli.ts",
               "infra/alchemy/alchemy.run.ts",
+              "packages/cli/src/main.ts",
               "scripts/alert-inbox/service.ts"
             ],
             "options": { "diagnosticSeverity": { "strictEffectProvide": "off" } }

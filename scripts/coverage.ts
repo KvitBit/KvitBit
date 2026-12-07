@@ -33,6 +33,7 @@ const WORKSPACES: readonly WorkspaceTarget[] = [
   { path: "packages/effect-ui-jsx", testArgs: ["test"] },
   { path: "packages/adapters", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/core", testArgs: ["--pass-with-no-tests"] },
+  { path: "packages/cli", testArgs: [] },
   { path: "apps/server", testArgs: ["--pass-with-no-tests"] },
   { path: "apps/web", testArgs: ["test"] },
   { path: "apps/mobile", testArgs: [] },

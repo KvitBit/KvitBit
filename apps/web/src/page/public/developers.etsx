@@ -9,9 +9,9 @@ import { copy } from "../../app/i18n";
 import { type PageContext, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
-import { Card, LinkButton, PageHeader } from "../../ui/kit.etsx";
+import { LinkButton, PageHeader } from "../../ui/kit.etsx";
 import { ui } from "../../ui/styles";
-import { GITHUB_ORG_URL } from "./_shared.etsx";
+import { CodeBlock, GITHUB_ORG_URL, Section } from "./_shared.etsx";
 
 const Route = RouteCases.Developers;
 const Model = Route;
@@ -110,6 +110,7 @@ const local = copy({
     openApi: "Specifikace OpenAPI (JSON)",
     mcpDocs: "Dokumentace MCP",
     apiCatalog: "Katalog API",
+    cli: "Kvitbit CLI pro příkazovou řádku",
     llms: "llms.txt pro agenty",
     markdown: "Verze této stránky v Markdownu",
     github: "Kvitbit na GitHubu",
@@ -204,6 +205,7 @@ const local = copy({
     openApi: "OpenAPI specification (JSON)",
     mcpDocs: "MCP documentation",
     apiCatalog: "API catalog",
+    cli: "Kvitbit CLI for the command line",
     llms: "llms.txt for agents",
     markdown: "Markdown version of this page",
     github: "Kvitbit on GitHub",
@@ -255,44 +257,6 @@ const restExample = Arr.join(
     '  -H "Authorization: Bearer $KVITBIT_API_KEY"',
   ],
   "\n",
-);
-
-const CodeBlock = ({
-  id,
-  caption,
-  code,
-}: {
-  readonly id: string;
-  readonly caption: string;
-  readonly code: string;
-}): Markup => (
-  <figure class="space-y-1">
-    <figcaption id={id} class={ui.small}>
-      {caption}
-    </figcaption>
-    <pre class="whitespace-pre-wrap break-words rounded-control border border-outline-variant bg-surface-container-low p-3">
-      <code class={ui.mono}>{code}</code>
-    </pre>
-  </figure>
-);
-
-const Section = ({
-  id,
-  heading,
-  items,
-}: {
-  readonly id: string;
-  readonly heading: string;
-  readonly items: ReadonlyArray<Markup>;
-}): Markup => (
-  <Card>
-    <section id={id} aria-labelledby={`${id}-title`} class="space-y-3">
-      <h2 id={`${id}-title`} class="text-lg font-semibold">
-        {heading}
-      </h2>
-      {items}
-    </section>
-  </Card>
 );
 
 const Bullets = ({ lines }: { readonly lines: ReadonlyArray<string> }): Markup => (
@@ -481,6 +445,7 @@ const resourceLinks = [
   ["/api/v1/openapi.json", "openApi"],
   ["/docs/mcp", "mcpDocs"],
   ["/.well-known/api-catalog", "apiCatalog"],
+  ["/cli", "cli"],
   ["/llms.txt", "llms"],
   ["/developers.md", "markdown"],
   [GITHUB_ORG_URL, "github"],

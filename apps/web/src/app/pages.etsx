@@ -7,6 +7,7 @@ import * as Templates from "../page/documents/templates.etsx";
 import { about } from "../page/public/about.etsx";
 import * as Android from "../page/public/android.etsx";
 import * as Auth from "../page/public/auth.etsx";
+import { cli } from "../page/public/cli.etsx";
 import * as Consent from "../page/public/consent.etsx";
 import { siteContact } from "../page/public/contact.etsx";
 import { developers } from "../page/public/developers.etsx";
@@ -38,6 +39,7 @@ const LandingPage = definePage("Landing", {
 const McpDocsPage = definePage("McpDocs", mcpDocs);
 const DevelopersPage = definePage("Developers", developers);
 const AboutPage = definePage("About", about);
+const CliPage = definePage("Cli", cli);
 const SiteContactPage = definePage("SiteContact", siteContact);
 const LegalPage = definePage("Legal", {
   Route: Legal.Route,
@@ -232,6 +234,8 @@ export const RoutePage = <Message,>({
       return <DevelopersPage handle={handle} {...options} />;
     case "About":
       return <AboutPage handle={handle} {...options} />;
+    case "Cli":
+      return <CliPage handle={handle} {...options} />;
     case "SiteContact":
       return <SiteContactPage handle={handle} {...options} />;
     case "Legal":

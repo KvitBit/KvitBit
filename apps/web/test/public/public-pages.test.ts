@@ -320,6 +320,7 @@ describe("Developer portal", () => {
         'href="/docs/api"',
         'href="https://github.com/KvitBit"',
         'href="/sign-in?returnTo=%2F"',
+        'href="/cli"',
       ]) {
         expect(page.html).toContain(link);
       }
@@ -400,5 +401,81 @@ describe("Developer portal", () => {
     const page = await renderPath("/developers", { locale: "en", session: signedIn });
     expect(page.html).toContain(`href="/w/${WS}/settings/api-keys"`);
     expect(page.html).not.toContain('href="/sign-in?returnTo=%2F"');
+  });
+});
+
+describe("CLI page", () => {
+  const sections = ["install", "configuration", "commands", "scripting", "resources"];
+
+  test("renders install, configuration, commands, and exit codes in cs and en", async () => {
+    for (const [locale, subtitle] of [
+      ["cs", "Doklady, kontakty a náklady z příkazové řádky."],
+      ["en", "Documents, contacts, and expenses from your terminal."],
+    ] as const) {
+      const page = await renderPath("/cli", { locale, session: anonymous });
+      expect(page.title).toContain("Kvitbit CLI");
+      expect(page.html).toContain("<h1>Kvitbit CLI</h1>");
+      expect(Str.split(page.html, "<h1")).toHaveLength(2);
+      expect(page.html).toContain(subtitle);
+      expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
+      for (const id of sections) {
+        expect(page.html).toContain(`id="${id}"`);
+        expect(page.html).toContain(`href="#${id}"`);
+      }
+      for (const text of [
+        "npm install -g @kvitbit/cli",
+        "npx @kvitbit/cli",
+        "brew install kvitbit/tap/kvitbit",
+        "~/.config/kvitbit/config.json",
+        "$XDG_CONFIG_HOME/kvitbit/config.json",
+        "0600",
+        "kvb_&lt;id",
+        "kvitbit config set --workspace &lt;uuid&gt;",
+        "KVITBIT_API_KEY",
+        "KVITBIT_WORKSPACE_ID",
+        "KVITBIT_BASE_URL",
+        "https://kvitbit.com",
+        "--api-key &lt;key&gt;",
+        "--workspace &lt;uuid&gt;",
+        "--base-url &lt;url&gt;",
+        "kvitbit config set | show | clear",
+        "kvitbit workspaces get [&lt;id&gt;]",
+        "kvitbit registry lookup &lt;ico&gt;",
+        "kvitbit contacts list | get | create | from-ico | update | archive",
+        "kvitbit documents list | get | create | issue",
+        "kvitbit expenses list | get | create | update | delete",
+        "--api-key-stdin",
+        "http://localhost:8080",
+        'id="commands-reference"',
+        "kvitbit contacts update &lt;id&gt; --if-match &lt;revision&gt;",
+        "kvitbit expenses update &lt;id&gt; --if-match &lt;revision&gt; --input",
+        "kvitbit expenses delete &lt;id&gt; --if-match &lt;revision&gt;",
+        "kvitbit documents issue &lt;draft-id&gt; --if-match &lt;revision&gt;",
+        "kvitbit documents create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
+        "kvitbit expenses create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
+        "--idempotency-key",
+        'href="/developers#api-keys"',
+        'href="/developers"',
+        'href="/api/v1/docs"',
+        'href="/cli.md"',
+        'href="https://github.com/KvitBit"',
+      ]) {
+        expect(page.html).toContain(text);
+      }
+    }
+  });
+
+  test("lists the exit codes 0 to 5 with their HTTP mapping", async () => {
+    const page = await renderPath("/cli", { locale: "en", session: anonymous });
+    for (const code of ["0", "1", "2", "3", "4", "5"]) {
+      expect(page.html).toMatch(new RegExp(`<dt><code[^>]*>${code}</code></dt>`));
+    }
+    for (const text of [
+      "HTTP 401 or 403",
+      "HTTP 404, 409, 412, or 428",
+      "HTTP 429, 5xx, or transport",
+    ]) {
+      expect(page.html).toContain(text);
+    }
   });
 });

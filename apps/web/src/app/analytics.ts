@@ -48,6 +48,7 @@ const PUBLIC_PATHS = new Set([
   "/privacy",
   "/about",
   "/contact",
+  "/cli",
   "/android",
   "/sign-in",
   "/sign-up",
