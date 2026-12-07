@@ -45,7 +45,9 @@ const renderToolbarControls = () => {
     create("kbd", { "aria-hidden": "true" }, "F"),
   );
   const pickError = create("p", { class: "error picker-error", hidden: "" });
-  const toolbar = create("div", { class: "toolbar" }, pinList, pickError, review, pick);
+  // Actions get their own row so the list's width does not add to theirs.
+  const actions = create("div", { class: "toolbar-actions" }, review, pick);
+  const toolbar = create("div", { class: "toolbar" }, pinList, pickError, actions);
   return { toolbar, pinList, pickError, review, pick, pickLabel };
 };
 

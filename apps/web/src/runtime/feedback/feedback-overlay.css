@@ -87,7 +87,8 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.toolbar > *,
+.toolbar > :not(.toolbar-actions),
+.toolbar-actions > *,
 .composer,
 .toast {
   pointer-events: auto;
@@ -114,14 +115,21 @@ button:disabled {
   max-inline-size: calc(100% - 32px);
 }
 
-/* The toolbar has no card: its buttons float on the page. */
+/* The toolbar has no card: its buttons float on the page. Rows stack so the
+   toolbar is as wide as its widest row, and the pin list fills that width. */
 .toolbar {
   pointer-events: none;
   padding: 0;
+  flex-direction: column;
+  align-items: stretch;
+}
+.toolbar-actions {
+  display: flex;
   flex-wrap: wrap;
   justify-content: end;
+  gap: 6px;
 }
-.toolbar > button {
+.toolbar-actions > button {
   box-shadow: var(--shadow);
 }
 
@@ -330,7 +338,6 @@ button:disabled {
 }
 
 .pin-list {
-  flex-basis: 100%;
   display: grid;
   gap: 4px;
   margin: 0;
@@ -342,11 +349,12 @@ button:disabled {
 .toolbar .pin-list button {
   display: grid;
   inline-size: 100%;
-  max-inline-size: 320px;
   gap: 2px;
   text-align: start;
 }
+/* Caps the list's content width, not the pin button, so buttons fill the list. */
 .pin-detail {
+  max-inline-size: 300px;
   overflow: hidden;
   font-size: 12px;
   opacity: 0.8;
@@ -380,7 +388,6 @@ button:disabled {
 }
 
 .picker-error {
-  flex-basis: 100%;
   padding: 4px;
   border-radius: 8px;
   background: var(--surface);
