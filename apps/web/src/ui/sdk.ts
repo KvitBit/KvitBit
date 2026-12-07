@@ -1,7 +1,7 @@
 import { Component, Mount } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
-import { matchesShortcut } from "@ui-sdk/core";
+import { bindPersistentLayer, matchesShortcut } from "@ui-sdk/core";
 import { ariaKeyshortcuts, formatShortcut } from "@ui-sdk/core/shortcuts";
 import { createToaster } from "@ui-sdk/web";
 import * as Arr from "effect/Array";
@@ -10,7 +10,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
-export { ariaKeyshortcuts, formatShortcut, matchesShortcut };
+export { ariaKeyshortcuts, bindPersistentLayer, formatShortcut, matchesShortcut };
 
 export const registerUiSdk = Effect.all(
   [

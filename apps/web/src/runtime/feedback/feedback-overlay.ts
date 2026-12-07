@@ -6,7 +6,6 @@ import {
   type FeedbackSubmission,
   sanitizeFeedbackPageUrl,
 } from "@kvitbit/api-contract";
-import { bindPersistentLayer } from "@ui-sdk/core";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -21,6 +20,7 @@ import * as Str from "effect/String";
 import { fetchBrowser } from "../../app/browser";
 import { copy } from "../../app/i18n";
 import type { Locale, Prefs } from "../../app/prefs";
+import { bindPersistentLayer } from "../../ui/sdk";
 import { captureDiagnostics, capturePin } from "./capture";
 import {
   type AreaPoint,
