@@ -11,6 +11,7 @@ export {
 } from "./cipher";
 export {
   classifyFcmStatus,
+  FCM_METADATA_TOKEN_URL,
   FCM_PROVIDER,
   type FcmConfig,
   FcmServiceAccount,

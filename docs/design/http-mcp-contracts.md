@@ -592,7 +592,7 @@ The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` 
 | `notifications` | `registerPushDevice` | `POST /api/v1/account/push-devices` | `PushDevices.register` | | `PushDeviceView` (same token refreshes and reactivates its row) | `Invalid` (push disabled) |
 | `notifications` | `revokePushDevice` | `DELETE /api/v1/account/push-devices/{id}` | `PushDevices.revoke` | | 204 | `NotFound` (not own or already revoked) |
 | `notifications` | `testPushDevice` | `POST /api/v1/account/push-devices/{id}/test` | `PushDevices.sendTest` | | `{ sent }` (`false` when push is off or the provider refused; a dead token revokes the device) | `NotFound` |
-| `notifications` | `vapidPublicKey` | `GET /api/v1/push/vapid-public-key` | `PushSender` | | `{ enabled, publicKey }` | |
+| `notifications` | `vapidPublicKey` | `GET /api/v1/push/vapid-public-key` | `PushSender` | | `{ enabled, publicKey, transports: { fcm, webPush } }` | |
 
 The `workspaceNotifications` group (ADR-0011) runs `Authentication`, `EdgeGuard`, `SessionOnly` and `WorkspaceMember`. Notification overrides are the caller's own and write no AuditEntry. Webhook endpoints need owner or admin (`Forbidden` otherwise) and write an AuditEntry; the signing secret appears only in the `createWebhook` response.
 

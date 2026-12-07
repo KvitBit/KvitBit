@@ -196,9 +196,16 @@ export const PushDeviceRegistration = Schema.Struct({
 
 export const PushTestResult = Schema.Struct({ sent: Schema.Boolean });
 
+export const PushTransports = Schema.Struct({
+  fcm: Schema.Boolean,
+  webPush: Schema.Boolean,
+});
+export type PushTransports = typeof PushTransports.Type;
+
 export const VapidPublicKey = Schema.Struct({
   enabled: Schema.Boolean,
   publicKey: Schema.NullOr(Schema.String),
+  transports: PushTransports,
 });
 
 const Errors = [Unavailable.schema, Forbidden.schema] as const;

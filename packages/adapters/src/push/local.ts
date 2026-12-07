@@ -14,6 +14,7 @@ export const CAPTURE_PUSH_PROVIDER = "capture";
 /** Push is off: nothing is queued, and a stray send is refused as transient. */
 export const disabledPushSender: PushSenderService = PushSender.of({
   enabled: false,
+  transports: { fcm: false, webPush: false },
   vapidPublicKey: null,
   send: Effect.fn("DisabledPushSender.send")(() =>
     Effect.fail(PushNotAccepted.make({ cause: { reason: "push disabled" } })),
@@ -29,6 +30,7 @@ export const layerDisabledPush: Layer.Layer<PushSender> = Layer.succeed(
 export const makeConsolePushSender = (vapidPublicKey: string | null = null): PushSenderService =>
   PushSender.of({
     enabled: true,
+    transports: { fcm: true, webPush: true },
     vapidPublicKey,
     send: Effect.fn("ConsolePushSender.send")(
       (message: OutboundPush, { idempotencyKey }: { readonly idempotencyKey: string }) =>
@@ -61,6 +63,7 @@ export const makeCapturePushSender = (
 ): Effect.Effect<CapturePushSender> =>
   Effect.map(Ref.make<ReadonlyArray<CapturedPush>>([]), (store) => ({
     enabled: true,
+    transports: { fcm: true, webPush: true },
     vapidPublicKey,
     send: (message, { idempotencyKey }) =>
       Ref.modify(store, (entries) => {
@@ -80,6 +83,7 @@ export const layerCapturePush = (capture: CapturePushSender): Layer.Layer<PushSe
     PushSender,
     PushSender.of({
       enabled: capture.enabled,
+      transports: capture.transports,
       vapidPublicKey: capture.vapidPublicKey,
       send: capture.send,
     }),

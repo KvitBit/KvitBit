@@ -418,4 +418,39 @@ describe("AuthClient", () => {
     });
     expect(await h.client.signOut()).toEqual({ _tag: "Err", error: { _tag: "Offline" } });
   });
+
+  test("signOut runs beforeSignOut before /sign-out and tolerates failure; deleteAccount runs afterDeleteAccount", async () => {
+    const order: string[] = [];
+    const client = makeAuthClient({
+      auth: (path) => {
+        order.push(`auth:${path}`);
+        return Promise.resolve({ ok: true, status: 200, body: {}, token: null });
+      },
+      signedIn: () => Promise.resolve(true),
+      refresh: () => Promise.resolve(undefined),
+      clear: () => {
+        order.push("clear");
+        return Promise.resolve(undefined);
+      },
+      passkeyBridge: unavailablePasskeys,
+      beforeSignOut: () => {
+        order.push("beforeSignOut");
+        return Promise.reject(new Error("network down"));
+      },
+      afterDeleteAccount: () => {
+        order.push("afterDeleteAccount");
+        return Promise.resolve(undefined);
+      },
+    });
+
+    expect(await client.signOut()).toEqual({ _tag: "Ok", value: undefined });
+    expect(order).toEqual(["beforeSignOut", "auth:/sign-out", "clear"]);
+
+    order.length = 0;
+    expect(await client.deleteAccount({ password: "secret" })).toEqual({
+      _tag: "Ok",
+      value: undefined,
+    });
+    expect(order).toEqual(["auth:/delete-user", "afterDeleteAccount", "clear"]);
+  });
 });

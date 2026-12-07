@@ -106,7 +106,7 @@ describe("web push enrollment", () => {
       [
         Account.Message.GotPushStatus({
           seq: seqOf(started.push.status),
-          data: { enabled: true, publicKey: "BPk" },
+          data: { enabled: true, publicKey: "BPk", transports: { fcm: false, webPush: true } },
         }),
         Account.Message.GotPushDevices({ seq: seqOf(started.push.devices), data: { devices: [] } }),
       ],

@@ -77,6 +77,8 @@ import {
   artifactRepositoryProps,
   blobsBucketProps,
   declareFoundation,
+  FCM_SEND_ROLE,
+  fcmSenderGrants,
   mobileAssetsBucketProps,
   secretAccessorGrants,
   secretDeclarations,
@@ -3823,4 +3825,90 @@ test("production Neon adoption declares both protected database bindings and the
   expect(compiled.resources["NeonDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
   expect(compiled.resources["NeonDirectDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
   expect(compiled.output.secretDependencies).toHaveLength(2);
+});
+
+test("pushMode=fcm wires env vars, Secret Manager key for server and runner, and project FCM IAM grants", async () => {
+  const loaded = await Effect.runPromise(
+    loadStackConfig.pipe(
+      Effect.provide(
+        makeStackEnvLayer({
+          KVITBIT_STAGE: "prod",
+          KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+          KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+          KVITBIT_GCP_REGION: "europe-west3",
+          KVITBIT_GCP_ZONE: "europe-west3-a",
+          KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+          KVITBIT_IMAGE_DIGEST:
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+          KVITBIT_EMAIL_MODE: "resend",
+          KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+          KVITBIT_BLOB_DRIVER: "gcs",
+          KVITBIT_BOT_PROTECTION_MODE: "altcha",
+          KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+          KVITBIT_ENABLE_RESEND_SECRET: "true",
+          KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+          KVITBIT_PUSH_MODE: "fcm",
+        }),
+      ),
+    ),
+  );
+
+  const serverPlain = serverPlainEnv({
+    config: loaded,
+    buckets: {
+      blobsBucket: loaded.blobsBucket,
+      mobileAssetsBucket: loaded.mobileAssetsBucket,
+    },
+  });
+  expect(serverPlain).toContainEqual({ name: "KVITBIT_PUSH_MODE", value: "fcm" });
+  expect(serverPlain).toContainEqual({ name: "KVITBIT_FCM_PROJECT_ID", value: "kvitbit-prod" });
+
+  const serverSecrets = serverSecretEnv(loaded);
+  expect(Arr.some(serverSecrets, (s) => s.name === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY")).toBe(true);
+
+  const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
+  expect(runnerConfig.plainEnv).toContainEqual({ name: "KVITBIT_PUSH_MODE", value: "fcm" });
+  expect(runnerConfig.plainEnv).toContainEqual({
+    name: "KVITBIT_FCM_PROJECT_ID",
+    value: "kvitbit-prod",
+  });
+  expect(
+    Arr.some(
+      runnerConfig.secrets,
+      (s) => s.environmentVariable === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY" && s.required,
+    ),
+  ).toBe(true);
+
+  const fcmGrants = fcmSenderGrants(loaded);
+  expect(fcmGrants).toEqual([
+    {
+      id: "ServerFcmSender",
+      workload: "server",
+      props: {
+        kind: "project",
+        name: "kvitbit-prod",
+        role: FCM_SEND_ROLE,
+        member: "serviceAccount:kvitbit-prod-server@kvitbit-prod.iam.gserviceaccount.com",
+      },
+    },
+    {
+      id: "RunnerFcmSender",
+      workload: "runner",
+      props: {
+        kind: "project",
+        name: "kvitbit-prod",
+        role: FCM_SEND_ROLE,
+        member: "serviceAccount:kvitbit-prod-runner@kvitbit-prod.iam.gserviceaccount.com",
+      },
+    },
+  ]);
+
+  const accessGrants = secretAccessorGrants(loaded);
+  expect(
+    Arr.map(
+      Arr.filter(accessGrants, (g) => g.secretId === "kvitbit-prod-push-token-encryption-key"),
+      (g) => g.workload,
+    ),
+  ).toEqual(["server", "runner"]);
 });

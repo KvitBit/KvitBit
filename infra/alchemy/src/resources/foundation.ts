@@ -17,6 +17,8 @@ import { resourceNames, secretResourceName, serviceAccountEmail, stackLabels } f
 
 export const CLOUD_DNS_API_ID = "CloudDnsApi";
 export const CLOUD_MONITORING_API_ID = "CloudMonitoringApi";
+/** Google-managed IAM role carrying `cloudmessaging.messages.create` for FCM HTTP v1. */
+export const FCM_SEND_ROLE = "roles/firebasecloudmessaging.admin";
 
 export const artifactRepositoryProps = (config: KvitbitStackConfig): RepositoryProps => ({
   repositoryId: config.artifactRepositoryId,
@@ -124,6 +126,41 @@ export const secretAccessorGrants = (
   );
 };
 
+export interface ProjectRoleGrant {
+  readonly id: string;
+  readonly workload: "server" | "runner";
+  readonly props: MemberProps;
+}
+
+/** Project-level FCM send grants for Cloud Run (test pushes) and runners (alert dispatch). */
+export const fcmSenderGrants = (config: KvitbitStackConfig): ReadonlyArray<ProjectRoleGrant> => {
+  if (config.pushMode !== "fcm") return [];
+  const names = resourceNames(config);
+  const project = config.fcmProjectId ?? config.projectId;
+  return [
+    {
+      id: "ServerFcmSender",
+      workload: "server",
+      props: {
+        kind: "project",
+        name: project,
+        role: FCM_SEND_ROLE,
+        member: `serviceAccount:${serviceAccountEmail({ projectId: config.projectId, accountId: names.serverServiceAccountId })}`,
+      },
+    },
+    {
+      id: "RunnerFcmSender",
+      workload: "runner",
+      props: {
+        kind: "project",
+        name: project,
+        role: FCM_SEND_ROLE,
+        member: `serviceAccount:${serviceAccountEmail({ projectId: config.projectId, accountId: names.runnerServiceAccountId })}`,
+      },
+    },
+  ];
+};
+
 export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(function* (
   config: KvitbitStackConfig,
 ) {
@@ -153,7 +190,60 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
 
   const serverSa = yield* IAM.ServiceAccount("KvitbitServerSa", serverServiceAccountProps(config));
   const runnerSa = yield* IAM.ServiceAccount("KvitbitRunnerSa", runnerServiceAccountProps(config));
+  const storageGrants = yield* declareStorageAndRegistryGrants({
+    blobsBucket,
+    mobileAssetsBucket,
+    repository,
+    serverSa,
+    runnerSa,
+  });
 
+  const secretResources = yield* declareSecretResources(config);
+  const secrets = yield* declareSecretGrants(config, secretResources, {
+    server: serverSa,
+    runner: runnerSa,
+  });
+  const fcmGrants = yield* declareFcmGrants(config, { server: serverSa, runner: runnerSa });
+  const { prefix } = resourceNames(config);
+
+  return {
+    dnsApi,
+    monitoringApi,
+    repositoryName: repository.name,
+    blobsBucketName: blobsBucket.bucketName,
+    mobileAssetsBucketName: mobileAssetsBucket.bucketName,
+    serverServiceAccountEmail: serverSa.email,
+    runnerServiceAccountEmail: runnerSa.email,
+    resendSecretName: secretResources.get(`${prefix}-resend-api-key`)?.name,
+    turboCacheTokenSecretName: secretResources.get(`${prefix}-turbo-cache-token`)?.name,
+    secretGrants: secrets.grants,
+    secretResources,
+    serverDependencies: [
+      ...storageGrants.server,
+      ...Arr.map(fcmGrants.server, (grant) => grant.member),
+      ...Arr.map(secrets.byWorkload.server, (grant) => grant.member),
+    ] as const,
+    runnerDependencies: [
+      ...storageGrants.runner,
+      ...Arr.map(fcmGrants.runner, (grant) => grant.member),
+      ...Arr.map(secrets.byWorkload.runner, (grant) => grant.member),
+    ] as const,
+  };
+});
+
+const declareStorageAndRegistryGrants = Effect.fnUntraced(function* ({
+  blobsBucket,
+  mobileAssetsBucket,
+  repository,
+  serverSa,
+  runnerSa,
+}: {
+  readonly blobsBucket: Storage.Bucket;
+  readonly mobileAssetsBucket: Storage.Bucket;
+  readonly repository: ArtifactRegistry.Repository;
+  readonly serverSa: IAM.ServiceAccount;
+  readonly runnerSa: IAM.ServiceAccount;
+}) {
   // Least-privilege GCS bucket access (use Output.interpolate to avoid premature Output coercion)
   const serverBlobsAdmin = yield* IAM.Member("ServerBlobsAdmin", {
     kind: "storage.bucket",
@@ -173,7 +263,6 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     role: "roles/storage.objectViewer",
     member: Output.interpolate`serviceAccount:${serverSa.email}`,
   });
-
   // Runner VMs pull the Kvitbit OCI image from Artifact Registry
   const runnerArtifactReader = yield* IAM.Member("RunnerArtifactReader", {
     kind: "artifactregistry.repository",
@@ -181,37 +270,25 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     role: "roles/artifactregistry.reader",
     member: Output.interpolate`serviceAccount:${runnerSa.email}`,
   });
-
-  const secretResources = yield* declareSecretResources(config);
-  const secrets = yield* declareSecretGrants(config, secretResources, {
-    server: serverSa,
-    runner: runnerSa,
-  });
-  const { prefix } = resourceNames(config);
-
   return {
-    dnsApi,
-    monitoringApi,
-    repositoryName: repository.name,
-    blobsBucketName: blobsBucket.bucketName,
-    mobileAssetsBucketName: mobileAssetsBucket.bucketName,
-    serverServiceAccountEmail: serverSa.email,
-    runnerServiceAccountEmail: runnerSa.email,
-    resendSecretName: secretResources.get(`${prefix}-resend-api-key`)?.name,
-    turboCacheTokenSecretName: secretResources.get(`${prefix}-turbo-cache-token`)?.name,
-    secretGrants: secrets.grants,
-    secretResources,
-    serverDependencies: [
-      serverBlobsAdmin.member,
-      serverMobileAssetsViewer.member,
-      ...Arr.map(secrets.byWorkload.server, (grant) => grant.member),
-    ] as const,
-    runnerDependencies: [
-      runnerBlobsAdmin.member,
-      runnerArtifactReader.member,
-      ...Arr.map(secrets.byWorkload.runner, (grant) => grant.member),
-    ] as const,
+    server: [serverBlobsAdmin.member, serverMobileAssetsViewer.member] as const,
+    runner: [runnerBlobsAdmin.member, runnerArtifactReader.member] as const,
   };
+});
+
+const declareFcmGrants = Effect.fnUntraced(function* (
+  config: KvitbitStackConfig,
+  accounts: { readonly server: IAM.ServiceAccount; readonly runner: IAM.ServiceAccount },
+) {
+  const byWorkload = { server: Arr.empty<IAM.Member>(), runner: Arr.empty<IAM.Member>() };
+  for (const grant of fcmSenderGrants(config)) {
+    const member = yield* IAM.Member(grant.id, {
+      ...grant.props,
+      member: Output.interpolate`serviceAccount:${accounts[grant.workload].email}`,
+    });
+    byWorkload[grant.workload].push(member);
+  }
+  return byWorkload;
 });
 
 // Deploy adoption manages derived database versions. Operators populate the other required versions.

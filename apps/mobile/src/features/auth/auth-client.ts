@@ -28,6 +28,10 @@ export interface AuthClientDeps {
   readonly refresh: () => Promise<void>;
   readonly clear: () => Promise<void>;
   readonly passkeyBridge: PasskeyBridge;
+  /** Best-effort hook run while the session is still live before `/sign-out`. */
+  readonly beforeSignOut?: () => Promise<void>;
+  /** Best-effort local cleanup run after `/delete-user` succeeds. */
+  readonly afterDeleteAccount?: () => Promise<void>;
 }
 
 const ok = <A>(value: A) => ({ _tag: "Ok", value }) as const;
@@ -542,6 +546,25 @@ const listSessions =
       }),
     );
 
+const signOutOperation =
+  (deps: AuthClientDeps): AuthClient["signOut"] =>
+  () =>
+    guard(
+      Effect.gen(function* () {
+        const beforeSignOut = deps.beforeSignOut;
+        if (beforeSignOut !== undefined) {
+          yield* Effect.tryPromise({ try: beforeSignOut, catch: () => undefined }).pipe(
+            Effect.ignore,
+          );
+        }
+        const res = yield* Effect.promise(() =>
+          deps.auth("/sign-out", { method: "POST", body: {} }),
+        );
+        yield* Effect.promise(() => deps.clear());
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    );
+
 const sessionsOperations = (
   deps: AuthClientDeps,
 ): Pick<AuthClient, "revokeSession" | "signOut"> => ({
@@ -560,16 +583,7 @@ const sessionsOperations = (
       }),
     ),
 
-  signOut: () =>
-    guard(
-      Effect.gen(function* () {
-        const res = yield* Effect.promise(() =>
-          deps.auth("/sign-out", { method: "POST", body: {} }),
-        );
-        yield* Effect.promise(() => deps.clear());
-        return res.ok ? ok(undefined) : err(mapAuthError(res));
-      }),
-    ),
+  signOut: signOutOperation(deps),
 });
 
 const deleteAccount =
@@ -584,6 +598,12 @@ const deleteAccount =
           }),
         );
         if (!res.ok) return err(mapAuthError(res));
+        const afterDeleteAccount = deps.afterDeleteAccount;
+        if (afterDeleteAccount !== undefined) {
+          yield* Effect.tryPromise({ try: afterDeleteAccount, catch: () => undefined }).pipe(
+            Effect.ignore,
+          );
+        }
         yield* Effect.promise(() => deps.clear());
         return ok(undefined);
       }),

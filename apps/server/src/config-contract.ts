@@ -741,7 +741,7 @@ export interface ResolvedPushConfig {
   /** Base64 32-byte AES key; required by `fcm`/`web-push` modes. */
   readonly tokenKey: string | undefined;
   readonly fcm:
-    | { readonly projectId: string; readonly serviceAccount: FcmServiceAccount }
+    | { readonly projectId: string; readonly serviceAccount: FcmServiceAccount | undefined }
     | undefined;
   readonly vapid:
     | { readonly publicKey: string; readonly privateKey: string; readonly subject: string }
@@ -802,10 +802,12 @@ const resolveFcm = (
 ): ValidationResult<ResolvedPushConfig["fcm"]> => {
   if (!usesFcm(mode)) return ok(undefined);
   if (json === undefined) {
-    return fail(
-      "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
-      `KVITBIT_FCM_SERVICE_ACCOUNT_JSON is required when KVITBIT_PUSH_MODE=${mode}`,
-    );
+    return projectOverride === undefined
+      ? fail(
+          "KVITBIT_FCM_PROJECT_ID",
+          `set KVITBIT_FCM_PROJECT_ID (for Cloud Run ADC) or KVITBIT_FCM_SERVICE_ACCOUNT_JSON when KVITBIT_PUSH_MODE=${mode}`,
+        )
+      : ok({ projectId: projectOverride, serviceAccount: undefined });
   }
   const account = parseFcmServiceAccount(json);
   if (Option.isNone(account)) {

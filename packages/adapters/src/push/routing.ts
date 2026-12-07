@@ -11,9 +11,12 @@ type SendOptions = Parameters<PushSenderService["send"]>[1];
 export const makeRoutingPushSender = (transports: {
   readonly fcm?: PushSenderService;
   readonly webPush?: PushSenderService;
-}): PushSenderService =>
-  PushSender.of({
-    enabled: true,
+}): PushSenderService => {
+  const fcm = transports.fcm?.transports.fcm ?? false;
+  const webPush = transports.webPush?.transports.webPush ?? false;
+  return PushSender.of({
+    enabled: fcm || webPush,
+    transports: { fcm, webPush },
     vapidPublicKey: transports.webPush?.vapidPublicKey ?? null,
     send: Effect.fn("RoutingPushSender.send")((message: OutboundPush, opts: SendOptions) => {
       const target = message.platform === "web_push" ? transports.webPush : transports.fcm;
@@ -24,3 +27,4 @@ export const makeRoutingPushSender = (transports: {
         : target.send(message, opts);
     }),
   });
+};

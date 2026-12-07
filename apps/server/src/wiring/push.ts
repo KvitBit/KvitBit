@@ -34,10 +34,11 @@ import {
 } from "../config-contract";
 
 const fcmSender = (fcm: NonNullable<ResolvedPushConfig["fcm"]>) =>
-  makeFcmPushSender({
-    projectId: fcm.projectId,
-    serviceAccount: Redacted.make(fcm.serviceAccount),
-  });
+  makeFcmPushSender(
+    fcm.serviceAccount !== undefined
+      ? { projectId: fcm.projectId, serviceAccount: Redacted.make(fcm.serviceAccount) }
+      : { projectId: fcm.projectId },
+  );
 
 // resolvePushConfig guarantees the transport's credentials for its mode.
 const required = <A>(value: A | undefined, part: string): Effect.Effect<A> =>

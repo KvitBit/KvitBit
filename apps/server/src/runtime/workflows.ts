@@ -882,6 +882,7 @@ export const DisabledPushPortsForTests = Layer.mergeAll(
     PushSender,
     PushSender.of({
       enabled: false,
+      transports: { fcm: false, webPush: false },
       vapidPublicKey: null,
       send: Effect.fn("PushSender.send")(() => Effect.fail(PushNotAccepted.make({}))),
     }),

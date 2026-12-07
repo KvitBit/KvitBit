@@ -7,6 +7,7 @@ import {
   type OverrideRow,
   type PreferenceRow,
 } from "@kvitbit/ui-port/view-models";
+import { usePushEnrollment } from "../features/notifications/push-enrollment-context";
 import { type Inbox, useInbox } from "../features/notifications/use-inbox";
 import { useNotificationPreferences } from "../features/notifications/use-notification-preferences";
 import {
@@ -57,6 +58,13 @@ export function PushDevicesProbe(props: {
   readonly sink: (devices: ReturnType<typeof usePushDevices>) => void;
 }) {
   props.sink(usePushDevices(props.loaded));
+  return null;
+}
+
+export function PushEnrollmentProbe(props: {
+  readonly sink: (enrollment: ReturnType<typeof usePushEnrollment>) => void;
+}) {
+  props.sink(usePushEnrollment());
   return null;
 }
 

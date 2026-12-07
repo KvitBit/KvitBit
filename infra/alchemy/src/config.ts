@@ -19,14 +19,17 @@ import {
   type EmailMode,
   FORBIDDEN_OPT_OUT_ENV_VARS,
   findForbiddenOptOutFlag,
+  isAlchemyProdPushMode,
   isBlobDriver,
   isBotProtectionMode,
   isEmailMode,
   isForbiddenOptOutPrefixKey,
   isProdBotProtectionMode,
   isProdEmailMode,
+  isPushMode,
   isValidDomain,
   isValidEmailFrom,
+  type PushMode,
   parseCsvDomainList,
   parseOptionalBoolean,
   validateOriginUrl,
@@ -63,6 +66,16 @@ export type EdgeProvider = "gcp" | "cloudflare";
 
 export const edgeOriginSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
   externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`);
+
+/** Pre-provisioned AES-256-GCM key for push device tokens; both server and runner decrypt/encrypt. */
+export const pushTokenEncryptionKeySecretBinding = (stage: KvitbitStage): KvitbitSecretBinding => ({
+  environmentVariable: "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
+  secretId: `kvitbit-${stage}-push-token-encryption-key`,
+  managedExternally: true,
+  version: "latest",
+  required: true,
+  consumers: ["server", "runner"],
+});
 
 export interface KvitbitEdgeConfig {
   readonly provider?: EdgeProvider | undefined;
@@ -125,6 +138,8 @@ export interface KvitbitStackConfig {
   readonly emailMode?: EmailMode | undefined;
   readonly emailFrom: string | undefined;
   readonly botProtectionMode?: BotProtectionMode | undefined;
+  readonly pushMode?: PushMode | undefined;
+  readonly fcmProjectId?: string | undefined;
   readonly alertEmail?: string | undefined;
   readonly posthogKey?: string | undefined;
   readonly posthogHost?: string | undefined;
@@ -482,6 +497,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateBlobMode(config, blobDriver) ??
     validateEmailMode(config) ??
     validateBotProtectionMode(config) ??
+    validatePushMode(config) ??
     validateSecretsKeyring(config);
   if (invalid !== undefined) return invalid;
 
@@ -491,6 +507,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
 
   return (
     validateCloudflareEdge(config) ??
+    validatePushSecrets(config) ??
     validateWorkloadSecrets(config) ??
     validateWorkloadStorageAndOrigin(config, blobDriver) ??
     validateRuntime(config)
@@ -861,6 +878,40 @@ const validateBotProtectionMode = (config: KvitbitStackConfig): StackConfigFailu
     return failStack(
       "botProtectionMode",
       `non-production bot protection mode '${config.botProtectionMode}' is forbidden when stage='prod'`,
+    );
+  }
+  return undefined;
+};
+
+const validatePushMode = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.fcmProjectId !== undefined && Str.trim(config.fcmProjectId).length === 0) {
+    return failStack("fcmProjectId", "must be non-empty when set");
+  }
+  if (config.pushMode === undefined) return undefined;
+  if (!isPushMode(config.pushMode)) {
+    return failStack("pushMode", `invalid push mode '${String(config.pushMode)}'`);
+  }
+  if (config.pushMode === "web-push" || config.pushMode === "fcm+web-push") {
+    return failStack(
+      "pushMode",
+      `pushMode='${config.pushMode}' is not wired in Alchemy yet (VAPID secrets are unconfigured)`,
+    );
+  }
+  if (config.stage === "prod" && !isAlchemyProdPushMode(config.pushMode)) {
+    return failStack(
+      "pushMode",
+      `non-production push mode '${config.pushMode}' is forbidden when stage='prod'`,
+    );
+  }
+  return undefined;
+};
+
+const validatePushSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.pushMode !== "fcm") return undefined;
+  if (!hasSecret(config, "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY", ["server", "runner"])) {
+    return failStack(
+      "secrets",
+      "pushMode='fcm' requires KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY secret binding for server and runner",
     );
   }
   return undefined;
@@ -1405,6 +1456,8 @@ export const loadStackConfig: Effect.Effect<
     emailMode: runtime.emailMode,
     emailFrom: runtime.emailFrom,
     botProtectionMode: runtime.botProtectionMode,
+    pushMode: runtime.pushMode,
+    fcmProjectId: runtime.fcmProjectId,
     alertEmail: integrations.alertEmail,
     posthogKey: integrations.posthogKey,
     posthogHost: integrations.posthogHost,
@@ -1415,7 +1468,11 @@ export const loadStackConfig: Effect.Effect<
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
     secretsActiveKid: integrations.secretsActiveKid,
-    secrets: [...defaultSecretBindings(stage, secrets), ...network.originSecretBindings],
+    secrets: [
+      ...defaultSecretBindings(stage, secrets),
+      ...network.originSecretBindings,
+      ...(runtime.pushMode === "fcm" ? [pushTokenEncryptionKeySecretBinding(stage)] : []),
+    ],
     dnsZones: network.dnsZones,
     edge: network.edge,
     ...mail,
@@ -1568,7 +1625,17 @@ const loadRuntimeModes = Effect.fn("Alchemy.loadRuntimeModes")(function* () {
     });
   }
   const botProtectionMode: BotProtectionMode | undefined = botProtectionModeRaw;
-  return { appOrigin, emailFrom, emailMode, blobDriver, botProtectionMode };
+
+  const pushModeRaw = yield* optionalNonEmptyString("KVITBIT_PUSH_MODE");
+  if (pushModeRaw !== undefined && !isPushMode(pushModeRaw)) {
+    return yield* InvalidStackConfig.make({
+      field: "KVITBIT_PUSH_MODE",
+      reason: `unsupported KVITBIT_PUSH_MODE '${pushModeRaw}'`,
+    });
+  }
+  const pushMode: PushMode | undefined = pushModeRaw;
+  const fcmProjectId = yield* optionalNonEmptyString("KVITBIT_FCM_PROJECT_ID");
+  return { appOrigin, emailFrom, emailMode, blobDriver, botProtectionMode, pushMode, fcmProjectId };
 });
 
 const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(function* () {

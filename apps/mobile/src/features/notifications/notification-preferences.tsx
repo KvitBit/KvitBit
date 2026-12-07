@@ -21,14 +21,14 @@ import {
 } from "./use-notification-preferences";
 import { type Preferences, useNotificationTiming } from "./use-notification-timing";
 
-/** Preferences plus whether push is on; a failed status check reads as push disabled. */
+/** Preferences plus push transport status; a failed check reads as push disabled. */
 const getPreferences = (api: KvitbitApiClient) =>
   Effect.all(
     {
       prefs: api.notifications.getPreferences(),
       push: api.notifications.vapidPublicKey().pipe(
-        Effect.map((v) => v.enabled),
-        Effect.orElseSucceed(() => false),
+        Effect.map((v) => ({ enabled: v.enabled, fcm: v.transports.fcm })),
+        Effect.orElseSucceed(() => ({ enabled: false, fcm: false })),
       ),
     },
     { concurrency: "unbounded" },
@@ -121,11 +121,11 @@ export function NotificationPreferences() {
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
       {({ prefs, push }) => {
-        const channels = notificationChannels(push);
+        const channels = notificationChannels(push.enabled);
         return (
           <>
             <LoadedSettings prefs={prefs} channels={channels} />
-            {push && <PushDevices />}
+            {push.fcm && <PushDevices />}
           </>
         );
       }}
