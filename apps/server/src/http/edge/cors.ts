@@ -28,7 +28,13 @@ export const CorsLive = HttpRouter.use(
         ],
       });
 
-    const restCors = withCors(corsOrigins, ["Deprecation", "Sunset", "Link"]);
+    const restCors = withCors(corsOrigins, [
+      "Deprecation",
+      "Sunset",
+      "Link",
+      "RateLimit",
+      "RateLimit-Policy",
+    ]);
     const mcpCors = withCors(Arr.filter(corsOrigins, (origin) => trustedOrigins.has(origin)));
     yield* router.addGlobalMiddleware((handle) =>
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {

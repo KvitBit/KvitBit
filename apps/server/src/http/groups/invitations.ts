@@ -1,7 +1,7 @@
 import { RequestCaller } from "@kvitbit/api-contract";
 /** `invitations` group handlers (http-mcp-contracts 3.5.1): anonymous peek (rate-limited) + session accept. */
 
-import { Api, RateLimited } from "@kvitbit/api-contract";
+import { Api } from "@kvitbit/api-contract";
 import { Caller, Workspaces } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
 import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { acceptLanguageLocale, clientIp } from "../edge/request";
 
 export const InvitationsGroupLive = HttpApiBuilder.group(
@@ -28,10 +29,11 @@ export const InvitationsGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* ({ params }) {
           const request = yield* HttpServerRequest.HttpServerRequest;
           const ip = clientIp(request, config.trustedProxyHops);
-          const decision = yield* limiter.consume(`invite-peek:${ip}`, RATE_LIMITS.invitationPeek);
-          if (!decision.allowed) {
-            return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
-          }
+          yield* consumeRestRateLimit(
+            limiter,
+            { name: "invite-peek", rule: RATE_LIMITS.invitationPeek },
+            ip,
+          );
           const caller = Caller.invitationHolder({
             token: params.token,
             locale: acceptLanguageLocale(request.headers["accept-language"]) ?? "cs",

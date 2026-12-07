@@ -43,6 +43,15 @@ export const API_PREFIX = "/api/v1";
 /** Parse options for request payloads and queries: unknown fields are rejected. */
 export const STRICT_REQUEST = { onExcessProperty: "error" } as const;
 
+const rateLimitDescription = Arr.join(
+  [
+    'Rate-limited REST responses include `RateLimit` (for example, `"api-key";a=599;w=60`) and `RateLimit-Policy` (for example, `"api-key";q=600;w=60`).',
+    "The REST tiers allow 600 requests per minute per API key and 1,200 per signed-in user. Public config, OpenAPI and API docs share 120 requests per minute per IP. Public challenges and invitation previews allow 30 requests per minute per IP, and public share links allow 120 per minute per IP. Registry requests, theme resolution, and branding PDF previews allow 20, 60, and 30 requests per minute per user, respectively.",
+    "The headers report the tightest applicable quota. On HTTP 429 they identify the policy that rejected the request, and `Retry-After` gives the wait in seconds.",
+  ],
+  " ",
+);
+
 export class Api extends HttpApi.make("kvitbit")
   // public
   .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup)
@@ -69,6 +78,13 @@ export class Api extends HttpApi.make("kvitbit")
   .annotate(OpenApi.Title, "kvitbit API")
   .annotate(
     OpenApi.Description,
-    Arr.join([...restApiPolicy, `[${REST_API_POLICY_TITLE}](${REST_API_POLICY_PATH})`], "\n\n"),
+    Arr.join(
+      [
+        ...restApiPolicy,
+        `[${REST_API_POLICY_TITLE}](${REST_API_POLICY_PATH})`,
+        rateLimitDescription,
+      ],
+      "\n\n",
+    ),
   )
   .annotate(OpenApi.Version, "1.0.0") {}

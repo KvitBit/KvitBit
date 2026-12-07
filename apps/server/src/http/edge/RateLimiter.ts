@@ -19,14 +19,26 @@ export interface RateRule {
   readonly windowSeconds: number;
 }
 
-type RateDecision =
-  | { readonly allowed: true }
-  | { readonly allowed: false; readonly retryAfterSeconds: number };
+interface RateQuota {
+  readonly limit: number;
+  readonly remaining: number;
+  readonly resetSeconds: number;
+}
+
+export type RateDecision =
+  | ({ readonly allowed: true } & RateQuota)
+  | ({ readonly allowed: false; readonly retryAfterSeconds: number } & RateQuota)
+  | {
+      readonly allowed: true;
+      readonly limit: number;
+      readonly remaining: undefined;
+      readonly resetSeconds: undefined;
+    };
 
 export interface RateLimiterShape {
   /**
    * Counts one request for `key` under `rule`. A store failure admits the request (logged):
-   * the limits protect capacity, and a database outage fails the request in core anyway.
+   * remaining and reset are unknown until a counter is available.
    */
   readonly consume: (key: string, rule: RateRule) => Effect.Effect<RateDecision>;
 }
@@ -37,6 +49,7 @@ export class RateLimiter extends Context.Service<RateLimiter, RateLimiterShape>(
 
 /** The limits of section 2.5 the HTTP and MCP edge enforces. */
 export const RATE_LIMITS = {
+  publicMetadata: { max: 120, windowSeconds: 60 },
   apiKey: { max: 600, windowSeconds: 60 },
   session: { max: 1200, windowSeconds: 60 },
   mcpGrant: { max: 300, windowSeconds: 60 },
@@ -58,6 +71,29 @@ const IDLE_PRUNE_LIMIT = 100;
 const retryAfterFrom = (oldestAdmissionMs: number, windowMs: number, now: number): number =>
   Math.max(1, Math.ceil((oldestAdmissionMs + windowMs - now) / 1000));
 
+const admitted = (
+  rule: RateRule,
+  admissionCount: number,
+  oldest: number,
+  now: number,
+): RateDecision => ({
+  allowed: true,
+  limit: rule.max,
+  remaining: rule.max - admissionCount,
+  resetSeconds: retryAfterFrom(oldest, rule.windowSeconds * 1000, now),
+});
+
+const denied = (rule: RateRule, oldest: number, now: number): RateDecision => {
+  const resetSeconds = retryAfterFrom(oldest, rule.windowSeconds * 1000, now);
+  return {
+    allowed: false,
+    limit: rule.max,
+    remaining: 0,
+    resetSeconds,
+    retryAfterSeconds: resetSeconds,
+  };
+};
+
 /** Process-local trailing sliding-window counters (tests, single-node fallback). */
 export const RateLimiterMemory: Layer.Layer<RateLimiter> = Layer.sync(RateLimiter, () => {
   const admissions = new Map<string, Array<number>>();
@@ -71,7 +107,7 @@ export const RateLimiterMemory: Layer.Layer<RateLimiter> = Layer.sync(RateLimite
         if (live.length < rule.max) {
           live.push(now);
           admissions.set(key, live);
-          return { allowed: true } as const;
+          return admitted(rule, live.length, live[0] ?? now, now);
         }
         if (live.length === 0) {
           admissions.delete(key);
@@ -79,10 +115,7 @@ export const RateLimiterMemory: Layer.Layer<RateLimiter> = Layer.sync(RateLimite
           admissions.set(key, live);
         }
         const oldest = live[Math.max(0, live.length - rule.max)] ?? now;
-        return {
-          allowed: false,
-          retryAfterSeconds: retryAfterFrom(oldest, windowMs, now),
-        } as const;
+        return denied(rule, oldest, now);
       }),
     ),
   });
@@ -130,20 +163,22 @@ export const RateLimiterSql: Layer.Layer<RateLimiter, never, SqlClient.SqlClient
                 yield* sql`
                   insert into auth.rate_limit (id, key, count, last_request)
                   values (${generateId()}, ${`${prefix}${generateId()}`}, 1, ${now})`;
-                return { allowed: true } as const;
+                return admitted(rule, live.length + 1, Number(live[0]?.last_request ?? now), now);
               }
               const oldest = Number(live[Math.max(0, live.length - rule.max)]?.last_request ?? now);
-              return {
-                allowed: false,
-                retryAfterSeconds: retryAfterFrom(oldest, windowMs, now),
-              } as const;
+              return denied(rule, oldest, now);
             }),
           )
           .pipe(
             Effect.catchCause((cause) =>
               Effect.as(
                 Effect.logWarning("edge rate limiter unavailable; admitting request", cause),
-                { allowed: true } as const,
+                {
+                  allowed: true,
+                  limit: rule.max,
+                  remaining: undefined,
+                  resetSeconds: undefined,
+                } as const,
               ),
             ),
           ),
