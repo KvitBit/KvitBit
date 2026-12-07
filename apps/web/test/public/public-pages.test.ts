@@ -249,6 +249,7 @@ describe("Developer portal", () => {
       "Signed-in user: 1,200 requests per minute.",
       "MCP access granted through OAuth: 300 requests per minute.",
       "120 requests per minute per IP",
+      "Before general availability, a breaking change can also ship within a major version",
     ]) {
       expect(en.html).toContain(limit);
     }

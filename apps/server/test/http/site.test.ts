@@ -207,6 +207,7 @@ test("publishes the developer portal in Markdown, discovery files, and the sitem
       `${origin}/docs/api.md`,
       "https://github.com/KvitBit",
       "at least 90 days",
+      "Before general availability, a breaking change can also ship within a major version",
       "no separate sandbox",
     ]) {
       expect(guide).toContain(fact);

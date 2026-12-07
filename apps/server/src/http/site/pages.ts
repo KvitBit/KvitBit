@@ -134,7 +134,7 @@ Rate-limited responses carry \`RateLimit\` and \`RateLimit-Policy\` headers. On 
 
 ## Versioning and deprecation
 
-The major version is part of the URL (\`/api/v1\`). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version.
+The major version is part of the URL (\`/api/v1\`). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version. Before general availability, a breaking change can also ship within a major version with an explicit override.
 
 Kvitbit gives at least 90 days of notice before retiring an endpoint or major version. Deprecated operations carry \`Deprecation\` and \`Sunset\` headers and a \`rel="sunset"\` link to migration guidance. Read the [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md) policy.
 

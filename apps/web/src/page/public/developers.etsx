@@ -59,7 +59,7 @@ const local = copy({
       "Odpovědi s limitem nesou hlavičky RateLimit a RateLimit-Policy. Při HTTP 429 udává Retry-After počet sekund čekání.",
     versionTitle: "Verze a vyřazování",
     versionBody:
-      "Hlavní verze je v URL (/api/v1). Zpětně kompatibilní změny, například nové koncové body a volitelná pole, mohou vyjít v rámci hlavní verze. Zásadní změny vyjdou v nové hlavní verzi.",
+      "Hlavní verze je v URL (/api/v1). Zpětně kompatibilní změny, například nové koncové body a volitelná pole, mohou vyjít v rámci hlavní verze. Zásadní změny vyjdou v nové hlavní verzi. Před obecnou dostupností může zásadní změna vyjít i v rámci hlavní verze s výslovným potvrzením.",
     versionNotice:
       'Před vyřazením koncového bodu nebo hlavní verze oznámíme změnu alespoň 90 dní předem. Vyřazované operace nesou hlavičky Deprecation a Sunset a odkaz rel="sunset" na pokyny k migraci.',
     versionPolicy: "Úplná pravidla verzování a vyřazování",
@@ -118,7 +118,7 @@ const local = copy({
       "Rate-limited responses carry RateLimit and RateLimit-Policy headers. On HTTP 429, Retry-After gives the wait in seconds.",
     versionTitle: "Versioning and deprecation",
     versionBody:
-      "The major version is part of the URL (/api/v1). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version.",
+      "The major version is part of the URL (/api/v1). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version. Before general availability, a breaking change can also ship within a major version with an explicit override.",
     versionNotice:
       'Kvitbit gives at least 90 days of notice before retiring an endpoint or major version. Deprecated operations carry Deprecation and Sunset headers and a rel="sunset" link to migration guidance.',
     versionPolicy: "Full versioning and deprecation policy",
