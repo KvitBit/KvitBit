@@ -28,6 +28,7 @@ const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "McpDocs" },
   { _tag: "Developers" },
   { _tag: "About" },
+  { _tag: "Cli" },
   { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "Legal", page: "privacy" },
@@ -256,10 +257,13 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
     const privacy = decode({ _tag: "Legal", page: "privacy" });
     expect(Routes.fromPath("/about", "/")).toEqual(Option.some(decode({ _tag: "About" })));
     expect(Routes.fromPath("/contact", "/")).toEqual(Option.some(decode({ _tag: "SiteContact" })));
+    expect(Routes.fromPath("/cli", "/")).toEqual(Option.some(decode({ _tag: "Cli" })));
+    expect(Routes.toPath(decode({ _tag: "Cli" }), "/")).toBe("/cli");
     expect(Routes.fromPath("/privacy", "/")).toEqual(Option.some(privacy));
     expect(Routes.toPath(privacy, "/")).toBe("/legal/privacy");
     expect(Routes.requires(decode({ _tag: "About" }))).toBe("public");
     expect(Routes.requires(decode({ _tag: "SiteContact" }))).toBe("public");
+    expect(Routes.requires(decode({ _tag: "Cli" }))).toBe("public");
     // Inherited object keys are not routes.
     for (const path of ["/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) {
       expect(Routes.fromPath(path, "/")).toEqual(Option.none());

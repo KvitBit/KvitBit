@@ -106,6 +106,7 @@ const pages = [
   "/",
   "/docs/mcp",
   "/developers",
+  "/cli",
   "/android",
   "/about",
   "/contact",
@@ -116,6 +117,7 @@ const markdown = [
   "/index.md",
   "/docs/mcp.md",
   "/developers.md",
+  "/cli.md",
   "/android.md",
   "/about.md",
   "/contact.md",
@@ -546,6 +548,54 @@ test("every public page publishes the project Organization without a legal entit
     expect(graphNode(about, "AboutPage")).toMatchObject({ url: `${origin}/about` });
     const contact = await jsonLd(await (await request("/contact")).text());
     expect(graphNode(contact, "ContactPage")).toMatchObject({ url: `${origin}/contact` });
+  }));
+
+test("publishes the CLI page in Markdown, discovery files, and the sitemap", () =>
+  withSite("production", async (request) => {
+    const md = await (await request("/cli.md")).text();
+    expect(md).toStartWith("# Kvitbit CLI\n");
+    for (const fact of [
+      "npm install -g @kvitbit/cli",
+      "npx @kvitbit/cli",
+      "brew install kvitbit/tap/kvitbit",
+      "~/.config/kvitbit/config.json",
+      "$XDG_CONFIG_HOME/kvitbit/config.json",
+      "`0600`",
+      "`KVITBIT_API_KEY`",
+      "`KVITBIT_WORKSPACE_ID`",
+      "`KVITBIT_BASE_URL`: Server address, `https://kvitbit.com` by default.",
+      "`--api-key <key>`",
+      "`--workspace <uuid>`",
+      "`--base-url <url>`",
+      "`--json`",
+      "kvitbit config set --workspace <uuid>",
+      "`kvitbit config set | show | clear`",
+      "`kvitbit workspaces get [<id>]`",
+      "`kvitbit registry lookup <ico>`",
+      "`kvitbit contacts list | get | create | from-ico | update | archive`",
+      "`kvitbit documents list | get | create | issue`",
+      "`kvitbit expenses list | get | create | update | delete`",
+      "- `3`: Authentication or authorization error (HTTP 401 or 403).",
+      "- `4`: Not found or conflict (HTTP 404, 409, or 412).",
+      "- `5`: Rate limit, server, or network error (HTTP 429, 5xx, or transport).",
+      `${origin}/developers.md#api-keys`,
+    ]) {
+      expect(md).toContain(fact);
+    }
+    const negotiated = await request("/cli", { headers: { accept: "text/markdown" } });
+    expect(negotiated.headers.get("content-type")).toContain("text/markdown");
+    expect(await negotiated.text()).toBe(md);
+    const llms = await (await request("/llms.txt")).text();
+    expect(llms).toContain(`- [Kvitbit CLI](${origin}/cli.md): Install the kvitbit command`);
+    expect(llms).toContain(`- [Kvitbit CLI](${origin}/cli.md): The \`kvitbit\` command`);
+    expect(await (await request("/llms-full.txt")).text()).toContain(Str.trimEnd(md));
+    expect(await (await request("/developers.md")).text()).toContain(
+      `[Kvitbit CLI](${origin}/cli.md)`,
+    );
+    expect(await (await request("/sitemap.xml")).text()).toContain(`<loc>${origin}/cli</loc>`);
+    const html = await (await request("/cli")).text();
+    expect(html).toContain("<title>Kvitbit CLI</title>");
+    expect(html).toContain('"@type":"TechArticle"');
   }));
 
 test("publishes the about, contact, and privacy trust pages", () =>

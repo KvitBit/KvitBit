@@ -256,8 +256,85 @@ docker compose logs -f kvitbit
 - [Interactive API reference](${origin}/api/v1/docs)
 - [OpenAPI specification (JSON)](${origin}/api/v1/openapi.json)
 - [MCP documentation](${origin}/docs/mcp.md)
+- [Kvitbit CLI](${origin}/cli.md)
 - [API catalog](${origin}/.well-known/api-catalog)
 - [llms.txt for agents](${origin}/llms.txt)
+- [Kvitbit on GitHub](${githubOrgUrl})`;
+
+/** Mirrors apps/web/src/page/public/cli.etsx; keep both in step with packages/cli. */
+const cliDocs = (
+  origin: string,
+) => `The \`kvitbit\` command calls the Kvitbit REST API with a workspace API key. Use it in shell scripts, CI jobs, or for quick work in a terminal. Like the rest of Kvitbit, it is free.
+
+## Install
+
+Install the \`@kvitbit/cli\` package from npm, or use Homebrew:
+
+\`\`\`sh
+npm install -g @kvitbit/cli
+brew install kvitbit/tap/kvitbit
+\`\`\`
+
+To run it once without installing, use \`npx @kvitbit/cli\`.
+
+## Authentication and configuration
+
+The CLI authenticates with an API key of the form \`kvb_<id>_<secret>\`. Create one in Workspace Settings → API keys. The [developer portal](${origin}/developers.md#api-keys) covers the steps and the scopes.
+
+Each key belongs to one workspace, so the CLI also needs that workspace's UUID. Set it with \`kvitbit config set --workspace <uuid>\`, the \`KVITBIT_WORKSPACE_ID\` variable, or the \`--workspace\` flag.
+
+\`kvitbit config set\` saves your settings to \`~/.config/kvitbit/config.json\`. When \`XDG_CONFIG_HOME\` is set, it uses \`$XDG_CONFIG_HOME/kvitbit/config.json\` instead. The file has mode \`0600\`, so only your user can read it.
+
+\`\`\`sh
+kvitbit config set --api-key kvb_<id>_<secret> --workspace <workspace-uuid>
+kvitbit config show
+\`\`\`
+
+Environment variables:
+
+- \`KVITBIT_API_KEY\`: API key.
+- \`KVITBIT_WORKSPACE_ID\`: Workspace UUID.
+- \`KVITBIT_BASE_URL\`: Server address, \`https://kvitbit.com\` by default. Change it for a self-hosted server or a local sandbox.
+
+Global flags apply to a single command:
+
+- \`--api-key <key>\`: API key.
+- \`--workspace <uuid>\`: Workspace UUID.
+- \`--base-url <url>\`: Server address.
+- \`--json\`: Print JSON instead of text.
+
+## Commands
+
+Every command works in the workspace that the API key belongs to.
+
+- \`kvitbit config set | show | clear\`: Save, print, or delete the local configuration.
+- \`kvitbit workspaces get [<id>]\`: Show the configured workspace, or the workspace with the given ID.
+- \`kvitbit registry lookup <ico>\`: Look up a Czech company by IČO in the ARES register.
+- \`kvitbit contacts list | get | create | from-ico | update | archive\`: Manage contacts. \`from-ico\` creates a contact from ARES data, and \`archive\` archives one.
+- \`kvitbit documents list | get | create | issue\`: List and show invoices and other documents, create a draft, and issue it. Issuing assigns the document number.
+- \`kvitbit expenses list | get | create | update | delete\`: List, show, create, update, and delete expenses.
+
+\`\`\`sh
+kvitbit registry lookup 27082440
+kvitbit contacts from-ico 27082440
+kvitbit documents list --json
+\`\`\`
+
+## Scripting and exit codes
+
+With \`--json\`, commands print JSON that a script or \`jq\` can parse. The exit code tells a script what failed:
+
+- \`0\`: Success.
+- \`1\`: Unexpected error.
+- \`2\`: Usage error, invalid input, or missing configuration.
+- \`3\`: Authentication or authorization error (HTTP 401 or 403).
+- \`4\`: Not found or conflict (HTTP 404, 409, or 412).
+- \`5\`: Rate limit, server, or network error (HTTP 429, 5xx, or transport).
+
+## Resources
+
+- [Developer portal](${origin}/developers.md): API keys, scopes, and rate limits.
+- [Interactive API reference](${origin}/api/v1/docs)
 - [Kvitbit on GitHub](${githubOrgUrl})`;
 
 export const publicPages: readonly PublicPage[] = [
@@ -285,6 +362,15 @@ export const publicPages: readonly PublicPage[] = [
       "Free sign-up, quickstarts, API keys and scopes, authentication, rate limits, versioning, and a local sandbox for the Kvitbit REST API and MCP server.",
     schemaType: "TechArticle",
     content: developersDocs,
+  },
+  {
+    path: "/cli",
+    mirror: "/cli.md",
+    title: "Kvitbit CLI",
+    description:
+      "Install the kvitbit command from npm or Homebrew and manage contacts, documents, and expenses from the terminal, with JSON output and structured exit codes.",
+    schemaType: "TechArticle",
+    content: cliDocs,
   },
   {
     path: "/docs/mcp",
@@ -419,6 +505,7 @@ ${Arr.join(
 - [REST API](${origin}/api/v1/openapi.json): OpenAPI document.
 - [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md)
 - [Developer portal](${origin}/developers.md): Sign-up, quickstarts, API keys and scopes, authentication, rate limits, versioning, and the local sandbox.
+- [Kvitbit CLI](${origin}/cli.md): The \`kvitbit\` command for shell scripts and CI, with JSON output and structured exit codes.
 - [API catalog](${origin}/.well-known/api-catalog): API endpoints and documentation.
 - [AI catalog](${origin}/.well-known/ai-catalog.json): MCP server discovery.
 - [MCP server card](${origin}${MCP_PATH}/server-card): MCP connection metadata.
