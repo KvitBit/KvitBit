@@ -1263,7 +1263,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
+          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1399,7 +1399,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
+          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1493,7 +1493,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
+          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -2068,7 +2068,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "561404dcc7f6a14f0c295ba9870a6d710f2ee8aea5b1381b8ba19f940a7c99e2"
+          "sha256": "02c8d7b74a2a4e997f1cfa3bc1261595a8c6246d7a7b693a259b9885b569d64f"
         }
       ],
       "guardedSymbols": [
@@ -2422,7 +2422,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "e1d3b5c19825407b4fa80e267246e26d5584aa8804c32aa03b399c328c349c03"
+          "sha256": "651744f827fce4beb7e3109cde81b73a6cccb9fcf8739468c97c95ef92ec56d1"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -2454,7 +2454,7 @@
         },
         {
           "path": "apps/server/src/wiring/push.ts",
-          "sha256": "3487f78b16ec35d551eba1fd8bb9137613e186df20e8a594471fd8b216b8964c"
+          "sha256": "4e55c6f0312e34126473a9d1ac3812fb4fab61ed5c337ad0840957895fcd12ad"
         },
         {
           "path": "apps/server/src/wiring/webhook.ts",
@@ -2466,11 +2466,11 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
+          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
-          "sha256": "63e6615ba95729da08ff714f2c8a88a539cf0d2c6bcc5343fbf8d4a43ea0dcc0"
+          "sha256": "3fe22ca4bb8f61a6821664274d86590420bd9c311ccbb48bd16def0f12d6d61a"
         },
         {
           "path": "infra/alchemy/src/preflight-cli.ts",
@@ -2478,11 +2478,11 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "777eddfba4fbf23fd3bdbf4d8290367d74302d03478567be314c08587081312c"
+          "sha256": "f3c30104ba7ece1ce7a2cabdfd5e2dc0d1079ab77552bf2780a6774b1b570b6f"
         },
         {
           "path": "infra/alchemy/src/env.ts",
-          "sha256": "66122ed3960e98ddf5e79dfaf1a47bd59c6d035c902bb357476c4ccc32109a67"
+          "sha256": "a421448f3681e9b7dc413e7d1af526058a7243b171c55fdc16ed18d8f7b97aaa"
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
@@ -2494,15 +2494,15 @@
         },
         {
           "path": "infra/alchemy/src/resources/foundation.ts",
-          "sha256": "ca3bc388e29cc7d1de9098b32b919343a024751ebeab855eb2debd927601c0f1"
+          "sha256": "91e64aaffb632c8cba72236bdecb25f40cd38a5b47714b9e2c961fcc6c0d28b0"
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "8b3592f0ea13fea0ab4f3303c14e77fb8b3dc5d22f21468657f1c6d808480366"
+          "sha256": "0397ed33f523c70f68232799c53b72590e14fcfa491b33e0ef94aa0dc978ecc8"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "bb9e27f60b169c0dd75a6cca298ea76eb7be332230e8c3f3fe3ce8d7660ea03a"
+          "sha256": "171309a8a9caca571b3c72895c94f66431d5fef24801407fd399ca16410137db"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
