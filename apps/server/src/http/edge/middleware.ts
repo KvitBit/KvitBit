@@ -193,11 +193,11 @@ const checkCredentialRateLimit = Effect.fnUntraced(function* (
 const tighterRatePolicy = (
   first: CheckedRatePolicy,
   second: CheckedRatePolicy,
-): CheckedRatePolicy => {
+): CheckedRatePolicy | undefined => {
   const a = first.decision;
   const b = second.decision;
-  if (!b.allowed || a.remaining === undefined) return second;
-  if (b.remaining === undefined) return first;
+  if (!b.allowed) return second;
+  if (a.remaining === undefined || b.remaining === undefined) return undefined;
   if (a.remaining !== b.remaining) return a.remaining < b.remaining ? first : second;
   return a.resetSeconds >= b.resetSeconds ? first : second;
 };
@@ -221,9 +221,8 @@ const checkRateLimits = Effect.fnUntraced(function* (
 
   const decision = yield* limiter.consume(`${special.name}:${principal.userId}`, special.rule);
   const endpoint = { ...special, decision };
-  yield* publishRateLimit(
-    credential === undefined ? endpoint : tighterRatePolicy(credential, endpoint),
-  );
+  const selected = credential === undefined ? endpoint : tighterRatePolicy(credential, endpoint);
+  if (selected !== undefined) yield* publishRateLimit(selected);
   if (!decision.allowed) {
     return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
   }

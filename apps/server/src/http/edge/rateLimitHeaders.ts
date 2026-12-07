@@ -20,13 +20,17 @@ export const publishRateLimit = Effect.fnUntraced(function* ({
 }: CheckedRatePolicy) {
   if (decision.remaining === undefined) return;
   const headers = {
-    "cache-control": "no-store",
     ratelimit: `"${name}";a=${decision.remaining};w=${decision.resetSeconds}`,
     "ratelimit-policy": `"${name}";q=${decision.limit};w=${rule.windowSeconds}`,
   };
-  yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(HttpServerResponse.setHeaders(response, headers)),
-  );
+  yield* HttpEffect.appendPreResponseHandler((_request, response) => {
+    const withQuota = HttpServerResponse.setHeaders(response, headers);
+    return Effect.succeed(
+      response.status === 429 || response.headers["cache-control"] === undefined
+        ? HttpServerResponse.setHeader(withQuota, "cache-control", "no-store")
+        : withQuota,
+    );
+  });
 });
 
 export const consumeRestRateLimit = Effect.fnUntraced(function* (
