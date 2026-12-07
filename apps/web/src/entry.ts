@@ -1,29 +1,27 @@
 import "./styles/index.css";
 import { Router } from "@effect/ui";
-import { BrowserHost, BrowserRouter, HtmlHydrate } from "@effect/ui/html";
+import { BrowserRouter, HtmlHydrate } from "@effect/ui/html";
 import type { Api } from "@kvitbit/ui-port";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import { StartupConfig, WebServicesLive } from "./app/api";
 import { RunApi } from "./app/commands";
 import { loadLastWorkspace } from "./app/last-workspace";
 import { loadBrowserPrefs } from "./app/prefs";
-import { BootstrapJson } from "./app/root";
 import { BrowserRoutes } from "./app/routing";
 import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
 import { browserAnalytics, makeApp, Navigate } from "./main.etsx";
+import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
 
 if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
 
-const readBootstrap = Schema.decodeUnknownOption(BootstrapJson(Schema.JsonObject));
-const state = readBootstrap(document.querySelector("#kb-state")?.textContent);
+const state = readBootstrap(document);
 
 const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
   const services = yield* Effect.context<Api.KvitbitApi>();
@@ -69,7 +67,7 @@ const host = Layer.unwrap(
     const lastWorkspace = yield* loadLastWorkspace;
     const now = yield* Clock.currentTimeMillis;
     document.documentElement.lang = prefs.locale;
-    return BrowserHost.mount(
+    return mountFresh(
       App,
       {
         path: router.location().url,
