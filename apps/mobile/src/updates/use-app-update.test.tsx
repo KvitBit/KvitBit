@@ -335,6 +335,38 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
+  test("marks launch settled when a native requirement interrupts an in-flight launch check", async () => {
+    const fixture = nativeFixture(null, false);
+    const pendingCheck =
+      Promise.withResolvers<Awaited<ReturnType<typeof Updates.checkForUpdateAsync>>>();
+    const check = spyOn(Updates, "checkForUpdateAsync").mockImplementation(
+      () => pendingCheck.promise,
+    );
+    try {
+      await root.render(<LaunchProbe />);
+      expect(root.container().querySelector("output")?.getAttribute("data-launch")).toBe(
+        "checking:running:idle",
+      );
+      await root.render(<LaunchProbe requirement={required} />);
+      await waitForRender({
+        check: () =>
+          root.container().querySelector("output")?.getAttribute("data-launch") ===
+          "checking:settled:idle",
+        attempts: 100,
+        label: "settled after native requirement blocks launch",
+      });
+    } finally {
+      pendingCheck.resolve({
+        isAvailable: false,
+        isRollBackToEmbedded: true,
+        manifest: undefined,
+        reason: undefined,
+      });
+      check.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
   test("offers the Android download page if a required JS update is unavailable", async () => {
     const fixture = nativeFixture(null, false);
     try {

@@ -137,7 +137,7 @@ export function useAppUpdate({
   });
   useMobileConfigCheck();
   const { release, readyUpdate, setRelease } = useReleaseChecks(versionCode, initialReadyUpdate);
-  const currentReadyUpdate = nextReadyUpdate(readyUpdate, initialReadyUpdate);
+  const currentReadyUpdate = nextReadyUpdate(initialReadyUpdate, readyUpdate);
   const optionalApk = useOptionalApk(
     updater,
     managedBy === null && requirement === undefined ? release : undefined,
