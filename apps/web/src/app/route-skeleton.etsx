@@ -760,7 +760,7 @@ const reportsSkeleton = (
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class={ui.row}>
         <Skeleton width="9rem" height="2.25rem" radius="control" />
-        {hasGroup ? [<Skeleton width="13rem" height="2.25rem" radius="control" />] : []}
+        {hasGroup && <Skeleton width="13rem" height="2.25rem" radius="control" />}
       </div>
       <SkeletonButton width="6.5rem" />
     </div>,

@@ -17,9 +17,10 @@ import {
   parsePrefs,
   readCookie,
 } from "./app/prefs";
+import { BootstrapJson } from "./app/root";
 import { BrowserRoutes } from "./app/routing";
 import type { SessionState } from "./app/session";
-import { Flags, makeApp, Navigate } from "./main.etsx";
+import { type Flags, makeApp, Navigate } from "./main.etsx";
 
 const App = makeApp();
 
@@ -41,13 +42,7 @@ export interface SsrRenderResult {
   readonly style: Prefs["style"];
 }
 
-const BootstrapPayload = Schema.fromJsonString(
-  Schema.Struct({
-    flags: Flags,
-    state: Schema.Unknown,
-  }),
-);
-const encodeBootstrap = Schema.encodeEffect(BootstrapPayload);
+const encodeBootstrap = Schema.encodeEffect(BootstrapJson(Schema.Unknown));
 
 const localeFromAcceptLanguage = (header: string | undefined): Locale => {
   if (header === undefined || header === "") return "cs";

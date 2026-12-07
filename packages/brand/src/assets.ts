@@ -38,6 +38,7 @@ export const brandAssets = {
     icon192: "assets/brand/web/icon-192.png",
     icon512: "assets/brand/web/icon-512.png",
     maskable512: "assets/brand/web/maskable-512.png",
+    ogImage: "assets/brand/web/og-image.png",
     manifest: "assets/brand/web/site.webmanifest",
     headSnippet: "assets/brand/web/head-snippet.html",
   },

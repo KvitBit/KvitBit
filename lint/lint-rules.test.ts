@@ -61,6 +61,14 @@ const ruleCases: readonly RuleCase[] = [
     valid: "export const config = flag ? { ...base, limit: 1 } : base;",
   },
   {
+    rule: "no-noop-element-ternary",
+    extension: "tsx",
+    invalid:
+      "export const View = ({ show }: { show: boolean }) => <div>{show ? <span /> : null}</div>;",
+    valid:
+      "export const View = ({ show }: { show: boolean }) => <div>{show && <span />}<Card actions={show ? [<span />] : []} /></div>;",
+  },
+  {
     rule: "no-direct-effect-runs",
     invalid: 'import * as Fx from "effect/Effect"; export const result = Fx.runSyncExit(work);',
     valid: `${effectImport}\nexport const result = Effect.map(work, (item) => item.id);`,

@@ -14,23 +14,6 @@ import { useAuthClient } from "./use-auth-client";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-function useResendCooldown(initialCooldown: number | undefined) {
-  const [cooldown, setCooldown] = useState(initialCooldown ?? RESEND_COOLDOWN_SECONDS);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const interrupt = runFeatureCallback({
-      effect: Effect.sleep("1 second"),
-      onExit: (exit) => {
-        if (Exit.isSuccess(exit)) setCooldown((prev) => Math.max(0, prev - 1));
-      },
-    });
-    return () => interrupt();
-  }, [cooldown]);
-
-  return [cooldown, setCooldown] as const;
-}
-
 export function CheckEmailScreen(props: {
   readonly email: string;
   readonly initialCooldown?: number;
@@ -76,7 +59,7 @@ export function CheckEmailScreen(props: {
 
   return (
     <Screen title={t("auth.checkEmail.title")} back maxWidth="narrow">
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
       <Card>
         <View className="items-center py-2">
           <Icon icon={MailCheck} size={32} color="primary" />
@@ -106,4 +89,21 @@ export function CheckEmailScreen(props: {
       </Card>
     </Screen>
   );
+}
+
+function useResendCooldown(initialCooldown: number | undefined) {
+  const [cooldown, setCooldown] = useState(initialCooldown ?? RESEND_COOLDOWN_SECONDS);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const interrupt = runFeatureCallback({
+      effect: Effect.sleep("1 second"),
+      onExit: (exit) => {
+        if (Exit.isSuccess(exit)) setCooldown((prev) => Math.max(0, prev - 1));
+      },
+    });
+    return () => interrupt();
+  }, [cooldown]);
+
+  return [cooldown, setCooldown] as const;
 }

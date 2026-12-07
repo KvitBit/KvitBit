@@ -45,7 +45,7 @@ export function DetailContent(props: DetailContentProps) {
   return (
     <View className="gap-4">
       <DetailSummary doc={doc} i18n={i18n} numberLabel={numberLabel} contactName={contact.name} />
-      {doc.locked ? <Banner tone="info" text={t("documents.editor.locked")} /> : null}
+      {doc.locked && <Banner tone="info" text={t("documents.editor.locked")} />}
       <SegmentedChoice value={tab} choices={tabChoices} onChange={setTab} />
       <DetailTabContent
         props={props}

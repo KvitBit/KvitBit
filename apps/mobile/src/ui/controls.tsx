@@ -18,7 +18,7 @@ export function SegmentedChoice<T extends string>(props: {
 }) {
   return (
     <View className="gap-1">
-      {props.label === undefined ? null : (
+      {props.label !== undefined && (
         <Text variant="labelMedium" color="onSurfaceVariant">
           {props.label}
         </Text>
@@ -60,7 +60,7 @@ export function SwitchRow(props: {
     <View className="min-h-14 flex-row items-center gap-3">
       <View className="flex-1">
         <Text variant="row">{props.label}</Text>
-        {props.description === undefined ? null : (
+        {props.description !== undefined && (
           <Text variant="meta" color="onSurfaceVariant">
             {props.description}
           </Text>

@@ -76,11 +76,11 @@ const gcpEdgeTypes = new Map([
 
 const dnsZoneId = /^DnsZone-[a-z0-9.-]+$/;
 const dnsRecordId =
-  /^DnsZone-[a-z0-9.-]+-(?:ApexA|WwwA|ApexCaa|ApexSpfTxt|MailMxA|ApexMx|ResendDkimTxt|ResendSendMx|ResendSendSpfTxt|ResendRsendCname|DmarcTxt)$/;
+  /^DnsZone-[a-z0-9.-]+-(?:ApexA|WwwA|ApexCaa|ApexSpfTxt|MailMxA|ApexMx|ResendDkimTxt|ResendSendMx|ResendSendSpfTxt|ResendRsendCname|DmarcTxt|GitHubOrgVerificationTxt)$/;
 const cloudflareDnsId =
-  /^CloudflareDns-[a-z0-9.-]+-(?:SiteVerification|CaaGoogle|CaaLetsEncrypt|MailMxA|ApexMx|ApexSpf|Dmarc|ResendSendMx|ResendRsend|ResendDkim|ResendSendSpf)$/;
+  /^CloudflareDns-[a-z0-9.-]+-(?:SiteVerification|CaaGoogle|CaaLetsEncrypt|MailMxA|ApexMx|ApexSpf|Dmarc|ResendSendMx|ResendRsend|ResendDkim|ResendSendSpf|GitHubOrgVerification)$/;
 const cloudflareRulesetId = /^Cloudflare-[a-z0-9.-]+-(?:AuthRateLimit|StaticCache)$/;
-const cloudflareHttpsId = /^Cloudflare-[a-z0-9.-]+-AlwaysUseHttps$/;
+const cloudflareSettingId = /^Cloudflare-[a-z0-9.-]+-(?:AlwaysUseHttps|SslStrict)$/;
 const originSecretGrantId = /^SecretAccess-kvitbit-(?:prod|staging)-edge-origin-secret-server$/;
 
 const canRemoveRetiringEdge = (
@@ -101,7 +101,7 @@ const canRemoveRetiringEdge = (
       (type === "Cloudflare.Worker" && id === "CloudflareEdgeWorker") ||
       (type === "Cloudflare.DNS.Record" && cloudflareDnsId.test(id)) ||
       (type === "Kvitbit.CloudflareRule" && cloudflareRulesetId.test(id)) ||
-      (type === "Cloudflare.Zone.Setting" && cloudflareHttpsId.test(id)) ||
+      (type === "Cloudflare.Zone.Setting" && cloudflareSettingId.test(id)) ||
       (type === "GCP.IAM.Member" && originSecretGrantId.test(id))
     );
   }

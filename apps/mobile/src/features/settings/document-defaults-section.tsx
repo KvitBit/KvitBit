@@ -244,7 +244,7 @@ export function DocumentDefaultsSection() {
             errorState={errorState}
           />
 
-          {editable ? (
+          {editable && (
             <Button
               testID="document-defaults-save"
               kind="filled"
@@ -253,7 +253,7 @@ export function DocumentDefaultsSection() {
               disabled={!validDueDays}
               onPress={() => forkFeatureEffect(handleSave())}
             />
-          ) : null}
+          )}
         </View>
       )}
     </RemoteView>

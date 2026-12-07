@@ -14,6 +14,38 @@ export const githubOrgUrl = "https://github.com/KvitBit";
 export const siteDescription =
   "Kvitbit is an invoicing and expense management app for Czech freelancers and small businesses.";
 
+/** Social card served from the web build's brand bundle (`assets/brand/web/og-image.png`). */
+export const siteImage = {
+  path: "/assets/brand/web/og-image.png",
+  width: 1200,
+  height: 630,
+  alt: "Kvitbit: Invoicing for Czech IT professionals, by Czech IT professionals. Scriptable, automatable, AI-native invoice and expense tracking on Web, App, CLI, MCP and API.",
+} as const;
+
+export const siteKeywords: readonly string[] = [
+  "Czech invoicing",
+  "expense management",
+  "invoicing for IT professionals",
+  "VAT invoices",
+  "ARES lookup",
+  "QR Platba",
+  "Android app",
+  "CLI",
+  "MCP",
+  "REST API",
+];
+
+/** schema.org SoftwareApplication fields; `offers` describes the free public service. */
+export interface ApplicationStructuredData {
+  readonly applicationCategory: string;
+  readonly operatingSystem: string;
+  readonly offers: {
+    readonly "@type": "Offer";
+    readonly price: string;
+    readonly priceCurrency: string;
+  };
+}
+
 export interface PublicPage {
   readonly path: `/${string}`;
   readonly mirror: `/${string}`;
@@ -21,6 +53,10 @@ export interface PublicPage {
   readonly description: string;
   readonly schemaType: string;
   readonly content: (origin: string) => string;
+  /** The `<title>`, `og:title` and `twitter:title`; defaults to `title`. */
+  readonly documentTitle?: string;
+  /** Merged over the generated JSON-LD. */
+  readonly structuredData?: ApplicationStructuredData;
 }
 
 const webMcpTools = {
@@ -156,9 +192,17 @@ export const publicPages: readonly PublicPage[] = [
     path: "/",
     mirror: "/index.md",
     title: "Kvitbit",
+    // Matches the SSR document title from `public.landing.documentTitle` (en).
+    documentTitle: "Invoicing for Czech IT professionals · Kvitbit",
     description: siteDescription,
     schemaType: "WebApplication",
     content: () => overview,
+    structuredData: {
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web, Android",
+      // Free public SaaS with no paid tiers (PRODUCT.md).
+      offers: { "@type": "Offer", price: "0", priceCurrency: "CZK" },
+    },
   },
   {
     path: "/developers",

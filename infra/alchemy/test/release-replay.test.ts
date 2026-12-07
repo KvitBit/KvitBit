@@ -112,6 +112,37 @@ test("only explicit Cloudflare activation can retire the GCP edge address", asyn
   }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
 });
 
+test.each([
+  ["Cloudflare.Zone.Setting", "Cloudflare-kvitbit.com-SslStrict", "gcp"],
+  ["Cloudflare.DNS.Record", "CloudflareDns-kvitbit.com-GitHubOrgVerification", "gcp"],
+  ["GCP.DNS.ResourceRecordSet", "DnsZone-kvitbit.com-GitHubOrgVerificationTxt", "cloudflare"],
+] as const)("retires %s %s only on %s edge activation", async (type, id, activation) => {
+  const Fixture = Resource<Resource<typeof type, { name: string }, { id: string }>>(type);
+  const providers = Provider.effect(
+    Fixture,
+    Effect.succeed({
+      reconcile: () => Effect.succeed({ id: "fixture" }),
+      delete: () => Effect.void,
+    }),
+  );
+  const state = State.inMemoryState();
+  const full = Stack.Stack(
+    "EdgeRecordFixture",
+    { state, providers },
+    Fixture(id, { name: "fixture" }).pipe(Effect.asVoid),
+  );
+  const empty = Stack.Stack("EdgeRecordFixture", { state, providers }, Effect.void);
+  await Effect.gen(function* () {
+    yield* executeReleasePlan(full, "test", true);
+    const ordinary = yield* Effect.exit(executeReleasePlan(empty, "test", true));
+    expect(ordinary._tag).toBe("Failure");
+    const switching = yield* Effect.exit(
+      executeReleasePlan(empty, "test", true, false, activation),
+    );
+    expect(switching._tag).toBe("Success");
+  }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
+});
+
 const script = `
 import * as Effect from "effect/Effect";
 import { makeAlchemyRelease } from "./src/release/alchemy";

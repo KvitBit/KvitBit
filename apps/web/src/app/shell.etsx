@@ -139,12 +139,10 @@ const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
                 early ? "hidden @[640px]:flex" : undefined,
               )}
             >
-              {index > 0 ? (
+              {index > 0 && (
                 <span class="flex-none text-on-surface-variant" aria-hidden="true">
                   /
                 </span>
-              ) : (
-                []
               )}
               {Option.match(crumb.route, {
                 onNone: () => (
@@ -186,7 +184,8 @@ const workspaceMenuItem = (
       href={href(ViewModels.switchWorkspace(ctx.route, w.slug))}
       aria-current={active ? "true" : undefined}
     >
-      {[<span class="flex-1">{w.name}</span>, ...(active ? [<Icon name="check" />] : [])]}
+      <span class="flex-1">{w.name}</span>
+      {active && <Icon name="check" />}
     </a>
   </UiMenuItem>
 );
@@ -408,6 +407,13 @@ const PublicChrome = ({
           <a href={href({ _tag: "Developers" })}>{text(ctx.locale, "developers")}</a>
           <a href={href({ _tag: "McpDocs" })}>{tr(ctx).t("public.mcp.title")}</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
+          {/* @effect/ui types omit target and rel; the spread passes them through. */}
+          <a
+            href="https://github.com/KvitBit"
+            {...{ target: "_blank", rel: "noopener noreferrer" }}
+          >
+            GitHub
+          </a>
         </nav>
       </footer>
     </div>
@@ -513,11 +519,7 @@ export const Shell = ({
       <a class="sr-only" href="#main">
         {tr(ctx).t("shell.skipToContent")}
       </a>
-      {model.session._tag === "SignedIn" ? (
-        <SystemNoticeBar model={model} ctx={ctx} send={send} />
-      ) : (
-        []
-      )}
+      {model.session._tag === "SignedIn" && <SystemNoticeBar model={model} ctx={ctx} send={send} />}
       {chrome}
       <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>

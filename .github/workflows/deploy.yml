@@ -603,17 +603,11 @@ jobs:
             bunx alchemy deploy --yes --stage "$KVITBIT_STAGE" "${selection[@]}"
           fi
 
-      - name: Record the start of the production release operation
-        id: record-start
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
-        run: bash scripts/release/record-production-backend.sh begin
-
       - name: Execute production release operation
+        id: release
         if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         env:
+          DEPLOYMENT_GH_TOKEN: ${{ github.token }}
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
           GOOGLE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           KVITBIT_STAGE: ${{ env.KVITBIT_STAGE }}
@@ -693,6 +687,7 @@ jobs:
             if [[ -n "$TARGET_RELEASE_ID" ]]; then
               target+=("$TARGET_RELEASE_ID")
             fi
+            GH_TOKEN="$DEPLOYMENT_GH_TOKEN" bash scripts/release/record-production-backend.sh begin
             bun "$release_cli" rollback "${target[@]}"
             exit
           fi
@@ -718,15 +713,19 @@ jobs:
             '{releaseId: $id, imageDigest: $digest, revision: $revision, inputs: {}}
              + (if $operation == "deploy" then {sourceSha: $sha} else {} end)' > "$draft"
           bun "$release_cli" seal-manifest "$draft" > "$manifest"
+          if [[ "$operation" == deploy ]]; then
+            bun "$release_cli" preflight "$manifest"
+          fi
+          GH_TOKEN="$DEPLOYMENT_GH_TOKEN" bash scripts/release/record-production-backend.sh begin
           bun "$release_cli" "$operation" "$manifest"
 
       - name: Record the serving production source
         id: record-source
-        if: success() && steps.record-start.outputs.deployment-id != ''
+        if: success() && steps.release.outputs.deployment-id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
-          DEPLOYMENT_ID: ${{ steps.record-start.outputs.deployment-id }}
+          DEPLOYMENT_ID: ${{ steps.release.outputs.deployment-id }}
         run: bash scripts/release/record-production-backend.sh complete "$DEPLOYMENT_ID"
 
   notify-mobile:

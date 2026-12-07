@@ -72,7 +72,7 @@ export function AddressBookForm(props: {
           secureTextEntry
           onChangeText={(password) => setDraft((current) => ({ ...current, password }))}
         />
-        {book?.hasCredentials === true ? (
+        {book?.hasCredentials === true && (
           <Button
             kind="outlined"
             disabled={disabled}
@@ -85,7 +85,7 @@ export function AddressBookForm(props: {
               setDraft((current) => ({ ...current, clearCredentials: !current.clearCredentials }))
             }
           />
-        ) : null}
+        )}
         <Button
           label={t("common.action.save")}
           busy={busy === "save"}
@@ -94,15 +94,15 @@ export function AddressBookForm(props: {
             if (payload !== undefined) props.onSave(payload);
           }}
         />
-        {book === null ? (
+        {book === null && (
           <Button
             kind="text"
             label={t("common.action.cancel")}
             disabled={disabled}
             onPress={props.onCancel}
           />
-        ) : null}
-        {book === null || !props.removable ? null : (
+        )}
+        {book !== null && props.removable && (
           <Button
             kind="danger"
             label={local({ cs: "Odebrat adresář", en: "Remove address book" })}

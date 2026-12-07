@@ -367,45 +367,39 @@ const shareDocumentHeader = (
           <div class={ui.row}>
             <h1>{t.t("share.view.title", { kind: kindLabel, number: doc.number })}</h1>
             <Badge label={settlementLabel} tone={settlementTone(doc.settlement)} />
-            {doc.status !== "issued"
-              ? [<Badge label={statusLabel} tone={statusTone(doc.status)} />]
-              : []}
-            {isOverdue ? [<Badge label={local(ctx.locale, "overdue")} tone="overdue" />] : []}
+            {doc.status !== "issued" && <Badge label={statusLabel} tone={statusTone(doc.status)} />}
+            {isOverdue && <Badge label={local(ctx.locale, "overdue")} tone="overdue" />}
           </div>
-          {issuer !== undefined
-            ? [<p class={ui.muted}>{t.t("share.view.from", { issuer: issuer.name })}</p>]
-            : []}
+          {issuer !== undefined && (
+            <p class={ui.muted}>{t.t("share.view.from", { issuer: issuer.name })}</p>
+          )}
           <div class={cn(ui.row, ui.small, ui.muted)}>
             <span>
               {t.t("share.view.issuedOn", {
                 date: Format.formatDate({ locale: ctx.locale, date: doc.dates.issuedOn }),
               })}
             </span>
-            {doc.dates.taxableSupplyOn !== null
-              ? [
-                  <span>
-                    {`${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`}
-                  </span>,
-                ]
-              : []}
+            {doc.dates.taxableSupplyOn !== null && (
+              <span>
+                {`${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`}
+              </span>
+            )}
             <span>
               {t.t("share.view.dueOn", {
                 date: Format.formatDate({ locale: ctx.locale, date: doc.dates.dueOn }),
               })}
             </span>
           </div>
-          {doc.updatedAt !== null
-            ? [
-                <span class={ui.footnote}>
-                  {local(ctx.locale, "updatedOn", {
-                    date: Format.formatDate({
-                      locale: ctx.locale,
-                      date: Str.slice(0, 10)(doc.updatedAt),
-                    }),
-                  })}
-                </span>,
-              ]
-            : []}
+          {doc.updatedAt !== null && (
+            <span class={ui.footnote}>
+              {local(ctx.locale, "updatedOn", {
+                date: Format.formatDate({
+                  locale: ctx.locale,
+                  date: Str.slice(0, 10)(doc.updatedAt),
+                }),
+              })}
+            </span>
+          )}
         </div>
       </div>
       <div class="flex flex-col items-start gap-1 @[761px]:items-end">
@@ -459,22 +453,20 @@ const sharePaymentSection = (
       class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 @[761px]:grid-cols-[auto_minmax(0,1fr)]"
       aria-label={t.t("share.view.bankDetails")}
     >
-      {doc.paymentQr !== null
-        ? [
-            <div class="flex flex-col items-center gap-1.5">
-              <PaymentQrView
-                payload={doc.paymentQr.payload}
-                ariaLabel={t.translate(
-                  I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }),
-                )}
-              />
-              <span class={ui.small}>
-                {t.translate(I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }))}
-              </span>
-              <span class={ui.footnote}>{t.t("share.view.scanHint")}</span>
-            </div>,
-          ]
-        : []}
+      {doc.paymentQr !== null && (
+        <div class="flex flex-col items-center gap-1.5">
+          <PaymentQrView
+            payload={doc.paymentQr.payload}
+            ariaLabel={t.translate(
+              I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }),
+            )}
+          />
+          <span class={ui.small}>
+            {t.translate(I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }))}
+          </span>
+          <span class={ui.footnote}>{t.t("share.view.scanHint")}</span>
+        </div>
+      )}
       <div class={ui.stack}>
         <h2>{t.t("share.view.bankDetails")}</h2>
         <Dl
@@ -493,28 +485,24 @@ const sharePaymentSection = (
           ]}
         />
         <div class={ui.row}>
-          {iban !== ""
-            ? [
-                <Button
-                  label={t.t("share.view.copyIban")}
-                  onClick={send(
-                    Message.ClickedCopy({
-                      value: iban,
-                    }),
-                  )}
-                  small={true}
-                />,
-              ]
-            : []}
-          {vs !== ""
-            ? [
-                <Button
-                  label={t.t("share.view.copyVs")}
-                  onClick={send(Message.ClickedCopy({ value: vs }))}
-                  small={true}
-                />,
-              ]
-            : []}
+          {iban !== "" && (
+            <Button
+              label={t.t("share.view.copyIban")}
+              onClick={send(
+                Message.ClickedCopy({
+                  value: iban,
+                }),
+              )}
+              small={true}
+            />
+          )}
+          {vs !== "" && (
+            <Button
+              label={t.t("share.view.copyVs")}
+              onClick={send(Message.ClickedCopy({ value: vs }))}
+              small={true}
+            />
+          )}
           <Button
             label={t.t("share.view.copyAmount")}
             onClick={send(
@@ -539,33 +527,31 @@ const shareParties = (
     <div class="flex flex-col gap-1">
       <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "issuer")}</span>
       <strong>{issuer?.name ?? ""}</strong>
-      {issuer?.address !== undefined
-        ? [<span class={ui.small}>{formatAddressLine(issuer.address)}</span>]
-        : []}
-      {issuer?.ico !== undefined && issuer?.ico !== null && issuer?.ico !== ""
-        ? [<span class={cn(ui.small, ui.muted)}>{`IČO: ${issuer.ico}`}</span>]
-        : []}
-      {issuer?.dic !== undefined && issuer?.dic !== null && issuer?.dic !== ""
-        ? [<span class={cn(ui.small, ui.muted)}>{`DIČ: ${issuer.dic}`}</span>]
-        : []}
+      {issuer?.address !== undefined && (
+        <span class={ui.small}>{formatAddressLine(issuer.address)}</span>
+      )}
+      {issuer?.ico !== undefined && issuer?.ico !== null && issuer?.ico !== "" && (
+        <span class={cn(ui.small, ui.muted)}>{`IČO: ${issuer.ico}`}</span>
+      )}
+      {issuer?.dic !== undefined && issuer?.dic !== null && issuer?.dic !== "" && (
+        <span class={cn(ui.small, ui.muted)}>{`DIČ: ${issuer.dic}`}</span>
+      )}
       {issuer?.registerEntry !== undefined &&
-      issuer?.registerEntry !== null &&
-      issuer?.registerEntry !== ""
-        ? [<span class={ui.footnote}>{issuer.registerEntry}</span>]
-        : []}
+        issuer?.registerEntry !== null &&
+        issuer?.registerEntry !== "" && <span class={ui.footnote}>{issuer.registerEntry}</span>}
     </div>
     <div class="flex flex-col gap-1">
       <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "buyer")}</span>
       <strong>{contact?.name ?? ""}</strong>
-      {contact?.address !== undefined
-        ? [<span class={ui.small}>{formatAddressLine(contact.address)}</span>]
-        : []}
-      {contact?.ico !== undefined && contact?.ico !== null && contact?.ico !== ""
-        ? [<span class={cn(ui.small, ui.muted)}>{`IČO: ${contact.ico}`}</span>]
-        : []}
-      {contact?.dic !== undefined && contact?.dic !== null && contact?.dic !== ""
-        ? [<span class={cn(ui.small, ui.muted)}>{`DIČ: ${contact.dic}`}</span>]
-        : []}
+      {contact?.address !== undefined && (
+        <span class={ui.small}>{formatAddressLine(contact.address)}</span>
+      )}
+      {contact?.ico !== undefined && contact?.ico !== null && contact?.ico !== "" && (
+        <span class={cn(ui.small, ui.muted)}>{`IČO: ${contact.ico}`}</span>
+      )}
+      {contact?.dic !== undefined && contact?.dic !== null && contact?.dic !== "" && (
+        <span class={cn(ui.small, ui.muted)}>{`DIČ: ${contact.dic}`}</span>
+      )}
     </div>
   </section>
 );
@@ -700,29 +686,25 @@ const shareTotals = (
         </span>
         <Amount value={netDisplay.text} />
       </div>
-      {doc.taxDocument
-        ? [
-            <div class="flex justify-between gap-6 text-sm">
-              <span class={ui.muted}>{t.t("common.field.vat")}</span>
-              <Amount value={vatDisplay.text} />
-            </div>,
-          ]
-        : []}
-      {doc.totals.vatCzk !== null
-        ? [
-            <div class={cn("flex justify-between gap-6", ui.small)}>
-              <span class={ui.muted}>{local(ctx.locale, "vatCzk")}</span>
-              <Amount
-                value={
-                  Format.moneyDisplay(ctx.locale, {
-                    amount: doc.totals.vatCzk.amount,
-                    currency: doc.totals.vatCzk.currency,
-                  }).text
-                }
-              />
-            </div>,
-          ]
-        : []}
+      {doc.taxDocument && (
+        <div class="flex justify-between gap-6 text-sm">
+          <span class={ui.muted}>{t.t("common.field.vat")}</span>
+          <Amount value={vatDisplay.text} />
+        </div>
+      )}
+      {doc.totals.vatCzk !== null && (
+        <div class={cn("flex justify-between gap-6", ui.small)}>
+          <span class={ui.muted}>{local(ctx.locale, "vatCzk")}</span>
+          <Amount
+            value={
+              Format.moneyDisplay(ctx.locale, {
+                amount: doc.totals.vatCzk.amount,
+                currency: doc.totals.vatCzk.currency,
+              }).text
+            }
+          />
+        </div>
+      )}
       <div class="flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-lg">
         <span>{t.t("documents.editor.totals.totalDue")}</span>
         <Amount value={grossDisplay.text} />
@@ -736,13 +718,11 @@ const shareNotes = (doc: SharedDocumentView) =>
     ? [
         <Separator />,
         <div class="flex flex-col gap-1.5">
-          {[
-            ...(doc.note !== null ? [<p class={ui.small}>{doc.note}</p>] : []),
-            ...Arr.map(doc.statutoryNotes, (n) => <p class={ui.footnote}>{n.text}</p>),
-            ...(doc.branding.footerText !== null
-              ? [<p class={ui.footnote}>{doc.branding.footerText}</p>]
-              : []),
-          ]}
+          {doc.note !== null && <p class={ui.small}>{doc.note}</p>}
+          {Arr.map(doc.statutoryNotes, (n) => (
+            <p class={ui.footnote}>{n.text}</p>
+          ))}
+          {doc.branding.footerText !== null && <p class={ui.footnote}>{doc.branding.footerText}</p>}
         </div>,
       ]
     : [];
@@ -782,17 +762,15 @@ const unavailableShare = (
           <h1>{gone ? t.t("share.view.gone.title") : t.t("common.state.error")}</h1>
         </div>
         <p class={ui.muted}>{gone ? t.t("share.view.gone.body") : failureMessage(t, failure)}</p>
-        {!gone
-          ? [
-              <div class={ui.row}>
-                <Button
-                  label={t.t("common.action.retry")}
-                  onClick={send(Message.ClickedRetry())}
-                  variant="primary"
-                />
-              </div>,
-            ]
-          : []}
+        {!gone && (
+          <div class={ui.row}>
+            <Button
+              label={t.t("common.action.retry")}
+              onClick={send(Message.ClickedRetry())}
+              variant="primary"
+            />
+          </div>
+        )}
       </Card>
     </div>
   );

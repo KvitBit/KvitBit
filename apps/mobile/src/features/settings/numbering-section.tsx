@@ -109,8 +109,8 @@ export function NumberingSection() {
     <RemoteView state={remote.state} onRetry={remote.reload}>
       {(allSeries) => (
         <View className="gap-4">
-          {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-          {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+          {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+          {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
           <NumberingSeriesList
             allSeries={allSeries}
@@ -118,7 +118,7 @@ export function NumberingSection() {
             onOpenEditor={openEditor}
           />
 
-          {editable && draft !== null ? (
+          {editable && draft !== null && (
             <NumberingSeriesEditor
               draft={draft}
               saving={saving}
@@ -127,7 +127,7 @@ export function NumberingSection() {
               onSave={() => forkFeatureEffect(handleSave())}
               onCancel={() => openEditor(null)}
             />
-          ) : null}
+          )}
         </View>
       )}
     </RemoteView>
@@ -146,7 +146,7 @@ function NumberingSeriesList({
   const { t } = useI18n();
   return (
     <>
-      {editable ? (
+      {editable && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             testID="numbering-add"
@@ -156,7 +156,7 @@ function NumberingSeriesList({
             onPress={() => onOpenEditor(emptySeriesDraft())}
           />
         </View>
-      ) : null}
+      )}
 
       {Arr.map(DOCUMENT_KINDS, (kind) => (
         <NumberingSeriesGroup
@@ -199,11 +199,9 @@ function NumberingSeriesGroup({
                 {series.pattern} · {series.nextNumber}
               </Text>
             </View>
-            {series.isDefault ? (
-              <Badge label={t("settings.numbering.default")} tone="success" />
-            ) : null}
+            {series.isDefault && <Badge label={t("settings.numbering.default")} tone="success" />}
           </View>
-          {editable ? (
+          {editable && (
             <View className="flex-row flex-wrap items-center gap-2">
               <Button
                 kind="outlined"
@@ -220,7 +218,7 @@ function NumberingSeriesGroup({
                 }
               />
             </View>
-          ) : null}
+          )}
         </Card>
       ))}
     </Section>
@@ -305,7 +303,7 @@ function NumberingSeriesEditor({
           error={fieldErrorText(errorState, ["nextNumber"], i18n)}
           onChangeText={(nextNumber) => onChange({ ...draft, nextNumber })}
         />
-        {preview === null ? null : (
+        {preview !== null && (
           <Text variant="meta" color="onSurfaceVariant" numeric>
             {t("settings.numbering.nextNumbers", { numbers: Arr.join(preview, ", ") })}
           </Text>

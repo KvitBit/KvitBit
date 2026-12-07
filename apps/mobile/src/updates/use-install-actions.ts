@@ -46,6 +46,10 @@ export function useInstallActions(context: InstallContext) {
   return {
     activity,
     clear: () => setActivity({ kind: "idle" }),
+    applyRequiredJs: (ready: ReadyUpdate | undefined) => {
+      const current = getUpgradeRequired() ?? requirement;
+      if (current?.reason === "js") return run(reloadRequiredUpdate(Updates, ready));
+    },
     accept: (prompt: UpdatePrompt | undefined, ready: ReadyUpdate | undefined) => {
       const current = getUpgradeRequired() ?? requirement;
       if (current?.reason === "native")

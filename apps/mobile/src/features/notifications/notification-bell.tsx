@@ -23,7 +23,7 @@ export function NotificationBellView(props: {
       className="size-12 items-center justify-center active:opacity-60"
     >
       <Icon icon={Bell} />
-      {badge === undefined ? null : (
+      {badge !== undefined && (
         <View className="absolute top-1 right-0 min-w-5 items-center rounded-full bg-error px-1">
           <Text variant="labelSmall" color="onError">
             {badge}

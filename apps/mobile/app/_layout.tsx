@@ -31,6 +31,7 @@ import { ScreenSkeleton } from "../src/ui/skeleton";
 import {
   LaunchUpdateScreen,
   RequiredUpdateScreen,
+  resolveLaunchGate,
   UpdateBannerView,
   useAppUpdate,
   useLaunchUpdate,
@@ -42,20 +43,27 @@ fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore,
 
 function Navigator() {
   const requirement = useRequiredUpdate();
-  const required = requirement !== undefined;
-  const launchUpdate = useLaunchUpdate(required);
-  const appUpdate = useAppUpdate({ initialReadyUpdate: launchUpdate.lateReadyUpdate, requirement });
+  const launchUpdate = useLaunchUpdate({ blocked: requirement?.reason === "native" });
+  const appUpdate = useAppUpdate({
+    initialReadyUpdate: launchUpdate.lateReadyUpdate,
+    requirement,
+    launchSettled: launchUpdate.settled,
+  });
   const session = useSession();
   useCaptureDrain(session.state.status);
-  const restoring = session.state.status === "restoring";
-  const splashReady =
-    required || launchUpdate.phase === "updating" || (launchUpdate.phase === "done" && !restoring);
+  const gate = resolveLaunchGate({
+    requirement,
+    activityKind: appUpdate.activity.kind,
+    launchPhase: launchUpdate.phase,
+    restoring: session.state.status === "restoring",
+  });
+  const splashReady = gate === "required" || gate === "updating" || gate === "ready";
 
   useEffect(() => {
     if (splashReady) SplashScreen.hide();
   }, [splashReady]);
 
-  if (required) {
+  if (gate === "required") {
     return (
       <RequiredUpdateScreen
         activity={appUpdate.activity}
@@ -64,15 +72,9 @@ function Navigator() {
       />
     );
   }
-  if (launchUpdate.phase === "checking") {
-    return null;
-  }
-  if (launchUpdate.phase === "updating") {
-    return <LaunchUpdateScreen />;
-  }
-  if (restoring) {
-    return <ScreenSkeleton />;
-  }
+  if (gate === "checking") return null;
+  if (gate === "updating") return <LaunchUpdateScreen />;
+  if (gate === "restoring") return <ScreenSkeleton />;
   const token = session.state.status === "signed-in" ? session.state.token : null;
   return <AppRoutes token={token} appUpdate={appUpdate} />;
 }

@@ -71,7 +71,7 @@ export function ContactsListContent(props: ContactsListContentProps) {
 
   return (
     <View className="gap-4">
-      {props.workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      {props.workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
 
       <TextField
         label={t("common.field.search")}
@@ -105,14 +105,14 @@ export function ContactsListContent(props: ContactsListContentProps) {
 
       <ContactsSearchError error={props.paged.error} onRetry={props.onRetry} />
       <ContactsListResults {...props} />
-      {Paged.hasMore(props.paged) ? (
+      {Paged.hasMore(props.paged) && (
         <Button
           kind="outlined"
           label={t("common.action.loadMore")}
           busy={props.paged.status === "loading_more"}
           onPress={props.onLoadMore}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -214,9 +214,7 @@ function ContactRows(
                     label={t(enumKey({ name: "contactRole", value: role }))}
                   />
                 ))}
-                {contact.archived ? (
-                  <Badge tone="draft" label={t("common.action.archive")} />
-                ) : null}
+                {contact.archived && <Badge tone="draft" label={t("common.action.archive")} />}
               </View>
             }
             onPress={() => props.onNavigate({ _tag: "Contact", ws, id: contact.id, mode: "view" })}

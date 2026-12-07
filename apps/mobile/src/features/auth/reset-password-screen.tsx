@@ -217,7 +217,7 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
 
   return (
     <Screen title={t("auth.resetPassword.title")} back>
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
       {hasToken ? (
         <Card>
           <TextField

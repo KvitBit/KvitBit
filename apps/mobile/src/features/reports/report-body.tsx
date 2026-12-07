@@ -259,7 +259,7 @@ function AmountsReportBody({
   const { t, local, locale } = useI18n();
   return (
     <>
-      {data.report === "expenses" && data.incomplete > 0 ? (
+      {data.report === "expenses" && data.incomplete > 0 && (
         <Banner
           tone="warning"
           text={local({
@@ -267,7 +267,7 @@ function AmountsReportBody({
             en: `Incomplete expenses excluded: ${data.incomplete}`,
           })}
         />
-      ) : null}
+      )}
       <View className="flex-row flex-wrap gap-2">
         <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">

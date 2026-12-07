@@ -2498,7 +2498,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "55129f84cd1f90cf7d59c2dab27eb2117d76e5c7b905a5d9a538f284560328bb"
+          "sha256": "8b3592f0ea13fea0ab4f3303c14e77fb8b3dc5d22f21468657f1c6d808480366"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -2510,7 +2510,7 @@
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
-          "sha256": "ed9210d8b5a7066f2f38b311ec7b513d7bfc426006d790eab984a84f4c29137c"
+          "sha256": "50f913fd225fe562bad3dc1a2b25ff2a1c97a9a5c73750b239e148fea4863a86"
         }
       ],
       "guardedSymbols": [

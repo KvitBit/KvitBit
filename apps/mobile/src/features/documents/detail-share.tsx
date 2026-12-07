@@ -34,9 +34,9 @@ export function DetailShare({
           <ShareLink {...props} />
         </Card>
       </Section>
-      {doc.share !== null ? (
+      {doc.share !== null && (
         <ShareViews views={doc.share.views} i18n={i18n} shareViewsRemote={shareViewsRemote} />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -127,7 +127,7 @@ function ActiveShareLink({
           label={t("documents.share.share")}
           onPress={() => handleShareLinkSheet(share.url, numberLabel)}
         />
-        {canManageShareLink ? (
+        {canManageShareLink && (
           <>
             <Button
               kind="outlined"
@@ -144,7 +144,7 @@ function ActiveShareLink({
               onPress={() => handleRevokeShareLink(doc)}
             />
           </>
-        ) : null}
+        )}
       </View>
     </>
   );

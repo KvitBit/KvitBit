@@ -134,13 +134,13 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
         bannerError={bannerError}
         onDiscard={() => runFeatureEffect(discardCapture(actions))}
       />
-      {submitted ? null : (
+      {!submitted && (
         <CapturePickerButtons
           picker={picker}
           pick={(open) => runFeatureEffect(pickReceipts(actions, open))}
         />
       )}
-      {job === undefined ? null : (
+      {job !== undefined && (
         <CapturePages
           job={job}
           progress={progress}
@@ -148,7 +148,7 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
         />
       )}
       <InAppCameraHost />
-      {targetExpenseId === null ? (
+      {targetExpenseId === null && (
         <CaptureQuickDetails
           visibleFields={visibleFields}
           submitted={submitted}
@@ -157,7 +157,7 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
               setFields((previous) => ({ ...previous, [key]: value }));
           }}
         />
-      ) : null}
+      )}
     </Screen>
   );
 }
@@ -426,10 +426,10 @@ function CaptureFailureNotice({
   const shownError = bannerError ?? captureFailureText(failure, i18n);
   return (
     <>
-      {shownError === null ? null : <Banner text={shownError} />}
-      {failure?.kind === "blocked" || failure?.kind === "expired" ? (
+      {shownError !== null && <Banner text={shownError} />}
+      {(failure?.kind === "blocked" || failure?.kind === "expired") && (
         <Button kind="text" label={i18n.t("common.action.discard")} onPress={onDiscard} />
-      ) : null}
+      )}
     </>
   );
 }
@@ -548,9 +548,9 @@ function CapturePage({
           />
         </View>
         <CapturePageBadge state={state} />
-        {submission === undefined ? (
+        {submission === undefined && (
           <IconButton icon={Trash2} label={t("common.action.remove")} onPress={onRemove} />
-        ) : null}
+        )}
       </View>
     </Card>
   );
@@ -576,12 +576,12 @@ function CapturePageStatus({
   const { t, text } = useI18n();
   return (
     <>
-      {progress === null ? null : (
+      {progress !== null && (
         <Text variant="meta" color="primary">
           {t("common.state.uploadingPercent", { percent: progress })}
         </Text>
       )}
-      {error === null ? null : (
+      {error !== null && (
         <Text variant="bodySmall" color="error">
           {capturePageError(error, text)}
         </Text>

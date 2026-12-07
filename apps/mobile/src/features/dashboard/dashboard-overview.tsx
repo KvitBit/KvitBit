@@ -163,12 +163,12 @@ function OverdueTile({
         <Text variant="labelMedium" color="onSurfaceVariant">
           {t("dashboard.tile.overdue")}
         </Text>
-        {overdue.count > 0 ? (
+        {overdue.count > 0 && (
           <Badge
             tone="warning"
             label={t("dashboard.tile.countInvoices", { count: overdue.count })}
           />
-        ) : null}
+        )}
       </View>
       <Text variant="headlineSmall" numeric>
         {formatMoney(locale, overdue.total)}

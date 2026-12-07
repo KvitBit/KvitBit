@@ -76,11 +76,7 @@ export function CreditNoteCreatorScreen() {
   return (
     <Screen
       title={local({ cs: "Nový dobropis", en: "New credit note" })}
-      back={() =>
-        router.canGoBack()
-          ? router.back()
-          : navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
-      }
+      back={() => leaveCreditNoteCreator(workspace.slug)}
       footer={
         <Button
           kind="filled"
@@ -92,7 +88,7 @@ export function CreditNoteCreatorScreen() {
         />
       }
     >
-      {error !== null ? <Banner text={error} /> : null}
+      {error !== null && <Banner text={error} />}
       <Banner tone="info" text={t("documents.creditNote.inheritsRate")} />
 
       <Section
@@ -114,11 +110,11 @@ export function CreditNoteCreatorScreen() {
         </RemoteView>
       </Section>
 
-      {selectedDocRemote.state._tag === "Ready" ? (
+      {selectedDocRemote.state._tag === "Ready" && (
         <Section title={t("documents.editor.section.lines")}>
           <CreditSourceLines document={selectedDocRemote.state.value} locale={locale} />
         </Section>
-      ) : null}
+      )}
 
       <Card>
         <TextField
@@ -280,4 +276,9 @@ function CreditSourceLines({
       })}
     </Card>
   );
+}
+
+function leaveCreditNoteCreator(workspaceSlug: WorkspaceSummary["slug"]) {
+  if (router.canGoBack()) router.back();
+  else navigate({ _tag: "Documents", ws: workspaceSlug, query: {} }, { replace: true });
 }

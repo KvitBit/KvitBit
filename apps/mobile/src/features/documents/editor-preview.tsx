@@ -91,7 +91,7 @@ function PreviewTotals({
             {formatMoney(locale, preview.breakdown.gross)}
           </Text>
         </View>
-        {preview.breakdown.vatCzk !== null ? (
+        {preview.breakdown.vatCzk !== null && (
           <View className="flex-row items-center justify-between gap-3">
             <Text variant="meta" color="onSurfaceVariant">
               {`${t("common.field.vat")} (CZK)`}
@@ -100,12 +100,12 @@ function PreviewTotals({
               {formatMoney(locale, preview.breakdown.vatCzk)}
             </Text>
           </View>
-        ) : null}
-        {!showVat ? (
+        )}
+        {!showVat && (
           <Text variant="meta" color="onSurfaceVariant">
             {t("documents.editor.nonVatFooter")}
           </Text>
-        ) : null}
+        )}
       </Card>
       <ServerPreviewCard preview={serverPreview} rows={TOTALS_ROWS} testID="editor-server-preview">
         {(value) => <PreviewTotalsRows totals={value.totals} testID="editor-server-preview" />}
@@ -137,14 +137,14 @@ function PreviewVatBucket({
             MoneyMath.make(bucket.vat, currency),
           )}`}
         </Text>
-        {bucket.vatCzk !== null ? (
+        {bucket.vatCzk !== null && (
           <Text variant="meta" color="onSurfaceVariant" numeric>
             {`CZK ${t("common.field.vat")}: ${formatMoney(
               locale,
               MoneyMath.make(bucket.vatCzk, CurrencyCode.make("CZK")),
             )}`}
           </Text>
-        ) : null}
+        )}
       </View>
     </View>
   );

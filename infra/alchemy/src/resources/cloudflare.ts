@@ -11,7 +11,13 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type KvitbitEdgeConfig, type KvitbitStackConfig, resourceNames } from "../config";
 import { declareCloudflareRule } from "./cloudflare-rule";
-import { findResendRecord, formatCloudDnsTxt, siteVerificationTxt, unquoteResendTxt } from "./dns";
+import {
+  findResendRecord,
+  formatCloudDnsTxt,
+  githubOrgVerificationTxt,
+  siteVerificationTxt,
+  unquoteResendTxt,
+} from "./dns";
 import type { ResendDomain } from "./resend";
 
 const wwwPrefix = /^www\./;
@@ -104,6 +110,11 @@ const declareZoneControls = Effect.fnUntraced(function* (
     settingId: "always_use_https",
     value: "on",
   });
+  yield* Cloudflare.Zone.Setting(`Cloudflare-${domain}-SslStrict`, {
+    zoneId: zone.zoneId,
+    settingId: "ssl",
+    value: "strict",
+  });
   const hosts = `http.host in {${Arr.join(
     Arr.map(hostsInZone, (host) => `"${host}"`),
     " ",
@@ -152,14 +163,7 @@ export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns
   const edgeZones = groupEdgeHosts(edge.domains, config.dnsZones);
   for (const domain of new Set([...config.dnsZones, ...edgeZones.keys()])) {
     const record = recordsForZone(domain);
-    const verification = siteVerificationTxt(domain);
-    if (verification !== undefined) {
-      yield* record("SiteVerification", {
-        name: domain,
-        type: "TXT",
-        content: formatCloudDnsTxt(verification),
-      });
-    }
+    yield* declareVerificationDns(domain, record);
     const hosts = edgeZones.get(domain);
     if (hosts !== undefined) {
       yield* declareZoneControls(domain, config, edge, [...hosts]);
@@ -177,6 +181,28 @@ export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns
     if (domain === config.mail?.domain) {
       yield* declareCloudflareMailDns(config.mail, record, mailIp, resendRecords);
     }
+  }
+});
+
+const declareVerificationDns = Effect.fnUntraced(function* (
+  domain: string,
+  record: ReturnType<typeof recordsForZone>,
+) {
+  const site = siteVerificationTxt(domain);
+  if (site !== undefined) {
+    yield* record("SiteVerification", {
+      name: domain,
+      type: "TXT",
+      content: formatCloudDnsTxt(site),
+    });
+  }
+  const github = githubOrgVerificationTxt(domain);
+  if (github !== undefined) {
+    yield* record("GitHubOrgVerification", {
+      name: github.name,
+      type: "TXT",
+      content: formatCloudDnsTxt(github.value),
+    });
   }
 });
 

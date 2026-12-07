@@ -18,6 +18,7 @@ export const publicScreens = {
     "V prohlížeči s podporou WebMCP mohou asistenti číst informace o webu a aktuální stránce, otevírat veřejné stránky a zobrazit možnosti vzdáleného MCP.",
   "public.mcp.workspace":
     "Přihlášený uživatel s aktivním pracovním prostorem může číst informace o pracovních prostorech, dokladech, kontaktech, nákladech a přehledech a vyhledávat firmy v ARES. Nástroj pro koncept uloží nevystavenou fakturu a otevře její editor ke kontrole.",
+  "public.landing.documentTitle": "Fakturace pro české IT profesionály",
   "public.landing.title": "Fakturace pro české živnostníky a malé firmy",
   "public.landing.subtitle":
     "Vystavte správnou fakturu během pár vteřin z počítače, telefonu nebo AI asistenta.",

@@ -145,11 +145,11 @@ function RailItem({
           size={18}
           color={active ? theme.colors.onPrimaryContainer : theme.colors.onSurfaceVariant}
         />
-        {badgeCount !== undefined && badgeCount > 0 ? (
+        {badgeCount !== undefined && badgeCount > 0 && (
           <View className="absolute -top-1.5 -right-2.5">
             <Badge tone={hasBlocked === true ? "warning" : "info"} label={String(badgeCount)} />
           </View>
-        ) : null}
+        )}
       </View>
       <Text
         variant="labelSmall"
@@ -202,9 +202,9 @@ function DrawerItem({
       >
         {label}
       </Text>
-      {badgeCount !== undefined && badgeCount > 0 ? (
+      {badgeCount !== undefined && badgeCount > 0 && (
         <Badge tone={hasBlocked === true ? "warning" : "info"} label={String(badgeCount)} />
-      ) : null}
+      )}
     </Pressable>
   );
 }

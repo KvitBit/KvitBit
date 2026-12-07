@@ -223,7 +223,7 @@ function TemplateLineFields({
         }))}
         onChange={(vat) => updateLine({ vat })}
       />
-      {!removable ? null : (
+      {removable && (
         <Button
           kind="text"
           icon={Trash2}
@@ -293,7 +293,7 @@ export function TemplateEditor({
   }) {
   return (
     <>
-      {canUse ? <TemplateUseActions actionBusy={actionBusy} onUse={onUse} /> : null}
+      {canUse && <TemplateUseActions actionBusy={actionBusy} onUse={onUse} />}
       <TemplateDetailsFields {...fields} />
       <TemplateLinesFields form={fields.form} setForm={fields.setForm} errMsg={fields.errMsg} />
     </>

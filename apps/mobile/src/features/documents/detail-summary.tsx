@@ -37,11 +37,11 @@ export function DetailSummary({ doc, i18n, numberLabel, contactName }: SummaryPr
           <Text variant="titleLarge" numeric>
             {formatMoney(locale, doc.totals.gross)}
           </Text>
-          {doc.totals.vatCzk !== null ? (
+          {doc.totals.vatCzk !== null && (
             <Text variant="meta" color="onSurfaceVariant" numeric>
               {`${t("common.field.vat")} ${formatMoney(locale, doc.totals.vatCzk)}`}
             </Text>
-          ) : null}
+          )}
         </View>
       </View>
       <SummaryBadges doc={doc} i18n={i18n} />
@@ -58,8 +58,8 @@ function SummaryBadges({ doc, i18n: { t } }: DocumentProps) {
     <View className="flex-row flex-wrap gap-1">
       <Badge label={kindB.label} tone={kindB.tone} />
       <Badge label={statusB.label} tone={statusB.tone} />
-      {doc.status === "issued" ? <Badge label={settleB.label} tone={settleB.tone} /> : null}
-      {doc.locked ? <Badge label={t("enum.badge.locked")} tone="neutral" /> : null}
+      {doc.status === "issued" && <Badge label={settleB.label} tone={settleB.tone} />}
+      {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
     </View>
   );
 }
@@ -71,18 +71,18 @@ function SummaryDates({ doc, i18n: { t, locale } }: DocumentProps) {
       <Text variant="meta" color="onSurfaceVariant" numeric>
         {`${t("documents.editor.issueDate")}: ${formatDate({ locale, date: doc.dates.issuedOn })}`}
       </Text>
-      {doc.dates.taxableSupplyOn !== null ? (
+      {doc.dates.taxableSupplyOn !== null && (
         <Text variant="meta" color="onSurfaceVariant" numeric>
           {`${t("documents.editor.taxableSupplyDate")}: ${formatDate({ locale, date: doc.dates.taxableSupplyOn })}`}
         </Text>
-      ) : null}
+      )}
       <Text variant="meta" color="onSurfaceVariant" numeric>
         {`${t("documents.editor.dueDate")}: ${formatDate({ locale, date: doc.dates.dueOn })}`}
       </Text>
       <Text variant="meta" color="onSurfaceVariant">
         {`${t("documents.editor.paymentMethod")}: ${t(enumKey({ name: "paymentMethod", value: doc.paymentMethod }))}`}
       </Text>
-      {doc.fx !== null ? (
+      {doc.fx !== null && (
         <Text variant="meta" color="onSurfaceVariant" numeric>
           {`${t(enumKey({ name: "fxSource", value: doc.fx.source }))}: ${doc.fx.quantity} ${currency} = ${BigDecimal.format(doc.fx.rate)} CZK${
             doc.fx.fixingDate !== null
@@ -90,7 +90,7 @@ function SummaryDates({ doc, i18n: { t, locale } }: DocumentProps) {
               : ""
           }`}
         </Text>
-      ) : null}
+      )}
     </View>
   );
 }

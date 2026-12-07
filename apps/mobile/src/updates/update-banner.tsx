@@ -42,14 +42,14 @@ export function UpdateBannerView(
           ? {}
           : { action: { label: local(action), onPress: props.onAccept } })}
       />
-      {kind === "error" && props.onFallback !== undefined ? (
+      {kind === "error" && props.onFallback !== undefined && (
         <View className="self-end">
           <Button kind="tonal" label={local(updateCopy.fallback)} onPress={props.onFallback} />
         </View>
-      ) : null}
-      {props.activity?.kind === "downloading" ? (
+      )}
+      {props.activity?.kind === "downloading" && (
         <UpdateProgress fraction={props.activity.fraction} />
-      ) : null}
+      )}
     </View>
   );
 }

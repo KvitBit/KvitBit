@@ -82,9 +82,11 @@ const EmailTextFields = (o: EmailTextsEditorOptions & { readonly language: Local
         onInput={(body) => send(Message.EditedEmailText({ purpose, language, patch: { body } }))}
       />
       <div role="status" class={cn(ui.small, ui.muted)}>
-        {preview.unknown.length === 0
-          ? []
-          : [sCopy(locale, "email.unknown"), ": ", Arr.join(preview.unknown, ", ")]}
+        {preview.unknown.length !== 0 && [
+          sCopy(locale, "email.unknown"),
+          ": ",
+          Arr.join(preview.unknown, ", "),
+        ]}
       </div>
       <div class="min-w-0 break-words">
         <p class={cn(ui.small, ui.muted)}>{sCopy(locale, "email.preview")}</p>

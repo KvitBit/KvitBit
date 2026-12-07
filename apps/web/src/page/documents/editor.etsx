@@ -1931,24 +1931,22 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   return (
     <Page>
-      {[
-        <PageHeader
-          title={title(model, ctx)}
-          subtitle={txt(locale, "subtitle")}
-          actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
-        />,
-        ...renderEditorError(send, locale, model),
-        ...(mayEdit ? [] : [<Banner text={txt(locale, "readOnly")} tone="info" />]),
-        ...renderRevisionNotice(locale, model),
-        ...renderDraftStatus(locale, model),
-        ...renderRegimeNotice(locale, ws.taxRegime),
-        <div class="grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
-          <fieldset class="m-0 min-w-0 border-0 p-0" disabled={!mayEdit || writeFreezesForm(model)}>
-            {renderEditorForm(send, locale, model, data, ws, issuedIso, retainedSymbol)}
-          </fieldset>
-          {renderEditorPreview(locale, model, data, ws.taxRegime, issuedIso)}
-        </div>,
-      ]}
+      <PageHeader
+        title={title(model, ctx)}
+        subtitle={txt(locale, "subtitle")}
+        actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
+      />
+      {renderEditorError(send, locale, model)}
+      {!mayEdit && <Banner text={txt(locale, "readOnly")} tone="info" />}
+      {renderRevisionNotice(locale, model)}
+      {renderDraftStatus(locale, model)}
+      {renderRegimeNotice(locale, ws.taxRegime)}
+      <div class="grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
+        <fieldset class="m-0 min-w-0 border-0 p-0" disabled={!mayEdit || writeFreezesForm(model)}>
+          {renderEditorForm(send, locale, model, data, ws, issuedIso, retainedSymbol)}
+        </fieldset>
+        {renderEditorPreview(locale, model, data, ws.taxRegime, issuedIso)}
+      </div>
     </Page>
   );
 };
@@ -2429,56 +2427,52 @@ const renderCustomerCard = (
   data: typeof LookupsData.Type,
 ) => (
   <Card>
-    {[
-      <CardTitle
-        title={txt(locale, "sectionCustomer")}
-        actions={[
-          <Button
-            label={txt(locale, "aresToggle")}
-            onClick={send(Message.ToggledAres())}
-            small={true}
-          />,
-        ]}
-      />,
-      <SelectField
-        id="editor-contact"
-        label={txt(locale, "customerLabel")}
-        value={model.contactId}
-        searchable={true}
-        searchPlaceholder={txt(locale, "customerPlaceholder")}
-        onChange={(contactId) => send(Message.SelectedContact({ contactId }))}
-        options={[
-          { value: "", label: txt(locale, "customerPlaceholder") },
-          ...Arr.map(data.contacts, (c) => ({
-            value: c.id,
-            label: c.ico !== null ? `${c.name} (${c.ico})` : c.name,
-          })),
-        ]}
-      />,
-      ...(model.aresOpen
-        ? [
-            <div class="flex flex-col gap-2.5 rounded-control border border-outline-variant bg-surface-container-low p-3">
-              <TextField
-                id="editor-ares-ico"
-                label={txt(locale, "aresIcoLabel")}
-                value={model.aresIco}
-                onInput={(value) => send(Message.ChangedAresIco({ value }))}
-                placeholder={txt(locale, "aresIcoPlaceholder")}
-                mono={true}
-                error={model.aresError ?? undefined}
-                action={
-                  <Button
-                    label={txt(locale, "aresLookup")}
-                    onClick={send(Message.SubmittedAres())}
-                    variant="primary"
-                    busy={model.aresBusy}
-                  />
-                }
-              />
-            </div>,
-          ]
-        : []),
-    ]}
+    <CardTitle
+      title={txt(locale, "sectionCustomer")}
+      actions={[
+        <Button
+          label={txt(locale, "aresToggle")}
+          onClick={send(Message.ToggledAres())}
+          small={true}
+        />,
+      ]}
+    />
+    <SelectField
+      id="editor-contact"
+      label={txt(locale, "customerLabel")}
+      value={model.contactId}
+      searchable={true}
+      searchPlaceholder={txt(locale, "customerPlaceholder")}
+      onChange={(contactId) => send(Message.SelectedContact({ contactId }))}
+      options={[
+        { value: "", label: txt(locale, "customerPlaceholder") },
+        ...Arr.map(data.contacts, (c) => ({
+          value: c.id,
+          label: c.ico !== null ? `${c.name} (${c.ico})` : c.name,
+        })),
+      ]}
+    />
+    {model.aresOpen && (
+      <div class="flex flex-col gap-2.5 rounded-control border border-outline-variant bg-surface-container-low p-3">
+        <TextField
+          id="editor-ares-ico"
+          label={txt(locale, "aresIcoLabel")}
+          value={model.aresIco}
+          onInput={(value) => send(Message.ChangedAresIco({ value }))}
+          placeholder={txt(locale, "aresIcoPlaceholder")}
+          mono={true}
+          error={model.aresError ?? undefined}
+          action={
+            <Button
+              label={txt(locale, "aresLookup")}
+              onClick={send(Message.SubmittedAres())}
+              variant="primary"
+              busy={model.aresBusy}
+            />
+          }
+        />
+      </div>
+    )}
   </Card>
 );
 
@@ -2779,28 +2773,22 @@ const renderBillingToggles = (
   isIssuedEdit: boolean,
 ) => (
   <div class={ui.row}>
-    {[
-      ...(regime === "vat_payer"
-        ? [
-            <Checkbox
-              id="editor-incl-vat"
-              label={txt(locale, "pricesIncludeVat")}
-              checked={model.pricesIncludeVat}
-              onToggle={(checked) => send(Message.ToggledPricesIncludeVat({ checked }))}
-            />,
-          ]
-        : []),
-      ...(isIssuedEdit
-        ? [
-            <Checkbox
-              id="editor-refresh-parties"
-              label={txt(locale, "refreshParties")}
-              checked={model.refreshParties}
-              onToggle={(checked) => send(Message.ToggledRefreshParties({ checked }))}
-            />,
-          ]
-        : []),
-    ]}
+    {regime === "vat_payer" && (
+      <Checkbox
+        id="editor-incl-vat"
+        label={txt(locale, "pricesIncludeVat")}
+        checked={model.pricesIncludeVat}
+        onToggle={(checked) => send(Message.ToggledPricesIncludeVat({ checked }))}
+      />
+    )}
+    {isIssuedEdit && (
+      <Checkbox
+        id="editor-refresh-parties"
+        label={txt(locale, "refreshParties")}
+        checked={model.refreshParties}
+        onToggle={(checked) => send(Message.ToggledRefreshParties({ checked }))}
+      />
+    )}
   </div>
 );
 
@@ -2815,49 +2803,45 @@ const renderFxFields = (
     ? [
         <Separator />,
         <div class={ui.stack}>
-          {[
-            <div class={ui.spread}>
-              <strong>{txt(locale, "fxSection")}</strong>
-              <Checkbox
-                id="editor-manual-fx"
-                label={txt(locale, "fxManualToggle")}
-                checked={model.manualFx}
-                onToggle={(checked) => send(Message.ToggledManualFx({ checked }))}
+          <div class={ui.spread}>
+            <strong>{txt(locale, "fxSection")}</strong>
+            <Checkbox
+              id="editor-manual-fx"
+              label={txt(locale, "fxManualToggle")}
+              checked={model.manualFx}
+              onToggle={(checked) => send(Message.ToggledManualFx({ checked }))}
+            />
+          </div>
+          {model.manualFx ? (
+            <div class={ui.formGrid}>
+              <TextField
+                id="editor-fx-rate"
+                label={txt(locale, "fxRate")}
+                value={model.fxRateInput}
+                onInput={(value) => send(Message.ChangedFxRate({ value }))}
+                mono={true}
               />
-            </div>,
-            ...(model.manualFx
-              ? [
-                  <div class={ui.formGrid}>
-                    <TextField
-                      id="editor-fx-rate"
-                      label={txt(locale, "fxRate")}
-                      value={model.fxRateInput}
-                      onInput={(value) => send(Message.ChangedFxRate({ value }))}
-                      mono={true}
-                    />
-                    <TextField
-                      id="editor-fx-qty"
-                      label={txt(locale, "fxQuantity")}
-                      type="number"
-                      value={model.fxQuantityInput}
-                      onInput={(value) => send(Message.ChangedFxQuantity({ value }))}
-                      mono={true}
-                    />
-                  </div>,
-                ]
-              : cnbFx !== undefined
-                ? [
-                    <p class={cn(ui.small, ui.muted, ui.num)}>
-                      {txt(locale, "fxCnbNote", {
-                        date: fmtDate(locale, cnbFx.fixingDate),
-                        qty: cnbFx.quantity,
-                        cur: cnbFx.currency,
-                        rate: fmtNum(locale, cnbFx.rate, 3),
-                      })}
-                    </p>,
-                  ]
-                : []),
-          ]}
+              <TextField
+                id="editor-fx-qty"
+                label={txt(locale, "fxQuantity")}
+                type="number"
+                value={model.fxQuantityInput}
+                onInput={(value) => send(Message.ChangedFxQuantity({ value }))}
+                mono={true}
+              />
+            </div>
+          ) : (
+            cnbFx !== undefined && (
+              <p class={cn(ui.small, ui.muted, ui.num)}>
+                {txt(locale, "fxCnbNote", {
+                  date: fmtDate(locale, cnbFx.fixingDate),
+                  qty: cnbFx.quantity,
+                  cur: cnbFx.currency,
+                  rate: fmtNum(locale, cnbFx.rate, 3),
+                })}
+              </p>
+            )
+          )}
         </div>,
       ]
     : [];
@@ -2968,15 +2952,13 @@ const renderPreviewCustomer = (
   locale: PageContext["locale"],
 ) => (
   <div class={ui.stack}>
-    {[
-      <strong>{selectedContact?.name ?? txt(locale, "customerPlaceholder")}</strong>,
-      ...(selectedContact?.ico !== null && selectedContact?.ico !== undefined
-        ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{`IČO ${selectedContact.ico}`}</span>]
-        : []),
-      ...(selectedContact?.dic !== null && selectedContact?.dic !== undefined
-        ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{`DIČ ${selectedContact.dic}`}</span>]
-        : []),
-    ]}
+    <strong>{selectedContact?.name ?? txt(locale, "customerPlaceholder")}</strong>
+    {selectedContact?.ico !== null && selectedContact?.ico !== undefined && (
+      <span class={cn(ui.small, ui.muted, ui.mono)}>{`IČO ${selectedContact.ico}`}</span>
+    )}
+    {selectedContact?.dic !== null && selectedContact?.dic !== undefined && (
+      <span class={cn(ui.small, ui.muted, ui.mono)}>{`DIČ ${selectedContact.dic}`}</span>
+    )}
   </div>
 );
 
@@ -2994,47 +2976,39 @@ const renderPreviewTotals = (
     : [
         ...renderVatTable(regime, displayBuckets, locale),
         <div class={ui.stack}>
-          {[
+          <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
+            <span class={ui.muted}>{txt(locale, "netTotal")}</span>
+            <Amount value={fmtMoney(locale, displayTotals.net)} />
+          </div>
+          {regime === "vat_payer" && (
             <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
-              <span class={ui.muted}>{txt(locale, "netTotal")}</span>
-              <Amount value={fmtMoney(locale, displayTotals.net)} />
-            </div>,
-            ...(regime === "vat_payer"
-              ? [
-                  <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
-                    <span class={ui.muted}>{txt(locale, "vatTotal")}</span>
-                    <Amount value={fmtMoney(locale, displayTotals.vat)} />
-                  </div>,
-                ]
-              : []),
-            ...(displayTotals.roundingAdjustment !== null &&
-            !BigDecimal.isZero(displayTotals.roundingAdjustment.amount)
-              ? [
-                  <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
-                    <span class={ui.muted}>{txt(locale, "roundingAdj")}</span>
-                    <Amount value={fmtMoney(locale, displayTotals.roundingAdjustment)} />
-                  </div>,
-                ]
-              : []),
-            <div class="mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-lg [font-weight:var(--kb-font-display-weight)] kb-num">
-              <span>{txt(locale, "grandTotal")}</span>
-              <Amount value={fmtMoney(locale, displayTotals.gross)} />
-            </div>,
-            ...(displayTotals.vatCzk !== null
-              ? [
-                  <div
-                    class={cn(
-                      "flex items-baseline justify-between gap-3 py-1.5 kb-num",
-                      ui.small,
-                      ui.muted,
-                    )}
-                  >
-                    <span>{txt(locale, "vatCzkTotal")}</span>
-                    <Amount value={fmtMoney(locale, displayTotals.vatCzk)} />
-                  </div>,
-                ]
-              : []),
-          ]}
+              <span class={ui.muted}>{txt(locale, "vatTotal")}</span>
+              <Amount value={fmtMoney(locale, displayTotals.vat)} />
+            </div>
+          )}
+          {displayTotals.roundingAdjustment !== null &&
+            !BigDecimal.isZero(displayTotals.roundingAdjustment.amount) && (
+              <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
+                <span class={ui.muted}>{txt(locale, "roundingAdj")}</span>
+                <Amount value={fmtMoney(locale, displayTotals.roundingAdjustment)} />
+              </div>
+            )}
+          <div class="mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-lg [font-weight:var(--kb-font-display-weight)] kb-num">
+            <span>{txt(locale, "grandTotal")}</span>
+            <Amount value={fmtMoney(locale, displayTotals.gross)} />
+          </div>
+          {displayTotals.vatCzk !== null && (
+            <div
+              class={cn(
+                "flex items-baseline justify-between gap-3 py-1.5 kb-num",
+                ui.small,
+                ui.muted,
+              )}
+            >
+              <span>{txt(locale, "vatCzkTotal")}</span>
+              <Amount value={fmtMoney(locale, displayTotals.vatCzk)} />
+            </div>
+          )}
         </div>,
       ];
 

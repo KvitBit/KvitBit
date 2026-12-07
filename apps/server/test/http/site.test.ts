@@ -17,12 +17,15 @@ import { RATE_LIMITS } from "../../src/http/edge/RateLimiter";
 import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
 import { MobileStorageLocal } from "../../src/http/mobile/storage";
 import { injectHead } from "../../src/http/site/head";
+import { publicPages, siteImage } from "../../src/http/site/pages";
 import { SiteDiscoveryRoutesLive } from "../../src/http/site/routes";
 import { StaticRoutesLive } from "../../src/http/static";
 
 const origin = "https://public.example";
+const repoRoot = `${import.meta.dir}/../../../..`;
+const ogImageSource = `${repoRoot}/assets/brand/web/og-image.png`;
 const fixture =
-  '<html><head><title>Default title</title><meta name="description" content="Default"><link href="/index.md" type="text/markdown" rel="alternate"></head><body><!-- App shell --><div id="root"></div></body></html>';
+  '<html><head><title>Default title</title><meta name="description" content="Default"><meta name="keywords" content="stale"><meta property="og:image" content="/stale.png"><link href="/index.md" type="text/markdown" rel="alternate"></head><body><!-- App shell --><div id="root"></div></body></html>';
 
 const withSite = async (
   env: string,
@@ -46,6 +49,14 @@ const withSite = async (
   }
   await files(
     FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
+  );
+  // Mirrors the brand bundle the web build copies into dist/assets/brand.
+  await files(
+    FileSystem.FileSystem.use((fs) =>
+      fs
+        .makeDirectory(`${directory}/assets/brand/web`, { recursive: true })
+        .pipe(Effect.andThen(fs.copyFile(ogImageSource, `${directory}${siteImage.path}`))),
+    ),
   );
   await files(
     FileSystem.FileSystem.use((fs) =>
@@ -268,6 +279,21 @@ test("public pages negotiate Markdown and publish route metadata", () =>
       expect(body).toContain(`<link rel="canonical" href="${origin}${path}">`);
       expect(body).toContain('type="application/ld+json"');
       expect(Str.match(/<title>/g)(body).pipe(Option.getOrUndefined)).toHaveLength(1);
+      expect(body).not.toContain("stale");
+      const image = `${origin}/assets/brand/web/og-image.png`;
+      for (const tag of [
+        '<meta property="og:type" content="website">',
+        `<meta property="og:image" content="${image}">`,
+        '<meta property="og:image:width" content="1200">',
+        '<meta property="og:image:height" content="630">',
+        '<meta property="og:image:alt" content="Kvitbit: Invoicing for Czech IT professionals, by Czech IT professionals.',
+        '<meta name="twitter:card" content="summary_large_image">',
+        `<meta name="twitter:image" content="${image}">`,
+        '<meta name="twitter:image:alt" content="Kvitbit: Invoicing for Czech IT professionals,',
+        '<meta name="keywords" content="Czech invoicing, ',
+      ]) {
+        expect(body).toContain(tag);
+      }
       const md = await request(path, { headers: { accept: "text/markdown" } });
       expect(md.headers.get("vary")).toBe("Accept");
       expect(md.headers.get("x-robots-tag")).toBe("noindex");
@@ -291,6 +317,85 @@ test("public pages negotiate Markdown and publish route metadata", () =>
       expect(await response.text()).toBe("");
     }
   }));
+
+const jsonLdPattern = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/;
+const jsonLd = (html: string) =>
+  Effect.runPromise(
+    Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+      jsonLdPattern.exec(html)?.[1] ?? "null",
+    ),
+  );
+
+test("homepage has a descriptive title and WebApplication JSON-LD for a free app", () =>
+  withSite("production", async (request) => {
+    const body = await (await request("/")).text();
+    expect(body).toContain("<title>Invoicing for Czech IT professionals · Kvitbit</title>");
+    expect(body).toContain(
+      '<meta property="og:title" content="Invoicing for Czech IT professionals · Kvitbit">',
+    );
+    expect(await (await request("/index.md")).text()).toStartWith("# Kvitbit\n");
+    expect(await jsonLd(body)).toEqual({
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      name: "Kvitbit",
+      description: expect.stringContaining("invoicing"),
+      url: `${origin}/`,
+      image: `${origin}/assets/brand/web/og-image.png`,
+      keywords: expect.stringContaining("QR Platba"),
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web, Android",
+      offers: { "@type": "Offer", price: "0", priceCurrency: "CZK" },
+    });
+    const docs = await (await request("/docs/mcp")).text();
+    expect(await jsonLd(docs)).not.toHaveProperty("offers");
+  }));
+
+test("homepage social metadata survives the SSR title splice", () =>
+  withSite(
+    "production",
+    async (request) => {
+      const body = await (await request("/", { headers: { "accept-language": "en" } })).text();
+      expect(body).toContain('<html lang="en"');
+      expect(Str.match(/<title\b/g)(body).pipe(Option.getOrUndefined)).toHaveLength(1);
+      expect(body).toContain(
+        "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+      );
+      expect(body).toContain(`<link rel="canonical" href="${origin}/">`);
+      expect(body).toContain(`<meta property="og:image" content="${origin}${siteImage.path}">`);
+      expect(body).toContain('<meta name="twitter:card" content="summary_large_image">');
+    },
+    origin,
+    `export const renderSsr = async () => ({
+      html: "<main>landing</main>",
+      head: "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+      hydration: "{}",
+      locale: "en",
+      style: "elegant",
+    });`,
+  ));
+
+test("the social card is served as a PNG from the brand bundle", () =>
+  withSite("production", async (request) => {
+    const response = await request(siteImage.path);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=300");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(bytes.byteLength).toBe(Bun.file(ogImageSource).size);
+    const view = new DataView(bytes.buffer);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([siteImage.width, siteImage.height]);
+  }));
+
+test("the web index.html template keeps lang and gains social metadata", async () => {
+  const template = await Bun.file(`${repoRoot}/apps/web/index.html`).text();
+  const home = Arr.findFirst(publicPages, (page) => page.path === "/").pipe(Option.getOrThrow);
+  const html = await Effect.runPromise(injectHead(template, home, origin));
+  expect(html).toContain('<html lang="cs"');
+  expect(html).toContain(`<link rel="canonical" href="${origin}/">`);
+  expect(html).toContain('<meta property="og:type" content="website">');
+  expect(html).toContain(`<meta property="og:image" content="${origin}${siteImage.path}">`);
+  expect(Str.match(/<title>/g)(html).pipe(Option.getOrUndefined)).toHaveLength(1);
+});
 
 test("head markers replace defaults and JSON-LD safely represents less-than signs", async () => {
   const html = await Effect.runPromise(

@@ -71,8 +71,8 @@ function SignUpFormBody({
   const { bot, busy, errorBanner, handleSubmit } = actions;
   return (
     <View className="gap-4">
-      {invited ? <Banner tone="info" text={t("auth.signUp.invitationNote")} /> : null}
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+      {invited && <Banner tone="info" text={t("auth.signUp.invitationNote")} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
 
       <View className="gap-3">
         <TextField
@@ -177,7 +177,7 @@ export function SignUpScreen(props: {
     const { t } = i18n;
     return (
       <Screen title={t("app.name")} maxWidth="narrow">
-        {actions.errorBanner === null ? null : <Banner tone="error" text={actions.errorBanner} />}
+        {actions.errorBanner !== null && <Banner tone="error" text={actions.errorBanner} />}
         <Button
           label={t("invitation.landing.accept")}
           onPress={() => {

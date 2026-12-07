@@ -198,11 +198,11 @@ export function DataExportCard({ workspaceId }: { readonly workspaceId: Workspac
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("reports.dataExport.hint")}
       </Text>
-      {error === null ? null : <Banner text={text(describeError(error).text)} />}
-      {state._tag === "Failed" ? <Banner text={t("reports.export.failed")} /> : null}
+      {error !== null && <Banner text={text(describeError(error).text)} />}
+      {state._tag === "Failed" && <Banner text={t("reports.export.failed")} />}
       {state._tag === "Ready" ? (
         <View className="gap-2">
-          {state.job.expiresAt === null ? null : (
+          {state.job.expiresAt !== null && (
             <Text variant="meta" color="onSurfaceVariant">
               {t("reports.dataExport.expires", {
                 date: formatDateTime({ locale, instant: state.job.expiresAt }),

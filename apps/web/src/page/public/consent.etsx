@@ -398,18 +398,16 @@ const unavailableConsent = (
             <Icon name="alert" size={20} />
             <h1>{expired ? t.t("mcp.consent.expired") : t.t("common.state.error")}</h1>
           </div>
-          {!expired
-            ? [
-                <p class={ui.muted}>{failureMessage(t, failure)}</p>,
-                <div class={ui.row}>
-                  <Button
-                    label={t.t("common.action.retry")}
-                    onClick={send(Message.ClickedRetry())}
-                    variant="primary"
-                  />
-                </div>,
-              ]
-            : []}
+          {!expired && [
+            <p class={ui.muted}>{failureMessage(t, failure)}</p>,
+            <div class={ui.row}>
+              <Button
+                label={t.t("common.action.retry")}
+                onClick={send(Message.ClickedRetry())}
+                variant="primary"
+              />
+            </div>,
+          ]}
         </div>
       </Card>
     </div>
@@ -440,12 +438,12 @@ const consentWorkspacePicker = (
             : undefined
         }
       />
-      {currentWs?.role === "accountant"
-        ? [<Banner text={t.t("mcp.consent.accountantReadOnly")} tone="info" />]
-        : []}
-      {currentWs !== undefined && currentWs.offerableScopes.length === 0
-        ? [<Banner text={t.t("mcp.consent.roleCannotGrant")} tone="error" />]
-        : []}
+      {currentWs?.role === "accountant" && (
+        <Banner text={t.t("mcp.consent.accountantReadOnly")} tone="info" />
+      )}
+      {currentWs !== undefined && currentWs.offerableScopes.length === 0 && (
+        <Banner text={t.t("mcp.consent.roleCannotGrant")} tone="error" />
+      )}
     </div>
   </Card>
 );
@@ -578,9 +576,9 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           </div>
         </div>
       </Card>
-      {model.submitFailure !== null
-        ? [<Banner text={failureMessage(t, model.submitFailure)} tone="error" />]
-        : []}
+      {model.submitFailure !== null && (
+        <Banner text={failureMessage(t, model.submitFailure)} tone="error" />
+      )}
       {consent.workspaces.length === 0
         ? [
             <Card>

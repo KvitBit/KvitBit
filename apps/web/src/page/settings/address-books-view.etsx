@@ -161,16 +161,14 @@ const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup
         >
           {editorBody(editor, ctx, send)}
           <div class="flex flex-wrap justify-end gap-2">
-            {canRemove
-              ? [
-                  <Button
-                    label={t.t("common.action.remove")}
-                    variant="danger"
-                    disabled={editor.busy || !canEditSettings(ctx)}
-                    onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
-                  />,
-                ]
-              : []}
+            {canRemove && (
+              <Button
+                label={t.t("common.action.remove")}
+                variant="danger"
+                disabled={editor.busy || !canEditSettings(ctx)}
+                onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
+              />
+            )}
             {cancel}
             <Button
               label={t.t("common.action.save")}
@@ -302,18 +300,15 @@ export const viewAddressBooks: {
                 )}
               </p>,
             ]}
-      {canManageWorkspaceSettings(ctx)
-        ? [
-            viewAddressBookList(model, ctx, send, {
-              title,
-              kindLabel,
-              healthLabel,
-              editLabel,
-              retry,
-            }),
-          ]
-        : []}
-      {model.addressBookEditor.open ? [viewEditor(model, ctx, send)] : []}
+      {canManageWorkspaceSettings(ctx) &&
+        viewAddressBookList(model, ctx, send, {
+          title,
+          kindLabel,
+          healthLabel,
+          editLabel,
+          retry,
+        })}
+      {model.addressBookEditor.open && viewEditor(model, ctx, send)}
     </Card>
   );
 });
@@ -403,9 +398,9 @@ const viewAddressBookList = (
         cell: (book) => (
           <div class="min-w-0 break-words">
             <div>{book.name}</div>
-            {source?.backend === "byo" && source.addressBookId === book.id
-              ? [<span class={ui.muted}>{local("Aktivní zdroj", "Active source")}</span>]
-              : []}
+            {source?.backend === "byo" && source.addressBookId === book.id && (
+              <span class={ui.muted}>{local("Aktivní zdroj", "Active source")}</span>
+            )}
           </div>
         ),
       },

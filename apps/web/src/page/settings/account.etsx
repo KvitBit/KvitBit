@@ -1692,14 +1692,12 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
       <Card>
         <CardTitle title={t.t("account.profile.email")} />
         <p class={ui.muted}>{currentEmail}</p>
-        {model.profile.emailSentTo !== null
-          ? [
-              <Banner
-                tone="info"
-                text={t.t("account.profile.emailChangeSent", { email: model.profile.emailSentTo })}
-              />,
-            ]
-          : []}
+        {model.profile.emailSentTo !== null && (
+          <Banner
+            tone="info"
+            text={t.t("account.profile.emailChangeSent", { email: model.profile.emailSentTo })}
+          />
+        )}
         <TextField
           id="kb-account-new-email"
           label={sCopy(ctx.locale, "account.profile.newEmail")}
@@ -1871,9 +1869,9 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           ]}
         />
         <div class="contents">
-          {model.appearance.dirty
-            ? [<Banner tone={"info"} text={t.t("account.appearance.unsaved")} />]
-            : []}
+          {model.appearance.dirty && (
+            <Banner tone={"info"} text={t.t("account.appearance.unsaved")} />
+          )}
         </div>
         {viewThemePresets(send, t, activePreset)}
         <TextField
@@ -1996,21 +1994,19 @@ const viewSecurityPasskeys = (
         />
       }
     />
-    {model.security.hasPassword._tag === "Failed" && model.security.passkeys._tag !== "Failed"
-      ? [
-          <Banner
-            tone={"error"}
-            text={textOf(t, model.security.hasPassword.failure.text)}
-            action={
-              <Button
-                label={t.t("common.action.retry")}
-                small={true}
-                onClick={send(Message.ClickedRetry())}
-              />
-            }
-          />,
-        ]
-      : []}
+    {model.security.hasPassword._tag === "Failed" && model.security.passkeys._tag !== "Failed" && (
+      <Banner
+        tone={"error"}
+        text={textOf(t, model.security.hasPassword.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />
+    )}
     {model.security.passkeys._tag === "Loading"
       ? [
           <SkeletonTable
@@ -2050,9 +2046,9 @@ const viewSecurityPassword = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("account.security.changePassword")} />
-    {model.security.passwordError !== null
-      ? [<Banner tone={"error"} text={model.security.passwordError} />]
-      : []}
+    {model.security.passwordError !== null && (
+      <Banner tone={"error"} text={model.security.passwordError} />
+    )}
     <div data-slot={"form-grid"} class={ui.formGridAuto}>
       <TextField
         id={"kb-pw-current"}
@@ -2143,14 +2139,12 @@ const viewOAuthAccounts = (model: Model, ctx: PageContext, send: Send<Message>) 
     return (
       <Card>
         <CardTitle title={PROVIDER_TITLES[provider]} />
-        {providerError === null
-          ? []
-          : [
-              <Banner
-                tone="error"
-                text={oauthCopy({ locale: ctx.locale, provider, key: providerError })}
-              />,
-            ]}
+        {providerError !== null && (
+          <Banner
+            tone="error"
+            text={oauthCopy({ locale: ctx.locale, provider, key: providerError })}
+          />
+        )}
         {linked ? (
           <Button
             label={oauthCopy({ locale: ctx.locale, provider, key: "unlink" })}
@@ -2208,7 +2202,7 @@ const viewSessionTable = (
         cell: (s) => (
           <div class={ui.row}>
             <span>{s.userAgent}</span>
-            {s.current ? [<Badge label={t.t("account.security.thisDevice")} tone={"paid"} />] : []}
+            {s.current && <Badge label={t.t("account.security.thisDevice")} tone={"paid"} />}
           </div>
         ),
       },
@@ -2375,9 +2369,9 @@ const viewNotificationCell = (
         send(Message.ToggledNotificationPref({ topic: row.topic, channel: cell.channel, enabled }))
       }
     />
-    {cell.locked
-      ? [<span class={cn(ui.small, ui.muted)}>{t.t("account.notifications.mandatory")}</span>]
-      : []}
+    {cell.locked && (
+      <span class={cn(ui.small, ui.muted)}>{t.t("account.notifications.mandatory")}</span>
+    )}
   </div>
 );
 
@@ -2428,14 +2422,12 @@ const viewPushDevice = (
           date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
         })}`}
       </span>
-      {notice?.id === row.id
-        ? [
-            <Banner
-              tone={notice.sent ? "info" : "error"}
-              text={textOf(t, ViewModels.pushTestText(notice.sent))}
-            />,
-          ]
-        : []}
+      {notice?.id === row.id && (
+        <Banner
+          tone={notice.sent ? "info" : "error"}
+          text={textOf(t, ViewModels.pushTestText(notice.sent))}
+        />
+      )}
       <CardActions>
         <Button
           label={t.t("account.pushDevices.test")}
@@ -2601,10 +2593,11 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
         {body}
       </Card>
-      {prefs._tag === "Loaded" || prefs._tag === "Refreshing"
-        ? [viewTiming(model, prefs.data, send, t), viewDigest(prefs.data, send, t)]
-        : []}
-      {pushEnabled(model) ? [viewPushDevices(model, ctx, send)] : []}
+      {(prefs._tag === "Loaded" || prefs._tag === "Refreshing") && [
+        viewTiming(model, prefs.data, send, t),
+        viewDigest(prefs.data, send, t),
+      ]}
+      {pushEnabled(model) && viewPushDevices(model, ctx, send)}
     </div>
   );
 };
@@ -2641,9 +2634,9 @@ export const view: {
           href: href({ _tag: "Account", tab }),
         }))}
       />
-      {model.actionFailure !== null
-        ? [<Banner tone="error" text={textOf(t, model.actionFailure.text)} />]
-        : []}
+      {model.actionFailure !== null && (
+        <Banner tone="error" text={textOf(t, model.actionFailure.text)} />
+      )}
       {body}
     </Page>
   );
