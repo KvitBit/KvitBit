@@ -115,12 +115,19 @@ export const makeApiErrorBody: {
 
 const errorFields = decodeObject(Schema.toJsonSchemaDocument(Schema.Struct(fields)).schema);
 
-const envelopeFor = (components: JsonObject) => {
+const componentPrefix = "#/components/schemas/";
+
+const envelopeFor = (components: JsonObject, errorComponents: Record<string, Schema.Json>) => {
   const envelope = (schema: Schema.Json | undefined): Schema.Json => {
     const shape = object(schema);
     const ref = shape["$ref"];
-    if (isString(ref)) {
-      return envelope(components[Str.replace("#/components/schemas/", "")(ref)]);
+    if (isString(ref) && Str.startsWith(componentPrefix)(ref)) {
+      const name = Str.slice(componentPrefix.length)(ref);
+      const errorName = `${name}HttpError`;
+      if (errorComponents[errorName] === undefined) {
+        errorComponents[errorName] = envelope(components[name]);
+      }
+      return { $ref: `${componentPrefix}${errorName}` };
     }
     const variants = shape["anyOf"];
     if (isJsonArray(variants)) {
@@ -151,14 +158,21 @@ export const InternalErrorEnvelope = Schema.TaggedStruct("InternalError", {
   requestId: Schema.String,
 });
 
-const transportErrors = new Map([
-  [415, { description: "Unsupported media type", schema: UnsupportedMediaType }],
-  [426, { description: "Upgrade required", schema: UpgradeRequired }],
-  [500, { description: "Internal server error", schema: InternalErrorEnvelope }],
-]);
+const transportError = (description: string, schema: Schema.Top) => ({
+  description,
+  content: {
+    "application/json": { schema: decodeObject(Schema.toJsonSchemaDocument(schema).schema) },
+  },
+});
 
-const operationErrors = (responses: JsonObject, components: JsonObject) => {
-  const envelope = envelopeFor(components);
+const unsupportedMediaType = transportError("Unsupported media type", UnsupportedMediaType);
+const upgradeRequired = transportError("Upgrade required", UpgradeRequired);
+const internalError = transportError("Internal server error", InternalErrorEnvelope);
+
+const operationErrors = (
+  responses: JsonObject,
+  envelope: (schema: Schema.Json | undefined) => Schema.Json,
+) => {
   const result = { ...responses };
   for (const [status, response] of Rec.toEntries(responses)) {
     if (Number(status) < 400 || Number(status) >= 600) continue;
@@ -169,34 +183,42 @@ const operationErrors = (responses: JsonObject, components: JsonObject) => {
       content: { "application/json": { schema: envelope(media["schema"]) } },
     };
   }
-  for (const [status, { description, schema }] of transportErrors) {
-    if (result[status] !== undefined) continue;
-    result[status] = {
-      description,
-      content: {
-        "application/json": { schema: decodeObject(Schema.toJsonSchemaDocument(schema).schema) },
-      },
-    };
-  }
   return result;
 };
 
-const describeOperation = (value: Schema.Json, components: JsonObject) => {
+const describeOperation = (
+  value: Schema.Json,
+  envelope: (schema: Schema.Json | undefined) => Schema.Json,
+  versionGated: boolean,
+) => {
   const operation = object(value);
-  return operation["responses"] === undefined
-    ? value
-    : { ...operation, responses: operationErrors(object(operation["responses"]), components) };
+  if (operation["responses"] === undefined) return value;
+  const responses = operationErrors(object(operation["responses"]), envelope);
+  if (operation["requestBody"] !== undefined) responses[415] ??= unsupportedMediaType;
+  if (versionGated) responses[426] ??= upgradeRequired;
+  responses[500] ??= internalError;
+  return { ...operation, responses };
 };
 
 /** Describe the final HTTP responses, after the server adds the error envelope. */
 export const describeApiErrors: Context.Service.Shape<typeof OpenApi.Transform> = (spec) => {
-  const components = object(decodeObject(spec["components"])["schemas"]);
-  const paths = Rec.map(decodeObject(spec["paths"]), (item) =>
-    Rec.map(object(item), (value, key) =>
+  const components = decodeObject(spec["components"]);
+  const schemas = object(components["schemas"]);
+  const errorComponents: Record<string, Schema.Json> = {};
+  const envelope = envelopeFor(schemas, errorComponents);
+  const paths = Rec.map(decodeObject(spec["paths"]), (item, path) => {
+    const versionGated = path !== "/api/v1/config";
+    return Rec.map(object(item), (value, key) =>
       key === "x-oai-additionalOperations"
-        ? Rec.map(object(value), (operation) => describeOperation(operation, components))
-        : describeOperation(value, components),
-    ),
-  );
-  return { ...spec, paths };
+        ? Rec.map(object(value), (operation) =>
+            describeOperation(operation, envelope, versionGated),
+          )
+        : describeOperation(value, envelope, versionGated),
+    );
+  });
+  return {
+    ...spec,
+    paths,
+    components: { ...components, schemas: { ...schemas, ...errorComponents } },
+  };
 };

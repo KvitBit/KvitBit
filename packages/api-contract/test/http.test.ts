@@ -311,6 +311,11 @@ describe("OpenAPI (section 3.7)", () => {
         required: Schema.Array(Schema.String),
       }),
     );
+    const isRef = Schema.is(Schema.Struct({ $ref: Schema.String }));
+    const resolve = <A>(schema: A) =>
+      isRef(schema)
+        ? spec.components.schemas[Str.replace("#/components/schemas/", "")(schema.$ref)]
+        : schema;
     const readSchema = Schema.is(
       Schema.Struct({
         content: Schema.Struct({
@@ -327,8 +332,10 @@ describe("OpenAPI (section 3.7)", () => {
           const schema = readSchema(response)
             ? response.content["application/json"].schema
             : undefined;
-          for (const variant of variants(schema) ? schema.anyOf : [schema]) {
-            expect(typed(variant) ? variant.required : []).toEqual(
+          const resolved = resolve(schema);
+          for (const variant of variants(resolved) ? resolved.anyOf : [resolved]) {
+            const shape = resolve(variant);
+            expect(typed(shape) ? shape.required : []).toEqual(
               expect.arrayContaining(["_tag", "code", "message"]),
             );
           }

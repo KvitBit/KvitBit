@@ -153,7 +153,8 @@ const withMethodFallback = (
 ) => {
   if (response.status !== 404 && !(response.status === 400 && isOAuthMobilePath(path)))
     return response;
-  if (routes.find(method, path)) return response;
+  const match = routes.find(method, path);
+  if (match !== undefined) return response;
   const allowed = Arr.filter(authMethods, (candidate) => Boolean(routes.find(candidate, path)));
   if (allowed.length === 0) return response;
   const headers = new Headers(response.headers);
