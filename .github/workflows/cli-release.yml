@@ -109,10 +109,11 @@ jobs:
           node packages/cli/dist/cli.mjs --version | grep -Fx "kvitbit v$VERSION"
           node packages/cli/dist/cli.mjs config show --json | jq -e '.baseUrl.value == "https://kvitbit.com"'
 
+      # Omit registry-url so setup-node does not write a dummy NODE_AUTH_TOKEN
+      # into .npmrc, which would override npm Trusted Publishing (OIDC).
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
 
       - name: Require npm 11.5.1 or later
         run: |
