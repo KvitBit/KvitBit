@@ -60,7 +60,7 @@ export interface CronSpec {
 export const cronSpecs = {
   recurringSweep: {
     name: "kvitbit/recurring-sweep",
-    expression: "*/15 * * * *",
+    expression: "*/30 * * * *",
     timeZone: PRAGUE,
     skipIfOlderThan: Duration.hours(1),
     purpose:
@@ -88,9 +88,9 @@ export const cronSpecs = {
   },
   outboxReconcile: {
     name: "kvitbit/outbox-reconcile",
-    expression: "* * * * *",
+    expression: "*/30 * * * *",
     timeZone: "UTC",
-    skipIfOlderThan: Duration.minutes(5),
+    skipIfOlderThan: Duration.hours(1),
     purpose:
       "Re-execute DocumentDelivery (queued/sending), MemberInvitation (pending) and DataExport " +
       "(running) intents older than 2 minutes with their original keys (rules J1, J1a).",
@@ -106,7 +106,7 @@ export const cronSpecs = {
   },
   addressBookProbe: {
     name: "kvitbit/address-book-probe",
-    expression: "*/15 * * * *",
+    expression: "*/30 * * * *",
     timeZone: PRAGUE,
     skipIfOlderThan: Duration.hours(1),
     purpose:

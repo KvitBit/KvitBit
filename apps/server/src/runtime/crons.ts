@@ -13,7 +13,7 @@
  * plus the server-local `notificationDigestSweep` (ADR-0011), registered outside `cronSpecs`.
  */
 
-import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
+import { type CronSpec, cronSpecs, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
 import { FxFixings, ReportsModule } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
@@ -35,12 +35,14 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ClusterCron from "effect/cluster/ClusterCron";
+import * as MessageStorage from "effect/cluster/MessageStorage";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -60,11 +62,30 @@ const DEFAULT_RECONCILE_STALE_MS = 2 * 60 * 1000;
 
 /** Default retention window for `request_log` rows (24 hours, rule J3a). */
 export const DEFAULT_REQUEST_LOG_RETENTION_MS = 24 * 60 * 60 * 1000;
+/** Default retention window for completed `ClusterCron` rows (24 hours; max `skipIfOlderThan` is 6 h). */
+export const DEFAULT_CLUSTER_CRON_RETENTION_MS = 24 * 60 * 60 * 1000;
+const CLUSTER_CRON_PRUNE_BATCH_SIZE = 1000;
 const ATTACHMENT_STAGING_GRACE_MS = 24 * 60 * 60 * 1000;
+
+/** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */
+export const notificationDigestSweepSpec: CronSpec = {
+  name: "kvitbit/notification-digest-sweep",
+  expression: "*/30 * * * *",
+  timeZone: "Europe/Prague",
+  skipIfOlderThan: Duration.hours(1),
+  purpose: "Release due quiet-hours deferrals, then send due daily and weekly digest emails.",
+};
+
+/** Persisted entity types for all Kvitbit ClusterCrons (none use `calculateNextRunFromPrevious`). */
+const CLUSTER_CRON_ENTITY_TYPES: ReadonlyArray<string> = [
+  ...Arr.map(Rec.values(cronSpecs), (spec) => `ClusterCron/${spec.name}`),
+  `ClusterCron/${notificationDigestSweepSpec.name}`,
+];
 
 interface CronHandlerOptions {
   readonly staleThresholdMs?: number | undefined;
   readonly requestLogRetentionMs?: number | undefined;
+  readonly clusterCronRetentionMs?: number | undefined;
 }
 
 const recurringSweep = Effect.gen(function* () {
@@ -287,7 +308,35 @@ const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
   yield* reconcileInvitations(sql, cutoffIso, nowMs);
 });
 
-const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: number) {
+const pruneClusterCronHistory = Effect.fnUntraced(function* (completedBefore: number) {
+  const storage = yield* MessageStorage.MessageStorage;
+  yield* Effect.forEach(
+    CLUSTER_CRON_ENTITY_TYPES,
+    (entityType) =>
+      storage
+        .deleteProcessed({
+          entityType,
+          completedBefore,
+          limit: CLUSTER_CRON_PRUNE_BATCH_SIZE,
+        })
+        .pipe(
+          Effect.repeat({ while: (deleted) => deleted >= CLUSTER_CRON_PRUNE_BATCH_SIZE }),
+          Effect.catchCause((cause) =>
+            Cause.hasInterrupts(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Housekeeping: cluster cron history purge failed", cause).pipe(
+                  Effect.annotateLogs({ entityType }),
+                ),
+          ),
+        ),
+    { concurrency: 1, discard: true },
+  );
+});
+
+const runHousekeeping = Effect.fnUntraced(function* (
+  requestLogRetentionMs: number,
+  clusterCronRetentionMs: number,
+) {
   const sql = yield* SqlClient.SqlClient;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
@@ -348,6 +397,9 @@ const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: numb
     WHERE (existing.views, existing.downloads) IS DISTINCT FROM (EXCLUDED.views, EXCLUDED.downloads)
   `;
 
+  // 4. Completed ClusterCron messages & replies past retention (prevents unbounded cluster_* growth)
+  yield* pruneClusterCronHistory(nowMs - clusterCronRetentionMs);
+
   const inventory = yield* AttachmentInventory;
   const blobs = yield* BlobStorage;
   yield* inventory.olderThan(nowMs - ATTACHMENT_STAGING_GRACE_MS).pipe(
@@ -377,6 +429,7 @@ export const makeCronHandlers = (options: CronHandlerOptions = {}) =>
     outboxReconcile: reconcileOutbox(options.staleThresholdMs ?? DEFAULT_RECONCILE_STALE_MS),
     housekeeping: runHousekeeping(
       options.requestLogRetentionMs ?? DEFAULT_REQUEST_LOG_RETENTION_MS,
+      options.clusterCronRetentionMs ?? DEFAULT_CLUSTER_CRON_RETENTION_MS,
     ),
     addressBookProbe: addressBookProbeSweep,
   }) as const;
@@ -396,15 +449,6 @@ export const notificationDigestSweep = Effect.gen(function* () {
     .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
   yield* sendDigests().pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("digests")));
 });
-
-/** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */
-export const notificationDigestSweepSpec: CronSpec = {
-  name: "kvitbit/notification-digest-sweep",
-  expression: "*/5 * * * *",
-  timeZone: "Europe/Prague",
-  skipIfOlderThan: Duration.minutes(10),
-  purpose: "Release due quiet-hours deferrals, then send due daily and weekly digest emails.",
-};
 
 const notificationDigestSweepLive = ClusterCron.make({
   name: notificationDigestSweepSpec.name,

@@ -313,7 +313,7 @@ test("Alchemy updates allowed fields, swaps check generations, detaches email, a
           port: 443,
           useSsl: true,
           validateSsl: true,
-          path: "/readyz",
+          path: "/healthz",
           acceptedResponseStatusCodes: [{ statusValue: 200 }],
         },
         contentMatchers: [

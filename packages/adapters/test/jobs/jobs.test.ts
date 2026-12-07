@@ -56,7 +56,7 @@ describe("cron table", () => {
   test("names and schedules match core-ports 7.3", () => {
     expect(cronSpecs.recurringSweep).toMatchObject({
       name: "kvitbit/recurring-sweep",
-      expression: "*/15 * * * *",
+      expression: "*/30 * * * *",
       timeZone: "Europe/Prague",
     });
     expect(cronSpecs.cnbFixing).toMatchObject({
@@ -66,7 +66,7 @@ describe("cron table", () => {
     });
     expect(cronSpecs.outboxReconcile).toMatchObject({
       name: "kvitbit/outbox-reconcile",
-      expression: "* * * * *",
+      expression: "*/30 * * * *",
       timeZone: "UTC",
     });
     expect(cronSpecs.housekeeping).toMatchObject({
@@ -75,7 +75,7 @@ describe("cron table", () => {
       timeZone: "Europe/Prague",
     });
     cronSpecs.recurringSweep.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
-    cronSpecs.outboxReconcile.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(300_000);
+    cronSpecs.outboxReconcile.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
     cronSpecs.housekeeping.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
   });
 
@@ -107,9 +107,9 @@ describe("cron table", () => {
     ]);
   });
 
-  test("recurring sweep every 15 minutes, outbox every minute", () => {
-    expect(nextAfter("recurringSweep", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:15:00.000Z");
-    expect(nextAfter("outboxReconcile", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:08:00.000Z");
+  test("recurring sweep and outbox reconcile align on 30-minute ticks", () => {
+    expect(nextAfter("recurringSweep", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
+    expect(nextAfter("outboxReconcile", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
   });
 });
 
@@ -149,13 +149,13 @@ describe("cron layers on the memory runner", () => {
             yield* Layer.build(
               cronLayer("outboxReconcile", handler).pipe(Layer.provide(testRunnerLayer)),
             );
-            yield* advance(3);
+            yield* advance(65, "1 minute");
           }),
         );
         return yield* Ref.get(seen);
       }),
     );
-    expect(fired.slice(0, 2)).toEqual(["2026-05-01T10:01:00.000Z", "2026-05-01T10:02:00.000Z"]);
+    expect(fired.slice(0, 2)).toEqual(["2026-05-01T10:30:00.000Z", "2026-05-01T11:00:00.000Z"]);
   });
 
   test("cronsLayer registers every job; a failing handler does not stop the schedule", async () => {
@@ -190,9 +190,9 @@ describe("cron layers on the memory runner", () => {
       housekeeping: 1, // 03:30
       reminderSweep: 1, // 08:00
       cnbFixing: 1, // 14:45
-      recurringSweep: 46, // 03:30 .. 14:45 every 15 min
-      addressBookProbe: 46, // same 15-minute cadence
-      outboxReconcile: 11 * 60 + 17, // every minute 03:30 .. 14:46, once each despite failing
+      recurringSweep: 23, // 03:30 .. 14:30 every 30 min
+      addressBookProbe: 23, // same 30-minute cadence
+      outboxReconcile: 23, // 03:30 .. 14:30 every 30 min, once each despite failing
     });
   }, 60_000);
 
@@ -227,7 +227,7 @@ describe("cron layers on the memory runner", () => {
                 Ref.update(seen, (n) => n + 1),
               ).pipe(Layer.provide(selfHostedRunnerLayer()), Layer.orDie, Layer.provide(runner)),
             );
-            yield* advance(2);
+            yield* advance(65, "1 minute");
           }),
         );
         return yield* Ref.get(seen);
@@ -237,7 +237,7 @@ describe("cron layers on the memory runner", () => {
   test("selfHostedRunnerLayer runs as a DML-only role after deploy migrations (S5)", async () => {
     const pglite = PgliteClient.layer().pipe(Layer.orDie);
     const fired = await firesOnPglite(Layer.provideMerge(runtimeRoleSql, pglite).pipe(Layer.orDie));
-    expect(fired).toBe(2); // 10:01 and 10:02
+    expect(fired).toBe(2); // 10:30 and 11:00
   }, 60_000);
 
   test("selfHostedRunnerLayer with startup migrations fires on a fresh database", async () => {
@@ -257,7 +257,7 @@ describe("cron layers on the memory runner", () => {
                 Layer.provide(pglite),
               ),
             );
-            yield* advance(2);
+            yield* advance(65, "1 minute");
           }),
         );
         return yield* Ref.get(seen);
