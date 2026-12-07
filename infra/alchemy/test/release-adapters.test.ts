@@ -233,11 +233,13 @@ const withEnvironment = (env: Record<string, string>) =>
 test("a failing subprocess surfaces its exit code and redacted stderr tail", async () => {
   const token = "cf-token-value-1234";
   const passphrase = "state-passphrase-5678";
+  const lowerKey = "lower-key-value-4321";
   const script = Arr.join(
     [
       'for (let i = 0; i < 70; i++) console.error("noise " + i);',
-      `console.error("token=${token} pass=" + process.env.STATE_PASSPHRASE);`,
+      `console.error("token=${token} pass=" + process.env.STATE_PASSPHRASE + " lower=${lowerKey}");`,
       'console.error("Authorization: Bearer abc.def.ghi");',
+      'console.error("authorization: basic dXNlcjpwYXNz postgres://app:db-pass-9012@db.example/app ya29.a0Af-token_x");',
       'console.log("stdout stays out");',
       "process.exit(3);",
     ],
@@ -247,7 +249,12 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
     cwd: process.cwd(),
     label: "Alchemy release stage apply",
   }).pipe(
-    withEnvironment({ CF_API_TOKEN: token, SHORT_KEY: "true" }),
+    withEnvironment({
+      CF_API_TOKEN: token,
+      lower_api_key: lowerKey,
+      SHORT_KEY: "true",
+      ODD_99999999: "array-shaped name",
+    }),
     Effect.flip,
     Effect.runPromise,
   );
@@ -255,14 +262,17 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
   expect(failure.message).toStartWith(
     "Alchemy release stage apply failed with exit code 3; last stderr lines:\n",
   );
-  expect(failure.message).toContain("token=[redacted] pass=[redacted]");
+  expect(failure.message).toContain("token=[redacted] pass=[redacted] lower=[redacted]");
+  expect(failure.message).toContain(
+    "authorization: basic [redacted] postgres://[redacted]@db.example/app [redacted]",
+  );
   expect(failure.message).toContain("Authorization: Bearer [redacted]");
   expect(failure.message).not.toContain(token);
   expect(failure.message).not.toContain(passphrase);
   expect(failure.message).not.toContain("abc.def.ghi");
   expect(failure.message).not.toContain("stdout stays out");
-  expect(failure.message).not.toContain("noise 11\n");
-  expect(failure.message).toContain("noise 12\n");
+  expect(failure.message).not.toContain("noise 12\n");
+  expect(failure.message).toContain("noise 13\n");
   expect(Str.split(failure.message, "\n")).toHaveLength(61);
 });
 

@@ -19,8 +19,16 @@ export function decode<S extends Schema.Decoder<unknown, never>>(schema: S, mess
 }
 export const json = decode(Schema.fromJsonString(Schema.Unknown), "Invalid JSON");
 
-const secretName = /TOKEN|SECRET|PASSPHRASE|KEY|PASSWORD/;
-const bearer = /Bearer\s+\S+/g;
+const secretName = /TOKEN|SECRET|PASSPHRASE|KEY|PASSWORD/i;
+// Credentials the environment walk cannot see: authorization headers, URL userinfo, and
+// Google access tokens minted inside the child.
+const credentialPatterns: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(Bearer|Basic)\s+[^\s"',]+/gi, "$1 [redacted]"],
+  [/\b([a-z][a-z\d+.-]*:\/\/)[^\s/@]+@/gi, "$1[redacted]@"],
+  [/\bya29\.[\w.-]+/g, "[redacted]"],
+];
+// Config's provider sizes an array node by its largest numeric name segment.
+const maxArrayKeys = 256;
 // Shorter values ("true", "1") are flags, and redacting them would mangle every line.
 const minSecretLength = 8;
 const stderrTail = 60;
@@ -35,7 +43,7 @@ const secretLines = (name: string, value: string | undefined) =>
 
 const childKeys = (node: ConfigProvider.Node | undefined): ReadonlyArray<string> => {
   if (node?._tag === "Record") return [...node.keys];
-  return node?._tag === "Array" ? Arr.makeBy(node.length, String) : [];
+  return node?._tag === "Array" ? Arr.makeBy(Math.min(node.length, maxArrayKeys), String) : [];
 };
 
 // Walks the environment through Config's provider, which splits names on "_".
@@ -64,7 +72,7 @@ const argumentSecrets = (args: ReadonlyArray<string>) =>
     return fields === null ? [] : secretLines(fields[1] ?? "", fields[2]);
   });
 
-/** Redacts secret environment and `NAME=value` argument values, and bearer credentials. */
+/** Redacts secret environment and `NAME=value` argument values, and inline credentials. */
 export const makeRedactor = Effect.fn(function* (args: ReadonlyArray<string>) {
   const provider = yield* ConfigProvider.ConfigProvider;
   const secrets = Arr.sort(
@@ -72,10 +80,11 @@ export const makeRedactor = Effect.fn(function* (args: ReadonlyArray<string>) {
     Order.mapInput(Order.Number, (value: string) => -value.length),
   );
   return (line: string) =>
-    Str.replace(
-      bearer,
-      "Bearer [redacted]",
-    )(Arr.reduce(secrets, line, (text, secret) => Str.replaceAll(text, secret, "[redacted]")));
+    Arr.reduce(
+      credentialPatterns,
+      Arr.reduce(secrets, line, (text, secret) => Str.replaceAll(text, secret, "[redacted]")),
+      (text, [pattern, replacement]) => Str.replace(pattern, replacement)(text),
+    );
 });
 
 const drainStderr = (
