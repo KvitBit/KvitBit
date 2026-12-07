@@ -21,6 +21,8 @@ const fiveThousandPattern = /5,000\.00/;
 const threeThousandPattern = /3,000\.00/;
 const partialRowPattern = /Partial deposit/;
 const fullRowPattern = /Settled in full/;
+// The share link the API issues is the `/s/<token>` bearer URL.
+const shareUrlPathPattern = /^\/s\/v1\.[\w-]{8,}$/;
 const REMINDER_OFFSETS = [3, 10, 30] as const;
 const SettlementSchema = Schema.Struct({ settlement: Schema.String });
 const ShareSchema = Schema.Struct({ share: Schema.Struct({ url: Schema.String }) });
@@ -303,7 +305,7 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
           sendInvoiceAndAwaitAutoReminder(lane));
       await test.step("7.1 record a partial payment in the UI and see the settlement recalculated", () =>
         recordPartialPayment(lane));
-      expect(new URL(shareUrl, env.baseUrl).pathname).toContain("/i/");
+      expect(new URL(shareUrl, env.baseUrl).pathname).toMatch(shareUrlPathPattern);
       await test.step("7.4 send a manual reminder from the dialog (E06 shows the remaining amount)", () =>
         sendManualReminder(lane, shareUrl));
       await test.step("7.2 remove the payment with a reason", () => removePayment(lane));

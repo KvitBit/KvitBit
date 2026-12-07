@@ -16,7 +16,8 @@ const env = loadE2EEnvironment();
 const svgDataUrlPattern = /^data:image\/svg\+xml/;
 const pdfFilenamePattern = /\.pdf$/i;
 const nonDigitPattern = /\D/g;
-const shareUrlPathPattern = /^\/i\/[\w-]{8,}$/;
+// The API hands out the bearer link as `/s/<token>`; the web page serves the same token at `/i/<token>`.
+const shareUrlPathPattern = /^\/s\/v1\.[\w-]{8,}$/;
 const dueDatePattern = /^\d{8}$/;
 const grossPattern = /12[,\s]?100[.,]00/;
 const viewedRowPattern = /^Viewed · /;
@@ -37,6 +38,9 @@ const sharePanelUrl = (lane: Lane, tab: "share" | "history"): string =>
   `/w/${lane.ws.slug}/documents/${lane.doc.id}?tab=${tab}`;
 
 const tokenOf = (url: string): string => new URL(url, env.baseUrl).pathname.split("/").at(-1) ?? "";
+
+/** The anonymous web page route (`/i/<token>`) for a share URL, relative to the configured base URL. */
+const webSharePath = (url: string): string => `/i/${tokenOf(url)}`;
 
 const shareUrlField = (page: Page): Locator =>
   page.locator('[data-slot="share-url"] [data-feedback-private]');
@@ -76,7 +80,9 @@ const copyShareLink = async (lane: Lane, shareUrl: string) => {
 
 /** Opening the link as its issuer shows the preview banner, and the view is not counted. */
 const viewAsIssuer = async (lane: Lane, shareUrl: string) => {
-  await lane.issuerPage.goto(shareUrl, { waitUntil: "domcontentloaded" });
+  await lane.issuerPage.goto(new URL(shareUrl, env.baseUrl).pathname, {
+    waitUntil: "domcontentloaded",
+  });
   await expect(lane.issuerPage.getByRole("heading", { level: 1 })).toContainText(lane.doc.number);
   await expect(
     lane.issuerPage.getByText("You are viewing your own document. Views are not counted."),
@@ -86,7 +92,7 @@ const viewAsIssuer = async (lane: Lane, shareUrl: string) => {
 /** 8.2–8.3: the public page shows the document, bank details and a decodable QR Platba. */
 const viewAsRecipient = async (lane: Lane, shareUrl: string) => {
   const page = lane.recipientPage;
-  await page.goto(shareUrl, { waitUntil: "domcontentloaded" });
+  await page.goto(webSharePath(shareUrl), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1 })).toContainText(lane.doc.number);
   await expect(page.getByText("You are viewing your own document")).toBeHidden();
   const bankDetails = page.getByLabel("Payment details");
@@ -144,14 +150,19 @@ const expectTrackedActivity = async (lane: Lane) => {
   ).toHaveCount(1);
 };
 
+const expectGone = async (lane: Lane, path: string) => {
+  await lane.recipientPage.goto(path, { waitUntil: "domcontentloaded" });
+  await expect(lane.recipientPage.getByRole("heading", { level: 1 })).toHaveText(GONE_TITLE);
+};
+
 /** 8.5: revoking from the UI retires the old token for recipients and the public API (P15). */
 const revokeViaUi = async (lane: Lane, shareUrl: string) => {
   await openShareTab(lane);
   await lane.issuerPage.getByRole("button", { name: "Revoke link" }).click();
   await expect(lane.issuerPage.getByText("No active share link yet.")).toBeVisible();
 
-  await lane.recipientPage.goto(shareUrl, { waitUntil: "domcontentloaded" });
-  await expect(lane.recipientPage.getByRole("heading", { level: 1 })).toHaveText(GONE_TITLE);
+  await expectGone(lane, webSharePath(shareUrl));
+  await expectGone(lane, new URL(shareUrl, env.baseUrl).pathname);
   const apiCheck = await lane.recipientPage.request.get(`/api/v1/share/${tokenOf(shareUrl)}`);
   expect([404, 410]).toContain(apiCheck.status());
 
@@ -170,14 +181,13 @@ const regenerateViaUi = async (lane: Lane, revokedUrl: string) => {
   const replacement = await readShareUrl(lane);
   expect(tokenOf(replacement)).not.toBe(tokenOf(revokedUrl));
 
-  await lane.recipientPage.goto(replacement, { waitUntil: "domcontentloaded" });
+  await lane.recipientPage.goto(webSharePath(replacement), { waitUntil: "domcontentloaded" });
   await expect(lane.recipientPage.getByRole("heading", { level: 1 })).toContainText(
     lane.doc.number,
   );
   await expect(lane.recipientPage.getByRole("img", { name: "QR Platba" })).toBeVisible();
 
-  await lane.recipientPage.goto(revokedUrl, { waitUntil: "domcontentloaded" });
-  await expect(lane.recipientPage.getByRole("heading", { level: 1 })).toHaveText(GONE_TITLE);
+  await expectGone(lane, webSharePath(revokedUrl));
 };
 
 const grantClipboard = (ctx: BrowserContext) =>
