@@ -54,6 +54,7 @@ const senderLayer = (enabled: boolean) =>
     Effect.map(CapturePush, (capture) =>
       PushSender.of({
         enabled,
+        transports: { fcm: enabled, webPush: enabled },
         vapidPublicKey: null,
         send: Effect.fn("PushSender.send")(function* (message, opts) {
           const failure = yield* Ref.modify(capture.failures, (q) => [q[0], q.slice(1)]);

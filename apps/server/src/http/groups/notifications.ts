@@ -118,7 +118,11 @@ const pushHandlers = (devices: PushDevices["Service"], sender: PushSender["Servi
   sendTest: ({ params }: { readonly params: { readonly id: PushDeviceId } }) =>
     Effect.flatMap(CurrentPrincipal, (p) => devices.sendTest(p.userId, params.id, p.locale)),
   vapidPublicKey: () =>
-    Effect.succeed({ enabled: sender.enabled, publicKey: sender.vapidPublicKey }),
+    Effect.succeed({
+      enabled: sender.enabled,
+      publicKey: sender.vapidPublicKey,
+      transports: sender.transports,
+    }),
 });
 
 export const NotificationsGroupLive = HttpApiBuilder.group(

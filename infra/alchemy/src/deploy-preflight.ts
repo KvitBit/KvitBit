@@ -36,6 +36,18 @@ export type BotProtectionMode = (typeof BOT_PROTECTION_MODES)[number];
 
 export const PROD_BOT_PROTECTION_MODES = ["altcha"] as const;
 
+export const PUSH_MODES = [
+  "disabled",
+  "console",
+  "capture",
+  "fcm",
+  "web-push",
+  "fcm+web-push",
+] as const;
+export type PushMode = (typeof PUSH_MODES)[number];
+
+export const ALCHEMY_PROD_PUSH_MODES = ["disabled", "fcm"] as const;
+
 export const DEPLOY_MODES = [
   "normal",
   "bootstrap_foundation",
@@ -334,6 +346,10 @@ export const isBotProtectionMode = Schema.is(Schema.Literals(BOT_PROTECTION_MODE
 
 export const isProdBotProtectionMode = Schema.is(Schema.Literals(PROD_BOT_PROTECTION_MODES));
 
+export const isPushMode = Schema.is(Schema.Literals(PUSH_MODES));
+
+export const isAlchemyProdPushMode = Schema.is(Schema.Literals(ALCHEMY_PROD_PUSH_MODES));
+
 export const isForbiddenOptOutPrefixKey = (key: string): boolean =>
   FORBIDDEN_OPT_OUT_PATTERN.test(key);
 
@@ -623,6 +639,14 @@ const validateProductionModes = (
     return failPreflight(
       "KVITBIT_BOT_PROTECTION_MODE",
       `Non-production or invalid KVITBIT_BOT_PROTECTION_MODE='${botProtectionMode}' is forbidden in production deploys (expected altcha).`,
+    );
+  }
+
+  const pushMode = trimOptional(env["KVITBIT_PUSH_MODE"]);
+  if (pushMode !== undefined && !isAlchemyProdPushMode(pushMode)) {
+    return failPreflight(
+      "KVITBIT_PUSH_MODE",
+      `Unsupported or non-production KVITBIT_PUSH_MODE='${pushMode}' in GCP production deploys (expected disabled or fcm).`,
     );
   }
   return { ok: true, emailMode };

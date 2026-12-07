@@ -11,15 +11,17 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import type { NativePush, PushPermission } from "./native-push";
+import type { usePushEnrollment } from "./push-enrollment-context";
 import { PushEnrollmentProvider } from "./push-enrollment-provider";
 import type { usePushDevices } from "./use-push-devices";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const { PushDevicesProbe } = await import("../../testing/notification-probes");
+const { PushDevicesProbe, PushEnrollmentProbe } = await import("../../testing/notification-probes");
 type Devices = ReturnType<typeof usePushDevices>;
 
 const PUSH_PATH = "/api/v1/account/push-devices";
+const VAPID_PATH = "/api/v1/push/vapid-public-key";
 const EXISTING_ID = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
 const ANDROID_ID = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000d1");
 const ROTATED_ID = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000d2");
@@ -104,11 +106,18 @@ describe("push enrollment against a stub API", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let latest: Devices | undefined;
+  let latestEnrollment: ReturnType<typeof usePushEnrollment> | undefined;
   let deviceIds = new Set<PushDeviceId>();
+  let fcmEnabled = true;
+  let revokeFails = false;
   let accountId = 0;
   const current = (): Devices => {
     if (latest === undefined) throw new Error("push devices not rendered");
     return latest;
+  };
+  const currentEnrollment = () => {
+    if (latestEnrollment === undefined) throw new Error("push enrollment not rendered");
+    return latestEnrollment;
   };
 
   beforeAll(() => {
@@ -121,6 +130,13 @@ describe("push enrollment against a stub API", () => {
           Option.map(decodeRegistration(body), (decoded) => decoded.token),
         );
         hits.push({ method: req.method, path, body, token });
+        if (req.method === "GET" && path === VAPID_PATH) {
+          return Response.json({
+            enabled: true,
+            publicKey: "BVAPIDPUBLICKEY",
+            transports: { fcm: fcmEnabled, webPush: true },
+          });
+        }
         if (req.method === "POST" && path === PUSH_PATH) {
           const id = idForToken(token ?? "");
           deviceIds.add(id);
@@ -130,6 +146,7 @@ describe("push enrollment against a stub API", () => {
           return Response.json({ devices: Arr.map([...deviceIds], androidView) });
         }
         if (req.method === "DELETE") {
+          if (revokeFails) return Response.json({ _tag: "Unavailable" }, { status: 503 });
           const id = Arr.findFirst(
             [ANDROID_ID, ROTATED_ID, EXISTING_ID],
             (key) => path === `${PUSH_PATH}/${key}`,
@@ -146,8 +163,11 @@ describe("push enrollment against a stub API", () => {
   beforeEach(() => {
     hits.length = 0;
     deviceIds = new Set();
+    fcmEnabled = true;
+    revokeFails = false;
     accountId++;
     latest = undefined;
+    latestEnrollment = undefined;
   });
   afterEach(async () => {
     // Unmount between tests so enrollment state from one test cannot leak into the next.
@@ -166,6 +186,11 @@ describe("push enrollment against a stub API", () => {
       <TestProviders>
         <ApiProvider token="tok" origin={server.url.origin}>
           <PushEnrollmentProvider push={push} accountId={String(accountId)}>
+            <PushEnrollmentProbe
+              sink={(enrollment) => {
+                latestEnrollment = enrollment;
+              }}
+            />
             <PushDevicesProbe
               key={screenKey}
               loaded={loaded}
@@ -397,5 +422,61 @@ describe("push enrollment against a stub API", () => {
       label: "unsubscribe",
     });
     expect(fake.watched()).toBe(false);
+  });
+
+  test("skips enrollment when the server exposes web-push only (transports.fcm is false)", async () => {
+    fcmEnabled = false;
+    const fake = fakePush("granted", TOKEN_1);
+    await render(fake.push);
+
+    current().enroll();
+    await waitForRender({
+      check: () => !current().enrolling && Arr.some(hits, (h) => h.path === VAPID_PATH),
+      attempts: 50,
+      label: "vapid check",
+    });
+    expect(fake.calls.prompted).toBe(0);
+    expect(postedTokens()).toEqual([]);
+  });
+
+  test("revokeCurrent revokes the enrolled device on sign-out and tolerates server failure", async () => {
+    const fake = fakePush("granted", TOKEN_1);
+    await render(fake.push);
+
+    current().enroll();
+    await waitForRender({
+      check: () => current().registered.length === 1,
+      attempts: 50,
+      label: "enroll",
+    });
+
+    await Effect.runPromise(currentEnrollment().revokeCurrent());
+    await waitForRender({
+      check: () => current().registered.length === 0,
+      attempts: 50,
+      label: "cleared after revoke",
+    });
+    const revoked = Arr.filter(
+      hits,
+      (hit) => hit.method === "DELETE" && hit.path === `${PUSH_PATH}/${ANDROID_ID}`,
+    );
+    expect(revoked).toHaveLength(1);
+    expect(deviceIds.has(ANDROID_ID)).toBe(false);
+
+    // Re-enroll, fail DELETE with 503, and verify revokeCurrent still resolves cleanly.
+    current().enroll();
+    await waitForRender({
+      check: () => current().registered.length === 1,
+      attempts: 50,
+      label: "re-enroll",
+    });
+    revokeFails = true;
+    await Effect.runPromise(currentEnrollment().revokeCurrent());
+    await waitForRender({
+      check: () => current().registered.length === 0,
+      attempts: 50,
+      label: "cleared after failed revoke",
+    });
+    expect(current().registered).toEqual([]);
   });
 });

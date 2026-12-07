@@ -2858,8 +2858,8 @@ describe("verify-deploy-config: push configuration", () => {
     const transport = SPEC_FCM.has(mode) || SPEC_WEB.has(mode);
     if (key === "short" || (transport && key === "absent")) return false;
     if (SPEC_FCM.has(mode)) {
-      if (fcm === "absent" || fcm === "invalid") return false;
-      if (fcm === "no_project" && project === "absent") return false;
+      if (fcm === "invalid") return false;
+      if ((fcm === "absent" || fcm === "no_project") && project === "absent") return false;
     }
     if (SPEC_WEB.has(mode) && vapid !== "valid") return false;
     // VAPID keys are optional elsewhere but, once a public key is given, must be complete and valid.
@@ -2999,6 +2999,10 @@ describe("verify-deploy-config: push configuration", () => {
             ),
           );
           expect(sender.enabled, label).toBe(mode !== "disabled");
+          expect(sender.transports, label).toEqual({
+            fcm: mode === "console" || mode === "capture" || SPEC_FCM.has(mode),
+            webPush: mode === "console" || mode === "capture" || SPEC_WEB.has(mode),
+          });
           expect(sender.vapidPublicKey, label).toBe(SPEC_WEB.has(mode) ? m.vapid.publicKey : null);
           // Without a key only production refuses to encrypt (development key elsewhere).
           const cipherWorks = key === "valid" || env !== "production";
@@ -3011,6 +3015,120 @@ describe("verify-deploy-config: push configuration", () => {
     // 5 envs x 6 modes x 2 key states, minus production console/capture (4) and
     // keyless transports (5 envs x 3 modes).
     expect(built).toBe(60 - 4 - 15);
+
+    // Production ADC path: projectId without static service-account JSON builds an FCM sender.
+    const adcResolved = resolvePushConfig("production", {
+      mode: "fcm",
+      tokenKey: VALID_KEY,
+      fcmProjectId: "kvitbit-prod",
+    });
+    expect(adcResolved.ok).toBe(true);
+    if (!adcResolved.ok) return;
+    const adcSender = await Effect.runPromise(
+      Effect.service(PushSender).pipe(
+        Effect.provide(makePushLayers({ env: "production", resolved: adcResolved.value })),
+        Effect.scoped,
+      ),
+    );
+    expect(adcSender.enabled).toBe(true);
+    expect(adcSender.transports).toEqual({ fcm: true, webPush: false });
+    expect(adcSender.vapidPublicKey).toBeNull();
+  });
+
+  test("Alchemy and deploy preflight push modes preserve cross-layer soundness", async () => {
+    const alchemyModes = ["absent", ...PUSH_MODES, "apns"] as const;
+    const basePreflightEnv = {
+      KVITBIT_STAGE: "prod",
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      APP_ORIGIN: "https://kvitbit.com",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+      KVITBIT_EMAIL_MODE: "resend",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BOT_PROTECTION_MODE: "altcha",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    } satisfies Record<string, string>;
+    for (const mode of alchemyModes) {
+      const env = {
+        ...basePreflightEnv,
+        KVITBIT_PUSH_MODE: mode === "absent" ? undefined : mode,
+      };
+      const expectedProd = mode === "absent" || mode === "disabled" || mode === "fcm";
+      const preflight = validateDeployPreflight(env);
+      expect(preflight.ok, `preflight pushMode=${mode}`).toBe(expectedProd);
+      if (!preflight.ok) continue;
+
+      const loaded = await Effect.runPromise(
+        loadStackConfig.pipe(
+          Effect.provide(
+            makeStackEnvLayer({
+              KVITBIT_STAGE: "prod",
+              KVITBIT_GCP_PROJECT_ID: "kvitbit-prod",
+              KVITBIT_GCP_PROJECT_NUMBER: "449188423567",
+              KVITBIT_GCP_REGION: "europe-west3",
+              KVITBIT_GCP_ZONE: "europe-west3-a",
+              KVITBIT_ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+              KVITBIT_IMAGE_DIGEST:
+                "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              KVITBIT_APP_ORIGIN: "https://kvitbit.com",
+              KVITBIT_EMAIL_MODE: "resend",
+              KVITBIT_EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+              KVITBIT_BLOB_DRIVER: "gcs",
+              KVITBIT_BOT_PROTECTION_MODE: "altcha",
+              KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+              KVITBIT_ENABLE_RESEND_SECRET: "true",
+              KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+              KVITBIT_PUSH_MODE: mode === "absent" ? undefined : mode,
+            }),
+          ),
+        ),
+      );
+      const serverEnv = Object.fromEntries([
+        ...serverPlainEnv({
+          config: loaded,
+          buckets: {
+            blobsBucket: loaded.blobsBucket,
+            mobileAssetsBucket: loaded.mobileAssetsBucket,
+          },
+        }).map((v) => [v.name, v.value] as const),
+        ...serverSecretEnv(loaded).map(
+          (v) =>
+            [
+              v.name,
+              v.name === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY" ? VALID_KEY : "synthetic-secret",
+            ] as const,
+        ),
+      ]);
+      const runnerConfig = buildRunnerWorkerConfig({ config: loaded });
+      const runnerEnv = Object.fromEntries([
+        ...runnerConfig.plainEnv.map((v) => [v.name, v.value] as const),
+        ...runnerConfig.secrets.map(
+          (v) =>
+            [
+              v.environmentVariable,
+              v.environmentVariable === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : "synthetic-secret",
+            ] as const,
+        ),
+      ]);
+      expect(
+        validateServerRuntimeEnv(serverEnv, "server").ok,
+        `cross-layer server pushMode=${mode}`,
+      ).toBe(true);
+      expect(
+        validateServerRuntimeEnv(runnerEnv, "worker").ok,
+        `cross-layer worker pushMode=${mode}`,
+      ).toBe(true);
+    }
   });
 });
 

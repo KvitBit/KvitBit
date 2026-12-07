@@ -134,11 +134,19 @@ describe("push devices (session only)", () => {
   test("VAPID key reports the transport state", async () => {
     await start(true);
     const on = await call("/push/vapid-public-key");
-    expect(await on.json()).toEqual({ enabled: true, publicKey: "BVAPIDPUBLICKEY" });
+    expect(await on.json()).toEqual({
+      enabled: true,
+      publicKey: "BVAPIDPUBLICKEY",
+      transports: { fcm: true, webPush: true },
+    });
     await h.dispose();
     await start(false);
     const off = await call("/push/vapid-public-key");
-    expect(await off.json()).toEqual({ enabled: false, publicKey: null });
+    expect(await off.json()).toEqual({
+      enabled: false,
+      publicKey: null,
+      transports: { fcm: false, webPush: false },
+    });
   });
 
   test("a Web Push endpoint outside the known push services is 422", async () => {

@@ -6,6 +6,7 @@ import {
   decodePushTokenKey,
   disabledPushSender,
   encryptAes128gcm,
+  FCM_METADATA_TOKEN_URL,
   importVapidKey,
   layerPushTokenCipher,
   makeCapturePushSender,
@@ -402,6 +403,60 @@ describe("FcmPushSender", () => {
     expect(classifyFcmStatus({ status: 400, body })._tag).toBe("PushTokenInvalid");
     expect(classifyFcmStatus({ status: 429, body: "" })._tag).toBe("PushNotAccepted");
   });
+
+  test("ADC path fetches metadata token with firebase.messaging scope, caches it, and refreshes after 401", async () => {
+    let tokenCalls = 0;
+    let sendCalls = 0;
+    const seen: Array<Seen> = [];
+    const client = fakeClient((url) => {
+      if (url === FCM_METADATA_TOKEN_URL) {
+        tokenCalls++;
+        return {
+          status: 200,
+          body: toJson({ access_token: `ya29.adc-${tokenCalls}`, expires_in: 3600 }),
+        };
+      }
+      sendCalls++;
+      if (sendCalls === 2)
+        return { status: 401, body: toJson({ error: { status: "UNAUTHENTICATED" } }) };
+      return { status: 200, body: toJson({ name: `projects/kvitbit-prod/messages/${sendCalls}` }) };
+    }, seen);
+
+    const sender = await Effect.runPromise(
+      makeFcmPushSender({ projectId: "kvitbit-prod" }).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      ),
+    );
+    expect(sender.enabled).toBe(true);
+    expect(sender.transports).toEqual({ fcm: true, webPush: false });
+
+    const first = await Effect.runPromiseExit(
+      sender.send(push({ platform: "android_fcm", token: "fcm-tok" }), { idempotencyKey: "k-1" }),
+    );
+    const rejected = await Effect.runPromiseExit(
+      sender.send(push({ platform: "android_fcm", token: "fcm-tok" }), { idempotencyKey: "k-2" }),
+    );
+    const recovered = await Effect.runPromiseExit(
+      sender.send(push({ platform: "android_fcm", token: "fcm-tok" }), { idempotencyKey: "k-3" }),
+    );
+
+    expect(Exit.isSuccess(first)).toBe(true);
+    expect(rejected.pipe(failureTags)).toEqual(["PushNotAccepted"]);
+    expect(Exit.isSuccess(recovered)).toBe(true);
+
+    const metaCalls = Arr.filter(seen, (c) => c.url === FCM_METADATA_TOKEN_URL);
+    expect(metaCalls).toHaveLength(2);
+    expect(header(metaCalls[0], "metadata-flavor")).toBe("Google");
+    expect(FCM_METADATA_TOKEN_URL).toContain(
+      "scopes=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Ffirebase.messaging",
+    );
+
+    const sends = Arr.filter(seen, (c) => Str.includes("/messages:send")(c.url));
+    expect(sends).toHaveLength(3);
+    expect(header(sends[0], "authorization")).toBe("Bearer ya29.adc-1");
+    expect(header(sends[1], "authorization")).toBe("Bearer ya29.adc-1");
+    expect(header(sends[2], "authorization")).toBe("Bearer ya29.adc-2");
+  });
 });
 
 describe("routing, capture and disabled senders", () => {
@@ -420,11 +475,15 @@ describe("routing, capture and disabled senders", () => {
     const fcm = await run(makeCapturePushSender());
     const router = makeRoutingPushSender({ fcm, webPush: web });
     expect(router.vapidPublicKey).toBe("VAPIDPUB");
+    expect(router.transports).toEqual({ fcm: true, webPush: true });
     await run(router.send(push(), { idempotencyKey: "a" }));
     await run(router.send(push({ platform: "ios_apns", token: "t" }), { idempotencyKey: "b" }));
     expect(await keys(web)).toEqual(["a"]);
     expect(await keys(fcm)).toEqual(["b"]);
     const onlyFcm = makeRoutingPushSender({ fcm });
+    expect(onlyFcm.transports).toEqual({ fcm: true, webPush: false });
+    const onlyWeb = makeRoutingPushSender({ webPush: web });
+    expect(onlyWeb.transports).toEqual({ fcm: false, webPush: true });
     const exit = await Effect.runPromiseExit(onlyFcm.send(push(), { idempotencyKey: "c" }));
     expect(exit.pipe(failureTags)).toEqual(["PushNotAccepted"]);
   });
@@ -436,6 +495,7 @@ describe("routing, capture and disabled senders", () => {
     expect(a).toEqual(b);
     expect(await run(cap.captured)).toHaveLength(1);
     expect(disabledPushSender.enabled).toBe(false);
+    expect(disabledPushSender.transports).toEqual({ fcm: false, webPush: false });
     expect(disabledPushSender.vapidPublicKey).toBeNull();
   });
 });

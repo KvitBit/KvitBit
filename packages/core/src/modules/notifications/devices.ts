@@ -78,9 +78,15 @@ interface Deps {
   readonly ids: IdGenerator["Service"];
 }
 
+const transportEnabledForPlatform = (
+  sender: PushSender["Service"],
+  platform: PushDeviceRegistration["platform"],
+): boolean =>
+  sender.enabled && (platform === "web_push" ? sender.transports.webPush : sender.transports.fcm);
+
 const registerOp = ({ repo, sender, cipher, ids }: Deps) =>
   Effect.fn("PushDevices.register")(function* (userId: UserId, input: PushDeviceRegistration) {
-    if (!sender.enabled) return yield* pushDisabled;
+    if (!transportEnabledForPlatform(sender, input.platform)) return yield* pushDisabled;
     const tokenHash = yield* cipher.hash(input.token);
     const tokenCiphertext = yield* cipher.encrypt(input.token);
     const id = yield* Effect.provideService(newId(PushDeviceId.make), IdGenerator, ids);

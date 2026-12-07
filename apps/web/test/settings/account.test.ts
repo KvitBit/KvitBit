@@ -359,7 +359,7 @@ describe("Account & Security page (Screen 22)", () => {
       withPrefs,
       Account.Message.GotPushStatus({
         seq: seqOf(started.model.push.status),
-        data: { enabled: false, publicKey: null },
+        data: { enabled: false, publicKey: null, transports: { fcm: false, webPush: false } },
       }),
       ctx,
     ).model;
@@ -371,7 +371,7 @@ describe("Account & Security page (Screen 22)", () => {
       withPrefs,
       Account.Message.GotPushStatus({
         seq: seqOf(started.model.push.status),
-        data: { enabled: true, publicKey: "BPk" },
+        data: { enabled: true, publicKey: "BPk", transports: { fcm: false, webPush: true } },
       }),
       ctx,
     ).model;

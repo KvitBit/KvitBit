@@ -170,6 +170,11 @@ export class PushSender extends Context.Service<
   PushSender,
   {
     readonly enabled: boolean;
+    /** Which concrete push transports are configured on this server. */
+    readonly transports: {
+      readonly fcm: boolean;
+      readonly webPush: boolean;
+    };
     /** Web Push VAPID public key, when the web_push transport is configured. */
     readonly vapidPublicKey: string | null;
     readonly send: (

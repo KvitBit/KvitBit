@@ -70,6 +70,33 @@ const posthogPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar>
         { name: "KVITBIT_POSTHOG_HOST", value: config.posthogHost ?? DEFAULT_POSTHOG_HOST },
       ];
 
+const pushPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> => {
+  const vars: Array<PlainEnvVar> = [];
+  if (config.pushMode !== undefined) {
+    vars.push({ name: "KVITBIT_PUSH_MODE", value: config.pushMode });
+  }
+  if (config.pushMode === "fcm") {
+    vars.push({ name: "KVITBIT_FCM_PROJECT_ID", value: config.fcmProjectId ?? config.projectId });
+  }
+  return vars;
+};
+
+const optionalServerPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> => {
+  const optional: ReadonlyArray<readonly [string, string | undefined]> = [
+    ["APP_ORIGIN", config.appOrigin],
+    ["KVITBIT_EMAIL_MODE", config.emailMode],
+    ["EMAIL_FROM", config.emailFrom],
+    ["KVITBIT_BOT_PROTECTION_MODE", config.botProtectionMode],
+    ["KVITBIT_ANDROID_ASSETLINKS_SHA256", config.androidAssetlinksSha256],
+    ["WEBMCP_ORIGIN_TRIAL_TOKENS", config.webmcpOriginTrialTokens],
+    ["KVITBIT_FEEDBACK_GITHUB_REPO", config.feedbackGitHubRepo],
+    ["KVITBIT_FEEDBACK_OWNER_EMAILS", config.feedbackOwnerEmails],
+  ];
+  return Arr.filterMap(optional, ([name, value]) =>
+    value === undefined ? Result.failVoid : Result.succeed({ name, value }),
+  );
+};
+
 export const serverPlainEnv = ({
   config,
   buckets,
@@ -81,7 +108,7 @@ export const serverPlainEnv = ({
   };
 }): ReadonlyArray<PlainEnvVar> => {
   const blobDriver = config.blobDriver ?? "gcs";
-  const vars: Array<PlainEnvVar> = [
+  return [
     { name: "NODE_ENV", value: "production" },
     { name: "KVITBIT_ENV", value: kvitbitEnvForStage(config.stage) },
     { name: "KVITBIT_EDGE_PROVIDER", value: config.edge?.provider ?? "gcp" },
@@ -102,37 +129,9 @@ export const serverPlainEnv = ({
     { name: "KVITBIT_MOBILE_STORAGE_DIR", value: KVITBIT_IMAGE_PATHS.mobileStorageDir },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...pushPlainEnv(config),
+    ...optionalServerPlainEnv(config),
   ];
-
-  if (config.appOrigin !== undefined) {
-    vars.push({ name: "APP_ORIGIN", value: config.appOrigin });
-  }
-  if (config.emailMode !== undefined) {
-    vars.push({ name: "KVITBIT_EMAIL_MODE", value: config.emailMode });
-  }
-  if (config.emailFrom !== undefined) {
-    vars.push({ name: "EMAIL_FROM", value: config.emailFrom });
-  }
-  if (config.botProtectionMode !== undefined) {
-    vars.push({ name: "KVITBIT_BOT_PROTECTION_MODE", value: config.botProtectionMode });
-  }
-  if (config.androidAssetlinksSha256 !== undefined) {
-    vars.push({
-      name: "KVITBIT_ANDROID_ASSETLINKS_SHA256",
-      value: config.androidAssetlinksSha256,
-    });
-  }
-  if (config.webmcpOriginTrialTokens !== undefined) {
-    vars.push({ name: "WEBMCP_ORIGIN_TRIAL_TOKENS", value: config.webmcpOriginTrialTokens });
-  }
-  if (config.feedbackGitHubRepo !== undefined) {
-    vars.push({ name: "KVITBIT_FEEDBACK_GITHUB_REPO", value: config.feedbackGitHubRepo });
-  }
-  if (config.feedbackOwnerEmails !== undefined) {
-    vars.push({ name: "KVITBIT_FEEDBACK_OWNER_EMAILS", value: config.feedbackOwnerEmails });
-  }
-
-  return vars;
 };
 
 export const serverSecretEnv = (config: KvitbitStackConfig): ReadonlyArray<SecretEnvVar> =>
@@ -169,6 +168,7 @@ export const runnerPlainEnv = ({
     { name: "KVITBIT_SHARE_KEY_VERSION", value: String(config.shareKeyVersion) },
     ...posthogPlainEnv(config),
     ...secretsPlainEnv(config),
+    ...pushPlainEnv(config),
   ];
 
   if (config.appOrigin !== undefined) {

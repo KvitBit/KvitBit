@@ -255,7 +255,12 @@ export const makeWebPushSender = (
       };
     });
 
-    return PushSender.of({ enabled: true, vapidPublicKey: config.publicKey, send });
+    return PushSender.of({
+      enabled: true,
+      transports: { fcm: false, webPush: true },
+      vapidPublicKey: config.publicKey,
+      send,
+    });
   });
 
 export const layerWebPush = (

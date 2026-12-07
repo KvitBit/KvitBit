@@ -3,6 +3,7 @@ import { PushDeviceId } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -21,6 +22,8 @@ export const EnrollmentContext = createContext<ReturnType<typeof useEnrollment>>
   enrolling: false,
   enroll: noop,
   forget: () => Effect.void,
+  revokeCurrent: () => Effect.void,
+  clearLocal: () => Effect.void,
   openSettings: noop,
   registered: [],
   removed: new Set(),
@@ -116,41 +119,44 @@ export function useEnrollment({
     [api, session, update],
   );
 
-  const enroll = useCallback(() => {
-    if (session.state.permission === "unsupported" || session.state.enrolling) return;
-    update({ enrolling: true, error: null });
-    const request = Effect.gen(function* () {
-      const permission = yield* push.requestPermission;
-      update({ permission });
-      if (permission !== "granted") return;
-      const token = yield* push.getToken;
-      yield* register(token);
-    });
-    forkEnrollment(
-      session,
-      request.pipe(
-        Effect.catch(() => Effect.sync(nativeError)),
-        Effect.ensuring(Effect.sync(() => update({ enrolling: false }))),
-      ),
-    );
-  }, [push, register, session, update, nativeError]);
+  const enroll = useCallback(
+    () => startEnrollment({ api, push, register, session, update, nativeError }),
+    [api, push, register, session, update, nativeError],
+  );
 
   const confirm = useCallback(
     (id: PushDeviceId) => confirmDevice({ api, session, id, update }),
     [api, session, update],
   );
-  useRestoreEnrollment({ push, session, confirm, register, update });
+  useRestoreEnrollment({ api, push, session, confirm, register, update });
   useTokenRotation({ push, session, register, confirm, nativeError });
 
   const forget = useCallback(
     (id: PushDeviceId) => forgetDevice({ id, session, update }),
     [session, update],
   );
+  const revokeCurrent = useCallback(
+    () => revokeCurrentDevice({ api, session, update }),
+    [api, session, update],
+  );
+  const clearLocal = useCallback(
+    () => clearLocalEnrollment({ session, update }),
+    [session, update],
+  );
   const openSettings = useCallback(() => {
     forkFeatureEffect(push.openSettings.pipe(Effect.catch(() => Effect.sync(nativeError))));
   }, [push, nativeError]);
 
-  return { ...session.state, enroll, forget, openSettings, clearError, lock: session.lock };
+  return {
+    ...session.state,
+    enroll,
+    forget,
+    revokeCurrent,
+    clearLocal,
+    openSettings,
+    clearError,
+    lock: session.lock,
+  };
 }
 
 const registerToken = Effect.fn("MobilePush.register")(function* ({
@@ -302,13 +308,107 @@ const confirmDevice = Effect.fn("MobilePush.confirm")(function* ({
   return ids.has(id);
 });
 
+const SIGN_OUT_REVOKE_TIMEOUT = Duration.seconds(5);
+
+function startEnrollment({
+  api,
+  push,
+  register,
+  session,
+  update,
+  nativeError,
+}: {
+  readonly api: ApiRunner;
+  readonly push: NativePush;
+  readonly register: (token: string) => Effect.Effect<void>;
+  readonly session: EnrollmentSession;
+  readonly update: UpdateEnrollment;
+  readonly nativeError: () => void;
+}) {
+  if (session.state.permission === "unsupported" || session.state.enrolling) return;
+  update({ enrolling: true, error: null });
+  const request = Effect.gen(function* () {
+    if (!(yield* isFcmAvailable(api))) return;
+    const permission = yield* push.requestPermission;
+    update({ permission });
+    if (permission !== "granted") return;
+    const token = yield* push.getToken;
+    yield* register(token);
+  });
+  forkEnrollment(
+    session,
+    request.pipe(
+      Effect.catch(() => Effect.sync(nativeError)),
+      Effect.ensuring(Effect.sync(() => update({ enrolling: false }))),
+    ),
+  );
+}
+
+const isFcmAvailable = Effect.fn("MobilePush.isFcmAvailable")(function* (api: ApiRunner) {
+  const result = yield* Effect.promise(() =>
+    api.run((client) => client.notifications.vapidPublicKey()),
+  );
+  return result._tag === "Ok" && result.value.transports.fcm;
+});
+
+/** Clears this device's stored enrollment slot without calling the server (e.g. after deleteAccount). */
+const clearLocalEnrollment = Effect.fn("MobilePush.clearLocal")(function* ({
+  session,
+  update,
+}: {
+  readonly session: EnrollmentSession;
+  readonly update: UpdateEnrollment;
+}) {
+  const previous = session.current?.id;
+  session.current = null;
+  yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
+  if (previous !== undefined) {
+    update({
+      registered: Arr.filter(session.state.registered, (device) => device.id !== previous),
+      removed: new Set([...session.state.removed, previous]),
+    });
+  }
+});
+
+/**
+ * Best-effort revoke of this device's push registration before sign-out invalidates the session.
+ * Never fails or blocks sign-out beyond a short timeout, and always clears the local slot.
+ */
+const revokeCurrentDevice = Effect.fn("MobilePush.revokeCurrent")(function* ({
+  api,
+  session,
+  update,
+}: {
+  readonly api: ApiRunner;
+  readonly session: EnrollmentSession;
+  readonly update: UpdateEnrollment;
+}) {
+  const stored =
+    session.current?.id ??
+    Option.getOrUndefined(
+      Schema.decodeUnknownOption(PushDeviceId)(
+        yield* fromMobilePromise(() => AsyncStorage.getItem(session.slot)).pipe(
+          Effect.orElseSucceed(() => null),
+        ),
+      ),
+    );
+  if (stored !== undefined) {
+    yield* Effect.promise(() =>
+      api.run((client) => client.notifications.revokePushDevice({ params: { id: stored } })),
+    ).pipe(Effect.timeoutOption(SIGN_OUT_REVOKE_TIMEOUT), Effect.ignore);
+  }
+  yield* clearLocalEnrollment({ session, update });
+});
+
 function useRestoreEnrollment({
+  api,
   push,
   session,
   confirm,
   register,
   update,
 }: {
+  readonly api: ApiRunner;
   readonly push: NativePush;
   readonly session: EnrollmentSession;
   readonly confirm: (id: PushDeviceId) => Effect.Effect<boolean>;
@@ -322,6 +422,7 @@ function useRestoreEnrollment({
       const stored = yield* fromMobilePromise(() => AsyncStorage.getItem(session.slot));
       const id = Schema.decodeUnknownOption(PushDeviceId)(stored);
       if (Option.isNone(id) || !(yield* push.hasPermission)) return;
+      if (!(yield* isFcmAvailable(api))) return;
       if (!(yield* confirm(id.value))) return;
       session.current = { id: id.value, token: null };
       update({ permission: "granted" });
@@ -332,5 +433,5 @@ function useRestoreEnrollment({
     return () => {
       restoreFiber.pipe(Fiber.interrupt, forkFeatureEffect);
     };
-  }, [push, session, confirm, register, update]);
+  }, [api, push, session, confirm, register, update]);
 }

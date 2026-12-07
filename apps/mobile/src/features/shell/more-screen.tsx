@@ -46,6 +46,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { NotificationBell } from "../notifications/notification-bell";
+import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
 import { forkFeatureEffect } from "../ui-effect";
 import { filterWorkspaces, hiddenTabItems, roleLabelKey, SETTINGS_NAV_ITEMS } from "./more-model";
@@ -205,6 +206,7 @@ function MoreSettings() {
 export function MoreScreen() {
   const { workspace, reload } = useWorkspace();
   const session = useSession();
+  const pushEnrollment = usePushEnrollment();
   const { t, locale, setLocale, local } = useI18n();
   const overlay = useOverlay();
 
@@ -228,9 +230,12 @@ export function MoreScreen() {
         );
         if (confirmed === false) return;
         setSigningOut(true);
-        yield* Effect.promise(() =>
-          session.auth("/sign-out", { method: "POST" }).catch(() => undefined),
-        ).pipe(
+        yield* pushEnrollment.revokeCurrent().pipe(
+          Effect.andThen(
+            Effect.promise(() =>
+              session.auth("/sign-out", { method: "POST" }).catch(() => undefined),
+            ),
+          ),
           Effect.andThen(Effect.promise(session.clear)),
           Effect.tap(() => Effect.sync(() => navigate({ _tag: "SignIn" }, { replace: true }))),
           Effect.ensuring(Effect.sync(() => setSigningOut(false))),

@@ -39,7 +39,13 @@ const FakeCipher = Layer.succeed(
   }),
 );
 
-const world = (enabled: boolean) =>
+const world = (
+  enabled: boolean,
+  transports: { readonly fcm: boolean; readonly webPush: boolean } = {
+    fcm: enabled,
+    webPush: enabled,
+  },
+) =>
   Effect.gen(function* () {
     const sent = yield* Ref.make<ReadonlyArray<OutboundPush>>([]);
     const mode = yield* Ref.make<Mode>("ok");
@@ -47,6 +53,7 @@ const world = (enabled: boolean) =>
       PushSender,
       PushSender.of({
         enabled,
+        transports,
         vapidPublicKey: null,
         send: Effect.fn("TestPushSender.send")(function* (message: OutboundPush) {
           yield* Ref.update(sent, Arr.append(message));
@@ -188,6 +195,24 @@ describe("PushDevices", () => {
         expect(r13).toEqual({ sent: false });
         const r14 = yield* Ref.get(w.sent);
         expect(r14).toEqual([]);
+      }),
+    ));
+
+  test("register rejects a platform whose transport is not enabled", () =>
+    scoped(
+      Effect.gen(function* () {
+        const w = yield* world(true, { fcm: false, webPush: true });
+        const exit = yield* Effect.exit(w.run(register(OLGA, "tok-fcm")));
+        expect(Exit.isFailure(exit)).toBe(true);
+        const devices = yield* w.run(Effect.service(PushDevices));
+        const webRow = yield* w.run(
+          devices.register(OLGA, {
+            platform: "web_push",
+            token: "tok-web",
+            deviceLabel: "Firefox",
+          }),
+        );
+        expect(webRow.platform).toBe("web_push");
       }),
     ));
 });
