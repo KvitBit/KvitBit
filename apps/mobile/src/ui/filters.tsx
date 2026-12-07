@@ -2,6 +2,7 @@ import * as Arr from "effect/Array";
 import { Check, Search, X } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
@@ -122,6 +123,7 @@ export function FilterSheet(props: {
   readonly testID?: string;
 }) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const bottom = props.placement !== "center";
   const radius = theme.shape.panel + 12;
   return (
@@ -144,11 +146,15 @@ export function FilterSheet(props: {
           testID={props.testID}
           className={cn(
             "max-h-[85%] w-full bg-surface-container-low",
-            bottom ? "max-w-xl self-center pb-2" : "max-w-sm py-2",
+            bottom ? "max-w-xl self-center" : "max-w-sm py-2",
           )}
           style={
             bottom
-              ? { borderTopLeftRadius: radius, borderTopRightRadius: radius }
+              ? {
+                  borderTopLeftRadius: radius,
+                  borderTopRightRadius: radius,
+                  paddingBottom: insets.bottom + 8,
+                }
               : { borderRadius: radius }
           }
         >
