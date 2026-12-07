@@ -116,9 +116,7 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Webhooks.remove": { routes: ["workspaceNotifications.deleteWebhook"] },
   "Webhooks.test": { routes: ["workspaceNotifications.testWebhook"] },
   "PushDevices.list": { routes: ["notifications.listPushDevices"] },
-  "PushDevices.register": {
-    gap: "Wire web push enrollment to the account settings flow.",
-  },
+  "PushDevices.register": { routes: ["notifications.registerPushDevice"] },
   "PushDevices.revoke": { routes: ["notifications.revokePushDevice"] },
   "PushDevices.sendTest": { routes: ["notifications.testPushDevice"] },
 };
