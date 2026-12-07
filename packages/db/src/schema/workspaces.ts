@@ -176,6 +176,8 @@ export const taxRegimePeriods = pgTable(
     workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
     effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
     regime: taxRegime("regime").notNull(),
+    // Array index in the Workspace's history; breaks ties between same-day periods (W2).
+    position: integer("position").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.workspaceId, t.effectiveFrom] })],
