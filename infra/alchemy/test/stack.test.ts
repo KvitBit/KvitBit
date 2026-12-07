@@ -3906,7 +3906,8 @@ test("pushMode=fcm wires env vars, Secret Manager key for server and runner, and
 
   const accessGrants = secretAccessorGrants(loaded);
   expect(
-    Arr.filter(accessGrants, (g) => g.secretId === "kvitbit-prod-push-token-encryption-key").map(
+    Arr.map(
+      Arr.filter(accessGrants, (g) => g.secretId === "kvitbit-prod-push-token-encryption-key"),
       (g) => g.workload,
     ),
   ).toEqual(["server", "runner"]);
