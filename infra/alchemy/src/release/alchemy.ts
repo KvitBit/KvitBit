@@ -167,6 +167,12 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
       if (current !== next && !(yield* edgeCutoverEnabled)) {
         return yield* failure("Changing the edge provider requires an explicit edge cutover");
       }
+      if (
+        current === "cloudflare" &&
+        active.inputs["CLOUDFLARE_ACCOUNT_ID"] !== candidate.inputs["CLOUDFLARE_ACCOUNT_ID"]
+      ) {
+        return yield* failure("Keep the serving Cloudflare account configured through cutback");
+      }
       yield* verify(active);
       yield* runRelease(stage, "plan", candidate, active, true);
     }),
@@ -202,6 +208,7 @@ const runRelease = Effect.fn(function* (
   const overrides = Arr.map(
     Record.toEntries({
       ...replayInputs(release),
+      ...servingCloudflareAccount(release, active, staged),
       CI: "true",
       NO_COLOR: "1",
       KVITBIT_STAGE: stage,
@@ -255,3 +262,18 @@ const refreshGoogleToken = [
   'GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"; export GOOGLE_ACCESS_TOKEN; exec "$@"',
   "kvitbit-alchemy",
 ];
+
+const servingCloudflareAccount = (
+  release: ReleaseManifest,
+  active: ReleaseManifest,
+  staged: boolean,
+): Readonly<Record<string, string>> => {
+  if (
+    !staged ||
+    releaseEdgeProvider(release) !== "gcp" ||
+    releaseEdgeProvider(active) !== "cloudflare"
+  ) {
+    return {};
+  }
+  return { CLOUDFLARE_ACCOUNT_ID: active.inputs["CLOUDFLARE_ACCOUNT_ID"] ?? "" };
+};

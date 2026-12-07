@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type KvitbitEdgeConfig, type KvitbitStackConfig, resourceNames } from "../config";
 import { declareCloudflareRule } from "./cloudflare-rule";
-import { findResendRecord, siteVerificationTxt, unquoteResendTxt } from "./dns";
+import { findResendRecord, formatCloudDnsTxt, siteVerificationTxt, unquoteResendTxt } from "./dns";
 import type { ResendDomain } from "./resend";
 
 const wwwPrefix = /^www\./;
@@ -154,7 +154,11 @@ export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns
     const record = recordsForZone(domain);
     const verification = siteVerificationTxt(domain);
     if (verification !== undefined) {
-      yield* record("SiteVerification", { name: domain, type: "TXT", content: verification });
+      yield* record("SiteVerification", {
+        name: domain,
+        type: "TXT",
+        content: formatCloudDnsTxt(verification),
+      });
     }
     const hosts = edgeZones.get(domain);
     if (hosts !== undefined) {
@@ -218,7 +222,12 @@ const declareCloudflareMailDns = Effect.fnUntraced(function* (
     ["ApexSpf", domain, mail.apexSpfTxt],
     ["Dmarc", `_dmarc.${domain}`, mail.dmarcTxt],
   ] as const) {
-    if (content !== undefined) yield* record(id, { name, type: "TXT", content });
+    if (content !== undefined)
+      yield* record(id, {
+        name,
+        type: "TXT",
+        content: formatCloudDnsTxt(unquoteResendTxt(content)),
+      });
   }
   yield* declareCloudflareResendDns(mail, record, resendRecords);
 });
@@ -267,13 +276,25 @@ const declareCloudflareResendDns = Effect.fnUntraced(function* (
     ["ResendDkim", `resend._domainkey.${domain}`, mail.resendDkimTxt],
     ["ResendSendSpf", send, mail.resendSendSpfTxt],
   ] as const) {
-    const content =
-      resendRecords?.pipe(
-        Output.mapEffect((records) =>
-          findResendRecord({ records, dnsName: `${domain}.`, name: `${name}.`, type: "TXT" }),
-        ),
-        Output.map((entry) => unquoteResendTxt(entry.value)),
-      ) ?? fallback;
+    const content = resendTxtContent({ domain, name, fallback, resendRecords });
     if (content !== undefined) yield* record(id, { type: "TXT", name, content });
   }
 });
+
+const resendTxtContent = ({
+  domain,
+  name,
+  fallback,
+  resendRecords,
+}: {
+  domain: string;
+  name: string;
+  fallback: string | undefined;
+  resendRecords: ResendDomain["records"] | undefined;
+}) =>
+  resendRecords?.pipe(
+    Output.mapEffect((records) =>
+      findResendRecord({ records, dnsName: `${domain}.`, name: `${name}.`, type: "TXT" }),
+    ),
+    Output.map((entry) => formatCloudDnsTxt(unquoteResendTxt(entry.value))),
+  ) ?? (fallback === undefined ? undefined : formatCloudDnsTxt(unquoteResendTxt(fallback)));

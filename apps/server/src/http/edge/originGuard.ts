@@ -2,8 +2,10 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { HttpConfig } from "../config";
+import { internalApiCaller } from "./internalCaller";
 import { hasOriginSecret } from "./originSecret";
 
 const forbidden = HttpServerResponse.empty({
@@ -17,11 +19,14 @@ export const OriginGuardLive = HttpRouter.use(
     if (edge.provider !== "cloudflare" || edge.originSecret === undefined) return;
     const secret = edge.originSecret;
     yield* router.addGlobalMiddleware((handle) =>
-      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-        Str.split(request.url, "?")[0] === "/healthz" || hasOriginSecret(request, secret)
-          ? handle
-          : Effect.succeed(forbidden),
-      ),
+      Effect.flatMap(internalApiCaller, (caller) => {
+        if (Option.isSome(caller)) return handle;
+        return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+          Str.split(request.url, "?")[0] === "/healthz" || hasOriginSecret(request, secret)
+            ? handle
+            : Effect.succeed(forbidden),
+        );
+      }),
     );
   }),
 );

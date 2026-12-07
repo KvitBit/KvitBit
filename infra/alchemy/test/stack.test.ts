@@ -3148,6 +3148,10 @@ describe("Pure-Alchemy Cloud DNS", () => {
       settingId: "always_use_https",
       value: "on",
     });
+    expect(resources["CloudflareDns-kvitbit.com-ApexSpf"]?.Props).toMatchObject({
+      type: "TXT",
+      content: '"v=spf1 -all"',
+    });
     expect(resources["CloudflareDns-kvitbit.com-ApexMx"]?.Props).toMatchObject({
       type: "MX",
       priority: 10,
