@@ -8,6 +8,7 @@ import { CoreStore } from "../../store/CoreStore";
 import { ContactsRepo } from "../contacts/repo";
 import { Alerts } from "../notifications/emit";
 import { RecurringRepo } from "../recurring/repo";
+import { RecurringWakeups } from "../recurring/wakeups";
 import { AddressBookHealthRepo } from "./healthRepo";
 import type { Services } from "./live";
 import {
@@ -39,6 +40,7 @@ export const makeAddressBooks = Effect.gen(function* () {
   const anchors = yield* AddressBookAnchors;
   const alerts = yield* Alerts;
   const recurring = yield* RecurringRepo;
+  const wakeups = yield* RecurringWakeups;
   const context = Context.make(CoreStore, store).pipe(
     Context.add(IdGenerator, ids),
     Context.add(ContactsRepo, contacts),
@@ -50,6 +52,7 @@ export const makeAddressBooks = Effect.gen(function* () {
     Context.add(AddressBookAnchors, anchors),
     Context.add(Alerts, alerts),
     Context.add(RecurringRepo, recurring),
+    Context.add(RecurringWakeups, wakeups),
   );
   const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
     orUnavailable(Effect.provide(effect, context));

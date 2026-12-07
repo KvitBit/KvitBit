@@ -56,7 +56,7 @@ describe("cron table", () => {
   test("names and schedules match core-ports 7.3", () => {
     expect(cronSpecs.recurringSweep).toMatchObject({
       name: "kvitbit/recurring-sweep",
-      expression: "*/30 * * * *",
+      expression: "5 0 * * *",
       timeZone: "Europe/Prague",
     });
     expect(cronSpecs.cnbFixing).toMatchObject({
@@ -107,9 +107,20 @@ describe("cron table", () => {
     ]);
   });
 
-  test("recurring sweep and outbox reconcile align on 30-minute ticks", () => {
-    expect(nextAfter("recurringSweep", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
+  test("outbox reconcile runs on 30-minute ticks", () => {
     expect(nextAfter("outboxReconcile", "2026-05-01T10:07:30Z")).toBe("2026-05-01T10:30:00.000Z");
+  });
+
+  test("recurring sweep is a daily 00:05 Prague safety net across both 2026 DST switches", () => {
+    expect(nextAfter("recurringSweep", "2026-05-01T10:07:30Z")).toBe("2026-05-01T22:05:00.000Z");
+    expect(sequenceAfter("recurringSweep", "2026-03-28T12:00:00Z", 2)).toEqual([
+      "2026-03-28T23:05:00.000Z", // 29 March 00:05 CET
+      "2026-03-29T22:05:00.000Z", // 30 March 00:05 CEST
+    ]);
+    expect(sequenceAfter("recurringSweep", "2026-10-24T12:00:00Z", 2)).toEqual([
+      "2026-10-24T22:05:00.000Z", // 25 October 00:05 CEST
+      "2026-10-25T23:05:00.000Z", // 26 October 00:05 CET
+    ]);
   });
 });
 
@@ -158,8 +169,32 @@ describe("cron layers on the memory runner", () => {
     expect(fired.slice(0, 2)).toEqual(["2026-05-01T10:30:00.000Z", "2026-05-01T11:00:00.000Z"]);
   });
 
+  test("the recurring safety-net sweep fires once at 00:05 Prague", async () => {
+    const fired = await runWithClock(
+      Effect.gen(function* () {
+        const seen = yield* Ref.make<ReadonlyArray<string>>([]);
+        const handler = Effect.gen(function* () {
+          const at = yield* CurrentScheduledTime;
+          yield* Ref.update(seen, (xs) => [...xs, DateTime.formatIso(at)]);
+        });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* Layer.build(
+              cronLayer("recurringSweep", handler).pipe(Layer.provide(testRunnerLayer)),
+            );
+            yield* advance(30, "1 minute");
+          }),
+        );
+        return yield* Ref.get(seen);
+      }),
+      Date.parse("2026-05-03T21:50:30Z"), // 23:50:30 CEST
+    );
+    expect(fired).toEqual(["2026-05-03T22:05:00.000Z"]);
+  });
+
   test("cronsLayer registers every job; a failing handler does not stop the schedule", async () => {
-    // Mon 4 May 2026 (CEST): 03:29:30 Prague -> 14:46 Prague covers every job once at least.
+    // Mon 4 May 2026 (CEST): 03:29:30 Prague -> 14:46 Prague covers every job but the 00:05
+    // recurring safety net (its own test above) once at least.
     const counts = await runWithClock(
       Effect.gen(function* () {
         const hits = yield* Ref.make<Record<string, number>>({});
@@ -190,7 +225,6 @@ describe("cron layers on the memory runner", () => {
       housekeeping: 1, // 03:30
       reminderSweep: 1, // 08:00
       cnbFixing: 1, // 14:45
-      recurringSweep: 23, // 03:30 .. 14:30 every 30 min
       addressBookProbe: 23, // same 30-minute cadence
       outboxReconcile: 23, // 03:30 .. 14:30 every 30 min, once each despite failing
     });

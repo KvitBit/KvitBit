@@ -21,6 +21,7 @@ import { type ContactRow, ContactViewSchema, toContactView } from "../contacts/m
 import { ContactsRepo } from "../contacts/repo";
 import type { Alerts } from "../notifications/emit";
 import type { RecurringRepo } from "../recurring/repo";
+import type { RecurringWakeups } from "../recurring/wakeups";
 import { validateIco } from "../workspaces/registry";
 import { applyFetch, fetchAnchor, insertAnchor, nowIso, readCard } from "./anchors";
 import type { AddressBookHealthRepo } from "./healthRepo";
@@ -67,7 +68,8 @@ export type Services =
   | AddressBookHealthRepo
   | AddressBookAnchors
   | Alerts
-  | RecurringRepo;
+  | RecurringRepo
+  | RecurringWakeups;
 
 // Book ids are Uuid7; anything else is a book that does not exist (rule R2), never a 503.
 const BOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

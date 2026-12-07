@@ -1,6 +1,7 @@
 /**
  * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core/runtime` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
- * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
+ * - `recurringSweep`: daily safety net, `RecurringIssuance.sweep` starting
+ *   `RecurringIssuanceWorkflow` under the wake's key (dedupes against a pending or finished wake)
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
  * - `outboxReconcile`: `deliveryJob.reconcileStaleDeliveries` + `recurringJob.reconcilePendingSends`
@@ -97,6 +98,7 @@ const recurringSweep = Effect.gen(function* () {
         workspaceId: decision.workspaceId,
         scheduleId: decision.scheduleId,
         occurrence: decision.occurrence,
+        revision: decision.revision,
       },
       { discard: true, detached: true },
     ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine), Effect.asVoid),

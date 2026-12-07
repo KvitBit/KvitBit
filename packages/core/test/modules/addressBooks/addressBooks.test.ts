@@ -28,6 +28,7 @@ import {
 import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
 import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
+import { RecurringWakeupsMemory } from "../../../src/modules/recurring/wakeups";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 
@@ -104,6 +105,7 @@ const setup = () => {
         AddressBookAnchorsLive,
         AlertsTestLayer,
         RecurringRepoMemory,
+        RecurringWakeupsMemory,
       ),
     ),
     Layer.provideMerge(repos),
@@ -579,6 +581,7 @@ const racingSetup = () => {
         AddressBookAnchorsLive,
         AlertsTestLayer,
         RecurringRepoMemory,
+        RecurringWakeupsMemory,
       ),
     ),
     Layer.provideMerge(Layer.mergeAll(AddressBooksRepoMemory, ContactsBackendRepoMemory)),

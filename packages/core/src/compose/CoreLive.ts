@@ -8,7 +8,7 @@
  *   BlobStorage; EmailSender is used by the DocumentDelivery steps at call time) and the
  *   ports apps/server implements (UserDirectory, InvitationTokens, InvitationDelivery,
  *   BrandingPreview, DocumentRenderer, ReportPdfRenderer, DeliveryJobs, ExportWorkflow,
- *   ShareLinkKeys).
+ *   ShareLinkKeys, RecurringWakeups).
  *
  * The DocumentDelivery steps and the delivery half of OutboxReconcile (`deliver`, `claim`,
  * `dispatch`, `giveUp`, `reconcileStaleDeliveries` in modules/documents/deliveries, J1-J1a) are
@@ -72,7 +72,12 @@ import {
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
 import { PaymentDocumentsLive, PaymentsLive, type PaymentsRepo } from "../modules/payments";
 import { PriceListItemsLive, PriceListLive, type PriceListRepo } from "../modules/pricelist";
-import { RecurringIssuanceLive, type RecurringRepo, TemplatesLive } from "../modules/recurring";
+import {
+  RecurringIssuanceLive,
+  type RecurringRepo,
+  type RecurringWakeups,
+  TemplatesLive,
+} from "../modules/recurring";
 import {
   ExportJobsLive,
   type ExportsRepo,
@@ -151,6 +156,7 @@ export type CoreExternalPorts =
   | DeliveryJobs
   | AlertJobs
   | ExportWorkflow
+  | RecurringWakeups
   | ShareLinkKeys
   | RemoteAddressBook
   | SecretBox;

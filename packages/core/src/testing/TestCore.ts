@@ -41,7 +41,7 @@ import {
 import { NumberingSeriesRepoMemory } from "../modules/numbering";
 import { PaymentsRepoMemory } from "../modules/payments";
 import { PriceListRepoMemory } from "../modules/pricelist";
-import { RecurringRepoMemory } from "../modules/recurring";
+import { RecurringRepoMemory, RecurringWakeupsMemory } from "../modules/recurring";
 import {
   ExportsRepoMemory,
   FakeExportWorkflow,
@@ -90,6 +90,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     FakeReportPdfRenderer.layer,
     DeliveryJobsMemory,
     AlertJobsMemory,
+    RecurringWakeupsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
     FakeRemoteBookLayer,

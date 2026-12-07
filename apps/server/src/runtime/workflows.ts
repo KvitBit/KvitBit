@@ -2,7 +2,8 @@
  * Effect Cluster Workflows for Kvitbit (core-ports.md 7.2, board #894/#908):
  * - `DocumentDeliveryWorkflow`: claim -> dispatch (with retry on `DeliveryRetry`) -> giveUp
  * - `AlertFanoutWorkflow`: fan-out -> one retried activity per matching Workspace webhook
- * - `RecurringIssuanceWorkflow`: `recurringJob.run` (issue + advance + auto-send)
+ * - `RecurringIssuanceWorkflow`: one exact-time wake per (occurrence, revision); durable sleep to
+ *   the due instant, `recurringJob.check`, then `recurringJob.run` (./recurringWake.ts)
  * - `DataExportWorkflow`: build ZIP (reporting CSVs + full workspace tables + attachments/PDFs)
  *   -> upload to `BlobStorage` -> `exportJob.finish` / `exportJob.fail`
  * - `AddressBookProbeWorkflow`: `AddressBookProbe.probeBook` for one due BYO book attempt
@@ -21,6 +22,7 @@ import {
   ReportsModule,
   UserDirectory,
   WorkspacesRepo,
+  wakeKey,
 } from "@kvitbit/core";
 import {
   AddressBookProbe,
@@ -28,7 +30,6 @@ import {
   deliveryJob,
   exportJob,
   invitationJob,
-  recurringJob,
   webhookJob,
 } from "@kvitbit/core/runtime";
 import {
@@ -74,6 +75,7 @@ import * as DurableClock from "effect/workflow/DurableClock";
 import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
 import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
+import { RecurringOutcome, runWake } from "./recurringWake";
 import { MAX_ZIP_BYTES, streamZip, type ZipEntry } from "./zip";
 
 // 1. Workflow definitions ---------------------------------------------------------------------
@@ -125,16 +127,15 @@ export const NotificationDispatchWorkflow = Workflow.make("kvitbit/NotificationD
   success: DeliveryOutcome,
 });
 
-const RecurringOutcome = Schema.Literals(["issued", "paused", "skipped"]);
-type RecurringOutcome = typeof RecurringOutcome.Type;
-
+/** Keyed per schedule revision (`wakeKey`): pauses, resumes, edits and advances each get a new key. */
 export const RecurringIssuanceWorkflow = Workflow.make("kvitbit/RecurringIssuance", {
   payload: {
     workspaceId: WorkspaceId,
     scheduleId: ScheduleId,
     occurrence: IsoDate,
+    revision: Schema.Finite,
   },
-  idempotencyKey: ({ scheduleId, occurrence }) => `${scheduleId}:${occurrence}`,
+  idempotencyKey: wakeKey,
   success: RecurringOutcome,
 });
 
@@ -496,28 +497,7 @@ const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unk
     }),
   );
 
-const recurringIssuanceLayer = () =>
-  RecurringIssuanceWorkflow.toLayer(({ workspaceId, scheduleId, occurrence }) =>
-    Activity.make({
-      name: "run",
-      success: RecurringOutcome,
-      execute: recurringJob.run(workspaceId, scheduleId, occurrence).pipe(
-        Effect.map((res): RecurringOutcome => {
-          switch (res.issue._tag) {
-            case "Issued":
-              return "issued";
-            case "Paused":
-              return "paused";
-            case "Skipped":
-              return "skipped";
-            default:
-              return "skipped";
-          }
-        }),
-        Effect.orDie,
-      ),
-    }),
-  );
+const recurringIssuanceLayer = () => RecurringIssuanceWorkflow.toLayer(runWake);
 
 /** Probe handler; the address-book services come from the composition root. */
 export const addressBookProbeLayer = AddressBookProbeWorkflow.toLayer(

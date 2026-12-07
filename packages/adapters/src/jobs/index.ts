@@ -60,12 +60,13 @@ export interface CronSpec {
 export const cronSpecs = {
   recurringSweep: {
     name: "kvitbit/recurring-sweep",
-    expression: "*/30 * * * *",
+    expression: "5 0 * * *",
     timeZone: PRAGUE,
     skipIfOlderThan: Duration.hours(1),
     purpose:
-      "Start RecurringIssuance for each active schedule with next_occurrence <= today (Prague), " +
-      "or pause it when more than 7 days late; one occurrence per schedule per tick.",
+      "Daily safety net behind the exact-time wakes: start RecurringIssuance (same " +
+      "scheduleId:occurrence:revision key) for each active schedule with next_occurrence <= " +
+      "today (Prague), or pause it when more than 7 days late; one occurrence per schedule per tick.",
   },
   reminderSweep: {
     name: "kvitbit/reminder-sweep",

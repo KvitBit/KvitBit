@@ -75,6 +75,8 @@ export interface SweepDecision {
   readonly workspaceId: WorkspaceId;
   readonly scheduleId: ScheduleId;
   readonly occurrence: IsoDate;
+  /** The schedule revision read, so the started workflow shares the wake's key. */
+  readonly revision: number;
   readonly action: DueAction;
 }
 
@@ -99,6 +101,7 @@ export const decideDue: {
           workspaceId: row.workspaceId,
           scheduleId: row.id,
           occurrence,
+          revision: row.revision,
           action: isMissed(occurrence, today, row.catchUpThrough) ? "pause_missed" : "issue",
         },
       ];
