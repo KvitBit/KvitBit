@@ -62,6 +62,13 @@ export const Flags = Schema.Struct({
 });
 export type Flags = typeof Flags.Type;
 
+// Preloaded documents hold BigDecimal values that only the JSON codec encodes.
+const FlagsJson = Schema.toCodecJson(Flags);
+
+/** The `#kb-state` payload: the SSR entry encodes it, the browser entry decodes it to hydrate. */
+export const BootstrapJson = <State extends Schema.Top>(state: State) =>
+  Schema.fromJsonString(Schema.Struct({ flags: FlagsJson, state }));
+
 export const Message = UiSchema.TaggedEnum({
   ChangedUrl: { path: Schema.String },
   PageIntent: { path: Schema.String, intent: Intent },

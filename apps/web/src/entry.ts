@@ -11,23 +11,18 @@ import { StartupConfig, WebServicesLive } from "./app/api";
 import { RunApi } from "./app/commands";
 import { loadLastWorkspace } from "./app/last-workspace";
 import { loadBrowserPrefs } from "./app/prefs";
+import { BootstrapJson } from "./app/root";
 import { BrowserRoutes } from "./app/routing";
 import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
-import { browserAnalytics, Flags, makeApp, Navigate } from "./main.etsx";
+import { browserAnalytics, makeApp, Navigate } from "./main.etsx";
 import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
 
 if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
 
-const Bootstrap = Schema.fromJsonString(
-  Schema.Struct({
-    flags: Flags,
-    state: Schema.JsonObject,
-  }),
-);
-const readBootstrap = Schema.decodeUnknownOption(Bootstrap);
+const readBootstrap = Schema.decodeUnknownOption(BootstrapJson(Schema.JsonObject));
 const state = readBootstrap(document.querySelector("#kb-state")?.textContent);
 
 const makeBrowserApp = Effect.fn(function* (router: Router.Router) {

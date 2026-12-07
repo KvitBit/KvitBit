@@ -9,9 +9,11 @@ import { InvitationPeek, SharedDocumentView } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Locale } from "../src/app/prefs";
+import { BootstrapJson } from "../src/app/root";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../src/demo/shell";
 import { renderSsrEffect } from "../src/entry-server";
 import { anonymous, renderPath, signedIn, WS } from "./support";
@@ -311,7 +313,16 @@ describe("server render smoke (all route groups × cs/en)", () => {
         },
         lines: [],
         totals: {
-          buckets: [],
+          buckets: [
+            {
+              treatment: "standard",
+              ratePercent: "21",
+              base: "5000.00",
+              vat: "0.00",
+              gross: "5000.00",
+              vatCzk: null,
+            },
+          ],
           net: { amount: "5000.00", currency: "CZK" },
           vat: { amount: "0.00", currency: "CZK" },
           roundingAdjustment: { amount: "0.00", currency: "CZK" },
@@ -341,5 +352,10 @@ describe("server render smoke (all route groups × cs/en)", () => {
     expect(shareSsr.html).toContain("2026-9999");
     expect(shareSsr.html).toContain("Preloaded Issuer s.r.o.");
     expect(shareSsr.html).not.toContain("kb-skeleton");
+    // The browser entry hydrates only when `#kb-state` decodes; otherwise it mounts a second tree.
+    const decodeBootstrap = Schema.decodeExit(BootstrapJson(Schema.JsonObject));
+    for (const rendered of [androidSsr, inviteSsr, shareSsr]) {
+      expect(decodeBootstrap(rendered.hydration).pipe(Exit.isSuccess)).toBe(true);
+    }
   });
 });
