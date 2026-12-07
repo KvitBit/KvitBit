@@ -118,6 +118,7 @@ const resource = { ...workspace, id: Schema.String };
 const webRoutes = UiRoute.union({
   Landing: UiRoute.make("/"),
   McpDocs: UiRoute.make("/docs/mcp"),
+  Developers: UiRoute.make("/developers"),
   Legal: UiRoute.make("/legal/:page", { params: { page: Schema.String } }),
   SignUp: UiRoute.make("/sign-up", { search: search("invitation") }),
   SignIn: UiRoute.make("/sign-in", { search: search("returnTo", "magic") }),
@@ -214,5 +215,5 @@ export const BrowserRoutes = {
 const searchOrFragment = /[?#]/;
 const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
 const standaloneDiscoveryPath =
-  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
+  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
 const pdfPath = /\.pdf$/i;

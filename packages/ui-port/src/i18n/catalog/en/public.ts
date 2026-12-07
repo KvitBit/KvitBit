@@ -2,7 +2,7 @@ import type { EnSection } from "../../types";
 
 /** Screens 01-05: landing, legal, auth, /android, error pages, share link, MCP consent, invitation. */
 export const publicScreens = {
-  "public.mcp.title": "MCP documentation",
+  "public.mcp.title": "Kvitbit MCP documentation",
   "public.mcp.remote": "Remote MCP",
   "public.mcp.connect":
     "Connect your MCP client to /mcp on this site using Streamable HTTP. The OAuth protected resource metadata identifies the authorization server and the scopes you can request. Each workspace operation also checks your role.",

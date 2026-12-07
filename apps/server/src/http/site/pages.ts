@@ -7,6 +7,9 @@ import {
   REST_API_POLICY_TITLE,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
+import { RATE_LIMITS } from "../edge/RateLimiter";
+
+export const githubOrgUrl = "https://github.com/KvitBit";
 
 export const siteDescription =
   "Kvitbit is an invoicing and expense management app for Czech freelancers and small businesses.";
@@ -84,6 +87,70 @@ Signing in and selecting a workspace makes these tools available: ${Arr.join(web
 
 The invoice tool creates an unissued draft and opens it for review. Issue or email it separately through the app.`;
 
+const perMinute = (max: number) => max.toLocaleString("en-US");
+
+const developersDocs = (
+  origin: string,
+) => `Build on Kvitbit with the REST API, Remote MCP, or WebMCP.
+
+## Quickstart: REST API
+
+The REST API lives under \`${origin}/api/v1\` and exchanges JSON. Every workspace request authenticates with an API key.
+
+1. Create an API key in Workspace Settings → API keys (\`/w/<workspace>/settings/api-keys\` in the app, after you [sign in](${origin}/sign-in)).
+2. Send the key as a bearer token and call a workspace endpoint:
+
+\`\`\`sh
+curl "${origin}/api/v1/workspaces/$WORKSPACE_ID/documents" \\
+  -H "Authorization: Bearer $KVITBIT_API_KEY"
+\`\`\`
+
+Replace \`$WORKSPACE_ID\` with the ID of the workspace the key belongs to. A signed-in session lists it with \`GET /api/v1/workspaces\`. The [API reference](${origin}/api/v1/docs) documents every endpoint, and the [OpenAPI document](${origin}/api/v1/openapi.json) is machine-readable.
+
+## Quickstart: Remote MCP and WebMCP
+
+An MCP client connects over Streamable HTTP at \`${origin}${MCP_PATH}\` and authorizes with OAuth for the workspace you choose. The granted scopes decide which tools the client sees. See the [MCP documentation](${origin}/docs/mcp.md) for tools, resources, and scopes.
+
+WebMCP runs in a supported browser. Public tools work without signing in, and workspace tools appear after you sign in and select a workspace.
+
+## API keys
+
+API keys let scripts and integrations act as you, limited by the permissions you choose. A key belongs to one workspace and cannot hold more permissions than your own role. The secret is shown once when you create the key, so store it right away. A revoked key stops working immediately.
+
+## Authentication
+
+- REST API: an API key in the header \`Authorization: Bearer kvb_<key id>_<secret>\`.
+- Remote MCP: OAuth granted for one workspace and approved on the consent screen.
+- The web app uses a sign-in session. Integrations should use API keys or OAuth instead.
+
+## Rate limits
+
+- API key: ${perMinute(RATE_LIMITS.apiKey.max)} requests per minute.
+- Signed-in user: ${perMinute(RATE_LIMITS.session.max)} requests per minute.
+- MCP access granted through OAuth: ${perMinute(RATE_LIMITS.mcpGrant.max)} requests per minute.
+- Public config, OpenAPI document and API reference: ${perMinute(RATE_LIMITS.publicMetadata.max)} requests per minute per IP.
+
+Rate-limited responses carry \`RateLimit\` and \`RateLimit-Policy\` headers. On HTTP 429, \`Retry-After\` gives the wait in seconds.
+
+## Versioning and deprecation
+
+The major version is part of the URL (\`/api/v1\`). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version. Before general availability, a breaking change can also ship within a major version with an explicit override.
+
+Kvitbit gives at least 90 days of notice before retiring an endpoint or major version. Deprecated operations carry \`Deprecation\` and \`Sunset\` headers and a \`rel="sunset"\` link to migration guidance. Read the [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md) policy.
+
+## Demo and sandbox
+
+Kvitbit has no separate sandbox environment: an API key always acts on a real workspace. To experiment safely, create a dedicated workspace, issue a key with only the permissions you need (start with read access), and revoke it when you finish. You can also run Kvitbit on your own server. The source is on [GitHub](${githubOrgUrl}).
+
+## Resources
+
+- [Interactive API reference](${origin}/api/v1/docs)
+- [OpenAPI specification (JSON)](${origin}/api/v1/openapi.json)
+- [MCP documentation](${origin}/docs/mcp.md)
+- [API catalog](${origin}/.well-known/api-catalog)
+- [llms.txt for agents](${origin}/llms.txt)
+- [Kvitbit on GitHub](${githubOrgUrl})`;
+
 export const publicPages: readonly PublicPage[] = [
   {
     path: "/",
@@ -92,6 +159,15 @@ export const publicPages: readonly PublicPage[] = [
     description: siteDescription,
     schemaType: "WebApplication",
     content: () => overview,
+  },
+  {
+    path: "/developers",
+    mirror: "/developers.md",
+    title: "Kvitbit Developers — API & MCP Documentation",
+    description:
+      "Quickstarts, API keys, authentication, rate limits, and versioning for the Kvitbit REST API and MCP server.",
+    schemaType: "TechArticle",
+    content: developersDocs,
   },
   {
     path: "/docs/mcp",
@@ -173,6 +249,7 @@ ${Arr.join(
 - [WebMCP](${origin}/docs/mcp.md#webmcp): Public tools include ${Arr.join(webMcpTools.public, ", ")}. Signed-in workspace tools include ${Arr.join(webMcpTools.workspace, ", ")}.
 - [REST API](${origin}/api/v1/openapi.json): OpenAPI document.
 - [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md)
+- [Developer portal](${origin}/developers.md): Quickstarts, API keys, authentication, rate limits, and versioning.
 - [API catalog](${origin}/.well-known/api-catalog): API endpoints and documentation.
 - [AI catalog](${origin}/.well-known/ai-catalog.json): MCP server discovery.
 - [MCP server card](${origin}${MCP_PATH}/server-card): MCP connection metadata.
@@ -182,4 +259,5 @@ ${Arr.join(
 
 - [Full text](${origin}/llms-full.txt): All public page summaries and MCP capabilities.
 - [Sitemap](${origin}/sitemap.xml): Public HTML pages.
+- [Kvitbit on GitHub](${githubOrgUrl}): Source code and other repositories.
 `;

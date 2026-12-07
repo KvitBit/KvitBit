@@ -199,7 +199,9 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
     expect(response.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
-    expect(await response.text()).toContain("Scalar.createApiReference");
+    const html = await response.text();
+    expect(html).toContain("<title>Kvitbit API Documentation</title>");
+    expect(html).toContain("Scalar.createApiReference");
   });
 
   test("publishes the versioning and quota policies in the public OpenAPI document", async () => {

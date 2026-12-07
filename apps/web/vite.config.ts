@@ -91,6 +91,7 @@ export default defineConfig({
       "/index.md": "http://localhost:8080",
       "^/docs/api(?:\\.md)?(?:\\?|$)": "http://localhost:8080",
       "/docs/mcp.md": "http://localhost:8080",
+      "/developers.md": "http://localhost:8080",
       "/android.md": "http://localhost:8080",
       "/legal/privacy.md": "http://localhost:8080",
       "/legal/terms.md": "http://localhost:8080",

@@ -26,7 +26,7 @@ import type { Markup } from "../../ui/html";
 import { Icon, type IconName } from "../../ui/icons.etsx";
 import { Badge, Banner, Card, LinkButton, Separator } from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
-import { callApi } from "./_shared.etsx";
+import { callApi, GITHUB_ORG_URL } from "./_shared.etsx";
 
 export const Route = RouteCases.Landing;
 export type Route = typeof Route.Type;
@@ -57,6 +57,8 @@ const local = copy({
     previewDue: "Splatnost 14 dní · QR Platba",
     previewStatus: "Zaplaceno",
     selfHostAction: "Stáhnout Android aplikaci",
+    developersCta: "Pro vývojáře: API a MCP",
+    githubCta: "Kvitbit na GitHubu",
   },
   en: {
     androidCta: "Android app",
@@ -69,6 +71,8 @@ const local = copy({
     previewDue: "Due in 14 days · QR Platba",
     previewStatus: "Paid",
     selfHostAction: "Get the Android app",
+    developersCta: "For developers: API & MCP",
+    githubCta: "Kvitbit on GitHub",
   },
 });
 
@@ -258,6 +262,16 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
             <a class={buttonVariants({ variant: "ghost" })} href="/app/">
               {local(ctx.locale, "pwaCta")}
             </a>
+            <LinkButton
+              label={local(ctx.locale, "developersCta")}
+              href={href({ _tag: "Developers" })}
+              variant="ghost"
+            />
+            <LinkButton
+              label={local(ctx.locale, "githubCta")}
+              href={GITHUB_ORG_URL}
+              variant="ghost"
+            />
           </div>
         </div>
       </section>

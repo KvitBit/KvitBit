@@ -213,6 +213,7 @@ The requested page does not exist.
 
 - [Agent guide](/llms.txt)
 - [Sitemap](/sitemap.xml)
+- [Developer portal](/developers)
 - [MCP documentation](/docs/mcp)
 - [API documentation](/api/v1/docs)
 `,
