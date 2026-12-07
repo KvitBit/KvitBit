@@ -20,9 +20,11 @@ describe("roundAt", () => {
     expect(decimal(input).pipe(roundAt(scale), format)).toBe(expected);
   });
 
+  // Effect caches `normalize` in an own `normalized` field, so whole-decimal toEqual depends on
+  // which side was normalized first. Assert value and scale instead.
   test("normalizes the returned decimal, including zero", () => {
     expect(decimal("1.5000").pipe(roundAt(2))).toMatchObject({ value: 15n, scale: 1 });
-    expect(decimal("-0.0001").pipe(roundAt(2))).toEqual(ZERO);
+    expect(decimal("-0.0001").pipe(roundAt(2))).toMatchObject({ value: 0n, scale: 0 });
   });
 });
 
@@ -54,7 +56,7 @@ describe("sumAll", () => {
 
   test("empty input and cancellation both sum to zero", () => {
     expect(sumAll([]).pipe(format)).toBe("0");
-    expect(sumAll([HUNDRED, decimal("-100.00")])).toEqual(ZERO);
+    expect(sumAll([HUNDRED, decimal("-100.00")])).toMatchObject({ value: 0n, scale: 0 });
     expect(HUNDRED.pipe(format)).toBe("100");
   });
 });
