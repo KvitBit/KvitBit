@@ -9,6 +9,7 @@
  * - `delete`: deletes `NEON_BRANCH_ID`.
  * - `reap`: deletes all `preview-*` branches older than `MAX_AGE_MINUTES` (default 120).
  */
+import * as Neon from "@distilled.cloud/neon";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { SQL } from "bun";
@@ -20,127 +21,18 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-
-const NEON_API = "https://console.neon.tech/api/v2";
 
 class NeonApiError extends Schema.TaggedError<NeonApiError, { readonly brand: unique symbol }>()(
   "NeonApiError",
   { message: Schema.String },
 ) {}
 
-const OperationRefSchema = Schema.Struct({
-  id: Schema.String,
-  status: Schema.optional(Schema.String),
-});
-const CreatedBranchSchema = Schema.Struct({
-  branch: Schema.Struct({ id: Schema.String, name: Schema.String }),
-  operations: Schema.Array(OperationRefSchema).pipe(Schema.optional),
-});
-const OperationDetailSchema = Schema.Struct({
-  operation: Schema.Struct({
-    id: Schema.String,
-    status: Schema.String,
-    action: Schema.optional(Schema.String),
-  }),
-});
-const ConnectionUriSchema = Schema.Struct({ uri: Schema.String });
-const BranchListSchema = Schema.Struct({
-  pagination: Schema.optional(
-    Schema.Struct({ next: Schema.String.pipe(Schema.NullOr, Schema.optional) }),
-  ),
-  branches: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      name: Schema.String,
-      created_at: Schema.String,
-      parent_id: Schema.optional(Schema.String),
-      default: Schema.optional(Schema.Boolean),
-      protected: Schema.optional(Schema.Boolean),
-    }),
-  ),
-});
-
-const neonGet = Effect.fn("NeonBranch.get")(function* <A>(
-  apiKey: string,
-  path: string,
-  schema: Schema.Codec<A, unknown>,
-) {
-  const client = yield* HttpClient.HttpClient;
-  const req = HttpClientRequest.get(`${NEON_API}${path}`).pipe(
-    HttpClientRequest.setHeader("authorization", `Bearer ${apiKey}`),
-    HttpClientRequest.setHeader("accept", "application/json"),
-  );
-  const res = yield* client
-    .execute(req)
-    .pipe(Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })));
-  if (res.status < 200 || res.status >= 300) {
-    const body = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-    return yield* NeonApiError.make({ message: `Neon GET ${path} (${res.status}): ${body}` });
-  }
-  const json = yield* res.json.pipe(
-    Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })),
-  );
-  return yield* Schema.decodeEffect(schema)(json).pipe(
-    Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })),
-  );
-});
-
-interface CreateBranchPayload {
-  readonly branch: {
-    readonly name: string;
-    readonly parent_id: string;
-    readonly init_source: "schema-only";
-  };
-  readonly endpoints: ReadonlyArray<{ readonly type: "read_write" }>;
-}
-
-const neonPost = Effect.fn("NeonBranch.post")(function* <A>(
-  apiKey: string,
-  path: string,
-  payload: CreateBranchPayload,
-  schema: Schema.Codec<A, unknown>,
-) {
-  const client = yield* HttpClient.HttpClient;
-  const req = yield* HttpClientRequest.post(`${NEON_API}${path}`).pipe(
-    HttpClientRequest.setHeader("authorization", `Bearer ${apiKey}`),
-    HttpClientRequest.setHeader("accept", "application/json"),
-    HttpClientRequest.bodyJson(payload),
-    Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })),
-  );
-  const res = yield* client
-    .execute(req)
-    .pipe(Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })));
-  if (res.status < 200 || res.status >= 300) {
-    const body = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-    return yield* NeonApiError.make({ message: `Neon POST ${path} (${res.status}): ${body}` });
-  }
-  const json = yield* res.json.pipe(
-    Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })),
-  );
-  return yield* Schema.decodeEffect(schema)(json).pipe(
-    Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })),
-  );
-});
-
-const neonDelete = Effect.fn("NeonBranch.del")(function* (apiKey: string, path: string) {
-  const client = yield* HttpClient.HttpClient;
-  const req = HttpClientRequest.delete(`${NEON_API}${path}`).pipe(
-    HttpClientRequest.setHeader("authorization", `Bearer ${apiKey}`),
-    HttpClientRequest.setHeader("accept", "application/json"),
-  );
-  const res = yield* client
-    .execute(req)
-    .pipe(Effect.mapError((cause) => NeonApiError.make({ message: String(cause) })));
-  if (res.status < 200 || res.status >= 300) {
-    const body = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-    return yield* NeonApiError.make({ message: `Neon DELETE ${path} (${res.status}): ${body}` });
-  }
-});
+const createdBranchId = Schema.decodeUnknownOption(
+  Schema.Struct({ branch: Schema.Struct({ id: Schema.NonEmptyString }) }),
+);
 
 const normalizeNeonUri = (rawUri: string): string => {
   const parsed = new URL(rawUri);
@@ -150,16 +42,11 @@ const normalizeNeonUri = (rawUri: string): string => {
 };
 
 const waitForOperation = Effect.fn("NeonBranch.waitForOperation")(function* (
-  apiKey: string,
-  projectId: string,
-  operationId: string,
+  project_id: string,
+  operation_id: string,
 ) {
   for (let attempt = 0; attempt < 60; attempt++) {
-    const { operation } = yield* neonGet(
-      apiKey,
-      `/projects/${projectId}/operations/${encodeURIComponent(operationId)}`,
-      OperationDetailSchema,
-    );
+    const { operation } = yield* Neon.getProjectOperation({ project_id, operation_id });
     if (operation.status === "finished" || operation.status === "skipped") {
       return;
     }
@@ -171,7 +58,7 @@ const waitForOperation = Effect.fn("NeonBranch.waitForOperation")(function* (
     yield* Effect.sleep(Duration.seconds(2));
   }
   return yield* NeonApiError.make({
-    message: `Timed out waiting for Neon operation ${operationId}`,
+    message: `Timed out waiting for Neon operation ${operation_id}`,
   });
 });
 
@@ -217,45 +104,44 @@ const maskIfCi = Effect.fn("NeonBranch.maskIfCi")(function* (value: string) {
   }
 });
 
-const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, projectId: string) {
+export const createBranch = Effect.fn("NeonBranch.create")(function* (
+  project_id: string,
+  resetSchemas: (url: string) => Effect.Effect<void, NeonApiError> = resetPreviewSchemas,
+) {
   const previewId = yield* Config.String("KVITBIT_PREVIEW_ID");
   const parentBranchId = yield* Config.String("PREVIEW_NEON_PARENT_BRANCH_ID");
   const branchName = `preview-${previewId}`;
 
-  const created = yield* neonPost(
-    apiKey,
-    `/projects/${projectId}/branches`,
-    {
-      branch: {
-        name: branchName,
-        parent_id: parentBranchId,
-        init_source: "schema-only",
-      },
-      endpoints: [{ type: "read_write" }],
+  const created = yield* Neon.createProjectBranch({
+    project_id,
+    branch: {
+      name: branchName,
+      parent_id: parentBranchId,
+      init_source: "schema-only",
     },
-    CreatedBranchSchema,
-  );
+    endpoints: [{ type: "read_write" }],
+  }).pipe(Neon.Retry.none);
 
-  const branchId = created.branch.id;
+  const decoded = createdBranchId(created);
+  if (Option.isNone(decoded)) {
+    return yield* NeonApiError.make({ message: "Neon create response has no valid branch ID" });
+  }
+  const branchId = decoded.value.branch.id;
   yield* writeGithubOutput([["branch_id", branchId]]);
 
-  const ops = created.operations ?? [];
-  yield* Effect.forEach(ops, (op) => waitForOperation(apiKey, projectId, op.id), {
+  yield* Effect.forEach(created.operations, (op) => waitForOperation(project_id, op.id), {
     concurrency: 1,
     discard: true,
   });
 
-  const baseQuery = `branch_id=${encodeURIComponent(branchId)}&database_name=neondb&role_name=neondb_owner`;
-  const direct = yield* neonGet(
-    apiKey,
-    `/projects/${projectId}/connection_uri?${baseQuery}&pooled=false`,
-    ConnectionUriSchema,
-  );
-  const pooled = yield* neonGet(
-    apiKey,
-    `/projects/${projectId}/connection_uri?${baseQuery}&pooled=true`,
-    ConnectionUriSchema,
-  );
+  const connection = {
+    project_id,
+    branch_id: branchId,
+    database_name: "neondb",
+    role_name: "neondb_owner",
+  };
+  const direct = yield* Neon.getConnectionURI({ ...connection, pooled: false });
+  const pooled = yield* Neon.getConnectionURI({ ...connection, pooled: true });
   const directUrl = normalizeNeonUri(direct.uri);
   const pooledUrl = normalizeNeonUri(pooled.uri);
 
@@ -263,7 +149,7 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
   yield* maskIfCi(pooledUrl);
 
   // schema-only branches clone empty DDL without drizzle.__drizzle_migrations rows; reset so migrate.ts runs cleanly.
-  yield* resetPreviewSchemas(directUrl);
+  yield* resetSchemas(directUrl);
 
   yield* writeGithubOutput([
     ["database_url", pooledUrl],
@@ -272,26 +158,24 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
   yield* Console.log(`Created schema-only Neon preview branch ${branchName} (${branchId})`);
 });
 
-const deleteBranch = Effect.fn("NeonBranch.delete")(function* (apiKey: string, projectId: string) {
+const deleteBranch = Effect.fn("NeonBranch.delete")(function* (project_id: string) {
   const branchId = yield* Config.String("NEON_BRANCH_ID");
-  yield* neonDelete(apiKey, `/projects/${projectId}/branches/${encodeURIComponent(branchId)}`);
+  yield* Neon.deleteProjectBranch({ project_id, branch_id: branchId });
   yield* Console.log(`Deleted Neon preview branch ${branchId}`);
 });
 
 const previewBranchName = /^preview-r[0-9]+-[0-9]+$/;
 
-const reapBranches = Effect.fn("NeonBranch.reap")(function* (apiKey: string, projectId: string) {
+export const reapBranches = Effect.fn("NeonBranch.reap")(function* (project_id: string) {
   const maxAgeMinutes = yield* Config.Int("MAX_AGE_MINUTES").pipe(Config.withDefault(120));
   const nowMs = yield* Clock.currentTimeMillis;
   const cutoffMs = nowMs - maxAgeMinutes * 60_000;
   const parentBranchId = yield* Config.String("PREVIEW_NEON_PARENT_BRANCH_ID");
-  const path = `/projects/${projectId}/branches`;
-  const branches: (typeof BranchListSchema.Type.branches)[number][] = [];
+  const branches: Neon.ListProjectBranchesResponse["branches"] = [];
   let cursor: string | undefined;
   const seenCursors = new Set<string>();
   do {
-    const query = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-    const page = yield* neonGet(apiKey, `${path}${query}`, BranchListSchema);
+    const page = yield* Neon.listProjectBranches({ project_id, cursor });
     branches.push(...page.branches);
     cursor = page.pagination?.next || undefined;
     if (cursor !== undefined && seenCursors.has(cursor)) {
@@ -310,7 +194,7 @@ const reapBranches = Effect.fn("NeonBranch.reap")(function* (apiKey: string, pro
   yield* Effect.forEach(
     stale,
     (branch) =>
-      neonDelete(apiKey, `/projects/${projectId}/branches/${encodeURIComponent(branch.id)}`).pipe(
+      Neon.deleteProjectBranch({ project_id, branch_id: branch.id }).pipe(
         Effect.tap(() =>
           Console.log(`Reaped stale Neon preview branch ${branch.name} (${branch.id})`),
         ),
@@ -320,22 +204,27 @@ const reapBranches = Effect.fn("NeonBranch.reap")(function* (apiKey: string, pro
   yield* Console.log(`Neon preview branch reap complete (deleted ${stale.length} stale branches).`);
 });
 
-const program = Effect.gen(function* () {
-  const command = process.argv[2];
-  const apiKey = yield* Config.String("NEON_PREVIEW_API_KEY");
-  const projectId = yield* Config.String("PREVIEW_NEON_PROJECT_ID");
-
-  if (command === "create") {
-    yield* createBranch(apiKey, projectId);
-  } else if (command === "delete") {
-    yield* deleteBranch(apiKey, projectId);
-  } else if (command === "reap") {
-    yield* reapBranches(apiKey, projectId);
-  } else {
-    return yield* NeonApiError.make({ message: "Usage: neon-branch.ts <create|delete|reap>" });
+const runCommand = Effect.fn("NeonBranch.runCommand")(function* (projectId: string) {
+  switch (process.argv[2]) {
+    case "create":
+      return yield* createBranch(projectId);
+    case "delete":
+      return yield* deleteBranch(projectId);
+    case "reap":
+      return yield* reapBranches(projectId);
+    default:
+      return yield* NeonApiError.make({ message: "Usage: neon-branch.ts <create|delete|reap>" });
   }
 });
 
-const main = program.pipe(Effect.provide([BunServices.layer, FetchHttpClient.layer]));
+const program = Effect.gen(function* () {
+  const apiKey = yield* Config.Redacted("NEON_PREVIEW_API_KEY");
+  const projectId = yield* Config.String("PREVIEW_NEON_PROJECT_ID");
 
-BunRuntime.runMain(main);
+  // @effect-diagnostics-next-line strictEffectProvide:off -- The CLI owns its Neon credentials.
+  yield* runCommand(projectId).pipe(Effect.provide(Neon.fromApiKey({ apiKey })));
+});
+
+if (import.meta.main) {
+  BunRuntime.runMain(program.pipe(Effect.provide([BunServices.layer, FetchHttpClient.layer])));
+}

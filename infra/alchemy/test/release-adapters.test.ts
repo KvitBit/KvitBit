@@ -152,3 +152,75 @@ test("snapshot creation rejects a response without an ID before listing snapshot
   );
   expect(methods).toEqual(["POST"]);
 });
+
+test("single-slot retention frees the release snapshot slot before creation", async () => {
+  const calls: string[] = [];
+  const snapshot = {
+    id: "prior",
+    name: "kvitbit-release-prior",
+    source_branch_id: "main",
+    created_at: "2026-12-01T00:00:00Z",
+  };
+  const snapshots = makeNeonSnapshots({
+    ...neon,
+    retention: 1,
+    fetch: (url, init) => {
+      const request = new URL(url);
+      const path = Str.replace(request.pathname, "/api/v2/projects/project", "");
+      calls.push(`${init.method} ${path}`);
+      switch (path) {
+        case "/snapshots":
+          return Promise.resolve(
+            Response.json({
+              snapshots: [
+                snapshot,
+                { ...snapshot, id: "manual", name: "manual" },
+                { ...snapshot, id: "preview", source_branch_id: "preview" },
+              ],
+            }),
+          );
+        case "/snapshots/prior":
+          return Promise.resolve(Response.json({}));
+        case "/branches/main/snapshot":
+          return Promise.resolve(
+            Response.json({
+              snapshot: { ...snapshot, id: "new", name: request.searchParams.get("name") },
+              operations: [],
+            }),
+          );
+        default:
+          return Promise.reject(new Error("Unexpected Neon request"));
+      }
+    },
+  });
+  await snapshots.create(release).pipe(Effect.runPromise);
+  expect(calls).toEqual([
+    "GET /snapshots",
+    "DELETE /snapshots/prior",
+    "POST /branches/main/snapshot",
+  ]);
+});
+
+const snapshotLimitError =
+  /Neon could not create snapshot \(\w+(?: HTTP 422)?\): Manual snapshot limit reached \(Bearer \[redacted\]\)/;
+
+test("snapshot failures include the Neon message with the configured API key redacted", async () => {
+  const apiKey = "test-neon-api-key";
+  const snapshots = makeNeonSnapshots({
+    ...neon,
+    apiKey,
+    fetch: () =>
+      Promise.resolve(
+        Response.json(
+          {
+            message: `Manual snapshot limit reached (Bearer ${apiKey})`,
+          },
+          { status: 422 },
+        ),
+      ),
+  });
+
+  await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
+    snapshotLimitError,
+  );
+});
