@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { MIN_AREA_SIZE, normalizeAreaRect } from "../../src/runtime/feedback/screenshot";
+import {
+  MIN_AREA_SIZE,
+  normalizeAreaRect,
+  screenshotFrame,
+} from "../../src/runtime/feedback/screenshot";
 
 describe("feedback screenshot area rect", () => {
   const viewport = { width: 1280, height: 720 };
@@ -53,5 +57,20 @@ describe("feedback screenshot area rect", () => {
         viewport: { width: 0, height: 720 },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("feedback screenshot frame", () => {
+  // Issue #413: the pinned "Drafts" tab at 1896x1212 rendered with the sidebar hidden, because
+  // the SVG image (its own CSS viewport) was only as wide as the tab.
+  test("renders the page viewport and crops a pinned element by source rect", () => {
+    const viewport = { width: 1896, height: 1212 };
+    const draftsTab = { x: 509, y: 149, width: 69, height: 42 };
+
+    const frame = screenshotFrame({ rect: draftsTab, viewport });
+
+    expect(frame.svg).toEqual(viewport);
+    expect(frame.svg.width).toBeGreaterThanOrEqual(901);
+    expect(frame.source).toEqual(draftsTab);
   });
 });
