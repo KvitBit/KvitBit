@@ -38,9 +38,17 @@ export function useDocumentFilters(initialQuery: DocumentListQuery) {
     [routeFilters, trimmedSearch, kind, status, settlement, overdue],
   );
   const queryKeys = EffectRecord.keys<string, DocumentListQuery[keyof DocumentListQuery]>(query);
-  // Route-only filters (contact, period) count for reset but have no chip of their own.
+  const hasContact = routeFilters.contact !== undefined;
+  const hasPeriod = routeFilters.from !== undefined || routeFilters.to !== undefined;
   const activeFilterCount = Arr.filter(
-    [kind !== "all", status !== "all", settlement !== "all", overdue === true],
+    [
+      kind !== "all",
+      status !== "all",
+      settlement !== "all",
+      overdue === true,
+      hasContact,
+      hasPeriod,
+    ],
     (active) => active,
   ).length;
 
@@ -63,6 +71,10 @@ export function useDocumentFilters(initialQuery: DocumentListQuery) {
     hasFilters: queryKeys.length > 0,
     hasNonSearchFilters: Arr.some(queryKeys, (key) => key !== "text"),
     activeFilterCount,
+    hasContact,
+    hasPeriod,
+    clearContact: () => setRouteFilters(({ contact: _, ...rest }) => rest),
+    clearPeriod: () => setRouteFilters(({ from: _f, to: _t, ...rest }) => rest),
     clearFilters,
     resetFilters,
     search,
@@ -144,7 +156,7 @@ export const choiceLabel = <T extends string>({
   );
 
 export interface HiddenFilterChip {
-  readonly key: "kind" | "status" | "settlement";
+  readonly key: "contact" | "period" | "kind" | "status" | "settlement";
   readonly label: string;
   readonly clear: () => void;
 }
@@ -160,14 +172,39 @@ const hiddenChip = <T extends string>(
     ? []
     : [{ key, label: choiceLabel({ choices, value }), clear }];
 
-/** Sheet-only filter values that no quick chip shows, surfaced as removable chips. */
+/** Route-only filters (from a contact or report link) that no control shows, as removable chips. */
+export const routeFilterChips = ({
+  filters,
+  t,
+}: {
+  readonly filters: DocumentFilters;
+  readonly t: Translator["t"];
+}): ReadonlyArray<HiddenFilterChip> => [
+  ...(filters.hasContact
+    ? [
+        {
+          key: "contact" as const,
+          label: t("documents.list.filter.contact"),
+          clear: filters.clearContact,
+        },
+      ]
+    : []),
+  ...(filters.hasPeriod
+    ? [{ key: "period" as const, label: t("common.field.period"), clear: filters.clearPeriod }]
+    : []),
+];
+
+/** Filter values no compact control shows (route filters, sheet-only values), as removable chips. */
 export const hiddenFilterChips = ({
   filters,
   choices,
+  t,
 }: {
   readonly filters: DocumentFilters;
   readonly choices: DocumentFilterChoices;
+  readonly t: Translator["t"];
 }): ReadonlyArray<HiddenFilterChip> => [
+  ...routeFilterChips({ filters, t }),
   ...hiddenChip("kind", filters.kind, "proforma", choices.kind, () => filters.setKind("all")),
   ...hiddenChip("status", filters.status, "draft", choices.status, () => filters.setStatus("all")),
   ...hiddenChip("settlement", filters.settlement, "unpaid", choices.settlement, () =>

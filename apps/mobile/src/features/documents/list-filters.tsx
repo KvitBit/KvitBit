@@ -21,7 +21,9 @@ import {
   type DocumentFilterChoices,
   type DocumentFilters,
   documentFilterChoices,
+  type HiddenFilterChip,
   hiddenFilterChips,
+  routeFilterChips,
 } from "./list-filter-state";
 
 type T = Translator["t"];
@@ -95,6 +97,27 @@ function OverdueChip({
   );
 }
 
+function RemovableChips({
+  chips,
+  t,
+}: {
+  readonly chips: ReadonlyArray<HiddenFilterChip>;
+  readonly t: T;
+}) {
+  return Arr.map(chips, (chip) => (
+    <FilterChip
+      key={chip.key}
+      label={chip.label}
+      selected
+      kind="remove"
+      trailingIcon={X}
+      accessibilityLabel={t("documents.list.filter.remove", { label: chip.label })}
+      onPress={chip.clear}
+      testID={`documents-filter-remove-${chip.key}`}
+    />
+  ));
+}
+
 function WideFilterBar({ filters, choices, t }: FilterBarProps) {
   return (
     <View className="flex-row flex-wrap items-center gap-2">
@@ -124,6 +147,7 @@ function WideFilterBar({ filters, choices, t }: FilterBarProps) {
         testID="documents-filter-settlement"
       />
       <OverdueChip filters={filters} t={t} testID="documents-filter-overdue" />
+      <RemovableChips chips={routeFilterChips({ filters, t })} t={t} />
       {filters.hasFilters && (
         <Button
           kind="text"
@@ -150,6 +174,8 @@ function FilterPicker<V extends string>(props: {
       <FilterChip
         label={`${props.label}: ${choiceLabel({ choices: props.choices, value: props.value })}`}
         selected={props.value !== "all"}
+        kind="picker"
+        expanded={open}
         trailingIcon={ChevronDown}
         onPress={() => setOpen(true)}
         testID={props.testID}
@@ -211,17 +237,7 @@ const toggle =
 function QuickFilterStrip({ filters, choices, t }: FilterBarProps) {
   return (
     <FilterChipRow testID="documents-quick-filters">
-      {Arr.map(hiddenFilterChips({ filters, choices }), (chip) => (
-        <FilterChip
-          key={chip.key}
-          label={chip.label}
-          selected
-          trailingIcon={X}
-          accessibilityLabel={t("documents.list.filter.remove", { label: chip.label })}
-          onPress={chip.clear}
-          testID={`documents-filter-remove-${chip.key}`}
-        />
-      ))}
+      <RemovableChips chips={hiddenFilterChips({ filters, choices, t })} t={t} />
       <FilterChip
         label={choiceLabel({ choices: choices.settlement, value: "unpaid" })}
         selected={filters.settlement === "unpaid"}

@@ -330,12 +330,28 @@ describe("DocumentsListScreen", () => {
         limit: "50",
       });
 
-      // Route-only filters (contact, period, overdue=false) have no chip of their own.
+      // Contact and period come only from links, so they surface as removable chips.
       const summary =
         layout === "wide"
           ? byTestId("documents-filter-kind")?.textContent
           : byTestId("documents-filters-open-count")?.textContent;
-      expect(summary).toBe(layout === "wide" ? "Type: Proforma invoices" : "3");
+      expect(summary).toBe(layout === "wide" ? "Type: Proforma invoices" : "5");
+      expect(byTestId("documents-filter-remove-contact")?.getAttribute("aria-label")).toBe(
+        "Remove filter Contact",
+      );
+      expect(byTestId("documents-filter-remove-period")?.textContent).toBe("Period");
+      await tap("documents-filter-remove-period");
+      await waitFor(() => lastQuery()["from"] === undefined, "period chip removed");
+      expect(lastQuery()).toEqual({
+        text: "Gamma + Co",
+        kind: "proforma",
+        status: "draft",
+        settlement: "unpaid",
+        overdue: "false",
+        contact: SECOND_CONTACT_ID,
+        limit: "50",
+      });
+      expect(byTestId("documents-filter-remove-period")).toBeUndefined();
       if (layout === "wide") {
         await click(button("Clear filters"));
       } else {
@@ -359,7 +375,9 @@ describe("DocumentsListScreen", () => {
     expect(pressed("documents-filter-kind")).toBe("false");
 
     const pick = async (pill: string, choice: string) => {
+      expect(byTestId(pill)?.getAttribute("aria-expanded")).toBe("false");
       await tap(pill);
+      expect(byTestId(pill)?.getAttribute("aria-expanded")).toBe("true");
       const sheet = byTestId(`${pill}-sheet`);
       expect(sheet).toBeDefined();
       await click(within(sheet, choice));
@@ -443,6 +461,7 @@ describe("DocumentsListScreen", () => {
     const kindChip = byTestId("documents-filter-remove-kind");
     expect(kindChip?.textContent).toBe("Invoices");
     expect(kindChip?.getAttribute("aria-label")).toBe("Remove filter Invoices");
+    expect(kindChip?.getAttribute("data-kind")).toBe("remove");
     expect(byTestId("documents-filter-remove-settlement")?.textContent).toBe("Partially paid");
     expect(byTestId("documents-filter-remove-status")).toBeUndefined();
     const strip = [...(byTestId("documents-quick-filters")?.children ?? [])];

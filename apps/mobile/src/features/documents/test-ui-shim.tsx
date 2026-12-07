@@ -397,6 +397,8 @@ function FilterChip(props: {
   readonly selected: boolean;
   readonly onPress: () => void;
   readonly tone?: "neutral" | "overdue";
+  readonly kind?: "toggle" | "picker" | "remove";
+  readonly expanded?: boolean;
   readonly accessibilityLabel?: string;
   readonly testID?: string;
 }) {
@@ -405,6 +407,8 @@ function FilterChip(props: {
       type="button"
       data-testid={props.testID}
       data-tone={props.tone ?? "neutral"}
+      data-kind={props.kind ?? "toggle"}
+      aria-expanded={props.kind === "picker" ? props.expanded === true : undefined}
       aria-label={props.accessibilityLabel ?? props.label}
       aria-pressed={props.selected}
       onClick={props.onPress}

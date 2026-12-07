@@ -76,11 +76,22 @@ const chipTextClass = (tone: "neutral" | "overdue", selected: boolean) => {
   return tone === "overdue" ? "text-on-overdue-container" : "text-on-secondary-container";
 };
 
+type FilterChipKind = "toggle" | "picker" | "remove";
+
+// Toggles announce selection, pickers open a list (combobox precedent: searchable-select),
+// and remove chips are plain actions whose label names what they clear.
+const chipAccessibility = (kind: FilterChipKind, selected: boolean, expanded: boolean) => {
+  if (kind === "picker") return { role: "combobox" as const, state: { expanded } };
+  return { role: "button" as const, state: kind === "toggle" ? { selected } : {} };
+};
+
 /** Compact filter pill: one-tap toggle, picker trigger, or removable chip. */
 export function FilterChip(props: {
   readonly label: string;
   readonly selected: boolean;
   readonly onPress: () => void;
+  readonly kind?: FilterChipKind;
+  readonly expanded?: boolean;
   readonly tone?: "neutral" | "overdue";
   readonly icon?: IconComponent;
   readonly trailingIcon?: IconComponent;
@@ -89,11 +100,12 @@ export function FilterChip(props: {
 }) {
   const tone = props.tone ?? "neutral";
   const iconColor = props.selected ? "onSurface" : "onSurfaceVariant";
+  const a11y = chipAccessibility(props.kind ?? "toggle", props.selected, props.expanded === true);
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={a11y.role}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
-      accessibilityState={{ selected: props.selected }}
+      accessibilityState={a11y.state}
       testID={props.testID}
       hitSlop={4}
       onPress={props.onPress}
@@ -138,7 +150,8 @@ export function FilterSheet(props: {
         style={{ backgroundColor: `${theme.colors.scrim}66` }}
       >
         <Pressable
-          accessibilityLabel={props.closeLabel}
+          accessible={false}
+          importantForAccessibility="no"
           className="absolute inset-0"
           onPress={props.onClose}
         />
@@ -160,7 +173,11 @@ export function FilterSheet(props: {
         >
           {bottom && <View className="mt-3 h-1 w-8 self-center rounded-full bg-outline" />}
           <View className="min-h-14 flex-row items-center gap-1 pr-2 pl-6">
-            <Text variant="titleLarge" className="flex-1 text-on-surface">
+            <Text
+              variant="titleLarge"
+              accessibilityRole="header"
+              className="flex-1 text-on-surface"
+            >
               {props.title}
             </Text>
             {props.headerAction}
@@ -195,7 +212,7 @@ export function ChoiceList<T extends string>(props: {
           <Pressable
             key={choice.value}
             accessibilityRole="radio"
-            accessibilityState={{ selected }}
+            accessibilityState={{ checked: selected }}
             onPress={() => props.onChange(choice.value)}
             className={cn(
               "min-h-12 flex-row items-center gap-3 rounded-control px-3 active:opacity-70",
@@ -242,7 +259,7 @@ export function FilterMenuButton(props: {
         color={active ? "onSecondaryContainer" : "onSurfaceVariant"}
       />
       {active && (
-        <View className="absolute -top-1.5 -right-1.5 h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1">
+        <View className="absolute -top-1.5 -right-1.5 min-h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1">
           <Text variant="labelSmall" numeric className="text-on-primary">
             {props.count}
           </Text>
