@@ -49,6 +49,7 @@ const text = copy({
     terms: "Obchodní podmínky",
     privacy: "Ochrana osobních údajů",
     android: "Aplikace pro Android",
+    developers: "Pro vývojáře",
     rights: "© {year} Kvitbit",
     mainNav: "Hlavní navigace",
     dismiss: "Zavřít",
@@ -63,6 +64,7 @@ const text = copy({
     terms: "Terms of service",
     privacy: "Privacy policy",
     android: "Android app",
+    developers: "Developers",
     rights: "© {year} Kvitbit",
     mainNav: "Main navigation",
     dismiss: "Dismiss",
@@ -403,6 +405,7 @@ const PublicChrome = ({
         <nav class={ui.row} aria-label="Legal">
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>
           <a href={href({ _tag: "Legal", page: "privacy" })}>{text(ctx.locale, "privacy")}</a>
+          <a href={href({ _tag: "Developers" })}>{text(ctx.locale, "developers")}</a>
           <a href={href({ _tag: "McpDocs" })}>{tr(ctx).t("public.mcp.title")}</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
         </nav>

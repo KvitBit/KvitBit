@@ -1,0 +1,366 @@
+import { UiSchema } from "@effect/ui";
+/**
+ * Public developer portal. The server publishes the same facts as Markdown in
+ * apps/server/src/http/site/pages.ts; keep both in step.
+ */
+import * as Arr from "effect/Array";
+import { copy } from "../../app/i18n";
+import { type PageContext, RouteCases } from "../../app/page";
+import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
+import { Card, LinkButton, PageHeader } from "../../ui/kit.etsx";
+import { ui } from "../../ui/styles";
+import { GITHUB_ORG_URL } from "./_shared.etsx";
+
+const Route = RouteCases.Developers;
+const Model = Route;
+const Message = UiSchema.TaggedEnum({});
+
+const local = copy({
+  cs: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Integrujte Kvitbit přes REST API, vzdálené MCP nebo WebMCP.",
+    toc: "Na této stránce",
+    restTitle: "Rychlý start: REST API",
+    restIntro:
+      "REST API je pod /api/v1 a posílá a přijímá JSON. Každý požadavek na pracovní prostor se ověřuje API klíčem.",
+    restStep1: "Vytvořte API klíč v Nastavení pracovního prostoru → API klíče.",
+    restStep2: "Pošlete klíč jako bearer token a zavolejte koncový bod pracovního prostoru:",
+    restCaption: "Příklad: seznam dokladů",
+    restStep3:
+      "Za {workspaceId} dosaďte ID pracovního prostoru, ke kterému klíč patří. Přihlášená relace ho vypíše přes GET /api/v1/workspaces. Všechny koncové body najdete v referenci API.",
+    mcpTitle: "Rychlý start: vzdálené MCP a WebMCP",
+    mcpIntro:
+      "Klient MCP se připojí přes Streamable HTTP na /mcp a autorizuje se přes OAuth pro vybraný pracovní prostor. Povolená oprávnění určují, které nástroje klient uvidí.",
+    mcpWeb:
+      "WebMCP běží v podporovaném prohlížeči. Veřejné nástroje fungují bez přihlášení, nástroje pracovního prostoru po přihlášení a výběru prostoru.",
+    mcpCaption: "Adresa serveru MCP",
+    keysTitle: "API klíče",
+    keysIntro:
+      "API klíče umožňují skriptům a integracím jednat vaším jménem v rámci oprávnění, která zvolíte. Klíč patří jednomu pracovnímu prostoru a nemůže mít víc oprávnění než vaše role.",
+    keysPath: "Cesta v aplikaci:",
+    keysSecret:
+      "Tajný klíč se zobrazí jen jednou při vytvoření, proto si ho hned uložte. Zrušený klíč přestane fungovat okamžitě.",
+    keysOpen: "Otevřít API klíče",
+    keysSignIn: "Přihlásit se a otevřít API klíče",
+    authTitle: "Ověření",
+    authKey: "REST API: API klíč v hlavičce Authorization: Bearer kvb_<id klíče>_<tajný klíč>.",
+    authOauth:
+      "Vzdálené MCP: OAuth udělený pro jeden pracovní prostor, schvalovaný na obrazovce souhlasu.",
+    authSession:
+      "Webová aplikace používá přihlašovací relaci. Integrace by měly používat API klíče nebo OAuth.",
+    limitsTitle: "Limity požadavků",
+    limitsKey: "API klíč: 600 požadavků za minutu.",
+    limitsUser: "Přihlášený uživatel: 1 200 požadavků za minutu.",
+    limitsMcp: "Přístup MCP udělený přes OAuth: 300 požadavků za minutu.",
+    limitsPublic:
+      "Veřejná konfigurace, dokument OpenAPI a reference API: 120 požadavků za minutu na IP adresu.",
+    limitsHeaders:
+      "Odpovědi s limitem nesou hlavičky RateLimit a RateLimit-Policy. Při HTTP 429 udává Retry-After počet sekund čekání.",
+    versionTitle: "Verze a vyřazování",
+    versionBody:
+      "Hlavní verze je v URL (/api/v1). Zpětně kompatibilní změny, například nové koncové body a volitelná pole, mohou vyjít v rámci hlavní verze. Zásadní změny vyjdou v nové hlavní verzi.",
+    versionNotice:
+      'Před vyřazením koncového bodu nebo hlavní verze oznámíme změnu alespoň 90 dní předem. Vyřazované operace nesou hlavičky Deprecation a Sunset a odkaz rel="sunset" na pokyny k migraci.',
+    versionPolicy: "Úplná pravidla verzování a vyřazování",
+    demoTitle: "Demo a sandbox",
+    demoBody:
+      "Kvitbit nemá samostatné sandboxové prostředí: API klíč vždy pracuje se skutečným pracovním prostorem. K bezpečnému zkoušení si vytvořte vyhrazený pracovní prostor, vydejte klíč jen s potřebnými oprávněními (začněte čtením) a po dokončení ho zrušte.",
+    demoSelfHost:
+      "Kvitbit lze také provozovat na vlastním serveru. Zdrojové kódy najdete na GitHubu.",
+    resourcesTitle: "Odkazy",
+    apiReference: "Interaktivní reference API",
+    openApi: "Specifikace OpenAPI (JSON)",
+    mcpDocs: "Dokumentace MCP",
+    apiCatalog: "Katalog API",
+    llms: "llms.txt pro agenty",
+    markdown: "Verze této stránky v Markdownu",
+    github: "Kvitbit na GitHubu",
+  },
+  en: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Build on Kvitbit with the REST API, Remote MCP, or WebMCP.",
+    toc: "On this page",
+    restTitle: "Quickstart: REST API",
+    restIntro:
+      "The REST API lives under /api/v1 and exchanges JSON. Every workspace request authenticates with an API key.",
+    restStep1: "Create an API key in Workspace Settings → API keys.",
+    restStep2: "Send the key as a bearer token and call a workspace endpoint:",
+    restCaption: "Example: list documents",
+    restStep3:
+      "Replace {workspaceId} with the ID of the workspace the key belongs to. A signed-in session lists it with GET /api/v1/workspaces. The API reference documents every endpoint.",
+    mcpTitle: "Quickstart: Remote MCP and WebMCP",
+    mcpIntro:
+      "An MCP client connects over Streamable HTTP at /mcp and authorizes with OAuth for the workspace you choose. The granted scopes decide which tools the client sees.",
+    mcpWeb:
+      "WebMCP runs in a supported browser. Public tools work without signing in, and workspace tools appear after you sign in and select a workspace.",
+    mcpCaption: "MCP server URL",
+    keysTitle: "API keys",
+    keysIntro:
+      "API keys let scripts and integrations act as you, limited by the permissions you choose. A key belongs to one workspace and cannot hold more permissions than your own role.",
+    keysPath: "Where to find them:",
+    keysSecret:
+      "The secret is shown once when you create the key, so store it right away. A revoked key stops working immediately.",
+    keysOpen: "Open API keys",
+    keysSignIn: "Sign in to open API keys",
+    authTitle: "Authentication",
+    authKey: "REST API: an API key in the header Authorization: Bearer kvb_<key id>_<secret>.",
+    authOauth: "Remote MCP: OAuth granted for one workspace and approved on the consent screen.",
+    authSession:
+      "The web app uses a sign-in session. Integrations should use API keys or OAuth instead.",
+    limitsTitle: "Rate limits",
+    limitsKey: "API key: 600 requests per minute.",
+    limitsUser: "Signed-in user: 1,200 requests per minute.",
+    limitsMcp: "MCP access granted through OAuth: 300 requests per minute.",
+    limitsPublic:
+      "Public config, OpenAPI document and API reference: 120 requests per minute per IP.",
+    limitsHeaders:
+      "Rate-limited responses carry RateLimit and RateLimit-Policy headers. On HTTP 429, Retry-After gives the wait in seconds.",
+    versionTitle: "Versioning and deprecation",
+    versionBody:
+      "The major version is part of the URL (/api/v1). Backward-compatible changes, such as new endpoints and optional fields, can ship within a major version. Breaking changes ship in a new major version.",
+    versionNotice:
+      'Kvitbit gives at least 90 days of notice before retiring an endpoint or major version. Deprecated operations carry Deprecation and Sunset headers and a rel="sunset" link to migration guidance.',
+    versionPolicy: "Full versioning and deprecation policy",
+    demoTitle: "Demo and sandbox",
+    demoBody:
+      "Kvitbit has no separate sandbox environment: an API key always acts on a real workspace. To experiment safely, create a dedicated workspace, issue a key with only the permissions you need (start with read access), and revoke it when you finish.",
+    demoSelfHost: "You can also run Kvitbit on your own server. The source is on GitHub.",
+    resourcesTitle: "Resources",
+    apiReference: "Interactive API reference",
+    openApi: "OpenAPI specification (JSON)",
+    mcpDocs: "MCP documentation",
+    apiCatalog: "API catalog",
+    llms: "llms.txt for agents",
+    markdown: "Markdown version of this page",
+    github: "Kvitbit on GitHub",
+  },
+});
+
+const init = (route: typeof Route.Type) => ({ model: route });
+const update = (model: typeof Model.Type) => ({ model });
+const title = (_model: typeof Model.Type, ctx: PageContext) => local(ctx.locale, "title");
+
+const sections = [
+  ["rest", "restTitle"],
+  ["mcp", "mcpTitle"],
+  ["api-keys", "keysTitle"],
+  ["authentication", "authTitle"],
+  ["rate-limits", "limitsTitle"],
+  ["versioning", "versionTitle"],
+  ["sandbox", "demoTitle"],
+  ["resources", "resourcesTitle"],
+] as const;
+
+const restExample = Arr.join(
+  [
+    'curl "$KVITBIT_URL/api/v1/workspaces/$WORKSPACE_ID/documents" \\',
+    '  -H "Authorization: Bearer $KVITBIT_API_KEY"',
+  ],
+  "\n",
+);
+
+const CodeBlock = ({
+  id,
+  caption,
+  code,
+}: {
+  readonly id: string;
+  readonly caption: string;
+  readonly code: string;
+}): Markup => (
+  <figure class="space-y-1">
+    <figcaption id={id} class={ui.small}>
+      {caption}
+    </figcaption>
+    <pre class="whitespace-pre-wrap break-words rounded-control border border-outline-variant bg-surface-container-low p-3">
+      <code class={ui.mono}>{code}</code>
+    </pre>
+  </figure>
+);
+
+const Section = ({
+  id,
+  heading,
+  items,
+}: {
+  readonly id: string;
+  readonly heading: string;
+  readonly items: ReadonlyArray<Markup>;
+}): Markup => (
+  <Card>
+    <section id={id} aria-labelledby={`${id}-title`} class="space-y-3">
+      <h2 id={`${id}-title`} class="text-lg font-semibold">
+        {heading}
+      </h2>
+      {items}
+    </section>
+  </Card>
+);
+
+const Bullets = ({ lines }: { readonly lines: ReadonlyArray<string> }): Markup => (
+  <ul class="list-disc space-y-1 pl-5">
+    {Arr.map(lines, (line) => (
+      <li>{line}</li>
+    ))}
+  </ul>
+);
+
+const apiKeysAction = (ctx: PageContext): Markup => {
+  const workspace =
+    ctx.workspace ?? (ctx.session._tag === "SignedIn" ? ctx.session.workspaces[0] : undefined);
+  return workspace === undefined ? (
+    <LinkButton
+      label={local(ctx.locale, "keysSignIn")}
+      href={href({ _tag: "SignIn", returnTo: "/" })}
+      variant="primary"
+    />
+  ) : (
+    <LinkButton
+      label={local(ctx.locale, "keysOpen")}
+      href={href({ _tag: "Settings", ws: workspace.slug, section: "apiKeys" })}
+      variant="primary"
+    />
+  );
+};
+
+const restSection = ({ locale }: PageContext): Markup => (
+  <Section
+    id="rest"
+    heading={local(locale, "restTitle")}
+    items={[
+      <p>{local(locale, "restIntro")}</p>,
+      <ol class="list-decimal space-y-1 pl-5">
+        <li>{local(locale, "restStep1")}</li>
+        <li>{local(locale, "restStep2")}</li>
+      </ol>,
+      <CodeBlock id="rest-example" caption={local(locale, "restCaption")} code={restExample} />,
+      <p>{local(locale, "restStep3")}</p>,
+    ]}
+  />
+);
+
+const mcpSection = ({ locale }: PageContext): Markup => (
+  <Section
+    id="mcp"
+    heading={local(locale, "mcpTitle")}
+    items={[
+      <p>{local(locale, "mcpIntro")}</p>,
+      <CodeBlock id="mcp-url" caption={local(locale, "mcpCaption")} code="$KVITBIT_URL/mcp" />,
+      <p>{local(locale, "mcpWeb")}</p>,
+      <p>
+        <a href={href({ _tag: "McpDocs" })}>{local(locale, "mcpDocs")}</a>
+      </p>,
+    ]}
+  />
+);
+
+const keysSection = (ctx: PageContext): Markup => (
+  <Section
+    id="api-keys"
+    heading={local(ctx.locale, "keysTitle")}
+    items={[
+      <p>{local(ctx.locale, "keysIntro")}</p>,
+      <p>
+        {local(ctx.locale, "keysPath")} <code>/w/&lt;workspace&gt;/settings/api-keys</code>
+      </p>,
+      <p>{local(ctx.locale, "keysSecret")}</p>,
+      <div class={ui.row}>{apiKeysAction(ctx)}</div>,
+    ]}
+  />
+);
+
+const policySections = ({ locale }: PageContext): ReadonlyArray<Markup> => [
+  <Section
+    id="authentication"
+    heading={local(locale, "authTitle")}
+    items={[
+      <Bullets
+        lines={[local(locale, "authKey"), local(locale, "authOauth"), local(locale, "authSession")]}
+      />,
+    ]}
+  />,
+  <Section
+    id="rate-limits"
+    heading={local(locale, "limitsTitle")}
+    items={[
+      <Bullets
+        lines={[
+          local(locale, "limitsKey"),
+          local(locale, "limitsUser"),
+          local(locale, "limitsMcp"),
+          local(locale, "limitsPublic"),
+        ]}
+      />,
+      <p>{local(locale, "limitsHeaders")}</p>,
+    ]}
+  />,
+  <Section
+    id="versioning"
+    heading={local(locale, "versionTitle")}
+    items={[
+      <p>{local(locale, "versionBody")}</p>,
+      <p>{local(locale, "versionNotice")}</p>,
+      <p>
+        <a href="/docs/api">{local(locale, "versionPolicy")}</a>
+      </p>,
+    ]}
+  />,
+];
+
+const sandboxSection = ({ locale }: PageContext): Markup => (
+  <Section
+    id="sandbox"
+    heading={local(locale, "demoTitle")}
+    items={[<p>{local(locale, "demoBody")}</p>, <p>{local(locale, "demoSelfHost")}</p>]}
+  />
+);
+
+const resourceLinks = [
+  ["/api/v1/docs", "apiReference"],
+  ["/api/v1/openapi.json", "openApi"],
+  ["/docs/mcp", "mcpDocs"],
+  ["/.well-known/api-catalog", "apiCatalog"],
+  ["/llms.txt", "llms"],
+  ["/developers.md", "markdown"],
+  [GITHUB_ORG_URL, "github"],
+] as const;
+
+const resourcesSection = ({ locale }: PageContext): Markup => (
+  <Section
+    id="resources"
+    heading={local(locale, "resourcesTitle")}
+    items={[
+      <ul class="list-disc space-y-1 pl-5">
+        {Arr.map(resourceLinks, ([url, label]) => (
+          <li>
+            <a href={url}>{local(locale, label)}</a>
+          </li>
+        ))}
+      </ul>,
+    ]}
+  />
+);
+
+const view = (_model: typeof Model.Type, ctx: PageContext): Markup => (
+  <div class="@container mx-auto w-full max-w-4xl space-y-6 px-4 py-8 @[768px]:px-8">
+    <PageHeader title={local(ctx.locale, "title")} subtitle={local(ctx.locale, "subtitle")} />
+    <nav aria-label={local(ctx.locale, "toc")}>
+      <ul class={ui.row}>
+        {Arr.map(sections, ([id, label]) => (
+          <li>
+            <a href={`#${id}`}>{local(ctx.locale, label)}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+    {restSection(ctx)}
+    {mcpSection(ctx)}
+    {keysSection(ctx)}
+    {policySections(ctx)}
+    {sandboxSection(ctx)}
+    {resourcesSection(ctx)}
+  </div>
+);
+
+export const developers = { Route, Model, Message, init, update, title, view };

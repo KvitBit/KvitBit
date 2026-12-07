@@ -2,7 +2,7 @@ import type { CsSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.mcp.title": "Dokumentace MCP",
+  "public.mcp.title": "Kvitbit MCP — dokumentace",
   "public.mcp.remote": "Vzdálené MCP",
   "public.mcp.connect":
     "Připojte klienta MCP k /mcp na tomto webu přes Streamable HTTP. Metadata chráněného prostředku OAuth uvádějí autorizační server a rozsahy, o které lze požádat. Při každé operaci v pracovním prostoru se také kontroluje vaše role.",

@@ -76,7 +76,7 @@ export class Api extends HttpApi.make("kvitbit")
   // endpoint without a query schema does not decode its query string at all.
   .annotate(HttpApi.PayloadParseOptions, STRICT_REQUEST)
   .annotate(HttpApi.QueryParseOptions, STRICT_REQUEST)
-  .annotate(OpenApi.Title, "kvitbit API")
+  .annotate(OpenApi.Title, "Kvitbit API Documentation")
   .annotate(
     OpenApi.Description,
     Arr.join(

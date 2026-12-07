@@ -101,6 +101,7 @@ const arbPeriod = fc.oneof(
 const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "Landing" }),
   fc.constant<Route>({ _tag: "McpDocs" }),
+  fc.constant<Route>({ _tag: "Developers" }),
   fc
     .constantFrom("terms" as const, "privacy" as const)
     .map((page): Route => ({ _tag: "Legal", page })),
@@ -288,6 +289,7 @@ const WS_NON_MEMBER = WorkspaceSlug.make("foreign-workspace");
 const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "Landing" },
   { _tag: "McpDocs" },
+  { _tag: "Developers" },
   { _tag: "Legal", page: "terms" },
   { _tag: "SignUp" },
   { _tag: "SignIn" },
@@ -322,6 +324,7 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
 const expectedScope = {
   Landing: "public",
   McpDocs: "public",
+  Developers: "public",
   Legal: "public",
   SignUp: "public",
   SignIn: "public",
@@ -422,6 +425,7 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/index.md",
       "/docs/mcp.md?download=1",
       "/android.md",
+      "/developers.md",
       "/legal/privacy.md",
       "/legal/terms.md",
       "/download.pdf?language=en",

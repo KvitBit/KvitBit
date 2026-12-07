@@ -109,6 +109,7 @@ export const Route = Schema.Union([
   // Public
   Schema.TaggedStruct("Landing", {}),
   Schema.TaggedStruct("McpDocs", {}),
+  Schema.TaggedStruct("Developers", {}),
   Schema.TaggedStruct("Legal", { page: Schema.Literals(["terms", "privacy"]) }),
   Schema.TaggedStruct("SignUp", { invitation: opt(Schema.String) }),
   Schema.TaggedStruct("SignIn", { returnTo: opt(Schema.String) }),
@@ -231,6 +232,8 @@ const pathOf = (r: Route): string => {
       return "/";
     case "McpDocs":
       return "/docs/mcp";
+    case "Developers":
+      return "/developers";
     case "Legal":
       return `/legal/${r.page}`;
     case "SignUp":
@@ -398,6 +401,8 @@ const oneSegmentRoute = (section: string | undefined, query: Map<string, string>
       return { _tag: "ResetPassword", ...pick(query, ["token"]) };
     case "android":
       return { _tag: "AndroidDownload" };
+    case "developers":
+      return { _tag: "Developers" };
     case "onboarding":
       return withDefined({ _tag: "Onboarding", step: parseIntParam(query.get("step")) });
     default:
@@ -559,6 +564,7 @@ const decodeRoute = Schema.decodeUnknownOption(Route);
 const PUBLIC_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
   "Landing",
   "McpDocs",
+  "Developers",
   "Legal",
   "SignUp",
   "SignIn",

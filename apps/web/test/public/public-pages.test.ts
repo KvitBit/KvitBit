@@ -9,7 +9,7 @@ import * as Android from "../../src/page/public/android.etsx";
 import * as ErrorPage from "../../src/page/public/error.etsx";
 import * as Landing from "../../src/page/public/landing.etsx";
 import * as Legal from "../../src/page/public/legal.etsx";
-import { anonymous, ctxFor, renderPath, signedIn } from "../support";
+import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
 
 const sampleFailure = (tag = "Unavailable"): Failure => ({
   tag,
@@ -84,9 +84,13 @@ describe("Landing page (Screen 01)", () => {
     expect(cs.html).toContain("/sign-up");
     expect(cs.html).toContain("/android");
     expect(cs.html).toContain("/app/");
+    expect(cs.html).toContain('href="/developers"');
+    expect(cs.html).toContain('href="https://github.com/KvitBit"');
 
     const en = await renderPath("/", { locale: "en", session: anonymous });
     expect(en.html).toContain("Start for free");
+    expect(en.html).toContain('href="/developers"');
+    expect(en.html).toContain('href="https://github.com/KvitBit"');
 
     for (const [html, tagline, heading] of [
       [cs.html, "Buď si kvit", "Fakturace pro české živnostníky a malé firmy"],
@@ -200,12 +204,59 @@ describe("MCP documentation", () => {
   test("renders the public docs in Czech and English without a session", async () => {
     const cs = await renderPath("/docs/mcp", { locale: "cs", session: anonymous });
     const en = await renderPath("/docs/mcp", { locale: "en", session: anonymous });
-    expect(cs.title).toContain("Dokumentace MCP");
-    expect(en.title).toContain("MCP documentation");
+    expect(cs.title).toContain("Kvitbit MCP");
+    expect(en.title).toContain("Kvitbit MCP documentation");
+    expect(en.html).toContain("<h1>Kvitbit MCP documentation</h1>");
+    expect(cs.html).toContain("<h1>Kvitbit MCP — dokumentace</h1>");
     expect(en.html).toContain("/.well-known/oauth-protected-resource/mcp");
     expect(en.html).toContain("create_draft");
     expect(en.html).toContain("kvitbit://workspace");
     expect(en.html).toContain("/api/v1/openapi.json");
     expect(en.html).toContain("/llms.txt");
+  });
+});
+
+describe("Developer portal", () => {
+  const heading = "Kvitbit Developers — API &amp; MCP Documentation";
+
+  test("renders the public portal in Czech and English without a session", async () => {
+    for (const locale of ["cs", "en"] as const) {
+      const page = await renderPath("/developers", { locale, session: anonymous });
+      expect(page.title).toContain(heading);
+      expect(page.html).toContain(`<h1>${heading}</h1>`);
+      expect(Str.split(page.html, "<h1")).toHaveLength(2);
+      for (const link of [
+        'href="/api/v1/docs"',
+        'href="/api/v1/openapi.json"',
+        'href="/docs/mcp"',
+        'href="/.well-known/api-catalog"',
+        'href="/docs/api"',
+        'href="https://github.com/KvitBit"',
+        'href="/sign-in?returnTo=%2F"',
+      ]) {
+        expect(page.html).toContain(link);
+      }
+      for (const text of ["/api/v1", "/mcp", "WebMCP", "settings/api-keys", "kvb_"]) {
+        expect(page.html).toContain(text);
+      }
+    }
+  });
+
+  test("states the rate limits the server enforces", async () => {
+    const en = await renderPath("/developers", { locale: "en", session: anonymous });
+    for (const limit of [
+      "API key: 600 requests per minute.",
+      "Signed-in user: 1,200 requests per minute.",
+      "MCP access granted through OAuth: 300 requests per minute.",
+      "120 requests per minute per IP",
+    ]) {
+      expect(en.html).toContain(limit);
+    }
+  });
+
+  test("links a signed-in member straight to the API keys settings", async () => {
+    const page = await renderPath("/developers", { locale: "en", session: signedIn });
+    expect(page.html).toContain(`href="/w/${WS}/settings/api-keys"`);
+    expect(page.html).not.toContain('href="/sign-in?returnTo=%2F"');
   });
 });

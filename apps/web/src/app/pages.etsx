@@ -7,6 +7,7 @@ import * as Templates from "../page/documents/templates.etsx";
 import * as Android from "../page/public/android.etsx";
 import * as Auth from "../page/public/auth.etsx";
 import * as Consent from "../page/public/consent.etsx";
+import { developers } from "../page/public/developers.etsx";
 import * as ErrorPage from "../page/public/error.etsx";
 import * as Invitation from "../page/public/invitation.etsx";
 import * as Landing from "../page/public/landing.etsx";
@@ -33,6 +34,7 @@ const LandingPage = definePage("Landing", {
   title: Landing.title,
 });
 const McpDocsPage = definePage("McpDocs", mcpDocs);
+const DevelopersPage = definePage("Developers", developers);
 const LegalPage = definePage("Legal", {
   Route: Legal.Route,
   Model: Legal.Model,
@@ -222,6 +224,8 @@ export const RoutePage = <Message,>({
       return <LandingPage handle={handle} {...options} />;
     case "McpDocs":
       return <McpDocsPage handle={handle} {...options} />;
+    case "Developers":
+      return <DevelopersPage handle={handle} {...options} />;
     case "Legal":
       return <LegalPage handle={handle} {...options} />;
     case "SignUp":

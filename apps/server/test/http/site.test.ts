@@ -11,6 +11,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { HttpConfigTest } from "../../src/http/config";
+import { RATE_LIMITS } from "../../src/http/edge/RateLimiter";
 import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
 import { MobileStorageLocal } from "../../src/http/mobile/storage";
 import { injectHead } from "../../src/http/site/head";
@@ -82,10 +83,11 @@ const withSite = async (
   }
 };
 
-const pages = ["/", "/docs/mcp", "/android", "/legal/privacy", "/legal/terms"];
+const pages = ["/", "/docs/mcp", "/developers", "/android", "/legal/privacy", "/legal/terms"];
 const markdown = [
   "/index.md",
   "/docs/mcp.md",
+  "/developers.md",
   "/android.md",
   "/legal/privacy.md",
   "/legal/terms.md",
@@ -186,6 +188,52 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
         expect(section).toContain(guidance);
       }
     }
+  }));
+
+test("publishes the developer portal in Markdown, discovery files, and the sitemap", () =>
+  withSite("production", async (request) => {
+    const guide = await (await request("/developers.md")).text();
+    expect(guide).toContain("# Kvitbit Developers — API & MCP Documentation");
+    for (const fact of [
+      `${origin}/api/v1`,
+      `${origin}/mcp`,
+      "WebMCP",
+      "Workspace Settings → API keys",
+      "Authorization: Bearer kvb_<key id>_<secret>",
+      `${origin}/api/v1/docs`,
+      `${origin}/api/v1/openapi.json`,
+      `${origin}/docs/mcp.md`,
+      `${origin}/.well-known/api-catalog`,
+      `${origin}/docs/api.md`,
+      "https://github.com/KvitBit",
+      "at least 90 days",
+      "no separate sandbox",
+    ]) {
+      expect(guide).toContain(fact);
+    }
+    for (const tier of [
+      RATE_LIMITS.apiKey,
+      RATE_LIMITS.session,
+      RATE_LIMITS.mcpGrant,
+      RATE_LIMITS.publicMetadata,
+    ]) {
+      expect(guide).toContain(`${tier.max.toLocaleString("en-US")} requests per minute`);
+    }
+    for (const path of ["/llms.txt", "/llms-full.txt"]) {
+      const discovery = await (await request(path)).text();
+      expect(discovery).toContain(
+        `[Kvitbit Developers — API & MCP Documentation](${origin}/developers.md)`,
+      );
+      expect(discovery).toContain("(https://github.com/KvitBit)");
+    }
+    expect(await (await request("/llms-full.txt")).text()).toContain(Str.trimEnd(guide));
+    expect(await (await request("/sitemap.xml")).text()).toContain(
+      `<loc>${origin}/developers</loc>`,
+    );
+    const html = await (await request("/developers")).text();
+    expect(html).toContain("<title>Kvitbit Developers — API &amp; MCP Documentation</title>");
+    const mcp = await (await request("/docs/mcp")).text();
+    expect(mcp).toContain("<title>Kvitbit MCP documentation</title>");
   }));
 
 test("publishes the REST versioning policy in discovery and public docs", () =>
@@ -345,6 +393,7 @@ test("public aliases identify the canonical page and other SPA pages are noindex
         [
           ["/index.html", "/"],
           ["/docs/mcp/", "/docs/mcp"],
+          ["/developers/", "/developers"],
           ["/android/", "/android"],
           ["/legal/privacy/", "/legal/privacy"],
           ["/legal/terms/", "/legal/terms"],
@@ -375,7 +424,7 @@ test("unknown web paths return a negotiated 404", () =>
     const body = await markdownError.text();
     expect(body.length).toBeGreaterThanOrEqual(20);
     expect(body).toContain("404");
-    for (const link of ["/llms.txt", "/sitemap.xml", "/docs/mcp", "/api/v1/docs"]) {
+    for (const link of ["/llms.txt", "/sitemap.xml", "/developers", "/docs/mcp", "/api/v1/docs"]) {
       expect(body).toContain(`](${link})`);
     }
 
@@ -393,6 +442,7 @@ test("web route validation preserves supported routes and assets", () =>
     for (const path of [
       "/",
       "/docs/mcp",
+      "/developers",
       "/sign-in",
       "/w/acme/documents",
       "/w/acme/account?tab=profile",
