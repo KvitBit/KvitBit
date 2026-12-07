@@ -13,6 +13,7 @@ export default definePool({
     parkedLabel: "awaiting-approval",
     releasedLabel: "planned",
     humanName: "Filip",
+    trustedHumanActorIds: [41711263],
     brief: ({
       repo,
       issue,
@@ -57,5 +58,6 @@ ${nudgeDispatcher}`,
     serviceName: "kvitbit-issue-pool",
     description: "Assign Kvitbit issues to T3 workers",
     onCalendar: "*-*-* *:00/5:00",
+    environmentFile: "/home/dev/.config/issue-pool/issue-pool.env",
   },
 });
