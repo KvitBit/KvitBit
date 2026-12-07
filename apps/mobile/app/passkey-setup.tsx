@@ -37,12 +37,29 @@ export default function PasskeySetupRoute() {
   };
 
   return (
+    <PasskeySetupCard email={session.user.email} busy={busy} error={error} onAdd={addPasskey} />
+  );
+}
+
+function PasskeySetupCard({
+  email,
+  busy,
+  error,
+  onAdd,
+}: {
+  email: string;
+  busy: boolean;
+  error: string | null;
+  onAdd: () => void;
+}) {
+  const { t } = useI18n();
+  return (
     <Screen title={t("account.security.addPasskey")}>
       {error !== null && <Banner tone="error" text={error} />}
       <Card>
-        <Text variant="bodyMedium">{session.user.email}</Text>
+        <Text variant="bodyMedium">{email}</Text>
         <Text variant="bodyMedium">{t("auth.passkey.prompt")}</Text>
-        <Button label={t("account.security.addPasskey")} onPress={addPasskey} busy={busy} />
+        <Button label={t("account.security.addPasskey")} onPress={onAdd} busy={busy} />
       </Card>
     </Screen>
   );

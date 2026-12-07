@@ -76,11 +76,7 @@ export function CreditNoteCreatorScreen() {
   return (
     <Screen
       title={local({ cs: "Nový dobropis", en: "New credit note" })}
-      back={() =>
-        router.canGoBack()
-          ? router.back()
-          : navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
-      }
+      back={() => leaveCreditNoteCreator(workspace.slug)}
       footer={
         <Button
           kind="filled"
@@ -280,4 +276,9 @@ function CreditSourceLines({
       })}
     </Card>
   );
+}
+
+function leaveCreditNoteCreator(workspaceSlug: WorkspaceSummary["slug"]) {
+  if (router.canGoBack()) router.back();
+  else navigate({ _tag: "Documents", ws: workspaceSlug, query: {} }, { replace: true });
 }

@@ -151,10 +151,11 @@ function IssuingEntityForm({
   const i18n = useI18n();
   const { t, local } = i18n;
   if (draft === null) return null;
+  const readOnly = !editable;
 
   return (
     <View className="gap-4">
-      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+      {readOnly && <Banner text={t("settings.readOnly")} tone="info" />}
       {errorState.banner !== null && (
         <Banner
           text={errorState.banner}
@@ -185,14 +186,14 @@ function IssuingEntityForm({
           <TextField
             label={t("common.field.name")}
             value={draft.name}
-            disabled={!editable}
+            disabled={readOnly}
             error={fieldErrorText(errorState, ["name"], i18n)}
             onChangeText={(value) => updateField("name", value)}
           />
           <TextField
             label={t("common.field.dic")}
             value={draft.dic ?? ""}
-            disabled={!editable}
+            disabled={readOnly}
             error={fieldErrorText(errorState, ["dic"], i18n)}
             onChangeText={(value) => updateField("dic", value)}
           />
@@ -200,7 +201,7 @@ function IssuingEntityForm({
             label={t("settings.issuingEntity.registerEntry")}
             supporting={t("settings.issuingEntity.registerEntryHint")}
             value={draft.registerEntry ?? ""}
-            disabled={!editable}
+            disabled={readOnly}
             multiline
             error={fieldErrorText(errorState, ["registerEntry"], i18n)}
             onChangeText={(value) => updateField("registerEntry", value)}
@@ -208,46 +209,19 @@ function IssuingEntityForm({
         </Card>
       </Section>
 
-      <Section title={t("common.field.address")}>
-        <Card>
-          <TextField
-            label={t("common.field.street")}
-            value={draft.address.street}
-            disabled={!editable}
-            error={fieldErrorText(errorState, ["address", "street"], i18n)}
-            onChangeText={(value) => updateAddress("street", value)}
-          />
-          <TextField
-            label={t("common.field.city")}
-            value={draft.address.city}
-            disabled={!editable}
-            error={fieldErrorText(errorState, ["address", "city"], i18n)}
-            onChangeText={(value) => updateAddress("city", value)}
-          />
-          <TextField
-            label={t("common.field.postalCode")}
-            value={draft.address.postalCode}
-            disabled={!editable}
-            error={fieldErrorText(errorState, ["address", "postalCode"], i18n)}
-            onChangeText={(value) => updateAddress("postalCode", value)}
-          />
-          <TextField
-            label={t("common.field.country")}
-            value={draft.address.country}
-            disabled={!editable}
-            autoCapitalize="characters"
-            error={fieldErrorText(errorState, ["address", "country"], i18n)}
-            onChangeText={(value) => updateAddress("country", value)}
-          />
-        </Card>
-      </Section>
+      <IssuingEntityAddressSection
+        address={draft.address}
+        readOnly={readOnly}
+        errorState={errorState}
+        updateAddress={updateAddress}
+      />
 
       <Section title={local({ cs: "Kontaktní údaje", en: "Contact details" })}>
         <Card>
           <TextField
             label={t("common.field.email")}
             value={draft.email ?? ""}
-            disabled={!editable}
+            disabled={readOnly}
             keyboardType="email-address"
             autoCapitalize="none"
             error={fieldErrorText(errorState, ["email"], i18n)}
@@ -256,7 +230,7 @@ function IssuingEntityForm({
           <TextField
             label={t("common.field.phone")}
             value={draft.phone ?? ""}
-            disabled={!editable}
+            disabled={readOnly}
             keyboardType="phone-pad"
             error={fieldErrorText(errorState, ["phone"], i18n)}
             onChangeText={(value) => updateField("phone", value)}
@@ -264,7 +238,7 @@ function IssuingEntityForm({
           <TextField
             label={t("common.field.website")}
             value={draft.web ?? ""}
-            disabled={!editable}
+            disabled={readOnly}
             autoCapitalize="none"
             error={fieldErrorText(errorState, ["web"], i18n)}
             onChangeText={(value) => updateField("web", value)}
@@ -282,6 +256,56 @@ function IssuingEntityForm({
         />
       )}
     </View>
+  );
+}
+
+function IssuingEntityAddressSection({
+  address,
+  readOnly,
+  errorState,
+  updateAddress,
+}: {
+  address: IssuingEntityData["address"];
+  readOnly: boolean;
+  errorState: FormErrorState;
+  updateAddress: UpdateIssuingEntityAddress;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <Section title={t("common.field.address")}>
+      <Card>
+        <TextField
+          label={t("common.field.street")}
+          value={address.street}
+          disabled={readOnly}
+          error={fieldErrorText(errorState, ["address", "street"], i18n)}
+          onChangeText={(value) => updateAddress("street", value)}
+        />
+        <TextField
+          label={t("common.field.city")}
+          value={address.city}
+          disabled={readOnly}
+          error={fieldErrorText(errorState, ["address", "city"], i18n)}
+          onChangeText={(value) => updateAddress("city", value)}
+        />
+        <TextField
+          label={t("common.field.postalCode")}
+          value={address.postalCode}
+          disabled={readOnly}
+          error={fieldErrorText(errorState, ["address", "postalCode"], i18n)}
+          onChangeText={(value) => updateAddress("postalCode", value)}
+        />
+        <TextField
+          label={t("common.field.country")}
+          value={address.country}
+          disabled={readOnly}
+          autoCapitalize="characters"
+          error={fieldErrorText(errorState, ["address", "country"], i18n)}
+          onChangeText={(value) => updateAddress("country", value)}
+        />
+      </Card>
+    </Section>
   );
 }
 

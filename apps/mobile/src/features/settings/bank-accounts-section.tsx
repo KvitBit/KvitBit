@@ -61,7 +61,6 @@ export function BankAccountsSection() {
   const { workspace } = useWorkspace();
   const api = useApi();
   const i18n = useI18n();
-  const { t } = i18n;
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
@@ -81,30 +80,47 @@ export function BankAccountsSection() {
 
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
-      {(rawAccounts) => {
-        const accounts = Arr.filterMap(rawAccounts, parseBankAccountView);
-        const { replacementTarget } = removal;
-        const { draft } = editor;
-        return (
-          <View className="gap-4">
-            {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
-            {replacementTarget !== null && (
-              <ReplacementCard accounts={accounts} target={replacementTarget} removal={removal} />
-            )}
-            <BankAccountList
-              accounts={accounts}
-              editable={editable}
-              editor={editor}
-              removal={removal}
-            />
-            {editable && draft !== null && (
-              <BankAccountForm draft={draft} editor={editor} errorState={errorState} />
-            )}
-          </View>
-        );
-      }}
+      {(rawAccounts) => (
+        <BankAccountsBody
+          accounts={Arr.filterMap(rawAccounts, parseBankAccountView)}
+          editable={editable}
+          editor={editor}
+          removal={removal}
+          errorState={errorState}
+        />
+      )}
     </RemoteView>
+  );
+}
+
+function BankAccountsBody({
+  accounts,
+  editable,
+  editor,
+  removal,
+  errorState,
+}: {
+  accounts: readonly BankAccountData[];
+  editable: boolean;
+  editor: ReturnType<typeof useBankAccountEditor>;
+  removal: ReturnType<typeof useBankAccountRemoval>;
+  errorState: FormErrorState;
+}) {
+  const { t } = useI18n();
+  const { replacementTarget } = removal;
+  const { draft } = editor;
+  return (
+    <View className="gap-4">
+      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+      {replacementTarget !== null && (
+        <ReplacementCard accounts={accounts} target={replacementTarget} removal={removal} />
+      )}
+      <BankAccountList accounts={accounts} editable={editable} editor={editor} removal={removal} />
+      {editable && draft !== null && (
+        <BankAccountForm draft={draft} editor={editor} errorState={errorState} />
+      )}
+    </View>
   );
 }
 
