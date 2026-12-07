@@ -775,7 +775,7 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
           [monthOf(c.e1.taxableSupplyOn)]: { base: 1000, vat: 210, documents: 1 },
         });
 
-        await openReport(page, ws.slug, "vat_summary", c.year);
+        await openReport(page, ws.slug, "vat-summary", c.year);
         await expectKpi(page, "Output VAT", 5250);
         await expectKpi(page, "Input VAT", 210);
         await expectKpi(page, "VAT payable", 5040);
