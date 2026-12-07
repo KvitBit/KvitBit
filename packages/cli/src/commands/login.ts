@@ -13,15 +13,16 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { connectPublic, connectWithKey, session } from "../api";
 import { CliFailure, ExitCode, usageError } from "../errors";
-import { Keyring } from "../keyring";
 import { printJson } from "../output";
 import { root } from "../root";
 import {
   configPath,
   DEFAULT_BASE_URL,
+  isLoopback,
+  persistApiKey,
   readStored,
-  removeStored,
   type StoredConfig,
+  signOut,
   writeStored,
 } from "../settings";
 
@@ -39,13 +40,34 @@ const defaultDeviceName = (): string => {
   return host.length > 0 ? host : "Kvitbit CLI";
 };
 
+const invalidAuthorizeUrl = authFailure(
+  "invalid_authorize_url",
+  "The server returned an unexpected sign-in URL. Check --base-url.",
+);
+
+/**
+ * The server's authorize URL is handed to an OS opener, so only an http(s) URL to the approval
+ * page is accepted (plain http only for loopback, matching `checkBaseUrl`).
+ */
+const checkAuthorizeUrl = (candidate: string) => {
+  if (!URL.canParse(candidate)) return Effect.fail(invalidAuthorizeUrl);
+  const url = new URL(candidate);
+  const secureScheme =
+    url.protocol === "https:" || (url.protocol === "http:" && isLoopback(url.hostname));
+  const plain = url.username === "" && url.password === "" && url.hash === "";
+  return secureScheme && plain && url.pathname === "/cli/authorize"
+    ? Effect.succeed(url.href)
+    : Effect.fail(invalidAuthorizeUrl);
+};
+
 const openBrowserBestEffort = Effect.fn("cli.login.openBrowser")(function* (url: string) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // No shell on Windows: `cmd /c start` would interpret metacharacters in the URL.
   const [cmd, args]: readonly [string, ReadonlyArray<string>] =
     process.platform === "darwin"
       ? ["open", [url]]
       : process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", url]]
+        ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
         : ["xdg-open", [url]];
   yield* spawner
     .exitCode(ChildProcess.make(cmd, [...args], { stdout: "ignore", stderr: "ignore" }))
@@ -58,17 +80,15 @@ const saveCredentials = Effect.fn("cli.login.saveCredentials")(function* (params
   readonly workspaceId: string;
   readonly baseUrl: string;
 }) {
-  const keyring = yield* Keyring;
-  const storedInKeyring = yield* keyring.set(params.apiKey);
-  const previous = yield* readStored(params.path);
-  const { apiKey: _legacyKey, ...rest } = previous;
-  const base: StoredConfig =
+  const { baseUrl: _baseUrl, ...previous } = yield* readStored(params.path);
+  const saved = yield* persistApiKey(params.path, previous, params.apiKey, params.baseUrl);
+  // The base URL is always rewritten, so a login to the default never keeps an older custom one.
+  const stored: StoredConfig =
     params.baseUrl !== DEFAULT_BASE_URL
-      ? { ...rest, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
-      : { ...rest, workspaceId: params.workspaceId };
-  const stored: StoredConfig = storedInKeyring ? base : { ...base, apiKey: params.apiKey };
+      ? { ...saved.stored, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
+      : { ...saved.stored, workspaceId: params.workspaceId };
   yield* writeStored({ file: params.path, stored });
-  return storedInKeyring ? ("keychain" as const) : ("config" as const);
+  return saved.storage;
 });
 
 const reportLoginSuccess = Effect.fn("cli.login.reportSuccess")(function* (params: {
@@ -136,31 +156,53 @@ const loginWithApiKey = Effect.fn("cli.login.withApiKey")(function* (params: {
 });
 
 const MAX_POLL_ATTEMPTS = 600;
+const MAX_TRANSIENT_FAILURES = 5;
+const MAX_RETRY_WAIT_MS = 60_000;
+
+type PublicClient = Effect.Success<ReturnType<typeof connectPublic>>;
+
+/** Rate limits, 503s and network errors are retried with backoff instead of ending the login. */
+const pollOnce = (client: PublicClient, pollToken: string) =>
+  client.cliAuth.poll({ payload: { pollToken } }).pipe(
+    Effect.map((reply) => ({ _tag: "Reply" as const, reply })),
+    Effect.catchTags({
+      RateLimited: (error) =>
+        Effect.succeed({ _tag: "Retry" as const, error, waitMs: error.retryAfterSeconds * 1000 }),
+      Unavailable: (error) => Effect.succeed({ _tag: "Retry" as const, error, waitMs: 0 }),
+    }),
+    Effect.catchReason("HttpClientError", "TransportError", (error) =>
+      Effect.succeed({ _tag: "Retry" as const, error, waitMs: 0 }),
+    ),
+  );
+
+const loginExpired = () =>
+  authFailure("login_expired", "The sign-in link expired. Run `kvitbit login` again.");
 
 const pollUntilDone = Effect.fn("cli.login.pollUntilDone")(function* (
-  client: Effect.Success<ReturnType<typeof connectPublic>>,
+  client: PublicClient,
   pollToken: string,
   pollIntervalMs: number,
 ) {
-  const interval = Duration.millis(Math.max(1, Math.min(pollIntervalMs, 10_000)));
+  const intervalMs = Math.max(1, Math.min(pollIntervalMs, 10_000));
+  let failures = 0;
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
-    const reply = yield* client.cliAuth.poll({ payload: { pollToken } });
-    if (reply._tag === "Approved") return reply;
-    if (reply._tag === "Denied") {
+    const step = yield* pollOnce(client, pollToken);
+    if (step._tag === "Retry") {
+      failures += 1;
+      if (failures > MAX_TRANSIENT_FAILURES) return yield* step.error;
+      const backoffMs = Math.max(step.waitMs, intervalMs * 2 ** failures);
+      yield* Effect.sleep(Duration.millis(Math.min(backoffMs, MAX_RETRY_WAIT_MS)));
+      continue;
+    }
+    failures = 0;
+    if (step.reply._tag === "Approved") return step.reply;
+    if (step.reply._tag === "Denied") {
       return yield* authFailure("login_denied", "Sign-in was denied in the browser.");
     }
-    if (reply._tag === "Expired") {
-      return yield* authFailure(
-        "login_expired",
-        "The sign-in link expired. Run `kvitbit login` again.",
-      );
-    }
-    yield* Effect.sleep(interval);
+    if (step.reply._tag === "Expired") return yield* loginExpired();
+    yield* Effect.sleep(Duration.millis(intervalMs));
   }
-  return yield* authFailure(
-    "login_expired",
-    "The sign-in link expired. Run `kvitbit login` again.",
-  );
+  return yield* loginExpired();
 });
 
 const loginWithBrowser = Effect.fn("cli.login.withBrowser")(function* (params: {
@@ -172,11 +214,13 @@ const loginWithBrowser = Effect.fn("cli.login.withBrowser")(function* (params: {
 }) {
   const client = yield* connectPublic(params.baseUrl);
   const started = yield* client.cliAuth.start({ payload: { deviceName: params.deviceName } });
+  const authorizeUrl = yield* checkAuthorizeUrl(started.authorizeUrl);
   const writeStatus = params.json ? Console.error : Console.log;
   yield* writeStatus("Open this secret URL in your browser to authorize Kvitbit CLI:");
-  yield* writeStatus(`  ${started.authorizeUrl}`);
+  yield* writeStatus(`  ${authorizeUrl}`);
+  yield* writeStatus("Never share it: anyone who opens it while signed in can approve this CLI.");
   if (!params.noBrowser && process.stdout.isTTY === true) {
-    yield* openBrowserBestEffort(started.authorizeUrl);
+    yield* openBrowserBestEffort(authorizeUrl);
   }
   yield* writeStatus("Waiting for approval...");
   const approved = yield* pollUntilDone(client, started.pollToken, started.pollIntervalMs);
@@ -220,6 +264,9 @@ export const login = Command.make(
       return yield* usageError("Pass --api-key or --api-key-stdin, not both.");
     }
     const baseUrl = Option.getOrElse(settings.baseUrl.value, () => DEFAULT_BASE_URL);
+    if (Option.contains(settings.apiKey.source, "env")) {
+      yield* Console.error("Warning: KVITBIT_API_KEY is set and overrides the key saved by login.");
+    }
     if (apiKeyStdin || Option.isSome(flags.apiKey)) {
       const apiKey = apiKeyStdin ? yield* readStdinKey() : Option.getOrElse(flags.apiKey, () => "");
       return yield* loginWithApiKey({
@@ -250,11 +297,8 @@ export const logout = Command.make(
   {},
   Effect.fn("cli.logout")(function* () {
     const { json } = yield* root;
-    const keyring = yield* Keyring;
     const path = yield* configPath();
-    const removedKeyring = yield* keyring.remove;
-    const removedFile = yield* removeStored(path);
-    const removed = removedKeyring || removedFile;
+    const removed = yield* signOut(path);
     if (json) return yield* printJson({ path, removed });
     yield* Console.log(
       removed
@@ -264,6 +308,6 @@ export const logout = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Sign out by removing credentials from the system keyring and config file.",
+    "Sign out by removing the API key and workspace from the system keyring and config file.",
   ),
 );

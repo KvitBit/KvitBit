@@ -17,15 +17,21 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
 export const KEYRING_SERVICE = "com.kvitbit.cli";
-export const KEYRING_ACCOUNT = "api-key";
 
 const KEYRING_TIMEOUT = Duration.seconds(5);
 const encoder = new TextEncoder();
 
+/**
+ * Accounts and secrets reach `security -i` inside double quotes and PowerShell inside single
+ * quotes, so anything outside this set (quotes, backslashes, whitespace, newlines) is refused.
+ */
+const SAFE_VALUE = /^[A-Za-z0-9_.~+/=:#@[\]-]+$/;
+export const isSafeKeyringValue = (value: string): boolean => SAFE_VALUE.test(value);
+
 export interface KeyringShape {
-  readonly get: Effect.Effect<Option.Option<string>>;
-  readonly set: (secret: string) => Effect.Effect<boolean>;
-  readonly remove: Effect.Effect<boolean>;
+  readonly get: (account: string) => Effect.Effect<Option.Option<string>>;
+  readonly set: (account: string, secret: string) => Effect.Effect<boolean>;
+  readonly remove: (account: string) => Effect.Effect<boolean>;
 }
 
 export class Keyring extends Context.Service<Keyring, KeyringShape>()("@kvitbit/cli/keyring") {}
@@ -65,61 +71,68 @@ const nonEmpty = (raw: string): Option.Option<string> => {
   return trimmed.length > 0 ? Option.some(trimmed) : Option.none();
 };
 
-const escapeSecurityArg = (value: string): string =>
-  Str.replace(/"/g, '\\"')(Str.replace(/\\/g, "\\\\")(value));
+const guarded = (inner: KeyringShape): KeyringShape => ({
+  get: (account) => (isSafeKeyringValue(account) ? inner.get(account) : Effect.succeedNone),
+  set: (account, secret) =>
+    isSafeKeyringValue(account) && isSafeKeyringValue(secret)
+      ? inner.set(account, secret)
+      : Effect.succeed(false),
+  remove: (account) =>
+    isSafeKeyringValue(account) ? inner.remove(account) : Effect.succeed(false),
+});
 
 // `security -i` reads commands from stdin, keeping the secret out of argv.
-const darwinAddCommand = (secret: string): string =>
-  `add-generic-password -U -s "${KEYRING_SERVICE}" -a "${KEYRING_ACCOUNT}" -w "${escapeSecurityArg(secret)}"\n`;
+const darwinAddCommand = (account: string, secret: string): string =>
+  `add-generic-password -U -s "${KEYRING_SERVICE}" -a "${account}" -w "${secret}"\n`;
 
 const makeDarwinKeyring = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ): KeyringShape => ({
-  get: runTool(spawner, "/usr/bin/security", [
-    "find-generic-password",
-    "-s",
-    KEYRING_SERVICE,
-    "-a",
-    KEYRING_ACCOUNT,
-    "-w",
-  ]).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
-  set: (secret) =>
-    runTool(spawner, "/usr/bin/security", ["-i"], darwinAddCommand(secret)).pipe(
+  get: (account) =>
+    runTool(spawner, "/usr/bin/security", [
+      "find-generic-password",
+      "-s",
+      KEYRING_SERVICE,
+      "-a",
+      account,
+      "-w",
+    ]).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
+  set: (account, secret) =>
+    runTool(spawner, "/usr/bin/security", ["-i"], darwinAddCommand(account, secret)).pipe(
       Effect.map((res) => res.ok),
     ),
-  remove: runTool(spawner, "/usr/bin/security", [
-    "delete-generic-password",
-    "-s",
-    KEYRING_SERVICE,
-    "-a",
-    KEYRING_ACCOUNT,
-  ]).pipe(Effect.map((res) => res.ok)),
+  remove: (account) =>
+    runTool(spawner, "/usr/bin/security", [
+      "delete-generic-password",
+      "-s",
+      KEYRING_SERVICE,
+      "-a",
+      account,
+    ]).pipe(Effect.map((res) => res.ok)),
 });
 
 const makeLinuxKeyring = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ): KeyringShape => ({
-  get: runTool(spawner, "secret-tool", [
-    "lookup",
-    "service",
-    KEYRING_SERVICE,
-    "account",
-    KEYRING_ACCOUNT,
-  ]).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
-  set: (secret) =>
+  get: (account) =>
+    runTool(spawner, "secret-tool", [
+      "lookup",
+      "service",
+      KEYRING_SERVICE,
+      "account",
+      account,
+    ]).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
+  set: (account, secret) =>
     runTool(
       spawner,
       "secret-tool",
-      ["store", "--label", "Kvitbit CLI", "service", KEYRING_SERVICE, "account", KEYRING_ACCOUNT],
+      ["store", "--label", "Kvitbit CLI", "service", KEYRING_SERVICE, "account", account],
       secret,
     ).pipe(Effect.map((res) => res.ok)),
-  remove: runTool(spawner, "secret-tool", [
-    "clear",
-    "service",
-    KEYRING_SERVICE,
-    "account",
-    KEYRING_ACCOUNT,
-  ]).pipe(Effect.map((res) => res.ok)),
+  remove: (account) =>
+    runTool(spawner, "secret-tool", ["clear", "service", KEYRING_SERVICE, "account", account]).pipe(
+      Effect.map((res) => res.ok),
+    ),
 });
 
 const WIN_CRED_HELPER = `
@@ -165,41 +178,51 @@ public static class KvitbitCred {
 "@
 `;
 
-const WIN_TARGET = `${KEYRING_SERVICE}:${KEYRING_ACCOUNT}`;
+// -EncodedCommand (base64 UTF-16LE) avoids Windows argv quoting rules mangling the script.
+const runPowerShell = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+  script: string,
+  stdinText?: string,
+) =>
+  runTool(
+    spawner,
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-EncodedCommand",
+      Buffer.from(`${WIN_CRED_HELPER}\n${script}`, "utf16le").toString("base64"),
+    ],
+    stdinText,
+  );
+
+const winTarget = (account: string): string => `'${KEYRING_SERVICE}:${account}'`;
 
 const makeWindowsKeyring = (
   spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ): KeyringShape => ({
-  get: runTool(spawner, "powershell.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    `${WIN_CRED_HELPER}; $v = [KvitbitCred]::Read("${WIN_TARGET}"); if ($null -eq $v) { exit 1 }; [Console]::Out.Write($v)`,
-  ]).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
-  set: (secret) =>
-    runTool(
+  get: (account) =>
+    runPowerShell(
       spawner,
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `${WIN_CRED_HELPER}; $s = [Console]::In.ReadToEnd(); if (-not [KvitbitCred]::Write("${WIN_TARGET}", "${KEYRING_ACCOUNT}", $s)) { exit 1 }`,
-      ],
+      `$v = [KvitbitCred]::Read(${winTarget(account)}); if ($null -eq $v) { exit 1 }; [Console]::Out.Write($v)`,
+    ).pipe(Effect.map((res) => (res.ok ? nonEmpty(res.stdout) : Option.none()))),
+  set: (account, secret) =>
+    runPowerShell(
+      spawner,
+      `$s = [Console]::In.ReadToEnd(); if (-not [KvitbitCred]::Write(${winTarget(account)}, '${account}', $s)) { exit 1 }`,
       secret,
     ).pipe(Effect.map((res) => res.ok)),
-  remove: runTool(spawner, "powershell.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    `${WIN_CRED_HELPER}; if (-not [KvitbitCred]::Delete("${WIN_TARGET}")) { exit 1 }`,
-  ]).pipe(Effect.map((res) => res.ok)),
+  remove: (account) =>
+    runPowerShell(
+      spawner,
+      `if (-not [KvitbitCred]::Delete(${winTarget(account)})) { exit 1 }`,
+    ).pipe(Effect.map((res) => res.ok)),
 });
 
 const unavailableKeyring: KeyringShape = {
-  get: Effect.succeedNone,
+  get: () => Effect.succeedNone,
   set: () => Effect.succeed(false),
-  remove: Effect.succeed(false),
+  remove: () => Effect.succeed(false),
 };
 
 export const KeyringUnavailable: Layer.Layer<Keyring> = Layer.succeed(
@@ -207,17 +230,20 @@ export const KeyringUnavailable: Layer.Layer<Keyring> = Layer.succeed(
   Keyring.of(unavailableKeyring),
 );
 
+/** Test double keyed by account. */
 export const KeyringMemory = (store: Map<string, string>): Layer.Layer<Keyring> =>
   Layer.succeed(
     Keyring,
-    Keyring.of({
-      get: Effect.sync(() => Option.fromUndefinedOr(store.get(KEYRING_ACCOUNT))),
-      set: Effect.fn("Keyring.set")(function* (secret: string) {
-        store.set(KEYRING_ACCOUNT, secret);
-        return yield* Effect.succeed(true);
+    Keyring.of(
+      guarded({
+        get: (account) => Effect.sync(() => Option.fromUndefinedOr(store.get(account))),
+        set: Effect.fn("Keyring.set")(function* (account: string, secret: string) {
+          store.set(account, secret);
+          return yield* Effect.succeed(true);
+        }),
+        remove: (account) => Effect.sync(() => store.delete(account)),
       }),
-      remove: Effect.sync(() => store.delete(KEYRING_ACCOUNT)),
-    }),
+    ),
   );
 
 const disabledByEnv = Config.String("KVITBIT_NO_KEYRING").pipe(
@@ -225,18 +251,38 @@ const disabledByEnv = Config.String("KVITBIT_NO_KEYRING").pipe(
   Config.map((v) => Option.isSome(v) && Str.trim(v.value) !== "" && Str.trim(v.value) !== "0"),
 );
 
+const platformKeyring = (
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"],
+): KeyringShape => {
+  if (process.platform === "darwin") return guarded(makeDarwinKeyring(spawner));
+  if (process.platform === "linux") return guarded(makeLinuxKeyring(spawner));
+  if (process.platform === "win32") return guarded(makeWindowsKeyring(spawner));
+  return unavailableKeyring;
+};
+
 export const KeyringLive: Layer.Layer<Keyring, never, ChildProcessSpawner.ChildProcessSpawner> =
   Layer.effect(
     Keyring,
     Effect.gen(function* () {
       const disabled = yield* disabledByEnv.pipe(Effect.orElseSucceed(() => false));
-      if (disabled) {
-        return Keyring.of(unavailableKeyring);
-      }
+      if (disabled) return Keyring.of(unavailableKeyring);
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      if (process.platform === "darwin") return Keyring.of(makeDarwinKeyring(spawner));
-      if (process.platform === "linux") return Keyring.of(makeLinuxKeyring(spawner));
-      if (process.platform === "win32") return Keyring.of(makeWindowsKeyring(spawner));
-      return Keyring.of(unavailableKeyring);
+      return Keyring.of(platformKeyring(spawner));
     }),
   );
+
+/**
+ * Writes the key and reads it back. On any failure the entry is removed, so a stale key never
+ * outlives a login that fell back to the config file.
+ */
+export const storeInKeyring = Effect.fn("cli.keyring.store")(function* (
+  account: string,
+  secret: string,
+) {
+  const keyring = yield* Keyring;
+  const written = yield* keyring.set(account, secret);
+  const readBack = written ? yield* keyring.get(account) : Option.none<string>();
+  if (Option.contains(readBack, secret)) return true;
+  yield* keyring.remove(account);
+  return false;
+});

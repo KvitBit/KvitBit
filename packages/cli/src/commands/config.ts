@@ -13,17 +13,18 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { session } from "../api";
 import { usageError } from "../errors";
-import { Keyring } from "../keyring";
 import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
   checkBaseUrl,
+  clearStored,
   configPath,
+  DEFAULT_BASE_URL,
   type GlobalFlags,
+  persistApiKey,
   type Resolved,
   readStored,
   redactApiKey,
-  removeStored,
   type StoredConfig,
   writeStored,
 } from "../settings";
@@ -92,13 +93,16 @@ const set = Command.make(
     yield* checkUpdate(update);
     const path = yield* configPath();
     const previous = yield* readStored(path);
-    const keyring = yield* Keyring;
-    const storedInKeyring = Option.isSome(update.apiKey)
-      ? yield* keyring.set(update.apiKey.value)
-      : false;
-    const fileUpdate: Update = storedInKeyring ? { ...update, apiKey: Option.none() } : update;
-    const { apiKey: _legacyKey, ...basePrevious } = previous;
-    const stored = merge(storedInKeyring ? basePrevious : previous, fileUpdate);
+    const stored = yield* Option.match(update.apiKey, {
+      onNone: () => Effect.succeed(merge(previous, update)),
+      onSome: (apiKey) =>
+        persistApiKey(
+          path,
+          previous,
+          apiKey,
+          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? DEFAULT_BASE_URL),
+        ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
+    });
     yield* writeStored({ file: path, stored });
     yield* flags.json
       ? printJson({
@@ -153,11 +157,8 @@ const clear = Command.make(
   {},
   Effect.fn("cli.config.clear")(function* () {
     const { json } = yield* root;
-    const keyring = yield* Keyring;
     const path = yield* configPath();
-    const removedKeyring = yield* keyring.remove;
-    const removedFile = yield* removeStored(path);
-    const removed = removedKeyring || removedFile;
+    const removed = yield* clearStored(path);
     yield* json
       ? printJson({ path, removed })
       : Console.log(removed ? `Removed ${path}` : `No config file at ${path}`);

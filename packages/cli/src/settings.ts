@@ -1,6 +1,7 @@
 /**
  * Where the CLI's credentials and defaults come from. Precedence per value: flag, then
- * environment, then the config file, then the built-in default.
+ * environment, then the config file (the API key from the keyring account it names), then the
+ * built-in default.
  */
 import * as os from "node:os";
 import * as Config from "effect/Config";
@@ -12,7 +13,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
-import { Keyring } from "./keyring";
+import { Keyring, storeInKeyring } from "./keyring";
 
 export const DEFAULT_BASE_URL = "https://kvitbit.com";
 
@@ -24,6 +25,8 @@ export const StoredConfig = Schema.Struct({
   apiKey: Schema.optionalKey(Schema.String),
   workspaceId: Schema.optionalKey(Schema.String),
   baseUrl: Schema.optionalKey(Schema.String),
+  /** Present when the API key lives in the platform keyring under this account. */
+  keyringAccount: Schema.optionalKey(Schema.String),
 });
 export type StoredConfig = typeof StoredConfig.Type;
 const StoredConfigJson = Schema.fromJsonString(StoredConfig);
@@ -117,12 +120,101 @@ export const removeStored = Effect.fn("cli.removeStored")(function* (file: strin
   return existed;
 });
 
+/**
+ * The keyring is consulted only when flag and environment miss and the config file names an
+ * account, so most commands spawn no keyring tool and a stale entry never shadows the file.
+ */
+const resolveApiKey = Effect.fn("cli.resolveApiKey")(function* (
+  flag: Option.Option<string>,
+  env: Option.Option<string>,
+  stored: StoredConfig,
+) {
+  const direct = pick([
+    [flag, "flag"],
+    [env, "env"],
+  ]);
+  if (Option.isSome(direct.value)) return direct;
+  if (stored.keyringAccount === undefined) {
+    return pick([[nonEmpty(Option.fromUndefinedOr(stored.apiKey)), "config"]]);
+  }
+  const keyring = yield* Keyring;
+  const fromKeyring = yield* keyring.get(stored.keyringAccount);
+  return pick([[nonEmpty(fromKeyring), "keychain"]]);
+});
+
+/** FNV-1a: a short, stable tag for the config path; collisions only share a keyring slot. */
+const pathTag = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (const char of text) {
+    hash = Math.imul(hash ^ Option.getOrElse(Str.codePointAt(0)(char), () => 0), 0x01000193) >>> 0;
+  }
+  return Str.padStart(8, "0")(hash.toString(16));
+};
+
+/**
+ * One keyring entry per server origin and config file, so logins against different servers or
+ * `XDG_CONFIG_HOME` directories never overwrite each other's key.
+ */
+const keyringAccountFor = (baseUrl: string, file: string): string => {
+  const origin = URL.canParse(baseUrl) ? new URL(baseUrl).origin : baseUrl;
+  return `api-key@${origin}#${pathTag(file)}`;
+};
+
+/**
+ * Saves the key in the keyring (verified by reading it back) or, failing that, in the file, and
+ * records which one in `keyringAccount`. A previous entry under another account is removed.
+ */
+export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
+  file: string,
+  previous: StoredConfig,
+  apiKey: string,
+  baseUrl: string,
+) {
+  const { apiKey: _key, keyringAccount: previousAccount, ...rest } = previous;
+  const account = keyringAccountFor(baseUrl, file);
+  if (previousAccount !== undefined && previousAccount !== account) {
+    const keyring = yield* Keyring;
+    yield* keyring.remove(previousAccount);
+  }
+  const inKeyring = yield* storeInKeyring(account, apiKey);
+  return inKeyring
+    ? { stored: { ...rest, keyringAccount: account }, storage: "keychain" as const }
+    : { stored: { ...rest, apiKey }, storage: "config" as const };
+});
+
+const forgetKeyringEntry = Effect.fn("cli.forgetKeyringEntry")(function* (stored: StoredConfig) {
+  if (stored.keyringAccount === undefined) return false;
+  const keyring = yield* Keyring;
+  return yield* keyring.remove(stored.keyringAccount);
+});
+
+/** `logout`: drops the key and workspace but keeps settings such as a custom base URL. */
+export const signOut = Effect.fn("cli.signOut")(function* (file: string) {
+  const stored = yield* readStored(file);
+  const removedKeyring = yield* forgetKeyringEntry(stored);
+  const { apiKey, workspaceId, keyringAccount, ...kept } = stored;
+  const hadCredentials =
+    apiKey !== undefined || workspaceId !== undefined || keyringAccount !== undefined;
+  // `baseUrl` is the only non-credential setting today.
+  if (kept.baseUrl === undefined) {
+    yield* removeStored(file);
+  } else if (hadCredentials) {
+    yield* writeStored({ file, stored: kept });
+  }
+  return removedKeyring || hadCredentials;
+});
+
+/** `config clear`: deletes the keyring entry the file names, then the file, even if unreadable. */
+export const clearStored = Effect.fn("cli.clearStored")(function* (file: string) {
+  const stored = yield* readStored(file).pipe(Effect.orElseSucceed((): StoredConfig => ({})));
+  const removedKeyring = yield* forgetKeyringEntry(stored);
+  const removedFile = yield* removeStored(file);
+  return removedKeyring || removedFile;
+});
+
 export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags: GlobalFlags) {
   const path = yield* configPath();
   const stored = yield* readStored(path);
-  const keyring = yield* Keyring;
-  const keyringValue = yield* keyring.get;
-  const fromKeyring = nonEmpty(keyringValue);
   const env = {
     apiKey: yield* envValue("KVITBIT_API_KEY"),
     workspaceId: yield* envValue("KVITBIT_WORKSPACE_ID"),
@@ -131,12 +223,7 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
   const fromFile = (value: string | undefined) => nonEmpty(Option.fromUndefinedOr(value));
   return {
     path,
-    apiKey: pick([
-      [nonEmpty(flags.apiKey), "flag"],
-      [env.apiKey, "env"],
-      [fromKeyring, "keychain"],
-      [fromFile(stored.apiKey), "config"],
-    ]),
+    apiKey: yield* resolveApiKey(nonEmpty(flags.apiKey), env.apiKey, stored),
     workspaceId: pick([
       [nonEmpty(flags.workspace), "flag"],
       [env.workspaceId, "env"],
@@ -153,7 +240,7 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
 
 const invalidBaseUrl = usageFailure("invalid_base_url");
 
-const isLoopback = (hostname: string) =>
+export const isLoopback = (hostname: string) =>
   hostname === "localhost" ||
   hostname === "127.0.0.1" ||
   hostname === "[::1]" ||

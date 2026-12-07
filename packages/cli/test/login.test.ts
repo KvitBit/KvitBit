@@ -8,6 +8,14 @@ const parseJson = (raw: string) =>
   Effect.runSync(Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(raw));
 
 const KEY_ID = id(42);
+
+const whoami = () => ({
+  workspaceId: WORKSPACE,
+  workspaceName: "Alfa s.r.o.",
+  keyId: KEY_ID,
+  keyName: "CI key",
+  scopes: ["documents:read"],
+});
 const AUTHORIZE_URL = "https://kvitbit.com/cli/authorize?token=secret-url-token";
 
 describe("kvitbit login & logout", () => {
@@ -223,11 +231,16 @@ describe("kvitbit login & logout", () => {
 
     expect(out.code).toBe(ExitCode.ok);
     expect(out.json).toMatchObject({ storage: "keychain", workspaceId: WORKSPACE });
-    expect(keyring.get("api-key")).toBe(API_KEY);
+    const [account = "", stored] = [...keyring.entries()][0] ?? [];
+    expect(account).toStartWith("api-key@https://kvitbit.com#");
+    expect(stored).toBe(API_KEY);
 
-    // config.json contains only workspaceId, never the raw API key.
+    // config.json names the keyring account, never the raw API key.
     const file = files.configFile(out.configDir);
-    expect(parseJson(await files.read(file))).toEqual({ workspaceId: WORKSPACE });
+    expect(parseJson(await files.read(file))).toEqual({
+      workspaceId: WORKSPACE,
+      keyringAccount: account,
+    });
 
     // config show reports source "keychain".
     const shown = await runCli(["config", "show", "--json"], {
@@ -248,5 +261,123 @@ describe("kvitbit login & logout", () => {
     expect(loggedOut.code).toBe(ExitCode.ok);
     expect(keyring.size).toBe(0);
     expect(await files.exists(file)).toBe(false);
+  });
+  test("a failed keyring write removes the stale entry so the config-file key wins", async () => {
+    const keyring = new Map<string, string>();
+    const first = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    expect(first.code).toBe(ExitCode.ok);
+    expect(keyring.size).toBe(1);
+
+    // A key the keyring guard refuses (whitespace) must not leave the old entry shadowing it.
+    const unsafeKey = "kvb_new key";
+    const second = await runCli(["login", "--api-key-stdin", "--json"], {
+      configDir: first.configDir,
+      keyring,
+      stdin: `${unsafeKey}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    expect(second.code).toBe(ExitCode.ok);
+    expect(second.json).toMatchObject({ storage: "config" });
+    expect(keyring.size).toBe(0);
+    const file = files.configFile(first.configDir);
+    expect(parseJson(await files.read(file))).toEqual({
+      apiKey: unsafeKey,
+      workspaceId: WORKSPACE,
+    });
+
+    const shown = await runCli(["config", "show", "--json"], {
+      configDir: first.configDir,
+      keyring,
+    });
+    expect(shown.json).toMatchObject({ apiKey: { source: "config" } });
+  });
+
+  test("login to the default server drops an older custom base URL; logout keeps settings", async () => {
+    const custom = await runCli(
+      ["login", "--api-key-stdin", "--json", "--base-url", "https://eu.kvitbit.example"],
+      { stdin: `${API_KEY}\n`, replies: [{ status: 200, body: whoami() }] },
+    );
+    expect(custom.code).toBe(ExitCode.ok);
+    const file = files.configFile(custom.configDir);
+    expect(parseJson(await files.read(file))).toMatchObject({
+      baseUrl: "https://eu.kvitbit.example",
+    });
+
+    const loggedOut = await runCli(["logout", "--json"], { configDir: custom.configDir });
+    expect(loggedOut.json).toEqual({ path: file, removed: true });
+    expect(parseJson(await files.read(file))).toEqual({ baseUrl: "https://eu.kvitbit.example" });
+
+    const defaults = await runCli(
+      ["login", "--api-key-stdin", "--json", "--base-url", "https://kvitbit.com"],
+      {
+        configDir: custom.configDir,
+        stdin: `${API_KEY}\n`,
+        replies: [{ status: 200, body: whoami() }],
+      },
+    );
+    expect(defaults.code).toBe(ExitCode.ok);
+    expect(parseJson(await files.read(file))).toEqual({ apiKey: API_KEY, workspaceId: WORKSPACE });
+  });
+
+  test("rejects an authorize URL that is not an https approval page", async () => {
+    for (const authorizeUrl of [
+      "file:///etc/passwd",
+      "http://kvitbit.com/cli/authorize?token=x",
+      "https://kvitbit.com/somewhere-else?token=x",
+    ]) {
+      const out = await runCli(["login", "--no-browser"], {
+        replies: [
+          {
+            status: 200,
+            body: {
+              authorizeUrl,
+              pollToken: "p",
+              expiresAt: "2026-12-07T23:30:00.000Z",
+              pollIntervalMs: 1,
+            },
+          },
+        ],
+      });
+      expect(out.code).toBe(ExitCode.auth);
+      expect(out.stderr).toContain("unexpected sign-in URL");
+      expect(out.requests).toHaveLength(1);
+    }
+  });
+
+  test("polling retries rate limits and network errors instead of failing", async () => {
+    const out = await runCli(["login", "--no-browser", "--json"], {
+      replies: [
+        {
+          status: 200,
+          body: {
+            authorizeUrl: AUTHORIZE_URL,
+            pollToken: "poll-retry",
+            expiresAt: "2026-12-07T23:30:00.000Z",
+            pollIntervalMs: 1,
+          },
+        },
+        { status: 429, body: { _tag: "RateLimited", retryAfterSeconds: 0 } },
+        { status: 0, transportError: true },
+        {
+          status: 200,
+          body: {
+            _tag: "Approved",
+            apiKey: API_KEY,
+            workspaceId: WORKSPACE,
+            workspaceName: "Alfa s.r.o.",
+            keyId: KEY_ID,
+            keyName: "CLI",
+            access: "read_write",
+            scopes: ["documents:read"],
+          },
+        },
+      ],
+    });
+    expect(out.code).toBe(ExitCode.ok);
+    expect(out.requests).toHaveLength(4);
   });
 });
