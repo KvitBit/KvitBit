@@ -170,8 +170,9 @@ export const update: {
   (model: Model, message: Message, _ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(3, updateImpl);
 
+// The document title targets search and sharing; the visible H1 keeps `public.landing.title`.
 const titleImpl = (_model: Model, ctx: PageContext): string =>
-  translator(ctx.locale).t("public.landing.title");
+  translator(ctx.locale).t("public.landing.documentTitle");
 
 export const title: {
   (ctx: PageContext): (_model: Model) => string;

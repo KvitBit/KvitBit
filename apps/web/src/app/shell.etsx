@@ -407,6 +407,13 @@ const PublicChrome = ({
           <a href={href({ _tag: "Developers" })}>{text(ctx.locale, "developers")}</a>
           <a href={href({ _tag: "McpDocs" })}>{tr(ctx).t("public.mcp.title")}</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
+          {/* @effect/ui types omit target and rel; the spread passes them through. */}
+          <a
+            href="https://github.com/KvitBit"
+            {...{ target: "_blank", rel: "noopener noreferrer" }}
+          >
+            GitHub
+          </a>
         </nav>
       </footer>
     </div>
