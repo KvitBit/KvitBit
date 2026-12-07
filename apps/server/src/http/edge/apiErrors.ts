@@ -12,7 +12,6 @@ import {
   feedbackRoute,
   isApiPath,
   isJsonMediaType,
-  isOAuthProtocolPath,
   latestReleaseRoute,
   mobileAssetRoute,
   mobileManifestRoute,
@@ -66,6 +65,13 @@ const methodMismatch = (
 const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 const isString = Schema.is(Schema.String);
 
+const oauthErrorBodies = new WeakSet<HttpBody.HttpBody>();
+
+export const preserveOAuthError = (response: HttpServerResponse.HttpServerResponse) => {
+  if (response.body._tag !== "Empty") oauthErrorBodies.add(response.body);
+  return response;
+};
+
 const internalError = (response: HttpServerResponse.HttpServerResponse, requestId: string) =>
   response.pipe(
     HttpServerResponse.setBody(HttpBody.jsonUnsafe(makeApiErrorBody(500, { requestId }))),
@@ -78,15 +84,9 @@ const normalize = Effect.fnUntraced(function* (
   path: string,
   method: string,
 ) {
-  const isJson = isJsonMediaType(response.headers["content-type"]);
-  if (
-    isOAuthProtocolPath(path) &&
-    (isJson || response.headers["www-authenticate"] !== undefined) &&
-    response.status !== 405 &&
-    response.status !== 429
-  )
-    return response;
+  if (oauthErrorBodies.has(response.body)) return response;
   if (response.status === 500) return internalError(response, requestId);
+  const isJson = isJsonMediaType(response.headers["content-type"]);
   const decoded = isJson
     ? yield* HttpServerResponse.toClientResponse(response).json.pipe(
         Effect.orElseSucceed(() => undefined),

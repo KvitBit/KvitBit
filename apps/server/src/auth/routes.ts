@@ -20,6 +20,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isJsonMediaType, isOAuthProtocolPath } from "../http/apiPaths";
 import { HttpConfig } from "../http/config";
+import { preserveOAuthError } from "../http/edge/apiErrors";
 import { JSON_BODY_MAX_BYTES } from "../http/edge/middleware";
 import { RateLimiter } from "../http/edge/RateLimiter";
 import { clientIp } from "../http/edge/request";
@@ -115,7 +116,11 @@ export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
 const authMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
 
 const authRoutes = (auth: Auth, enabled: ReadonlySet<OAuthProviderId>) => {
-  const routes = FindMyWay.make<true>();
+  const routes = FindMyWay.make<true>({
+    caseSensitive: true,
+    ignoreTrailingSlash: false,
+    ignoreDuplicateSlashes: false,
+  });
   const endpointSchema = Schema.Struct({
     path: Schema.String,
     options: Schema.Struct({
@@ -159,8 +164,7 @@ const withMethodFallback = Effect.fnUntraced(function* (
   method: string,
   path: string,
 ) {
-  const knownRejection = response.status === 405 || response.status === 404;
-  if (!(knownRejection || (response.status === 400 && isOAuthMobilePath(path)))) return response;
+  if (response.status !== 405 && response.status !== 404) return response;
   const match = routes.find(method, path);
   if (match !== undefined) return response;
   const allowed = Arr.filter(authMethods, (candidate) => Boolean(routes.find(candidate, path)));
@@ -181,6 +185,13 @@ const discardReplacedAuthBody = Effect.fnUntraced(function* (response: Response,
   yield* discardWebBody(response);
   return new Response(null, { status: response.status, headers: response.headers });
 });
+
+const shouldPreserveOAuth = (response: Response, path: string) =>
+  isOAuthProtocolPath(path) &&
+  response.status !== 405 &&
+  response.status !== 429 &&
+  (isJsonMediaType(response.headers.get("content-type")) ||
+    response.headers.has("www-authenticate"));
 
 /** Registers `/api/auth/*` and both RFC 8414 metadata paths on `HttpRouter`. */
 export const AuthRoutesLive = HttpRouter.use(
@@ -213,7 +224,7 @@ export const AuthRoutesLive = HttpRouter.use(
       );
       const withAllow = yield* withMethodFallback(routeIndex, webRes, request.method, url.pathname);
       const response = yield* discardReplacedAuthBody(withAllow, url.pathname);
-      return yield* fromWebResponse(
+      const httpResponse = yield* fromWebResponse(
         response,
         request.method === "GET" && url.pathname === "/api/auth/get-session"
           ? {
@@ -223,6 +234,9 @@ export const AuthRoutesLive = HttpRouter.use(
             }
           : undefined,
       );
+      return shouldPreserveOAuth(response, url.pathname)
+        ? preserveOAuthError(httpResponse)
+        : httpResponse;
     });
 
     const handleWellKnown = Effect.gen(function* () {

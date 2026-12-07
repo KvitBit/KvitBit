@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { POSTHOG_PROXY_PATH } from "../../src/http/analyticsProxy";
+import { preserveOAuthError } from "../../src/http/edge/apiErrors";
 import { RequestIdsLive } from "../../src/http/edge/requestId";
 import { captureAnalytics, posthogSettings } from "../analytics-fixture";
 import { as, type Harness, json, makeHarness } from "./harness";
@@ -123,6 +124,40 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     });
   });
 
+  test.each(["/api/auth/get-session/", "/api/auth/GET-SESSION"])(
+    "keeps Better Auth path matching strict for %s",
+    async (path) => {
+      harness = makeHarness();
+      const response = await harness.fetch(path, { method: "DELETE" });
+      expect(response.status).toBe(404);
+      expect(response.headers.get("allow")).toBeNull();
+      expect(await response.json()).toMatchObject({ _tag: "RouteNotFound", code: "RouteNotFound" });
+    },
+  );
+
+  test("does not advertise methods for a route parameter beyond the production limit", async () => {
+    harness = makeHarness();
+    const workspaceId = EffectString.repeat(2049)("x");
+    const response = await harness.fetch(`/api/v1/workspaces/${workspaceId}/contacts`, {
+      method: "DELETE",
+    });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("allow")).toBeNull();
+    expect(await response.json()).toMatchObject({ _tag: "RouteNotFound", code: "RouteNotFound" });
+  });
+
+  test("keeps the OAuth authorize error protocol", async () => {
+    harness = makeHarness();
+    const response = await harness.fetch("/api/auth/oauth2/authorize");
+    expect(response.status).toBe(400);
+    const error = await response.json();
+    expect(error).toMatchObject({
+      error: "invalid_request",
+      error_description: expect.any(String),
+    });
+    expect(error).not.toHaveProperty("_tag");
+  });
+
   test("normalizes an unhandled typed failure on an API route", async () => {
     const routes = HttpRouter.add("GET", "/api/broken", Effect.fail("private failure"));
     const app = HttpRouter.toWebHandler(Layer.merge(routes, RequestIdsLive), {
@@ -212,11 +247,14 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     const route = HttpRouter.add(
       "GET",
       "/api/auth/oauth2/userinfo",
-      HttpServerResponse.text(body, {
-        status: 401,
-        contentType: "application/json",
-        headers: { "www-authenticate": challenge },
-      }),
+      preserveOAuthError(
+        HttpServerResponse.fromWeb(
+          new Response(body, {
+            status: 401,
+            headers: { "content-type": "application/json", "www-authenticate": challenge },
+          }),
+        ),
+      ),
     );
     const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
       disableLogger: true,
@@ -228,6 +266,29 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       expect(response.status).toBe(401);
       expect(response.headers.get("www-authenticate")).toBe(challenge);
       expect(await response.text()).toBe(body);
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  test("normalizes a framework defect reached at an OAuth endpoint", async () => {
+    const route = HttpRouter.add("POST", "/api/auth/oauth2/token", Effect.die("private failure"));
+    const app = HttpRouter.toWebHandler(Layer.merge(route, RequestIdsLive), {
+      disableLogger: true,
+    });
+    try {
+      const response = await app.handler(
+        new Request("https://kvitbit.test/api/auth/oauth2/token", {
+          method: "POST",
+        }),
+      );
+      expect(response.status).toBe(500);
+      expect(await response.json()).toMatchObject({
+        _tag: "InternalError",
+        code: "InternalError",
+        message: expect.any(String),
+        requestId: response.headers.get("x-request-id"),
+      });
     } finally {
       await app.dispose();
     }

@@ -59,6 +59,8 @@ const redirect = (location: string, upstream?: Response) => {
   return new Response(null, { status: 303, headers });
 };
 
+const notFound = () => new Response(null, { status: 404, headers: privateHeaders });
+
 const invalid = () => new Response(null, { status: 400, headers: privateHeaders });
 
 const knownMobileErrors = new Set([
@@ -301,7 +303,7 @@ function routeOAuthMobile(
   }
   if (request.method === "GET") return routeOAuthGet(auth, sql, origin, request, url);
   if (request.method === "POST") return routeOAuthPost(sql, enabledProviders, request, url);
-  return Effect.succeed(invalid());
+  return Effect.succeed(notFound());
 }
 
 function isEnabledCallback(
@@ -330,7 +332,7 @@ function routeOAuthGet(
   if (url.pathname === `${oauthBasePath}/start`) {
     return start(auth, sql, origin, request, url, requestedProvider(url));
   }
-  return Effect.succeed(invalid());
+  return Effect.succeed(notFound());
 }
 
 function routeOAuthPost(
@@ -351,5 +353,5 @@ function routeOAuthPost(
   ) {
     return exchange(sql, request);
   }
-  return Effect.succeed(invalid());
+  return Effect.succeed(notFound());
 }

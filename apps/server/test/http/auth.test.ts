@@ -129,6 +129,20 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     expect(location.searchParams.has("googleAuth")).toBe(false);
   });
 
+  test.each(["google-mobile", "oauth-mobile"])(
+    "returns a structured 404 for an unknown %s path",
+    async (segment) => {
+      harness = makeHarness({ config: { googleOAuth } });
+      const response = await harness.fetch(`/api/auth/${segment}/unknown`);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({
+        _tag: "RouteNotFound",
+        code: "RouteNotFound",
+        message: expect.any(String),
+      });
+    },
+  );
+
   test("mobile prepares a single-use ticket and starts a real Better Auth Google redirect", async () => {
     harness = makeHarness({ config: { googleOAuth } });
     const path = "/api/auth/google-mobile";

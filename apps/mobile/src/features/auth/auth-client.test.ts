@@ -258,6 +258,23 @@ describe("AuthClient", () => {
     expect(botRes._tag === "Err" && botRes.error._tag).toBe("InvalidBotProof");
   });
 
+  test("signInEmail keeps the provider code inside a structured 401", async () => {
+    const h = makeHarness(() => ({
+      status: 401,
+      ok: false,
+      body: {
+        _tag: "Unauthorized",
+        code: "INVALID_EMAIL_OR_PASSWORD",
+        message: "Invalid email or password",
+      },
+      token: null,
+    }));
+    expect(await h.client.signInEmail({ email: "a@b.cz", password: "wrong" }, null)).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "Invalid", issues: [{ code: "auth.invalid_credentials" }] },
+    });
+  });
+
   test("verifyLink handles verify/magic and maps expired token to NotFound", async () => {
     const h = makeHarness((path) => {
       if (path === "/verify-email") {
