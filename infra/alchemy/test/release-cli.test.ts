@@ -1,11 +1,17 @@
 import { expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Str from "effect/String";
-import { preflightDeploy, runReleaseCli, seedAdoption } from "../src/release/cli";
+import {
+  formatReleaseFailure,
+  preflightDeploy,
+  runReleaseCli,
+  seedAdoption,
+} from "../src/release/cli";
 import { ReleaseError, type ReleaseLedger, type ReleaseLedgerPort } from "../src/release/ledger";
 import { contracts, tableActions } from "../src/release/migration-contracts";
 
@@ -168,4 +174,63 @@ test("preflightDeploy runs read-only drift and migration checks only while idle"
       migrationPreflight,
     }).pipe(Effect.runPromise),
   ).rejects.toThrow("Release ledger changed during deploy preflight");
+});
+
+test("a release and recovery failure reports both failures with their causes, redacted", async () => {
+  const token = "cf-token-value-1234";
+  const primary = ReleaseError.make({
+    message: `Alchemy release activate apply failed with exit code 1\nlast stdout lines:\nError: token=${token}`,
+  });
+  const recovery = ReleaseError.make({
+    message: "Release ledger write failed",
+    cause: new Error("GCS returned 503"),
+  });
+  const error = ReleaseError.make({
+    message: "Release and recovery failed",
+    cause: [Cause.combine(Cause.fail(primary), Cause.die("worker defect")), recovery],
+  });
+
+  const report = await formatReleaseFailure(error).pipe(
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnv({ env: { CF_API_TOKEN: token } }),
+    ),
+    Effect.runPromise,
+  );
+
+  expect(report).toBe(
+    Arr.join(
+      [
+        "Release and recovery failed",
+        "  caused by: Alchemy release activate apply failed with exit code 1",
+        "  last stdout lines:",
+        "  Error: token=[redacted]",
+        "  caused by: worker defect",
+        "  caused by: Release ledger write failed",
+        "    caused by: GCS returned 503",
+      ],
+      "\n",
+    ),
+  );
+});
+
+test("a failure report survives interruption and self-referential causes", async () => {
+  const looped = ReleaseError.make({ message: "loop", cause: Cause.interrupt() });
+  const cyclic = new Error("cycle");
+  cyclic.cause = cyclic;
+  const report = await formatReleaseFailure([looped, cyclic]).pipe(Effect.runPromise);
+
+  expect(report).toStartWith("loop\n  caused by: interrupted\ncycle\n  caused by: cycle\n");
+  expect(report).toEndWith("caused by: (further causes omitted)");
+});
+
+test("a failure report bounds self-containing arrays and skips null causes", async () => {
+  const loop: unknown[] = [];
+  loop.push(loop);
+  const report = await formatReleaseFailure([
+    loop,
+    ReleaseError.make({ message: "no cause", cause: null }),
+  ]).pipe(Effect.runPromise);
+
+  expect(report).toBe("(further causes omitted)\nno cause");
 });

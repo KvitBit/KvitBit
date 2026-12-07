@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -260,7 +260,7 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
   );
 
   expect(failure.message).toStartWith(
-    "Alchemy release stage apply failed with exit code 3; last stderr lines:\n",
+    "Alchemy release stage apply failed with exit code 3\nlast stderr lines:\n",
   );
   expect(failure.message).toContain("token=[redacted] pass=[redacted] lower=[redacted]");
   expect(failure.message).toContain(
@@ -270,10 +270,73 @@ test("a failing subprocess surfaces its exit code and redacted stderr tail", asy
   expect(failure.message).not.toContain(token);
   expect(failure.message).not.toContain(passphrase);
   expect(failure.message).not.toContain("abc.def.ghi");
-  expect(failure.message).not.toContain("stdout stays out");
   expect(failure.message).not.toContain("noise 12\n");
   expect(failure.message).toContain("noise 13\n");
-  expect(Str.split(failure.message, "\n")).toHaveLength(61);
+  expect(failure.message).not.toContain("stdout stays out");
+  expect(Str.split(failure.message, "\n")).toHaveLength(62);
+});
+
+// Alchemy and Effect's logger write progress and failures to stdout, not stderr.
+const stdoutOnlyFailure = (token: string) =>
+  Arr.join(
+    [
+      'for (let i = 0; i < 70; i++) console.log("progress " + i);',
+      `console.log("Error: CloudflareEdgeWorker failed token=${token}");`,
+      "process.exit(1);",
+    ],
+    "\n",
+  );
+
+const captureStderr = async <A>(run: () => Promise<A>) => {
+  const written: Array<string> = [];
+  const spy = spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    written.push(String(chunk));
+    return true;
+  });
+  const result = await run().finally(() => spy.mockRestore());
+  return { result, written: Arr.join(written, "") };
+};
+
+test("a failing subprocess that writes only to stdout echoes and reports its redacted tail", async () => {
+  const token = "cf-token-value-1234";
+  const { result: failure, written } = await captureStderr(() =>
+    command(["bun", "-e", stdoutOnlyFailure(token)], {
+      cwd: process.cwd(),
+      label: "Alchemy release activate apply",
+      diagnosticStdout: true,
+    }).pipe(withEnvironment({ CF_API_TOKEN: token }), Effect.flip, Effect.runPromise),
+  );
+
+  expect(written).toContain("progress 0\n");
+  expect(written).toContain("Error: CloudflareEdgeWorker failed token=[redacted]\n");
+  expect(written).not.toContain(token);
+  expect(failure.message).toStartWith(
+    "Alchemy release activate apply failed with exit code 1\nlast stdout lines:\nprogress 11\n",
+  );
+  expect(failure.message).toEndWith("\nError: CloudflareEdgeWorker failed token=[redacted]");
+  expect(failure.message).not.toContain(token);
+  expect(failure.message).not.toContain("last stderr lines");
+  expect(Str.split(failure.message, "\n")).toHaveLength(62);
+});
+
+test("diagnostic stdout is echoed only on request and returned unredacted", async () => {
+  const token = "cf-token-value-1234";
+  const script = `console.log(" ${token} ")`;
+  const quiet = await captureStderr(() =>
+    command(["bun", "-e", script], { cwd: process.cwd() }).pipe(
+      withEnvironment({ CF_API_TOKEN: token }),
+      Effect.runPromise,
+    ),
+  );
+  const echoed = await captureStderr(() =>
+    command(["bun", "-e", script], { cwd: process.cwd(), diagnosticStdout: true }).pipe(
+      withEnvironment({ CF_API_TOKEN: token }),
+      Effect.runPromise,
+    ),
+  );
+
+  expect(quiet).toEqual({ result: token, written: "" });
+  expect(echoed).toEqual({ result: token, written: " [redacted] \n" });
 });
 
 test("a successful subprocess returns its exact trimmed stdout", async () => {

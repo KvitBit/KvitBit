@@ -31,7 +31,7 @@ const credentialPatterns: ReadonlyArray<readonly [RegExp, string]> = [
 const maxArrayKeys = 256;
 // Shorter values ("true", "1") are flags, and redacting them would mangle every line.
 const minSecretLength = 8;
-const stderrTail = 60;
+const outputTail = 60;
 
 const secretLines = (name: string, value: string | undefined) =>
   value !== undefined && secretName.test(name)
@@ -87,35 +87,65 @@ export const makeRedactor = Effect.fn(function* (args: ReadonlyArray<string>) {
     );
 });
 
-const drainStderr = (
-  stderr: ReadableStream<Uint8Array>,
+interface Drained {
+  readonly text: string;
+  readonly tail: ReadonlyArray<string>;
+}
+
+// A diagnostic line is redacted, copied to this process's stderr, and kept in the failure tail.
+const diagnose = (tail: ReadonlyArray<string>, line: string) => {
+  process.stderr.write(`${line}\n`);
+  return Arr.takeRight([...tail, line], outputTail);
+};
+
+const drain = (
+  stream: ReadableStream<Uint8Array>,
   redact: (line: string) => string,
-  label: string,
+  options: { readonly name: string; readonly diagnostic: boolean; readonly keep: boolean },
 ) =>
   Stream.fromReadableStream({
-    evaluate: () => stderr,
-    onError: () => failure(`Could not read ${label} errors`),
+    evaluate: () => stream,
+    onError: () => failure(`Could not read ${options.name}`),
   }).pipe(
     Stream.decodeText(),
     Stream.splitLines,
-    Stream.map(redact),
-    Stream.tap((line) => Effect.sync(() => process.stderr.write(`${line}\n`))),
-    Stream.runFold(
-      (): ReadonlyArray<string> => [],
-      (lines, line) => Arr.takeRight([...lines, line], stderrTail),
+    Stream.runFoldEffect(
+      (): Drained => ({ text: "", tail: [] }),
+      (drained, line) =>
+        Effect.sync(() => ({
+          text: options.keep ? `${drained.text}${line}\n` : "",
+          tail: options.diagnostic ? diagnose(drained.tail, redact(line)) : drained.tail,
+        })),
     ),
   );
 
-const failureDetail = (code: number, lines: ReadonlyArray<string>) =>
-  `exit code ${code}${lines.length === 0 ? "" : `; last stderr lines:\n${Arr.join(lines, "\n")}`}`;
+const tailSection = (stream: string, lines: ReadonlyArray<string>) =>
+  lines.length === 0 ? [] : [`last ${stream} lines:\n${Arr.join(lines, "\n")}`];
+
+const failureDetail = (code: number, stdout: Drained, stderr: Drained) =>
+  Arr.join(
+    [
+      `exit code ${code}`,
+      ...tailSection("stdout", stdout.tail),
+      ...tailSection("stderr", stderr.tail),
+    ],
+    "\n",
+  );
 
 /**
- * Runs a subprocess and returns its trimmed stdout. Its stderr is redacted, copied to this
- * process's stderr while it runs, and its tail is included in the failure.
+ * Runs a subprocess and returns its trimmed stdout, with `\r\n` and lone `\r` read as line ends.
+ * Stderr is redacted, copied to this process's stderr while it runs, and its tail is included in
+ * the failure. `diagnosticStdout` treats stdout the same way, for callers whose stdout is logs
+ * (Alchemy and Effect's logger write there) rather than data such as tokens or JSON.
  */
 export const command = Effect.fn(function* (
   args: readonly [string, ...string[]],
-  options?: { readonly cwd: string; readonly label?: string; readonly allowExitCode?: number },
+  options?: {
+    readonly cwd: string;
+    readonly label?: string;
+    readonly allowExitCode?: number;
+    readonly diagnosticStdout?: boolean;
+  },
 ) {
   const label = options?.label ?? args[0];
   const redact = yield* makeRedactor(args);
@@ -131,18 +161,19 @@ export const command = Effect.fn(function* (
   const [code, stdout, stderr] = yield* Effect.all(
     [
       Effect.promise(() => child.exited),
-      Effect.tryPromise({
-        try: () => new Response(child.stdout).text(),
-        catch: () => failure(`Could not read ${label} output`),
+      drain(child.stdout, redact, {
+        name: `${label} output`,
+        diagnostic: options?.diagnosticStdout === true,
+        keep: true,
       }),
-      drainStderr(child.stderr, redact, label),
+      drain(child.stderr, redact, { name: `${label} errors`, diagnostic: true, keep: false }),
     ],
     { concurrency: "unbounded" },
   ).pipe(Effect.onInterrupt(() => Effect.sync(() => child.kill())));
   if (code !== 0 && code !== options?.allowExitCode) {
-    return yield* failure(`${label} failed with ${failureDetail(code, stderr)}`);
+    return yield* failure(`${label} failed with ${failureDetail(code, stdout, stderr)}`);
   }
-  return Str.trim(stdout);
+  return Str.trim(stdout.text);
 });
 
 export const request = Effect.fn(function* (

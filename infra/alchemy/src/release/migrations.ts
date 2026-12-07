@@ -112,5 +112,8 @@ export const makeMigrations = (fs: FileSystem.FileSystem): MigrationPort => ({
     );
     return { pending, contractionPrerequisites: [...new Set(prerequisites.flat())] };
   }),
-  migrate: () => command(["bun", "apps/server/src/migrate.ts"], { cwd: root }).pipe(Effect.asVoid),
+  migrate: () =>
+    command(["bun", "apps/server/src/migrate.ts"], { cwd: root, diagnosticStdout: true }).pipe(
+      Effect.asVoid,
+    ),
 });

@@ -243,7 +243,12 @@ const runRelease = Effect.fn(function* (
       edgeActivation ? releaseEdgeProvider(release) : "",
       "--env-file=/dev/null",
     ],
-    { cwd: new URL("../../", import.meta.url).pathname, label: releaseLabel(action, staged) },
+    {
+      cwd: new URL("../../", import.meta.url).pathname,
+      label: releaseLabel(action, staged),
+      // Alchemy logs to stdout. Echoed lines go to stderr, as the CLI's stdout carries manifests.
+      diagnosticStdout: true,
+    },
   );
 });
 

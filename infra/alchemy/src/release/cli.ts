@@ -1,5 +1,7 @@
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -7,7 +9,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
 import {
   makeAlchemyRelease,
@@ -31,7 +35,7 @@ import { isSourceAncestor, makeMigrations, resolveSourceSha } from "./migrations
 import { makeNeonSnapshots } from "./neon-snapshot";
 import { makeReleaseOrchestrator } from "./orchestrator";
 import { gateAdoptionPlan } from "./plan-gate";
-import { command, config, decode, failure, json } from "./support";
+import { command, config, decode, failure, json, makeRedactor } from "./support";
 
 const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
   seal-manifest <draft.json>
@@ -388,16 +392,59 @@ const printSealedManifest = Effect.fn(function* (draft: ReleaseManifest) {
   process.stdout.write(`${output}\n`);
 });
 
+// Recovery wraps both failures as `cause: [releaseCause, recoveryError]`; print the whole chain.
+const maxCauseDepth = 8;
+
+const causedBy = (entry: string) =>
+  Arr.join(
+    Arr.map(Str.split(`caused by: ${entry}`, "\n"), (line) => `  ${line}`),
+    "\n",
+  );
+
+const isFailure = Schema.is(
+  Schema.Struct({ message: Schema.String, cause: Schema.optionalKey(Schema.Unknown) }),
+);
+
+const describeReason = (reason: Cause.Reason<unknown>, depth: number) => {
+  if (Cause.isFailReason(reason)) return describeCause(reason.error, depth);
+  return Cause.isDieReason(reason) ? describeCause(reason.defect, depth) : ["interrupted"];
+};
+
+const describeCause = (cause: unknown, depth: number): ReadonlyArray<string> => {
+  if (depth > maxCauseDepth) return ["(further causes omitted)"];
+  if (Cause.isCause(cause)) {
+    return Arr.flatMap(cause.reasons, (reason) => describeReason(reason, depth + 1));
+  }
+  if (Arr.isArray(cause)) return Arr.flatMap(cause, (item) => describeCause(item, depth + 1));
+  if (!isFailure(cause)) return [String(cause)];
+  const nested = Predicate.isNullish(cause.cause) ? [] : describeCause(cause.cause, depth + 1);
+  return [Arr.join([cause.message, ...Arr.map(nested, causedBy)], "\n")];
+};
+
+/** Formats a release failure with every nested cause, redacting secrets as subprocess output is. */
+export const formatReleaseFailure = Effect.fn(function* (cause: unknown) {
+  const redact = yield* makeRedactor([]);
+  const lines = Str.split(Arr.join(describeCause(cause, 0), "\n"), "\n");
+  return Arr.join(Arr.map(lines, redact), "\n");
+});
+
 if (import.meta.main) {
   BunRuntime.runMain(
     runReleaseCli(process.argv.slice(2)).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
       Effect.provide(Layer.merge(BunFileSystem.layer, FetchHttpClient.layer)),
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          process.stderr.write(`${error.message}\n`);
-          process.exitCode = 1;
-        }),
+      // Defects get the redacting report too; interrupt-only causes keep the runtime's teardown.
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          formatReleaseFailure(cause).pipe(
+            Effect.flatMap((report) =>
+              Effect.sync(() => {
+                process.stderr.write(`${report}\n`);
+                process.exitCode = 1;
+              }),
+            ),
+          ),
       ),
     ),
   );
