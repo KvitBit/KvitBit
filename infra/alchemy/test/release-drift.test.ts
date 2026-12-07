@@ -125,3 +125,10 @@ test("prevents migrating a different Neon branch than the snapshot branch", asyn
     }).pipe(Effect.runPromise),
   ).rejects.toThrow("outside the configured Neon snapshot branch");
 });
+
+test("rejects a string in the Neon default branch flag", async () => {
+  const run = checkNeon("project", "branch", "mock-token", () =>
+    Promise.resolve(Response.json({ branch: { id: "branch", name: "main", default: "false" } })),
+  );
+  await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Invalid Neon branch data");
+});

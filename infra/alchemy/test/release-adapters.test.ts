@@ -128,3 +128,27 @@ test.each([
   );
   expect(methods).toEqual(["POST"]);
 });
+
+test("snapshot creation rejects a response without an ID before listing snapshots", async () => {
+  const methods: (string | undefined)[] = [];
+  const snapshots = makeNeonSnapshots({
+    ...neon,
+    fetch: (url, init) => {
+      methods.push(init.method);
+      return Promise.resolve(
+        Response.json({
+          snapshot: {
+            name: new URL(url).searchParams.get("name"),
+            source_branch_id: neon.branch,
+            created_at: "2026-12-05T00:00:00Z",
+          },
+          operations: [],
+        }),
+      );
+    },
+  });
+  await expect(snapshots.create(release).pipe(Effect.runPromise)).rejects.toThrow(
+    "Invalid Neon snapshot response",
+  );
+  expect(methods).toEqual(["POST"]);
+});

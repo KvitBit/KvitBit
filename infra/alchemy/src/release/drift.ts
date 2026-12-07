@@ -22,6 +22,12 @@ const dnsZones = decode(
   ),
   "Invalid Cloud DNS zone data",
 );
+const neonBranch = decode(
+  Schema.Struct({
+    branch: Schema.Struct({ id: Schema.String, name: Schema.String, default: Schema.Boolean }),
+  }),
+  "Invalid Neon branch data",
+);
 const githubVariable = decode(
   Schema.Struct({ value: Schema.String }),
   "Invalid GitHub variable data",
@@ -110,7 +116,7 @@ export const checkNeon = Effect.fn(function* (
   const observed = yield* neonRequest({ apiKey, fetch: fetcher })(
     Neon.getProjectBranch({ project_id: project, branch_id: branch }),
     "get branch",
-  );
+  ).pipe(Effect.flatMap(neonBranch));
   if (
     observed.branch.id !== branch ||
     !observed.branch.default ||
@@ -119,6 +125,19 @@ export const checkNeon = Effect.fn(function* (
     return yield* failure("Neon production branch differs from the declared default main branch");
   }
 });
+
+const neonEndpoints = decode(
+  Schema.Struct({
+    endpoints: Schema.Array(
+      Schema.Struct({
+        host: Schema.String,
+        branch_id: Schema.String,
+        type: Schema.String,
+      }),
+    ),
+  }),
+  "Invalid Neon branch endpoint data",
+);
 
 export const checkMigrationEndpoint = Effect.fn(function* (options: {
   readonly project: string;
@@ -149,7 +168,7 @@ export const checkMigrationEndpoint = Effect.fn(function* (options: {
   const result = yield* neonRequest(options)(
     Neon.listProjectBranchEndpoints({ project_id: options.project, branch_id: options.branch }),
     "list branch endpoints",
-  );
+  ).pipe(Effect.flatMap(neonEndpoints));
   if (
     !Arr.some(
       result.endpoints,

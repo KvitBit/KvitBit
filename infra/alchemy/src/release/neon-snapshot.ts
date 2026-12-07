@@ -4,12 +4,34 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type NeonFetch, neonRequest } from "./neon-http";
 import type { NeonSnapshotPort } from "./orchestrator";
-import { failure } from "./support";
+import { decode, failure } from "./support";
 
-const newestFirst = Order.make<Neon.Snapshot>((left, right) =>
+const Snapshot = Schema.Struct({
+  id: Schema.NonEmptyString,
+  name: Schema.String,
+  source_branch_id: Schema.optionalKey(Schema.String),
+  created_at: Schema.String,
+});
+const listSnapshots = decode(
+  Schema.Struct({ snapshots: Schema.Array(Snapshot) }),
+  "Invalid Neon snapshot list",
+);
+const createdSnapshot = decode(
+  Schema.Struct({
+    snapshot: Snapshot,
+    operations: Schema.Array(Schema.Struct({ id: Schema.String })),
+  }),
+  "Invalid Neon snapshot response",
+);
+const operationStatus = decode(
+  Schema.Struct({ operation: Schema.Struct({ status: Schema.String }) }),
+  "Invalid Neon operation status",
+);
+const newestFirst = Order.make<typeof Snapshot.Type>((left, right) =>
   Order.String(right.created_at, left.created_at),
 );
 const prefix = "kvitbit-release-";
@@ -34,12 +56,8 @@ export function makeNeonSnapshots(options: {
       const { snapshot, operations } = yield* call(
         Neon.createSnapshot({ project_id, branch_id: options.branch, name }),
         "create snapshot",
-      );
-      if (
-        snapshot.id === "" ||
-        snapshot.source_branch_id !== options.branch ||
-        snapshot.name !== name
-      ) {
+      ).pipe(Effect.flatMap(createdSnapshot));
+      if (snapshot.source_branch_id !== options.branch || snapshot.name !== name) {
         return yield* failure("Neon returned an unexpected snapshot");
       }
 
@@ -48,6 +66,7 @@ export function makeNeonSnapshots(options: {
           Neon.getProjectOperation({ project_id, operation_id: operation.id }),
           "get snapshot operation",
         ).pipe(
+          Effect.flatMap(operationStatus),
           Effect.flatMap(({ operation: state }) =>
             state.status === "finished"
               ? Effect.void
@@ -57,10 +76,9 @@ export function makeNeonSnapshots(options: {
         yield* status.pipe(Effect.retry({ schedule: Schedule.spaced("2 seconds"), times: 30 }));
       }
 
-      const { snapshots } = yield* call(Neon.listSnapshots({ project_id }), "list snapshots");
-      if (Arr.some(snapshots, ({ id }) => id === "")) {
-        return yield* failure("Invalid Neon snapshot list");
-      }
+      const { snapshots } = yield* call(Neon.listSnapshots({ project_id }), "list snapshots").pipe(
+        Effect.flatMap(listSnapshots),
+      );
       const older = Arr.filter(
         snapshots,
         (entry) =>
