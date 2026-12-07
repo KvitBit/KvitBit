@@ -20,6 +20,7 @@ import * as Str from "effect/String";
 import { fetchBrowser } from "../../app/browser";
 import { copy } from "../../app/i18n";
 import type { Locale, Prefs } from "../../app/prefs";
+import { bindPersistentLayer } from "../../ui/sdk";
 import { captureDiagnostics, capturePin } from "./capture";
 import {
   type AreaPoint,
@@ -126,9 +127,17 @@ const visibleRect = (element: Element): DOMRect | undefined => {
 
 const pageTarget = (event: Event): Element | undefined => {
   const target = event.target;
-  return target instanceof Element && target.id !== "root" && target.closest("#root") !== null
-    ? (target.closest("svg") ?? target)
-    : undefined;
+  if (
+    !(target instanceof Element) ||
+    target === document.documentElement ||
+    target === document.body ||
+    target.id === "root" ||
+    !document.body.contains(target) ||
+    target.closest("[data-kb-visual-feedback]") !== null
+  ) {
+    return undefined;
+  }
+  return target.closest("svg") ?? target;
 };
 
 class FeedbackError extends Schema.TaggedError<FeedbackError, { readonly brand: unique symbol }>()(
@@ -338,6 +347,7 @@ class FeedbackOverlay {
   private readonly mode: Prefs["mode"];
   private readonly signal: AbortSignal;
   private readonly enqueue: EnqueueSubmission;
+  private readonly releasePersistentLayer: () => void;
 
   constructor(
     locale: Locale,
@@ -371,10 +381,16 @@ class FeedbackOverlay {
     this.listenToPage();
     this.diagnostics = captureDiagnostics(signal);
     document.body.append(this.host);
+    if (Predicate.isFunction(this.host.showPopover)) {
+      this.host.setAttribute("popover", "manual");
+      this.host.showPopover();
+    }
+    this.releasePersistentLayer = bindPersistentLayer(this.host);
   }
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    this.releasePersistentLayer();
     this.host.remove();
   }
 

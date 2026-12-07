@@ -89,6 +89,18 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `4dc759b3` (rebased cleanly from `ad55f2342ed0caf22f076cae1f12b35e08c5ac2e`
+onto `origin/main`, dropping the retired `apps/web/e2e/feedback.spec.ts`
+change), promoting the visual feedback host to a top-layer manual popover
+registered with `@ui-sdk/core`'s `bindPersistentLayer`, accepting portaled
+elements outside `#root` in `pageTarget`, and preserving open top-layer popovers
+with their computed display and viewport geometry in cloned SVG screenshots
+passed all 31 Playwright tests in `feedback.spec.ts` across desktop and mobile
+Chromium before the #387 retirement (one worker on port 34288 with Playwright
+1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0). `bun run
+check:changed` (Biome, Crapload, `@kvitbit/web:typecheck`) and the `apps/web`
+production client and SSR Vite builds passed.
+
 On 2026-12-07 (#358), the `apps/web/e2e` mock-server Playwright suite and its
 `e2e` script were retired in favour of the root `e2e/` preview flows. Earlier
 records that cite `auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`, or other
