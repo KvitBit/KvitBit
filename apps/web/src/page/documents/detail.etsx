@@ -797,8 +797,9 @@ const sendPayload = (model: Model): SendInput => {
     reminders: model.sendReminders,
   };
   if (recipients.length > 0) payload.to = recipients;
-  if (Str.trim(model.sendSubject) !== "") payload.subject = model.sendSubject;
-  if (Str.trim(model.sendBody) !== "") payload.body = model.sendBody;
+  if (model.sendTextEdited && Str.trim(model.sendSubject) !== "")
+    payload.subject = model.sendSubject;
+  if (model.sendTextEdited && Str.trim(model.sendBody) !== "") payload.body = model.sendBody;
   return payload;
 };
 
