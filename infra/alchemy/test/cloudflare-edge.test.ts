@@ -30,7 +30,7 @@ test("uses Cloudflare custom domains for apex and www with free canonical redire
   expect(
     cloudflareWorkerDomain({
       canonicalHost: "kvitbit.com",
-      domains: ["kvitbit.com", "kvitbit.cz"],
+      domains: ["kvitbit.com", "www.kvitbit.com", "kvitbit.cz", "www.kvitbit.cz"],
     }),
   ).toEqual({
     name: "kvitbit.com",

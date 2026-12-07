@@ -306,7 +306,7 @@ describe("Kvitbit Alchemy stack config", () => {
               env: {
                 ...PROD_REQUIRED_ENV,
                 KVITBIT_EDGE_PROVIDER: "cloudflare",
-                KVITBIT_EDGE_DOMAINS: "kvitbit.com,kvitbit.cz",
+                KVITBIT_EDGE_DOMAINS: "kvitbit.com,www.kvitbit.com,kvitbit.cz,www.kvitbit.cz",
               },
             }),
           ),
@@ -3099,7 +3099,7 @@ describe("Pure-Alchemy Cloud DNS", () => {
               env: {
                 ...PROD_REQUIRED_ENV,
                 KVITBIT_EDGE_PROVIDER: "cloudflare",
-                KVITBIT_EDGE_DOMAINS: "kvitbit.com,kvitbit.cz",
+                KVITBIT_EDGE_DOMAINS: "kvitbit.com,www.kvitbit.com,kvitbit.cz,www.kvitbit.cz",
                 KVITBIT_DNS_ZONES: "kvitbit.com,kvitbit.cz",
                 KVITBIT_MAIL_DOMAIN: "kvitbit.com",
                 KVITBIT_MAIL_FORWARD_TO: "operator@example.com",
@@ -3118,6 +3118,7 @@ describe("Pure-Alchemy Cloud DNS", () => {
     const { resources } = await compile(config);
     expect(resources["EdgeAddress"]).toBeUndefined();
     expect(resources["CloudDnsApi"]).toBeUndefined();
+    expect(resources["Cloudflare-www.kvitbit.com-AlwaysUseHttps"]).toBeUndefined();
     expect(resources["CloudflareEdgeWorker"]?.Props).toMatchObject({
       domain: {
         name: "kvitbit.com",

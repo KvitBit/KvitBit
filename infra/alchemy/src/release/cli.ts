@@ -67,12 +67,15 @@ const loadTarget = Config.all({
   region: Config.String("KVITBIT_GCP_REGION"),
 });
 
-const accessToken = config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault(""))).pipe(
-  Effect.filterOrElse(
-    (token) => token !== "",
-    () => command(["gcloud", "auth", "print-access-token"]),
-  ),
-);
+const accessToken = Effect.gen(function* () {
+  const cutover = yield* config(
+    Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
+  );
+  const token = yield* config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault("")));
+  return !cutover && token !== ""
+    ? token
+    : yield* command(["gcloud", "auth", "print-access-token"]);
+});
 
 const loadLedger = Effect.fn(function* (stage: string) {
   const bucket = yield* config(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET"));

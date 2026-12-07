@@ -317,7 +317,7 @@ jobs:
           # Rollbacks can replay a Cloudflare release while the repository is set to GCP.
           edge_provider="${KVITBIT_EDGE_PROVIDER:-}"
           if [[ "${edge_provider//[[:space:]]/}" == cloudflare ]] ||
-             [[ "${KVITBIT_EDGE_CUTOVER:-false}" == true && "$(gcloud secrets versions describe latest --secret "$edge_origin_secret" --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
+             [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret "$edge_origin_secret" --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
             load_secret "$edge_origin_secret" KVITBIT_EDGE_ORIGIN_SECRET
           fi
           if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then

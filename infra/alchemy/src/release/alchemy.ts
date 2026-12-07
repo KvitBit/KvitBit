@@ -197,16 +197,8 @@ const runRelease = Effect.fn(function* (
   if (action !== "seal" && (seal === undefined || !digestPattern.test(seal))) {
     return yield* failure("Release manifest must record its effective configuration fingerprint");
   }
-  const edgeActivation = !staged && action === "apply" && (yield* edgeCutoverEnabled);
-  // A cutover's public smoke can outlive the access token minted at job startup.
-  const runner = edgeActivation
-    ? [
-        "bash",
-        "-ec",
-        'GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"; export GOOGLE_ACCESS_TOKEN; exec "$@"',
-        "kvitbit-alchemy",
-      ]
-    : [];
+  const cutover = yield* edgeCutoverEnabled;
+  const edgeActivation = cutover && !staged && action === "apply";
   const overrides = Arr.map(
     Record.toEntries({
       ...replayInputs(release),
@@ -234,7 +226,7 @@ const runRelease = Effect.fn(function* (
       "env",
       ...Arr.flatMap([...replayKeys(release)], (key) => ["-u", key]),
       ...overrides,
-      ...runner,
+      ...(cutover ? refreshGoogleToken : []),
       "bun",
       "--no-env-file",
       "src/release/native-release.ts",
@@ -255,3 +247,11 @@ const presentOr = (value: string | undefined, fallback: string) => {
 
 export const releaseEdgeProvider = (release: ReleaseManifest) =>
   presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
+
+// The cutover smoke can outlive the access token minted at job startup.
+const refreshGoogleToken = [
+  "bash",
+  "-ec",
+  'GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"; export GOOGLE_ACCESS_TOKEN; exec "$@"',
+  "kvitbit-alchemy",
+];

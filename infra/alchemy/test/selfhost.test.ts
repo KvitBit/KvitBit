@@ -1524,7 +1524,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     ${script}
     cat "$GITHUB_ENV"`;
     for (const [provider, cutover, available, exitCode, loadsOrigin] of [
-      ["gcp", "false", "true", 0, false],
+      ["gcp", "false", "true", 0, true],
       ["cloudflare", "false", "false", 1, false],
       ["cloudflare", "false", "true", 0, true],
       ["gcp", "true", "true", 0, true],

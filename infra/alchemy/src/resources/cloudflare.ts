@@ -14,6 +14,10 @@ import { declareCloudflareRule } from "./cloudflare-rule";
 import { findResendRecord, siteVerificationTxt, unquoteResendTxt } from "./dns";
 import type { ResendDomain } from "./resend";
 
+const wwwPrefix = /^www\./;
+const edgeHosts = (domain: string) =>
+  wwwPrefix.test(domain) ? [domain] : [domain, `www.${domain}`];
+
 export const cloudflareWorkerDomain = ({
   canonicalHost,
   domains,
@@ -23,7 +27,7 @@ export const cloudflareWorkerDomain = ({
 }) => ({
   name: canonicalHost,
   redirects: Arr.filter(
-    [...new Set(Arr.flatMap(domains, (domain) => [domain, `www.${domain}`]))],
+    [...new Set(Arr.flatMap(domains, edgeHosts))],
     (host) => host !== canonicalHost,
   ),
 });
@@ -91,6 +95,7 @@ const declareZoneControls = Effect.fnUntraced(function* (
   domain: string,
   config: KvitbitStackConfig,
   edge: KvitbitEdgeConfig,
+  hostsInZone: readonly string[],
 ) {
   const zone = Cloudflare.Zone.Zone.lookup({ name: domain });
   const stage = config.stage;
@@ -99,7 +104,10 @@ const declareZoneControls = Effect.fnUntraced(function* (
     settingId: "always_use_https",
     value: "on",
   });
-  const hosts = `http.host in {"${domain}" "www.${domain}"}`;
+  const hosts = `http.host in {${Arr.join(
+    Arr.map(hostsInZone, (host) => `"${host}"`),
+    " ",
+  )}}`;
   yield* declareCloudflareRule(`Cloudflare-${domain}-AuthRateLimit`)({
     zoneId: zone.zoneId,
     phase: "http_ratelimit",
@@ -130,20 +138,27 @@ const declareZoneControls = Effect.fnUntraced(function* (
   });
 });
 
+const owningZone = (host: string, zones: readonly string[]) =>
+  Arr.reduce(zones, "", (best, zone) =>
+    zone.length > best.length && (host === zone || Str.endsWith(`.${zone}`)(host)) ? zone : best,
+  ) || Str.replace(wwwPrefix, "")(host);
+
 export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns")(function* (
   config: KvitbitStackConfig,
   edge: KvitbitEdgeConfig,
   mailIp: Output.Output<string | undefined> | undefined,
   resendRecords: ResendDomain["records"] | undefined,
 ) {
-  for (const domain of new Set([...config.dnsZones, ...edge.domains])) {
+  const edgeZones = groupEdgeHosts(edge.domains, config.dnsZones);
+  for (const domain of new Set([...config.dnsZones, ...edgeZones.keys()])) {
     const record = recordsForZone(domain);
     const verification = siteVerificationTxt(domain);
     if (verification !== undefined) {
       yield* record("SiteVerification", { name: domain, type: "TXT", content: verification });
     }
-    if (edge.domains.includes(domain)) {
-      yield* declareZoneControls(domain, config, edge);
+    const hosts = edgeZones.get(domain);
+    if (hosts !== undefined) {
+      yield* declareZoneControls(domain, config, edge, [...hosts]);
       yield* record("CaaGoogle", {
         name: domain,
         type: "CAA",
@@ -160,6 +175,17 @@ export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns
     }
   }
 });
+
+const groupEdgeHosts = (hosts: readonly string[], zones: readonly string[]) => {
+  const groups = new Map<string, Set<string>>();
+  for (const host of hosts) {
+    const zone = owningZone(host, zones);
+    const members = groups.get(zone) ?? new Set<string>();
+    for (const alias of edgeHosts(host)) members.add(alias);
+    groups.set(zone, members);
+  }
+  return groups;
+};
 
 const declareCloudflareMailDns = Effect.fnUntraced(function* (
   mail: NonNullable<KvitbitStackConfig["mail"]>,
