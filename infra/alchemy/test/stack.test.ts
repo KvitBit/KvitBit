@@ -3012,7 +3012,7 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
 });
 
 describe("Pure-Alchemy Cloud DNS", () => {
-  const compile = (config: KvitbitStackConfig) =>
+  const compile = (config: KvitbitStackConfig, manageResend = false) =>
     Effect.scoped(
       Stack.Stack(
         KVITBIT_STACK_NAME,
@@ -3025,6 +3025,7 @@ describe("Pure-Alchemy Cloud DNS", () => {
         ConfigProvider.ConfigProvider,
         ConfigProvider.fromUnknown({
           KVITBIT_EDGE_ORIGIN_SECRET: "test-origin-secret",
+          KVITBIT_MANAGE_RESEND_DOMAIN: manageResend,
         }),
       ),
       Effect.runPromise,
@@ -3160,6 +3161,11 @@ describe("Pure-Alchemy Cloud DNS", () => {
       priority: 10,
       content: "feedback-smtp.example.com",
     });
+    const managed = await compile(config, true);
+    for (const suffix of ["ResendSendMx", "ResendRsend", "ResendDkim", "ResendSendSpf"]) {
+      const record = managed.resources[`CloudflareDns-kvitbit.com-${suffix}`];
+      expect(EffectRecord.keys(Output.upstreamAny(record?.Props))).toContain("ResendSendingDomain");
+    }
   });
 
   test("points each apex and www at the reserved edge IP and configures CAA", async () => {

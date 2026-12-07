@@ -212,8 +212,9 @@ test("Cloudflare rule reconciliation preserves the existing phase and other rule
   const apply = (resources: ReturnType<typeof resource>) =>
     Effect.gen(function* () {
       const compiled = yield* Stack.Stack("CloudflareRules", { state, providers }, resources);
-      yield* Plan.make(compiled).pipe(
+      return yield* Plan.make(compiled).pipe(
         Effect.flatMap(Apply.apply),
+        Effect.asVoid,
         Effect.provideContext(compiled.services),
         Effect.provide(state),
       );
