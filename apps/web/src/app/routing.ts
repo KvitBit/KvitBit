@@ -120,6 +120,7 @@ const webRoutes = UiRoute.union({
   McpDocs: UiRoute.make("/docs/mcp"),
   Developers: UiRoute.make("/developers"),
   About: UiRoute.make("/about"),
+  Cli: UiRoute.make("/cli"),
   SiteContact: UiRoute.make("/contact"),
   Legal: UiRoute.make("/legal/:page", { params: { page: Schema.String } }),
   PrivacyAlias: UiRoute.make("/privacy"),
@@ -218,5 +219,5 @@ export const BrowserRoutes = {
 const searchOrFragment = /[?#]/;
 const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
 const standaloneDiscoveryPath =
-  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|about|contact|privacy|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
+  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|about|cli|contact|privacy|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
 const pdfPath = /\.pdf$/i;

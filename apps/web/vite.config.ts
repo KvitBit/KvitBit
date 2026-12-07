@@ -94,6 +94,7 @@ export default defineConfig({
       "/developers.md": "http://localhost:8080",
       "/android.md": "http://localhost:8080",
       "/about.md": "http://localhost:8080",
+      "/cli.md": "http://localhost:8080",
       "/contact.md": "http://localhost:8080",
       "/privacy.md": "http://localhost:8080",
       "/legal/privacy.md": "http://localhost:8080",

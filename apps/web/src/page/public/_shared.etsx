@@ -12,10 +12,52 @@ import * as Str from "effect/String";
 import { type Client, type Failure, request, type WebServices } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import type { Translator } from "../../app/i18n";
-import type { BadgeTone } from "../../ui/kit.etsx";
+import type { Markup } from "../../ui/html";
+import { type BadgeTone, Card } from "../../ui/kit.etsx";
+import { ui } from "../../ui/styles";
 
 export const GITHUB_ORG_URL = "https://github.com/KvitBit";
 export const SUPPORT_EMAIL = "support@kvitbit.com";
+
+/** Captioned command or code sample; `id` lets the surrounding text reference it. */
+export const CodeBlock = ({
+  id,
+  caption,
+  code,
+}: {
+  readonly id: string;
+  readonly caption: string;
+  readonly code: string;
+}): Markup => (
+  <figure class="space-y-1">
+    <figcaption id={id} class={ui.small}>
+      {caption}
+    </figcaption>
+    <pre class="whitespace-pre-wrap break-words rounded-control border border-outline-variant bg-surface-container-low p-3">
+      <code class={ui.mono}>{code}</code>
+    </pre>
+  </figure>
+);
+
+/** Card holding one titled page section; `id` is the in-page anchor. */
+export const Section = ({
+  id,
+  heading,
+  items,
+}: {
+  readonly id: string;
+  readonly heading: string;
+  readonly items: ReadonlyArray<Markup>;
+}): Markup => (
+  <Card>
+    <section id={id} aria-labelledby={`${id}-title`} class="space-y-3">
+      <h2 id={`${id}-title`} class="text-lg font-semibold">
+        {heading}
+      </h2>
+      {items}
+    </section>
+  </Card>
+);
 
 /** Typed wrapper over `app/api.ts#request` allowing distinct success and failure Message types. */
 const callApiImpl = <A, E, M1, M2>(

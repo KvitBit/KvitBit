@@ -103,6 +103,7 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "McpDocs" }),
   fc.constant<Route>({ _tag: "Developers" }),
   fc.constant<Route>({ _tag: "About" }),
+  fc.constant<Route>({ _tag: "Cli" }),
   fc.constant<Route>({ _tag: "SiteContact" }),
   fc
     .constantFrom("terms" as const, "privacy" as const)
@@ -284,7 +285,7 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   arbSlug.map((ws): Route => ({ _tag: "More", ws })),
 );
 
-// Representative sample of every single one of the 32 Route tags for exhaustive gate verification.
+// Representative sample of every single one of the 33 Route tags for exhaustive gate verification.
 const WS_MEMBER = DEMO_WORKSPACE.slug;
 const WS_NON_MEMBER = WorkspaceSlug.make("foreign-workspace");
 
@@ -293,6 +294,7 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "McpDocs" },
   { _tag: "Developers" },
   { _tag: "About" },
+  { _tag: "Cli" },
   { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "SignUp" },
@@ -330,6 +332,7 @@ const expectedScope = {
   McpDocs: "public",
   Developers: "public",
   About: "public",
+  Cli: "public",
   SiteContact: "public",
   Legal: "public",
   SignUp: "public",
@@ -433,6 +436,7 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/android.md",
       "/developers.md",
       "/about.md",
+      "/cli.md",
       "/contact.md",
       "/privacy.md",
       "/legal/privacy.md",
