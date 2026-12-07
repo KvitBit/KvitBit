@@ -617,9 +617,14 @@ test("GitHub errors and invented issue URLs do not reach the caller", async () =
   upstream.mockImplementation(routeGitHub(() => (issues.shift() ?? Response.error)()));
   const failures = await Array.fromAsync({ length: 3 }, async () => {
     const response = await submit(ownerHeaders());
-    return { status: response.status, body: await response.text() };
+    return { status: response.status, body: await response.json() };
   });
-  expect(failures).toEqual(Array.from({ length: 3 }, () => ({ status: 502, body: "" })));
+  for (const failure of failures) {
+    expect(failure).toEqual({
+      status: 502,
+      body: { _tag: "BadGateway", code: "BadGateway", message: expect.any(String) },
+    });
+  }
   expect(await (await submit(ownerHeaders())).json()).toMatchObject({
     issueNumber: 22,
     issueUrl: "https://github.com/example/kvitbit/issues/22",

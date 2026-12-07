@@ -146,8 +146,10 @@ describe("myWorkspaces group", () => {
         headers: as.apiKey(owner, view.id, ["workspace:read"]),
       });
       expect(keyRes.status).toBe(401);
-      expect(await keyRes.json()).toEqual({
+      expect(await keyRes.json()).toMatchObject({
         _tag: "Unauthorized",
+        code: "Unauthorized",
+        message: expect.any(String),
         reason: "credential_not_allowed",
       });
     },

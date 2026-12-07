@@ -412,7 +412,9 @@ test.each(["DCR", "CIMD"])(
       expect(revoked.status).toBe(204);
       const staleExchange = await exchange(pendingCode);
       expect(staleExchange.status).toBe(400);
-      expect(await staleExchange.json()).toMatchObject({ error: "invalid_grant" });
+      const staleError = await staleExchange.json();
+      expect(staleError).toMatchObject({ error: "invalid_grant" });
+      expect(staleError).not.toHaveProperty("_tag");
       expect((await readWorkspace(firstTokens.access_token)).status).toBe(401);
       expect((await readWorkspace(rotated.access_token)).status).toBe(401);
       expect((await refresh(rotated.refresh_token)).status).toBe(400);

@@ -197,7 +197,12 @@ describe("connectedApps group", () => {
       headers: as.mobile(member),
     });
     expect(forbiddenRes.status).toBe(403);
-    expect(await forbiddenRes.json()).toEqual({ _tag: "Forbidden", action: "grant.revoke.all" });
+    expect(await forbiddenRes.json()).toMatchObject({
+      _tag: "Forbidden",
+      code: "Forbidden",
+      message: expect.any(String),
+      action: "grant.revoke.all",
+    });
     expect(await countRows("oauth_consent", "grant-owner")).toBe(1);
     expect(await countRows("oauth_access_token", "grant-owner")).toBe(1);
     expect(await countRows("oauth_refresh_token", "grant-owner")).toBe(1);
@@ -285,8 +290,10 @@ describe("connectedApps group", () => {
       headers: as.mobile(owner),
     });
     expect(delForeign.status).toBe(404);
-    expect(await delForeign.json()).toEqual({
+    expect(await delForeign.json()).toMatchObject({
       _tag: "NotFound",
+      code: "NotFound",
+      message: expect.any(String),
       entity: "McpGrant",
       id: "grant-beta",
     });
@@ -298,6 +305,11 @@ describe("connectedApps group", () => {
       headers: as.apiKey(owner, ownerCaller.workspaceId, ["members:read"]),
     });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ _tag: "Unauthorized", reason: "credential_not_allowed" });
+    expect(await res.json()).toMatchObject({
+      _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
+      reason: "credential_not_allowed",
+    });
   });
 });

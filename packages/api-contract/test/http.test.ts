@@ -299,6 +299,44 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
+  test("all operation errors declare structured JSON and keep their tags", () => {
+    const variants = Schema.is(Schema.Struct({ anyOf: Schema.Array(Schema.Unknown) }));
+    const typed = Schema.is(
+      Schema.Struct({
+        properties: Schema.Struct({
+          _tag: Schema.Unknown,
+          code: Schema.Struct({ type: Schema.Literal("string") }),
+          message: Schema.Struct({ type: Schema.Literal("string") }),
+        }),
+        required: Schema.Array(Schema.String),
+      }),
+    );
+    const readSchema = Schema.is(
+      Schema.Struct({
+        content: Schema.Struct({
+          "application/json": Schema.Struct({ schema: Schema.Unknown }),
+        }),
+      }),
+    );
+    for (const path of Record.values(spec.paths)) {
+      for (const operation of Record.values<string, unknown>(path)) {
+        if (!(Predicate.isObject(operation) && Predicate.isObject(operation["responses"])))
+          continue;
+        for (const [status, response] of Record.toEntries(operation["responses"])) {
+          if (Number(status) < 400) continue;
+          const schema = readSchema(response)
+            ? response.content["application/json"].schema
+            : undefined;
+          for (const variant of variants(schema) ? schema.anyOf : [schema]) {
+            expect(typed(variant) ? variant.required : []).toEqual(
+              expect.arrayContaining(["_tag", "code", "message"]),
+            );
+          }
+        }
+      }
+    }
+  });
+
   test("operationId is <group>.<endpoint>", () => {
     const expected: Array<string> = [];
     HttpApi.reflect(Api, {

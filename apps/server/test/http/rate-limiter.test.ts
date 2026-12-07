@@ -224,7 +224,12 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
     expect(denied.headers.get("retry-after")).toBe("10");
     expect(denied.headers.get("ratelimit")).toBe('"bot-challenge";a=0;w=10');
     expect(denied.headers.get("ratelimit-policy")).toBe('"bot-challenge";q=30;w=60');
-    expect(await denied.json()).toEqual({ _tag: "RateLimited", retryAfterSeconds: 10 });
+    expect(await denied.json()).toMatchObject({
+      _tag: "RateLimited",
+      code: "RateLimited",
+      message: expect.any(String),
+      retryAfterSeconds: 10,
+    });
 
     // At t=60s: only the 10 from t=0s expired; 10 succeed and the 11th gets 429 with Retry-After: 40.
     await app.run(TestClock.adjust(Duration.seconds(10)));

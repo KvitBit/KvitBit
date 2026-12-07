@@ -4,9 +4,12 @@
  * per http-mcp-contracts section 1 & 6.2 and board agreement #889).
  */
 
+import { API_KEY_PLUGIN_PATHS, type Auth } from "@kvitbit/adapters/auth";
 import type { OAuthProviderId } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as FindMyWay from "effect/http/FindMyWay";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -107,6 +110,58 @@ export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
   return HttpServerResponse.fromWeb(response);
 });
 
+const authMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
+
+const authRoutes = (auth: Auth, enabled: ReadonlySet<OAuthProviderId>) => {
+  const routes = FindMyWay.make<true>();
+  const endpointSchema = Schema.Struct({
+    path: Schema.String,
+    options: Schema.Struct({
+      method: Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+      metadata: Schema.optional(Schema.Struct({ SERVER_ONLY: Schema.optional(Schema.Boolean) })),
+    }),
+  });
+  const isEndpoint = Schema.is(endpointSchema);
+  const disabled = new Set(API_KEY_PLUGIN_PATHS);
+  for (const endpoint of EffectRecord.values(auth.api)) {
+    const metadata = { path: endpoint.path, options: endpoint.options };
+    if (
+      !isEndpoint(metadata) ||
+      metadata.options.metadata?.SERVER_ONLY === true ||
+      disabled.has(metadata.path)
+    )
+      continue;
+    routes.on(metadata.options.method, `/api/auth${metadata.path}`, true);
+  }
+  if (enabled.size > 0) {
+    for (const prefix of ["/api/auth/google-mobile", "/api/auth/oauth-mobile"] as const) {
+      routes.on("GET", `${prefix}/start`, true);
+      routes.on("GET", `${prefix}/finish`, true);
+      routes.on("POST", `${prefix}/prepare`, true);
+      routes.on("POST", `${prefix}/exchange`, true);
+    }
+  }
+
+  return routes;
+};
+
+const withMethodFallback = (
+  routes: FindMyWay.Router<true>,
+  response: Response,
+  method: string,
+  path: string,
+) => {
+  if (response.status !== 404 && !(response.status === 400 && isOAuthMobilePath(path)))
+    return response;
+  if (routes.find(method, path)) return response;
+  const allowed = Arr.filter(authMethods, (candidate) => Boolean(routes.find(candidate, path)));
+  if (allowed.length === 0) return response;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.set("allow", Arr.join(allowed, ", "));
+  return new Response(null, { status: 405, headers });
+};
+
 /** Registers `/api/auth/*` and both RFC 8414 metadata paths on `HttpRouter`. */
 export const AuthRoutesLive = HttpRouter.use(
   Effect.fn("registerAuthRoutes")(function* (router: HttpRouter.HttpRouter) {
@@ -115,6 +170,7 @@ export const AuthRoutesLive = HttpRouter.use(
     const sql = yield* SqlClient.SqlClient;
     const limiter = yield* RateLimiter;
     const dispatch = makeAuthDispatch(auth, config, sql, limiter);
+    const routeIndex = authRoutes(auth, enabledMobileProviders(config));
 
     const handleAuth = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -136,7 +192,7 @@ export const AuthRoutesLive = HttpRouter.use(
         clientIp(request, config.trustedProxyHops),
       );
       return yield* fromWebResponse(
-        webRes,
+        withMethodFallback(routeIndex, webRes, request.method, url.pathname),
         request.method === "GET" && url.pathname === "/api/auth/get-session"
           ? {
               hasCookie: feedbackSessionCookie(request) !== undefined,

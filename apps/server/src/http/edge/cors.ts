@@ -16,6 +16,7 @@ export const CorsLive = HttpRouter.use(
         allowedOrigins: (origin) => origins.includes(origin),
         credentials: true,
         exposedHeaders: [
+          "Allow",
           "Content-Disposition",
           "ETag",
           "Idempotent-Replayed",

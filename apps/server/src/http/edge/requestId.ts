@@ -9,6 +9,8 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Types from "effect/Types";
 import { parseCloudTrace, RequestLogContext } from "../../logging/trace";
 
+import { normalizeApiError } from "./apiErrors";
+
 const HEADER = "x-request-id";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,7 +52,14 @@ export const RequestIdsLive = HttpRouter.middleware(
         ),
       ),
       HttpEffect.withPreResponseHandler((_request, response) =>
-        Effect.succeed(HttpServerResponse.setHeader(response, HEADER, requestId)),
+        normalizeApiError(
+          response,
+          requestId,
+          request.method,
+          new URL(request.url, "http://localhost").pathname,
+        ).pipe(
+          Effect.map((normalized) => HttpServerResponse.setHeader(normalized, HEADER, requestId)),
+        ),
       ),
       Effect.ensuring(
         Effect.withFiberSucceed((fiber) => {

@@ -185,18 +185,33 @@ describe("apiKeys group", () => {
     const expectForbidden = async (nonManager: TestUser) => {
       const listRes = await h.fetch(base, { headers: as.mobile(nonManager) });
       expect(listRes.status).toBe(403);
-      expect(await listRes.json()).toEqual({ _tag: "Forbidden", action: "apiKey.manage" });
+      expect(await listRes.json()).toMatchObject({
+        _tag: "Forbidden",
+        code: "Forbidden",
+        message: expect.any(String),
+        action: "apiKey.manage",
+      });
 
       const createRes = await postKey(nonManager, { name: "Nope", access: "read" });
       expect(createRes.status).toBe(403);
-      expect(await createRes.json()).toEqual({ _tag: "Forbidden", action: "apiKey.manage" });
+      expect(await createRes.json()).toMatchObject({
+        _tag: "Forbidden",
+        code: "Forbidden",
+        message: expect.any(String),
+        action: "apiKey.manage",
+      });
 
       const delRes = await h.fetch(`${base}/${created.key.id}`, {
         method: "DELETE",
         headers: as.mobile(nonManager),
       });
       expect(delRes.status).toBe(403);
-      expect(await delRes.json()).toEqual({ _tag: "Forbidden", action: "apiKey.manage" });
+      expect(await delRes.json()).toMatchObject({
+        _tag: "Forbidden",
+        code: "Forbidden",
+        message: expect.any(String),
+        action: "apiKey.manage",
+      });
     };
     await expectForbidden(member);
     await expectForbidden(accountant);
@@ -207,7 +222,12 @@ describe("apiKeys group", () => {
       headers: as.apiKey(owner, ownerCaller.workspaceId, ["members:write"]),
     });
     expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ _tag: "Unauthorized", reason: "credential_not_allowed" });
+    expect(await res.json()).toMatchObject({
+      _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
+      reason: "credential_not_allowed",
+    });
   });
 
   test("validation rejects blank name and past expiresOn with 422 Invalid", async () => {
@@ -243,8 +263,10 @@ describe("apiKeys group", () => {
       headers: as.mobile(owner),
     });
     expect(delForeign.status).toBe(404);
-    expect(await delForeign.json()).toEqual({
+    expect(await delForeign.json()).toMatchObject({
       _tag: "NotFound",
+      code: "NotFound",
+      message: expect.any(String),
       entity: "ApiKey",
       id: otherCreated.key.id,
     });
@@ -256,8 +278,10 @@ describe("apiKeys group", () => {
       headers: as.mobile(owner),
     });
     expect(delMissing.status).toBe(404);
-    expect(await delMissing.json()).toEqual({
+    expect(await delMissing.json()).toMatchObject({
       _tag: "NotFound",
+      code: "NotFound",
+      message: expect.any(String),
       entity: "ApiKey",
       id: missingId,
     });

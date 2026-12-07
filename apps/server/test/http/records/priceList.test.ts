@@ -99,13 +99,19 @@ describe("priceList group", () => {
 
     const missing = await put({});
     expect(missing.status).toBe(428);
-    expect(await missing.json()).toEqual({ _tag: "PreconditionRequired" });
+    expect(await missing.json()).toMatchObject({
+      _tag: "PreconditionRequired",
+      code: "PreconditionRequired",
+      message: expect.any(String),
+    });
 
     const stale = await put({ "if-match": `"${created.revision + 3}"` });
     expect(stale.status).toBe(412);
     expect(stale.headers.get("etag")).toBe(`"${created.revision}"`);
-    expect(await stale.json()).toEqual({
+    expect(await stale.json()).toMatchObject({
       _tag: "PreconditionFailed",
+      code: "PreconditionFailed",
+      message: expect.any(String),
       currentRevision: created.revision,
     });
 

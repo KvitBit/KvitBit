@@ -1,3 +1,4 @@
+import { makeApiErrorBody } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -68,6 +69,7 @@ export const isStatus = Schema.is(
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const isApiPath = Str.startsWith("/api/");
+const isErrorPayload = Schema.is(Schema.Record(Schema.String, Schema.Json));
 
 interface DemoFetchOptions {
   readonly routes: ReadonlyArray<DemoRoute>;
@@ -107,7 +109,7 @@ const respond = (
   body: DemoRequest["body"],
 ) => {
   if (found === undefined) {
-    return Response.json({ _tag: "NotFound", entity: "Route", id: url.pathname }, { status: 404 });
+    return Response.json(makeApiErrorBody(404, undefined), { status: 404 });
   }
   const out = found.route.respond({
     method: req.method,
@@ -117,7 +119,13 @@ const respond = (
     body,
   });
   if (out instanceof Response) return out;
-  if (isStatus(out)) return Response.json(out.body, { status: out.status });
+  if (isStatus(out)) {
+    const responseBody =
+      out.status >= 400
+        ? makeApiErrorBody(out.status, isErrorPayload(out.body) ? out.body : undefined)
+        : out.body;
+    return Response.json(responseBody, { status: out.status });
+  }
   return out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
 };
 

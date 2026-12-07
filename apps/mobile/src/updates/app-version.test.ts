@@ -33,7 +33,12 @@ test("mobile transport checks versioned API responses and preserves their body",
     minSupportedJsApiVersion: 2,
     reason: "js",
   } satisfies UpgradeRequired;
-  response = Response.json(required, { status: 426 });
+  const wireBody = {
+    ...required,
+    code: "UpgradeRequired",
+    message: "This app version is no longer supported.",
+  };
+  response = Response.json(wireBody, { status: 426 });
   await fetchApi(new URL("/api/mobile/releases/latest", origin));
   expect(getUpgradeRequired()).toBeUndefined();
   expect(requestHeaders[1]?.has("X-Kvitbit-App-Version")).toBe(false);
@@ -46,8 +51,8 @@ test("mobile transport checks versioned API responses and preserves their body",
   try {
     const original = await fetchApi(configUrl, { headers: { authorization: "Bearer token" } });
     expect(original).toBe(response);
-    expect(await original.json()).toEqual(required);
-    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe("15/1");
+    expect(await original.json()).toEqual(wireBody);
+    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe("15/2");
     expect(requestHeaders[2]?.get("authorization")).toBe("Bearer token");
     expect(observed).toEqual([required]);
 
