@@ -19,6 +19,13 @@ export {
   loaderSvg,
   sampleLoaderFrame,
 } from "./loader";
+export type { LoaderSettlePlan } from "./loader-settle";
+export {
+  LOADER_RIDE_END_X,
+  LOADER_SETTLE_MS,
+  planLoaderSettle,
+  sampleLoaderSettleFrame,
+} from "./loader-settle";
 export type { MarkFill, MarkMaster, MarkMasterGeometry, MarkSvgOptions } from "./mark";
 export {
   MARK_GRID_SIZE,
@@ -30,5 +37,23 @@ export {
 } from "./mark";
 export type { PatternDefOptions, PatternOptions } from "./pattern";
 export { PATTERN_TILE_SIZE, PATTERN_VIEW_BOX, t4PatternDef, t4PatternSvg } from "./pattern";
+export type {
+  Affine,
+  SplashRevealFrame,
+  SplashRevealLayout,
+  SplashRevealPhase,
+  SplashRevealStrip,
+  SplashRevealTuning,
+} from "./splash-reveal";
+export {
+  applyAffine,
+  invertAffine,
+  planSplashReveal,
+  SPLASH_REVEAL_DURATION_MS,
+  SPLASH_REVEAL_K_GROW,
+  SPLASH_REVEAL_TUNING,
+  SPLASH_REVEAL_U,
+  sampleSplashReveal,
+} from "./splash-reveal";
 export type { BrandColor } from "./tokens";
 export { brandColors } from "./tokens";
