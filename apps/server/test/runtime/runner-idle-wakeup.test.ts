@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as Runner from "effect/cluster/Runner";
 import * as RunnerAddress from "effect/cluster/RunnerAddress";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
@@ -18,6 +19,7 @@ import { PgliteTestDatabase } from "../../src/persistence";
 import {
   makeClusterClientRuntimeLayer,
   makeClusterWorkerRuntimeLayer,
+  RUNNER_NOTIFY_TIMEOUT,
 } from "../../src/runtime/runner";
 
 // Production + one worker selects the 24h storage poll on both runtimes, so any delivery within
@@ -158,4 +160,44 @@ test("a persisted DurableClock sleep wakes the idle worker at its deliver_at, an
   expect(result.clock).toBeDefined();
   expect(result.elapsed).toBeGreaterThanOrEqual(NAP_MS);
   expect(result.elapsed).toBeLessThan(NAP_MS + 3_000);
+}, 60_000);
+
+test("a workflow sent to a runner that never answers is stored and returns within the notify bound", async () => {
+  // Accepts the connection and never responds, like a blackholed or restarting worker VM.
+  const stalled = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    fetch: () => Promise.withResolvers<Response>().promise,
+  });
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const db = yield* Layer.build(Database);
+      const sql = Context.get(db, SqlClient.SqlClient).withoutTransforms();
+      const runner = Runner.make({
+        address: RunnerAddress.make("127.0.0.1", stalled.port ?? 0),
+        groups: ["default"],
+        weight: 1,
+      });
+      yield* sql`
+          INSERT INTO cluster_runners (address, runner, healthy, last_heartbeat)
+          VALUES (${`127.0.0.1:${stalled.port}`}, ${Runner.Runner.encodeSync(runner)}, true, NOW())
+        `;
+      const client = yield* Layer.build(
+        makeClusterClientRuntimeLayer(PROD_SINGLE).pipe(Layer.provide(Layer.succeedContext(db))),
+      );
+      const sentAt = yield* Clock.currentTimeMillis;
+      yield* Ping.execute({ id: "stalled-1" }, { discard: true }).pipe(
+        Effect.provide(client),
+        Effect.timeout("20 seconds"),
+      );
+      const returnedAt = yield* Clock.currentTimeMillis;
+      const stored = yield* sql<{ readonly entity_id: string }>`
+          SELECT entity_id FROM cluster_messages WHERE entity_type = 'Workflow/IdleWakeupPing'
+        `;
+      return { elapsed: returnedAt - sentAt, stored: stored.length };
+    }).pipe(Effect.scoped),
+  ).finally(() => stalled.stop(true));
+  expect(result.stored).toBe(1);
+  expect(result.elapsed).toBeLessThan(Duration.toMillis(RUNNER_NOTIFY_TIMEOUT) + 1_500);
 }, 60_000);

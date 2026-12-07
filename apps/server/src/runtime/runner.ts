@@ -11,17 +11,21 @@
  */
 import { BunClusterHttp } from "@effect/platform-bun";
 import * as NodeClusterHttp from "@effect/platform-node/NodeClusterHttp";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import { type RunnerServices, selfHostedRunnerLayer } from "@kvitbit/adapters/jobs";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ClusterError from "effect/cluster/ClusterError";
 import * as ClusterWorkflowEngine from "effect/cluster/ClusterWorkflowEngine";
+import * as HttpRunner from "effect/cluster/HttpRunner";
 import * as MachineId from "effect/cluster/MachineId";
 import type * as Message from "effect/cluster/Message";
 import * as MessageStorage from "effect/cluster/MessageStorage";
 import * as Runner from "effect/cluster/Runner";
 import * as RunnerAddress from "effect/cluster/RunnerAddress";
+import * as RunnerServer from "effect/cluster/RunnerServer";
 import * as RunnerStorage from "effect/cluster/RunnerStorage";
+import * as Runners from "effect/cluster/Runners";
 import * as Sharding from "effect/cluster/Sharding";
 import * as ShardingConfig from "effect/cluster/ShardingConfig";
 import * as SqlMessageStorage from "effect/cluster/SqlMessageStorage";
@@ -30,11 +34,15 @@ import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpServerError from "effect/http/HttpServerError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type * as Rpc from "effect/rpc/Rpc";
+import type * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcClientError from "effect/rpc/RpcClientError";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as SqlClient from "effect/sql/SqlClient";
 import { type KvitbitEnv, loadKvitbitEnv } from "../config-contract";
 import {
@@ -45,6 +53,8 @@ import {
 
 // Effect's Node HTTP layer uses Undici's Agent dispatcher, which Bun does not implement.
 const ClusterHttp = process.versions.bun === undefined ? NodeClusterHttp : BunClusterHttp;
+const ClusterHttpClient =
+  process.versions.bun === undefined ? NodeHttpClient.layerUndici : FetchHttpClient.layer;
 
 /** Default cluster worker RPC port (board #899/#908). */
 const DEFAULT_WORKER_PORT = 34431;
@@ -336,6 +346,72 @@ const awaitFirstDiscovery = (discovered: Deferred.Deferred<void>) =>
     }),
   );
 
+/**
+ * Bound on the client's `Notify` push to a runner. Effect sends it with no timeout, and a
+ * persisted send stores its row before the push, so the push only wakes the runner. A runner
+ * address that drops packets would otherwise hold the API request for the TCP connect timeout.
+ */
+export const RUNNER_NOTIFY_TIMEOUT: Duration.Duration = Duration.seconds(2);
+
+const boundNotify = (
+  address: RunnerAddress.RunnerAddress,
+  protocol: RpcClient.Protocol["Service"],
+): RpcClient.Protocol["Service"] => ({
+  ...protocol,
+  send: (clientId, request, transferables) => {
+    const sent = protocol.send(clientId, request, transferables);
+    if (request._tag !== "Request" || request.tag !== "Notify") return sent;
+    return Effect.timeoutOrElse(sent, {
+      duration: RUNNER_NOTIFY_TIMEOUT,
+      orElse: () =>
+        Effect.logWarning("Runner notify timed out; the message stays stored", {
+          runner: encodeAddress(address),
+        }).pipe(
+          Effect.andThen(
+            Effect.fail(
+              RpcClientError.RpcClientError.make({
+                reason: RpcClientError.RpcClientDefect.make({
+                  message: "Runner notify timed out",
+                  cause: undefined,
+                }),
+              }),
+            ),
+          ),
+        ),
+    });
+  },
+});
+
+const BoundedNotifyProtocol = Layer.effect(
+  Runners.RpcClientProtocol,
+  Effect.gen(function* () {
+    const inner = yield* Runners.RpcClientProtocol;
+    return Runners.RpcClientProtocol.of({
+      codecFor: inner.codecFor,
+      make: Effect.fn("BoundedNotifyProtocol.make")(function* (address) {
+        const protocol = yield* inner.make(address);
+        return boundNotify(address, protocol);
+      }),
+    });
+  }),
+);
+
+/**
+ * `ClusterHttp.layer({ transport: "http", clientOnly: true, storage: "byo" })` with
+ * `BoundedNotifyProtocol` in front of its HTTP runner protocol.
+ */
+const clusterClientHttpLayer = (shardingOverrides: ShardingOverrides) =>
+  RunnerServer.layerClientOnly.pipe(
+    Layer.provide(
+      BoundedNotifyProtocol.pipe(
+        Layer.provide(HttpRunner.layerClientProtocolHttpDefault),
+        Layer.provide(ClusterHttpClient),
+      ),
+    ),
+    Layer.provide(ShardingConfig.layerFromEnv(shardingOverrides)),
+    Layer.provide(RpcSerialization.layerSchemaBinary()),
+  );
+
 /** Client-only cluster runtime for the API server; `ClusterClientRuntimeLive` reads its options. */
 export const makeClusterClientRuntimeLayer = (
   options: ClusterClientOptions,
@@ -352,14 +428,7 @@ export const makeClusterClientRuntimeLayer = (
       Effect.all([Deferred.make<void>(), makeSendCounter], { concurrency: 1 }),
       ([discovered, sends]) =>
         Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
-          Layer.provideMerge(
-            ClusterHttp.layer({
-              transport: "http",
-              clientOnly: true,
-              storage: "byo",
-              shardingConfig: shardingOverrides,
-            }),
-          ),
+          Layer.provideMerge(clusterClientHttpLayer(shardingOverrides)),
           Layer.provideMerge(countingSqlMessageStorageLayer(sends)),
           Layer.provide([
             readOnlySqlRunnerStorageLayer({
