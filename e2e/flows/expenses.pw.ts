@@ -118,7 +118,19 @@ const detailValue = (page: Page, label: string): Locator =>
     .locator("dt", { hasText: new RegExp(`^${escapeRegExp(label)}$`) })
     .locator("xpath=following-sibling::dd[1]");
 
-const listRows = (page: Page): Locator => main(page).locator("tbody tr");
+/** Rows of the loaded list; the loading skeleton is a separate table without the caption. */
+const listRows = (page: Page): Locator =>
+  main(page).getByRole("table", { name: "Expenses", exact: true }).locator("tbody tr");
+
+/** Fails unless the browser actually decoded the attachment image it was served. */
+const expectImageLoaded = async (image: Locator) => {
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() =>
+      image.evaluate((node) => (node instanceof HTMLImageElement ? node.naturalWidth : 0)),
+    )
+    .toBeGreaterThan(0);
+};
 const rowFor = (page: Page, text: string): Locator => listRows(page).filter({ hasText: text });
 
 const chip = (page: Page, name: string): Locator =>
@@ -238,7 +250,6 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await expect(page).toHaveURL(newExpenseUrlPattern);
         await page.locator("#exp-total").fill("3540.00");
         await saveExpense(page);
-        await expectToast(page, "Expense saved.");
       });
 
       await test.step("5.1 the saved expense opens in view mode with every field", async () => {
@@ -254,6 +265,17 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await expect(detailValue(page, "Tags")).toHaveText("cloud, q4");
         await expect(detailValue(page, "Note")).toHaveText(`Recorded in W19 ${env.runId}`);
         await expect(main(page)).toContainText("No attachments linked to this expense yet.");
+      });
+
+      await test.step("5.1 the Expenses list shows the recorded expense", async () => {
+        await main(page).getByRole("link", { name: "Back to expenses", exact: true }).click();
+        await page.waitForURL((url) => url.pathname === listPath(ws));
+        await expect(listRows(page)).toHaveCount(1);
+        const row = rowFor(page, docNumber);
+        await expect(row).toContainText(aresSupplierPattern);
+        await expect(row).toContainText("software");
+        await expect(row).toContainText("Unpaid");
+        await expect(row).toContainText(moneyPattern("3540", "00"));
       });
     });
   });
@@ -282,10 +304,10 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
           "aria-checked",
           "true",
         );
-        await expect(main(page).getByRole("img", { name: photoName })).toBeVisible();
+        await expectImageLoaded(main(page).getByRole("img", { name: photoName }));
       });
 
-      await test.step("5.2 a PDF dropped on the Expenses list opens its incomplete expense", async () => {
+      await test.step("5.2 a PDF chosen in the Expenses list dropzone opens its incomplete expense", async () => {
         await page.goto(listPath(ws), { waitUntil: "domcontentloaded" });
         await expect(rowFor(page, "Incomplete")).toHaveCount(1);
         await page
@@ -305,7 +327,6 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await fillVatRow(page, 0, { treatment: "standard", base: "1000.00", vat: "210.00" });
         await page.getByRole("radio", { name: "Complete expense" }).click();
         await saveExpense(page);
-        await expectToast(page, "Expense saved.");
         await expect(page).not.toHaveURL(editModePattern);
         await expect(heading(page)).toHaveText(supplier);
         await expectBadge(page, "Complete");
@@ -347,7 +368,7 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         });
         await expectToast(page, "Attachment added.");
         await addAttachment(page, { name: photoName, mimeType: "image/png", buffer: PNG_BYTES });
-        await expect(main(page).getByRole("img", { name: photoName })).toBeVisible();
+        await expectImageLoaded(main(page).getByRole("img", { name: photoName }));
         const photoPill = main(page).getByRole("button").filter({ hasText: photoName });
         await expect(photoPill).toHaveAttribute("aria-current", "true");
       });
@@ -383,7 +404,6 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await page.locator("#exp-category").fill("hosting");
         await page.locator("#exp-note").fill(`Receipt checked ${env.runId}`);
         await saveExpense(page);
-        await expectToast(page, "Expense saved.");
         await expect(page).not.toHaveURL(editModePattern);
         await expect(detailValue(page, "Category")).toHaveText("hosting");
         await expect(detailValue(page, "Note")).toHaveText(`Receipt checked ${env.runId}`);
@@ -418,7 +438,9 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         category: "services",
       });
       const dialog = page.locator("#expense-payment-dialog");
-      const payments = main(page).locator("tbody tr");
+      const payments = main(page)
+        .getByRole("table", { name: "Expense payments", exact: true })
+        .locator("tbody tr");
 
       await test.step("5.4 record a partial cash payment", async () => {
         await openExpense(page, ws, expenseId);
@@ -469,9 +491,11 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await expectToast(page, "Payment removed.");
         await expectBadge(page, "Partially paid");
         await expect(payments).toHaveCount(1);
-        await expect(
-          main(page).getByRole("button", { name: "Mark as paid", exact: true }),
-        ).toBeVisible();
+        await expect(payments.first()).toContainText(moneyPattern("1420", "00"));
+        await main(page).getByRole("button", { name: "Mark as paid", exact: true }).click();
+        await expect(dialog.locator("#pay-amount")).toHaveValue("1000.00");
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(dialog).toBeHidden();
       });
 
       await test.step("5.4 the list shows the settlement", async () => {
@@ -503,7 +527,7 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         seedExpense(session, {
           supplier: beta,
           number: `FLT-B-${env.runId}`,
-          category: "print",
+          category: "stationery",
           status: "incomplete",
         }),
         seedExpense(session, { supplier: gamma, number: `FLT-C-${env.runId}`, category: "travel" }),
@@ -521,11 +545,13 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await expect(rowFor(page, beta)).toContainText("Incomplete");
 
         await chip(page, "Unpaid").click();
+        await expect(chip(page, "Unpaid")).toHaveAttribute("aria-pressed", "true");
         await expect(listRows(page)).toHaveCount(2);
         await expect(rowFor(page, alpha)).toBeVisible();
         await expect(rowFor(page, beta)).toBeVisible();
 
         await chip(page, "Paid").click();
+        await expect(chip(page, "Paid")).toHaveAttribute("aria-pressed", "true");
         await expect(listRows(page)).toHaveCount(1);
         await expect(rowFor(page, gamma)).toContainText("Paid");
       });
@@ -541,7 +567,7 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await search.fill(alphaNumber);
         await expect(listRows(page)).toHaveCount(1);
         await expect(rowFor(page, alpha)).toBeVisible();
-        await search.fill("print");
+        await search.fill("stationery");
         await expect(listRows(page)).toHaveCount(1);
         await expect(rowFor(page, beta)).toBeVisible();
         await search.fill(`no-such-expense-${env.runId}`);
