@@ -86,6 +86,11 @@ export function makeCloudRun(options: {
   ) {
     const { metadata, status } = yield* service;
     yield* assertServingTraffic(status.traffic, serving.revision, true);
+    if (releaseEdgeProvider(serving) === "cloudflare" && releaseEdgeProvider(release) === "gcp") {
+      yield* assertUntaggedCandidate(status.traffic, release.revision);
+      yield* verifyImage(release, flags, shell, true);
+      return;
+    }
     const tagged = Option.getOrUndefined(
       Arr.findFirst(status.traffic, (entry) => entry.tag === "candidate"),
     );
@@ -172,6 +177,11 @@ const smokeCandidate = Effect.fn(function* ({
   );
   yield* ready(url, transport, fetcher, secret);
 });
+
+const assertUntaggedCandidate = (traffic: readonly (typeof Traffic.Type)[], revision: string) =>
+  Effect.fail(failure("The GCP cutback candidate must have no public traffic target")).pipe(
+    Effect.when(Effect.succeed(Arr.some(traffic, (entry) => entry.revisionName === revision))),
+  );
 
 const assertServingTraffic = Effect.fn(function* (
   traffic: readonly (typeof Traffic.Type)[],

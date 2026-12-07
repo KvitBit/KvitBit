@@ -42,7 +42,7 @@ Expect HTTP 207 from both requests. For `report.xml`, use an address-book multig
 
 If Workers Free reaches 100,000 requests per day, Cloudflare returns error 1027. Switch the account to Workers Paid for immediate quota relief. The minimum charge is USD 5 per month. [Worker limits](https://developers.cloudflare.com/workers/platform/limits/) [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 
-To restore the GCP edge, schedule a maintenance window for DNS propagation and certificate issuance. Cloud Run restricts ingress during GCP candidate staging to prevent direct access to the candidate URL. Public Cloudflare traffic can stop at that point.
+To restore the GCP edge, schedule a maintenance window for DNS propagation and certificate issuance. Cloudflare keeps serving during GCP candidate staging. Cloud Run checks the candidate revision without exposing a tagged URL.
 
 1. Keep the Cloudflare credentials configured. Set `KVITBIT_EDGE_PROVIDER=gcp` and dispatch **Deploy Kvitbit (GCP Alchemy)** with `edge_cutover=true`.
 2. While the workflow waits for public HTTPS, find the recreated load balancer address and the nameservers assigned to each GCP Cloud DNS zone. Verify that the GCP zones contain the web and mail records and restore any separately managed records from the export. Publish DNS-only records for every host in `KVITBIT_EDGE_DOMAINS` to the new address in Cloudflare until the registrar switch propagates.

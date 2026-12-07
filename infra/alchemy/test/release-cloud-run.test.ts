@@ -146,3 +146,24 @@ test.each([
     expect(fetched).toBe(0);
   },
 );
+
+test("GCP cutback checks the untagged revision while Cloudflare still serves", async () => {
+  const commands: string[][] = [];
+  const cloud = makeCloudRun({
+    target: project,
+    shell: (args) => {
+      commands.push([...args]);
+      return Effect.succeed(
+        args[2] === "revisions"
+          ? '{"status":{"imageDigest":"sha256:cutback","conditions":[{"type":"Ready","status":"True"}]}}'
+          : '{"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100}]}}',
+      );
+    },
+    fetcher: () => Promise.reject(new Error("An untagged revision has no public URL")),
+  });
+  const serving = { ...active, inputs: { KVITBIT_EDGE_PROVIDER: "cloudflare" } };
+  const cutback = { ...active, revision: "cutback", imageDigest: "sha256:cutback" };
+  await expect(cloud.candidate(cutback, serving).pipe(Effect.runPromise)).resolves.toBeUndefined();
+  expect(commands).toHaveLength(2);
+  expect(commands[1]?.slice(0, 5)).toEqual(["gcloud", "run", "revisions", "describe", "cutback"]);
+});

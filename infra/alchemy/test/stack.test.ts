@@ -3170,14 +3170,24 @@ describe("Pure-Alchemy Cloud DNS", () => {
   });
 
   test("retains serving Cloudflare IAM while staging GCP and can disable a cache rule in place", async () => {
-    const candidate = sampleProdConfig({ appOrigin: "https://kvitbit.com" });
+    const candidate = sampleProdConfig({
+      appOrigin: "https://kvitbit.com",
+      serverRevision: "kvitbit-prod-server-cutback",
+      serverStagedRevision: "kvitbit-prod-server-cutback",
+      serverActiveRevision: "kvitbit-prod-server-serving",
+    });
     const servingEdge = {
       ...Option.getOrThrow(Option.fromNullishOr(candidate.edge)),
       provider: "cloudflare" as const,
       domains: ["kvitbit.com"],
       staticCdnEnabled: false,
+      restrictDirectIngress: false,
     };
     const { resources } = await compile(candidate, false, servingEdge);
+    expect(resources["KvitbitServer"]?.Props).toMatchObject({
+      ingress: "INGRESS_TRAFFIC_ALL",
+      traffic: [{ revision: "kvitbit-prod-server-serving", percent: 100 }],
+    });
     expect(resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"]).toBeDefined();
     expect(Arr.map(serverSecretEnv(candidate), ({ name }) => name)).not.toContain(
       "KVITBIT_EDGE_ORIGIN_SECRET",

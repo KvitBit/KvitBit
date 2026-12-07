@@ -109,9 +109,7 @@ const declareServingStack = Effect.fn(function* (config: KvitbitStackConfig) {
   return yield* declareKvitbitStack(config, {
     ...edge,
     provider: servingProvider.value,
-    // Keep a GCP candidate tag private even if this starts the cutback outage.
-    restrictDirectIngress:
-      servingProvider.value === "gcp" ? restrictDirectIngress : edge.restrictDirectIngress,
+    restrictDirectIngress: servingProvider.value === "gcp" && restrictDirectIngress,
   });
 });
 

@@ -18,11 +18,17 @@ export interface ServerServiceDeps {
   readonly serviceAccountEmail?: string;
 }
 
-const revisionTraffic = (config: KvitbitStackConfig): ServiceProps["traffic"] => {
+const revisionTraffic = (
+  config: KvitbitStackConfig,
+  ingressEdge: KvitbitStackConfig["edge"],
+): ServiceProps["traffic"] => {
   if (config.serverActiveRevision === undefined) return undefined;
   const type = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION";
   const active = { type, revision: config.serverActiveRevision, percent: 100 };
-  return config.serverStagedRevision === undefined
+  // Cloudflare needs public ingress while serving. Keep its GCP candidate off tagged URLs.
+  const unguardedCandidate =
+    ingressEdge?.provider === "cloudflare" && config.edge?.provider !== "cloudflare";
+  return config.serverStagedRevision === undefined || unguardedCandidate
     ? [active]
     : [active, { type, revision: config.serverStagedRevision, percent: 0, tag: "candidate" }];
 };
@@ -94,7 +100,7 @@ export const serverServiceProps = ({
       },
     ],
   };
-  const traffic = revisionTraffic(config);
+  const traffic = revisionTraffic(config, ingressEdge);
   const revision = config.serverRevision;
 
   const props: ServiceProps = {
