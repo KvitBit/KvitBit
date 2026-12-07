@@ -1109,7 +1109,7 @@ describe("review round 1 regressions", () => {
     const line = r.replay.lines[0];
     const unitPrice = hasUnitPrice(line) ? line.unitPrice : undefined;
     expect(BigDecimal.isBigDecimal(unitPrice)).toBe(true);
-    expect(unitPrice).toEqual(BigDecimal.fromStringUnsafe("1250.50"));
+    expect(unitPrice).toMatchObject({ value: 125050n, scale: 2 });
     expect(r.left).toHaveLength(0);
     expect(r.mismatch.pipe(withoutStackTrace)).toEqual(
       Exit.fail(Conflict.make({ reason: "idempotency_mismatch" })),
