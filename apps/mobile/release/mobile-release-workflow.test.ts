@@ -270,5 +270,5 @@ test("an unsuccessful production operation leaves its serving-source marker unco
     production.steps ?? [],
     (step) => step.id === "record-source",
   ).pipe(Option.getOrThrow);
-  expect(completion.if).toBe("success() && steps.record-start.outputs.deployment-id != ''");
+  expect(completion.if).toBe("success() && steps.release.outputs.deployment-id != ''");
 });
