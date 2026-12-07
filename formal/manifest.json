@@ -2390,7 +2390,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "4620d875cfd70aced4b267a748c03d19a0ded18f",
+      "syncCommit": "3e7f700c28d1fca891ac85cf4a85b4216645deb8",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2467,7 +2467,7 @@
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
-          "sha256": "5406d740c51870c2cf1874fcb99ba7e5a0659330a8bd911461987fee4a15e613"
+          "sha256": "4e292117107202423d84803c08989d17081e3ad60d0a66e97ef4793f916ea508"
         },
         {
           "path": "infra/alchemy/src/resources/foundation.ts",
@@ -2475,7 +2475,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "0994b14a997018c3a60e77479071e364322bec677fd233db79068ee0bf6d56f4"
+          "sha256": "55129f84cd1f90cf7d59c2dab27eb2117d76e5c7b905a5d9a538f284560328bb"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -2487,7 +2487,7 @@
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
-          "sha256": "92343874078eed0b23197a55d932c62b50c85aed7e52773eaf352879bec0d873"
+          "sha256": "ed9210d8b5a7066f2f38b311ec7b513d7bfc426006d790eab984a84f4c29137c"
         }
       ],
       "guardedSymbols": [
