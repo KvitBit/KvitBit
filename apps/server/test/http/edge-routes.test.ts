@@ -124,16 +124,31 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     });
   });
 
-  test.each(["/api/auth/get-session/", "/api/auth/GET-SESSION"])(
-    "keeps Better Auth path matching strict for %s",
-    async (path) => {
-      harness = makeHarness();
-      const response = await harness.fetch(path, { method: "DELETE" });
-      expect(response.status).toBe(404);
-      expect(response.headers.get("allow")).toBeNull();
-      expect(await response.json()).toMatchObject({ _tag: "RouteNotFound", code: "RouteNotFound" });
-    },
-  );
+  test.each([
+    "/api/auth/get-session/",
+    "/api/auth/GET-SESSION",
+    "/api/auth/get-session;v=1",
+    "/api/auth/%67et-session",
+  ])("keeps Better Auth path matching strict for %s", async (path) => {
+    harness = makeHarness();
+    const responses = await Promise.all([
+      harness.fetch(path, { method: "GET" }),
+      harness.fetch(path, { method: "DELETE" }),
+    ]);
+    const results = await Promise.all(
+      Arr.map(responses, async (response) => ({
+        status: response.status,
+        allow: response.headers.get("allow"),
+        body: await response.json(),
+      })),
+    );
+    const notFound = {
+      status: 404,
+      allow: null,
+      body: { _tag: "RouteNotFound", code: "RouteNotFound" },
+    };
+    expect(results).toMatchObject([notFound, notFound]);
+  });
 
   test("does not advertise methods for a route parameter beyond the production limit", async () => {
     harness = makeHarness();

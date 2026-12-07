@@ -116,11 +116,7 @@ export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
 const authMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
 
 const authRoutes = (auth: Auth, enabled: ReadonlySet<OAuthProviderId>) => {
-  const routes = FindMyWay.make<true>({
-    caseSensitive: true,
-    ignoreTrailingSlash: false,
-    ignoreDuplicateSlashes: false,
-  });
+  const routes = FindMyWay.make<true>(FindMyWay.strictConfig);
   const endpointSchema = Schema.Struct({
     path: Schema.String,
     options: Schema.Struct({
