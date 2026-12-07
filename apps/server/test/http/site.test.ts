@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -7,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -369,6 +371,110 @@ test("both server card URLs support cross-origin conditional requests", () =>
     );
   }));
 
+const cardSchemaUrl =
+  /^https:\/\/static\.modelcontextprotocol\.io\/schemas\/v1\/server-card\.schema\.json$/;
+const cardName = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
+const versionRange = /^[\^~><=]|[*xX]$/;
+const remoteUrl = /^https?:\/\/[^\s]+$/;
+const strongEtag = /^"[0-9a-f]{64}"$/;
+const cardRecord = Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Unknown));
+const cardFields = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    $schema: Schema.String,
+    name: Schema.String,
+    title: Schema.String,
+    description: Schema.String,
+    version: Schema.String,
+    websiteUrl: Schema.String,
+    repository: Schema.Struct({ url: Schema.String, source: Schema.String }),
+    remotes: Schema.Array(
+      Schema.Struct({
+        type: Schema.String,
+        url: Schema.String,
+        supportedProtocolVersions: Schema.Array(Schema.String),
+      }),
+    ),
+  }),
+);
+const serverCardPaths = ["/mcp/server-card", "/.well-known/mcp/server-card.json"] as const;
+const between = (value: string, min: number, max: number) =>
+  value.length >= min && value.length <= max;
+
+// Mirrors $defs.ServerCard in modelcontextprotocol/experimental-ext-server-card @ 28db12c9.
+test("server cards satisfy the MCP Server Card v1 schema constraints", () =>
+  withSite("production", async (request) => {
+    for (const path of serverCardPaths) {
+      const raw = await (await request(path)).json();
+      const card = cardFields(raw).pipe(Effect.runSync);
+      expect(Arr.sort(Rec.keys(cardRecord(raw).pipe(Effect.runSync)), Str.Order)).toEqual([
+        "$schema",
+        "description",
+        "name",
+        "remotes",
+        "repository",
+        "title",
+        "version",
+        "websiteUrl",
+      ]);
+      expect(card.$schema).toMatch(cardSchemaUrl);
+      expect(between(card.name, 3, 200)).toBe(true);
+      expect(card.name).toMatch(cardName);
+      expect(between(card.title, 1, 100)).toBe(true);
+      expect(between(card.description, 1, 100)).toBe(true);
+      expect(between(card.version, 1, 255)).toBe(true);
+      expect(card.version).not.toMatch(versionRange);
+      expect(card.websiteUrl).toBe(`${origin}/docs/mcp`);
+      expect(new URL(card.websiteUrl).origin).toBe(origin);
+      expect(card.repository).toEqual({
+        url: "https://github.com/KvitBit/KvitBit",
+        source: "github",
+      });
+      expect(card.remotes).toEqual([
+        {
+          type: "streamable-http",
+          url: `${origin}/mcp`,
+          supportedProtocolVersions: [...MCP_SUPPORTED_PROTOCOL_VERSIONS],
+        },
+      ]);
+      expect(card.remotes[0]?.url).toMatch(remoteUrl);
+    }
+  }));
+
+test("server cards carry a strong ETag and answer If-None-Match with 304", () =>
+  withSite("production", async (request) => {
+    const etags = new Set<string>();
+    for (const path of serverCardPaths) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await request(path, { method });
+        const etag = response.headers.get("etag");
+        expect(response.status).toBe(200);
+        expect(etag).toMatch(strongEtag);
+        expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+        etags.add(etag ?? "");
+        for (const ifNoneMatch of [etag ?? "", `W/${etag}`, `"other", ${etag}`, "*"]) {
+          const cached = await request(path, { method, headers: { "if-none-match": ifNoneMatch } });
+          expect(cached.status).toBe(304);
+          expect(cached.headers.get("etag")).toBe(etag);
+          expect(cached.headers.get("cache-control")).toBe("public, max-age=3600");
+          expect(cached.headers.get("access-control-allow-origin")).toBe("*");
+          expect(await cached.text()).toBe("");
+        }
+        for (const stale of ['"stale"', '"a,*,b"']) {
+          const miss = await request(path, { method, headers: { "if-none-match": stale } });
+          expect(miss.status).toBe(200);
+        }
+      }
+    }
+    expect(etags.size).toBe(1);
+  }));
+
+test("robots.txt lets crawlers fetch the server card while /mcp stays disallowed", () =>
+  withSite("production", async (request) => {
+    const robots = await (await request("/robots.txt")).text();
+    expect(robots).toContain("Allow: /mcp/server-card\n");
+    expect(robots).toContain("Disallow: /mcp\n");
+  }));
+
 test("server card identity stays bounded when deployed on a long hostname", () => {
   const label = Str.repeat(63)("a");
   const appOrigin = `https://${label}.${label}.${label}.example`;
@@ -379,7 +485,7 @@ test("server card identity stays bounded when deployed on a long hostname", () =
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
         name: "cz.kvitbit/kvitbit",
-        websiteUrl: `${appOrigin}/`,
+        websiteUrl: `${appOrigin}/docs/mcp`,
         remotes: [{ url: `${appOrigin}/mcp` }],
       });
     },
