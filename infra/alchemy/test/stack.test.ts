@@ -3148,6 +3148,23 @@ describe("Pure-Alchemy Cloud DNS", () => {
       settingId: "always_use_https",
       value: "on",
     });
+    for (const zone of ["kvitbit.com", "kvitbit.cz"]) {
+      expect(resources[`Cloudflare-${zone}-SslStrict`]?.Props).toMatchObject({
+        settingId: "ssl",
+        value: "strict",
+      });
+    }
+    expect(resources["CloudflareDns-kvitbit.com-SiteVerification"]?.Props).toMatchObject({
+      name: "kvitbit.com",
+      type: "TXT",
+      content: '"google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"',
+    });
+    expect(resources["CloudflareDns-kvitbit.com-GitHubOrgVerification"]?.Props).toMatchObject({
+      name: "_gh-kvitbit-o.kvitbit.com",
+      type: "TXT",
+      content: '"977beb1abf"',
+    });
+    expect(resources["CloudflareDns-kvitbit.cz-GitHubOrgVerification"]).toBeUndefined();
     expect(resources["CloudflareDns-kvitbit.com-ApexSpf"]?.Props).toMatchObject({
       type: "TXT",
       content: '"v=spf1 -all"',
@@ -3359,6 +3376,18 @@ describe("Pure-Alchemy Cloud DNS", () => {
         '"v=spf1 -all"',
         '"google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"',
       ],
+    });
+    expect(
+      await resolveOutputs(
+        resendCompiled.resources["DnsZone-kvitbit.com-GitHubOrgVerificationTxt"]?.Props,
+        upstream,
+      ),
+    ).toEqual({
+      managedZone: "kvitbit-com-zone",
+      name: "_gh-kvitbit-o.kvitbit.com.",
+      type: "TXT",
+      ttl: 300,
+      rrdatas: ['"977beb1abf"'],
     });
     expect(
       await resolveOutputs(

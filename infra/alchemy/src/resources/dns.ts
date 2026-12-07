@@ -26,6 +26,10 @@ export const siteVerificationTxt = (domain: string) =>
     ? "google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"
     : undefined;
 
+// GitHub verifies the KvitBit organization's domain through this TXT record.
+export const githubOrgVerificationTxt = (domain: string) =>
+  domain === "kvitbit.com" ? { name: `_gh-kvitbit-o.${domain}`, value: "977beb1abf" } : undefined;
+
 const zoneNameFor = (prefix: string, domain: string) => {
   const slug = Str.replaceAll(".", "-")(domain);
   const hash = Str.slice(0, 12)(createHash("sha256").update(domain).digest("hex"));
@@ -142,6 +146,15 @@ const declareDnsZone = Effect.fnUntraced(function* (
   if (config.mail !== undefined && domain === config.mail.domain) {
     yield* declareMailRecords(record, dnsName, config.mail, mailAddressData, resendRecords);
   }
+  yield* declareTxtRecords(record, config, domain);
+  return zone.nameServers;
+});
+
+const declareTxtRecords = Effect.fnUntraced(function* (
+  record: ReturnType<typeof zoneRecords>,
+  config: KvitbitStackConfig,
+  domain: string,
+) {
   const apexTxt = Arr.filter(
     [
       domain === config.mail?.domain ? config.mail.apexSpfTxt : undefined,
@@ -150,9 +163,14 @@ const declareDnsZone = Effect.fnUntraced(function* (
     (value) => value !== undefined,
   );
   if (apexTxt.length > 0) {
-    yield* record("ApexSpfTxt", dnsName, "TXT", Arr.map(apexTxt, formatCloudDnsTxt));
+    yield* record("ApexSpfTxt", `${domain}.`, "TXT", Arr.map(apexTxt, formatCloudDnsTxt));
   }
-  return zone.nameServers;
+  const github = githubOrgVerificationTxt(domain);
+  if (github !== undefined) {
+    yield* record("GitHubOrgVerificationTxt", `${github.name}.`, "TXT", [
+      formatCloudDnsTxt(github.value),
+    ]);
+  }
 });
 
 const zoneRecords =
