@@ -288,6 +288,25 @@ describe("OpenAPI (section 3.7)", () => {
     }),
   );
 
+  test("the description explains free self-serve API keys and the local sandbox", () => {
+    const description = spec.info.description ?? "";
+    for (const fact of [
+      "free personal project",
+      "no pricing tiers, no sales form, and no paid plan",
+      "`/sign-up`",
+      "`/onboarding`",
+      "Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`)",
+      "`read`, `read_write`, or `custom` access",
+      "`Authorization: Bearer <key>`",
+      "`kvb_<key id>_<secret>`",
+      "There is no hosted write sandbox API",
+      "local Docker sandbox with `docker compose`",
+      "[developer guide](/developers.md#local-sandbox)",
+    ]) {
+      expect(description).toContain(fact);
+    }
+  });
+
   test("every endpoint is an operation with an English summary", () => {
     expect(operations.length).toBe(138);
     for (const op of operations) {

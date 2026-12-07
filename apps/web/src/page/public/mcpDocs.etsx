@@ -1,10 +1,54 @@
 import { UiSchema } from "@effect/ui";
 import { MCP_RESOURCES, mcpToolDiscovery, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
-import { translator } from "../../app/i18n";
+import { copy, translator } from "../../app/i18n";
 import { type PageContext, RouteCases } from "../../app/page";
+import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import { Card, PageHeader } from "../../ui/kit.etsx";
+
+// Mirrors the onboarding facts in apps/server/src/http/site/pages.ts (`/docs/mcp.md`).
+const local = copy({
+  cs: {
+    startTitle: "Začínáme",
+    free: "Kvitbit je bezplatný osobní projekt. Registrace je samoobslužná: žádné cenové tarify, žádný prodejní formulář ani placený plán.",
+    signUp:
+      "Zaregistrujte se, založte pracovní prostor a pak k němu připojte klienta MCP. Pro REST API vytvořte API klíč s omezenými oprávněními v Nastavení pracovního prostoru → API klíče a posílejte ho v hlavičce Authorization: Bearer <klíč>.",
+    sandbox:
+      "Kvitbit nemá hostované sandboxové API pro zápis: API klíče a oprávnění OAuth na hostované instanci vždy pracují se skutečným pracovním prostorem. Agenta bezpečně vyzkoušíte v lokálním Docker sandboxu a klienta připojíte k této instanci.",
+    signUpLink: "Zaregistrovat se",
+    guideLink: "Postup krok za krokem a lokální sandbox",
+  },
+  en: {
+    startTitle: "Get started",
+    free: "Kvitbit is a free personal project. Registration is self-serve: there are no pricing tiers, no sales form, and no paid plan.",
+    signUp:
+      "Sign up, create a workspace, then connect an MCP client to it. For the REST API, create a scoped API key in Workspace Settings → API keys and send it in the header Authorization: Bearer <key>.",
+    sandbox:
+      "Kvitbit has no hosted write sandbox API: API keys and OAuth grants on a hosted instance always act on a real workspace. To test an agent safely, run the local Docker sandbox and connect the client to that instance instead.",
+    signUpLink: "Sign up",
+    guideLink: "Step-by-step setup and the local sandbox",
+  },
+});
+
+const startCard = (locale: PageContext["locale"]): Markup => (
+  <Card>
+    <section class="space-y-3">
+      <h2 class="text-lg font-semibold">{local(locale, "startTitle")}</h2>
+      <p>{local(locale, "free")}</p>
+      <p>{local(locale, "signUp")}</p>
+      <p>{local(locale, "sandbox")}</p>
+      <ul class="list-disc space-y-1 pl-5">
+        <li>
+          <a href={href({ _tag: "SignUp" })}>{local(locale, "signUpLink")}</a>
+        </li>
+        <li>
+          <a href={`${href({ _tag: "Developers" })}#get-started`}>{local(locale, "guideLink")}</a>
+        </li>
+      </ul>
+    </section>
+  </Card>
+);
 
 const Route = RouteCases.McpDocs;
 const Model = Route;
@@ -20,6 +64,7 @@ const view = (_model: typeof Model.Type, { locale }: PageContext): Markup => {
   return (
     <div class="@container mx-auto w-full max-w-4xl space-y-6 px-4 py-8 @[768px]:px-8">
       <PageHeader title={t("public.mcp.title")} />
+      {startCard(locale)}
       <Card>
         <section class="space-y-3">
           <h2 class="text-lg font-semibold">{t("public.mcp.remote")}</h2>
