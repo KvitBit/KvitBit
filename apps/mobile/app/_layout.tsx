@@ -8,9 +8,10 @@ import {
   Stack,
   usePathname,
 } from "expo-router";
+import * as NativeSplash from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useMemo } from "react";
-import { Platform } from "react-native";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { Animated, Platform, StyleSheet } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { NotificationsProvider } from "../src/features/notifications/notifications-provider";
 import { SystemNoticeFrame } from "../src/features/notifications/system-notice-bar";
@@ -29,17 +30,26 @@ import { navigationTheme } from "../src/theme/theme-state";
 import { OverlayProvider } from "../src/ui/overlay";
 import { ScreenSkeleton } from "../src/ui/skeleton";
 import {
+  hidesNativeSplash,
+  type LaunchLayers,
   LaunchUpdateScreen,
+  launchLayers,
   RequiredUpdateScreen,
   resolveLaunchGate,
+  SplashRevealOverlay,
   UpdateBannerView,
   useAppUpdate,
+  useLaunchReveal,
   useLaunchUpdate,
   useRequiredUpdate,
 } from "../src/updates";
 
 // Keep the native splash up while the cold-start OTA check runs and session restores.
 fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore, forkMobileEffect);
+// The reveal's first frame matches the splash, so drop it at once instead of fading it over the reveal.
+NativeSplash.setOptions({ duration: 0, fade: false });
+
+const hideSplash = () => SplashScreen.hide();
 
 function Navigator() {
   const requirement = useRequiredUpdate();
@@ -57,13 +67,46 @@ function Navigator() {
     launchPhase: launchUpdate.phase,
     restoring: session.state.status === "restoring",
   });
-  const splashReady = gate === "required" || gate === "updating" || gate === "ready";
+  const launch = useLaunchReveal(gate);
+  const layers = launchLayers({ gate, reveal: launch.reveal });
+  const appScale = useRef(new Animated.Value(1)).current;
+  const splashHidden = hidesNativeSplash(layers);
 
   useEffect(() => {
-    if (splashReady) SplashScreen.hide();
-  }, [splashReady]);
+    if (splashHidden) hideSplash();
+  }, [splashHidden]);
 
-  if (gate === "required") {
+  const base = launchBase(
+    layers,
+    () => (
+      <Animated.View style={[styles.fill, { transform: [{ scale: appScale }] }]}>
+        <AppRoutes token={signedInToken(session.state)} appUpdate={appUpdate} />
+      </Animated.View>
+    ),
+    appUpdate,
+  );
+  // The loader keeps the second slot from "updating" through "settling", so it never remounts.
+  return (
+    <>
+      {base}
+      {launchOverlay(layers.overlay, {
+        appScale,
+        settled: launch.settled,
+        revealed: launch.revealed,
+      })}
+    </>
+  );
+}
+
+const signedInToken = (state: ReturnType<typeof useSession>["state"]): string | null =>
+  state.status === "signed-in" ? state.token : null;
+
+function launchBase(
+  layers: LaunchLayers,
+  routes: () => ReactNode,
+  appUpdate: ReturnType<typeof useAppUpdate>,
+): ReactNode {
+  if (layers.base === "required") {
     return (
       <RequiredUpdateScreen
         activity={appUpdate.activity}
@@ -72,11 +115,30 @@ function Navigator() {
       />
     );
   }
-  if (gate === "checking") return null;
-  if (gate === "updating") return <LaunchUpdateScreen />;
-  if (gate === "restoring") return <ScreenSkeleton />;
-  const token = session.state.status === "signed-in" ? session.state.token : null;
-  return <AppRoutes token={token} appUpdate={appUpdate} />;
+  if (layers.base === "skeleton") return <ScreenSkeleton />;
+  return layers.base === "routes" ? routes() : null;
+}
+
+function launchOverlay(
+  overlay: LaunchLayers["overlay"],
+  handlers: {
+    readonly appScale: Animated.Value;
+    readonly settled: () => void;
+    readonly revealed: () => void;
+  },
+): ReactNode {
+  if (overlay === "loader" || overlay === "settling") {
+    return <LaunchUpdateScreen settling={overlay === "settling"} onSettled={handlers.settled} />;
+  }
+  if (overlay === "none") return null;
+  return (
+    <SplashRevealOverlay
+      entry={overlay === "reveal-splash" ? "splash" : "updating"}
+      appScale={handlers.appScale}
+      onFirstFrame={hideSplash}
+      onDone={handlers.revealed}
+    />
+  );
 }
 
 function AppRoutes({
@@ -136,6 +198,10 @@ function WebPageviews() {
   }, [pathname]);
   return null;
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+});
 
 export default function RootLayout() {
   return (

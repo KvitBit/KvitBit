@@ -9,15 +9,21 @@ import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
 import { launchUpdateSurface, SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
 
+export interface LaunchUpdateScreenProps {
+  /** Finish the loader's last punch on the canonical mark, then call `onSettled`. */
+  readonly settling?: boolean | undefined;
+  readonly onSettled?: (() => void) | undefined;
+}
+
 /**
  * Full-screen surface replacing the static native splash screen while an
  * over-the-air update is downloading at launch. Adapts background, status bar,
- * and brand mark optical master to the active light or dark scheme.
+ * and brand mark optical master to the active light or dark scheme. Absolutely
+ * filled, so it can settle on top of the app once the app is ready.
  */
-export function LaunchUpdateScreen() {
+export function LaunchUpdateScreen(props: LaunchUpdateScreenProps) {
   const { t } = useI18n();
   const { effective } = useAppTheme();
-  const insets = useSafeAreaInsets();
   const message = t("shell.updating");
   const surface = launchUpdateSurface(effective.scheme);
 
@@ -26,41 +32,52 @@ export function LaunchUpdateScreen() {
   }, [message]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: surface.backgroundColor }]}>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: surface.backgroundColor }]}>
       <StatusBar style={surface.statusBarStyle} />
       <View style={styles.logoAnchor}>
         <View style={{ transform: [{ translateX: SPLASH_LOADER_OFFSET_X }] }}>
-          <MarkLoader height={SPLASH_MARK_HEIGHT} master={surface.master} label={message} />
+          <MarkLoader
+            height={SPLASH_MARK_HEIGHT}
+            master={surface.master}
+            label={message}
+            settling={props.settling}
+            onSettled={props.onSettled}
+          />
         </View>
       </View>
-      <View
-        style={[
-          styles.statusAnchor,
-          {
-            paddingTop: SPLASH_MARK_HEIGHT / 2 + space.xl,
-            paddingBottom: insets.bottom + space.lg,
-            paddingLeft: insets.left + space.xl,
-            paddingRight: insets.right + space.xl,
-          },
-        ]}
+      <LaunchStatusCaption message={message} color={surface.textColor} />
+    </View>
+  );
+}
+
+/** The "Updating…" line under the splash mark, shared with the reveal overlay so it never moves. */
+export function LaunchStatusCaption(props: { readonly message: string; readonly color: string }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        styles.statusAnchor,
+        {
+          paddingTop: SPLASH_MARK_HEIGHT / 2 + space.xl,
+          paddingBottom: insets.bottom + space.lg,
+          paddingLeft: insets.left + space.xl,
+          paddingRight: insets.right + space.xl,
+        },
+      ]}
+    >
+      <Text
+        variant="titleMedium"
+        align="center"
+        accessibilityLiveRegion="polite"
+        style={{ color: props.color }}
       >
-        <Text
-          variant="titleMedium"
-          align="center"
-          accessibilityLiveRegion="polite"
-          style={{ color: surface.textColor }}
-        >
-          {message}
-        </Text>
-      </View>
+        {props.message}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
   logoAnchor: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",

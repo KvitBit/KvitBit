@@ -169,7 +169,8 @@ const sampleNotch = (p: number): LoaderPoint => {
   return { x: 0, y: (137.2 * (p - 0.5)) / 0.49 };
 };
 
-const sampleUnit = (elapsedMs: number): LoaderUnitFrame => {
+/** One conveyor unit's transforms at loop time `elapsedMs` (unit 0's phase). */
+export const sampleLoaderUnit = (elapsedMs: number): LoaderUnitFrame => {
   const p = wrapProgress(elapsedMs, LOADER_UNIT_CYCLE_MS);
   return {
     rideX: sampleTrack(RIDE_SEGMENTS, p),
@@ -183,24 +184,38 @@ export interface LoaderFrameOptions {
   readonly elapsedMs: number;
 }
 
-/** Evaluate the exact Push-Fuse 2:1 loader geometry transforms at `elapsedMs`. */
-export const sampleLoaderFrame = ({ master, elapsedMs }: LoaderFrameOptions): LoaderFrame => {
-  const m = loaderMasters[master];
+/** Chevron punch and stem recoil at loop time `elapsedMs`. */
+export const sampleLoaderBeat = ({
+  master,
+  elapsedMs,
+}: LoaderFrameOptions): Pick<LoaderFrame, "chevronX" | "stemRecoilX"> => {
   const beatP = wrapProgress(elapsedMs, LOADER_BEAT_MS);
+  return {
+    chevronX: sampleChevronX(loaderMasters[master].strikeX, beatP),
+    stemRecoilX: sampleTrack(RECOIL_SEGMENTS, beatP),
+  };
+};
+
+/** Stem-mask divots and notches at loop time `elapsedMs`. */
+export const sampleLoaderStem = (elapsedMs: number): Pick<LoaderFrame, "divots" | "notches"> => {
   const stemP0 = wrapProgress(elapsedMs, LOADER_STEM_CYCLE_MS);
   const stemP1 = wrapProgress(elapsedMs + LOADER_BEAT_MS, LOADER_STEM_CYCLE_MS);
   return {
-    chevronX: sampleChevronX(m.strikeX, beatP),
-    stemRecoilX: sampleTrack(RECOIL_SEGMENTS, beatP),
     divots: [sampleDivot(stemP0), sampleDivot(stemP1)],
     notches: [sampleNotch(stemP0), sampleNotch(stemP1)],
-    units: [
-      sampleUnit(elapsedMs),
-      sampleUnit(elapsedMs + LOADER_BEAT_MS * 2),
-      sampleUnit(elapsedMs + LOADER_BEAT_MS * 4),
-    ],
   };
 };
+
+/** Evaluate the exact Push-Fuse 2:1 loader geometry transforms at `elapsedMs`. */
+export const sampleLoaderFrame = ({ master, elapsedMs }: LoaderFrameOptions): LoaderFrame => ({
+  ...sampleLoaderBeat({ master, elapsedMs }),
+  ...sampleLoaderStem(elapsedMs),
+  units: [
+    sampleLoaderUnit(elapsedMs),
+    sampleLoaderUnit(elapsedMs + LOADER_BEAT_MS * 2),
+    sampleLoaderUnit(elapsedMs + LOADER_BEAT_MS * 4),
+  ],
+});
 
 interface LoaderSvgCommonOptions {
   /** Pixel height attribute. Width scales proportionally to the 348×256 grid. Defaults to 256. */

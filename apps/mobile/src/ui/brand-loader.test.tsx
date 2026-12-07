@@ -1,11 +1,19 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { LOADER_UNIT_CYCLE_MS, markMasters, sampleLoaderFrame } from "@kvitbit/brand";
+import {
+  LOADER_SETTLE_MS,
+  LOADER_UNIT_CYCLE_MS,
+  markMasters,
+  planLoaderSettle,
+  sampleLoaderFrame,
+  sampleLoaderSettleFrame,
+} from "@kvitbit/brand";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { act } from "react";
 import { AccessibilityInfo, Animated, Platform } from "react-native";
 import { clientRoot, waitForRender } from "../testing/client-root";
+import { manualFrames } from "../testing/frame-driver";
 import { TestProviders } from "../testing/providers";
 import * as ThemeContext from "../theme/theme-context";
 import { MarkLoader } from "./brand-loader";
@@ -175,4 +183,96 @@ describe("MarkLoader runtime behavior", () => {
       await root.render(null);
     }
   });
+
+  test("settles from the running frame onto the canonical mark, then reports once", async () => {
+    let loopClock: Animated.Value | undefined;
+    const timingSpy = spyOn(Animated, "timing").mockImplementation((value, config) => {
+      if (config.duration === LOADER_UNIT_CYCLE_MS && value instanceof Animated.Value) {
+        loopClock = value;
+      }
+      return { start: () => undefined, stop: () => undefined, reset: () => undefined };
+    });
+    const frames = manualFrames();
+    const settledCalls: string[] = [];
+    const onSettled = () => {
+      settledCalls.push("settled");
+    };
+    const loader = (settling: boolean) => (
+      <TestProviders>
+        <MarkLoader master="light" label="Updating" settling={settling} onSettled={onSettled} />
+      </TestProviders>
+    );
+
+    try {
+      await root.render(loader(false));
+      const recorded = recordNativeProps();
+      const loopProgress = 0.41;
+      loopClock?.setValue(loopProgress);
+      await root.render(loader(true));
+
+      const plan = planLoaderSettle({
+        master: "light",
+        elapsedMs: loopProgress * LOADER_UNIT_CYCLE_MS,
+      });
+      // First frame starts the clock at 0, then ten 16ms frames.
+      frames.step(11, 16);
+      const midway = sampleLoaderSettleFrame({ plan, settleMs: 160 });
+      const chevron = Arr.fromIterable(root.container().querySelectorAll("path")).at(-1);
+      const chevronCalls = chevron === undefined ? [] : (recorded.get(chevron) ?? []);
+      expect(chevronCalls.at(-1)).toEqual({ matrix: [1, 0, 0, 1, midway.chevronX, 0] });
+      expect(settledCalls).toEqual([]);
+
+      await act(() => frames.step(40, 16));
+      expect(chevronCalls.at(-1)).toEqual({ matrix: [1, 0, 0, 1, 0, 0] });
+      expect(settledCalls).toEqual(["settled"]);
+      expect(LOADER_SETTLE_MS).toBeLessThanOrEqual(50 * 16);
+    } finally {
+      frames.restore();
+      timingSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("settles at once under reduced motion", async () => {
+    const isReducedSpy = spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockImplementation(() =>
+      Effect.runPromise(Effect.succeed(true)),
+    );
+    const settledCalls: string[] = [];
+    try {
+      await root.render(
+        <TestProviders>
+          <MarkLoader
+            master="dark"
+            settling
+            onSettled={() => {
+              settledCalls.push("settled");
+            }}
+          />
+        </TestProviders>,
+      );
+      await waitForRender({
+        label: "reduced-motion settle",
+        attempts: 40,
+        check: () => root.container().querySelectorAll("mask").length === 0,
+      });
+      expect(settledCalls).toEqual(["settled"]);
+    } finally {
+      isReducedSpy.mockRestore();
+      await root.render(null);
+    }
+  });
 });
+
+const recordNativeProps = (): Map<Element, NativePropsPayload[]> => {
+  const recorded = new Map<Element, NativePropsPayload[]>();
+  for (const node of Arr.fromIterable(root.container().querySelectorAll("g, rect, path"))) {
+    const calls: NativePropsPayload[] = [];
+    recorded.set(node, calls);
+    Object.assign(node, {
+      setNativeProps: (props: NativePropsPayload) => {
+        calls.push(props);
+      },
+    });
+  }
+  return recorded;
+};

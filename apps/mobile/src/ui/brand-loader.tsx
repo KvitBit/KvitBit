@@ -2,6 +2,7 @@ import {
   brandColors,
   LOADER_GRID_HEIGHT,
   LOADER_GRID_WIDTH,
+  LOADER_SETTLE_MS,
   LOADER_UNIT_CYCLE_MS,
   LOADER_VIEW_BOX,
   type LoaderFrame,
@@ -9,7 +10,9 @@ import {
   loaderMasters,
   type MarkMaster,
   markMasters,
+  planLoaderSettle,
   sampleLoaderFrame,
+  sampleLoaderSettleFrame,
 } from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -18,6 +21,7 @@ import { AccessibilityInfo, Animated, Easing, Platform, View } from "react-nativ
 import Svg, { Defs, G, LinearGradient, Mask, Path, Rect, Stop } from "react-native-svg";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useAppTheme } from "../theme/theme-context";
+import { startFrameClock } from "./frame-clock";
 
 type TranslationTransform = [{ translateX: number }, { translateY: number }];
 
@@ -46,6 +50,12 @@ export interface MarkLoaderProps {
   /** Override the optical master (defaults to the active theme surface scheme). */
   readonly master?: MarkMaster | undefined;
   readonly label?: string | undefined;
+  /**
+   * Finish the current punch and rest on the canonical N2 mark (stem notch, chevron, fused bit)
+   * instead of looping, then call `onSettled`. Under reduced motion it settles at once.
+   */
+  readonly settling?: boolean | undefined;
+  readonly onSettled?: (() => void) | undefined;
 }
 
 /** Animated N2 Push-Fuse 2:1 brand loader using both optical masters and monochrome brand ink. */
@@ -56,9 +66,15 @@ export function MarkLoader(props: MarkLoaderProps) {
   const height = props.height ?? 36;
   const width = Math.round((height * LOADER_GRID_WIDTH) / LOADER_GRID_HEIGHT);
   const reduced = useReducedMotion();
-  const pulseOpacity = usePulseOpacity(reduced);
+  const settling = props.settling === true;
+  const pulseOpacity = usePulseOpacity(reduced && !settling);
   const nodesRef = useRef<LoaderNodeRefs>(createLoaderRefs());
-  useLoaderFrames(!reduced, master, nodesRef);
+  const onSettledRef = useRef(props.onSettled);
+  useEffect(() => {
+    onSettledRef.current = props.onSettled;
+  });
+  const elapsedRef = useLoaderFrames(!(reduced || settling), master, nodesRef);
+  useLoaderSettle({ reduced, settling, master, nodesRef, elapsedRef, onSettledRef });
   const idBase = Str.replaceAll(":", "")(useId());
 
   if (reduced) {
@@ -192,16 +208,19 @@ const useLoaderFrames = (
   active: boolean,
   master: MarkMaster,
   nodesRef: RefObject<LoaderNodeRefs>,
-): void => {
+): RefObject<number> => {
   const progress = useRef(new Animated.Value(0)).current;
+  const elapsedRef = useRef(0);
   useEffect(() => {
     if (!active) return;
     progress.setValue(0);
+    elapsedRef.current = 0;
     applyLoaderFrame(nodesRef.current, sampleLoaderFrame({ master, elapsedMs: 0 }));
     const id = progress.addListener(({ value }) => {
+      elapsedRef.current = value * LOADER_UNIT_CYCLE_MS;
       applyLoaderFrame(
         nodesRef.current,
-        sampleLoaderFrame({ master, elapsedMs: value * LOADER_UNIT_CYCLE_MS }),
+        sampleLoaderFrame({ master, elapsedMs: elapsedRef.current }),
       );
     });
     const loop = Animated.loop(
@@ -218,6 +237,56 @@ const useLoaderFrames = (
       progress.removeListener(id);
     };
   }, [active, master, nodesRef, progress]);
+  return elapsedRef;
+};
+
+interface LoaderSettleInput {
+  readonly reduced: boolean;
+  readonly settling: boolean;
+  readonly master: MarkMaster;
+  readonly nodesRef: RefObject<LoaderNodeRefs>;
+  readonly elapsedRef: RefObject<number>;
+  readonly onSettledRef: RefObject<(() => void) | undefined>;
+}
+
+/** Plays the settle from the loop's last frame and reports, once, when the canonical mark is reached. */
+const useLoaderSettle = (input: LoaderSettleInput): void => {
+  const { reduced, settling, master, nodesRef, elapsedRef, onSettledRef } = input;
+  const reportedRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!settling) {
+      reportedRef.current = false;
+      return;
+    }
+    const report = () => {
+      if (reportedRef.current === true) return;
+      reportedRef.current = true;
+      onSettledRef.current?.();
+    };
+    if (reduced) {
+      report();
+      return;
+    }
+    return playSettle({ master, elapsedMs: elapsedRef.current, nodesRef, onSettled: report });
+  }, [reduced, settling, master, nodesRef, elapsedRef, onSettledRef]);
+};
+
+const playSettle = (input: {
+  readonly master: MarkMaster;
+  readonly elapsedMs: number;
+  readonly nodesRef: RefObject<LoaderNodeRefs>;
+  readonly onSettled: () => void;
+}): (() => void) => {
+  const plan = planLoaderSettle({ master: input.master, elapsedMs: input.elapsedMs });
+  return startFrameClock({
+    durationMs: LOADER_SETTLE_MS,
+    onFrame: (progress) =>
+      applyLoaderFrame(
+        input.nodesRef.current,
+        sampleLoaderSettleFrame({ plan, settleMs: progress * LOADER_SETTLE_MS }),
+      ),
+    onDone: input.onSettled,
+  });
 };
 
 const StaticCanonicalMark = (props: {
