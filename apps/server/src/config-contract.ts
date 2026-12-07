@@ -1221,7 +1221,7 @@ const resolveOAuthPair = (
     rawClientSecret !== undefined &&
     rawClientSecret.pipe(Redacted.value, trimOptional) !== undefined;
   if (clientId === undefined && !hasSecret) return ok(undefined);
-  if (clientId === undefined || !hasSecret || rawClientSecret === undefined) {
+  if (clientId === undefined || !hasSecret) {
     return fail(envKey, `Set both ${label} OAuth credentials together`);
   }
   return ok({ clientId, clientSecret: rawClientSecret });

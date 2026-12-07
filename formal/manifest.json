@@ -2422,7 +2422,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "b3b327b46ec393cc914c40f286a2f97ff9457aeca7f495a2b2a012443ef42006"
+          "sha256": "e1d3b5c19825407b4fa80e267246e26d5584aa8804c32aa03b399c328c349c03"
         },
         {
           "path": "apps/server/src/config.ts",
