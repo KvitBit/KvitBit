@@ -260,6 +260,7 @@
   "patchedDependencies": {
     "crapload@github:totalolage/crapload#82ac62f": "patches/crapload@github%3Atotalolage%2Fcrapload#82ac62f.patch",
     "alchemy@2.0.0-beta.87": "patches/alchemy@2.0.0-beta.87.patch",
+    "@alchemy.run/gcp@2.0.0-beta.87": "patches/@alchemy.run%2Fgcp@2.0.0-beta.87.patch",
   },
   "overrides": {
     "effect": "4.2.0",
