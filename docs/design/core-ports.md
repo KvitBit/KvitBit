@@ -1356,14 +1356,21 @@ export const PaymentReminders = Workflow.make("kvitbit/PaymentReminders", {
 //     ON CONFLICT DO NOTHING. No row inserted and none existing → end.
 //   Then execute DocumentDelivery with that id (its "claim" re-checks eligibility).
 
-/** One occurrence of a Recurring Schedule. */
+/** One occurrence of one revision of a Recurring Schedule: an exact-time wake. */
 export const RecurringIssuance = Workflow.make("kvitbit/RecurringIssuance", {
-  payload: { workspaceId: WorkspaceId, scheduleId: ScheduleId, occurrence: IsoDate },
-  idempotencyKey: ({ scheduleId, occurrence }) => `${scheduleId}:${occurrence}`,
-  success: DocumentId,
-  error: RecurringIssuanceFailed, // carries an IssueCode; the schedule is already paused
+  payload: { workspaceId: WorkspaceId, scheduleId: ScheduleId, occurrence: IsoDate, revision: Int },
+  // Every pause, resume, edit and advance bumps the revision, so a finished run (paused,
+  // superseded) never dedupes a later legitimate run of the same occurrence.
+  idempotencyKey: ({ scheduleId, occurrence, revision }) => `${scheduleId}:${occurrence}:${revision}`,
+  success: Literals(["issued", "paused", "skipped", "superseded"]),
 })
-// Started by: RecurringSweep. Steps:
+// Started by: RecurringWakeups.schedule after the commit of every write that leaves the schedule
+// attached, unpaused and with a next occurrence (create, edit, resume, health resume, advance),
+// and by the daily RecurringSweep safety net with the same key. Steps:
+//   sleepUntil 00:00 Europe/Prague on `occurrence` + 1 minute (durable clock, deliver_at).
+//   Activity "check": the schedule is still at `revision`, attached, unpaused and waiting for
+//                     `occurrence`, else end "superseded" without writing. A current wake woken
+//                     before the Prague date sleeps again; it never ends without issuing.
 //   Activity "issue": Documents issue from the template as System, requestKey
 //                     `recurring:${scheduleId}:${occurrence}`; documents(schedule_id, occurrence)
 //                     is UNIQUE, so a replay returns the existing document.
@@ -1407,11 +1414,13 @@ Crons are layers registered at the composition root. Their bodies only query and
 ```ts
 export const RecurringSweep = ClusterCron.make({
   name: "kvitbit/recurring-sweep",
-  cron: Cron.parseUnsafe("*/15 * * * *", "Europe/Prague"),
+  cron: Cron.parseUnsafe("5 0 * * *", "Europe/Prague"),
   execute: sweepDueSchedules,
-  // For each active schedule with next_occurrence <= today (Prague): start RecurringIssuance
-  // for that occurrence, or pause the schedule when it is more than 7 days late (section 4.8).
-  // One occurrence per schedule per tick; catch-up happens tick by tick.
+  // Daily safety net behind the exact-time wakes (a lost after-commit start, catch-up): for each
+  // active schedule with next_occurrence <= today (Prague), start RecurringIssuance under the
+  // wake's key `${scheduleId}:${occurrence}:${revision}` (it joins a pending or finished wake),
+  // or pause the schedule when it is more than 7 days late (section 4.8). One occurrence per
+  // schedule per tick; a further catch-up occurrence is woken by the advance.
   skipIfOlderThan: Duration.hours(1),
 })
 

@@ -25,6 +25,7 @@ import { enqueueReminder, selectDueReminders } from "./modules/documents/reminde
 import * as alerts from "./modules/notifications/steps";
 import * as webhooks from "./modules/notifications/webhook-steps";
 import { RecurringIssuance } from "./modules/recurring/issuance";
+import type { RecurringWake } from "./modules/recurring/wakeups";
 import { CSV_CONTENT_TYPE, type CsvTable, csvStream } from "./modules/reports/csv";
 import { ExportJobs, REPORTING_FILES } from "./modules/reports/exports";
 import { ReportsSource } from "./modules/reports/source";
@@ -174,6 +175,9 @@ export const recurringJob = {
     Effect.flatMap(RecurringIssuance, (svc) =>
       svc.run(recurringCaller(workspaceId, scheduleId, occurrence), scheduleId, occurrence),
     ),
+
+  /** Activity "check" of a woken occurrence: `Due`, `Early` (sleep again) or `Superseded`. */
+  check: (wake: RecurringWake) => Effect.flatMap(RecurringIssuance, (svc) => svc.check(wake)),
 
   /** Pauses a schedule that exceeded its catch-up cap (`schedule.missed_occurrences`). */
   pauseMissed: (workspaceId: WorkspaceId, scheduleId: ScheduleId, occurrence: IsoDate) =>

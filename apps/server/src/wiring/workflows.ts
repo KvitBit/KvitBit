@@ -1,7 +1,7 @@
 /**
  * Workflow starter ports (`DeliveryJobs`, `InvitationDelivery`, `ExportWorkflow`, and the
- * exact-time wakes `AddressBookProbeJobs` and `NotificationTimers`) backed by Effect Cluster's
- * `WorkflowEngine` (core-ports 7.1-7.2).
+ * exact-time wakes `AddressBookProbeJobs`, `NotificationTimers` and `RecurringWakeups`) backed
+ * by Effect Cluster's `WorkflowEngine` (core-ports 7.1-7.2).
  */
 import {
   AddressBookProbeJobs,
@@ -10,6 +10,7 @@ import {
   ExportWorkflow,
   InvitationDelivery,
   NotificationTimers,
+  RecurringWakeups,
 } from "@kvitbit/core";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ import {
   MemberInvitationWorkflow,
   NotificationDispatchWorkflow,
   NotificationReleaseWorkflow,
+  RecurringIssuanceWorkflow,
 } from "../runtime/workflows";
 
 type SqlEffect<A> = Effect.Effect<A, SqlError.SqlError>;
@@ -233,7 +235,7 @@ const ExportWorkflowLive: Layer.Layer<ExportWorkflow, never, WorkflowEngine.Work
 
 /**
  * A wake start runs after commit or from another wake; a failure is logged and the daily safety
- * net (probe cron, housekeeping's release and digest pass) starts the wake again.
+ * net (recurring and probe crons, housekeeping's release and digest pass) starts it again.
  */
 const logWakeFailure =
   (wake: string) =>
@@ -291,6 +293,30 @@ export const NotificationTimersLive: Layer.Layer<
   ),
 );
 
+/** `RecurringWakeups` bound to `RecurringIssuanceWorkflow` (`scheduleId:occurrence:revision`). */
+export const RecurringWakeupsLive: Layer.Layer<
+  RecurringWakeups,
+  never,
+  WorkflowEngine.WorkflowEngine
+> = Layer.effect(
+  RecurringWakeups,
+  Effect.map(Effect.context<WorkflowEngine.WorkflowEngine>(), (ctx) =>
+    RecurringWakeups.of({
+      schedule: Effect.fn("RecurringWakeups.schedule")((wake) =>
+        RecurringIssuanceWorkflow.execute(
+          {
+            workspaceId: wake.workspaceId,
+            scheduleId: wake.scheduleId,
+            occurrence: wake.occurrence,
+            revision: wake.revision,
+          },
+          { discard: true, detached: true },
+        ).pipe(Effect.provide(ctx), logWakeFailure("recurring issuance")),
+      ),
+    }),
+  ),
+);
+
 /** All workflow starter ports merged. */
 export const WorkflowStartersLive: Layer.Layer<
   | DeliveryJobs
@@ -298,7 +324,8 @@ export const WorkflowStartersLive: Layer.Layer<
   | InvitationDelivery
   | ExportWorkflow
   | AddressBookProbeJobs
-  | NotificationTimers,
+  | NotificationTimers
+  | RecurringWakeups,
   never,
   WorkflowEngine.WorkflowEngine | SqlClient.SqlClient
 > = Layer.mergeAll(
@@ -308,4 +335,5 @@ export const WorkflowStartersLive: Layer.Layer<
   ExportWorkflowLive,
   AddressBookProbeJobsLive,
   NotificationTimersLive,
+  RecurringWakeupsLive,
 );

@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import { CoreLive, type CoreLiveRequires, type CoreRequirements } from "../../src/compose/CoreLive";
 import { AddressBookProbeJobsMemory } from "../../src/modules/addressBooks";
 import { AlertJobsMemory, NotificationTimersMemory } from "../../src/modules/notifications";
+import { RecurringWakeupsMemory } from "../../src/modules/recurring";
 import { ExportJobs } from "../../src/modules/reports/exports";
 import { RecurringIssuance } from "../../src/runtime";
 import {
@@ -81,6 +82,7 @@ describe("CoreLive", () => {
       AlertJobsMemory,
       NotificationTimersMemory,
       AddressBookProbeJobsMemory,
+      RecurringWakeupsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       FakeRemoteBookLayer,

@@ -57,6 +57,8 @@ export {
   FakeDocumentLinks,
   RecurringRepoMemory,
   RecurringTestLayer,
+  RecurringWakeupsMemory,
+  RequestedRecurringWakes,
 } from "../modules/recurring";
 export {
   ExportsRepoMemory,
