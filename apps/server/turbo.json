@@ -33,7 +33,9 @@
         "!src/migrate.ts",
         "test/http/**",
         "test/analytics-fixture.ts",
-        "test/persistence/conformance/sqlCore.ts"
+        "test/persistence/conformance/sqlCore.ts",
+        "$TURBO_ROOT$/assets/brand/web/og-image.png",
+        "$TURBO_ROOT$/apps/web/index.html"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
@@ -74,7 +76,9 @@
         "test/analytics-fixture.ts",
         "test/http/**",
         "test/persistence/**",
-        "$TURBO_ROOT$/infra/alchemy/src/**"
+        "$TURBO_ROOT$/infra/alchemy/src/**",
+        "$TURBO_ROOT$/assets/brand/web/og-image.png",
+        "$TURBO_ROOT$/apps/web/index.html"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],

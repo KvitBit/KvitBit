@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { PublicPage } from "./pages";
+import { type PublicPage, siteImage, siteKeywords } from "./pages";
 
 const marker = /<!-- kvitbit:head-meta:start -->[\s\S]*?<!-- kvitbit:head-meta:end -->/;
 const headPattern = /<head\b[^>]*>[\s\S]*?<\/head\s*>/i;
@@ -11,7 +11,7 @@ const headEnd = /<\/head\s*>/i;
 const bodyEnd = /<\/body\s*>/i;
 const titleTag = /<title\b[^>]*>[\s\S]*?<\/title\s*>/gi;
 const metaTag =
-  /<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:description|og:[^"']*|twitter:[^"']*)["'][^>]*>/gi;
+  /<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:description|keywords|og:[^"']*|twitter:[^"']*)["'][^>]*>/gi;
 const managedLink = /<link\b(?=[^>]*\brel\s*=\s*["'](?:canonical|describedby)["'])[^>]*>/gi;
 const markdownLink =
   /<link\b(?=[^>]*\brel\s*=\s*["']alternate["'])(?=[^>]*\btype\s*=\s*["']text\/markdown["'])[^>]*>/gi;
@@ -25,6 +25,10 @@ export const escapeHtml = (text: string) =>
 
 const metadata = Effect.fn("encodePageMetadata")(function* (page: PublicPage, origin: string) {
   const url = origin + page.path;
+  const imageUrl = origin + siteImage.path;
+  const image = escapeHtml(imageUrl);
+  const documentTitle = escapeHtml(page.documentTitle ?? page.title);
+  const keywords = Arr.join(siteKeywords, ", ");
   const encoded = yield* Effect.orDie(
     encodeJson({
       "@context": "https://schema.org",
@@ -32,23 +36,33 @@ const metadata = Effect.fn("encodePageMetadata")(function* (page: PublicPage, or
       name: page.title,
       description: page.description,
       url,
+      image: imageUrl,
+      keywords,
+      ...page.structuredData,
     }),
   );
   const json = Str.replaceAll("<", "\\u003c")(encoded);
   return Arr.join(
     [
-      `<title>${escapeHtml(page.title)}</title>`,
+      `<title>${documentTitle}</title>`,
       `<meta name="description" content="${escapeHtml(page.description)}">`,
+      `<meta name="keywords" content="${escapeHtml(keywords)}">`,
       `<link rel="canonical" href="${escapeHtml(url)}">`,
       `<link rel="describedby" type="text/markdown" href="${escapeHtml(origin)}/llms.txt">`,
       `<link rel="alternate" type="text/markdown" href="${escapeHtml(origin + page.mirror)}">`,
       '<meta property="og:type" content="website">',
-      `<meta property="og:title" content="${escapeHtml(page.title)}">`,
+      `<meta property="og:title" content="${documentTitle}">`,
       `<meta property="og:description" content="${escapeHtml(page.description)}">`,
       `<meta property="og:url" content="${escapeHtml(url)}">`,
-      '<meta name="twitter:card" content="summary">',
-      `<meta name="twitter:title" content="${escapeHtml(page.title)}">`,
+      `<meta property="og:image" content="${image}">`,
+      `<meta property="og:image:width" content="${siteImage.width}">`,
+      `<meta property="og:image:height" content="${siteImage.height}">`,
+      `<meta property="og:image:alt" content="${escapeHtml(siteImage.alt)}">`,
+      '<meta name="twitter:card" content="summary_large_image">',
+      `<meta name="twitter:title" content="${documentTitle}">`,
       `<meta name="twitter:description" content="${escapeHtml(page.description)}">`,
+      `<meta name="twitter:image" content="${image}">`,
+      `<meta name="twitter:image:alt" content="${escapeHtml(siteImage.alt)}">`,
       `<script type="application/ld+json">${json}</script>`,
     ],
     "\n",

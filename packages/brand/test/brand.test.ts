@@ -237,6 +237,11 @@ describe("brand tokens", () => {
 });
 
 describe("asset manifest", () => {
+  const pngDimensions = async (repoPath: string) => {
+    const view = new DataView(await assetFile(repoPath).arrayBuffer());
+    return `${view.getUint32(16)}x${view.getUint32(20)}`;
+  };
+
   test.each([...brandAssetPaths])("%s exists", async (path) => {
     expect(Str.startsWith("assets/brand/")(path)).toBe(true);
     expect(await assetFile(path).exists()).toBe(true);
@@ -258,6 +263,10 @@ describe("asset manifest", () => {
     expect(unlisted).toEqual([]);
   });
 
+  test("og-image.png is a 1200x630 social card", async () => {
+    expect(await pngDimensions(brandAssets.web.ogImage)).toBe("1200x630");
+  });
+
   test("paths are unique", () => {
     expect(new Set(brandAssetPaths).size).toBe(brandAssetPaths.length);
   });
@@ -272,10 +281,6 @@ describe("asset manifest", () => {
       scope: "/",
       display: "standalone",
     });
-    const pngDimensions = async (repoPath: string) => {
-      const view = new DataView(await assetFile(repoPath).arrayBuffer());
-      return `${view.getUint32(16)}x${view.getUint32(20)}`;
-    };
     const expectedIcons = [
       {
         src: "/assets/brand/web/icon-192.png",

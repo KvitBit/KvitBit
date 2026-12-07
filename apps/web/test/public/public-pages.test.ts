@@ -97,6 +97,19 @@ describe("Landing page (Screen 01)", () => {
       expect(Str.split(html, heading)).toHaveLength(2);
     }
   });
+
+  test("SSR document title names the product and the footer links to GitHub", async () => {
+    for (const [locale, title] of [
+      ["cs", "Fakturace pro české IT profesionály · Kvitbit"],
+      ["en", "Invoicing for Czech IT professionals · Kvitbit"],
+    ] as const) {
+      const rendered = await renderPath("/", { locale, session: anonymous });
+      expect(rendered.title).toBe(title);
+      expect(rendered.html).toContain(
+        '<a href="https://github.com/KvitBit" target="_blank" rel="noopener noreferrer">GitHub</a>',
+      );
+    }
+  });
 });
 
 describe("Legal page (Screen 01)", () => {
