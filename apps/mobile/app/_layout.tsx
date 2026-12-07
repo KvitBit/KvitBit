@@ -42,9 +42,15 @@ fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore,
 
 function Navigator() {
   const requirement = useRequiredUpdate();
-  const required = requirement !== undefined;
-  const launchUpdate = useLaunchUpdate(required);
-  const appUpdate = useAppUpdate({ initialReadyUpdate: launchUpdate.lateReadyUpdate, requirement });
+  const nativeRequired = requirement?.reason === "native";
+  const jsRequired = requirement?.reason === "js";
+  const required = nativeRequired || jsRequired;
+  const launchUpdate = useLaunchUpdate(nativeRequired);
+  const appUpdate = useAppUpdate({
+    initialReadyUpdate: launchUpdate.lateReadyUpdate,
+    requirement,
+    launchSettled: launchUpdate.phase === "done",
+  });
   const session = useSession();
   useCaptureDrain(session.state.status);
   const restoring = session.state.status === "restoring";
@@ -55,7 +61,7 @@ function Navigator() {
     if (splashReady) SplashScreen.hide();
   }, [splashReady]);
 
-  if (required) {
+  if (nativeRequired || (jsRequired && appUpdate.activity.kind === "error")) {
     return (
       <RequiredUpdateScreen
         activity={appUpdate.activity}
@@ -64,11 +70,11 @@ function Navigator() {
       />
     );
   }
+  if (jsRequired || launchUpdate.phase === "updating") {
+    return <LaunchUpdateScreen />;
+  }
   if (launchUpdate.phase === "checking") {
     return null;
-  }
-  if (launchUpdate.phase === "updating") {
-    return <LaunchUpdateScreen />;
   }
   if (restoring) {
     return <ScreenSkeleton />;

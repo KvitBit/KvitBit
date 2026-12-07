@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Updates from "expo-updates";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import { apiOrigin } from "../config/env";
 import { forkMobileEffect } from "../runtime/request-intent";
@@ -92,15 +92,40 @@ function useOptionalApk(updater: ApkUpdater | undefined, offer: NativeUpdateOffe
   return prepared === offer ? prepared : undefined;
 }
 
+function useAutoRequiredJsUpdate({
+  requirement,
+  launchSettled,
+  apply,
+}: {
+  readonly requirement: UpgradeRequired | undefined;
+  readonly launchSettled: boolean;
+  readonly apply: () => void;
+}) {
+  const attempted = useRef(false);
+  const runApply = useEffectEvent(apply);
+
+  useEffect(() => {
+    if (requirement?.reason !== "js") {
+      attempted.current = false;
+      return;
+    }
+    if (!launchSettled || attempted.current) return;
+    attempted.current = true;
+    runApply();
+  }, [requirement?.reason, launchSettled]);
+}
+
 export const useRequiredUpdate = () =>
   useSyncExternalStore(subscribeUpgradeRequired, getUpgradeRequired, serverRequirement);
 
 export function useAppUpdate({
   initialReadyUpdate,
   requirement,
+  launchSettled = true,
 }: {
   readonly initialReadyUpdate: ReadyUpdate | undefined;
   readonly requirement: UpgradeRequired | undefined;
+  readonly launchSettled?: boolean | undefined;
 }) {
   const [{ updater, versionCode, managedBy }] = useState(() => {
     const info = readAndroidAppInfo();
@@ -133,6 +158,11 @@ export function useAppUpdate({
     setRelease,
     origin,
     latestReleaseUrl,
+  });
+  useAutoRequiredJsUpdate({
+    requirement,
+    launchSettled,
+    apply: () => actions.applyRequiredJs(readyUpdate),
   });
   return {
     activity: actions.activity,
