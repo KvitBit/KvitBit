@@ -4,14 +4,7 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["bun", "vite/client"]
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.etsx",
-    "test/**/*.ts",
-    "test/**/*.etsx",
-    "e2e/**/*.ts",
-    "*.ts"
-  ],
+  "include": ["src/**/*.ts", "src/**/*.etsx", "test/**/*.ts", "test/**/*.etsx", "*.ts"],
   "contentMappers": [
     {
       "package": "@kvitbit/effect-ui-jsx",

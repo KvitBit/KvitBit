@@ -199,8 +199,7 @@
               "**/*.test.tsx",
               "**/*.spec.ts",
               "**/*.spec.tsx",
-              "**/*.integration.ts",
-              "apps/web/e2e/**/*"
+              "**/*.integration.ts"
             ],
             "options": {
               "diagnosticSeverity": {
@@ -220,8 +219,6 @@
               "apps/mobile/src/platform/altcha/bot-proof.test.ts",
               // The Node HTTP adapter requires a Node server factory.
               "apps/server/src/main.ts",
-              // Node-hosted Playwright starts a Bun process to render server markup.
-              "apps/web/e2e/smoke.spec.ts",
               // Vite reads middleware assets on its Node host and resolves native paths.
               "apps/web/vite.config.ts",
               // Alchemy derives DNS resource names from a synchronous SHA-256 digest.
@@ -284,11 +281,6 @@
             // Alchemy Resource defines a callable declaration with provider metadata.
             "include": ["infra/alchemy/src/resources/monitoring-provider.ts"],
             "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
-          },
-          {
-            // Playwright emits real browser console events to probe feedback redaction.
-            "include": ["apps/web/e2e/feedback.spec.ts"],
-            "options": { "diagnosticSeverity": { "globalConsole": "off" } }
           },
           {
             // Validate arrays from the Bun lockfile parser before Effect is installed.

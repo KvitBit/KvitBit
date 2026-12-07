@@ -123,7 +123,6 @@
       },
       "devDependencies": {
         "@kvitbit/adapters": "workspace:*",
-        "@playwright/test": "1.65.1",
         "@tailwindcss/vite": "4.3.5",
         "altcha-lib": "2.10.0",
         "fast-check": "4.11.0",

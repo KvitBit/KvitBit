@@ -72,7 +72,6 @@ test("nearby tests include colocated variants, mirrored tests, and directly chan
         "scripts/run.ts",
         "scripts/release/mobile-release.ts",
         "scripts/standalone.test.ts",
-        "apps/web/e2e/smoke.spec.ts",
       ],
       candidates: [
         "apps/mobile/release/mobile-release-cli.test.ts",
@@ -86,7 +85,6 @@ test("nearby tests include colocated variants, mirrored tests, and directly chan
         "scripts/run.test.ts",
         "scripts/standalone.test.ts",
         "scripts/unrelated.test.ts",
-        "apps/web/e2e/smoke.spec.ts",
       ],
     }),
   ).toEqual([

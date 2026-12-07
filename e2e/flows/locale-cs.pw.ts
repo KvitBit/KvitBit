@@ -81,6 +81,8 @@ const withSession = (
 
 /** The web select is a custom `ui-select`: open its trigger, then pick the item by value. */
 const selectUiOption = async (selectRoot: Locator, value: string) => {
+  // The SSR trigger is inert until hydration, after which registerUiSdk defines ui-select.
+  await selectRoot.page().evaluate(() => customElements.whenDefined("ui-select"));
   await selectRoot.locator("ui-select-trigger button").click();
   await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
 };
