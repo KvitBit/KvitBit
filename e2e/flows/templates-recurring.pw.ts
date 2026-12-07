@@ -1,4 +1,11 @@
-import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import {
+  type Browser,
+  expect,
+  type Locator,
+  type Page,
+  type Response,
+  test,
+} from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
   type BootstrappedContact,
@@ -23,8 +30,17 @@ const unitPricePattern = /^3000(\.0+)?$/;
 // The UI shows the generic invalid-form banner; the per-issue sentence is accepted too.
 const blockedSavePattern =
   /Some fields need your attention\.|Add a billing email to the Contact before emailing recurring documents automatically\./;
-const runFailedSubjectPattern =
-  /recurring document run failed|pravidelné vystavení dokladu selhalo/;
+// E08 goes out as the generic alert mail (packages/core/src/modules/notifications/render.ts).
+const pausedAlertSubjectPattern =
+  /A recurring invoice was paused\.|Opakovaná fakturace byla pozastavena\./;
+const anyRunOutcome = /Issued|Failed/;
+// Recurring dates are Prague calendar days in the core; en-CA formats as YYYY-MM-DD.
+const pragueDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Prague",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 const attentionBannerPattern = /recurring schedule needs attention/;
 
 interface Session {
@@ -70,7 +86,18 @@ const expectToast = async (page: Page, text: string | RegExp) => {
 };
 
 const isoDate = (offsetDays: number): string =>
-  new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  pragueDay.format(new Date(Date.now() + offsetDays * 86_400_000));
+
+/** Ids already in `to`'s inbox, so a retry of the test cannot match an earlier attempt's mail. */
+const inboxIds = async (mailpit: MailpitClient, to: string): Promise<ReadonlySet<string>> =>
+  new Set((await mailpit.search(`to:${to}`)).map((message) => message.ID));
+
+/** Waits for the PUT that W16's "Save schedule" sends for `templateId`. */
+const scheduleSaveResponse = (page: Page, templateId: string): Promise<Response> =>
+  page.waitForResponse(
+    (res) =>
+      res.request().method() === "PUT" && res.url().includes(`/templates/${templateId}/schedule`),
+  );
 
 const templatesPath = (ws: BootstrappedWorkspace): string => `/w/${ws.slug}/templates`;
 
@@ -210,7 +237,7 @@ const waitForRun = async (
   page: Page,
   ws: BootstrappedWorkspace,
   templateId: string,
-  outcome: "Issued" | "Failed",
+  outcome: string | RegExp,
 ): Promise<Locator> => {
   const row = page.getByRole("row").filter({ hasText: outcome });
   await expect(async () => {
@@ -218,14 +245,6 @@ const waitForRun = async (
     await expect(row.first()).toBeVisible({ timeout: 1_500 });
   }).toPass({ timeout: sweepWaitMs, intervals: [500, 1_000] });
   return row.first();
-};
-
-/** Reloads the schedule tab until the sweep has paused it (W16 paused banner). */
-const waitForPause = async (page: Page, ws: BootstrappedWorkspace, templateId: string) => {
-  await expect(async () => {
-    await openTemplate(page, ws, templateId, "schedule");
-    await expect(pausedBanner(page)).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: sweepWaitMs, intervals: [1_000, 2_000] });
 };
 
 /** W15: authors a new template from the Templates list and returns its id. */
@@ -247,8 +266,8 @@ const createTemplateInUi = async (
   await page.locator("#tpl-note").fill(template.note);
   await page.getByRole("button", { name: "Save template", exact: true }).click();
   const pattern = new RegExp(`^${templatesPath(ws)}/(?!new$)([^/]+)$`);
+  // Creating navigates to the new template without a toast (templates.etsx onMutationSucceeded).
   await page.waitForURL((url) => pattern.test(url.pathname));
-  await expectToast(page, "Template saved.");
   await expect(heading(page)).toHaveText(template.name);
   const id = pattern.exec(new URL(page.url()).pathname)?.[1];
   expect(id, `template id in ${page.url()}`).toBeDefined();
@@ -261,6 +280,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
   }) => {
     await withSession(browser, "run", async ({ ws, contact, page }) => {
       const mailpit = new MailpitClient(env);
+      const priorMail = await inboxIds(mailpit, contact.email);
       const template = {
         name: "Monthly Hosting Retainer",
         line: "Managed hosting retainer",
@@ -298,7 +318,11 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       await test.step("4.4 the sweep issues the run, links its document and emails the Contact (E05)", async () => {
         const run = await waitForRun(page, ws, templateId, "Issued");
         await expect(run.getByRole("link")).toHaveText(documentNumberPattern);
-        const delivered = await mailpit.waitForMessage({ to: contact.email, timeoutMs: 30_000 });
+        const delivered = await mailpit.waitForMessage({
+          to: contact.email,
+          afterMessageIds: priorMail,
+          timeoutMs: 30_000,
+        });
         expect(delivered.Attachments.some((a) => a.FileName.endsWith(".pdf"))).toBe(true);
       });
     });
@@ -315,7 +339,11 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
 
       await test.step("4.3 saving with auto-send on is blocked and nothing is stored", async () => {
         await openTemplate(page, ws, templateId, "schedule");
+        const blocked = scheduleSaveResponse(page, templateId);
         await submitSchedule(page, startOn);
+        const response = await blocked;
+        expect(response.status()).toBe(422);
+        expect(await response.text()).toContain("schedule.contact_email_required");
         await expect(page.locator("#main").getByText(blockedSavePattern).first()).toBeVisible();
         await expect(removeScheduleButton(page)).toBeHidden();
         await page.reload({ waitUntil: "domcontentloaded" });
@@ -348,6 +376,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       const pacerId = await seedTemplate({ user, ws }, "Pacer retainer", contact.id);
       const lapsingName = "Lapsing retainer";
       const lapsingId = await seedTemplate({ user, ws }, lapsingName, lapsing.id);
+      let priorAlerts: ReadonlySet<string> = new Set();
 
       await test.step("4.5 save an auto-send schedule, then remove the Contact's billing email in W21", async () => {
         // The pause branch needs the email to go after the save and before the next sweep. Both
@@ -362,9 +391,12 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         await saveSchedule(page, ws, pacerId, isoDate(0));
         await waitForRun(page, ws, pacerId, "Issued");
 
+        priorAlerts = await inboxIds(mailpit, user.email);
+        const saved = scheduleSaveResponse(scheduleTab, lapsingId);
         await clickSaveSchedule(scheduleTab);
-        await expectToast(scheduleTab, "Schedule saved.");
+        expect((await saved).ok(), "lapsing schedule save").toBe(true);
         await saveContactEditor(contactTab);
+        await expectToast(scheduleTab, "Schedule saved.");
         await expect(contactTab.locator("#main")).not.toContainText(lapsing.email);
         await expect(removeScheduleButton(scheduleTab)).toBeVisible();
         await scheduleTab.close();
@@ -372,15 +404,20 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       });
 
       await test.step("4.5 the next run issues nothing and pauses the schedule", async () => {
-        await waitForPause(page, ws, lapsingId);
+        const run = await waitForRun(page, ws, lapsingId, anyRunOutcome);
+        await expect(
+          run,
+          "an Issued run means a sweep landed between the schedule save and the email removal",
+        ).toContainText("Failed");
+        await expect(run).toContainText(missingEmailReason);
+        await expect(run.getByRole("link")).toHaveCount(0);
+
+        // The run and the pause are written in one transaction (issuance.ts pauseSchedule).
+        await openTemplate(page, ws, lapsingId, "schedule");
         await expect(pausedBanner(page)).toContainText(missingEmailReason);
         await expect(
           page.getByRole("button", { name: "Resume schedule", exact: true }),
         ).toBeVisible();
-
-        const run = await waitForRun(page, ws, lapsingId, "Failed");
-        await expect(run).toContainText("schedule.contact_email_required");
-        await expect(run.getByRole("link")).toHaveCount(0);
 
         await page.goto(templatesPath(ws), { waitUntil: "domcontentloaded" });
         await expect(
@@ -389,12 +426,18 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       });
 
       await test.step("E08 owners and admins get the needs-attention email", async () => {
-        const notice = await mailpit.waitForMessage({
-          to: user.email,
-          subjectIncludes: `(${ws.name})`,
-          timeoutMs: 20_000,
-        });
-        expect(notice.Subject).toMatch(runFailedSubjectPattern);
+        // The alert mail names no workspace. The owner is shared across lanes, but no other lane
+        // pauses a schedule, so a new paused alert after the staged edits belongs to this test.
+        await expect
+          .poll(
+            async () =>
+              (await mailpit.search(`to:${user.email}`)).some(
+                (message) =>
+                  !priorAlerts.has(message.ID) && pausedAlertSubjectPattern.test(message.Subject),
+              ),
+            { timeout: 30_000, intervals: [1_000, 2_000] },
+          )
+          .toBe(true);
       });
 
       await test.step("4.5 restore the billing email and resume the schedule", async () => {
@@ -403,6 +446,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         await page.getByRole("button", { name: "Resume schedule", exact: true }).click();
         await expectToast(page, "Schedule resumed.");
         await expect(pausedBanner(page)).toBeHidden();
+        // Not asserted: re-issuing the held occurrence after resume (issuance.ts pauseWithoutIssue).
       });
 
       await test.step("4.5 end the schedule", async () => {
