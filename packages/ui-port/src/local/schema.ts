@@ -10,8 +10,7 @@ import * as Schema from "effect/Schema";
 const NonNegativeInt = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
 /** Milliseconds since the epoch, from the injected clock (never read from `Date` here). */
 export const EpochMillis = Schema.Int.pipe(
-  Schema.check(Schema.isGreaterThanOrEqualTo(0)),
-  Schema.brand("EpochMillis"),
+  Schema.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(8.64e15)),
 );
 
 /** The Workspace collections the cache holds; the change feed's `SyncCollection`. */

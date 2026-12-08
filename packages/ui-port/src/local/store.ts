@@ -65,9 +65,10 @@ export type Written<K extends IntentKind> =
 /** What changed, after the commit (Reactivity keys and cross-tab notices both map to this). */
 export type LocalChange =
   | {
-      readonly _tag: "Collection";
+      readonly _tag: "Cache";
       readonly scope: StorageScope;
-      readonly collection: CachedCollection;
+      /** Empty: any collection (a notice from another tab names only the store). */
+      readonly collections: ReadonlyArray<CachedCollection>;
     }
   | { readonly _tag: "Outbox"; readonly scope: StorageScope };
 

@@ -1,0 +1,240 @@
+/**
+ * Pure cache planning (ADR-0014 "Confirmed state" and "Server read-sync contract"): which rows a
+ * server reply or a change-feed page writes, and the compare-before-write rule every adapter
+ * applies inside its transaction. A cached record is never replaced by a lower revision.
+ */
+
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
+
+import { stringifyJson } from "../json";
+import type { CachePlan, ChangesReply, ListReply } from "./ports";
+import type { CachedCollection, CachedList, CachedRecord, Checkpoint } from "./schema";
+import type { ListQuery } from "./specs";
+
+export const emptyPlan: CachePlan = {
+  putRecords: [],
+  deleteRecords: [],
+  staleRecords: [],
+  putLists: [],
+  dropListsWith: [],
+  checkpoint: Option.none(),
+};
+
+/**
+ * The row to store for an incoming server record, or none to keep the cached one. Equal
+ * revisions replace (bookkeeping writes change an entity without a bump, core-ports S8).
+ */
+const mergeRecord = (
+  existing: Option.Option<CachedRecord>,
+  incoming: CachedRecord,
+): Option.Option<CachedRecord> =>
+  Option.match(existing, {
+    onNone: () => Option.some(incoming),
+    onSome: (cached) =>
+      incoming.revision >= cached.revision ? Option.some(incoming) : Option.none(),
+  });
+
+/** A cached record the feed reported newer: served offline, refetched online. */
+const markStale = (record: CachedRecord): CachedRecord => ({ ...record, stale: true });
+
+/** Whether a cached list still matches after a tombstone of `id`. */
+const listHolds = (list: CachedList, id: string): boolean => list.ids.includes(id);
+
+/** A stable key for a list query: defined fields, sorted by name. */
+const listKey = <C extends CachedCollection>(query: ListQuery<C>): string =>
+  stringifyJson(
+    Arr.sort(
+      Arr.filter(Rec.toEntries<string, unknown>({ ...query }), ([, value]) => value !== undefined),
+      Order.mapInput(Order.String, ([name]: readonly [string, unknown]) => name),
+    ),
+  );
+
+/** Collections whose list items are full records (the others list summaries). */
+const LIST_HOLDS_RECORDS: ReadonlyArray<CachedCollection> = ["contacts", "priceListItems"];
+
+const ListItems = Schema.Union([
+  Schema.Array(Schema.Json),
+  Schema.Struct({ items: Schema.Array(Schema.Json) }),
+]);
+const decodeItems = Schema.decodeUnknownOption(ListItems);
+
+/** Encoded list items, in the order of the ids and revisions the remote read off them. */
+const itemsOf = (body: Schema.Json): ReadonlyArray<Schema.Json> =>
+  Option.match(decodeItems(body), {
+    onNone: () => [],
+    onSome: (items) => ("items" in items ? items.items : items),
+  });
+
+/** A fresh list response: the list row, and the records it carries when they are full views. */
+const planList = (
+  collection: CachedCollection,
+  key: string,
+  reply: Extract<ListReply, { _tag: "Fresh" }>,
+  now: number,
+): CachePlan => {
+  const list: CachedList = {
+    collection,
+    key,
+    tag: reply.tag,
+    body: reply.body,
+    ids: reply.ids,
+    storedAt: now,
+  };
+  const items = itemsOf(reply.body);
+  const records = LIST_HOLDS_RECORDS.includes(collection)
+    ? Arr.getSomes(
+        Arr.map(reply.ids, (id, index) =>
+          Option.all({
+            body: Arr.get(items, index),
+            revision: Arr.get(reply.revisions, index),
+          }).pipe(
+            Option.map(
+              ({ body, revision }): CachedRecord => ({
+                collection,
+                id,
+                revision,
+                body,
+                stale: false,
+                storedAt: now,
+              }),
+            ),
+          ),
+        ),
+      )
+    : [];
+  return { ...emptyPlan, putLists: [list], putRecords: records };
+};
+
+/** One confirmed record (a `get`, or a queued write's reply). */
+const planRecord = (
+  collection: CachedCollection,
+  id: string,
+  revision: number,
+  body: Schema.Json,
+  now: number,
+): CachePlan => ({
+  ...emptyPlan,
+  putRecords: [{ collection, id, revision, body, stale: false, storedAt: now }],
+});
+
+const planRemove = (collection: CachedCollection, id: string): CachePlan => ({
+  ...emptyPlan,
+  deleteRecords: [{ collection, id }],
+  dropListsWith: [{ collection, id }],
+});
+
+type ChangesPage = Extract<ChangesReply, { _tag: "Page" }>;
+
+/**
+ * One change-feed page with its new checkpoint, committed together so a crash cannot advance
+ * the checkpoint past unapplied changes (read-sync contract item 2). Tombstones delete records
+ * and the lists that hold them; upserts mark cached copies stale for a refetch after commit.
+ */
+const planChanges = (page: ChangesPage, now: number): CachePlan => {
+  const deletes = Arr.filter(page.changes, (change) => change.op === "delete");
+  const upserts = Arr.filter(page.changes, (change) => change.op === "upsert");
+  const refs = (changes: typeof page.changes) =>
+    Arr.map(changes, (change) => ({ collection: change.collection, id: change.id }));
+  const checkpoint: Checkpoint = { cursor: page.nextCursor, tag: page.tag, syncedAt: now };
+  return {
+    ...emptyPlan,
+    deleteRecords: refs(deletes),
+    dropListsWith: refs(deletes),
+    staleRecords: refs(upserts),
+    checkpoint: Option.some(checkpoint),
+  };
+};
+
+/** The head cursor taken before full list reads (bootstrap, read-sync contract item 2). */
+const planCheckpoint = (cursor: string, tag: string | null, now: number): CachePlan => ({
+  ...emptyPlan,
+  checkpoint: Option.some({ cursor, tag, syncedAt: now }),
+});
+
+/** Ids the feed upserted in gettable collections, to refetch after the page commits. */
+const upsertedRefs = (
+  page: ChangesPage,
+): ReadonlyArray<{ readonly collection: CachedCollection; readonly id: string }> =>
+  Arr.dedupeWith(
+    Arr.map(
+      Arr.filter(page.changes, (change) => change.op === "upsert"),
+      (change) => ({ collection: change.collection, id: change.id }),
+    ),
+    (a, b) => a.collection === b.collection && a.id === b.id,
+  );
+
+/** In-memory cache state, for `./memory` and trace replay. */
+export interface CacheState {
+  readonly records: ReadonlyMap<string, CachedRecord>;
+  readonly lists: ReadonlyMap<string, CachedList>;
+  readonly checkpoint: Option.Option<Checkpoint>;
+}
+
+export const emptyCache: CacheState = {
+  records: new Map(),
+  lists: new Map(),
+  checkpoint: Option.none(),
+};
+
+const recordKey = (collection: CachedCollection, id: string): string => `${collection}/${id}`;
+
+const applyRecords = (
+  records: ReadonlyMap<string, CachedRecord>,
+  plan: CachePlan,
+): ReadonlyMap<string, CachedRecord> => {
+  const next = new Map(records);
+  for (const record of plan.putRecords) {
+    const key = recordKey(record.collection, record.id);
+    Option.map(mergeRecord(Option.fromNullishOr(next.get(key)), record), (row) =>
+      next.set(key, row),
+    );
+  }
+  for (const ref of plan.staleRecords) {
+    const key = recordKey(ref.collection, ref.id);
+    Option.map(Option.fromNullishOr(next.get(key)), (row) => next.set(key, markStale(row)));
+  }
+  for (const ref of plan.deleteRecords) next.delete(recordKey(ref.collection, ref.id));
+  return next;
+};
+
+const applyLists = (
+  lists: ReadonlyMap<string, CachedList>,
+  plan: CachePlan,
+): ReadonlyMap<string, CachedList> => {
+  const next = new Map(lists);
+  for (const list of plan.putLists) next.set(recordKey(list.collection, list.key), list);
+  for (const [key, list] of next) {
+    const dropped = Arr.some(
+      plan.dropListsWith,
+      (ref) => ref.collection === list.collection && listHolds(list, ref.id),
+    );
+    if (dropped) next.delete(key);
+  }
+  return next;
+};
+
+/** The reference semantics of `ScopeStorage.commitCache`: what every adapter must store. */
+const applyCachePlan = (state: CacheState, plan: CachePlan): CacheState => ({
+  records: applyRecords(state.records, plan),
+  lists: applyLists(state.lists, plan),
+  checkpoint: Option.orElse(plan.checkpoint, () => state.checkpoint),
+});
+
+export const CachePlanner = {
+  mergeRecord,
+  markStale,
+  listHolds,
+  listKey,
+  planList,
+  planRecord,
+  planRemove,
+  planChanges,
+  planCheckpoint,
+  upsertedRefs,
+  recordKey,
+  applyCachePlan,
+} as const;
