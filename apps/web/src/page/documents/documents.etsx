@@ -18,8 +18,8 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { cachedList, Failure } from "../../app/api";
+import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -28,6 +28,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { PendingEdit, pendingCreates, pendingFor, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -41,6 +42,7 @@ import {
   Mono,
   Page,
   PageHeader,
+  PendingBadge,
   SearchInput,
   Select,
   SkeletonTable,
@@ -50,7 +52,6 @@ import {
 import { cn, ui } from "../../ui/styles";
 import { canOpenImport, importHref } from "../import/access";
 import {
-  apiCommand,
   canRole,
   DocumentSummaryData,
   documentBadges,
@@ -158,6 +159,8 @@ const txt = copy(CopyTable);
 const DocumentsPageData = Schema.Struct({
   items: Schema.Array(DocumentSummaryData),
   nextCursor: Schema.NullOr(Schema.String),
+  /** Queued edits over these rows; never merged into them (ADR-0014). */
+  pending: Schema.Array(PendingEdit),
 });
 type DocumentsPageData = typeof DocumentsPageData.Type;
 
@@ -190,21 +193,27 @@ const loadDocumentsCommand = (
   cursor: string | undefined,
   append: boolean,
 ): PageCommand<Message> =>
-  apiCommand(
+  storeCommand(
     Message,
     "LoadDocuments",
-    (c) =>
-      c.documents.list({
-        params: { workspaceId },
+    cachedList(
+      {
+        collection: "documents",
+        workspaceId,
         query: cursor === undefined ? { ...query, limit: 25 } : { ...query, cursor, limit: 25 },
-      }),
-    (pageRes): Message =>
-      Message.Loaded({
-        seq,
-        data: { items: readSummaries(pageRes.items), nextCursor: pageRes.nextCursor },
-        append,
-      }),
-    (failure): Message => Message.Failed({ seq, failure }),
+      },
+      (pageRes, meta): Message =>
+        Message.Loaded({
+          seq,
+          data: {
+            items: readSummaries(pageRes.items),
+            nextCursor: pageRes.nextCursor,
+            pending: meta.pending,
+          },
+          append,
+        }),
+      (failure): Message => Message.Failed({ seq, failure }),
+    ),
   );
 
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
@@ -260,6 +269,7 @@ const updateImpl = (
         const merged: DocumentsPageData = {
           items: [...(existing?.items ?? []), ...data.items],
           nextCursor: data.nextCursor,
+          pending: data.pending,
         };
         return {
           model: { ...model, list: Remote.succeed(model.list, seq, merged), loadingMore: false },
@@ -583,11 +593,22 @@ const renderList = (
   ) : data === undefined ? (
     <SkeletonTable headers={headers} rows={6} />
   ) : data.items.length === 0 ? (
-    renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
+    <div class={ui.stack}>
+      {queuedCreatesBadge(locale, data)}
+      {renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })}
+    </div>
   ) : (
     renderDocumentTable(send, locale, slug, data, model.loadingMore)
   );
 };
+
+/** Queued draft creates have no confirmed row yet, so they show as one badge over the list. */
+const queuedCreatesBadge = (locale: PageContext["locale"], data: DocumentsPageData) => (
+  <PendingBadge
+    edits={pendingCreates(data.pending, "documents.createDraft")}
+    {...pendingLabels(locale)}
+  />
+);
 
 const renderEmptyDocuments = ({
   send,
@@ -644,6 +665,7 @@ const renderDocumentTable = (
   loadingMore: boolean,
 ) => (
   <div class={ui.stack}>
+    {queuedCreatesBadge(locale, data)}
     <Table<DocumentsPageData["items"][number]>
       caption={txt(locale, "caption")}
       rows={data.items}
@@ -684,6 +706,7 @@ const renderDocumentTable = (
           cell: (row) => (
             <span class="inline-flex flex-wrap items-center gap-1">
               {documentBadges(locale, row)}
+              <PendingBadge edits={pendingFor(data.pending, row.id)} {...pendingLabels(locale)} />
             </span>
           ),
         },

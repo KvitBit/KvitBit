@@ -1,4 +1,5 @@
 import { DocumentId, DocumentView, type Role } from "@kvitbit/domain";
+import type { Intent, IntentKind, LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -94,11 +95,16 @@ export const commandEffect = <Msg>(commands: ReadonlyArray<PageCommand<Msg>> | u
 export const runCommand = <Msg>({
   commands,
   fetch,
+  store,
 }: {
   readonly commands: ReadonlyArray<PageCommand<Msg>> | undefined;
   readonly fetch?: (request: Request) => Response | Promise<Response>;
+  /** `LocalStore` members to replace, e.g. a `write` that queues (see `queuingStore`). */
+  readonly store?: Partial<LocalStoreShape>;
 }): Promise<Msg> => {
-  const effect = commandEffect(commands).pipe(Effect.provide(testRunApi()));
+  const effect = commandEffect(commands).pipe(
+    Effect.provide(testRunApi(store === undefined ? {} : { store })),
+  );
   return Effect.runPromise(
     fetch === undefined
       ? effect
@@ -118,4 +124,55 @@ export const runCommand = <Msg>({
 export const sessionWithRole = (role: Role) => ({
   ...signedIn,
   workspaces: Arr.map(DEMO_WORKSPACES, (workspace) => ({ ...workspace, role })),
+});
+
+/** An outbox intent as `LocalStore` reports it while it waits to drain. */
+export const queuedIntent = ({
+  kind,
+  targetId,
+  id = "intent-1",
+  state = { _tag: "Queued" },
+}: {
+  readonly kind: IntentKind;
+  readonly targetId: string | null;
+  readonly id?: string;
+  readonly state?: Intent["state"];
+}): Intent => ({
+  id,
+  kind,
+  scope: { _tag: "Workspace", userId: "user-1", workspaceId: "workspace-1" },
+  aggregate: targetId === null ? `pending:${id}` : `document:${targetId}`,
+  target: targetId === null ? null : { _tag: "Server", id: targetId },
+  requestKey: `key-${id}`,
+  expectedRevision: null,
+  payload: null,
+  attempts: 0,
+  firstSentAt: null,
+  createdAt: 0,
+  seq: 0,
+  state,
+});
+
+export interface RecordedWrite {
+  readonly kind: IntentKind;
+  readonly input: unknown;
+}
+
+/** A `LocalStore` that is offline for writes: each one is queued and recorded in `writes`. */
+export const queuingStore = ({
+  writes,
+  id = "intent-1",
+}: {
+  readonly writes: Array<RecordedWrite>;
+  readonly id?: string;
+}): Partial<LocalStoreShape> => ({
+  write: (kind, input) =>
+    Effect.sync(() => {
+      writes.push({ kind, input });
+      const target = Predicate.isObject(input) && "documentId" in input ? input.documentId : null;
+      return {
+        _tag: "Queued" as const,
+        intent: queuedIntent({ kind, targetId: Predicate.isString(target) ? target : null, id }),
+      };
+    }),
 });

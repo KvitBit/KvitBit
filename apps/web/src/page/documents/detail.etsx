@@ -27,8 +27,8 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { type Client, Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { type Client, Failure, queuedWrite } from "../../app/api";
+import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -37,6 +37,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -57,6 +58,7 @@ import {
   Mono,
   Page,
   PageHeader,
+  PendingBadge,
   SelectField,
   Separator,
   Skeleton,
@@ -89,6 +91,7 @@ import {
   fmtNum,
   fmtVatRate,
   formatAddress,
+  getStrict,
   idempotencyHeaders,
   ifMatch,
   isIsoDateString,
@@ -101,6 +104,7 @@ import {
   readIssuerSnapshot,
   readLines,
   readPayments,
+  requestStrict,
   sharedCopy,
   todayPrague,
 } from "./shared.etsx";
@@ -496,6 +500,8 @@ const DetailBundle = Schema.Struct({
   payments: Schema.Array(PaymentViewData),
   history: Schema.Array(AuditEntry),
   shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr), // null: the activity read failed
+  /** Queued edits of this document (ADR-0014 pending overlay); `doc` stays the confirmed value. */
+  pending: Schema.Array(PendingEdit),
 });
 
 const SendPreview = Schema.Struct({
@@ -609,36 +615,47 @@ const loadDetailCommand = (
   documentId: DocumentId,
   seq: Remote.Seq,
 ): PageCommand<Message> =>
-  apiCommand(
+  storeCommand(
     Message,
     "LoadDocumentDetail",
-    (c) =>
-      Effect.all(
-        {
-          doc: c.documents.get({ params: { workspaceId, documentId } }),
-          payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
-          history: c.documents.history({ params: { workspaceId, documentId } }),
-          shareViews: c.shareLinks
-            .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
-            .pipe(
-              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
-              // Activity is secondary; a failed read shows a retry instead of blocking the page.
-              Effect.orElseSucceed(() => null),
-            ),
-        },
-        { concurrency: 1 },
-      ),
-    (res): Message =>
-      Message.LoadedDetail({
-        seq,
-        data: {
-          doc: res.doc,
-          payments: readPayments(res.payments),
-          history: res.history,
-          shareViews: res.shareViews,
-        },
+    Effect.all(
+      {
+        doc: getStrict({ collection: "documents", workspaceId, id: documentId }),
+        // Payments, history and share views are online only; the document itself is cached.
+        online: requestStrict((c: Client) =>
+          Effect.all(
+            {
+              payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
+              history: c.documents.history({ params: { workspaceId, documentId } }),
+              shareViews: c.shareLinks
+                .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
+                .pipe(
+                  Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+                  // Activity is secondary; a failed read shows a retry instead of blocking the page.
+                  Effect.orElseSucceed(() => null),
+                ),
+            },
+            { concurrency: 1 },
+          ),
+        ),
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ doc, online }): Message =>
+          Message.LoadedDetail({
+            seq,
+            data: {
+              doc: doc.value,
+              payments: readPayments(online.payments),
+              history: online.history,
+              shareViews: online.shareViews,
+              pending: doc.pending,
+            },
+          }),
+        onFailure: (failure): Message => Message.FailedDetail({ seq, failure }),
       }),
-    (failure): Message => Message.FailedDetail({ seq, failure }),
+    ),
   );
 
 const dialogPermissions = {
@@ -1517,25 +1534,30 @@ const onClickedDiscardDraft = (
   return {
     model: { ...model, busy: true },
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "DiscardDraft",
-        (c) =>
-          c.documents.discardDraft({
-            params: { workspaceId: ws.id, documentId: route.id },
-            headers: ifMatch(bundle.doc.revision),
-          }),
-        (): Message =>
-          Message.ActionSucceeded({
-            toast: txt(ctx.locale, "toastCancelled"),
-            navigateTo: href({ _tag: "Documents", ws: route.ws, query: {} }),
-            reload: false,
-          }),
-        (failure): Message => Message.ActionFailed({ failure }),
+        queuedWrite(
+          "documents.discardDraft",
+          { workspaceId: ws.id, documentId: route.id, expectedRevision: bundle.doc.revision },
+          {
+            confirmed: () => discarded(route, ctx),
+            // Queued offline: the discard is accepted locally, so leave like a confirmed one.
+            queued: () => discarded(route, ctx),
+            failed: (failure): Message => Message.ActionFailed({ failure }),
+          },
+        ),
       ),
     ],
   };
 };
+
+const discarded = (route: Route, ctx: PageContext): Message =>
+  Message.ActionSucceeded({
+    toast: txt(ctx.locale, "toastCancelled"),
+    navigateTo: href({ _tag: "Documents", ws: route.ws, query: {} }),
+    reload: false,
+  });
 
 const onClickedCreateShare = (
   ws: PageContext["workspace"],
@@ -2167,7 +2189,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
     <Page>
       <PageHeader
         eyebrow={
-          <div class={ui.row}>{[kindBadge(locale, doc.kind), ...documentBadges(locale, doc)]}</div>
+          <div class={ui.row}>
+            {[kindBadge(locale, doc.kind), ...documentBadges(locale, doc)]}
+            <PendingBadge edits={bundle.pending} {...pendingLabels(locale)} />
+          </div>
         }
         title={doc.number ?? txt(locale, "draftTitle")}
         {...(contact === undefined ? {} : { subtitle: contact.name })}

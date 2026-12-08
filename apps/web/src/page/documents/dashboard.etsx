@@ -12,8 +12,8 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { cachedList, Failure } from "../../app/api";
+import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import {
   type MessageHandlers,
@@ -197,12 +197,14 @@ const loadDashboardCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCo
 };
 
 const loadRecentCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCommand<Message> =>
-  apiCommand(
+  storeCommand(
     Message,
     "LoadRecentDocuments",
-    (c) => c.documents.list({ params: { workspaceId }, query: { limit: 8 } }),
-    (pageData): Message => Message.LoadedRecent({ seq, data: readSummaries(pageData.items) }),
-    (failure): Message => Message.FailedRecent({ seq, failure }),
+    cachedList(
+      { collection: "documents", workspaceId, query: { limit: 8 } },
+      (pageData): Message => Message.LoadedRecent({ seq, data: readSummaries(pageData.items) }),
+      (failure): Message => Message.FailedRecent({ seq, failure }),
+    ),
   );
 
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
