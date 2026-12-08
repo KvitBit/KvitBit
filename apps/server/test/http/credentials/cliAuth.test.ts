@@ -271,29 +271,49 @@ describe("cliAuth group", () => {
     return res.status;
   };
 
-  const cliKeyCount = () =>
+  const cliKeys = () =>
     h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const rows = yield* sql<{ n: number }>`
-          select count(*)::int as n from auth.apikey where name = 'Unpolled CLI'
+        return yield* sql<{ readonly enabled: boolean }>`
+          select enabled from auth.apikey where name = 'Unpolled CLI'
         `;
-        return rows[0]?.n ?? 0;
+      }),
+    );
+  const cliKeyCount = async () => (await cliKeys()).length;
+
+  const sqlRun = (statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, unknown>) =>
+    h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* statement(sql);
       }),
     );
 
-  test("a poll after expiry deletes the key of an approval nobody received", async () => {
+  test("an approved key stays disabled until polled and is reclaimed after a swept session", async () => {
     const started = await startLogin();
     expect(await approveAs(started.token, owner)).toBe(200);
-    expect(await cliKeyCount()).toBe(1);
+    expect(await cliKeys()).toEqual([{ enabled: false }]);
+
+    // Better Auth's verification cleanup may delete the row before any poll or purge.
+    await sqlRun((sql) => sql`delete from auth.verification where id like 'cli-auth:%'`);
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+    expect(await cliKeys()).toEqual([{ enabled: false }]);
 
     await h.run(TestClock.adjust(Duration.minutes(11)));
-    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+    await startLogin();
     expect(await cliKeyCount()).toBe(0);
+  });
+
+  test("a poll whose key was revoked before delivery answers Expired", async () => {
+    const started = await startLogin();
+    expect(await approveAs(started.token, owner)).toBe(200);
+    await sqlRun((sql) => sql`delete from auth.apikey where name = 'Unpolled CLI'`);
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
     expect(await cliSessionRowCount()).toBe(0);
   });
 
-  test("the start purge deletes the key of an expired, unpolled approval", async () => {
+  test("the start purge reclaims the key of an expired, unpolled approval", async () => {
     const started = await startLogin();
     expect(await approveAs(started.token, owner)).toBe(200);
     expect(await cliKeyCount()).toBe(1);

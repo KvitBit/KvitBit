@@ -163,7 +163,7 @@ const keyringAccountFor = (baseUrl: string, file: string) =>
 
 /**
  * Saves the key in the keyring (verified by reading it back) or, failing that, in the file, and
- * records which one in `keyringAccount`. The previous login's entry is removed.
+ * records which one in `keyringAccount`. Call `dropPreviousEntry` once the new config is written.
  */
 export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
   file: string,
@@ -171,16 +171,26 @@ export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
   apiKey: string,
   baseUrl: string,
 ) {
-  const { apiKey: _key, keyringAccount: previousAccount, ...rest } = previous;
+  const { apiKey: _key, keyringAccount: _account, ...rest } = previous;
   const account = yield* keyringAccountFor(baseUrl, file);
-  if (previousAccount !== undefined) {
-    const keyring = yield* Keyring;
-    yield* keyring.remove(previousAccount);
-  }
   const inKeyring = yield* storeInKeyring(account, apiKey);
   return inKeyring
     ? { stored: { ...rest, keyringAccount: account }, storage: "keychain" as const }
     : { stored: { ...rest, apiKey }, storage: "config" as const };
+});
+
+/**
+ * Removes the previous login's keyring entry after the config that replaced it is written, so a
+ * failed or interrupted save never leaves the old config pointing at a removed entry.
+ */
+export const dropPreviousEntry = Effect.fn("cli.dropPreviousEntry")(function* (
+  previous: StoredConfig,
+  stored: StoredConfig,
+) {
+  if (previous.keyringAccount === undefined) return;
+  if (previous.keyringAccount === stored.keyringAccount) return;
+  const keyring = yield* Keyring;
+  yield* keyring.remove(previous.keyringAccount);
 });
 
 const forgetKeyringEntry = Effect.fn("cli.forgetKeyringEntry")(function* (stored: StoredConfig) {

@@ -20,6 +20,7 @@ import {
   clearStored,
   configPath,
   DEFAULT_BASE_URL,
+  dropPreviousEntry,
   type GlobalFlags,
   persistApiKey,
   type Resolved,
@@ -104,6 +105,7 @@ const set = Command.make(
         ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
     });
     yield* writeStored({ file: path, stored });
+    yield* dropPreviousEntry(previous, stored);
     yield* flags.json
       ? printJson({
           path,

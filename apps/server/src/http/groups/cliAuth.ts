@@ -69,8 +69,6 @@ const StoredSession = Schema.Union([
   Schema.TaggedStruct("Pending", { deviceName: Schema.String }),
   Schema.TaggedStruct("Denied", {}),
   Schema.TaggedStruct("Approved", {
-    // Not secret: lets expiry delete a key nobody polled without the sealing key.
-    keyId: ApiKeyId,
     iv: Schema.String,
     ciphertext: Schema.String,
   }),
@@ -127,7 +125,6 @@ const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
   });
   return {
     _tag: "Approved" as const,
-    keyId: payload.keyId,
     iv: Buffer.from(iv).toString("base64url"),
     ciphertext: Buffer.from(encrypted).toString("base64url"),
   };
@@ -186,42 +183,34 @@ const decodeStoredSession = (raw: string) =>
 
 const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_NOT_FOUND_ID });
 
-// An Approved row that expires unpolled holds the only copy of its key, so the key goes with it.
-const deleteUnpolledKey = Effect.fn("cliAuth.deleteUnpolledKey")(function* (
-  sql: SqlClient.SqlClient,
-  state: Option.Option<StoredSession>,
-) {
-  if (Option.isNone(state) || state.value._tag !== "Approved") return;
-  yield* sql`delete from auth.apikey where id = ${state.value.keyId}`;
-});
-
-const purgeExpiredRows = Effect.fn("cliAuth.purgeExpiredRows")(function* (
-  sql: SqlClient.SqlClient,
-  now: Date,
-) {
-  const purged = yield* sql<{ readonly value: string }>`
-    delete from auth.verification
-    where id in (
-      select id from auth.verification
-      where id like 'cli-auth:%' and expires_at <= ${now}
-      limit ${EXPIRED_PURGE_BATCH}
-      for update skip locked
-    )
-    returning value
-  `;
-  for (const row of purged) {
-    const state = yield* decodeStoredSession(row.value);
-    yield* deleteUnpolledKey(sql, state);
-  }
-});
-
 // Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
-// of abandoned Pending/Denied/Approved rows.
-// SKIP LOCKED leaves rows a concurrent poll or purge holds, so two purges never deadlock.
+// of abandoned Pending/Denied/Approved rows and of approved keys nobody polled (still disabled).
+// Better Auth's own cleanup may delete an expired row first, so keys are reclaimed by their own
+// `expires_at`, not through the row. SKIP LOCKED leaves rows a concurrent poll or purge holds.
 const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
-  purgeExpiredRows(sql, now).pipe(
-    transactionWithRetry,
-    Effect.provideService(SqlClient.SqlClient, sql),
+  Effect.all(
+    [
+      sql`
+        delete from auth.verification
+        where id in (
+          select id from auth.verification
+          where id like 'cli-auth:%' and expires_at <= ${now}
+          limit ${EXPIRED_PURGE_BATCH}
+          for update skip locked
+        )
+      `,
+      sql`
+        delete from auth.apikey
+        where id in (
+          select id from auth.apikey
+          where enabled = false and expires_at <= ${now}
+          limit ${EXPIRED_PURGE_BATCH}
+          for update skip locked
+        )
+      `,
+    ],
+    { concurrency: 1, discard: true },
+  ).pipe(
     Effect.tapError(() => Effect.logWarning("cliAuth: expired session purge failed")),
     Effect.ignore,
   );
@@ -290,7 +279,6 @@ const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   const decoded = yield* decodeStoredSession(row.value);
   if (toEpochMs(row.expires_at) <= nowMs || Option.isNone(decoded)) {
     yield* sql`delete from auth.verification where id = ${row.id}`;
-    yield* deleteUnpolledKey(sql, decoded);
     return { _tag: "Expired" as const };
   }
   const state = decoded.value;
@@ -298,6 +286,14 @@ const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   yield* sql`delete from auth.verification where id = ${row.id}`;
   if (state._tag === "Denied") return { _tag: "Denied" as const };
   const approved = yield* unsealPayload(config.visitorSecret, row.id, state);
+  // The key stays disabled until this delivery; none left means it was revoked meanwhile.
+  const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
+  const enabled = yield* sql`
+    update auth.apikey set enabled = true, expires_at = ${null}, updated_at = ${now}
+    where id = ${approved.keyId} and enabled = false
+    returning id
+  `;
+  if (enabled.length === 0) return { _tag: "Expired" as const };
   return { _tag: "Approved" as const, ...approved };
 });
 
@@ -377,10 +373,12 @@ const insertCliApiKey = Effect.fnUntraced(function* (
     readonly granted: ReturnType<typeof expandAccess>;
     readonly issued: ReturnType<typeof generateApiKey>;
     readonly now: Date;
+    readonly expiresAt: Date;
     readonly member: Effect.Success<ReturnType<Workspaces["Service"]["enter"]>>;
   },
 ) {
-  const { workspaceId, userId, name, granted, issued, now, member } = params;
+  const { workspaceId, userId, name, granted, issued, now, expiresAt, member } = params;
+  // Inert until the CLI polls it (consumePollRow enables it); expires with the session otherwise.
   yield* sql`
     insert into auth.apikey (
       id, config_id, name, start, prefix, key, reference_id,
@@ -388,7 +386,7 @@ const insertCliApiKey = Effect.fnUntraced(function* (
       created_at, updated_at, workspace_id, created_by, access, scopes
     ) values (
       ${issued.keyId}, 'default', ${name}, ${issued.start}, ${issued.prefix}, ${issued.hash},
-      ${userId}, true, true, 0, ${null},
+      ${userId}, false, true, 0, ${expiresAt},
       ${now}, ${now}, ${workspaceId}, ${userId}, ${granted.access}, ${[...granted.scopes]}
     )
   `;
@@ -416,7 +414,8 @@ const lockPendingRow = Effect.fn("cliAuth.lockPendingRow")(function* (
   return row;
 });
 
-// Call after the decision's last lock: a decide that waited on a lock never acts past `expires_at`.
+// Reads the clock after the decision's last lock, so time spent waiting on a lock counts against
+// `expires_at`.
 const liveNow = Effect.fn("cliAuth.liveNow")(function* (row: VerificationRow) {
   const nowMs = yield* Clock.currentTimeMillis;
   if (toEpochMs(row.expires_at) <= nowMs) return yield* sessionNotFound();
@@ -471,6 +470,7 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
     granted,
     issued,
     now,
+    expiresAt: DateTime.toDateUtc(DateTime.makeUnsafe(row.expires_at)),
     member,
   });
 

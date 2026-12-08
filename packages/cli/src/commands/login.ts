@@ -18,6 +18,7 @@ import { root } from "../root";
 import {
   configPath,
   DEFAULT_BASE_URL,
+  dropPreviousEntry,
   isLoopback,
   persistApiKey,
   readStored,
@@ -88,6 +89,7 @@ const saveCredentials = Effect.fn("cli.login.saveCredentials")(function* (params
       ? { ...saved.stored, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
       : { ...saved.stored, workspaceId: params.workspaceId };
   yield* writeStored({ file: params.path, stored });
+  yield* dropPreviousEntry(previous, stored);
   return saved.storage;
 });
 

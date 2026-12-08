@@ -318,6 +318,26 @@ describe("kvitbit login & logout", () => {
     });
   });
 
+  test("config set rotates the key into a new keyring entry and removes the old one", async () => {
+    const keyring = new Map<string, string>();
+    const first = await runCli(["login", "--api-key-stdin", "--json"], {
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    const [firstAccount] = [...keyring.keys()];
+    const rotated = "kvb_rotated_key";
+    const set = await runCli(["config", "set", "--api-key", rotated], {
+      configDir: first.configDir,
+      keyring,
+    });
+    expect(set.code).toBe(ExitCode.ok);
+    expect(keyring.size).toBe(1);
+    const [[account, value] = []] = [...keyring.entries()];
+    expect(account).not.toBe(firstAccount);
+    expect(value).toBe(rotated);
+  });
+
   test("login to the default server drops an older custom base URL; logout keeps settings", async () => {
     const custom = await runCli(
       ["login", "--api-key-stdin", "--json", "--base-url", "https://eu.kvitbit.example"],
