@@ -65,7 +65,7 @@ describe("Contacts page TEA", () => {
     // Stale seq 1 response dropped
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedList({ seq: 1, contacts: [] }),
+      Contacts.Message.LoadedList({ seq: 1, contacts: [], pending: [] }),
       ctx,
     ).model;
     expect(model.list._tag).toBe("Loading");
@@ -73,7 +73,7 @@ describe("Contacts page TEA", () => {
     // Current seq 2 response applied
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedList({ seq: 2, contacts: [SAMPLE_CONTACT] }),
+      Contacts.Message.LoadedList({ seq: 2, contacts: [SAMPLE_CONTACT], pending: [] }),
       ctx,
     ).model;
     expect(model.list._tag).toBe("Loaded");
@@ -183,7 +183,11 @@ describe("Contacts page TEA", () => {
     const ctx = ctxFor({ route });
     const contact = { ...SAMPLE_CONTACT, sourceBookId: "book" };
     const { model } = Contacts.init(route, ctx);
-    const loaded = Contacts.update(model, Contacts.Message.LoadedDetail({ seq: 1, contact }), ctx);
+    const loaded = Contacts.update(
+      model,
+      Contacts.Message.LoadedDetail({ seq: 1, contact, pending: [] }),
+      ctx,
+    );
     const refresh = Contacts.Message.RequestedSourceRefresh();
     if (ctx.workspace === null) throw new Error("Missing test workspace");
     const accountant = { ...ctx, workspace: { ...ctx.workspace, role: "accountant" as const } };
@@ -271,7 +275,7 @@ describe("Contacts page TEA", () => {
     let { model } = Contacts.init(route, ctx);
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT }),
+      Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT, pending: [] }),
       ctx,
     ).model;
     expect(model.editor?.currencyOverride).toBe("EUR");
@@ -334,8 +338,8 @@ describe("Contacts page TEA", () => {
         const { model } = Contacts.init(route, ctx);
         const message =
           route._tag === "Contacts"
-            ? Contacts.Message.LoadedList({ seq: 1, contacts: [contact] })
-            : Contacts.Message.LoadedDetail({ seq: 1, contact });
+            ? Contacts.Message.LoadedList({ seq: 1, contacts: [contact], pending: [] })
+            : Contacts.Message.LoadedDetail({ seq: 1, contact, pending: [] });
         return { model: Contacts.update(model, message, ctx).model };
       },
     });
