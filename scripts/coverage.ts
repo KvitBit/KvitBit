@@ -66,6 +66,13 @@ const rewriteLcovPaths = (
   return Arr.join(rewritten, "\n");
 };
 
+// A test that imports a `data:` module gets an LCOV record whose SF is that URL. No file backs it,
+// and Crapload fails on the stat. A scheme of two or more letters leaves Windows drive paths alone.
+const urlSource = /^SF:[a-z][a-z\d+.-]+:/im;
+
+/** Whether an LCOV record covers a file rather than a module loaded from a URL. */
+export const isFileRecord = (record: string): boolean => !urlSource.test(record);
+
 const lcovLineHit = /^DA:(\d+),(\d+)(?:,.*)?$/;
 const lcovLineFields = /^(?:DA|LF|LH):/;
 const lcovRecordEnd = /^end_of_record$/m;
@@ -185,12 +192,12 @@ const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function
       message: `Bun produced an empty LCOV report in ${target.path}.`,
     });
   }
-  const rewritten = rewriteLcovPaths(raw, root, workspaceDir, pathApi);
-  const records = Str.split(lcovRecordEnd)(Str.trimEnd(rewritten));
+  const records = Str.split(lcovRecordEnd)(Str.trimEnd(raw));
   records.pop();
   const mapped = yield* Effect.forEach(
-    records,
-    (record) => mapEtsxCoverage(Str.trim(record), root),
+    Arr.filter(records, isFileRecord),
+    (record) =>
+      mapEtsxCoverage(Str.trim(rewriteLcovPaths(record, root, workspaceDir, pathApi)), root),
     { concurrency: 1 },
   );
   return `${Arr.join(mapped, "\nend_of_record\n")}\nend_of_record\n`;

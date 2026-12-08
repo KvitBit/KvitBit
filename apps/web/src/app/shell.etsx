@@ -478,8 +478,9 @@ const PublicChrome = ({
           <a href={href({ _tag: "SiteContact" })}>{text(ctx.locale, "contact")}</a>
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>
           <a href={href({ _tag: "Legal", page: "privacy" })}>{text(ctx.locale, "privacy")}</a>
-          <a href={href({ _tag: "Developers" })}>{text(ctx.locale, "developers")}</a>
-          <a href={href({ _tag: "McpDocs" })}>{tr(ctx).t("public.mcp.title")}</a>
+          <a href={href({ _tag: "DeveloperDocs", page: "developers" })}>
+            {text(ctx.locale, "developers")}
+          </a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
           {/* @effect/ui types omit target and rel; the spread passes them through. */}
           <a

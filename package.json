@@ -44,6 +44,7 @@
     "formal:wide:idempotency": "bun formal/run-formal.ts --wide --only idempotency.request-log-cas",
     "formal:wide": ":",
     "test": "bun run test:lint-rules && turbo run test:suite //#test:issue-pool //#test:cache-graph //#test:alert-inbox //#test:system-notice //#test:static-checks //#test:e2e-flows",
+    "test:docs-parity": "turbo run test:docs-parity",
     "coverage": "turbo run coverage --concurrency=2 && bun scripts/coverage.ts --merge",
     "e2e:preview": "bunx playwright test --config e2e/playwright.config.ts",
     "test:e2e-flows": "bun test scripts/e2e-preview/flows.test.ts scripts/e2e-preview/neon-branch.test.ts e2e/helpers/db-expiry.test.ts e2e/helpers/pdf.test.ts e2e/helpers/qr.test.ts",
@@ -68,7 +69,7 @@
     "crapload:changed": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage --changed",
     "crapload:crap": "bun scripts/crapload-crap.ts",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-contraction-soak.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts",
     "check:ts-directives": "bun scripts/check-ts-directives.mjs",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },

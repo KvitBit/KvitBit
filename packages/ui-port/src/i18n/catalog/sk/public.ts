@@ -2,22 +2,6 @@ import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.mcp.title": "Kvitbit MCP — dokumentácia",
-  "public.mcp.remote": "Vzdialené MCP",
-  "public.mcp.connect":
-    "Pripojte klienta MCP k /mcp na tomto webe cez Streamable HTTP. Metadáta chráneného prostriedku OAuth uvádzajú autorizačný server a rozsahy, o ktoré môžete požiadať. Pri každej operácii v pracovnom priestore sa kontroluje aj vaša rola.",
-  "public.mcp.oauth": "Metadáta chráneného prostriedku OAuth",
-  "public.mcp.serverCard": "Karta servera MCP",
-  "public.mcp.scopes": "Rozsahy oprávnení OAuth",
-  "public.mcp.tools": "Vzdialené nástroje",
-  "public.mcp.resources": "Vzdialené zdroje",
-  "public.mcp.other": "Ďalšie možnosti integrácie",
-  "public.mcp.rest": "Dokumentácia REST API",
-  "public.mcp.markdown": "Verzia tejto stránky v Markdowne",
-  "public.mcp.browser":
-    "V prehliadači s podporou WebMCP môžu asistenti čítať informácie o webe a aktuálnej stránke, otvárať verejné stránky a zobraziť možnosti vzdialeného MCP.",
-  "public.mcp.workspace":
-    "Prihlásený používateľ s aktívnym pracovným priestorom môže čítať informácie o pracovných priestoroch, dokladoch, kontaktoch, nákladoch a prehľadoch a vyhľadávať firmy v ARES. Nástroj na koncept uloží nevystavenú faktúru a otvorí jej editor na kontrolu.",
   "public.landing.documentTitle": "Fakturácia pre českých IT profesionálov",
   "public.landing.title": "Fakturácia pre českých živnostníkov a malé firmy",
   "public.landing.subtitle":

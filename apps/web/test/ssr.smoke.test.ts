@@ -35,7 +35,8 @@ const ROUTE_GROUPS: ReadonlyArray<RouteCase> = [
   { name: "android", path: "/android", expectedChrome: "public" },
   { name: "developers", path: "/developers", expectedChrome: "public" },
   { name: "about", path: "/about", expectedChrome: "public" },
-  { name: "cli", path: "/cli", expectedChrome: "public" },
+  { name: "cli docs", path: "/docs/cli", expectedChrome: "public" },
+  { name: "api docs", path: "/docs/api", expectedChrome: "public" },
   { name: "contact", path: "/contact", expectedChrome: "public" },
   { name: "privacy alias", path: "/privacy", expectedChrome: "public" },
   { name: "share", path: "/i/v1.demo-share-token", expectedChrome: "public" },
@@ -119,8 +120,8 @@ describe("server render smoke (all route groups × every locale)", () => {
     }
   });
 
-  test("covers all 27 route cases across every locale", () => {
-    expect(ROUTE_GROUPS.length).toBe(27);
+  test("covers all 28 route cases across every locale", () => {
+    expect(ROUTE_GROUPS.length).toBe(28);
     expect(LOCALES).toEqual(["cs", "en", "pl", "sk", "uk", "vi"]);
   });
 
@@ -158,24 +159,18 @@ describe("server render smoke (all route groups × every locale)", () => {
     expect(rendered.locale).toBe("uk");
   });
 
-  test.each([
-    "/legal/terms",
-    "/legal/privacy",
-    "/about",
-    "/contact",
-    "/developers",
-    "/cli",
-    "/android",
-    "/sign-in",
-  ])("%s has its own visible text in every locale", async (path) => {
-    const texts = await Promise.all(
-      Arr.map(LOCALES, (locale) =>
-        renderPath(path, { locale, session: anonymous }).then(({ html }) => mainText(html)),
-      ),
-    );
-    for (const text of texts) expect(text).not.toBe("");
-    expect(new Set(texts).size).toBe(LOCALES.length);
-  });
+  test.each(["/legal/terms", "/legal/privacy", "/about", "/contact", "/android", "/sign-in"])(
+    "%s has its own visible text in every locale",
+    async (path) => {
+      const texts = await Promise.all(
+        Arr.map(LOCALES, (locale) =>
+          renderPath(path, { locale, session: anonymous }).then(({ html }) => mainText(html)),
+        ),
+      );
+      for (const text of texts) expect(text).not.toBe("");
+      expect(new Set(texts).size).toBe(LOCALES.length);
+    },
+  );
 
   for (const locale of LOCALES) {
     describe(`locale=${locale}`, () => {

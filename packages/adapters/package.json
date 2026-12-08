@@ -28,6 +28,7 @@
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
+    "test:docs-parity": "bun test parity",
     "test:suite": ":",
     "test:altcha": "bun test test/altcha",
     "test:auth": "bun test test/auth",

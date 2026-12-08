@@ -1,0 +1,78 @@
+name: Kvitbit Contraction Soak
+
+# Publishes the `Kvitbit Contraction Soak` commit status on internal PRs: pending (with the
+# `contraction:soaking` label) until every `kvitbit:contract-after` prerequisite has served in
+# production for 24 hours. The schedule re-evaluates labeled PRs so the status flips without a push.
+#
+# Runs on `pull_request` (public repos restrict `pull_request_target` by default). Fork PRs never
+# reach the job, and it runs the trusted script from the default branch, never PR code; the
+# script reads PR migrations through git.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: kvitbit-contraction-soak-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sync:
+    if: >-
+      github.repository_id == '1467990305' &&
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.state == 'open' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      deployments: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      # Full history: prerequisite ancestry is checked with git merge-base.
+      - name: Checkout trusted soak script from the default branch (never PR code)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch || github.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+      # Skips until the script reaches the default branch.
+      - id: script
+        run: |
+          if [ -f scripts/check-contraction-soak.ts ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::scripts/check-contraction-soak.ts is not on the default branch yet"
+          fi
+      - if: steps.script.outputs.present == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - if: steps.script.outputs.present == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - if: steps.script.outputs.present == 'true'
+        run: bun install --frozen-lockfile
+      - name: Publish contraction soak status
+        if: steps.script.outputs.present == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            bun scripts/check-contraction-soak.ts --pr "$PR_NUMBER"
+          else
+            bun scripts/check-contraction-soak.ts --sweep
+          fi

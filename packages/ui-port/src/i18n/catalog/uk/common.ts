@@ -31,6 +31,7 @@ export const common = {
   "common.action.search": "Шукати",
   "common.action.clear": "Очистити",
   "common.action.clearFilters": "Скинути фільтри",
+  "common.action.clearSearch": "Очистити пошук",
   "common.action.filter": "Фільтрувати",
   "common.action.apply": "Застосувати",
   "common.action.reset": "Скинути",

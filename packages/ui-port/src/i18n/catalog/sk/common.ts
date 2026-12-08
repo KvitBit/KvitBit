@@ -31,6 +31,7 @@ export const common = {
   "common.action.search": "Hľadať",
   "common.action.clear": "Vymazať",
   "common.action.clearFilters": "Zrušiť filtre",
+  "common.action.clearSearch": "Vymazať hľadanie",
   "common.action.filter": "Filtrovať",
   "common.action.apply": "Použiť",
   "common.action.reset": "Obnoviť predvolené",

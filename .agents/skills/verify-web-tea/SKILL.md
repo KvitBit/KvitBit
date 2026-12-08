@@ -89,6 +89,20 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `a251bafc` (#413), visual feedback screenshots render the cloned page in
+a window-sized SVG and crop with `drawImage`'s source rect, and lay out the
+clone in the client box. `apps/web` has no browser suite, so a scratch
+Playwright harness bundled `captureAreaScreenshot` from `8cc335bf`,
+`5aec34a0`, and `a251bafc` with `bun build`. It captured a 69x42 tab under
+a `min-[901px]` sidebar, a right-aligned block, and a `position: fixed`
+block at 1896x1212 and DPR 1.5 and 2, at the top and scrolled. Chrome
+155.0.8059.84 ran with classic 15px scrollbars; Firefox and WebKit ran from
+Playwright 1.61.1. At `8cc335bf` the tab crop held none of the tab in any
+engine. At `a251bafc` every crop held at least 97% of its target, with the
+shortfall in antialiased edge pixels. At `5aec34a0`, Chrome's scrollbar
+case held 89% and 62%. `bun run check:changed`, `bun test apps/web`,
+`@kvitbit/web:typecheck`, and the `apps/web` client and SSR builds passed.
+
 At `4dc759b3` (rebased cleanly from `ad55f2342ed0caf22f076cae1f12b35e08c5ac2e`
 onto `origin/main`, dropping the retired `apps/web/e2e/feedback.spec.ts`
 change), promoting the visual feedback host to a top-layer manual popover

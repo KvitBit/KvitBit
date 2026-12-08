@@ -32,6 +32,7 @@ export const common = {
   "common.action.search": "Tìm kiếm",
   "common.action.clear": "Xóa",
   "common.action.clearFilters": "Xóa bộ lọc",
+  "common.action.clearSearch": "Xóa tìm kiếm",
   "common.action.filter": "Lọc",
   "common.action.apply": "Áp dụng",
   "common.action.reset": "Đặt lại",

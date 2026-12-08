@@ -649,7 +649,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
@@ -750,11 +750,11 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "68900a1e45ecb1de04dbd14a31c91d80068238f02d9a2b5b6b5030577415a0ed"
+          "sha256": "9772f1dd172cc6617853d99436e6635fc181170364dbd5d057bcc7fd3dcc59e4"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
@@ -2011,7 +2011,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "206a1d2a",
+      "syncCommit": "cf487945",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -2064,11 +2064,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "081d4bc09936571879ccaf433aa187e7fdfc430ce0198bc2292268737ecf0f7f"
+          "sha256": "ec65bd67f161067c58c590e806c04396def0f68bc66b782ef0cb701e1953836e"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "02c8d7b74a2a4e997f1cfa3bc1261595a8c6246d7a7b693a259b9885b569d64f"
+          "sha256": "17dc78e45018715ae97cf9b215d4453bddf865701aef26a852fdb925647a1402"
         }
       ],
       "guardedSymbols": [

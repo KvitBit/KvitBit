@@ -2,22 +2,6 @@ import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.mcp.title": "Документація Kvitbit MCP",
-  "public.mcp.remote": "Віддалений MCP",
-  "public.mcp.connect":
-    "Підключіть свій MCP-клієнт до /mcp на цьому сайті через Streamable HTTP. Метадані захищеного ресурсу OAuth вказують сервер авторизації та області доступу, які можна запитати. Під час кожної операції в робочому просторі також перевіряється ваша роль.",
-  "public.mcp.oauth": "Метадані захищеного ресурсу OAuth",
-  "public.mcp.serverCard": "Картка сервера MCP",
-  "public.mcp.scopes": "Області доступу OAuth",
-  "public.mcp.tools": "Віддалені інструменти",
-  "public.mcp.resources": "Віддалені ресурси",
-  "public.mcp.other": "Інші варіанти інтеграції",
-  "public.mcp.rest": "Документація REST API",
-  "public.mcp.markdown": "Версія цієї сторінки у форматі Markdown",
-  "public.mcp.browser":
-    "Браузери з підтримкою WebMCP можуть читати інформацію про сайт і сторінку, відкривати публічні сторінки та показувати можливості віддаленого MCP.",
-  "public.mcp.workspace":
-    "В активному робочому просторі користувач, який увійшов, може переглядати робочі простори, документи, контакти, витрати та звіти, а також шукати компанії в ARES. Інструмент чернеток зберігає невиставлений рахунок і відкриває його в редакторі для перевірки.",
   "public.landing.documentTitle": "Виставлення рахунків для IT-фахівців у Чехії",
   "public.landing.title": "Виставлення рахунків для фрилансерів і малих компаній у Чехії",
   "public.landing.subtitle":

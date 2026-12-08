@@ -3,22 +3,6 @@ import type { publicScreens as en } from "../en/public";
 
 /** Screens 01-05: landing, legal, auth, /android, error pages, share link, MCP consent, invitation. */
 export const publicScreens = {
-  "public.mcp.title": "Tài liệu MCP của Kvitbit",
-  "public.mcp.remote": "MCP từ xa",
-  "public.mcp.connect":
-    "Kết nối ứng dụng khách MCP của bạn với /mcp trên trang này qua Streamable HTTP. Siêu dữ liệu tài nguyên được bảo vệ của OAuth cho biết máy chủ ủy quyền và các phạm vi bạn có thể yêu cầu. Mỗi thao tác trong không gian làm việc cũng kiểm tra vai trò của bạn.",
-  "public.mcp.oauth": "Siêu dữ liệu tài nguyên được bảo vệ của OAuth",
-  "public.mcp.serverCard": "Thẻ máy chủ MCP",
-  "public.mcp.scopes": "Phạm vi OAuth",
-  "public.mcp.tools": "Công cụ từ xa",
-  "public.mcp.resources": "Tài nguyên từ xa",
-  "public.mcp.other": "Các tùy chọn tích hợp khác",
-  "public.mcp.rest": "Tài liệu REST API",
-  "public.mcp.markdown": "Phiên bản Markdown của trang này",
-  "public.mcp.browser":
-    "Trình duyệt hỗ trợ WebMCP có thể đọc thông tin trang web và trang hiện tại, mở các trang công khai và liệt kê các khả năng MCP từ xa.",
-  "public.mcp.workspace":
-    "Trong không gian làm việc đang hoạt động, người dùng đã đăng nhập có thể đọc không gian làm việc, chứng từ, liên hệ, chi phí và báo cáo, cũng như tra cứu công ty trong ARES. Công cụ tạo bản nháp lưu một hóa đơn chưa phát hành và mở trình chỉnh sửa để bạn xem lại.",
   "public.landing.documentTitle": "Lập hóa đơn cho chuyên gia IT tại Séc",
   "public.landing.title": "Lập hóa đơn cho người làm tự do và doanh nghiệp nhỏ tại Séc",
   "public.landing.subtitle":

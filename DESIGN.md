@@ -1,6 +1,6 @@
 # Design System — Kvitbit
 
-Durable visual authority established in Screen 00 (Foundations). Applies across Foldkit Web (`apps/web`), Expo Mobile Android APK & `/app/` PWA (`apps/mobile`), PDF templates, and transactional emails.
+Durable visual authority established in Screen 00 (Foundations). Applies across Effect UI Web (`apps/web`), Expo Mobile Android APK & `/app/` PWA (`apps/mobile`), PDF templates, and transactional emails.
 
 ## Brand Identity
 

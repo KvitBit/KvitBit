@@ -2,22 +2,6 @@ import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.mcp.title": "Kvitbit MCP — dokumentacja",
-  "public.mcp.remote": "Zdalny serwer MCP",
-  "public.mcp.connect":
-    "Połącz klienta MCP z /mcp w tej witrynie przez Streamable HTTP. Metadane chronionego zasobu OAuth wskazują serwer autoryzacji i zakresy, o które możesz poprosić. Przy każdej operacji w przestrzeni roboczej sprawdzana jest też Twoja rola.",
-  "public.mcp.oauth": "Metadane chronionego zasobu OAuth",
-  "public.mcp.serverCard": "Karta serwera MCP",
-  "public.mcp.scopes": "Zakresy uprawnień OAuth",
-  "public.mcp.tools": "Zdalne narzędzia",
-  "public.mcp.resources": "Zdalne zasoby",
-  "public.mcp.other": "Inne możliwości integracji",
-  "public.mcp.rest": "Dokumentacja REST API",
-  "public.mcp.markdown": "Wersja tej strony w formacie Markdown",
-  "public.mcp.browser":
-    "Przeglądarki obsługujące WebMCP mogą odczytywać informacje o witrynie i bieżącej stronie, otwierać strony publiczne i wyświetlać możliwości zdalnego serwera MCP.",
-  "public.mcp.workspace":
-    "W aktywnej przestrzeni roboczej zalogowany użytkownik może odczytywać przestrzenie robocze, dokumenty, kontakty, wydatki i raporty oraz wyszukiwać firmy w ARES. Narzędzie do wersji roboczych zapisuje niewystawioną fakturę i otwiera jej edytor do sprawdzenia.",
   "public.landing.documentTitle": "Fakturowanie dla czeskich specjalistów IT",
   "public.landing.title": "Fakturowanie dla czeskich freelancerów i małych firm",
   "public.landing.subtitle":

@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { mapEtsxLineHits } from "./coverage";
+import { isFileRecord, mapEtsxLineHits } from "./coverage";
 import { applyMissingCoverage, findRegressions } from "./crapload-crap";
 
 const readReport = Schema.decodeUnknownEffect(
@@ -77,6 +77,15 @@ test("Crapload scores production units and skips colocated test support", () =>
       new Set([production, jsxProduction]),
     );
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("coverage drops LCOV records for modules a test loaded from a data URL", () => {
+  const record = (source: string) =>
+    Arr.join(["TN:", `SF:${source}`, "DA:1,1", "LF:1", "LH:1"], "\n");
+  expect(isFileRecord(record("data:text/javascript;base64,aW1w/b3J0"))).toBe(false);
+  expect(isFileRecord(record("src/webhook/sign.ts"))).toBe(true);
+  expect(isFileRecord(record("../api-contract/src/docs/pages/webhooks.ts"))).toBe(true);
+  expect(isFileRecord(record("C:\\repo\\src\\sign.ts"))).toBe(true);
+});
 
 test("projects Bun's generated JSX coverage onto the original source lines", () => {
   const file = "view.etsx";

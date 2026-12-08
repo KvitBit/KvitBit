@@ -1,11 +1,12 @@
 /**
- * Edge rate limits (http-mcp-contracts section 2.5). Counters use a trailing sliding window:
+ * Edge rate limiter for the rules in `@kvitbit/api-contract` `RATE_LIMITS`. Counters use a trailing sliding window:
  * at most `max` admissions in any trailing `windowSeconds`. Hosted and self-hosted installs
  * keep them in Postgres (`auth.rate_limit`, keys prefixed `edge:<key>#<id>`) so every instance
  * shares them. The Better Auth limits of `/api/auth/*` are Better Auth's own.
  */
 
 import { generateId } from "@kvitbit/adapters/auth";
+import { RATE_LIMITS, type RateRule } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -13,11 +14,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as EffectRecord from "effect/Record";
 import * as SqlClient from "effect/sql/SqlClient";
-
-export interface RateRule {
-  readonly max: number;
-  readonly windowSeconds: number;
-}
 
 interface RateQuota {
   readonly limit: number;
@@ -46,23 +42,6 @@ export interface RateLimiterShape {
 export class RateLimiter extends Context.Service<RateLimiter, RateLimiterShape>()(
   "@kvitbit/server/http/edge/RateLimiter",
 ) {}
-
-/** The limits of section 2.5 the HTTP and MCP edge enforces. */
-export const RATE_LIMITS = {
-  publicMetadata: { max: 120, windowSeconds: 60 },
-  apiKey: { max: 600, windowSeconds: 60 },
-  session: { max: 1200, windowSeconds: 60 },
-  mcpGrant: { max: 300, windowSeconds: 60 },
-  botChallenge: { max: 30, windowSeconds: 60 },
-  registry: { max: 20, windowSeconds: 60 },
-  themeResolve: { max: 60, windowSeconds: 60 },
-  previewPdf: { max: 30, windowSeconds: 60 },
-  shareLink: { max: 120, windowSeconds: 60 },
-  invitationPeek: { max: 30, windowSeconds: 60 },
-  feedback: { max: 12, windowSeconds: 60 },
-  analyticsProxy: { max: 120, windowSeconds: 60 },
-  dav: { max: 120, windowSeconds: 60 },
-} as const satisfies Record<string, RateRule>;
 
 const MAX_EDGE_WINDOW_MS =
   Math.max(...Arr.map(EffectRecord.values(RATE_LIMITS), (rule) => rule.windowSeconds)) * 1000;
