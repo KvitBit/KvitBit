@@ -6,7 +6,6 @@
 import { byLocale, type Localized } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
-import * as Str from "effect/String";
 import type { Locale } from "./prefs";
 
 /** Each language in its own name, so readers find theirs whatever the current UI language. */
@@ -32,7 +31,3 @@ export const localeOptions: ReadonlyArray<LocaleOption> = Arr.map(I18n.LOCALES, 
   label: byLocale(locale, LOCALE_NAME),
   lang: locale,
 }));
-
-/** One segmented-control item per Locale, labelled with its upper-case code (`CS`, `PL`, …). */
-export const localeCodeItems: ReadonlyArray<{ readonly id: Locale; readonly label: string }> =
-  Arr.map(I18n.LOCALES, (locale) => ({ id: locale, label: Str.toUpperCase(locale) }));
