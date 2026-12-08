@@ -40,6 +40,7 @@
         "test:altcha",
         "test:feedback",
         "test:local",
+        "test:palette",
         "test:runtime",
         "test:verify",
         "test:pages"
@@ -83,6 +84,20 @@
     "test:local": {
       "dependsOn": ["^transit"],
       "inputs": ["package.json", "bunfig.toml", "tsconfig.json", "src/local/**", "test/local/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:palette": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "package.json",
+        "bunfig.toml",
+        "tsconfig.json",
+        "src/**",
+        "test/palette/**",
+        "test/support/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
