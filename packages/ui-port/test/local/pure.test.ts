@@ -242,6 +242,23 @@ describe("touchedAggregates (fail closed)", () => {
     ).toEqual({ workspaceId: null, aggregates: ["account"] });
   });
 
+  test("the tax export POSTs read only; other report POSTs stay guarded", () => {
+    const request = { params: { workspaceId: WS, form: "DPHDP3" }, payload: { year: 2026 } };
+    for (const endpoint of ["taxExportPreview", "taxExport"]) {
+      expect(
+        touchedAggregates({ group: "reports", endpoint, method: "POST", request }).aggregates,
+      ).toEqual([]);
+    }
+    expect(
+      touchedAggregates({ group: "reports", endpoint: "startExport", method: "POST", request })
+        .aggregates,
+    ).toEqual(["workspace"]);
+    expect(
+      touchedAggregates({ group: "documents", endpoint: "taxExport", method: "POST", request })
+        .aggregates,
+    ).toEqual(["workspace"]);
+  });
+
   test("decoded domain values in the payload do not hide its ids", () => {
     const touched = touchedAggregates({
       group: "documents",

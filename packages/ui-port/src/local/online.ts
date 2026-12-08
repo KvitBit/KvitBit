@@ -116,9 +116,25 @@ const scanNode = (scan: Scan, node: Node, depth: number): void => {
 const requestNode = (request: OnlineCall["request"]): Node =>
   Predicate.isReadonlyObject(request) ? request : {};
 
-/** Read-only POSTs (previews render without writing). */
+/**
+ * POSTs that write nothing but carry their input as a body: the tax export sends the earlier EPO
+ * files. Listed by name so any other write stays fail closed.
+ */
+const READ_ONLY_POSTS = {
+  reports: ["taxExportPreview", "taxExport"],
+} as const satisfies {
+  readonly [G in keyof ContractClient]?: ReadonlyArray<keyof ContractClient[G]>;
+};
+const READ_ONLY_POST_NAMES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
+  Rec.toEntries<string, ReadonlyArray<string>>(READ_ONLY_POSTS),
+);
+
+/** Reads, previews (they render without writing) and the read-only POSTs listed above. */
 const isReadOnly = (call: OnlineCall): boolean =>
-  call.method === "GET" || call.method === "HEAD" || Str.startsWith("preview")(call.endpoint);
+  call.method === "GET" ||
+  call.method === "HEAD" ||
+  Str.startsWith("preview")(call.endpoint) ||
+  (READ_ONLY_POST_NAMES.get(call.group)?.includes(call.endpoint) ?? false);
 
 /**
  * The aggregates an online-only write touches (ADR-0014: "The client refuses an online-only
