@@ -365,7 +365,6 @@ const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Messag
   };
 };
 
-/** The loaded preview when it answers the current settings. */
 /** Only a settled preview: while a new one loads, the old figures belong to other settings. */
 const currentPreview = (model: Model): TaxExportView | undefined => {
   const query = queryOf(model);
