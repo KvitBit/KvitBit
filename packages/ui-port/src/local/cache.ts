@@ -23,6 +23,7 @@ export const emptyPlan: CachePlan = {
   dropListsWith: [],
   checkpoint: Option.none(),
   readAtCursor: Option.none(),
+  checkpointAfter: Option.none(),
 };
 
 /**
@@ -135,7 +136,7 @@ type ChangesPage = Extract<ChangesReply, { _tag: "Page" }>;
  * the checkpoint past unapplied changes (read-sync contract item 2). Tombstones delete records
  * and the lists that hold them; upserts mark cached copies stale for a refetch after commit.
  */
-const planChanges = (page: ChangesPage, now: number): CachePlan => {
+const planChanges = (page: ChangesPage, after: string, now: number): CachePlan => {
   const deletes = Arr.filter(page.changes, (change) => change.op === "delete");
   const upserts = Arr.filter(page.changes, (change) => change.op === "upsert");
   const refs = (changes: typeof page.changes) =>
@@ -147,13 +148,16 @@ const planChanges = (page: ChangesPage, now: number): CachePlan => {
     dropListsWith: refs(deletes),
     staleRecords: refs(upserts),
     checkpoint: Option.some(checkpoint),
+    checkpointAfter: Option.some(after),
   };
 };
 
 /** The head cursor taken before full list reads (bootstrap, read-sync contract item 2). */
+/** The head cursor taken right after a wipe, so it commits only onto an empty checkpoint. */
 const planCheckpoint = (cursor: string, tag: string | null, now: number): CachePlan => ({
   ...emptyPlan,
   checkpoint: Option.some({ cursor, tag, syncedAt: now }),
+  checkpointAfter: Option.some(null),
 });
 
 /** Ids the feed upserted in gettable collections, to refetch after the page commits. */
@@ -226,11 +230,23 @@ const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): bo
     onSome: (cursor) => Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
   });
 
-/** The plan as it may commit over `current`: reads that raced a feed page land stale. */
-const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan =>
-  movedSinceRead(current, plan)
+/** Whether the stored cursor is no longer the one the plan's checkpoint advances from. */
+const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
+  Option.match(plan.checkpointAfter, {
+    onNone: () => false,
+    onSome: (cursor) => Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
+  });
+
+/**
+ * The plan as it may commit over `current`: reads that raced a feed page land stale, and a
+ * checkpoint whose base cursor changed (a wipe or another tab's page) is not stored.
+ */
+const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
+  const read = movedSinceRead(current, plan)
     ? { ...plan, putRecords: Arr.map(plan.putRecords, markStale), putLists: [] }
     : plan;
+  return checkpointRaced(current, read) ? { ...read, checkpoint: Option.none() } : read;
+};
 
 const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
   const plan = guardPlan(state.checkpoint, raw);

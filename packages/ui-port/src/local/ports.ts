@@ -86,6 +86,12 @@ export interface CachePlan {
    * stale and lists are not stored. `none`: the plan comes from the feed itself.
    */
   readonly readAtCursor: Option.Option<string | null>;
+  /**
+   * Compare-and-set for `checkpoint`: the stored cursor (`null`: none) the feed page was read
+   * after. If the stored cursor differs at commit (a reopen wiped the cache meanwhile), the
+   * checkpoint is dropped and the rest of the plan applies, so the next sync rehydrates.
+   */
+  readonly checkpointAfter: Option.Option<string | null>;
 }
 
 /**
