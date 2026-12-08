@@ -11,6 +11,7 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { type OverlayObstruction, ReportObstructionContext } from "../../ui/overlay-context";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
@@ -73,18 +74,14 @@ describe("AdaptiveWorkspaceNav", () => {
       ),
     );
     const pane = root.container().querySelector("SafeAreaView");
-    const key = Arr.findFirst(Object.keys(pane ?? {}), (name) => name.startsWith("__reactProps"));
-    await act(() => {
-      const onLayout: unknown = Option.match(key, {
-        onNone: () => undefined,
-        onSome: (k) => Reflect.get(Reflect.get(pane ?? {}, k) ?? {}, "onLayout"),
-      });
-      if (onLayout instanceof Function) {
-        Reflect.apply(onLayout, undefined, [
-          { nativeEvent: { layout: { x: 0, y: 0, width: 124, height: 390 } } },
-        ]);
-      }
-    });
+    await act(() =>
+      reactEventHandler(
+        pane,
+        "onLayout",
+      )({
+        nativeEvent: { layout: { x: 0, y: 0, width: 124, height: 390 } },
+      }),
+    );
     expect(Arr.last(reports)).toEqual(Option.some({ bottom: 0, left: 124 }));
     await root.render(null);
     expect(Arr.last(reports)).toEqual(Option.some(undefined));
