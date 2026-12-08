@@ -25,6 +25,8 @@ const RIDE_SPEED = LOADER_RIDE_END_X / ((0.9867 - 0.2667) * LOADER_UNIT_CYCLE_MS
 // The chevron's rebound reaches 0 with zero velocity at 38% of the beat that pushes the fuse.
 const CHEVRON_REST_BEFORE_FUSE_MS = (FUSE_MS % LOADER_BEAT_MS) - LOADER_BEAT_REST_MS;
 const UNCOCK_MS = 200;
+// A divot reaches the stem's top 59.7ms after a stem rest (its bottom moves y 10 -> 32).
+const DIVOT_REACHES_STEM_MS = 22 / (142.8 / (0.51 * FUSE_PERIOD_MS));
 
 export interface LoaderSettlePlan {
   readonly master: MarkMaster;
@@ -39,14 +41,34 @@ export interface LoaderSettlePlan {
   /** Settle time the parked unit takes to reach its fuse (warped when `fuseInMs` is long). */
   readonly fuseSettleMs: number;
   readonly parkedUnit: 0 | 1 | 2;
-  /** Loop time until the stem mask is canonical. */
+  /** Stem loop time to the canonical stem mask; negative when the stem returns to the rest it left. */
   readonly stemInMs: number;
+  /** Settle time the stem takes to come to rest. */
+  readonly stemSpanMs: number;
+  /** Stem rate the settle starts with. */
+  readonly stemRate: number;
   readonly rideStarts: readonly [number, number, number];
 }
 
 const mod = (value: number, cycle: number): number => ((value % cycle) + cycle) % cycle;
 
 const toUnitIndex = (n: number): 0 | 1 | 2 => (n === 1 ? 1 : n === 2 ? 2 : 0);
+
+/**
+ * While the intro still holds the fused bit and no divot has reached the stem, the stem eases back
+ * to the rest it just left instead of punching a whole notch through with no strike.
+ */
+const stemPlan = (
+  clock: LoaderClock,
+  held: boolean,
+): Pick<LoaderSettlePlan, "stemInMs" | "stemSpanMs"> => {
+  const sinceRest = mod(clock.stemMs - LOADER_STEM_REST_MS, LOADER_BEAT_MS);
+  if (held && sinceRest < DIVOT_REACHES_STEM_MS) {
+    return { stemInMs: -sinceRest, stemSpanMs: UNCOCK_MS };
+  }
+  const stemInMs = mod(LOADER_STEM_REST_MS - clock.stemMs, LOADER_BEAT_MS);
+  return { stemInMs, stemSpanMs: Math.min(LOADER_SETTLE_MS, 2 * stemInMs) };
+};
 
 /** Plans the settle from any loader clock: which unit parks and how long each channel takes. */
 export const planLoaderSettleFrom = ({
@@ -65,6 +87,7 @@ export const planLoaderSettleFrom = ({
     ? 0
     : toUnitIndex(Math.round(mod(FUSE_MS - fuseAt, LOADER_UNIT_CYCLE_MS) / FUSE_PERIOD_MS) % 3);
   const ride = (index: 0 | 1 | 2): number => sampleLoaderClockUnit({ clock, index, loopMs }).rideX;
+  const stem = stemPlan(clock, held);
   return {
     master,
     clock,
@@ -73,7 +96,8 @@ export const planLoaderSettleFrom = ({
     fuseInMs,
     fuseSettleMs: Math.min(fuseInMs, LOADER_SETTLE_MS),
     parkedUnit,
-    stemInMs: mod(LOADER_STEM_REST_MS - clock.stemMs, LOADER_BEAT_MS),
+    ...stem,
+    stemRate: clock.stemRate,
     rideStarts: [ride(0), ride(1), ride(2)],
   };
 };
@@ -97,14 +121,13 @@ const unitClockMs = (plan: LoaderSettlePlan, settleMs: number): number => {
   return plan.startMs + plan.fuseInMs * (m * x + (1 - m) * x * x);
 };
 
-/** Stem clock: rate 1 at the start, Hermite ease-out to zero velocity on the canonical notch. */
+/** Stem clock: Hermite from the running stem rate to zero velocity on the canonical notch. */
 const stemClockMs = (plan: LoaderSettlePlan, settleMs: number): number => {
-  const span = Math.min(LOADER_SETTLE_MS, 2 * plan.stemInMs);
-  if (span <= 0) return plan.stemStartMs;
-  const x = clamp01(settleMs / span);
-  const m0 = span / plan.stemInMs;
-  const h = -2 * x ** 3 + 3 * x ** 2 + m0 * (x ** 3 - 2 * x ** 2 + x);
-  return plan.stemStartMs + plan.stemInMs * h;
+  if (plan.stemSpanMs <= 0) return plan.stemStartMs;
+  const x = clamp01(settleMs / plan.stemSpanMs);
+  const arrive = 3 * x ** 2 - 2 * x ** 3;
+  const carry = x ** 3 - 2 * x ** 2 + x;
+  return plan.stemStartMs + plan.stemInMs * arrive + plan.stemSpanMs * plan.stemRate * carry;
 };
 
 const FUSED: LoaderUnitFrame = { rideX: 0, half1X: 0, half2X: 0 };

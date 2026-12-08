@@ -29,6 +29,8 @@ export interface LoaderClock {
   readonly loopMs: number;
   /** Loop time of the stem mask. */
   readonly stemMs: number;
+  /** Stem loop milliseconds per real millisecond: 1 on the loop, less while the intro eases in. */
+  readonly stemRate: number;
   /** Unit 0 stays fused until `loopMs` reaches this: the intro starts on the fused bit. */
   readonly fusedUntilMs: number;
   /**
@@ -42,6 +44,7 @@ export interface LoaderClock {
 export const loaderLoopClock = (loopMs: number): LoaderClock => ({
   loopMs,
   stemMs: loopMs,
+  stemRate: 1,
   fusedUntilMs: Number.NEGATIVE_INFINITY,
   hiddenUntilMs: [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY],
 });
@@ -80,18 +83,20 @@ export const sampleLoaderClockFrame = ({
   units: [unitAt(clock, 0), unitAt(clock, 1), unitAt(clock, 2)],
 });
 
-// The intro starts each channel at rest on a canonical instant and eases it in to the loop,
-// which it joins at loop time `runMs + INTRO_LOOP_PHASE_MS`. Beat and units share a clock so the
-// chevron still punches the halves; it starts on the chevron's rest, 83.676ms before unit 0 fuses.
-const INTRO_LOOP_PHASE_MS = 268;
+// The intro starts each channel one beat in, on its rest instant, and eases it in to the loop,
+// which it joins at loop time `runMs + LOADER_BEAT_MS`. Each ramp lasts twice its rest instant
+// (stem 76ms, beat 288.8ms), so every strike runs at rate 1 with beat and stem locked. Beat and
+// units share a clock so the chevron still punches the halves; it starts on the chevron's rest,
+// 83.676ms before unit 0 fuses.
 const INTRO_LOOP_START_MS = LOADER_BEAT_MS + LOADER_BEAT_REST_MS;
-const INTRO_STEM_START_MS = LOADER_BEAT_MS + LOADER_STEM_REST_MS;
 
-/** Starts at `startMs` with rate 0, eases in quadratically to rate 1, then runs on the loop. */
-const easeInClock = (startMs: number, runMs: number): number => {
-  const lead = startMs - INTRO_LOOP_PHASE_MS;
-  return runMs >= 2 * lead ? runMs + INTRO_LOOP_PHASE_MS : startMs + (runMs * runMs) / (4 * lead);
-};
+/** Starts on `restMs` one beat in at rate 0, eases in quadratically to rate 1, then loops. */
+const easeInClock = (restMs: number, runMs: number): number =>
+  runMs >= 2 * restMs
+    ? runMs + LOADER_BEAT_MS
+    : LOADER_BEAT_MS + restMs + (runMs * runMs) / (4 * restMs);
+
+const easeInRate = (restMs: number, runMs: number): number => Math.min(1, runMs / (2 * restMs));
 
 const unitPhaseMs = (loopMs: number, index: number): number =>
   (loopMs + index * FUSE_PERIOD_MS) % LOADER_UNIT_CYCLE_MS;
@@ -106,13 +111,14 @@ const INTRO_HIDDEN_UNTIL_MS: readonly [number, number, number] = [
   reentryMs(2),
 ];
 
-/** Intro length: from here on the loader is the plain loop at `runMs + INTRO_LOOP_PHASE_MS`. */
-export const LOADER_INTRO_MS = Math.max(...INTRO_HIDDEN_UNTIL_MS) - INTRO_LOOP_PHASE_MS;
+/** Intro length: from here on the loader is the plain loop at `runMs + LOADER_BEAT_MS`. */
+export const LOADER_INTRO_MS = Math.max(...INTRO_HIDDEN_UNTIL_MS) - LOADER_BEAT_MS;
 
 /** Loader clock `runMs` after it starts; at 0 every channel shows the canonical mark. */
 export const loaderRunClock = (runMs: number): LoaderClock => ({
-  loopMs: easeInClock(INTRO_LOOP_START_MS, runMs),
-  stemMs: easeInClock(INTRO_STEM_START_MS, runMs),
+  loopMs: easeInClock(LOADER_BEAT_REST_MS, runMs),
+  stemMs: easeInClock(LOADER_STEM_REST_MS, runMs),
+  stemRate: easeInRate(LOADER_STEM_REST_MS, runMs),
   fusedUntilMs: LOADER_FUSE_MS,
   hiddenUntilMs: INTRO_HIDDEN_UNTIL_MS,
 });

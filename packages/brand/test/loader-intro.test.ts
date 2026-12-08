@@ -78,7 +78,7 @@ const largestStep = (before: LoaderFrame, after: LoaderFrame): number =>
   );
 
 describe("loader intro", () => {
-  test("frame 0 is the static mark the native splash shows, pixel for pixel", () => {
+  test("frame 0 is the static mark the native splash shows (sampled at every pixel centre)", () => {
     for (const master of masters) {
       const first = sampleLoaderRunFrame({ master, runMs: 0 });
       expect(first).toEqual(LOADER_REST_FRAME);
@@ -135,6 +135,46 @@ describe("loader intro", () => {
       expect(
         snaps(master, runTrace(master, LOADER_INTRO_MS + 50), { step: 2.5, unitStep: 1.5 }),
       ).toEqual([]);
+  });
+
+  test("beat and stem run locked once the beat ramp ends", () => {
+    // The beat/unit clock ramps for 288.8ms; the stem's shorter ramp has ended by then.
+    for (const runMs of Arr.makeBy(LOADER_INTRO_MS, (i) => 288.8 + i)) {
+      const clock = loaderRunClock(runMs);
+      expect(clock.stemMs).toBe(clock.loopMs);
+      expect(clock.stemRate).toBe(1);
+    }
+    expect(loaderRunClock(200).stemMs).not.toBe(loaderRunClock(200).loopMs);
+  });
+
+  test("held units re-enter where they are invisible", () => {
+    const { hiddenUntilMs, loopMs } = loaderRunClock(LOADER_INTRO_MS);
+    for (const master of masters) {
+      for (const index of [1, 2] as const) {
+        // After the ramps the loop clock is runMs + (loopMs - LOADER_INTRO_MS).
+        const reentryRunMs = hiddenUntilMs[index] - (loopMs - LOADER_INTRO_MS);
+        for (const runMs of [reentryRunMs - 0.5, reentryRunMs + 0.5]) {
+          const frame = sampleLoaderRunFrame({ master, runMs });
+          const visible = Arr.some(
+            pixelCentres,
+            (point) => unitsCoverage({ master, frame, point, only: index }) > 0,
+          );
+          expect({ index, runMs, visible }).toEqual({ index, runMs, visible: false });
+        }
+      }
+    }
+  });
+
+  test("an early settle eases the stem back to the rest it just left", () => {
+    for (const runMs of Arr.makeBy(97, (i) => i + 1)) {
+      const plan = planLoaderSettleFrom({ master: "light", clock: loaderRunClock(runMs) });
+      expect(plan.stemInMs).toBeLessThanOrEqual(0);
+      expect(plan.stemStartMs + plan.stemInMs).toBeCloseTo(loaderRunClock(0).stemMs, 9);
+    }
+    // Once a divot bites the stem, the settle carries on forward to the next rest.
+    expect(
+      planLoaderSettleFrom({ master: "light", clock: loaderRunClock(120) }).stemInMs,
+    ).toBeGreaterThan(0);
   });
 
   test("settling from any intro instant starts on the running frame and ends on the mark", () => {
