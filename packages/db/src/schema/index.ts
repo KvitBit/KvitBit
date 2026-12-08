@@ -6,5 +6,6 @@ export * from "./expenses";
 export * from "./notifications";
 export * from "./recurring";
 export * from "./schedule-runs";
+export * from "./sync";
 export * from "./system";
 export * from "./workspaces";
