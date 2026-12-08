@@ -1,0 +1,161 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// ADR-0014 guarding layer 3. noRestrictedGlobals sees bare names only; this rule covers access
+// and aliasing through the global objects. A local binding with the same name is not a global.
+
+pattern banned_global_member() {
+  r"^[\x22']?(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource)[\x22']?$"
+}
+
+pattern banned_navigator_member() { r"^[\x22']?(?:locks|storage)[\x22']?$" }
+
+pattern transparent_expression() {
+  or {
+    JsParenthesizedExpression(),
+    TsSatisfiesExpression(),
+    TsAsExpression(),
+    TsTypeAssertionExpression(),
+    TsNonNullAssertionExpression()
+  }
+}
+
+pattern binding_name($local) {
+  contains ( JsIdentifierBinding() as $binding where { $binding <: $local }) until or {
+    JsInitializerClause(),
+    JsComputedMemberName()
+  }
+}
+
+pattern declares_binding($local) {
+  or {
+    JsForVariableDeclaration(declarator=JsVariableDeclarator(id=binding_name($local))),
+    JsVariableDeclaration(declarators=$declarators) where {
+      $declarators <: some JsVariableDeclarator(id=binding_name($local))
+    }
+  }
+}
+
+// Copied from no-direct-effect-runs.grit (plugins cannot share patterns); keep both in sync.
+pattern shadow_scope($local) {
+  or {
+    or {
+      JsFunctionDeclaration(parameters=$parameters),
+      JsFunctionExpression(parameters=$parameters),
+      JsArrowFunctionExpression(parameters=$parameters),
+      JsMethodClassMember(parameters=$parameters),
+      JsMethodObjectMember(parameters=$parameters),
+      JsConstructorClassMember(parameters=$parameters)
+    } where {
+      $parameters <: or {
+        JsIdentifierBinding() as $binding where { $binding <: $local },
+        or {
+          JsParameters(items=$items),
+          JsConstructorParameters(parameters=$items)
+        } where {
+          $items <: some or {
+            JsFormalParameter(binding=binding_name($local)),
+            JsRestParameter(binding=binding_name($local)),
+            TsPropertyParameter(formal_parameter=JsFormalParameter(binding=binding_name($local)))
+          }
+        }
+      }
+    },
+    or {
+      JsFunctionExpression(id=$local),
+      JsClassExpression(id=$local)
+    },
+    JsCatchClause(declaration=JsCatchDeclaration(binding=binding_name($local))),
+    or {
+      JsForStatement(initializer=declares_binding($local)),
+      JsForInStatement(initializer=declares_binding($local)),
+      JsForOfStatement(initializer=declares_binding($local))
+    },
+    or {
+      JsModule(items=$statements),
+      JsBlockStatement(statements=$statements),
+      JsFunctionBody(statements=$statements)
+    } where {
+      $statements <: some or {
+        JsVariableStatement(declaration=declares_binding($local)),
+        JsExport(export_clause=JsVariableDeclarationClause(declaration=declares_binding($local))),
+        JsFunctionDeclaration(id=$local),
+        JsClassDeclaration(id=$local),
+        JsImport() as $import where {
+          $import <: contains JsIdentifierBinding() as $binding where { $binding <: $local }
+        }
+      }
+    }
+  }
+}
+
+pattern global_object() {
+  contains ( JsIdentifierExpression() as $local where {
+    $local <: r"^(?:globalThis|window|self)$",
+    not $local <: within shadow_scope($local)
+  }) until not transparent_expression()
+}
+
+pattern navigator_object() {
+  contains or {
+    JsIdentifierExpression() as $local where {
+      $local <: r"^navigator$",
+      not $local <: within shadow_scope($local)
+    },
+    or {
+      JsStaticMemberExpression(object=$object, member=$property),
+      JsComputedMemberExpression(object=$object, member=$property)
+    } where { $object <: global_object(), $property <: r"^[\x22']?navigator[\x22']?$" }
+  } until not transparent_expression()
+}
+
+file($name, $body) where {
+  $body <: contains bubble {
+    or {
+      or {
+        JsStaticMemberExpression(object=$object, member=$member),
+        JsComputedMemberExpression(object=$object, member=$member)
+      } as $use where {
+        or {
+          and { $object <: global_object(), $member <: banned_global_member() },
+          and { $object <: navigator_object(), $member <: banned_navigator_member() }
+        }
+      },
+      or {
+        JsVariableDeclarator(id=$target, initializer=JsInitializerClause(expression=$source)) as $use,
+        JsAssignmentExpression(left=$target, right=$source) as $use
+      } where {
+        or {
+          and {
+            $target <: or {
+              JsIdentifierBinding(),
+              JsIdentifierAssignment()
+            },
+            $source <: or {
+              global_object(),
+              navigator_object()
+            }
+          },
+          and {
+            $target <: or {
+              JsObjectBindingPattern(),
+              JsObjectAssignmentPattern()
+            },
+            $source <: global_object(),
+            $target <: r"(?s).*\b(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource|navigator)\b.*"
+          },
+          and {
+            $target <: or {
+              JsObjectBindingPattern(),
+              JsObjectAssignmentPattern()
+            },
+            $source <: navigator_object(),
+            $target <: r"(?s).*\b(?:locks|storage)\b.*"
+          }
+        }
+      }
+    } where {
+      register_diagnostic(span=$use, message="[no-raw-transport] Network, browser storage and cross-tab APIs belong to apps/web/src/local or a composition root (ADR-0014).", severity="error")
+    }
+  }
+}

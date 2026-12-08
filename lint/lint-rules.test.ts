@@ -79,6 +79,18 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'export const value = Config.string("NODE_ENV");',
   },
   {
+    rule: "no-raw-transport",
+    directory: "apps/web/src/page",
+    invalid: "export const storage = () => window.localStorage;",
+    valid: "export const storage = (window: { localStorage: string }) => window.localStorage;",
+  },
+  {
+    rule: "no-transport-lookup",
+    directory: "apps/web/src/page",
+    invalid: `${aliasedEffectImport}\nexport const client = Fx.serviceOption(Api.KvitbitApi);`,
+    valid: `${effectImport}\nexport const store = Effect.serviceOption(LocalStore);`,
+  },
+  {
     rule: "no-known-value-widening",
     invalid: "export const data: object = { count: 1 };",
     valid: "export const data = { count: 1 } satisfies { count: number };",
@@ -692,6 +704,129 @@ const scopeCases = [
   },
 ];
 
+// ADR-0014 guarding layer 3: the transport allowlist in biome.jsonc.
+const localFirstGuardCases = [
+  {
+    file: "apps/web/src/page/transport-import-invalid.ts",
+    source: 'export { KvitbitApi } from "@kvitbit/ui-port/api/transport";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/core-runtime-import-invalid.ts",
+    source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/ui/http-import-invalid.ts",
+    source: 'export { layer } from "effect/http/FetchHttpClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/webmcp/http-api-import-invalid.ts",
+    source: 'export { make } from "effect/http-api/HttpApiClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/idb-import-invalid.ts",
+    source: 'export { open } from "../local/idb/database";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/local/transport-import-valid.ts",
+    source:
+      'export { KvitbitApi } from "@kvitbit/ui-port/api/transport";\nexport { layer } from "effect/http/FetchHttpClient";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/rpc-import-invalid.ts",
+    source: 'export { make } from "effect/rpc/RpcClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/local/core-runtime-import-invalid.ts",
+    source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/api/socket-import-invalid.ts",
+    source: 'export { makeWebSocket } from "effect/socket";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/local/transport-relative-invalid.ts",
+    source: 'export { layer } from "../api/transport";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/local/http-api-type-valid.ts",
+    source:
+      'import type * as HttpApiClient from "effect/http-api/HttpApiClient";\nexport type Client = HttpApiClient.Client<never, never, never>;',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/fetch-global-invalid.ts",
+    source: 'export const load = () => fetch("/api");',
+    rules: ["noRestrictedGlobals"],
+  },
+  {
+    file: "apps/web/src/app/storage-global-invalid.ts",
+    source: 'export const read = () => localStorage.getItem("key");',
+    rules: ["noRestrictedGlobals"],
+  },
+  {
+    file: "apps/web/src/page/shadowed-global-valid.ts",
+    source: "export const call = (fetch: () => number) => fetch();",
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/fetch-global-valid.ts",
+    source:
+      'export const load = () => [fetch("/api"), window.fetch, globalThis.navigator.locks, indexedDB];',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/entry-server.ts",
+    source: 'export const load = () => globalThis.fetch("/api");',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/ui/navigator-locks-invalid.ts",
+    source: "export const locks = () => globalThis.navigator.locks;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/ui/navigator-alias-invalid.ts",
+    source: "const { storage } = navigator;\nexport const quota = () => storage;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/ui/navigator-valid.ts",
+    source: "export const language = () => navigator.language;",
+    rules: [],
+  },
+  {
+    file: "packages/ui-port/src/local/raw-transport-invalid.ts",
+    source: "export const database = () => self.indexedDB;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/webmcp/lookup-yield-invalid.ts",
+    source: `${effectImport}\nexport const client = Effect.gen(function* () {\n  return yield* Api.KvitbitApi;\n});`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/page/lookup-import-invalid.ts",
+    source:
+      'import { context } from "effect/Effect";\nexport const services = context<HttpClient.HttpClient>();',
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/local/lookup-valid.ts",
+    source: `${effectImport}\nexport const client = Effect.serviceOption(Api.KvitbitApi);`,
+    rules: [],
+  },
+];
+
 const report = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -764,6 +899,7 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
         rules: [],
       },
+      ...localFirstGuardCases,
     ];
     for (const {
       rule,
@@ -795,6 +931,7 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
           "lint",
           "--only=plugin",
           "--only=style/noRestrictedImports",
+          "--only=style/noRestrictedGlobals",
           "--reporter=json",
           "--max-diagnostics=none",
           "--vcs-enabled=false",
@@ -814,10 +951,16 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     expect(stdout, stderr).not.toBe("");
     expect(Number(exitCode)).toBe(1);
     const { diagnostics } = yield* report(stdout);
-    const actual = Arr.map(diagnostics, ({ category, severity, message, location }) => {
+    // The preset's own noRestrictedGlobals defaults (`error`, `event`) warn elsewhere in the repo.
+    const guarded = Arr.filter(
+      diagnostics,
+      ({ category, severity }) =>
+        category !== "lint/style/noRestrictedGlobals" || severity === "error",
+    );
+    const actual = Arr.map(guarded, ({ category, severity, message, location }) => {
       expect(severity).toBe("error");
-      if (category === "lint/style/noRestrictedImports") {
-        return `${location.path} noRestrictedImports`;
+      if (category.startsWith("lint/style/noRestricted")) {
+        return `${location.path} ${category.slice("lint/style/".length)}`;
       }
       expect(category).toBe("plugin");
       const rule = ruleLabel.exec(message)?.[1];
