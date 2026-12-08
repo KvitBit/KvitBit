@@ -16,7 +16,14 @@ import * as Effect from "effect/Effect";
 import * as Detail from "../../src/page/documents/detail.etsx";
 import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
-import { DOC_ID, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
+import {
+  DOC_ID,
+  queuingStore,
+  type RecordedWrite,
+  runCommand,
+  sampleProforma,
+  sessionWithRole,
+} from "./fixtures";
 
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 
@@ -598,5 +605,88 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(cs.html).toContain("Doklad");
     const en = await renderPath(`/w/${WS}/documents/${DOC_ID}`, { locale: "en" });
     expect(en.html).toContain("Document");
+  });
+  describe("draft discard through the local store", () => {
+    const draftDoc = { ...sampleProforma, status: "draft", number: null } as const;
+    const discard = () => {
+      const { model, update } = loadedDetail(draftDoc);
+      return update(model, Detail.Message.ClickedDiscardDraft());
+    };
+
+    test("confirmed: sends If-Match and leaves for the list", async () => {
+      const requests: Array<{ method: string; path: string; revision: string | null }> = [];
+      const reply = await runCommand({
+        commands: discard().commands,
+        fetch: (request) => {
+          requests.push({
+            method: request.method,
+            path: new URL(request.url).pathname,
+            revision: request.headers.get("if-match"),
+          });
+          return new Response(null, { status: 204 });
+        },
+      });
+      expect(requests).toEqual([
+        {
+          method: "DELETE",
+          path: expect.stringMatching(new RegExp(`/documents/${DOC_ID}$`)),
+          revision: `"${draftDoc.revision}"`,
+        },
+      ]);
+      expect(reply).toMatchObject({ _tag: "ActionSucceeded", navigateTo: `/w/${WS}/documents` });
+    });
+
+    test("queued offline: accepted locally, so it leaves for the list like a confirmed one", async () => {
+      const writes: Array<RecordedWrite> = [];
+      const reply = await runCommand({ commands: discard().commands, store: queuingStore(writes) });
+      expect(writes).toEqual([
+        {
+          kind: "documents.discardDraft",
+          input: {
+            workspaceId: expect.any(String),
+            documentId: DOC_ID,
+            expectedRevision: draftDoc.revision,
+          },
+        },
+      ]);
+      expect(reply).toMatchObject({ _tag: "ActionSucceeded", navigateTo: `/w/${WS}/documents` });
+    });
+
+    test("rejected: the failure stays on the detail page", async () => {
+      const { model, update } = loadedDetail(draftDoc);
+      const clicked = update(model, Detail.Message.ClickedDiscardDraft());
+      const reply = await runCommand({
+        commands: clicked.commands,
+        fetch: () =>
+          Response.json({ _tag: "PreconditionFailed", currentRevision: 9 }, { status: 412 }),
+      });
+      expect(reply._tag).toBe("ActionFailed");
+      const failed = update(clicked.model, reply);
+      expect(failed.outMessage).toMatchObject({ _tag: "Toast", tone: "error" });
+      expect(failed.model.busy).toBe(false);
+    });
+  });
+
+  test("a document with queued edits shows the pending badge over its confirmed value", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const pending = Detail.update(
+      Detail.init(route, ctx).model,
+      Detail.Message.LoadedDetail({
+        seq: 1,
+        data: {
+          doc: sampleProforma,
+          payments: [],
+          history: [],
+          shareViews: [],
+          pending: [
+            { intentId: "intent-1", kind: "documents.edit", targetId: DOC_ID, attention: false },
+          ],
+        },
+      }),
+      ctx,
+    );
+    const html = (await renderDetail(pending.model, ctx)).html;
+    expect(html).toContain("data-pending");
+    expect(html).toContain("Waiting to sync");
   });
 });
