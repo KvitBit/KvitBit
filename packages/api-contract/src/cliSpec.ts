@@ -366,7 +366,7 @@ export interface CliExitCodeSpec {
   readonly statuses: ReadonlyArray<number>;
   /** Unlisted statuses in this class map here too. */
   readonly statusClass: Option.Option<"4xx" | "5xx">;
-  /** What else leads here, beyond HTTP statuses, such as `no response`. */
+  /** Rest of the HTTP column after the statuses, such as `no response` or `2xx`. */
   readonly otherwise: Option.Option<string>;
 }
 

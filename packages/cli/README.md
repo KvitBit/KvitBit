@@ -224,7 +224,7 @@ kvitbit expenses delete <id> --if-match <revision>
 
 ### Revisions
 
-Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4`, the message names the new revision, and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`.
+Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4`, the message gives the new revision when the server reports it, and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`.
 
 ### Retries
 

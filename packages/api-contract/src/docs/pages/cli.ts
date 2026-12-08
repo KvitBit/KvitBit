@@ -181,7 +181,7 @@ export const cliDoc: DocPage = {
       ]),
       section("Revisions", [
         p(
-          `Updates, deletes, and issuing a draft need ${flagLabel(ifMatch)} with the record's current ${c("revision")}, which the matching ${c("get")} command prints. If someone changed the record since you read it, the write fails with exit code ${c(String(CLI_EXIT_CODE.notFound))}, the message names the new revision, and nothing is overwritten. These commands take it: ${commandList(ifMatch)}.`,
+          `Updates, deletes, and issuing a draft need ${flagLabel(ifMatch)} with the record's current ${c("revision")}, which the matching ${c("get")} command prints. If someone changed the record since you read it, the write fails with exit code ${c(String(CLI_EXIT_CODE.notFound))}, the message gives the new revision when the server reports it, and nothing is overwritten. These commands take it: ${commandList(ifMatch)}.`,
         ),
       ]),
       section("Retries", [
