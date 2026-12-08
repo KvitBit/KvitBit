@@ -27,21 +27,29 @@ const plain = (text: string): string =>
 const links = (text: string): ReadonlyArray<string> =>
   Arr.flatMap(parseInline(text), (part: DocInline) => (part._tag === "Link" ? [part.href] : []));
 
-/** Every block text of the page, in source order, with its inline markup. */
-const blockTexts = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<string> =>
-  Arr.flatMap(blocks, (block): ReadonlyArray<string> => {
+/** Every block text of the page in source order, flagged `true` for raw code. */
+const blockSources = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<readonly [string, boolean]> =>
+  Arr.flatMap(blocks, (block): ReadonlyArray<readonly [string, boolean]> => {
     switch (block._tag) {
       case "Paragraph":
       case "Callout":
-        return [block.text];
+        return [[block.text, false]];
       case "List":
-        return block.items;
+        return Arr.map(block.items, (item) => [item, false] as const);
       case "Table":
-        return [...block.columns, ...Arr.flatten(block.rows)];
+        return Arr.map(
+          [...block.columns, ...Arr.flatten(block.rows)],
+          (cell) => [cell, false] as const,
+        );
       case "Code":
-        return block.caption === undefined ? [block.code] : [block.caption, block.code];
+        return block.caption === undefined
+          ? [[block.code, true]]
+          : [
+              [block.caption, false],
+              [block.code, true],
+            ];
       case "Section":
-        return [block.title, ...blockTexts(block.blocks)];
+        return [[block.title, false], ...blockSources(block.blocks)];
     }
   });
 
@@ -99,11 +107,14 @@ describe("developer docs parity", () => {
       expect(html).toContain(`>${Bun.escapeHTML(page.title)}</h1>`);
       // Source order: a dropped block cannot hide behind the same text elsewhere on the page.
       let from = 0;
-      for (const source of [page.description, ...blockTexts(page.blocks)]) {
-        const at = Str.indexOf(squash(plain(source)))(Str.slice(from)(text));
+      for (const [source, raw] of [
+        [page.description, false] as const,
+        ...blockSources(page.blocks),
+      ]) {
+        const at = Str.indexOf(squash(raw ? source : plain(source)))(Str.slice(from)(text));
         expect({ source, found: Option.isSome(at) }).toEqual({ source, found: true });
         from += Option.getOrElse(at, () => 0);
-        for (const target of links(source)) {
+        for (const target of raw ? [] : links(source)) {
           expect(html).toContain(`href="${Bun.escapeHTML(target)}"`);
         }
       }
