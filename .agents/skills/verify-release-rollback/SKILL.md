@@ -78,8 +78,9 @@ The model and replay sync commit is `cc1e062f`.
 The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, recovery from persisted rollout and rollback states, and a contraction that applies before returning a migration error. It checks floor persistence before migration and rejection of older historical targets through both rollback selectors.
 
 The release suite also runs the runtime preflight tests for the exact
-24-hour boundary, force overrides, rollback promotion timestamps, and
-the SQL annotation and migration timestamp used during discovery.
+24-hour boundary, soak through a promoted descendant of the
+prerequisite, force overrides, rollback promotion timestamps, and the
+SQL annotation and migration timestamp used during discovery.
 
 ## When a check fails
 

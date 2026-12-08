@@ -409,31 +409,51 @@ test("an incomplete declared runner fleet blocks promotion and the LKG commit", 
 
 const prerequisiteSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const candidateSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const descendantSha = "dddddddddddddddddddddddddddddddddddddddd";
+const unknownSha = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const compatible = { ...stable, sourceSha: prerequisiteSha };
 const contraction = { ...candidate, sourceSha: candidateSha };
 const old = manifest("old");
 const oneDay = 24 * 60 * 60 * 1000;
 
-function contractionHarness(promotedAt: number, active = compatible) {
+function contractionHarness(
+  promotedAt: number,
+  active: ReleaseManifest = compatible,
+  history: readonly ReleaseManifest[] = [old],
+  earlier: Readonly<Record<string, number>> = {},
+) {
   const fixture = harness({
     generation: "1",
     phase: "idle",
     lkgManifest: active,
     candidateManifest: null,
-    history: [old],
-    promotedAt: { [compatible.releaseId]: promotedAt },
+    history,
+    promotedAt: { ...earlier, [active.releaseId]: promotedAt },
   });
+  const ancestry: [string, string][] = [];
   const ports: ReleasePorts = {
     ...fixture.ports,
-    isAncestor: (ancestor, descendant) =>
-      Effect.succeed(ancestor === prerequisiteSha && descendant === candidateSha),
+    isAncestor: (ancestor, descendant) => {
+      ancestry.push([ancestor, descendant]);
+      if (descendant === unknownSha)
+        return Effect.fail(ReleaseError.make({ message: "Not a valid commit" }));
+      return Effect.succeed(
+        ancestor === prerequisiteSha && [candidateSha, descendantSha].includes(descendant),
+      );
+    },
     migrations: {
       ...fixture.ports.migrations,
       preflight: () => Effect.succeed({ pending: 1, contractionPrerequisites: [prerequisiteSha] }),
     },
   };
-  return { ...fixture, ports };
+  return { ...fixture, ports, ancestry };
 }
+
+const deployAt = (now: number, ports: ReleasePorts) =>
+  Effect.andThen(TestClock.setTime(now), makeReleaseOrchestrator(ports).deploy(contraction)).pipe(
+    Effect.provide(TestClock.layer()),
+    Effect.runPromise,
+  );
 
 test("contraction is blocked before the exact soak boundary without claiming the ledger", async () => {
   const { events, ports, ledger } = contractionHarness(1);
@@ -466,6 +486,44 @@ test("contraction allows the exact soak boundary and excludes older rollback tar
   await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
     "eligible release history",
   );
+});
+
+test("exact prerequisite match soaks without an ancestry lookup", async () => {
+  const { ports, ancestry } = contractionHarness(0);
+  await deployAt(oneDay, ports);
+  // Only the candidate floor check needs ancestry; the LKG matches the prerequisite exactly.
+  expect(ancestry).toEqual([[prerequisiteSha, candidateSha]]);
+});
+
+test("a promoted descendant of the prerequisite soaks after exactly 24 hours", async () => {
+  const descendant = { ...stable, sourceSha: descendantSha };
+  const early = contractionHarness(1, descendant);
+  await expect(deployAt(oneDay, early.ports)).rejects.toThrow("needs 24 hours");
+  expect(early.events).toEqual(["drift"]);
+
+  const soaked = contractionHarness(0, descendant);
+  const deployed = await deployAt(oneDay, soaked.ports);
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+  expect(soaked.ancestry).toContainEqual([prerequisiteSha, descendantSha]);
+});
+
+test("a soaked history release satisfies the soak while a newer LKG is still soaking", async () => {
+  const prior = { ...manifest("prior"), sourceSha: prerequisiteSha };
+  const descendant = { ...stable, sourceSha: descendantSha };
+  const { ports } = contractionHarness(1, descendant, [prior, old], { [prior.releaseId]: 0 });
+  const deployed = await deployAt(oneDay, ports);
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+});
+
+test("soak skips adopt manifests and releases whose ancestry is unknown", async () => {
+  const adopted = contractionHarness(0, stable);
+  await expect(deployAt(oneDay, adopted.ports)).rejects.toThrow("needs 24 hours");
+  expect(adopted.ancestry).toEqual([]);
+
+  const missing = { ...stable, sourceSha: unknownSha };
+  const unknown = contractionHarness(0, missing);
+  await expect(deployAt(oneDay, unknown.ports)).rejects.toThrow("needs 24 hours");
+  expect(unknown.ancestry).toEqual([[prerequisiteSha, unknownSha]]);
 });
 
 test("force bypasses soak but still requires serving code at or above the floor", async () => {
