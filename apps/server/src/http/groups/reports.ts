@@ -10,9 +10,11 @@ import {
   Reports,
   TAX_FILING_TYPES,
   type TaxExportQuery,
+  type TaxExportView,
   type TaxForm,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -52,7 +54,13 @@ const rejectCorrective = <A, E, R>(
       )
     : run;
 
-const isLegacyTaxExportView = Schema.is(LegacyTaxExportView);
+const isLegacySummaryLine = Schema.is(LegacyTaxExportView.fields.summary.value);
+const isLegacyWarning = Schema.is(LegacyTaxExportView.fields.warnings.value);
+const toLegacyPreview = (view: TaxExportView) => ({
+  ...view,
+  summary: Arr.filter(view.summary, isLegacySummaryLine),
+  warnings: Arr.filter(view.warnings, isLegacyWarning),
+});
 
 /**
  * `taxExportPreview` and `taxExport` (XML download, captured for Member callers), and their
@@ -85,15 +93,7 @@ const taxExportHandlers = (
       ),
     );
   const legacyPreview = (params: TaxExportParams, input: TaxExportInput) =>
-    rejectCorrective(
-      params,
-      input,
-      Effect.filterOrElse(preview(params, input), isLegacyTaxExportView, () =>
-        Effect.die(
-          new Error("A regular tax export preview used a code outside LegacyTaxExportView."),
-        ),
-      ),
-    );
+    rejectCorrective(params, input, Effect.map(preview(params, input), toLegacyPreview));
   const legacyFile = (params: TaxExportParams, input: TaxExportInput) =>
     rejectCorrective(params, input, file(params, input));
   return { preview, file, legacyPreview, legacyFile };

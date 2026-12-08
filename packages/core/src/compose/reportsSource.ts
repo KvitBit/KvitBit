@@ -53,6 +53,7 @@ import type {
 } from "../modules/reports/source";
 import { compareActivity, ReportsSource } from "../modules/reports/source";
 import { ShareLinksRepo } from "../modules/sharelinks/repo";
+import { TaxProfilesRepo } from "../modules/taxProfile/repo";
 import { WorkspacesRepo } from "../modules/workspaces/repo";
 
 type Reportable = DocumentRecord & { readonly status: "issued" | "cancelled" };
@@ -342,6 +343,7 @@ export const ReportsSourceLive: Layer.Layer<
   | DeliveriesRepo
   | ShareLinksRepo
   | ContactsRepo
+  | TaxProfilesRepo
 > = Layer.effect(
   ReportsSource,
   Effect.gen(function* () {
@@ -353,6 +355,7 @@ export const ReportsSourceLive: Layer.Layer<
     const expenseRecords = yield* ExpenseRecords;
     const workspacesRepo = yield* WorkspacesRepo;
     const contactsRepo = yield* ContactsRepo;
+    const taxProfilesRepo = yield* TaxProfilesRepo;
 
     const documents: ReportsSourceShape["documents"] = (workspaceId, range) =>
       Effect.flatMap(
@@ -399,6 +402,9 @@ export const ReportsSourceLive: Layer.Layer<
       ),
       taxRegimes,
       taxpayer: makeTaxpayer(workspacesRepo),
+      taxProfile: Effect.fn("ReportsSource.taxProfile")((workspaceId) =>
+        Effect.map(taxProfilesRepo.get(workspaceId), (row) => row?.profile ?? null),
+      ),
     });
   }),
 );

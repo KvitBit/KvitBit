@@ -59,6 +59,7 @@ const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
 const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   issuingEntity: Building2,
   taxRegime: ReceiptText,
+  taxProfile: ReceiptText,
   bankAccounts: Landmark,
   branding: Palette,
   numbering: Hash,

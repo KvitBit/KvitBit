@@ -1,12 +1,15 @@
 /**
- * The §7 income tax arithmetic behind DPFDP7: Příloha č. 1 (ř. 101-113) and the base, tax and
- * credit rows of the return (ř. 37-77) for a sole trader with no other income, no deductions,
- * no prior losses and no child credit. Every `kc_*` row is whole CZK; ř. 57 keeps two decimals.
+ * The §7 income tax arithmetic behind DPFDP7: Příloha č. 1 (ř. 101-113) and the base, tax,
+ * credit and payment rows of the return (ř. 37-91) for a sole trader with no other income and
+ * no prior losses. Deductions, credits, the child benefit and advances come from the Tax
+ * Profile (`DpfoRelief`); without one they are zero. Every `kc_*` row is whole CZK; ř. 57 keeps
+ * two decimals.
  */
 import type { IncomeExpenseMode } from "@kvitbit/domain/contract";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import { HUNDRED, ZERO } from "../../../engines/decimal";
+import { bonusOf, type DpfoRelief, NO_RELIEF } from "./dpfoRelief";
 import type { EpoIncome } from "./model";
 import { hundredsDown, roundWhole, roundWholeDown, roundWholeUp } from "./xml";
 
@@ -98,10 +101,14 @@ export const attachment1: {
   return { revenue, expenses, base: BigDecimal.subtract(revenue, expenses), flat, capped };
 });
 
-/** The return's rows from the §7 partial base. */
+/** The return's rows from the §7 partial base and the profile's relief. */
 export interface DpfoTax {
-  /** ř. 42, 45 and 55 (`kc_zakldan23`, `kc_zakldan`, `kc_zdsniz`): a loss gives 0. */
+  /** ř. 42 and 45 (`kc_zakldan23`, `kc_zakldan`): a loss gives 0. */
   readonly base: BigDecimal.BigDecimal;
+  /** ř. 54 `kc_odcelk`. */
+  readonly deductions: BigDecimal.BigDecimal;
+  /** ř. 55 `kc_zdsniz`: the base less the deductions, never below 0. */
+  readonly reduced: BigDecimal.BigDecimal;
   /** ř. 56 `kc_zdzaokr`: down to whole hundreds. */
   readonly rounded: BigDecimal.BigDecimal;
   /** ř. 57 and 58 (`da_dan16`, `da_slezap`): 15 % up to the threshold, 23 % above. */
@@ -110,10 +117,31 @@ export interface DpfoTax {
   readonly taxWhole: BigDecimal.BigDecimal;
   /** ř. 61 `kc_dztrata`: the loss without its sign, rounded up. */
   readonly loss: BigDecimal.BigDecimal;
-  /** ř. 64 and 70 (`kc_op15_1a`, `uhrn_slevy35ba`). */
+  /** ř. 64 `kc_op15_1a`. */
   readonly credit: BigDecimal.BigDecimal;
-  /** ř. 71, 74, 75 and 77: the tax after the credit, never below 0. */
+  /** ř. 70 `uhrn_slevy35ba`: ř. 64 plus the profile's §35ba credits. */
+  readonly credits: BigDecimal.BigDecimal;
+  /** ř. 71 `da_slevy35ba`: the tax after the credits, never below 0. */
   readonly afterCredits: BigDecimal.BigDecimal;
+  /** ř. 72 `kc_dazvyhod`. */
+  readonly childBenefit: BigDecimal.BigDecimal;
+  /** ř. 73 `kc_slevy35c`: the benefit used as a credit, at most ř. 71. */
+  readonly childCredit: BigDecimal.BigDecimal;
+  /** ř. 74 and 75 (`da_slevy35c`, `kc_dan_celk`). */
+  readonly afterChildCredit: BigDecimal.BigDecimal;
+  /** ř. 76 `kc_danbonus`: the rest of the benefit, paid out from 100 CZK. */
+  readonly bonus: BigDecimal.BigDecimal;
+  /** True when a bonus of 100 CZK or more was left out for the §35c(4) income test. */
+  readonly bonusWithheld: boolean;
+  /** ř. 77 `kc_dan_po_db` and ř. 77a `kc_db_po_odpd`. */
+  readonly taxAfterBonus: BigDecimal.BigDecimal;
+  readonly bonusAfterTax: BigDecimal.BigDecimal;
+  /** ř. 79 `kc_zjidp` on a dodatečné return: ř. 77, or ř. 77a as a negative tax. */
+  readonly finalTax: BigDecimal.BigDecimal;
+  /** ř. 84 + 85 + 86. */
+  readonly advances: BigDecimal.BigDecimal;
+  /** ř. 91 `kc_zbyvpred`: positive to pay, negative overpaid. */
+  readonly balance: BigDecimal.BigDecimal;
 }
 
 const LOWER_RATE = dec("0.15");
@@ -127,23 +155,62 @@ const bandedTax = (rounded: BigDecimal.BigDecimal, threshold: BigDecimal.BigDeci
   );
 };
 
-/** The tax rows for a §7 partial base in a tax year. */
-export const dpfoTax: {
-  (year: number): (partialBase: BigDecimal.BigDecimal) => DpfoTax;
-  (partialBase: BigDecimal.BigDecimal, year: number): DpfoTax;
-} = Fn.dual(2, (partialBase: BigDecimal.BigDecimal, year: number): DpfoTax => {
+/** ř. 72-77a: the child benefit first lowers the tax, the rest is a bonus (§35c). */
+const childRows = (afterCredits: BigDecimal.BigDecimal, relief: DpfoRelief) => {
+  const childBenefit = relief.children.total;
+  const childCredit = BigDecimal.min(childBenefit, afterCredits);
+  const afterChildCredit = BigDecimal.subtract(afterCredits, childCredit);
+  const { bonus, withheld } = bonusOf({
+    raw: BigDecimal.subtract(childBenefit, childCredit),
+    relief,
+  });
+  const taxAfterBonus = max0(BigDecimal.subtract(afterChildCredit, bonus));
+  const bonusAfterTax = max0(BigDecimal.subtract(bonus, afterChildCredit));
+  return {
+    childBenefit,
+    childCredit,
+    afterChildCredit,
+    bonus,
+    bonusWithheld: withheld,
+    taxAfterBonus,
+    bonusAfterTax,
+    finalTax: BigDecimal.subtract(taxAfterBonus, bonusAfterTax),
+  };
+};
+
+/** The tax rows for a §7 partial base in a tax year, with the profile's relief. */
+export interface DpfoTaxInput {
+  /** ř. 113, negative for a loss. */
+  readonly partialBase: BigDecimal.BigDecimal;
+  readonly year: number;
+  readonly relief?: DpfoRelief;
+}
+
+export const dpfoTax = ({ partialBase, year, relief = NO_RELIEF }: DpfoTaxInput): DpfoTax => {
   const { threshold, credit } = dpfoYear(year);
   const base = max0(partialBase);
-  const rounded = hundredsDown(base);
+  const deductions = relief.deductions.total;
+  const reduced = max0(BigDecimal.subtract(base, deductions));
+  const rounded = hundredsDown(reduced);
   const tax = bandedTax(rounded, threshold);
   const taxWhole = roundWholeUp(tax);
+  const credits = BigDecimal.sum(credit, relief.credits.total);
+  const afterCredits = max0(BigDecimal.subtract(taxWhole, credits));
+  const children = childRows(afterCredits, relief);
+  const advances = relief.advances.total;
   return {
     base,
+    deductions,
+    reduced,
     rounded,
     tax,
     taxWhole,
     loss: partialBase.pipe(BigDecimal.min(ZERO), BigDecimal.negate, roundWholeUp),
     credit,
-    afterCredits: max0(BigDecimal.subtract(taxWhole, credit)),
+    credits,
+    afterCredits,
+    ...children,
+    advances,
+    balance: BigDecimal.subtract(children.finalTax, advances),
   };
-});
+};

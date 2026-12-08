@@ -52,6 +52,7 @@ const shExport = (
         expenses: [],
         incompleteExpenses: 0,
         filedOn: IsoDate.make("2026-12-08"),
+        taxProfile: null,
       },
     ),
   );

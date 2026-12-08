@@ -174,6 +174,12 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Cơ sở tính thuế, đã làm tròn",
   "enum.taxSummary.tax": "Thuế",
   "enum.taxSummary.tax_after_credits": "Thuế sau giảm trừ",
+  "enum.taxSummary.deductions": "Khoản giảm trừ (dòng 54)",
+  "enum.taxSummary.tax_credits": "Giảm thuế (dòng 70)",
+  "enum.taxSummary.child_benefit": "Ưu đãi thuế cho con (dòng 72)",
+  "enum.taxSummary.tax_bonus": "Thưởng thuế (dòng 77a)",
+  "enum.taxSummary.advances_paid": "Tạm nộp đã trả (dòng 84–86)",
+  "enum.taxSummary.tax_balance": "Còn phải nộp (+) hoặc nộp thừa (−) (dòng 91)",
   "enum.taxSummary.vat_difference": "Chênh lệch so với số thuế đã biết gần nhất (dòng 66)",
   "enum.taxSummary.sh_storno_rows": "Dòng đã hủy",
   "enum.taxSummary.tax_difference":
@@ -198,6 +204,22 @@ export const enums = {
     "Loại người nộp thuế không khớp với hình thức pháp lý của doanh nghiệp. Hãy đổi cho khớp.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Trước khi nộp, hãy điền mã CZ-NACE, số tháng hoạt động, khoản tạm nộp và các khoản giảm trừ trong EPO.",
+  "enum.taxWarning.dpfo_profile_applied":
+    "Gia đình, khoản giảm trừ, giảm thuế và tạm nộp được lấy từ hồ sơ thuế. Hãy bổ sung các thu nhập khác trong EPO trước khi nộp.",
+  "enum.taxWarning.dpfo_profile_year_missing":
+    "Hồ sơ thuế có thông tin gia đình hoặc khuyết tật nhưng chưa có số tháng cho năm thuế này, nên chưa áp dụng giảm thuế. Hãy thêm năm trong Cài đặt → Hồ sơ thuế.",
+  "enum.taxWarning.dpfo_attachment_required":
+    "Hãy đính kèm các xác nhận sau trong EPO trước khi nộp:",
+  "enum.taxWarning.gift_deduction_below_minimum":
+    "Tổng quà tặng không vượt quá 2 % cơ sở tính thuế và dưới 1.000 CZK, nên không được khấu trừ.",
+  "enum.taxWarning.gift_deduction_capped":
+    "Quà tặng đã được giảm xuống 30 % cơ sở tính thuế, mức tối đa được khấu trừ.",
+  "enum.taxWarning.mortgage_interest_capped":
+    "Lãi vay mua nhà đã được giảm xuống mức trần cho các tháng đã trả (150.000 CZK mỗi năm, hoặc 300.000 CZK với nhà mua trước năm 2021).",
+  "enum.taxWarning.savings_deduction_capped":
+    "Tiết kiệm hưu trí, bảo hiểm nhân thọ, sản phẩm đầu tư dài hạn và bảo hiểm chăm sóc dài hạn cộng lại đã được giảm xuống 48.000 CZK.",
+  "enum.taxWarning.tax_bonus_income_test":
+    "Thu nhập theo § 7 thấp hơn 6 lần lương tối thiểu, nên chưa áp dụng thưởng thuế cho con. Nếu bạn có thêm thu nhập từ việc làm, hãy bổ sung trong EPO và áp dụng thưởng ở đó.",
   "enum.taxWarning.dpfo_year_unsupported":
     "EPO không chấp nhận năm tính thuế này cho DPFDP7. Hãy chọn năm tính thuế khác.",
   "enum.taxWarning.dpfo_accrual_basis":
@@ -230,6 +252,8 @@ export const enums = {
     "Tờ khai bổ sung làm giảm hoặc không thay đổi số thuế phải nêu lý do (§ 141 khoản 5 Luật Quản lý thuế Séc).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Dòng 79 và 80 sẽ thay đổi khi bạn hoàn tất tờ khai trong EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Quyền truy cập của bạn không bao gồm hồ sơ thuế, nên gia đình, khoản giảm trừ, giảm thuế và tạm nộp bị bỏ qua. Hãy bổ sung chúng trong EPO hoặc nhờ chủ sở hữu hay quản trị viên xuất tờ khai.",
   "enum.taxWarningSeverity.error": "Lỗi",
   "enum.taxWarningSeverity.warning": "Cảnh báo",
   "enum.taxWarningSeverity.info": "Thông tin",

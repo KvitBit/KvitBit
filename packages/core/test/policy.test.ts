@@ -78,6 +78,7 @@ const GROUPS: ReadonlyArray<{
     allowed: ["owner", "admin", "member", "accountant"],
   },
   { actions: ["workspace.transferOwnership", "workspace.close"], allowed: ["owner"] },
+  { actions: ["taxProfile.export"], allowed: ["owner", "admin", "accountant"] },
   {
     actions: [
       "workspace.create",
@@ -253,6 +254,7 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "contact.setBackend": "contacts:write",
   "workspace.transferOwnership": "workspace:write",
   "workspace.close": "workspace:write",
+  "taxProfile.export": "workspace:write",
   "member.leave": "members:write",
   "grant.create": "members:write",
   "grant.read.own": "members:read",
@@ -283,7 +285,8 @@ describe("can: special rules", () => {
     expect(can(member("admin"), "member.manageAdmins")).toBe(false);
   });
 
-  test("the accountant holds no write outside leave and own grants", () => {
+  // `taxProfile.export` is a write only so tokens need workspace:write; accountant grants are read-only.
+  test("the accountant holds no write outside leave, own grants and the Tax Profile export", () => {
     const accountant = member("accountant");
     const writes = EffectArray.filter(
       ACTIONS,
@@ -293,6 +296,7 @@ describe("can: special rules", () => {
       "grant.create",
       "grant.revoke.own",
       "member.leave",
+      "taxProfile.export",
     ]);
   });
 

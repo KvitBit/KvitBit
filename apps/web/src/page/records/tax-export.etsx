@@ -10,6 +10,7 @@ import {
   IsoDate,
   isCorrectiveFiling,
   TAX_FILING_TYPES,
+  type TaxExportProfileUse,
   TaxExportView,
   type TaxExportWarning,
   TaxFilingType,
@@ -34,10 +35,16 @@ import * as Str from "effect/String";
 import { Failure, request, settle } from "../../app/api";
 import { saveBytes } from "../../app/browser";
 import { browserCommand, type PageCommand } from "../../app/commands";
-import { textOf, translator } from "../../app/i18n";
+import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
-import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
+import {
+  canManageWorkspaceSettings,
+  type MessageHandlers,
+  type PageContext,
+  type PageReturn,
+} from "../../app/page";
 import * as Remote from "../../app/remote";
+import { href } from "../../app/routing";
 import {
   readTaxExportPrefs,
   TaxExportPrefs,
@@ -63,6 +70,40 @@ import { buttonVariants, cn, ui } from "../../ui/styles";
 import { apiCommand, dateText, enumLabel } from "./shared.etsx";
 
 type Tr = ReturnType<typeof translator>;
+
+/** Tax Profile notes on a DPFDP7 preview; `{path}` is Settings → Tax profile in catalog words. */
+const profileText = copy({
+  cs: {
+    applied: "Daňový profil použit",
+    edit: "Upravit v {path}",
+    missing: "Rodinu, slevy, odpočty a zálohy doplníte v {path}",
+  },
+  en: {
+    applied: "Tax profile applied",
+    edit: "Edit in {path}",
+    missing: "Add family, deductions and advances in {path}",
+  },
+  pl: {
+    applied: "Zastosowano profil podatkowy",
+    edit: "Edytuj w {path}",
+    missing: "Rodzinę, ulgi, odliczenia i zaliczki dodasz w {path}",
+  },
+  sk: {
+    applied: "Daňový profil použitý",
+    edit: "Upraviť v {path}",
+    missing: "Rodinu, zľavy, odpočty a preddavky doplníte v {path}",
+  },
+  uk: {
+    applied: "Податковий профіль застосовано",
+    edit: "Змінити в {path}",
+    missing: "Сім’ю, знижки, відрахування та аванси додайте в {path}",
+  },
+  vi: {
+    applied: "Đã áp dụng hồ sơ thuế",
+    edit: "Sửa trong {path}",
+    missing: "Thêm gia đình, khoản giảm trừ và tạm nộp trong {path}",
+  },
+});
 
 const defaultFilingType = (form: TaxForm): TaxFilingType => TAX_FILING_TYPES[form][0] ?? "B";
 
@@ -156,6 +197,11 @@ export const Model = Schema.Struct({
   subjectType: Schema.NullOr(TaxSubjectType),
   filingType: TaxFilingType,
   expenseMode: IncomeExpenseMode,
+  /** Set once restored from prefs or edited; the Tax Profile prefill then leaves the input alone. */
+  workplaceChosen: Schema.Boolean,
+  expenseModeChosen: Schema.Boolean,
+  /** One-shot: the first DPFDP7 preview's Tax Profile defaults filled the unchosen inputs. */
+  profilePrefilled: Schema.Boolean,
   /** Corrective filing inputs: kept across filing type changes, sent only where they apply. */
   corrective: CorrectiveInputs,
   khTrigger: KhTrigger,
@@ -506,6 +552,9 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       subjectType: null,
       filingType: defaultFilingType("DPHDP3"),
       expenseMode: "flat_60",
+      workplaceChosen: false,
+      expenseModeChosen: false,
+      profilePrefilled: false,
       corrective: {
         discoveredOn: "",
         callReference: "",
@@ -621,10 +670,12 @@ export const update: {
       ChangedVatPeriod: ({ period }) => edit(model, { vatPeriod: period }),
       ChangedIncomeYear: ({ year }) => edit(model, { incomeYear: year }),
       ChangedOffice: ({ office }) => edit(model, { office }),
-      ChangedWorkplace: ({ workplace }) => edit(model, { workplace: Str.trim(workplace) }),
+      ChangedWorkplace: ({ workplace }) =>
+        edit(model, { workplace: Str.trim(workplace), workplaceChosen: true }),
       ChangedSubjectType: ({ subjectType }) => fitCadence(edit(model, { subjectType }), ctx.today),
       ChangedFilingType: ({ filingType }) => edit(model, { filingType }),
-      ChangedExpenseMode: ({ expenseMode }) => edit(model, { expenseMode }),
+      ChangedExpenseMode: ({ expenseMode }) =>
+        edit(model, { expenseMode, expenseModeChosen: true }),
       ChangedKhTrigger: ({ trigger }) => edit(model, { khTrigger: trigger }),
       ChangedCorrective: ({ field, value }) =>
         edit(model, { corrective: { ...model.corrective, [field]: value } }),
@@ -641,9 +692,8 @@ export const update: {
           filingError: null,
         }),
       SubmittedPreview: () => submitPreview(model, ctx),
-      LoadedPreview: ({ seq, result }) => ({
-        model: { ...model, preview: Remote.succeed(model.preview, seq, result) },
-      }),
+      LoadedPreview: ({ seq, result }) =>
+        prefillFromProfile({ ...model, preview: Remote.succeed(model.preview, seq, result) }, ctx),
       FailedPreview: ({ seq, failure }) => ({
         model: { ...model, preview: Remote.fail(model.preview, seq, failure) },
       }),
@@ -715,7 +765,42 @@ const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Mess
 
 const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Model, Message> =>
   // A choice made before storage answered wins over the stored one.
-  prefs === null || model.office !== null ? { model } : { model: { ...model, ...prefs } };
+  prefs === null || model.office !== null
+    ? { model }
+    : { model: { ...model, ...prefs, workplaceChosen: prefs.workplace !== "" } };
+
+/** The profile's workplace for an unchosen input; one the panel would reject is skipped. */
+const profileWorkplace = (model: Model, profile: TaxExportProfileUse): Partial<Model> =>
+  model.workplaceChosen ||
+  profile.workplaceCode === undefined ||
+  !WORKPLACE.test(profile.workplaceCode)
+    ? {}
+    : { workplace: profile.workplaceCode };
+
+const profileExpenseMode = (model: Model, profile: TaxExportProfileUse): Partial<Model> =>
+  model.expenseModeChosen || profile.expenseMode === undefined
+    ? {}
+    : { expenseMode: profile.expenseMode };
+
+/**
+ * Fills unchosen DPFDP7 inputs once from the Tax Profile defaults of a current preview. The office
+ * is always chosen by then (the query needs it). A changed query re-keys the preview, and the
+ * expense mode changes its figures, so it is requested again; the one-shot flag stops a loop.
+ */
+const prefillFromProfile = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const profile = currentPreview(model)?.taxProfile;
+  if (model.profilePrefilled || profile === undefined) return { model };
+  const withDefaults: Model = {
+    ...model,
+    ...profileWorkplace(model, profile),
+    ...profileExpenseMode(model, profile),
+    profilePrefilled: true,
+  };
+  const query = queryOf(withDefaults);
+  return query !== null && keyOf(withDefaults, query) !== model.previewKey
+    ? submitPreview(withDefaults, ctx)
+    : { model: withDefaults };
+};
 
 /** Shows why a file set was refused and clears the file input for another choice. */
 const refuseFilings = (model: Model, error: FilingError): PageReturn<Model, Message> =>
@@ -1210,6 +1295,37 @@ const viewDownload = (model: Model, result: TaxExportView, tr: Tr, act: Act): Ma
   </div>
 );
 
+/** Settings → Tax profile, for the roles that may open it. */
+const taxProfileLink = (ctx: PageContext, tr: Tr, key: "edit" | "missing"): Markup => {
+  const slug = ctx.workspace?.slug;
+  if (slug === undefined || !canManageWorkspaceSettings(ctx)) return View.text("");
+  const path = `${tr.t("settings.title")} → ${tr.t("settings.nav.taxProfile")}`;
+  return (
+    <a
+      class={"text-primary underline"}
+      href={href({ _tag: "Settings", ws: slug, section: "taxProfile" })}
+    >
+      {profileText(ctx.locale, key, { path })}
+    </a>
+  );
+};
+
+/** DPFDP7 only: whether the Tax Profile fed the return, else where to fill it in. */
+const viewTaxProfile = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup => {
+  const profile = result.taxProfile;
+  if (result.form !== "DPFDP7" || profile === undefined) return View.text("");
+  return profile.applied ? (
+    <p class={cn("flex flex-wrap items-center gap-2", ui.small)} data-testid={"tax-profile-use"}>
+      <Badge label={profileText(ctx.locale, "applied")} tone={"paid"} />
+      {taxProfileLink(ctx, tr, "edit")}
+    </p>
+  ) : (
+    <p class={cn(ui.small, ui.muted)} data-testid={"tax-profile-use"}>
+      {taxProfileLink(ctx, tr, "missing")}
+    </p>
+  );
+};
+
 const viewPreview = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup => {
   const result = currentPreview(model);
   if (result !== undefined) {
@@ -1221,6 +1337,7 @@ const viewPreview = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup =
             to: dateText(ctx.locale, result.period.to),
           })}
         </p>
+        {viewTaxProfile(result, ctx, tr)}
         {viewSummary(model, result, ctx, tr)}
         {viewWarnings(model, result, ctx, tr)}
         {viewDownload(model, result, tr, act)}

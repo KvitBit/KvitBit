@@ -6,6 +6,7 @@ import type {
   PriceList,
   PublicShareLinks,
   Reports,
+  TaxProfiles,
   Templates,
   Workspaces,
 } from "@kvitbit/domain/contract";
@@ -28,6 +29,7 @@ type CorePortOperations = {
   readonly PublicShareLinks: PublicShareLinks["Service"];
   readonly Reports: Reports["Service"];
   readonly AddressBooks: AddressBooks["Service"];
+  readonly TaxProfiles: TaxProfiles["Service"];
   readonly Inbox: Inbox["Service"];
   readonly WorkspaceAlertPreferences: WorkspaceAlertPreferences["Service"];
   readonly Webhooks: Webhooks["Service"];
@@ -160,6 +162,10 @@ const corePorts = {
     browse: "user",
     adopt: "user",
     refresh: "user",
+  },
+  TaxProfiles: {
+    get: "user",
+    save: "user",
   },
   Inbox: {
     list: "user",

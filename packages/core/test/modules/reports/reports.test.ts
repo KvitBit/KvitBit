@@ -34,7 +34,7 @@ import {
   ReportsSourceFake,
   ReportsTestLayer,
 } from "../../../src/modules/reports";
-import { ExportJobs } from "../../../src/modules/reports/exports";
+import { ExportJobs, ExportsRepo } from "../../../src/modules/reports/exports";
 import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modules/reports/views";
 import { CoreStore } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";
@@ -630,6 +630,69 @@ describe("export jobs", () => {
     expect(expired).toMatchObject({ _tag: "NotFound" });
     expect(v.purged).toBe(1);
     expect(Exit.isFailure(v.blobGone)).toBe(true);
+  });
+
+  test("the Tax Profile is in the archive only when its starter holds taxProfile.export", async () => {
+    const flagFor = (caller: Caller) =>
+      run(
+        caller,
+        Effect.gen(function* () {
+          const job = yield* (yield* Reports).startExport(caller);
+          const row = yield* (yield* ExportsRepo).get(WORKSPACE_A, job.id);
+          return row.includesTaxProfile;
+        }),
+      );
+    const callers = [
+      member("owner"),
+      member("admin"),
+      member("accountant"),
+      member("owner", { scopes: ["reports:read", "workspace:write"] }),
+      member("member"),
+      member("owner", { scopes: ["reports:read"] }),
+      member("admin", { scopes: ["reports:read", "workspace:read"] }),
+    ];
+    const exits = await Promise.all(EffectArray.map(callers, flagFor));
+    expect(EffectArray.map(exits, (exit) => (Exit.isSuccess(exit) ? exit.value : exit))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  test("a caller without taxProfile.export cannot download an archive that carries the profile", async () => {
+    const body = Effect.gen(function* () {
+      const owner = yield* TestCaller;
+      const r = yield* Reports;
+      const job = yield* r.startExport(owner);
+      const zip = new TextEncoder().encode("PK-zip");
+      yield* (yield* BlobStorage).put(exportBlobKey(WORKSPACE_A, job.id), Stream.succeed(zip), {
+        contentType: "application/zip",
+        maxBytes: 100,
+      });
+      yield* (yield* ExportJobs).finish(WORKSPACE_A, job.id, zip.byteLength);
+      const joined = yield* r.startExport(member("member"));
+      const byMember = yield* Effect.exit(r.exportFile(member("member"), job.id));
+      const byToken = yield* Effect.exit(
+        r.exportFile(member("owner", { scopes: ["reports:read"] }), job.id),
+      );
+      const byAccountant = yield* r.exportFile(member("accountant"), job.id);
+      return { job, joined, byMember, byToken, byAccountant };
+    });
+    const exit = await run(member("owner"), body);
+    if (!Exit.isSuccess(exit)) throw new Error(String(exit));
+    const v = exit.value;
+    // The finished job no longer blocks a new one, so the member's export is a separate job.
+    expect(v.joined.id).not.toBe(v.job.id);
+    for (const denied of [v.byMember, v.byToken]) {
+      expect(denied.pipe(withoutStackTrace)).toEqual(
+        Exit.fail(Forbidden.make({ action: "taxProfile.export" })),
+      );
+    }
+    expect(v.byAccountant.contentType).toBe("application/zip");
   });
 
   test("a failed job stays Conflict{export.not_ready}; a missing ZIP is NotFound", async () => {

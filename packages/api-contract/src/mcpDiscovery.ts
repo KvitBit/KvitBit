@@ -297,6 +297,10 @@ const endpointPolicies: EndpointPolicies = {
       "The change feed keeps HTTP client caches current; agents read entities through their own tools.",
     ),
   },
+  taxProfile: {
+    get: read("workspace.settings"),
+    save: confirm("workspace.settings"),
+  },
 };
 
 export const httpEndpointPolicies = new Map<string, EndpointPolicy>(

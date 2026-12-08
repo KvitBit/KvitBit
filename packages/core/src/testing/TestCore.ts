@@ -51,6 +51,7 @@ import {
   FxFixingCacheMemory,
 } from "../modules/reports";
 import { ShareLinkKeysTest, ShareLinksRepoMemory } from "../modules/sharelinks";
+import { TaxProfilesRepoMemory } from "../modules/taxProfile/repo";
 import {
   BrandingPreviewFake,
   CaptureInvitationDelivery,
@@ -76,6 +77,7 @@ export const CoreReposMemory = Layer.mergeAll(
   ExportsRepoMemory,
   AddressBooksRepoMemory,
   ContactsBackendRepoMemory,
+  TaxProfilesRepoMemory,
   FxFixingCacheMemory,
   NotificationsRepoMemory,
   NotificationSettingsRepoMemory,

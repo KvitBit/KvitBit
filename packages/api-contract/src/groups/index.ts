@@ -13,4 +13,5 @@ export * from "./notifications";
 export * from "./public";
 export * from "./records";
 export * from "./sync";
+export * from "./taxProfile";
 export * from "./workspace";

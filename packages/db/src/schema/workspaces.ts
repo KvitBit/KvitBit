@@ -169,6 +169,19 @@ export const issuingEntities = pgTable("issuing_entities", {
   registryFetchedAt: instant("registry_fetched_at"),
 });
 
+/**
+ * The optional Tax Profile per Workspace (DPFDP7 taxpayer facts), revisioned on its own. It holds
+ * personal and health data: the audit log records changed paths only. Part of the Workspace export.
+ */
+export const workspaceTaxProfiles = pgTable("workspace_tax_profiles", {
+  workspaceId: uuid("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  profile: jsonb("profile").notNull(),
+  revision: revision(),
+  updatedAt: updatedAt(),
+});
+
 /** Effective-dated Tax Regime history; earlier tax points keep the earlier regime (core-ports.md:555-557). */
 export const taxRegimePeriods = pgTable(
   "tax_regime_periods",

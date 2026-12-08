@@ -6,6 +6,7 @@ export const settings = {
   "settings.readOnly": "Te ustawienia mogą zmieniać tylko właściciele i administratorzy.",
   "settings.nav.issuingEntity": "Dane firmy",
   "settings.nav.taxRegime": "Status VAT",
+  "settings.nav.taxProfile": "Profil podatkowy",
   "settings.nav.bankAccounts": "Rachunki bankowe",
   "settings.nav.branding": "Identyfikacja wizualna",
   "settings.nav.numbering": "Numeracja",

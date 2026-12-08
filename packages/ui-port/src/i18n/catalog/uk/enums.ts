@@ -173,6 +173,12 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "База оподаткування, округлена",
   "enum.taxSummary.tax": "Податок",
   "enum.taxSummary.tax_after_credits": "Податок після пільг",
+  "enum.taxSummary.deductions": "Відрахування (рядок 54)",
+  "enum.taxSummary.tax_credits": "Податкові знижки (рядок 70)",
+  "enum.taxSummary.child_benefit": "Податкова пільга на дітей (рядок 72)",
+  "enum.taxSummary.tax_bonus": "Податковий бонус (рядок 77a)",
+  "enum.taxSummary.advances_paid": "Сплачені аванси (рядки 84–86)",
+  "enum.taxSummary.tax_balance": "До сплати (+) або переплата (−) (рядок 91)",
   "enum.taxSummary.vat_difference": "Різниця з останнім відомим податком (рядок 66)",
   "enum.taxSummary.sh_storno_rows": "Скасовані рядки",
   "enum.taxSummary.tax_difference":
@@ -197,6 +203,21 @@ export const enums = {
     "Тип особи не відповідає організаційно-правовій формі компанії. Змініть його відповідно.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Перед поданням заповніть в EPO код CZ-NACE, місяці діяльності, авансові платежі та відрахування.",
+  "enum.taxWarning.dpfo_profile_applied":
+    "Сім'ю, відрахування, знижки та аванси взято з податкового профілю. Інші доходи додайте в EPO перед поданням.",
+  "enum.taxWarning.dpfo_profile_year_missing":
+    "Податковий профіль містить дані про сім'ю або інвалідність, але без місяців за цей податковий рік, тому знижки не застосовано. Додайте рік у Налаштуваннях → Податковий профіль.",
+  "enum.taxWarning.dpfo_attachment_required": "Перед поданням додайте в EPO ці підтвердження:",
+  "enum.taxWarning.gift_deduction_below_minimum":
+    "Дарунки не перевищують 2 % податкової бази і менші за 1 000 CZK, тож їх не можна відрахувати.",
+  "enum.taxWarning.gift_deduction_capped":
+    "Дарунки зменшено до 30 % податкової бази — максимальної суми відрахування.",
+  "enum.taxWarning.mortgage_interest_capped":
+    "Відсотки за житловим кредитом зменшено до ліміту за місяці сплати (150 000 CZK на рік або 300 000 CZK для житла, придбаного до 2021 року).",
+  "enum.taxWarning.savings_deduction_capped":
+    "Пенсійні заощадження, страхування життя, довгостроковий інвестиційний продукт і страхування довготривалого догляду разом зменшено до 48 000 CZK.",
+  "enum.taxWarning.tax_bonus_income_test":
+    "Доходи за § 7 менші за шість мінімальних зарплат, тому податковий бонус на дітей не застосовано. Якщо у вас були також доходи від роботи за наймом, додайте їх в EPO і застосуйте бонус там.",
   "enum.taxWarning.dpfo_year_unsupported":
     "EPO не приймає цей податковий рік для DPFDP7. Виберіть інший податковий рік.",
   "enum.taxWarning.dpfo_accrual_basis":
@@ -231,6 +252,8 @@ export const enums = {
     "Додаткова декларація, яка зменшує податок або не змінює його, має містити причини (§ 141 ч. 5 чеського Податкового кодексу).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Рядки 79 і 80 зміняться, коли ви завершите декларацію в EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Ваш доступ не охоплює податковий профіль, тому сім'ю, відрахування, знижки та аванси пропущено. Додайте їх в EPO або попросіть власника чи адміністратора експортувати декларацію.",
   "enum.taxWarningSeverity.error": "Помилка",
   "enum.taxWarningSeverity.warning": "Попередження",
   "enum.taxWarningSeverity.info": "Інформація",

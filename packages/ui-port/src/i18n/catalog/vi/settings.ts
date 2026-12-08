@@ -7,6 +7,7 @@ export const settings = {
   "settings.readOnly": "Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi các cài đặt này.",
   "settings.nav.issuingEntity": "Thông tin doanh nghiệp",
   "settings.nav.taxRegime": "Chế độ thuế",
+  "settings.nav.taxProfile": "Hồ sơ thuế",
   "settings.nav.bankAccounts": "Tài khoản ngân hàng",
   "settings.nav.branding": "Thương hiệu",
   "settings.nav.numbering": "Đánh số",

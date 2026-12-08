@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { CurrencyCode, IsoDate, type TaxExportView } from "@kvitbit/domain/contract";
+import { CurrencyCode, IsoDate, type TaxExportView, TaxOfficeCode } from "@kvitbit/domain/contract";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 
 import type { PageContext } from "../../src/app/page";
+import { href } from "../../src/app/routing";
 import * as Reports from "../../src/page/records/reports.etsx";
 import * as TaxExport from "../../src/page/records/tax-export.etsx";
 import { ctxFor, renderPath, WS } from "../support";
@@ -363,5 +364,207 @@ describe("tax export panel", () => {
     expect(cs.html).toContain("Finanční úřad pro Kraj Vysočina");
     const en = await renderPath(`/w/${WS}/reports/revenue?period=2026`, { locale: "en" });
     expect(en.html).toContain("Tax exports (EPO XML)");
+  });
+});
+
+const DPFO: TaxExportView = {
+  ...VIEW,
+  form: "DPFDP7",
+  period: {
+    year: 2025,
+    month: null,
+    quarter: null,
+    from: IsoDate.make("2025-01-01"),
+    to: IsoDate.make("2025-12-31"),
+  },
+  filename: "DPFDP7-2025.xml",
+  warnings: [],
+};
+const PROFILE_PATH = href({ _tag: "Settings", ws: WS, section: "taxProfile" });
+const asMember = (ctx: PageContext): PageContext => ({
+  ...ctx,
+  workspace: ctx.workspace === null ? null : { ...ctx.workspace, role: "member" },
+});
+const dpfoPreview = [
+  ...withOffice,
+  TaxExport.Message.ChangedForm({ form: "DPFDP7" }),
+  TaxExport.Message.SubmittedPreview(),
+] satisfies ReadonlyArray<TaxExport.Message>;
+
+describe("tax profile on a DPFDP7 preview", () => {
+  const ctx = ctxAt("2026-12-08");
+  const loadedWith = (result: TaxExportView, at = ctx) =>
+    step(run(at, dpfoPreview), TaxExport.Message.LoadedPreview({ seq: 1, result }), at).model;
+
+  test("an applied profile shows a badge, linked to Settings for managers only", async () => {
+    const applied = { ...DPFO, taxProfile: { applied: true } };
+    const owner = await render(loadedWith(applied), ctx);
+    expect(owner).toContain("Tax profile applied");
+    expect(owner).toContain(`href="${PROFILE_PATH}"`);
+    expect(owner).toContain("Edit in Settings → Tax profile");
+
+    const member = asMember(ctx);
+    const memberHtml = await render(loadedWith(applied, member), member);
+    expect(memberHtml).toContain("Tax profile applied");
+    expect(memberHtml).not.toContain(PROFILE_PATH);
+  });
+
+  test("an unapplied profile links managers to Settings and shows members nothing", async () => {
+    const unapplied = { ...DPFO, taxProfile: { applied: false } };
+    const owner = await render(loadedWith(unapplied), ctx);
+    expect(owner).not.toContain("Tax profile applied");
+    expect(owner).toContain("Add family, deductions and advances in Settings → Tax profile");
+    expect(owner).toContain(`href="${PROFILE_PATH}"`);
+
+    const czech = ctxAt("2026-12-08", "cs");
+    expect(await render(loadedWith(unapplied, czech), czech)).toContain(
+      "Rodinu, slevy, odpočty a zálohy doplníte v Nastavení → Daňový profil",
+    );
+
+    const member = asMember(ctx);
+    const memberHtml = await render(loadedWith(unapplied, member), member);
+    expect(memberHtml).not.toContain("Add family");
+    expect(memberHtml).not.toContain(PROFILE_PATH);
+  });
+
+  test("VAT forms and previews without a profile show no note", async () => {
+    const vat = step(
+      run(ctx, [...withOffice, TaxExport.Message.SubmittedPreview()]),
+      TaxExport.Message.LoadedPreview({
+        seq: 1,
+        result: { ...VIEW, taxProfile: { applied: true } },
+      }),
+      ctx,
+    ).model;
+    const vatHtml = await render(vat, ctx);
+    expect(vatHtml).toContain("Output VAT");
+    expect(vatHtml).not.toContain("Tax profile applied");
+    const bare = await render(loadedWith(DPFO), ctx);
+    expect(bare).toContain("DPFDP7-2025.xml");
+    expect(bare).not.toContain("Tax profile");
+  });
+
+  test("profile defaults fill unchosen inputs once and the preview is requested again", async () => {
+    const submitted = run(ctx, dpfoPreview);
+    const profile = {
+      applied: true,
+      officeCode: TaxOfficeCode.make("461"),
+      workplaceCode: "2901",
+      expenseMode: "flat_40" as const,
+    };
+    const prefilled = step(
+      submitted,
+      TaxExport.Message.LoadedPreview({ seq: 1, result: { ...DPFO, taxProfile: profile } }),
+      ctx,
+    );
+    expect(prefilled.model).toMatchObject({
+      office: "451",
+      workplace: "2901",
+      expenseMode: "flat_40",
+      profilePrefilled: true,
+    });
+    expect(prefilled.commands?.length).toBe(1);
+    expect(prefilled.model.preview._tag).toBe("Refreshing");
+    expect(prefilled.model.previewKey).toBe(
+      "DPFDP7?year=2025&office=451&workplace=2901&filingType=B&expenseMode=flat_40",
+    );
+
+    const settled = step(
+      prefilled.model,
+      TaxExport.Message.LoadedPreview({ seq: 2, result: { ...DPFO, taxProfile: profile } }),
+      ctx,
+    );
+    expect(settled.commands ?? []).toEqual([]);
+    expect(settled.model.preview._tag).toBe("Loaded");
+    expect(await render(settled.model, ctx)).toContain("DPFDP7-2025.xml");
+  });
+
+  test("restored or edited inputs are kept and a profile with nothing new sends no request", () => {
+    const chosen = run(ctx, [
+      TaxExport.Message.RestoredPrefs({
+        prefs: { office: "451", workplace: "2001", subjectType: null },
+      }),
+      TaxExport.Message.ChangedForm({ form: "DPFDP7" }),
+      TaxExport.Message.ChangedExpenseMode({ expenseMode: "actual" }),
+      TaxExport.Message.SubmittedPreview(),
+    ]);
+    const kept = step(
+      chosen,
+      TaxExport.Message.LoadedPreview({
+        seq: 1,
+        result: {
+          ...DPFO,
+          taxProfile: { applied: true, workplaceCode: "2901", expenseMode: "flat_40" },
+        },
+      }),
+      ctx,
+    );
+    expect(kept.model).toMatchObject({
+      workplace: "2001",
+      expenseMode: "actual",
+      profilePrefilled: true,
+    });
+    expect(kept.commands ?? []).toEqual([]);
+    expect(kept.model.preview._tag).toBe("Loaded");
+
+    // An empty stored workplace is no choice: the profile's one fills it.
+    const emptyPrefs = run(ctx, [
+      TaxExport.Message.RestoredPrefs({
+        prefs: { office: "451", workplace: "", subjectType: null },
+      }),
+      TaxExport.Message.ChangedForm({ form: "DPFDP7" }),
+      TaxExport.Message.SubmittedPreview(),
+    ]);
+    const filled = step(
+      emptyPrefs,
+      TaxExport.Message.LoadedPreview({
+        seq: 1,
+        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2901" } },
+      }),
+      ctx,
+    );
+    expect(filled.model.workplace).toBe("2901");
+    expect(filled.commands?.length).toBe(1);
+  });
+
+  test("a later preview never prefills again", () => {
+    const first = step(
+      run(ctx, dpfoPreview),
+      TaxExport.Message.LoadedPreview({
+        seq: 1,
+        result: { ...DPFO, taxProfile: { applied: false } },
+      }),
+      ctx,
+    );
+    expect(first.model.profilePrefilled).toBe(true);
+    expect(first.commands ?? []).toEqual([]);
+
+    const again = step(
+      run(ctx, [TaxExport.Message.SubmittedPreview()], first.model),
+      TaxExport.Message.LoadedPreview({
+        seq: 2,
+        result: {
+          ...DPFO,
+          taxProfile: { applied: true, workplaceCode: "2901", expenseMode: "flat_40" },
+        },
+      }),
+      ctx,
+    );
+    expect(again.model).toMatchObject({ workplace: "", expenseMode: "flat_60" });
+    expect(again.commands ?? []).toEqual([]);
+  });
+
+  test("a preview for settings changed meanwhile does not prefill", () => {
+    const changed = run(ctx, [...dpfoPreview, TaxExport.Message.ChangedIncomeYear({ year: 2024 })]);
+    const late = step(
+      changed,
+      TaxExport.Message.LoadedPreview({
+        seq: 1,
+        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2901" } },
+      }),
+      ctx,
+    );
+    expect(late.model).toMatchObject({ workplace: "", profilePrefilled: false });
+    expect(late.commands ?? []).toEqual([]);
   });
 });

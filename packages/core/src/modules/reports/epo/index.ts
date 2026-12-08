@@ -10,6 +10,7 @@ import type {
   TaxExportView,
   TaxExportWarning,
   TaxForm,
+  TaxProfile,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
 import { Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
@@ -117,6 +118,27 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
 });
 
 /**
+ * DPFDP7: a workplace or expense mode the request omits falls back to the Tax Profile's filing
+ * defaults (the office is a required request field).
+ */
+export const withProfileDefaults = ({
+  request,
+  query,
+  profile,
+}: {
+  readonly request: TaxExportQuery;
+  readonly query: EpoQuery;
+  readonly profile: TaxProfile | null;
+}): EpoQuery =>
+  query.form !== "DPFDP7" || profile === null
+    ? query
+    : {
+        ...query,
+        workplace: request.workplace ?? profile.workplaceCode,
+        expenseMode: request.expenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
+      };
+
+/**
  * The person type once the taxpayer is read: the requested one, else what the Issuing Entity's
  * legal form shows, else F. DPFDP7 is always F. The quarterly control statement check runs
  * again on an inferred P.
@@ -148,6 +170,8 @@ export interface TaxExportData {
   readonly expenses: ReadonlyArray<ReportExpense>;
   readonly incompleteExpenses: number;
   readonly filedOn: IsoDate;
+  /** DPFDP7 only; null without a Tax Profile. */
+  readonly taxProfile: TaxProfile | null;
 }
 
 const NO_TAXPAYER: ReportTaxpayer = {
@@ -194,6 +218,7 @@ export const epoContext: {
       ? []
       : purchasesOf(data.expenses, query.period, (date) => regimeOn(data.regimes, date)),
     income: incomeOf(query, data),
+    taxProfile: yearly ? data.taxProfile : null,
   };
 });
 
@@ -249,6 +274,7 @@ export const buildTaxExport = (
       summary: result.summary,
       warnings,
       blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
+      taxProfile: result.taxProfile,
     },
     xml: epoDocument(ctx.query.form, result.vety),
   };

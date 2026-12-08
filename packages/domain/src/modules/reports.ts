@@ -208,6 +208,14 @@ export const TaxExportWarningCode = Schema.Literals([
   "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only (blocks)
   "dpfo_accrual_basis", // §7 income counted by issue date, not by payment
   "dpfo_complete_in_epo", // CZ-NACE, months of activity, advances and deductions are entered in EPO
+  "dpfo_profile_applied", // the Tax Profile's family, deductions and advances are in the return
+  "dpfo_profile_year_missing", // the Tax Profile has family or disability facts but no months for the year
+  "dpfo_attachment_required", // claims need confirmations attached in EPO; `subject` lists their PP_* codes
+  "gift_deduction_below_minimum", // gifts under 2 % of the base and under 1,000 CZK are not deductible
+  "gift_deduction_capped", // gifts above 30 % of the base were cut to it
+  "mortgage_interest_capped", // housing loan interest above the yearly or monthly cap was cut to it
+  "savings_deduction_capped", // pension, life insurance, DIP and care insurance above 48,000 CZK were cut
+  "tax_bonus_income_test", // §7 revenue under 6× the minimum wage: the child tax bonus is left out
   "flat_rate_cap_applied", // flat-rate expenses hit the statutory cap
   "incomplete_expenses", // incomplete Expenses are left out
   "no_activity", // nothing to report in the period
@@ -226,6 +234,7 @@ export const TaxExportWarningCode = Schema.Literals([
   "last_known_tax_required", // DPFDP7 D/E need ř.78, the last known tax (blocks)
   "supplementary_reason_missing", // a dodatečné filing lowering or keeping the tax needs reasons (§141(5))
   "dpfo_difference_provisional", // ř.79/80 change once the return is completed in EPO
+  "dpfo_profile_withheld", // the caller may not export the Tax Profile, so the return leaves it out
 ]);
 export type TaxExportWarningCode = typeof TaxExportWarningCode.Type;
 
@@ -266,6 +275,12 @@ export const TaxSummaryKey = Schema.Literals([
   "tax_base_rounded",
   "tax",
   "tax_after_credits",
+  "deductions", // ř.54, from the Tax Profile
+  "tax_credits", // ř.70
+  "child_benefit", // ř.72
+  "tax_bonus", // ř.77a
+  "advances_paid", // ř.84-86
+  "tax_balance", // ř.91: to pay (+) or overpaid (−)
   // Corrective filings
   "vat_difference", // DPHDP3 D/E ř.66
   "sh_storno_rows", // DPHSHV N cancelled rows
@@ -280,6 +295,18 @@ export const TaxSummaryLine = Schema.Struct({
   count: Schema.optional(Schema.Int),
 });
 export type TaxSummaryLine = typeof TaxSummaryLine.Type;
+
+/**
+ * DPFDP7 only: whether the Workspace's Tax Profile fed the return, and the filing defaults it
+ * holds (a client may preselect them; omitted query options already fall back to them).
+ */
+export const TaxExportProfileUse = Schema.Struct({
+  applied: Schema.Boolean,
+  officeCode: Schema.optional(TaxOfficeCode),
+  workplaceCode: Schema.optional(Schema.String),
+  expenseMode: Schema.optional(IncomeExpenseMode),
+});
+export type TaxExportProfileUse = typeof TaxExportProfileUse.Type;
 
 export const TaxExportView = Schema.Struct({
   form: TaxForm,
@@ -296,6 +323,7 @@ export const TaxExportView = Schema.Struct({
   warnings: Schema.Array(TaxExportWarning),
   /** True when a warning has severity `error`; the file download then fails Invalid. */
   blocked: Schema.Boolean,
+  taxProfile: Schema.optional(TaxExportProfileUse),
 });
 export type TaxExportView = typeof TaxExportView.Type;
 

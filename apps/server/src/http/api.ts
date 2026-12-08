@@ -43,6 +43,7 @@ import { RegistryGroupLive } from "./groups/registry";
 import { ReportsGroupLive } from "./groups/reports";
 import { ShareLinksGroupLive } from "./groups/shareLinks";
 import { SyncGroupLive } from "./groups/sync";
+import { TaxProfileGroupLive } from "./groups/taxProfile";
 import { TeamGroupLive } from "./groups/team";
 import { TemplatesGroupLive } from "./groups/templates";
 import { ThemesGroupLive } from "./groups/themes";
@@ -77,6 +78,7 @@ const ApiGroupsLive = Layer.mergeAll(
   ReportsGroupLive,
   ImportsGroupLive,
   AddressBooksGroupLive,
+  TaxProfileGroupLive,
   WorkspaceNotificationsGroupLive,
 ).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 

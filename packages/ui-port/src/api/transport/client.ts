@@ -268,6 +268,7 @@ const make = (
         expenses: group("expenses"),
         templates: group("templates"),
         reports: group("reports"),
+        taxProfile: group("taxProfile"),
         imports: group("imports"),
         addressBooks: group("addressBooks"),
         sync: group("sync"),

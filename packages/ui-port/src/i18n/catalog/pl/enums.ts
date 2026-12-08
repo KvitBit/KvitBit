@@ -174,6 +174,12 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Podstawa opodatkowania po zaokrągleniu",
   "enum.taxSummary.tax": "Podatek",
   "enum.taxSummary.tax_after_credits": "Podatek po ulgach",
+  "enum.taxSummary.deductions": "Odliczenia (wiersz 54)",
+  "enum.taxSummary.tax_credits": "Ulgi podatkowe (wiersz 70)",
+  "enum.taxSummary.child_benefit": "Ulga na dzieci (wiersz 72)",
+  "enum.taxSummary.tax_bonus": "Bonus podatkowy (wiersz 77a)",
+  "enum.taxSummary.advances_paid": "Zapłacone zaliczki (wiersze 84–86)",
+  "enum.taxSummary.tax_balance": "Do zapłaty (+) lub nadpłata (−) (wiersz 91)",
   "enum.taxSummary.vat_difference": "Różnica względem ostatniego znanego podatku (wiersz 66)",
   "enum.taxSummary.sh_storno_rows": "Anulowane wiersze",
   "enum.taxSummary.tax_difference":
@@ -196,6 +202,21 @@ export const enums = {
     "Rodzaj podatnika nie odpowiada formie prawnej firmy. Zmień go tak, aby się zgadzał.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Przed złożeniem uzupełnij w EPO kod CZ-NACE, miesiące działalności, zaliczki i odliczenia.",
+  "enum.taxWarning.dpfo_profile_applied":
+    "Rodzina, odliczenia, ulgi i zaliczki pochodzą z profilu podatkowego. Inne dochody uzupełnij w EPO przed wysłaniem.",
+  "enum.taxWarning.dpfo_profile_year_missing":
+    "Profil podatkowy zawiera dane o rodzinie lub niepełnosprawności, ale bez miesięcy dla tego roku podatkowego, więc nie zastosowano ulg. Uzupełnij rok w Ustawieniach → Profil podatkowy.",
+  "enum.taxWarning.dpfo_attachment_required": "Przed wysłaniem dołącz w EPO te potwierdzenia:",
+  "enum.taxWarning.gift_deduction_below_minimum":
+    "Darowizny nie przekraczają 2 % podstawy opodatkowania i są niższe niż 1000 CZK, więc nie można ich odliczyć.",
+  "enum.taxWarning.gift_deduction_capped":
+    "Darowizny ograniczono do 30 % podstawy opodatkowania, maksymalnej kwoty odliczenia.",
+  "enum.taxWarning.mortgage_interest_capped":
+    "Odsetki od kredytu mieszkaniowego ograniczono do limitu za miesiące spłaty (150 000 CZK rocznie lub 300 000 CZK dla mieszkań nabytych przed 2021 r.).",
+  "enum.taxWarning.savings_deduction_capped":
+    "Oszczędności emerytalne, ubezpieczenie na życie, długoterminowy produkt inwestycyjny i ubezpieczenie opieki długoterminowej ograniczono łącznie do 48 000 CZK.",
+  "enum.taxWarning.tax_bonus_income_test":
+    "Dochody z § 7 nie osiągają sześciokrotności płacy minimalnej, więc bonus podatkowy na dzieci został pominięty. Jeśli masz też dochody z zatrudnienia, dodaj je w EPO i tam zastosuj bonus.",
   "enum.taxWarning.dpfo_year_unsupported":
     "EPO nie przyjmuje tego roku podatkowego dla DPFDP7. Wybierz inny rok podatkowy.",
   "enum.taxWarning.dpfo_accrual_basis":
@@ -231,6 +252,8 @@ export const enums = {
     "Deklaracja uzupełniająca, która obniża podatek lub go nie zmienia, wymaga podania przyczyn (§ 141 ust. 5 czeskiej ordynacji podatkowej).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Wiersze 79 i 80 zmienią się po uzupełnieniu zeznania w EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Twój dostęp nie obejmuje profilu podatkowego, więc rodzina, odliczenia, ulgi i zaliczki zostały pominięte. Uzupełnij je w EPO albo poproś właściciela lub administratora o eksport zeznania.",
   "enum.taxWarningSeverity.error": "Błąd",
   "enum.taxWarningSeverity.warning": "Ostrzeżenie",
   "enum.taxWarningSeverity.info": "Informacja",
