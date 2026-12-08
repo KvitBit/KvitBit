@@ -65,6 +65,53 @@ const mockFetch = (handle: (...args: Parameters<typeof fetch>) => Response | Pro
     ),
   );
 
+/** Runs Account.AddPasskey against a browser prompt that rejects with the given DOMException name. */
+const addPasskeyRejectedWith = async (errorName: string) => {
+  const route: Account.Route = { _tag: "Account", tab: "security" };
+  const ctx = ctxFor({ route, locale: "en" });
+  const { model } = Account.init(route, ctx);
+  const named = Account.update(
+    model,
+    Account.Message.ChangedNewPasskeyName({ value: "Pixel 9" }),
+    ctx,
+  ).model;
+  const started = Account.update(named, Account.Message.ClickedAddPasskey(), ctx);
+  const previousConstructor = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
+  const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+  Object.defineProperty(globalThis, "PublicKeyCredential", {
+    configurable: true,
+    value: class PublicKeyCredentialFixture {},
+  });
+  Object.defineProperty(navigator, "credentials", {
+    configurable: true,
+    value: {
+      create: () => Promise.reject(new DOMException("The prompt was closed.", errorName)),
+    },
+  });
+  const fetch = mockFetch((input) => {
+    if (new URL(String(input)).pathname !== "/api/auth/passkey/generate-register-options") {
+      throw new Error(`Unexpected account request: ${input}`);
+    }
+    return Response.json({
+      challenge: "AQID",
+      rp: { id: "localhost", name: "Kvitbit" },
+      user: { id: "AQID", name: "demo@example.com", displayName: "Demo" },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+    });
+  });
+  try {
+    const response = await runCommand(started.commands, "AddPasskey");
+    return { response, model: Account.update(started.model, response, ctx).model };
+  } finally {
+    fetch.mockRestore();
+    if (previousCredentials === undefined) Reflect.deleteProperty(navigator, "credentials");
+    else Object.defineProperty(navigator, "credentials", previousCredentials);
+    if (previousConstructor === undefined)
+      Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+    else Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
+  }
+};
+
 describe("Account & Security page (Screen 22)", () => {
   test("hides Google controls when the provider is disabled for a linked account", async () => {
     const route: Account.Route = { _tag: "Account", tab: "security" };
@@ -799,6 +846,24 @@ describe("Account & Security page (Screen 22)", () => {
         Reflect.deleteProperty(globalThis, "PublicKeyCredential");
       else Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
     }
+  });
+
+  test.each(["NotAllowedError", "AbortError"])(
+    "a passkey prompt dismissed with %s returns to the form without an error",
+    async (name) => {
+      const { response, model } = await addPasskeyRejectedWith(name);
+      expect(response).toEqual(Account.Message.CancelledAddPasskey());
+      expect(model.security.addingPasskey).toBe(false);
+      expect(model.security.newPasskeyName).toBe("Pixel 9");
+      expect(model.actionFailure).toBeNull();
+    },
+  );
+
+  test("a passkey prompt that fails for another reason reports the failure", async () => {
+    const { response, model } = await addPasskeyRejectedWith("InvalidStateError");
+    expect(response._tag).toBe("FailedAddPasskey");
+    expect(model.security.addingPasskey).toBe(false);
+    expect(model.actionFailure).not.toBeNull();
   });
 
   test("labels the active Better Auth session and revokes another session by token", async () => {
