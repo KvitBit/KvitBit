@@ -203,8 +203,14 @@
         "packages/api-contract/src/**",
         "packages/api-contract/test/access.property.test.ts",
         "packages/api-contract/test/access.test.ts",
+        "packages/adapters/src/sql/transaction.ts",
+        "packages/cli/src/keyring.ts",
+        "packages/cli/src/settings.ts",
+        "packages/cli/src/commands/config.ts",
+        "packages/cli/src/commands/login.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
         "apps/server/src/**",
+        "apps/server/test/http/harness.ts",
         "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
         "apps/server/test/runtime/google-oauth-config.test.ts",
         "infra/alchemy/src/**",
@@ -291,6 +297,28 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:cli-auth-keyring": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/cli-auth/CliKeyring*.tla",
+        "formal/cli-auth/CliKeyring*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:cli-auth": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/cli-auth/CliAuthSession*.tla",
+        "formal/cli-auth/CliAuthSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:imports": {
       "inputs": [
         "formal/run-formal.ts",
@@ -351,6 +379,30 @@
       ],
       "outputs": []
     },
+    "//#formal:replay:cli-auth-keyring": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/cli-auth/cliKeyring.replay.test.ts",
+        "packages/cli/src/**"
+      ],
+      "outputs": []
+    },
+    "//#formal:replay:cli-auth": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/cli-auth/cliAuthSession.replay.test.ts",
+        "apps/server/src/**",
+        "apps/server/test/**",
+        "packages/api-contract/src/**",
+        "packages/adapters/src/**",
+        "packages/core/src/**",
+        "packages/db/src/**",
+        "packages/domain/src/**"
+      ],
+      "outputs": []
+    },
     "//#formal:tlc:release": {
       "inputs": [
         "formal/manifest.json",
@@ -402,12 +454,16 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:tlc:numbering",
         "//#formal:tlc:idempotency",
+        "//#formal:tlc:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
-        "//#formal:replay:idempotency"
+        "//#formal:replay:idempotency",
+        "//#formal:replay:cli-auth-keyring",
+        "//#formal:tlc:cli-auth",
+        "//#formal:replay:cli-auth"
       ],
       "cache": false
     },
@@ -455,6 +511,28 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:cli-auth-keyring": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/cli-auth/CliKeyring*.tla",
+        "formal/cli-auth/CliKeyring*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:cli-auth": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/cli-auth/CliAuthSession*.tla",
+        "formal/cli-auth/CliAuthSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide": {
       "dependsOn": [
         "//#formal:selftest",
@@ -468,12 +546,16 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:wide:numbering",
         "//#formal:wide:idempotency",
+        "//#formal:wide:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
-        "//#formal:replay:idempotency"
+        "//#formal:replay:idempotency",
+        "//#formal:replay:cli-auth-keyring",
+        "//#formal:wide:cli-auth",
+        "//#formal:replay:cli-auth"
       ],
       "cache": false
     },

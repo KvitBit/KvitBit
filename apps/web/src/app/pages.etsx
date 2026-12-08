@@ -7,6 +7,7 @@ import * as Templates from "../page/documents/templates.etsx";
 import { about } from "../page/public/about.etsx";
 import * as Android from "../page/public/android.etsx";
 import * as Auth from "../page/public/auth.etsx";
+import * as CliAuthorize from "../page/public/cliAuthorize.etsx";
 import * as Consent from "../page/public/consent.etsx";
 import { siteContact } from "../page/public/contact.etsx";
 import { docs } from "../page/public/docs.etsx";
@@ -81,6 +82,15 @@ const ConsentPage = definePage("Consent", {
   update: Consent.update,
   view: Consent.view,
   title: Consent.title,
+});
+const CliAuthorizePage = definePage("CliAuthorize", {
+  Route: CliAuthorize.Route,
+  Model: CliAuthorize.Model,
+  Message: CliAuthorize.Message,
+  init: CliAuthorize.init,
+  update: CliAuthorize.update,
+  view: CliAuthorize.view,
+  title: CliAuthorize.title,
 });
 const InvitationPage = definePage("Invitation", {
   Route: Invitation.Route,
@@ -245,6 +255,8 @@ export const RoutePage = <Message,>({
       return <SharePage handle={handle} {...options} />;
     case "McpConsent":
       return <ConsentPage handle={handle} {...options} />;
+    case "CliAuthorize":
+      return <CliAuthorizePage handle={handle} {...options} />;
     case "Invitation":
       return <InvitationPage handle={handle} {...options} />;
     case "Error":

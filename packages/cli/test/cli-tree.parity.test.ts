@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   Api,
   CLI_BINARY,
+  CLI_COMMANDS,
   CLI_DESCRIPTION,
   CLI_EXIT_CODE,
   CLI_EXIT_CODES,
@@ -14,6 +15,7 @@ import {
   CLI_GROUPS,
   CLI_JSON_ERROR_FIELDS,
   type CliArgSpec,
+  type CliCommandSpec,
   type CliFlagSpec,
   type CliGroupSpec,
 } from "@kvitbit/api-contract";
@@ -31,6 +33,7 @@ import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { command } from "../src/cli";
 import { API_ERROR_STATUS } from "../src/errors";
+import { KeyringUnavailable } from "../src/keyring";
 import { contact } from "./fixtures";
 import { authedEnv, runCli } from "./harness";
 
@@ -46,7 +49,7 @@ const helpDoc = (path: ReadonlyArray<string>) =>
     };
     yield* Command.runWith(command, { version: "0.0.0" })([...path, "--help"]).pipe(
       Effect.provideService(CliOutput.Presenter, presenter),
-      Effect.provide([NodeServices.layer, FetchHttpClient.layer]),
+      Effect.provide([NodeServices.layer, FetchHttpClient.layer, KeyringUnavailable]),
     );
     return yield* Effect.fromOption(Arr.last(shown));
   });
@@ -81,8 +84,14 @@ const liveCommand = (path: ReadonlyArray<string>) =>
 
 const liveTree = Effect.gen(function* () {
   const root = yield* liveCommand([]);
+  const groupNames = Rec.keys(CLI_GROUPS);
+  const topLevel = yield* Effect.forEach(
+    Arr.filter(root.subcommands, (name) => !Arr.contains(groupNames, name)),
+    (name) => liveCommand([name]),
+    { concurrency: 1 },
+  );
   const groups = yield* Effect.forEach(
-    root.subcommands,
+    Arr.filter(root.subcommands, (name) => Arr.contains(groupNames, name)),
     (group) =>
       Effect.gen(function* () {
         const node = yield* liveCommand([group]);
@@ -95,7 +104,7 @@ const liveTree = Effect.gen(function* () {
       }),
     { concurrency: 1 },
   );
-  return { ...root, groups };
+  return { ...root, commands: topLevel, groups };
 });
 
 /** `effect/cli` appends a choice flag's values to its description. */
@@ -117,13 +126,23 @@ const specArg = (arg: CliArgSpec) => ({
 });
 
 const groupSpecs: ReadonlyArray<CliGroupSpec> = Rec.values(CLI_GROUPS);
+const commandSpecs: ReadonlyArray<CliCommandSpec> = Rec.values(CLI_COMMANDS);
+
+const specCommand = (spec: CliCommandSpec) => ({
+  name: spec.name,
+  description: spec.description,
+  args: Arr.map(Rec.values(spec.args), specArg),
+  flags: Arr.map(Rec.values(spec.flags), specFlag),
+  subcommands: [],
+});
 
 const specTree = {
   name: CLI_BINARY,
   description: CLI_DESCRIPTION,
   args: [],
   flags: Arr.map(Rec.values(CLI_GLOBAL_FLAGS), specFlag),
-  subcommands: Rec.keys(CLI_GROUPS),
+  subcommands: [...Rec.keys(CLI_COMMANDS), ...Rec.keys(CLI_GROUPS)],
+  commands: Arr.map(commandSpecs, specCommand),
   groups: Arr.map(groupSpecs, (group) => {
     const commands = Rec.values(group.commands);
     return {
@@ -132,19 +151,13 @@ const specTree = {
       args: [],
       flags: [],
       subcommands: Arr.map(commands, (spec) => spec.name),
-      commands: Arr.map(commands, (spec) => ({
-        name: spec.name,
-        description: spec.description,
-        args: Arr.map(Rec.values(spec.args), specArg),
-        flags: Arr.map(Rec.values(spec.flags), specFlag),
-        subcommands: [],
-      })),
+      commands: Arr.map(commands, specCommand),
     };
   }),
 };
 
 describe("command tree parity", () => {
-  test("every group, command, argument and flag matches CLI_GROUPS and CLI_GLOBAL_FLAGS", async () => {
+  test("every group, command, argument and flag matches CLI_COMMANDS, CLI_GROUPS and CLI_GLOBAL_FLAGS", async () => {
     expect(await Effect.runPromise(liveTree)).toEqual(specTree);
   });
 });

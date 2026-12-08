@@ -12,6 +12,7 @@ import {
   ThemesGroup,
 } from "./groups/account";
 import { AddressBooksGroup } from "./groups/addressBooks";
+import { CliAuthGroup } from "./groups/cliAuth";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
 import { NotificationsGroup, WorkspaceNotificationsGroup } from "./groups/notifications";
@@ -83,7 +84,7 @@ const onboardingDescription = Arr.join(
 
 export class Api extends HttpApi.make("kvitbit")
   // public
-  .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup)
+  .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup, CliAuthGroup)
   // account (session only, except registry and themes)
   .add(MeGroup, MyWorkspacesGroup, OAuthConsentGroup, RegistryGroup, ThemesGroup)
   .add(NotificationsGroup)

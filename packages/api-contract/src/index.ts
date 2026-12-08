@@ -3,6 +3,7 @@ export * from "./altcha";
 export * from "./api";
 export * from "./api-key";
 export * from "./carddav";
+export * from "./cliAuth";
 export * from "./cliSpec";
 export * from "./deprecation";
 export * from "./docs";

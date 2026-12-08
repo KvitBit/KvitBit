@@ -183,9 +183,10 @@ const webAsset = Effect.fn("serveWebAsset")(function* (
     return yield* serveFile(fs, path, candidate, webCacheControl(rel), headOnly);
   }
   if (isWebFallbackExcluded(pathname)) return notFound;
-  // The consent page also has a browser route when the consent ID is missing.
+  // The consent and CLI authorize pages also have browser routes when their token is missing.
   const knownRoute =
     canonicalWebPath(pathname) === "/oauth/consent" ||
+    canonicalWebPath(pathname) === "/cli/authorize" ||
     Option.isSome(Routes.fromPath(pathname + search, "/"));
   if (!knownRoute && prefersMarkdown(request.headers["accept"])) return markdownNotFound;
   const response = yield* webIndex(fs, path, rootDir, request, ssrRenderer, ssrDeps);
@@ -376,7 +377,8 @@ const originTrialHeaders = (trial: string, contentType: string | undefined) =>
 const webResponseHeaders = (pathname: string, trial: string, contentType: string | undefined) => {
   const html = Str.startsWith("text/html")(contentType ?? "");
   const headers: Record<string, string> = html || isRestrictedPath(pathname) ? { ...noIndex } : {};
-  if (PUBLIC_SHARE.test(pathname)) {
+  // Share links and the CLI approval page carry bearer tokens in the URL.
+  if (PUBLIC_SHARE.test(pathname) || canonicalWebPath(pathname) === "/cli/authorize") {
     headers["cache-control"] = "private, no-store";
     headers["referrer-policy"] = "no-referrer";
   }
