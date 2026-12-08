@@ -22,6 +22,7 @@ import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { Text } from "../../ui/text";
 import { textStyle } from "../../ui/text-style";
+import { space } from "../../ui/tokens";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import {
   activeDockRoute,
@@ -101,7 +102,7 @@ export function FloatingTabBar({
   readonly geometry: DockGeometry;
 }) {
   const { workspace } = useWorkspace();
-  useOverlayObstruction({ bottom: geometry.bottom + DOCK_HEIGHT, left: 0 });
+  useOverlayObstruction({ bottom: geometry.top, left: 0 });
   const actions = useMemo(() => createMenuActions(workspace), [workspace]);
   // The menu belongs to the tab it was opened on: any tab switch closes it for good.
   const [openOn, setOpenOn] = useState<number | null>(null);
@@ -161,7 +162,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
   // delivers touches inside a parent's bounds, so the menu must not overflow one.
   return (
     <>
-      <DockFade height={geometry.clearance} color={theme.colors.surface} />
+      <DockFade height={geometry.top + space.md} color={theme.colors.surface} />
       {props.menuOpen && (
         <Pressable
           testID="create-menu-scrim"
@@ -176,7 +177,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
           actions={props.actions}
           onPress={props.onPressAction}
           theme={theme}
-          position={{ right: geometry.side, bottom: geometry.bottom + DOCK_HEIGHT + DOCK_GAP }}
+          position={{ right: geometry.side, bottom: geometry.top + DOCK_GAP }}
         />
       )}
       <View
