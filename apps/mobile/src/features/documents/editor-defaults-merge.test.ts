@@ -439,4 +439,40 @@ describe("mergeLoadedNewDraftDefaults", () => {
     expect(merged.issuedOn).toBe("2027-01-15");
     expect(merged.dueOn).toBe("2027-02-14");
   });
+
+  test("unparseable issuedOn during contact pick preserves user-edited dueOn when defaults load", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const editedDue = { ...baseline, dueOn: "2027-03-01" };
+    const partialIssue = { ...editedDue, issuedOn: "2027-01-" };
+    const pickedPlain = applyContactDefaults(
+      partialIssue,
+      plainContact,
+      placeholderDefaults,
+      [],
+      [],
+    );
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: pickedPlain,
+      baseline,
+      touchedFields: trackEdits([baseline, editedDue, partialIssue, pickedPlain]),
+      today: TODAY,
+      references: {
+        contacts: [plainContact],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    expect(merged.issuedOn).toBe("2027-01-");
+    expect(merged.dueOn).toBe("2027-03-01");
+  });
 });

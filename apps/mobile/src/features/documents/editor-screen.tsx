@@ -54,7 +54,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
   });
   const form = useEditorDraft({ props, references, requestOwner });
   const controls = useEditorControls();
-  useInitializeEditor({
+  const canSubmit = useInitializeEditor({
     props,
     references,
     draft: form.draft,
@@ -94,6 +94,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     },
     draft: form.draft,
     validation: calculation.validation,
+    canSubmit,
   });
 
   return {
@@ -104,6 +105,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     serverPreview,
     lines,
     writes,
+    canSubmit,
     workspace,
     t: i18n.t,
   };
@@ -154,9 +156,9 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
           : navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true })
       }
       footer={
-        showFooter ? (
+        showFooter && editor.canSubmit ? (
           <EditorFooter isIssued={isIssued} writes={editor.writes} />
-        ) : isLoading ? (
+        ) : isLoading || showFooter ? (
           <DocumentEditorFooterSkeleton />
         ) : undefined
       }

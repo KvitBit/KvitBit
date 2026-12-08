@@ -262,11 +262,12 @@ export function useInitializeEditor({
   readonly setDraft: SetEditorDraft;
   readonly touchedFields: { readonly current: ReadonlySet<NewDraftDefaultField> };
   readonly controls: EditorControls;
-}) {
+}): boolean {
   const readyToInit = editorReferencesReady(references);
   const isFreshNew = props.mode === "new" && props.duplicateId === undefined;
   const initialBaseline = useRef<EditorDraft | null>(isFreshNew ? draft : null);
   const newDefaultsApplied = useRef(isFreshNew && readyToInit);
+  const [newDraftHydrated, setNewDraftHydrated] = useState(isFreshNew && readyToInit);
   useEffect(() => {
     if (!readyToInit) return;
     if (props.mode === "new" && props.duplicateId === undefined) {
@@ -279,6 +280,7 @@ export function useInitializeEditor({
         touchedFields: touchedFields.current,
         setDraft,
       });
+      setNewDraftHydrated(true);
       return;
     }
     if (draft !== null) return;
@@ -293,6 +295,7 @@ export function useInitializeEditor({
     touchedFields,
     setContactPickerOpen,
   ]);
+  return !isFreshNew || newDraftHydrated;
 }
 
 function hydrateNewDraftDefaults({
@@ -390,7 +393,7 @@ export function mergeLoadedNewDraftDefaults({
 }: {
   readonly current: EditorDraft;
   readonly baseline: EditorDraft;
-  readonly touchedFields?: ReadonlySet<NewDraftDefaultField> | undefined;
+  readonly touchedFields: ReadonlySet<NewDraftDefaultField>;
   readonly fallbackContactId?: ContactId | undefined;
   readonly today?: IsoDate | undefined;
   readonly references: Pick<
@@ -409,8 +412,7 @@ export function mergeLoadedNewDraftDefaults({
     dateBase: validIssuedOn ? IsoDate.make(current.issuedOn) : today,
     references,
   });
-  const keep = (field: NewDraftDefaultField) =>
-    isMergedFieldTouched({ field, current, baseline, touchedFields, userPickedContact });
+  const keep = (field: NewDraftDefaultField) => touchedFields.has(field);
   const currency = keep("currency") ? current.currency : loaded.currency;
   return {
     ...current,
@@ -462,23 +464,6 @@ function buildLoadedNewDraft({
     bankAccounts,
     seriesList,
   });
-}
-
-function isMergedFieldTouched({
-  field,
-  current,
-  baseline,
-  touchedFields,
-  userPickedContact,
-}: {
-  readonly field: NewDraftDefaultField;
-  readonly current: EditorDraft;
-  readonly baseline: EditorDraft;
-  readonly touchedFields: ReadonlySet<NewDraftDefaultField> | undefined;
-  readonly userPickedContact: boolean;
-}): boolean {
-  if (touchedFields !== undefined) return touchedFields.has(field);
-  return !userPickedContact && current[field] !== baseline[field];
 }
 
 function resolveMergedSeriesId(
