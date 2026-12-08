@@ -59,7 +59,7 @@ The collection-sync work stream implements this contract on the server. The clie
 
 1. **Collection ETags.** Every list the cache reads returns a strong `ETag` for that workspace collection. A request with a current tag in `If-None-Match` gets `304` with no body. Any create, update, archive, or delete in the collection changes the tag. A collection tag is not a row revision, and the client never sends one in `If-Match`.
 2. **Workspace change feed.** The feed lists changes after a cursor. Feed positions become visible in commit order: after a client reads through position p, no change at or below p appears later. Core transactions run at READ COMMITTED, so a position assigned inside the writing transaction does not give this guarantee by itself. The client takes its starting cursor before its full list reads, and writes each page of changes with its new checkpoint in one IndexedDB transaction, so a crash cannot advance the checkpoint past unapplied changes. The feed runs the same `can` check as the record reads.
-3. **Tombstones.** Deletes, archives, and other removals from a collection appear in the feed as tombstones with id and revision. When a checkpoint is older than the oldest retained change, the server says so, and the client drops that workspace's cache and rehydrates from full list reads.
+3. **Tombstones.** Hard and soft deletes appear in the feed as tombstones (`op: "delete"`) with id and revision. Archiving is an `upsert`, not a tombstone (core-ports S8 and 4.11), so the client refetches the archived record. When a checkpoint is older than the oldest retained change, the server says so, and the client drops that workspace's cache and rehydrates from full list reads.
 
 ### IndexedDB engineering invariants
 

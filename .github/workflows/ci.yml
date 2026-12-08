@@ -57,6 +57,7 @@ jobs:
               - 'packages/core/src/modules/documents/**'
               - 'packages/core/src/modules/recurring/**'
               - 'packages/adapters/src/sql/**'
+              - 'apps/server/src/persistence/**'
               - 'packages/adapters/test/sql/contention.postgres.test.ts'
               - 'packages/db/**'
               - '**/*.contention.ts'
