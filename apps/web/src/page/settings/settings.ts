@@ -11,7 +11,6 @@ import {
   BankAccountInput,
   CurrencyCode,
   type DocumentKind,
-  EMAIL_LANGUAGES,
   type EmailTexts,
   ImageRef,
   type InvitationId,
@@ -25,7 +24,7 @@ import {
   WorkspaceId,
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
-import { Api, Theme, ViewModels } from "@kvitbit/ui-port";
+import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -187,7 +186,7 @@ const reconcileEmailPurpose = (
   next: EmailTexts["document"],
 ): EmailTexts["document"] => {
   let merged = next;
-  for (const language of EMAIL_LANGUAGES) {
+  for (const language of I18n.LOCALES) {
     const copy = draft?.[language];
     const previous = before?.[language] ?? {};
     if (copy === undefined || Equal.equals(copy, previous)) continue;
