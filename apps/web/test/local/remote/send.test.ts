@@ -1,0 +1,290 @@
+import { describe, expect, test } from "bun:test";
+import type { Intent, Reply } from "@kvitbit/ui-port/local";
+import type * as Schema from "effect/Schema";
+
+import {
+  CONTACT,
+  contactJson,
+  DOC,
+  documentJson,
+  intent,
+  json,
+  KEY,
+  type Responder,
+  USER,
+  WS,
+  withRemote,
+} from "./harness";
+
+const send = async (respond: Responder, sent: Intent, targetId: string | null = null) => {
+  const remote = withRemote(respond);
+  const result = await remote.run((r) => r.send(sent, targetId));
+  return { ...result, calls: remote.calls };
+};
+
+const update = (overrides: Partial<Intent> = {}) =>
+  intent("contacts.update")({ payload: { name: "Acme" }, ...overrides });
+
+/** `contacts.update` against one scripted response. */
+const replyTo = async (status: number, body: Schema.Json): Promise<Reply> =>
+  (await send(() => json(status)(body), update(), CONTACT)).reply;
+
+describe("LocalRemote.send routes each kind to its endpoint", () => {
+  test("contacts.create posts with the intent's Idempotency-Key and takes the new id", async () => {
+    const result = await send(
+      () => json(201)(contactJson),
+      intent("contacts.create")({ payload: { name: "Acme s.r.o." }, expectedRevision: null }),
+    );
+    expect(result.reply).toEqual({ _tag: "Ok", id: CONTACT, revision: 4, body: contactJson });
+    expect(result.error).toBeNull();
+    const [call] = result.calls;
+    expect(call?.method).toBe("POST");
+    expect(call?.url.pathname).toBe(`/api/v1/workspaces/${WS}/contacts`);
+    expect(call?.headers.get("idempotency-key")).toBe(KEY);
+    expect(call?.headers.get("if-match")).toBeNull();
+    expect(call?.body).toBe('{"name":"Acme s.r.o."}');
+  });
+
+  test("contacts.update puts with If-Match and names the target", async () => {
+    const result = await send(() => json(200)(contactJson), update(), CONTACT);
+    expect(result.reply).toEqual({ _tag: "Ok", id: CONTACT, revision: 4, body: contactJson });
+    const [call] = result.calls;
+    expect(call?.method).toBe("PUT");
+    expect(call?.url.pathname).toBe(`/api/v1/workspaces/${WS}/contacts/${CONTACT}`);
+    expect(call?.headers.get("if-match")).toBe('"3"');
+    expect(call?.headers.get("idempotency-key")).toBeNull();
+  });
+
+  test("documents.createDraft posts the input and takes the draft's id", async () => {
+    const payload = { kind: "proforma", contact: CONTACT, lines: [{ description: "Design" }] };
+    const result = await send(
+      () => json(201)(documentJson),
+      intent("documents.createDraft")({ payload, expectedRevision: null }),
+    );
+    expect(result.reply).toEqual({ _tag: "Ok", id: DOC, revision: 6, body: documentJson });
+    expect(result.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/documents`);
+    expect(result.calls[0]?.headers.get("idempotency-key")).toBe(KEY);
+  });
+
+  test("documents.editDraft patches the draft with If-Match", async () => {
+    const result = await send(
+      () => json(200)(documentJson),
+      intent("documents.editDraft")({ payload: { note: "x" }, expectedRevision: 5 }),
+      DOC,
+    );
+    expect(result.reply).toEqual({ _tag: "Ok", id: DOC, revision: 6, body: documentJson });
+    expect(result.calls[0]?.method).toBe("PATCH");
+    expect(result.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/documents/${DOC}`);
+    expect(result.calls[0]?.headers.get("if-match")).toBe('"5"');
+  });
+
+  test("documents.discardDraft deletes and a 204 is Ok with a null body", async () => {
+    const result = await send(
+      () => new Response(null, { status: 204 }),
+      intent("documents.discardDraft")(),
+      DOC,
+    );
+    expect(result.reply).toEqual({ _tag: "Ok", id: DOC, revision: null, body: null });
+    expect(result.calls[0]?.method).toBe("DELETE");
+  });
+
+  test("workspace.updateSettings patches the Workspace settings", async () => {
+    const result = await send(
+      () => json(412)({ _tag: "PreconditionFailed", currentRevision: 9 }),
+      intent("workspace.updateSettings")({ payload: { name: "Novák" } }),
+    );
+    expect(result.reply).toEqual({ _tag: "Http", status: 412, code: null, lostWorkspace: false });
+    expect(result.error?._tag).toBe("PreconditionFailed");
+    expect(result.calls[0]?.method).toBe("PATCH");
+    expect(result.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/settings`);
+    expect(result.calls[0]?.headers.get("if-match")).toBe('"3"');
+  });
+
+  test("branding.updateBranding patches the branding", async () => {
+    const result = await send(
+      () => json(409)({ _tag: "Conflict", reason: "revision_changed" }),
+      intent("branding.updateBranding")({ payload: { footerText: null } }),
+    );
+    expect(result.reply).toEqual({
+      _tag: "Http",
+      status: 409,
+      code: "revision_changed",
+      lostWorkspace: false,
+    });
+    expect(result.calls[0]?.url.pathname).toBe(`/api/v1/workspaces/${WS}/branding`);
+  });
+
+  test("account.updatePreferences patches /me/preferences and is Ok for the user", async () => {
+    const preferences = {
+      locale: "en",
+      theme: {
+        mode: "system",
+        style: "elegant",
+        contrast: "standard",
+        dynamicColor: true,
+        source: null,
+      },
+      resolvedTheme: null,
+      revision: 8,
+    };
+    const result = await send(
+      () => json(200)(preferences),
+      intent("account.updatePreferences")({
+        scope: { _tag: "Account", userId: USER },
+        payload: { locale: "en" },
+      }),
+    );
+    expect(result.calls[0]?.method).toBe("PATCH");
+    expect(result.calls[0]?.url.pathname).toBe("/api/v1/me/preferences");
+    expect(result.reply).toMatchObject({ _tag: "Ok", id: USER, revision: 8 });
+  });
+
+  test("an update without a revision is sent without If-Match (the server answers 428)", async () => {
+    const result = await send(
+      () => json(428)({ _tag: "PreconditionRequired" }),
+      update({ expectedRevision: null }),
+      CONTACT,
+    );
+    expect(result.calls[0]?.headers.get("if-match")).toBeNull();
+    expect(result.reply).toEqual({ _tag: "Http", status: 428, code: null, lostWorkspace: false });
+  });
+
+  test("the revision falls back to the ETag when the body has none", async () => {
+    const result = await send(
+      () => new Response(null, { status: 204, headers: { etag: '"11"' } }),
+      intent("documents.discardDraft")(),
+      DOC,
+    );
+    expect(result.reply).toEqual({ _tag: "Ok", id: DOC, revision: 11, body: null });
+  });
+});
+
+describe("LocalRemote.send classifies every reply", () => {
+  test("404 NotFound{Workspace} is lost access", async () => {
+    expect(await replyTo(404, { _tag: "NotFound", entity: "Workspace", id: WS })).toEqual({
+      _tag: "Http",
+      status: 404,
+      code: null,
+      lostWorkspace: true,
+    });
+  });
+
+  test("404 on the record is not lost access", async () => {
+    expect(await replyTo(404, { _tag: "NotFound", entity: "Contact", id: CONTACT })).toEqual({
+      _tag: "Http",
+      status: 404,
+      code: null,
+      lostWorkspace: false,
+    });
+  });
+
+  test("422 carries the first issue code", async () => {
+    const issues = [{ path: ["ico"], code: "ico.checksum" }];
+    expect(await replyTo(422, { _tag: "Invalid", issues })).toEqual({
+      _tag: "Http",
+      status: 422,
+      code: "ico.checksum",
+      lostWorkspace: false,
+    });
+  });
+
+  test("401 carries the Unauthorized reason", async () => {
+    expect(await replyTo(401, { _tag: "Unauthorized", reason: "expired" })).toEqual({
+      _tag: "Http",
+      status: 401,
+      code: "expired",
+      lostWorkspace: false,
+    });
+  });
+
+  test("403 and 413 are Http", async () => {
+    expect(await replyTo(403, { _tag: "Forbidden", action: "contact.write" })).toMatchObject({
+      _tag: "Http",
+      status: 403,
+    });
+    expect(await replyTo(413, { _tag: "PayloadTooLarge", limitBytes: 10 })).toMatchObject({
+      _tag: "Http",
+      status: 413,
+    });
+  });
+
+  test("an undeclared 4xx is Http without a code", async () => {
+    expect(await replyTo(418, { message: "teapot" })).toEqual({
+      _tag: "Http",
+      status: 418,
+      code: null,
+      lostWorkspace: false,
+    });
+  });
+
+  test("429, 503 and 500 are Network", async () => {
+    expect(await replyTo(429, { _tag: "RateLimited", retryAfterSeconds: 5 })).toEqual({
+      _tag: "Network",
+    });
+    expect(await replyTo(503, { _tag: "Unavailable", dependency: "database" })).toEqual({
+      _tag: "Network",
+    });
+    expect(
+      await replyTo(500, { _tag: "InternalError", requestId: "req-1", message: "boom" }),
+    ).toEqual({ _tag: "Network" });
+  });
+
+  test("a transport failure is Network with the Offline error", async () => {
+    const result = await send(
+      () => Promise.reject(new TypeError("fetch failed")),
+      update(),
+      CONTACT,
+    );
+    expect(result.reply).toEqual({ _tag: "Network" });
+    expect(result.error?._tag).toBe("Offline");
+  });
+
+  test("a 2xx whose body does not decode is Http unexpected_body with that status", async () => {
+    expect(await replyTo(200, { nonsense: true })).toEqual({
+      _tag: "Http",
+      status: 200,
+      code: "unexpected_body",
+      lostWorkspace: false,
+    });
+  });
+
+  test("a create whose body has no id is unexpected_body", async () => {
+    const { id: _, ...withoutId } = contactJson;
+    const result = await send(
+      () => json(201)(withoutId),
+      intent("contacts.create")({ payload: { name: "Acme" } }),
+    );
+    expect(result.reply).toEqual({
+      _tag: "Http",
+      status: 201,
+      code: "unexpected_body",
+      lostWorkspace: false,
+    });
+  });
+
+  test("an undecodable stored payload is sent nowhere", async () => {
+    const result = await send(
+      () => json(200)(contactJson),
+      intent("contacts.create")({ payload: 5 }),
+    );
+    expect(result.reply).toEqual({
+      _tag: "Http",
+      status: 422,
+      code: "local.payload_undecodable",
+      lostWorkspace: false,
+    });
+    expect(result.calls).toHaveLength(0);
+  });
+
+  test("an update without a target id, or a Workspace kind in the Account scope, is undecodable", async () => {
+    const noTarget = await send(() => json(200)(contactJson), update(), null);
+    expect(noTarget.reply).toMatchObject({ code: "local.payload_undecodable" });
+    const wrongScope = await send(
+      () => json(200)(contactJson),
+      update({ scope: { _tag: "Account", userId: USER } }),
+      CONTACT,
+    );
+    expect(wrongScope.reply).toMatchObject({ code: "local.payload_undecodable" });
+    expect(wrongScope.calls).toHaveLength(0);
+  });
+});
