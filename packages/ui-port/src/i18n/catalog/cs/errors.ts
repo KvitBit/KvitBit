@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { errors as en } from "../en/errors";
 
 export const errors = {
@@ -40,4 +40,4 @@ export const errors = {
   "error.staleRevision.title": "Stránka není aktuální",
   "error.staleRevision.body":
     "Někdo jiný uložil změny. Načtěte nejnovější verzi a své úpravy proveďte znovu.",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

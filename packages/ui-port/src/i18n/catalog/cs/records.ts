@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { records as en } from "../en/records";
 
 export const records = {
@@ -175,4 +175,4 @@ export const records = {
   "reports.dataExport.preparing": "Připravujeme export…",
   "reports.dataExport.download": "Stáhnout ZIP",
   "reports.dataExport.expires": "K dispozici do {date}",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

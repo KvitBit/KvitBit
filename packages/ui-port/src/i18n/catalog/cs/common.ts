@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { common as en } from "../en/common";
 
 export const common = {
@@ -254,4 +254,4 @@ export const common = {
   "common.a11y.sortAscending": "Seřadit vzestupně",
   "common.a11y.sortDescending": "Seřadit sestupně",
   "common.a11y.dragToReorder": "Přetažením změníte pořadí",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

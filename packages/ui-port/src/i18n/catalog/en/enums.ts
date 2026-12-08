@@ -101,6 +101,10 @@ export const enums = {
 
   "enum.locale.cs": "Čeština",
   "enum.locale.en": "English",
+  "enum.locale.pl": "Polski",
+  "enum.locale.sk": "Slovenčina",
+  "enum.locale.uk": "Українська",
+  "enum.locale.vi": "Tiếng Việt",
 
   "enum.reportKind.revenue": "Revenue",
   "enum.reportKind.vat_summary": "VAT summary",

@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
@@ -131,4 +131,4 @@ export const publicScreens = {
   "invitation.landing.accepted": "Tato pozvánka už byla přijata.",
   "invitation.landing.open": "Otevřít pracovní prostor",
   "invitation.landing.notFound": "Tato pozvánka neexistuje.",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

@@ -1,4 +1,4 @@
-import { Locale as DomainLocale } from "@kvitbit/domain/contract";
+import { Locale as DomainLocale, type Localized } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -19,7 +19,14 @@ export const DEFAULT_LOCALE: Locale = "cs";
 export const FALLBACK_LOCALE: Locale = "en";
 
 /** BCP 47 tag each locale formats with (en-GB: day-first dates, as on Czech invoices). */
-export const INTL_TAG: Readonly<Record<Locale, string>> = { cs: "cs-CZ", en: "en-GB" };
+export const INTL_TAG: Localized<string> = {
+  cs: "cs-CZ",
+  en: "en-GB",
+  pl: "pl-PL",
+  sk: "sk-SK",
+  uk: "uk-UA",
+  vi: "vi-VN",
+};
 
 export const isLocale = Schema.is(DomainLocale);
 
