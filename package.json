@@ -59,7 +59,7 @@
     "test:docs-parity": "turbo run test:docs-parity",
     "coverage": "turbo run coverage --concurrency=2 && bun scripts/coverage.ts --merge",
     "e2e:preview": "bunx playwright test --config e2e/playwright.config.ts",
-    "test:e2e-flows": "bun test scripts/e2e-preview/flows.test.ts scripts/e2e-preview/neon-branch.test.ts e2e/helpers/db-expiry.test.ts e2e/helpers/pdf.test.ts e2e/helpers/qr.test.ts",
+    "test:e2e-flows": "bun test scripts/e2e-preview/flows.test.ts scripts/e2e-preview/neon-branch.test.ts e2e/helpers/db-expiry.test.ts e2e/helpers/pdf.test.ts e2e/helpers/qr.test.ts e2e/helpers/ui-sdk.test.ts",
     "typecheck:e2e": "effect-tsgo tsc -p e2e/tsconfig.json",
     "test:issue-pool": "bun test scripts/issue-pool",
     "test:cache-graph": "bun test scripts/turbo-cache-guard",

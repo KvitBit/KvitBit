@@ -8,6 +8,7 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
 const ALZA_ICO = "27082440";
@@ -159,17 +160,6 @@ const editPriceItem = async (page: Page, name: string) => {
   await button(priceRow(page, name), "Edit").click();
   await expect(page.getByRole("heading", { name: "Edit item", exact: true })).toBeVisible();
   await expect(page.locator("#pli-name")).toHaveValue(name);
-};
-
-// A hydrated page shows its server-rendered controls before `registerUiSdk` defines the UI SDK
-// elements; a click before then reaches only the native control and dispatches no action.
-const ADDRESS_BOOK_UI_TAGS = ["ui-alert-dialog", "ui-button", "ui-select", "ui-tabs", "ui-toggle"];
-
-const waitForUiSdk = async (page: Page) => {
-  await page.waitForFunction(
-    (tags) => tags.every((tag) => customElements.get(tag) !== undefined),
-    ADDRESS_BOOK_UI_TAGS,
-  );
 };
 
 const addressBookSettings = async (page: Page, slug: string) => {

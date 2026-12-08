@@ -71,8 +71,9 @@ const configureEmailTemplates = async (lane: Lane) => {
   await saveSettings(page, ws.id);
 };
 
+// Every offset the flow uses is plural ("settings.reminders.offset" in the en catalog).
 const offsetChip = (page: Page, day: number): Locator =>
-  page.getByText(`+${day} days`, { exact: true });
+  page.getByText(`${day} days after due`, { exact: true });
 
 const addOffset = async (page: Page, day: number) => {
   await page.locator("#kb-reminders-new-offset").fill(String(day));
