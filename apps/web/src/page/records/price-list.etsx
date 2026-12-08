@@ -134,6 +134,7 @@ export const Message = UiSchema.TaggedEnum({
   FailedItems: { seq: Schema.Int, failure: Failure },
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
+  ClearedSearch: {},
   ToggledIncludeArchived: { checked: Schema.Boolean },
   ClickedRetry: {},
   ClickedNew: {},
@@ -286,6 +287,22 @@ export const init: {
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+const applySearch = (
+  model: Model,
+  ctx: PageContext,
+  route: Route,
+  search: string,
+): PageReturn<Model, Message> => {
+  const trimmed = Str.trim(search);
+  const text = trimmed === "" ? undefined : { text: trimmed };
+  const archived = model.includeArchived ? { archived: "1" as const } : undefined;
+  const path = BrowserRoutes.print(
+    BrowserRoutes.PriceList({ params: { ws: route.ws }, search: { ...text, ...archived } }),
+  );
+  const next = { model: { ...model, search: trimmed } };
+  return path === ctx.path ? next : { ...next, outMessage: Intent_.navigate(path) };
+};
+
 const listHandlers = (
   model: Model,
   ctx: PageContext,
@@ -304,16 +321,13 @@ const listHandlers = (
 
     ChangedSearch: ({ value }) => ({ model: { ...model, search: value } }),
 
-    SubmittedSearch: () => {
-      const trimmed = Str.trim(model.search);
-      const text = trimmed === "" ? undefined : { text: trimmed };
-      const archived = model.includeArchived ? { archived: "1" as const } : undefined;
-      const path = BrowserRoutes.print(
-        BrowserRoutes.PriceList({ params: { ws: route.ws }, search: { ...text, ...archived } }),
-      );
-      const next = { model: { ...model, search: trimmed } };
-      return path === ctx.path ? next : { ...next, outMessage: Intent_.navigate(path) };
-    },
+    SubmittedSearch: () => applySearch(model, ctx, route, model.search),
+    // The list follows the URL, so clearing an applied search applies at once; clearing
+    // unsubmitted text only empties the field.
+    ClearedSearch: () =>
+      committedSearch === ""
+        ? { model: { ...model, search: "" } }
+        : applySearch(model, ctx, route, ""),
 
     ToggledIncludeArchived: ({ checked }) => {
       const nextItems = Remote.load(model.items);
@@ -527,6 +541,17 @@ const viewPriceListToolbar = (
         }
       >
         <div class={"relative max-w-sm flex-1 basis-60"}>
+          <SearchInput
+            name={"text"}
+            value={model.search}
+            placeholder={tr.t("priceList.search")}
+            clearLabel={tr.t("common.action.clearSearch")}
+            onClear={send(Message.ClearedSearch())}
+            ariaLabel={tr.t("priceList.search")}
+            inputClassName={"pl-[34px]"}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
+          />
+          {/* Both are positioned, so the icon must come later to paint over the field. */}
           <span
             class={
               "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
@@ -534,14 +559,6 @@ const viewPriceListToolbar = (
           >
             <Icon name={"search"} size={16} />
           </span>
-          <SearchInput
-            name={"text"}
-            value={model.search}
-            placeholder={tr.t("priceList.search")}
-            ariaLabel={tr.t("priceList.search")}
-            inputClassName={"pl-[34px]"}
-            onInput={(value) => send(Message.ChangedSearch({ value }))}
-          />
         </div>
         <Button label={tr.t("common.action.search")} type={"submit"} />
       </form>

@@ -2162,6 +2162,15 @@ const viewExpenseList = (
       )}
       <div data-slot={"rec-toolbar"} class={"flex flex-wrap items-center justify-between gap-3"}>
         <div class={"relative max-w-sm flex-1 basis-60"}>
+          <SearchInput
+            value={model.search}
+            placeholder={tr.t("expenses.list.search")}
+            clearLabel={tr.t("common.action.clearSearch")}
+            ariaLabel={tr.t("expenses.list.search")}
+            inputClassName={"pl-[34px]"}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
+          />
+          {/* Both are positioned, so the icon must come later to paint over the field. */}
           <span
             class={
               "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
@@ -2169,13 +2178,6 @@ const viewExpenseList = (
           >
             <Icon name={"search"} size={16} />
           </span>
-          <SearchInput
-            value={model.search}
-            placeholder={tr.t("expenses.list.search")}
-            ariaLabel={tr.t("expenses.list.search")}
-            inputClassName={"pl-[34px]"}
-            onInput={(value) => send(Message.ChangedSearch({ value }))}
-          />
         </div>
         <div class={"flex flex-wrap items-center gap-1.5"}>
           <ToggleChip
