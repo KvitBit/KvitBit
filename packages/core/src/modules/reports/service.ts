@@ -59,7 +59,13 @@ import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore, type CoreStoreShape, StoreUnavailable } from "../../store/CoreStore";
 import * as Compute from "./compute";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
-import { buildTaxExport, type EpoQuery, epoContext, resolveTaxQuery } from "./epo";
+import {
+  buildTaxExport,
+  type EpoQuery,
+  epoContext,
+  resolveTaxQuery,
+  settleSubjectType,
+} from "./epo";
 import {
   type ExportRow,
   ExportsRepo,
@@ -475,7 +481,8 @@ const taxExport = Effect.fnUntraced(function* (
   const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
   const query = yield* resolveTaxQuery(q);
   const data = yield* orUnavailable(store.transaction(readTaxData(source, workspaceId, query)));
-  return buildTaxExport(epoContext(query, data));
+  const settled = yield* settleSubjectType(q, query, data.taxpayer);
+  return buildTaxExport(epoContext(settled, data));
 });
 
 const XML_CONTENT_TYPE = "application/xml; charset=utf-8";

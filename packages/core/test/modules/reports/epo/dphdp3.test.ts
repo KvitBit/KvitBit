@@ -11,7 +11,12 @@ const dp3 = (options: Omit<Parameters<typeof vatExport>[0], "form">) =>
 const record = (xml: string, name: string): ReadonlyMap<string, string> =>
   vety(xml, name)[0] ?? new Map();
 
-const euSupplier = (dic: string) => ({ contactId: null, name: "Supplier GmbH", dic });
+const euSupplier = (dic: string) => ({
+  contactId: null,
+  name: "Supplier GmbH",
+  dic,
+  country: null,
+});
 
 describe("DPHDP3 VAT return", () => {
   test("reports 21 % and 12 % output against domestic input", () => {
@@ -137,6 +142,25 @@ describe("DPHDP3 VAT return", () => {
       dan_zocelk: "11166",
       odp_zocelk: "11166",
     });
+  });
+
+  test("a self-assessed Expense of unknown origin lands on no row and blocks", () => {
+    const { xml, view, errors } = dp3({
+      expenses: [
+        expense(1, {
+          supplier: null,
+          buckets: [bucket("reverse_charge", "0", "1000", "0")],
+          selfAssessed: [bucket("standard", "21", "1000", "210")],
+        }),
+      ],
+    });
+    expect(errors).toEqual([]);
+    expect(single(xml)("Veta1")).toEqual({});
+    expect(single(xml)("Veta4")).toEqual({});
+    expect(view.warnings).toEqual([
+      { code: "unknown_supplier_origin", severity: "error", subject: "FA-1" },
+    ]);
+    expect(view.blocked).toBe(true);
   });
 
   test("supplies without Czech output tax go to Veta2 by buyer", () => {

@@ -197,6 +197,7 @@ export const records = {
   "reports.tax.invalid.not_supported": "This filing type isn't available for the chosen form.",
   "reports.tax.invalid.monthly_for_legal_person":
     "Legal entities file the control statement monthly. Choose a month.",
+  "reports.tax.invalid.natural_person_form": "Only a natural person files the income tax return.",
   "reports.tax.invalid.tax_export_blocked":
     "Fix the errors under Checks before you download the file.",
   "reports.tax.expenseMode": "Expenses",

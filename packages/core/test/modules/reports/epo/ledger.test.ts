@@ -94,19 +94,19 @@ describe("purchases", () => {
   test("self-assessed VAT: EU services, EU goods, domestic reverse charge", () => {
     const rows = [
       expense(1, {
-        supplier: { contactId: null, name: "Cloud Ltd", dic: "IE6388047V" },
+        supplier: { contactId: null, name: "Cloud Ltd", dic: "IE6388047V", country: null },
         currency: EUR,
         fx: fx("25"),
         buckets: [bucket("reverse_charge", "0", "40", "0")],
         selfAssessed: [bucket("standard", "21", "40", "8.4", "210")],
       }),
       expense(2, {
-        supplier: { contactId: null, name: "Teile GmbH", dic: "DE123456789" },
+        supplier: { contactId: null, name: "Teile GmbH", dic: "DE123456789", country: null },
         buckets: [bucket("exempt_intra_eu_goods", "0", "5000", "0")],
         selfAssessed: [bucket("standard", "21", "5000", "1050")],
       }),
       expense(3, {
-        supplier: { contactId: null, name: "Stavba s.r.o.", dic: "CZ11111111" },
+        supplier: { contactId: null, name: "Stavba s.r.o.", dic: "CZ11111111", country: null },
         buckets: [bucket("reverse_charge", "0", "20000", "0")],
         selfAssessed: [bucket("standard", "21", "20000", "4200")],
       }),
@@ -122,7 +122,8 @@ describe("purchases", () => {
       ["eu", false],
       ["eu", true],
       ["domestic", false],
-      ["eu", false],
+      // No VAT ID and no saved Contact: the state is unknown, not guessed.
+      ["unknown", false],
     ]);
     const [cloud] = purchases;
     expect(cloud?.selfAssessedStandard.base.pipe(s)).toBe("1000");
@@ -130,6 +131,43 @@ describe("purchases", () => {
     expect(cloud?.selfAssessedStandard.deductible.pipe(s)).toBe("210");
     expect(cloud?.standard.base.pipe(s)).toBe("0");
     expect(total(purchases, (p) => p.selfAssessedStandard.vat).pipe(s)).toBe("5481");
+  });
+
+  test("the supplier's state: VAT prefix, else the saved Contact's country, else a DIČ's digits", () => {
+    const supplier = (dic: string | null, country: string | null) =>
+      expense(1, { supplier: { contactId: null, name: "S", dic, country } });
+    const rows = [
+      supplier(null, "US"),
+      supplier("6388047V", "IE"),
+      supplier("XI123456789", "GB"),
+      supplier("12345678", null),
+      supplier("1234567890123", null),
+      supplier(null, null),
+    ];
+    expect(
+      EffectArray.map(purchasesOf(rows, NOV, payer), (p) => [p.supplier.origin, p.supplier.vatId]),
+    ).toEqual([
+      ["third_country", null],
+      ["eu", { country: "IE", number: "6388047V" }],
+      ["eu", { country: "XI", number: "123456789" }],
+      ["domestic", { country: "CZ", number: "12345678" }],
+      // Too long for a DIČ and no Contact: not taken as Czech.
+      ["unknown", { country: "CZ", number: "1234567890123" }],
+      ["unknown", null],
+    ]);
+  });
+
+  test("a non-payer self-assesses nothing", () => {
+    const row = expense(1, {
+      supplier: { contactId: null, name: "Cloud Ltd", dic: "IE6388047V", country: "IE" },
+      buckets: [bucket("reverse_charge", "0", "100", "0")],
+      selfAssessed: [bucket("standard", "21", "100", "21")],
+    });
+    const [p] = purchasesOf([row], NOV, () => "non_vat_payer");
+    expect(p?.selfAssessedStandard.vat.pipe(s)).toBe("0");
+    const [identified] = purchasesOf([row], NOV, () => "identified_person");
+    expect(identified?.selfAssessedStandard.vat.pipe(s)).toBe("21");
+    expect(identified?.selfAssessedStandard.deductible.pipe(s)).toBe("0");
   });
 
   test("a missing supplier document number falls back to the Expense id", () => {

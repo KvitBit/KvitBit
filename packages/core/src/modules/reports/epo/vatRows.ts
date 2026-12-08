@@ -2,6 +2,8 @@
  * Which ledger rows the VAT return (DPHDP3) and the control statement (DPHKH1) report, shared so
  * KH section C reconciles with the return: ř.40/41 and B2+B3 cover the same purchases.
  */
+import type { TaxExportWarning } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import { roundAt } from "../../../engines/decimal";
 import type { EpoAmounts, EpoInputLine, EpoPurchase, EpoSale } from "./ledger";
@@ -20,6 +22,16 @@ export const hasOutput = (s: EpoSale): boolean => hasAmounts(s.standard) || hasA
 /** A purchase whose VAT the Workspace self-assesses (DPHDP3 ř.3-13, KH A2/B1). */
 export const hasSelfAssessed = (p: EpoPurchase): boolean =>
   hasAmounts(p.selfAssessedStandard) || hasAmounts(p.selfAssessedReduced);
+
+/** One blocking check per self-assessed purchase whose supplier's state is unknown. */
+export const unknownOrigins = (
+  purchases: ReadonlyArray<EpoPurchase>,
+): ReadonlyArray<TaxExportWarning> =>
+  EffectArray.flatMap(purchases, (p) =>
+    p.supplier.origin === "unknown" && hasSelfAssessed(p)
+      ? [{ code: "unknown_supplier_origin", severity: "error", subject: p.label }]
+      : [],
+  );
 
 /** A purchase whose domestic input VAT is claimed as a deduction (DPHDP3 ř.40/41, KH B2/B3). */
 export const claimsInput = (p: EpoPurchase): boolean =>

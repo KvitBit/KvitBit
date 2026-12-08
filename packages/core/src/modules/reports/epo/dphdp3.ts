@@ -17,6 +17,7 @@ import {
   claimsSelfAssessed,
   hasSelfAssessed,
   taxpayerRecord,
+  unknownOrigins,
 } from "./vatRows";
 import { epoDate, integerText, nonZero, roundWhole, veta, type XmlElement } from "./xml";
 
@@ -46,8 +47,11 @@ const PLATCE: Readonly<Record<TaxRegime, string>> = {
 /** Self-assessed purchases by the Veta1 rows they land on. */
 type Channel = "eu_goods" | "eu_services" | "domestic" | "third_country";
 
-const channelOf = (p: EpoPurchase): Channel => {
-  if (p.supplier.origin !== "eu") return p.supplier.origin;
+/** Null for a supplier of unknown state: it lands on no row and blocks the export. */
+const channelOf = (p: EpoPurchase): Channel | null => {
+  const { origin } = p.supplier;
+  if (origin === "unknown") return null;
+  if (origin !== "eu") return origin;
   return p.goods ? "eu_goods" : "eu_services";
 };
 
@@ -148,7 +152,10 @@ const exemptRows = (sales: ReadonlyArray<EpoSale>): ReadonlyArray<Row> => [
 /** Veta4 rows ř.40/41 and ř.43/44 (deduction in full, §75 in proportion) and ř.46, their sum. */
 const deductionRows = (purchases: ReadonlyArray<EpoPurchase>) => {
   const domestic = EffectArray.filter(purchases, claimsInput);
-  const selfAssessed = EffectArray.filter(purchases, claimsSelfAssessed);
+  const selfAssessed = EffectArray.filter(
+    purchases,
+    (p) => claimsSelfAssessed(p) && channelOf(p) !== null,
+  );
   const deductions = [
     row(
       "odp_tuz23_nar",
@@ -241,6 +248,6 @@ export const dphdp3: EpoBuilder = (ctx) => {
       amountLine("vat_payable", totals.payable),
       amountLine("excess_deduction", totals.excess),
     ],
-    warnings: [],
+    warnings: unknownOrigins(ctx.purchases),
   };
 };

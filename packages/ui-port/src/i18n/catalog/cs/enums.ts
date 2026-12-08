@@ -176,9 +176,12 @@ export const enums = {
   "enum.taxWarning.reverse_charge_code_assumed":
     "Kód předmětu plnění v režimu přenesení daňové povinnosti byl doplněn odhadem. Zkontrolujte ho v EPO.",
   "enum.taxWarning.missing_supplier_document_number": "Náklad nemá číslo dokladu dodavatele.",
-  "enum.taxWarning.missing_eu_vat_id": "Odběratel z EU nemá DIČ pro DPH, plnění v hlášení chybí.",
+  "enum.taxWarning.missing_eu_vat_id": "Odběratel z EU nemá DIČ pro DPH. Doplňte ho u kontaktu.",
   "enum.taxWarning.invalid_eu_vat_id":
-    "DIČ odběratele z EU nejde do souhrnného hlášení uvést (české, příliš dlouhé nebo XI u služeb), plnění v hlášení chybí.",
+    "DIČ odběratele z EU nejde do souhrnného hlášení uvést (české, příliš dlouhé nebo XI u služeb). Opravte ho u kontaktu.",
+  "enum.taxWarning.unknown_supplier_origin":
+    "U nákladu v režimu přenesení daňové povinnosti nejde určit zemi dodavatele. Doplňte DIČ s kódem státu nebo vyberte uložený kontakt.",
+  "enum.taxWarning.subject_type_mismatch": "Typ osoby neodpovídá právní formě firmy. Upravte ho.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Před odesláním doplňte v EPO kód CZ-NACE, počet měsíců činnosti, zálohy a odpočty.",
   "enum.taxWarning.dpfo_year_unsupported":

@@ -33,6 +33,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
+import { ContactsRepo, ContactsRepoMemory } from "../../src/modules/contacts/repo";
 import {
   DocumentFixtures,
   DocumentPayments,
@@ -131,6 +132,7 @@ const layer = ReportsSourceLive.pipe(
       WorkspacesRepoMemory,
       DeliveriesRepoMemory,
       ShareLinksRepoMemory,
+      ContactsRepoMemory,
     ),
   ),
 );
@@ -415,6 +417,30 @@ describe("ReportsSourceLive", () => {
               }),
             ),
           );
+          // The saved supplier Contact gives the Expense's supplier its country.
+          yield* store.transaction(
+            Effect.flatMap(ContactsRepo, (repo) =>
+              repo.insert({
+                id: SUPPLIER_CONTACT,
+                workspaceId: WORKSPACE_A,
+                revision: 1,
+                roles: ["supplier"],
+                name: "Dodavatel s.r.o.",
+                ico: "27074358",
+                dic: "CZ27074358",
+                legalForm: null,
+                address: { street: null, city: null, postalCode: null, country: "SK" },
+                billingEmails: [],
+                phone: null,
+                note: null,
+                defaults: { reminderPolicy: { mode: "inherit" } },
+                registryFetchedAt: null,
+                archivedAt: null,
+                createdAt: "2026-11-23T09:00:00.000Z",
+                updatedAt: "2026-11-23T09:00:00.000Z",
+              }),
+            ),
+          );
 
           return {
             ids: { draft, inv, early, credited, cn, cancelled, proforma, fi, eur, other, expense },
@@ -545,6 +571,7 @@ describe("ReportsSourceLive", () => {
     ).toEqual([[ids.expense, WORKSPACE_A, IsoDate.make("2026-11-22"), EUR]]);
     expect(rateOf(r.expenses[0]?.fx)).toBe("25.125");
     expect(r.expenses[0]?.supplier).toHaveProperty("dic");
+    expect(r.expenses[0]?.supplier?.country).toBe("SK");
     expect(r.expensesB).toEqual([]);
     expect(r.incomplete).toBe(1);
     expect(r.incompleteB).toBe(0);
@@ -649,6 +676,7 @@ describe("ReportsSourceLive", () => {
           ShareLinksRepoMemory,
           ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
           WorkspacesRepoMemory,
+          ContactsRepoMemory,
         ),
       ),
     );

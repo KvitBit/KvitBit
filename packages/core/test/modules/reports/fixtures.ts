@@ -157,7 +157,12 @@ export const expense: {
       id: expenseId(n),
       workspaceId: WORKSPACE_A,
       supplierDocumentNumber: `FA-${n}`,
-      supplier: { contactId: contactId(9), name: "Dodavatel a.s.", dic: "CZ87654321" },
+      supplier: {
+        contactId: contactId(9),
+        name: "Dodavatel a.s.",
+        dic: "CZ87654321",
+        country: "CZ",
+      },
       category: "software",
       tags: [],
       issuedOn: IsoDate.make("2026-11-08"),

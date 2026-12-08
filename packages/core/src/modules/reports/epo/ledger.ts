@@ -10,7 +10,7 @@ import * as Fn from "effect/Function";
 import { HUNDRED, roundAt, sumAll, ZERO } from "../../../engines/decimal";
 import { CZK, taxableBucketsCzk, toCzk } from "../compute";
 import type { ReportDocument, ReportExpense, StoredFx } from "../source";
-import { type Origin, originOf, parseVatId, type VatId } from "./party";
+import { czechDicNumber, type Origin, originOf, parseVatId, type VatId } from "./party";
 import type { EpoPeriod } from "./period";
 
 export interface EpoAmounts {
@@ -22,6 +22,13 @@ export interface EpoParty {
   readonly name: string;
   readonly vatId: VatId | null;
   readonly origin: Origin;
+}
+
+/** A supplier whose state neither its VAT ID nor its saved Contact tells is `unknown`. */
+export interface EpoSupplier {
+  readonly name: string;
+  readonly vatId: VatId | null;
+  readonly origin: Origin | "unknown";
 }
 
 export interface EpoSale {
@@ -58,7 +65,7 @@ export interface EpoPurchase {
   readonly label: string;
   readonly supplierDocumentNumber: string | null;
   readonly taxPoint: IsoDate;
-  readonly supplier: EpoParty;
+  readonly supplier: EpoSupplier;
   /** Intra-EU acquisition of goods (an `exempt_intra_eu_goods` line) rather than services. */
   readonly goods: boolean;
   /** Domestic input VAT the supplier charged. */
@@ -166,29 +173,21 @@ const inputLine = (
   return { base, vat, deductible: claims ? deductibleShare(vat, e.deductiblePercent) : ZERO };
 };
 
-/**
- * Where the supplier sits: by its VAT prefix; without a VAT ID an Expense with self-assessed
- * VAT is taken as EU (EU services are the common case), any other as domestic.
- */
-const supplierOrigin = (vatId: VatId | null, e: ReportExpense): Origin => {
-  if (vatId !== null) return originOf(vatId.country);
-  return e.selfAssessed.length > 0 ? "eu" : "domestic";
-};
-
 const toPurchase = (e: ReportExpense, regime: TaxRegime): EpoPurchase => {
-  const vatId = parseVatId(e.supplier?.dic ?? null, "CZ");
   const claims = regime === "vat_payer";
+  // A non-payer owes no self-assessed VAT (the VAT summary's rule, compute.ts expenseVat).
+  const selfAssessed = regime === "non_vat_payer" ? [] : e.selfAssessed;
   return {
     id: e.id,
     label: e.supplierDocumentNumber ?? e.id,
     supplierDocumentNumber: e.supplierDocumentNumber,
     taxPoint: e.taxPoint,
-    supplier: { name: e.supplier?.name ?? "", vatId, origin: supplierOrigin(vatId, e) },
+    supplier: supplierOf(e),
     goods: EffectArray.some(e.totals.buckets, (b) => b.treatment === "exempt_intra_eu_goods"),
     standard: inputLine(e, e.totals.buckets, "standard", claims),
     reduced: inputLine(e, e.totals.buckets, "reduced", claims),
-    selfAssessedStandard: inputLine(e, e.selfAssessed, "standard", claims),
-    selfAssessedReduced: inputLine(e, e.selfAssessed, "reduced", claims),
+    selfAssessedStandard: inputLine(e, selfAssessed, "standard", claims),
+    selfAssessedReduced: inputLine(e, selfAssessed, "reduced", claims),
     limitGross: abs(toCzk(e.totals.gross.amount, e.currency, e.fx)),
     proportional: e.deductiblePercent < 100,
   };
@@ -227,3 +226,20 @@ export const total: {
   <A>(rows: ReadonlyArray<A>, pick: (row: A) => BigDecimal.BigDecimal): BigDecimal.BigDecimal =>
     sumAll(EffectArray.map(rows, pick)),
 );
+
+/**
+ * Where the supplier sits: a VAT ID's state prefix, else the saved Contact's country. A bare
+ * number without a Contact counts as a Czech DIČ only when it has a DIČ's 1-10 digits; with
+ * neither the state is `unknown` (a self-assessed Expense then blocks the VAT forms).
+ */
+const supplierOf = (e: ReportExpense): EpoSupplier => {
+  const country = e.supplier?.country ?? null;
+  const vatId = parseVatId(e.supplier?.dic ?? null, country ?? "CZ");
+  return { name: e.supplier?.name ?? "", vatId, origin: supplierOrigin(vatId, country) };
+};
+
+const supplierOrigin = (vatId: VatId | null, country: string | null): EpoSupplier["origin"] => {
+  if (vatId === null) return country === null ? "unknown" : originOf(country);
+  const guessedCzech = country === null && vatId.country === "CZ";
+  return guessedCzech && czechDicNumber(vatId) === null ? "unknown" : originOf(vatId.country);
+};

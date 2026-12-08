@@ -203,6 +203,8 @@ export const records = {
   "reports.tax.invalid.not_supported": "Tento typ podání pro zvolený formulář nepřipravíme.",
   "reports.tax.invalid.monthly_for_legal_person":
     "Právnické osoby podávají kontrolní hlášení měsíčně. Zvolte měsíc.",
+  "reports.tax.invalid.natural_person_form":
+    "Přiznání k dani z příjmů fyzických osob podává jen fyzická osoba.",
   "reports.tax.invalid.tax_export_blocked":
     "Soubor nejde stáhnout, dokud neopravíte chyby v kontrolách.",
   "reports.tax.expenseMode": "Výdaje",

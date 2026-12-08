@@ -8,7 +8,14 @@ import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Order from "effect/Order";
 import { czk } from "../compute";
-import { type EpoAmounts, type EpoParty, type EpoPurchase, type EpoSale, total } from "./ledger";
+import {
+  type EpoAmounts,
+  type EpoParty,
+  type EpoPurchase,
+  type EpoSale,
+  type EpoSupplier,
+  total,
+} from "./ledger";
 import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model";
 import { clip, czechDicNumber } from "./party";
 import { periodAttrs } from "./period";
@@ -19,6 +26,7 @@ import {
   hasOutput,
   hasSelfAssessed,
   taxpayerRecord,
+  unknownOrigins,
 } from "./vatRows";
 import { amount2, epoDate, nonZero, veta, type XmlAttr, type XmlElement } from "./xml";
 
@@ -28,7 +36,9 @@ const LIMIT = BigDecimal.fromBigInt(10_000n);
 const overLimit = (row: { readonly limitGross: BigDecimal.BigDecimal }) =>
   BigDecimal.isGreaterThan(row.limitGross, LIMIT);
 
-const dicOf = (party: EpoParty) => czechDicNumber(party.vatId);
+type Party = EpoParty | EpoSupplier;
+
+const dicOf = (party: Party) => czechDicNumber(party.vatId);
 
 interface Dated {
   readonly taxPoint: string;
@@ -148,7 +158,7 @@ interface WithDic<A> {
 }
 
 /** Rows whose counterparty has a Czech DIČ (`kept`), and the rest (`missing`). */
-const splitByDic = <A>(rows: ReadonlyArray<A>, party: (row: A) => EpoParty) => ({
+const splitByDic = <A>(rows: ReadonlyArray<A>, party: (row: A) => Party) => ({
   kept: EffectArray.flatMap(rows, (row): ReadonlyArray<WithDic<A>> => {
     const dic = dicOf(party(row));
     return dic === null ? [] : [{ row, dic }];
@@ -159,14 +169,14 @@ const splitByDic = <A>(rows: ReadonlyArray<A>, party: (row: A) => EpoParty) => (
 const rowsOf = <A>(items: ReadonlyArray<WithDic<A>>): ReadonlyArray<A> =>
   EffectArray.map(items, (w) => w.row);
 
-const domesticOnly = <A>(rows: ReadonlyArray<A>, party: (row: A) => EpoParty) =>
+const domesticOnly = <A>(rows: ReadonlyArray<A>, party: (row: A) => Party) =>
   EffectArray.filter(rows, (row) => party(row).origin === "domestic");
 
 const buyer = (s: EpoSale) => s.buyer;
 const supplier = (p: EpoPurchase) => p.supplier;
 
 /** Itemised when over the limit with a Czech DIČ; the rest is aggregated. */
-const itemisedOrNot = (row: { readonly limitGross: BigDecimal.BigDecimal }, party: EpoParty) =>
+const itemisedOrNot = (row: { readonly limitGross: BigDecimal.BigDecimal }, party: Party) =>
   overLimit(row) && dicOf(party) !== null;
 
 /** A1 (§92a issued), A4 and A5 with their DIČ warnings. */
@@ -189,26 +199,39 @@ const salesPlan = (sales: ReadonlyArray<EpoSale>) => {
   };
 };
 
-const missingNumber = (p: EpoPurchase): ReadonlyArray<TaxExportWarning> =>
-  p.supplierDocumentNumber === null
-    ? [{ code: "missing_supplier_document_number", severity: "warning", subject: p.label }]
-    : [];
+/**
+ * B1 and B2 need the supplier's own number (metodika 2024: no internal number stands in);
+ * A2 may leave `c_evid_dd` blank.
+ */
+const missingNumber =
+  (severity: TaxExportWarning["severity"]) =>
+  (p: EpoPurchase): ReadonlyArray<TaxExportWarning> =>
+    p.supplierDocumentNumber === null
+      ? [{ code: "missing_supplier_document_number", severity, subject: p.label }]
+      : [];
+
+const fromAbroad = (p: EpoPurchase) =>
+  p.supplier.origin === "eu" || p.supplier.origin === "third_country";
 
 /** A2 (received from abroad), B1 (§92a received), B2 and B3 with their warnings. */
 const purchasesPlan = (purchases: ReadonlyArray<EpoPurchase>) => {
   const selfAssessed = EffectArray.filter(purchases, hasSelfAssessed);
-  const a2Rows = EffectArray.filter(selfAssessed, (p) => p.supplier.origin !== "domestic");
+  const a2Rows = EffectArray.filter(selfAssessed, fromAbroad);
   const b1Rows = splitByDic(domesticOnly(selfAssessed, supplier), supplier);
   const claimed = EffectArray.filter(purchases, claimsInput);
   const large = splitByDic(EffectArray.filter(claimed, overLimit), supplier);
-  const listed = [...a2Rows, ...rowsOf(b1Rows.kept), ...rowsOf(large.kept)];
   return {
     a2: a2Rows,
     b1: b1Rows.kept,
     b2: large.kept,
     b3: EffectArray.filter(claimed, (p) => !itemisedOrNot(p, p.supplier)),
     warnings: [
-      ...EffectArray.flatMap(listed, missingNumber),
+      ...EffectArray.flatMap(a2Rows, missingNumber("warning")),
+      ...EffectArray.flatMap(
+        [...rowsOf(b1Rows.kept), ...rowsOf(large.kept)],
+        missingNumber("error"),
+      ),
+      ...unknownOrigins(selfAssessed),
       ...EffectArray.map(b1Rows.missing, (p) => missingDic(p, "error")),
       // B3 holds only documents up to the limit: a larger claim needs the supplier's DIČ.
       ...EffectArray.map(large.missing, (p) => missingDic(p, "error")),

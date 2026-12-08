@@ -199,7 +199,7 @@ describe("DPHSHV", () => {
     ]);
   });
 
-  test("leaves out an EU supply whose buyer has no VAT ID and warns", () => {
+  test("blocks an EU supply whose buyer has no VAT ID, leaving it out of the rows", () => {
     const { view, xml } = shExport([
       goods(1, null, "SK", "100"),
       services(2, "SK2020123456", "SK", "50"),
@@ -207,7 +207,7 @@ describe("DPHSHV", () => {
     expect(xsdErrors(xml, "DPHSHV")).toEqual([]);
     expect(rowsOf(xml)).toEqual([expect.objectContaining({ k_stat: "SK", k_pln_eu: "3" })]);
     expect(view.warnings).toEqual([
-      { code: "missing_eu_vat_id", severity: "warning", subject: "2026-0001" },
+      { code: "missing_eu_vat_id", severity: "error", subject: "2026-0001" },
     ]);
   });
 
@@ -227,6 +227,23 @@ describe("DPHSHV", () => {
       ["invalid_eu_vat_id", "2026-0002"],
       ["invalid_eu_vat_id", "2026-0004"],
     ]);
+  });
+
+  test("goods follow the buyer's VAT ID (XI from a GB address); services the buyer's seat", () => {
+    const { view, xml } = shExport([
+      goods(1, "XI123456789", "GB", "100"),
+      // A GB buyer's service is not an EU service (§9(1)): DPHDP3 ř.26, not the list.
+      services(2, "XI123456789", "GB", "100"),
+      goods(3, "US123456", "US", "100"),
+    ]);
+    expect(xsdErrors(xml, "DPHSHV")).toEqual([]);
+    expect(rowsOf(xml)).toEqual([
+      expect.objectContaining({ k_stat: "XI", c_vat: "123456789", k_pln_eu: "0" }),
+    ]);
+    expect(EffectArray.map(view.warnings, (w) => [w.code, w.severity, w.subject])).toEqual([
+      ["invalid_eu_vat_id", "error", "2026-0003"],
+    ]);
+    expect(view.blocked).toBe(true);
   });
 
   test("continues on a new page after 99 rows", () => {

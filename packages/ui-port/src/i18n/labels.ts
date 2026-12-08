@@ -361,6 +361,8 @@ const ENUM_KEYS: EnumKeys = {
     missing_supplier_document_number: "enum.taxWarning.missing_supplier_document_number",
     missing_eu_vat_id: "enum.taxWarning.missing_eu_vat_id",
     invalid_eu_vat_id: "enum.taxWarning.invalid_eu_vat_id",
+    unknown_supplier_origin: "enum.taxWarning.unknown_supplier_origin",
+    subject_type_mismatch: "enum.taxWarning.subject_type_mismatch",
     dpfo_year_unsupported: "enum.taxWarning.dpfo_year_unsupported",
     dpfo_accrual_basis: "enum.taxWarning.dpfo_accrual_basis",
     dpfo_complete_in_epo: "enum.taxWarning.dpfo_complete_in_epo",

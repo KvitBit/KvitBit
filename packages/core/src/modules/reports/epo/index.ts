@@ -11,6 +11,7 @@ import type {
   TaxExportWarning,
   TaxFilingType,
   TaxForm,
+  TaxSubjectType,
 } from "@kvitbit/domain/contract";
 import { Invalid } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -25,7 +26,7 @@ import { dphkh1 } from "./dphkh1";
 import { dphshv } from "./dphshv";
 import { purchasesOf, salesOf } from "./ledger";
 import type { EpoBuilder, EpoContext, EpoIncome, EpoQuery } from "./model";
-import { taxpayerDic } from "./party";
+import { subjectTypeOf, taxpayerDic } from "./party";
 import { periodLabel, periodOf } from "./period";
 import { epoDocument } from "./xml";
 
@@ -82,12 +83,22 @@ const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   if (q.filingType !== undefined && !FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
   }
-  // §101e: only a natural person on quarterly VAT may file the control statement quarterly.
-  if (q.form === "DPHKH1" && q.subjectType === "P" && q.quarter !== undefined) {
-    issues.push({ path: "quarter", reason: "monthly_for_legal_person" });
+  if (q.form === "DPFDP7" && q.subjectType === "P") {
+    issues.push({ path: "subjectType", reason: "natural_person_form" });
   }
+  issues.push(...quarterlyKhIssues(q.form, q.subjectType, q.quarter));
   return issues;
 };
+
+// §101e: only a natural person on quarterly VAT may file the control statement quarterly.
+const quarterlyKhIssues = (
+  form: TaxForm,
+  subjectType: TaxSubjectType | undefined,
+  quarter: number | undefined,
+): ReadonlyArray<QueryIssue> =>
+  form === "DPHKH1" && subjectType === "P" && quarter !== undefined
+    ? [{ path: "quarter", reason: "monthly_for_legal_person" }]
+    : [];
 
 const toIssue = (i: QueryIssue) => ({
   path: [i.path],
@@ -112,6 +123,29 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
     expenseMode: q.expenseMode ?? "flat_60",
   };
   return query;
+});
+
+/**
+ * The person type once the taxpayer is read: the requested one, else what the Issuing Entity's
+ * legal form shows, else F. DPFDP7 is always F. The quarterly control statement check runs
+ * again on an inferred P.
+ */
+export const settleSubjectType = Effect.fn("settleSubjectType")(function* (
+  request: TaxExportQuery,
+  query: EpoQuery,
+  taxpayer: ReportTaxpayer | null,
+) {
+  if (query.form === "DPFDP7") return query;
+  const subjectType =
+    request.subjectType ?? subjectTypeOf(taxpayer?.legalForm ?? null) ?? query.subjectType;
+  const [first, ...rest] = quarterlyKhIssues(
+    query.form,
+    subjectType,
+    query.period.quarter ?? undefined,
+  );
+  if (first !== undefined) return yield* toInvalid(first, rest);
+  const settled: EpoQuery = { ...query, subjectType };
+  return settled;
 });
 
 /** What the service reads for one export. */
@@ -184,6 +218,10 @@ export const commonWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning>
   const warnings: Array<TaxExportWarning> = [];
   if (taxpayerDic(ctx.taxpayer) === null) {
     warnings.push({ code: "missing_taxpayer_dic", severity: "error" });
+  }
+  const shown = subjectTypeOf(ctx.taxpayer.legalForm);
+  if (shown !== null && shown !== ctx.query.subjectType) {
+    warnings.push({ code: "subject_type_mismatch", severity: "error" });
   }
   if (!FORM_REGIMES[ctx.query.form].has(ctx.regime)) {
     warnings.push({ code: "not_vat_payer", severity: "warning" });

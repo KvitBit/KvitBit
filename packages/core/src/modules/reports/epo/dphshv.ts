@@ -36,10 +36,6 @@ interface ShRow {
 // `c_rad` has two digits, so rows run 1-99 on each `por_c_stran` page.
 const ROWS_PER_PAGE = 99;
 
-const reportable = (sale: EpoSale): boolean =>
-  sale.buyer.origin === "eu" &&
-  !(BigDecimal.isZero(sale.euGoods) && BigDecimal.isZero(sale.reverseCharge));
-
 // VIES takes another member state's VAT ID (`c_vat` at most 12 characters); `XI` (Northern
 // Ireland) covers goods only.
 const acceptsVatId = (vatId: VatId | null, code: SupplyCode): vatId is VatId =>
@@ -49,11 +45,16 @@ const acceptsVatId = (vatId: VatId | null, code: SupplyCode): vatId is VatId =>
   vatId.number.length <= 12 &&
   !(code === "3" && vatId.country === "XI");
 
+/**
+ * What the sale reports: goods (code 0) whenever it has an intra-EU goods line, since §64 is
+ * decided by the buyer's EU VAT ID (also `XI`, a GB address); a service (code 3) only to a buyer
+ * seated in another member state (§9(1)), the test DPHDP3 ř.21 uses too.
+ */
 const candidatesOf = (sale: EpoSale): ReadonlyArray<readonly [SupplyCode, BigDecimal.BigDecimal]> =>
   EffectArray.filter(
     [
       ["0", sale.euGoods],
-      ["3", sale.reverseCharge],
+      ["3", sale.buyer.origin === "eu" ? sale.reverseCharge : ZERO],
     ] as const,
     ([, amount]) => !BigDecimal.isZero(amount),
   );
@@ -90,7 +91,7 @@ const toRow = (group: EffectArray.NonEmptyReadonlyArray<Supply>): ShRow => {
 
 /** Rows grouped by (state, VAT number, code), sorted the same way. */
 const shRows = (sales: ReadonlyArray<EpoSale>): ReadonlyArray<ShRow> => {
-  const supplies = EffectArray.flatMap(EffectArray.filter(sales, reportable), suppliesOf);
+  const supplies = EffectArray.flatMap(sales, suppliesOf);
   const groups = EffectArray.groupBy(
     supplies,
     (s) => `${s.country}\u0000${s.number}\u0000${s.code}`,
@@ -109,13 +110,13 @@ const vetaR = (row: ShRow, index: number): XmlElement =>
     ["pln_hodnota", integerText(row.value)],
   ]);
 
+/** Blocks: the return still reports the supply (ř.20/21), so the list may not leave it out. */
 const missingVatId = (sale: EpoSale): ReadonlyArray<TaxExportWarning> =>
-  reportable(sale) &&
   EffectArray.some(candidatesOf(sale), ([code]) => !acceptsVatId(sale.buyer.vatId, code))
     ? [
         {
           code: sale.buyer.vatId === null ? "missing_eu_vat_id" : "invalid_eu_vat_id",
-          severity: "warning",
+          severity: "error",
           subject: sale.label,
         },
       ]

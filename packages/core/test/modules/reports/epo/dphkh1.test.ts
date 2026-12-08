@@ -9,7 +9,12 @@ const kh = (options: Omit<Parameters<typeof vatExport>[0], "form">) =>
   vatExport({ form: "DPHKH1", ...options });
 
 const B2C = { dic: null, ico: null, country: "CZ" };
-const supplierWith = (dic: string | null) => ({ contactId: null, name: "Dodavatel", dic });
+const supplierWith = (dic: string | null, country: string | null = null) => ({
+  contactId: null,
+  name: "Dodavatel",
+  dic,
+  country,
+});
 /** 10,000 CZK incl. VAT exactly. */
 const AT_LIMIT = bucket("standard", "21", "8264.46", "1735.54");
 
@@ -150,7 +155,8 @@ describe("DPHKH1 control statement", () => {
           selfAssessed: [bucket("standard", "21", "40000", "8400")],
         }),
         expense(3, {
-          supplier: supplierWith(null),
+          // A saved Austrian Contact without a VAT ID.
+          supplier: supplierWith(null, "AT"),
           supplierDocumentNumber: null,
           buckets: [bucket("reverse_charge", "0", "200", "0")],
           selfAssessed: [bucket("reduced", "12", "200", "24")],
@@ -185,6 +191,39 @@ describe("DPHKH1 control statement", () => {
       ["missing_supplier_document_number", expenseId(3)],
       ["reverse_charge_code_assumed", undefined],
     ]);
+  });
+
+  test("blocks a self-assessed Expense of unknown origin and B1/B2 rows without the supplier's number", () => {
+    const { view, xml, errors } = kh({
+      expenses: [
+        expense(1, {
+          supplier: supplierWith(null),
+          buckets: [bucket("reverse_charge", "0", "100", "0")],
+          selfAssessed: [bucket("standard", "21", "100", "21")],
+        }),
+        expense(2, {
+          supplier: supplierWith("CZ87654321"),
+          supplierDocumentNumber: null,
+          buckets: [bucket("reverse_charge", "0", "40000", "0")],
+          selfAssessed: [bucket("standard", "21", "40000", "8400")],
+        }),
+        expense(3, {
+          supplier: supplierWith("CZ87654321"),
+          supplierDocumentNumber: null,
+          buckets: [bucket("standard", "21", "20000", "4200")],
+        }),
+      ],
+    });
+    expect(errors).toEqual([]);
+    // The unknown supplier lands in neither A2 nor B1.
+    expect(records(xml)("VetaA2")).toEqual([]);
+    expect(EffectArray.map(view.warnings, (w) => [w.code, w.severity, w.subject])).toEqual([
+      ["missing_supplier_document_number", "error", expenseId(2)],
+      ["missing_supplier_document_number", "error", expenseId(3)],
+      ["unknown_supplier_origin", "error", "FA-1"],
+      ["reverse_charge_code_assumed", "warning", undefined],
+    ]);
+    expect(view.blocked).toBe(true);
   });
 
   test("names only an EU supplier's VAT ID in A2", () => {

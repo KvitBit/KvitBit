@@ -37,7 +37,7 @@ const TAXPAYER = {
   phone: null,
 };
 
-const seed = (withTaxpayer: boolean) =>
+const seed = (withTaxpayer: boolean, legalForm: string | null = null) =>
   Effect.flatMap(ReportsSourceFake, (fake) =>
     fake.seed({
       documents: [document(1), document(2, { taxPoint: IsoDate.make("2026-10-30") })],
@@ -49,17 +49,22 @@ const seed = (withTaxpayer: boolean) =>
           regime: "vat_payer",
         },
       ],
-      taxpayers: withTaxpayer ? [{ workspaceId: WORKSPACE_A, ...TAXPAYER }] : [],
+      taxpayers: withTaxpayer ? [{ workspaceId: WORKSPACE_A, ...TAXPAYER, legalForm }] : [],
     }),
   );
 
 const NOV: TaxExportQuery = { form: "DPHDP3", year: 2026, month: 11, office: "451" };
 
-const preview = (caller: Caller, q: TaxExportQuery = NOV, withTaxpayer = true) =>
+const preview = (
+  caller: Caller,
+  q: TaxExportQuery = NOV,
+  withTaxpayer = true,
+  legalForm: string | null = null,
+) =>
   run(
     caller,
     Effect.andThen(
-      seed(withTaxpayer),
+      seed(withTaxpayer, legalForm),
       Effect.flatMap(Reports, (r) => r.taxExportPreview(caller, q)),
     ),
   );
@@ -134,6 +139,43 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
     expect(error).toMatchObject({
       _tag: "Invalid",
       issues: [{ path: ["month"], params: { reason: "month_or_quarter" } }],
+    });
+  });
+
+  test("the person type follows the legal form unless chosen; a mismatch blocks", async () => {
+    const quarterKh: TaxExportQuery = { form: "DPHKH1", year: 2026, quarter: 4, office: "451" };
+    const [inferred, chosenF, sro] = await Promise.all([
+      preview(member("owner"), quarterKh, true, "112"),
+      preview(member("owner"), { ...NOV, subjectType: "F" }, true, "s.r.o."),
+      preview(member("owner"), NOV, true, "s.r.o."),
+    ]);
+    const error = Exit.isFailure(inferred)
+      ? inferred.cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
+      : undefined;
+    expect(error).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ path: ["quarter"], params: { reason: "monthly_for_legal_person" } }],
+    });
+    expect(Exit.isSuccess(chosenF) && chosenF.value).toMatchObject({
+      blocked: true,
+      warnings: [{ code: "subject_type_mismatch", severity: "error" }],
+    });
+    expect(Exit.isSuccess(sro) && sro.value).toMatchObject({ blocked: false, warnings: [] });
+  });
+
+  test("the income tax return is a natural person's only", async () => {
+    const exit = await preview(member("owner"), {
+      form: "DPFDP7",
+      year: 2025,
+      office: "451",
+      subjectType: "P",
+    });
+    const error = Exit.isFailure(exit)
+      ? exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined)
+      : undefined;
+    expect(error).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ path: ["subjectType"], params: { reason: "natural_person_form" } }],
     });
   });
 

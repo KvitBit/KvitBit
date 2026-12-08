@@ -8,6 +8,7 @@ import {
   parseVatId,
   splitPersonName,
   splitStreet,
+  subjectTypeOf,
   taxpayerDic,
   vatTaxpayerAttrs,
 } from "../../../../src/modules/reports/epo/party";
@@ -25,6 +26,24 @@ const TAXPAYER: ReportTaxpayer = {
   email: "jan@example.cz",
   phone: "+420 777 123 456",
 };
+
+describe("subject type from the legal form", () => {
+  test("ARES codes and common names; null when the form shows neither", () => {
+    const shown = (legalForm: string | null) => subjectTypeOf(legalForm);
+    expect(shown("101")).toBe("F");
+    expect(shown("107")).toBe("F");
+    expect(shown("112")).toBe("P");
+    expect(shown("121")).toBe("P");
+    expect(shown("s.r.o.")).toBe("P");
+    expect(shown("Společnost s ručením omezeným")).toBe("P");
+    expect(shown("a. s.")).toBe("P");
+    expect(shown("Fyzická osoba podnikající")).toBe("F");
+    expect(shown("OSVČ")).toBe("F");
+    expect(shown("")).toBeNull();
+    expect(shown(null)).toBeNull();
+    expect(shown("Legal form")).toBeNull();
+  });
+});
 
 describe("VAT identifiers", () => {
   test("splits the state prefix from the number and strips separators", () => {

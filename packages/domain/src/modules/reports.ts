@@ -169,8 +169,10 @@ export const TaxExportWarningCode = Schema.Literals([
   "missing_counterparty_dic", // KH: a document over 10,000 CZK whose counterparty has no DIČ
   "reverse_charge_code_assumed", // KH A1/B1: kod_pred_pl defaulted, check it in EPO
   "missing_supplier_document_number", // KH: an Expense without the supplier's number
-  "missing_eu_vat_id", // SH: an EU supply whose buyer has no VAT ID, left out
-  "invalid_eu_vat_id", // SH: a buyer VAT ID VIES cannot take (Czech, too long, XI services), left out
+  "missing_eu_vat_id", // SH: an EU supply whose buyer has no VAT ID (blocks)
+  "invalid_eu_vat_id", // SH: a buyer VAT ID VIES cannot take (Czech, too long, XI services) (blocks)
+  "unknown_supplier_origin", // DPH/KH: a self-assessed Expense whose supplier's state is unknown (blocks)
+  "subject_type_mismatch", // the chosen person type contradicts the Issuing Entity's legal form (blocks)
   "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only (blocks)
   "dpfo_accrual_basis", // §7 income counted by issue date, not by payment
   "dpfo_complete_in_epo", // CZ-NACE, months of activity, advances and deductions are entered in EPO
@@ -269,7 +271,8 @@ export class Reports extends Context.Service<
     ) => Effect.Effect<TaxExportView, Invalid | Unavailable | Forbidden>;
     /**
      * The EPO XML file (UTF-8, `application/xml`) for MOJE daně "Načíst ze souboru"
-     * (report.export). Invalid{tax_export.blocked} when the preview has an `error` warning.
+     * (report.export). Invalid{request.malformed, reason `tax_export_blocked`} when the preview has
+     * an `error` warning.
      */
     readonly taxExportFile: (
       caller: Caller,

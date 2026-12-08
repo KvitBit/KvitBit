@@ -75,6 +75,7 @@ const INVALID_REASONS = [
   "four_digits",
   "not_supported",
   "monthly_for_legal_person",
+  "natural_person_form",
   "tax_export_blocked",
 ] as const;
 

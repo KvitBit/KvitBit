@@ -178,9 +178,13 @@ export const enums = {
   "enum.taxWarning.reverse_charge_code_assumed":
     "The reverse charge supply code was assumed. Check it in EPO.",
   "enum.taxWarning.missing_supplier_document_number": "An expense has no supplier document number.",
-  "enum.taxWarning.missing_eu_vat_id": "An EU buyer has no VAT ID, so the supply is left out.",
+  "enum.taxWarning.missing_eu_vat_id": "An EU buyer has no VAT ID. Add it to the contact.",
   "enum.taxWarning.invalid_eu_vat_id":
-    "The EU buyer's VAT ID can't go into the EC sales list (Czech, too long, or XI for services), so the supply is left out.",
+    "The EU buyer's VAT ID can't go into the EC sales list (Czech, too long, or XI for services). Fix it on the contact.",
+  "enum.taxWarning.unknown_supplier_origin":
+    "A reverse-charge expense doesn't show the supplier's country. Add its VAT ID with the country prefix or pick a saved contact.",
+  "enum.taxWarning.subject_type_mismatch":
+    "The person type doesn't match the business's legal form. Change it to match.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Before you submit, fill in the CZ-NACE code, months of activity, advances and deductions in EPO.",
   "enum.taxWarning.dpfo_year_unsupported":

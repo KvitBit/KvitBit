@@ -18,6 +18,12 @@ const TRADE_NAME_SEPARATOR = /\s+[-–—]\s+|,/u;
 const WHITESPACE_RUN = /\s+/u;
 const WHITESPACE = /\s/gu;
 const NOT_PHONE = /[^0-9+]/gu;
+// ARES právní forma: 100-109 are natural persons in business, other codes legal entities.
+const ARES_CODE = /^[0-9]{3}$/u;
+const ARES_NATURAL_PERSON = /^10[0-9]$/u;
+const NATURAL_PERSON_NAME = /fyzick|natural person|sole trader|osvč/iu;
+const LEGAL_ENTITY_NAME =
+  /s\.\s?r\.\s?o|a\.\s?s\.|v\.\s?o\.\s?s|k\.\s?s\.|z\.\s?s\.|o\.\s?p\.\s?s|z\.\s?ú\.|společnost|družstvo|spolek|nadace|ústav|gmbh|ltd|inc\b|llc|limited/iu;
 
 /** EU member states by VAT prefix (Greece is `EL`; `XI` is Northern Ireland for goods). */
 export const EU_VAT_PREFIXES: ReadonlySet<string> = new Set([
@@ -233,3 +239,14 @@ export const dpfoTaxpayerAttrs: {
     ...contactAttrs(taxpayer),
   ],
 );
+
+/**
+ * The person type the Issuing Entity's legal form shows: an ARES code (`101` F, `112` P) or a
+ * name (`s.r.o.`, `Akciová společnost`, `Fyzická osoba`). Null when it shows neither.
+ */
+export const subjectTypeOf = (legalForm: string | null): TaxSubjectType | null => {
+  const form = EffectString.trim(legalForm ?? "");
+  if (ARES_CODE.test(form)) return ARES_NATURAL_PERSON.test(form) ? "F" : "P";
+  if (NATURAL_PERSON_NAME.test(form)) return "F";
+  return LEGAL_ENTITY_NAME.test(form) ? "P" : null;
+};
