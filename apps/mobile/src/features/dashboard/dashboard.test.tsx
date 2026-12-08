@@ -529,15 +529,10 @@ describe("DashboardContent", () => {
       accessibilityLabel?: string;
       onPress?: () => void;
     }>(tree, "Pressable");
-    Option.getOrUndefined(
-      Arr.findFirst(pressables, (p) => p.props.testID === "dashboard-action-new-invoice"),
-    )?.props.onPress?.();
-    Option.getOrUndefined(
-      Arr.findFirst(pressables, (p) => p.props.testID === "dashboard-action-capture-expense"),
-    )?.props.onPress?.();
-    Option.getOrUndefined(
-      Arr.findFirst(pressables, (p) => p.props.testID === "dashboard-action-add-contact"),
-    )?.props.onPress?.();
+    // Create actions live in the tab dock's "+" menu, not on the Dashboard.
+    expect(
+      Arr.filter(pressables, (p) => Str.startsWith("dashboard-action-")(p.props.testID ?? "")),
+    ).toEqual([]);
     Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => p.props.accessibilityLabel === "Unpaid"),
     )?.props.onPress?.();
@@ -545,13 +540,7 @@ describe("DashboardContent", () => {
       Arr.findFirst(pressables, (p) => p.props.accessibilityLabel === "Overdue"),
     )?.props.onPress?.();
 
-    expect(Arr.map(visited, (r) => r._tag)).toEqual([
-      "DocumentNew",
-      "ExpenseCapture",
-      "Contact",
-      "Reports",
-      "Reports",
-    ]);
+    expect(Arr.map(visited, (r) => r._tag)).toEqual(["Reports", "Reports"]);
     const report: Route = {
       _tag: "Reports",
       ws: baseWorkspace.slug,

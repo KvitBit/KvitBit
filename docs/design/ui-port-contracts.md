@@ -1019,7 +1019,7 @@ app/
   (public)/sign-in.tsx  sign-up.tsx  check-email.tsx  auth/[kind]/[token].tsx  reset-password.tsx
   (public)/invite/[token].tsx         consent/[consentId].tsx
   onboarding.tsx  account/[tab].tsx
-  w/[ws]/(tabs)/_layout.tsx           M3 navigation bar: Home, Documents, Expenses, Contacts, More; "+" FAB menu
+  w/[ws]/(tabs)/_layout.tsx           floating dock: Home, Documents, Expenses, More; "+" Create menu
   w/[ws]/(tabs)/index.tsx             Dashboard
   w/[ws]/(tabs)/documents/index.tsx   documents/[id].tsx  documents/[id]/edit.tsx  documents/new.tsx
   w/[ws]/(tabs)/expenses/index.tsx    expenses/capture.tsx  expenses/[id].tsx
@@ -1156,7 +1156,7 @@ export type ShareMsg =
 | Behaviour | switching replaces the route with the same section in the new Workspace when it exists (Documents stays Documents), else its Dashboard; open forms with unsaved edits ask to discard first (`Confirm "shell.discardChanges"`) |
 | States | session loading (splash with cached theme), offline chip, capture queue badge (count of non-`Done` jobs, error tone when any is `Blocked`), "No access" for a foreign slug |
 | Web | navigation rail or drawer (expanded), top app bar with switcher, Ctrl/Cmd+K |
-| Mobile | M3 navigation bar (Home, Documents, Expenses, Contacts, More), "+" FAB menu: New Invoice, From template, Snap receipt, Record payment; switcher at the top of More |
+| Mobile | floating Split Dock (`MOBILE_NAV`: Home, Documents, Expenses, More) lifted 8 dp above the bottom inset, with a 60×60 `primary` "+" Create button beside it; scroll screens pad their content by the dock clearance. The "+" menu opens upward: New invoice, From template (Templates list), Snap receipt, Record payment (unpaid issued documents), Add contact. It is gated by Workspace write access, so accountants and closed Workspaces see no "+". It closes on outside tap, Android back, "×" or a tab switch. The switcher stays at the top of More, and Contacts heads More's Workspace group |
 | Mobile ids | M18 (More tab) |
 | Flows | 2.3, 1.10 |
 

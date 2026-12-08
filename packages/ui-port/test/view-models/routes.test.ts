@@ -10,6 +10,7 @@ import * as Str from "effect/String";
 
 import {
   activeSection,
+  MOBILE_NAV,
   matchShortcut,
   Route,
   type RouteBase,
@@ -292,6 +293,11 @@ describe("navigation", () => {
   test("active section per platform", () => {
     expect(activeSection(doc, "web")).toEqual(Option.some("documents"));
     expect(activeSection(report, "mobile")).toEqual(Option.some("more"));
+    // Contacts has no dock button on mobile; it lives under More.
+    expect(activeSection(decode({ _tag: "Contacts", ws: "acme", query: {} }), "mobile")).toEqual(
+      Option.some("more"),
+    );
+    expect(MOBILE_NAV).toEqual(["dashboard", "documents", "expenses", "more"]);
     expect(activeSection(decode({ _tag: "More", ws: "acme" }), "web")).toEqual(
       Option.some("settings"),
     );

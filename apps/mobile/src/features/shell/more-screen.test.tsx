@@ -57,13 +57,18 @@ describe("more-model", () => {
     }
   });
 
-  test("hiddenTabItems builds workspace-scoped routes for Templates, Price List, and Reports", () => {
+  test("hiddenTabItems builds workspace-scoped routes for Contacts, Templates, Price List, and Reports", () => {
     const items = hiddenTabItems({
       ws: WorkspaceSlug.make("acme"),
       now: DateTime.toDateUtc(DateTime.makeUnsafe("2026-06-01T12:00:00Z")),
     });
-    expect(Arr.map(items, (i) => i.id)).toEqual(["templates", "priceList", "reports"]);
-    expect(items[2]?.route).toEqual({
+    expect(Arr.map(items, (i) => i.id)).toEqual(["contacts", "templates", "priceList", "reports"]);
+    expect(items[0]?.route).toEqual({
+      _tag: "Contacts",
+      ws: WorkspaceSlug.make("acme"),
+      query: {},
+    });
+    expect(items[3]?.route).toEqual({
       _tag: "Reports",
       ws: WorkspaceSlug.make("acme"),
       report: "revenue",
@@ -146,7 +151,12 @@ describe("MoreScreen", () => {
     const brandingRow = Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => p.props.testID === "more-settings-branding"),
     );
+    const contactsRow = Option.getOrUndefined(
+      Arr.findFirst(pressables, (p) => p.props.testID === "more-nav-contacts"),
+    );
     expect(templatesRow).toBeDefined();
+    contactsRow?.props.onPress?.();
+    expect(pushed).toContain("/w/acme/contacts");
     expect(brandingRow).toBeDefined();
     templatesRow?.props.onPress?.();
     brandingRow?.props.onPress?.();
@@ -162,7 +172,13 @@ describe("MoreScreen", () => {
       options: { href?: unknown; hidden?: boolean; tabBarButton?: () => unknown };
     }>(tree, "TabScreen");
 
-    for (const name of ["templates", "price-list", "reports", "settings", "account"]) {
+    expect(
+      Arr.map(
+        Arr.filter(tabs, (screen) => screen.props.options.tabBarButton === undefined),
+        (screen) => screen.props.name,
+      ),
+    ).toEqual(["index", "documents", "expenses", "more"]);
+    for (const name of ["contacts", "templates", "price-list", "reports", "settings", "account"]) {
       const tab = Option.getOrUndefined(
         Arr.findFirst(tabs, (screen) => screen.props.name === name),
       );

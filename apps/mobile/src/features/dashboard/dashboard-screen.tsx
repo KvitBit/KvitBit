@@ -1,16 +1,11 @@
-import type {
-  DashboardView,
-  ReportKind,
-  WorkspaceSlug,
-  WorkspaceSummary,
-} from "@kvitbit/domain/contract";
+import type { DashboardView, ReportKind, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useFocusEffect } from "expo-router";
-import { Camera, FilePlus2, MailPlus, UserPlus } from "lucide-react-native";
+import { FilePlus2, MailPlus, UserPlus } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -18,7 +13,6 @@ import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import {
   Banner,
-  Button,
   Card,
   type Choice,
   DashboardOverviewSkeleton,
@@ -68,7 +62,6 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
   const { t } = useI18n();
   const { workspace, isWide, onNavigate } = props;
   const ws = workspace.slug;
-  const writable = canWriteWorkspace(workspace);
   const openReport = (report: ReportKind) =>
     onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
   const periodChoices: ReadonlyArray<Choice<DashboardPeriodPreset>> = useMemo(
@@ -113,7 +106,6 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
         choices={periodChoices}
         onChange={props.onSelectPreset}
       />
-      {writable && <QuickActions ws={ws} onNavigate={onNavigate} />}
       <DashboardOverview
         state={props.dashboard}
         onRetry={props.onRetryDashboard}
@@ -200,51 +192,6 @@ function GettingStarted({
           />
         )}
       </Card>
-    </Section>
-  );
-}
-
-function QuickActions({
-  ws,
-  onNavigate,
-}: {
-  readonly ws: WorkspaceSlug;
-  readonly onNavigate: (route: Route) => void;
-}) {
-  const { t, local } = useI18n();
-  return (
-    <Section
-      title={local({
-        cs: "Rychlé akce",
-        en: "Quick actions",
-        pl: "Szybkie akcje",
-        sk: "Rýchle akcie",
-        uk: "Швидкі дії",
-        vi: "Thao tác nhanh",
-      })}
-    >
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          label={t("shell.fab.newInvoice")}
-          icon={FilePlus2}
-          onPress={() => onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
-          testID="dashboard-action-new-invoice"
-        />
-        <Button
-          kind="tonal"
-          label={t("shell.fab.snapReceipt")}
-          icon={Camera}
-          onPress={() => onNavigate({ _tag: "ExpenseCapture", ws })}
-          testID="dashboard-action-capture-expense"
-        />
-        <Button
-          kind="outlined"
-          label={t("dashboard.quick.addContact")}
-          icon={UserPlus}
-          onPress={() => onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
-          testID="dashboard-action-add-contact"
-        />
-      </View>
     </Section>
   );
 }

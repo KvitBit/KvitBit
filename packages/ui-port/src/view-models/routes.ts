@@ -757,14 +757,8 @@ export const WEB_NAV: ReadonlyArray<NavSection> = [
   "settings",
 ];
 
-/** Mobile M3 navigation bar (screen 06): Home, Documents, Expenses, Contacts, More. */
-export const MOBILE_NAV: ReadonlyArray<NavSection> = [
-  "dashboard",
-  "documents",
-  "expenses",
-  "contacts",
-  "more",
-];
+/** Mobile navigation dock (screen 06): Home, Documents, Expenses, More. Contacts lives under More. */
+export const MOBILE_NAV: ReadonlyArray<NavSection> = ["dashboard", "documents", "expenses", "more"];
 
 /** Text key of a section's navigation label. */
 export const navLabelKey = (section: NavSection): `shell.nav.${NavSection}` =>

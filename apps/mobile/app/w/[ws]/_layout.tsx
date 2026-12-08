@@ -1,16 +1,23 @@
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
-import { MOBILE_NAV, type NavSection, navLabelKey } from "@kvitbit/ui-port/view-models";
+import { MOBILE_NAV, type NavSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { Redirect, router, Tabs, useLocalSearchParams, useUnstableGlobalHref } from "expo-router";
-import { FileText, House, Menu, Receipt, Users } from "lucide-react-native";
-import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { FileText, House, Menu, Receipt } from "lucide-react-native";
+import { useEffect, useMemo, useState } from "react";
+import { Keyboard, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ExpenseCaptureRuntime } from "../../../src/features/expenses/expense-capture-runtime";
 import { useCaptureQueueSummary } from "../../../src/features/expenses/use-expense-capture";
 import { AdaptiveWorkspaceNav } from "../../../src/features/shell/adaptive-nav";
-import { TabBarIcon, TabBarLabel } from "../../../src/features/shell/tab-bar-item";
+import { type DockTab, FloatingTabBar } from "../../../src/features/shell/floating-tab-bar";
+import {
+  DOCK_ROUTE,
+  dockGeometry,
+  dockLabelKey,
+} from "../../../src/features/shell/floating-tab-bar-model";
 import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
@@ -24,102 +31,96 @@ import { RemoteView } from "../../../src/ui/remote-view";
 import { Screen } from "../../../src/ui/screen";
 import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
+import { TabBarClearance } from "../../../src/ui/tab-bar-clearance";
 import { lastWorkspace } from "../../../src/workspace/last-workspace";
 import { WorkspaceProvider } from "../../../src/workspace/workspace-provider";
 
-/** Tab route per mobile navigation section (screen 06); the rest are hidden tab routes. */
-const TAB_ROUTE: Readonly<Partial<Record<NavSection, string>>> = {
-  dashboard: "index",
-  documents: "documents",
-  expenses: "expenses",
-  contacts: "contacts",
-  more: "more",
-};
-const TAB_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
+const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   dashboard: House,
   documents: FileText,
   expenses: Receipt,
-  contacts: Users,
   more: Menu,
 };
-const HIDDEN = ["templates", "price-list", "reports", "settings", "account"] as const;
+// Routes without a dock button, reached from More, deep links or other screens.
+const HIDDEN = ["contacts", "templates", "price-list", "reports", "settings", "account"] as const;
+
+/** True while the software keyboard is up; the dock hides so it never rides on the keyboard. */
+function useKeyboardVisible(): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setVisible(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return visible;
+}
+
+function useDockTabs(): ReadonlyArray<DockTab> {
+  const { t } = useI18n();
+  const captureSummary = useCaptureQueueSummary();
+  return useMemo(
+    () =>
+      Arr.filterMap(MOBILE_NAV, (section) => {
+        const route = DOCK_ROUTE[section];
+        const icon = DOCK_ICON[section];
+        if (route === undefined || icon === undefined) return Result.failVoid;
+        const badge =
+          section === "expenses"
+            ? { count: captureSummary.pendingCount, blocked: captureSummary.hasBlocked }
+            : undefined;
+        return Result.succeed({ route, icon, label: t(dockLabelKey(section)), badge });
+      }),
+    [t, captureSummary.pendingCount, captureSummary.hasBlocked],
+  );
+}
+
+const hideTabBar = () => null;
 
 export function WorkspaceTabs() {
   const theme = useTheme();
-  const { t } = useI18n();
-  const captureSummary = useCaptureQueueSummary();
   const { isWide, isExpanded } = useWindowSizeClass();
+  const keyboardVisible = useKeyboardVisible();
+  const geometry = dockGeometry(useSafeAreaInsets());
+  const tabs = useDockTabs();
+  const docked = !(isWide || keyboardVisible);
   return (
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
       {isWide && <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} />}
-      <View className="min-w-0 flex-1">
-        <Tabs
-          backBehavior="history"
-          screenOptions={{
-            headerShown: false,
-            sceneStyle: { backgroundColor: theme.colors.surface },
-            tabBarActiveTintColor: theme.colors.onSurface,
-            tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
-            tabBarStyle: isWide
-              ? { display: "none" }
-              : {
-                  backgroundColor: theme.colors.surfaceContainer,
-                  borderTopColor: theme.colors.outlineVariant,
-                  minHeight: 68,
-                  paddingTop: 6,
-                },
-          }}
-        >
-          {Arr.map(MOBILE_NAV, (section) => {
-            const name = TAB_ROUTE[section];
-            const Glyph = TAB_ICON[section];
-            if (name === undefined || Glyph === undefined) return null;
-            const badge =
-              section === "expenses" && captureSummary.pendingCount > 0
-                ? {
-                    tabBarBadge: captureSummary.pendingCount,
-                    tabBarBadgeStyle: {
-                      backgroundColor: captureSummary.hasBlocked
-                        ? theme.colors.error
-                        : theme.colors.primary,
-                      color: captureSummary.hasBlocked
-                        ? theme.colors.onError
-                        : theme.colors.onPrimary,
-                    },
-                  }
-                : {};
-            const label = t(navLabelKey(section));
-            return (
+      <TabBarClearance.Provider value={docked ? geometry.clearance : 0}>
+        <View className="min-w-0 flex-1">
+          <Tabs
+            backBehavior="history"
+            tabBar={
+              docked
+                ? (props) => <FloatingTabBar {...props} tabs={tabs} geometry={geometry} />
+                : hideTabBar
+            }
+            screenOptions={{
+              headerShown: false,
+              sceneStyle: { backgroundColor: theme.colors.surface },
+            }}
+          >
+            {Arr.map(tabs, (tab) => (
+              <Tabs.Screen key={tab.route} name={tab.route} options={{ title: tab.label }} />
+            ))}
+            {Arr.map(HIDDEN, (name) => (
               <Tabs.Screen
-                key={section}
+                key={name}
                 name={name}
                 options={{
-                  title: label,
-                  tabBarIcon: ({ focused, size }) => (
-                    <TabBarIcon icon={Glyph} focused={focused} size={size} theme={theme} />
-                  ),
-                  tabBarLabel: ({ focused }) => (
-                    <TabBarLabel label={label} focused={focused} theme={theme} />
-                  ),
-                  ...badge,
+                  // Expo Router redirects away from routes with href: null.
+                  tabBarButton: () => null,
+                  tabBarItemStyle: { display: "none" },
                 }}
               />
-            );
-          })}
-          {Arr.map(HIDDEN, (name) => (
-            <Tabs.Screen
-              key={name}
-              name={name}
-              options={{
-                // Expo Router redirects away from routes with href: null.
-                tabBarButton: () => null,
-                tabBarItemStyle: { display: "none" },
-              }}
-            />
-          ))}
-        </Tabs>
-      </View>
+            ))}
+          </Tabs>
+        </View>
+      </TabBarClearance.Provider>
     </View>
   );
 }
