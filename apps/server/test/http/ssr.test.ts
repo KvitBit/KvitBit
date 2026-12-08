@@ -273,11 +273,11 @@ describe("SSR bundle loader", () => {
 
 describe("SSR session resolution and Phase 2 data preloading", () => {
   test("returns Anonymous without cookie and Unknown when session deps are absent", async () => {
-    const anon = await Effect.runPromise(resolveSsrSession(undefined, emptyDeps));
+    const anon = await Effect.runPromise(resolveSsrSession(undefined, emptyDeps, undefined));
     expect(anon).toEqual({ _tag: "Anonymous" });
 
     const unknown = await Effect.runPromise(
-      resolveSsrSession("better-auth.session=abc", emptyDeps),
+      resolveSsrSession("better-auth.session=abc", emptyDeps, "pl"),
     );
     expect(unknown).toEqual({ _tag: "Unknown" });
   });

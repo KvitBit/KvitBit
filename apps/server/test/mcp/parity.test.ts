@@ -81,7 +81,8 @@ test("the legacy tool names, schemas, and annotations match the published contra
     annotations,
   }));
   const encode = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+  // Re-pinned when LOCALES grew to cs, en, pl, sk, uk, vi (Locale enums, Localized email texts).
   expect(CryptoHasher.hash("sha256", Effect.runSync(encode(snapshot)), "hex")).toBe(
-    "ac7fb2761cd1ed592a5bc5409acf58ce6435d98d4de33df0e2696abceaab6dde",
+    "715d826fc233c33077e4791f306e77ab1d93aa2d18fdb840f38d8f1a446ff719",
   );
 });
