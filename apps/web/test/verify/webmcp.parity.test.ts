@@ -14,6 +14,7 @@ import * as Fiber from "effect/Fiber";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
+import { href, routeFromPath } from "../../src/app/routing";
 import type { ModelContextTool, RunTool } from "../../src/webmcp/context";
 import { mountTools } from "../../src/webmcp/tools";
 import { DEMO_WORKSPACE } from "../support";
@@ -147,5 +148,16 @@ test("kvitbit_navigate opens every developer doc and site page, and nothing else
     await expect(navigate.execute({ path: "/cli" })).rejects.toBeDefined();
   } finally {
     await stop();
+  }
+});
+
+test("every kvitbit_navigate target is a real web route", () => {
+  for (const path of [
+    ...Arr.map(WEBMCP_SITE_PAGES, (page) => page.path),
+    ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
+  ]) {
+    const route = routeFromPath(path);
+    expect({ path, route: route._tag }).not.toEqual({ path, route: "Error" });
+    expect(href(route)).toBe(path);
   }
 });

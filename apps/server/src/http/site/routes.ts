@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  CARDDAV_ROOT,
   DOC_PAGES,
   type DocPage,
   MCP_PATH,
@@ -101,7 +102,7 @@ const apiCatalog = (origin: string) => ({
       item: [
         { href: origin + API_PREFIX },
         { href: origin + MCP_PATH },
-        { href: `${origin}/dav/` },
+        { href: origin + CARDDAV_ROOT },
       ],
     },
     {
@@ -119,7 +120,7 @@ const apiCatalog = (origin: string) => ({
       describedby: [{ href: origin + serverCardPath, type: cardType }],
     },
     {
-      anchor: `${origin}/dav/`,
+      anchor: origin + CARDDAV_ROOT,
       "service-doc": serviceDoc(origin, DOC_PAGES.carddav),
     },
   ],

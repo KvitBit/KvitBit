@@ -10,8 +10,11 @@ import {
   REST_API_POLICY_PATH,
   REST_API_POLICY_TITLE,
   SOURCE_REPOSITORY_URL,
+  type WebMcpVisibility,
+  webMcpTools,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
+import * as Result from "effect/Result";
 
 /** Public support address; one of the mail forwarder's aliases (`KVITBIT_MAIL_ALIASES`). */
 export const supportEmail = "support@kvitbit.com";
@@ -195,6 +198,14 @@ const linkList = (origin: string, pages: ReadonlyArray<PublicPage>) =>
     "\n",
   );
 
+const webMcpToolNames = (visibility: WebMcpVisibility) =>
+  Arr.join(
+    Arr.filterMap(webMcpTools, (tool) =>
+      tool.visibility === visibility ? Result.succeed(tool.name) : Result.failVoid,
+    ),
+    ", ",
+  );
+
 export const llmsText = (origin: string) => `# Kvitbit
 
 > ${siteDescription}
@@ -233,6 +244,7 @@ ${linkList(origin, sitePages)}
 ## Agent interfaces
 
 - [Remote MCP](${origin}${MCP_PATH}): Streamable HTTP endpoint.
+- [WebMCP](${origin}/docs/webmcp.md): Public tools: ${webMcpToolNames("public")}. Workspace tools after sign-in: ${webMcpToolNames("workspace")}.
 - [REST API](${origin}/api/v1/openapi.json): OpenAPI document.
 - [Webhook payloads](${origin}/api/v1/webhooks.schema.json): JSON Schema of every webhook event.
 - [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md#versioning-and-deprecation)
