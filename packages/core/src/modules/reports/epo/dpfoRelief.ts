@@ -49,6 +49,8 @@ const CHILD_MONTHLY: Readonly<Record<TaxChildOrder, number>> = { 1: 1_267, 2: 1_
 
 const GIFT_MINIMUM = whole(1_000);
 const GIFT_FLOOR_PERCENT = 2;
+// 30 % for 2022-2026 under Act 128/2022 as amended by Act 24/2025; the 2024 form instructions
+// still print 15 %, but the statute governs.
 const GIFT_CAP_PERCENT = 30;
 const SAVINGS_CAP = 48_000;
 const MORTGAGE_CAP = 150_000;
