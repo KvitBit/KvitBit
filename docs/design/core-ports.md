@@ -18,7 +18,7 @@ Terms follow CONTEXT.md. Effect APIs follow `effect@4.1.4` as checked in `docs/r
 ## 0. Shape and packages
 
 ```
- Foldkit web (SSR)    Expo app     MCP server     Public share page
+ Effect UI web (SSR)  Expo app     MCP server     Public share page
         │                 │             │                 │
         └──── HttpApiClient (#20) ──────┤                 │
                                         ▼                 ▼
@@ -41,7 +41,7 @@ Terms follow CONTEXT.md. Effect APIs follow `effect@4.1.4` as checked in `docs/r
 
 | Entry point | Contents | Runtime deps | Consumers |
 |---|---|---|---|
-| `@kvitbit/core/contract` | Branded IDs, input and view `Schema` classes, the five errors (with HTTP status annotations), `Caller` types and edge constructors, `Action` union and the pure `can(caller, action)` policy, `IssueCode` union | `effect` only | apps/server, api contract, ui-port, Foldkit, Expo, tests |
+| `@kvitbit/core/contract` | Branded IDs, input and view `Schema` classes, the five errors (with HTTP status annotations), `Caller` types and edge constructors, `Action` union and the pure `can(caller, action)` policy, `IssueCode` union | `effect` only | apps/server, api contract, ui-port, Effect UI web, Expo, tests |
 | `@kvitbit/core/engines` | `VatMath`, `Numbering`, `PaymentQr`, `StatutoryText`, `Schedules` (pure) | `effect` only | core, ui-port (live totals), tests |
 | `@kvitbit/core` | The nine module services and their live layers, workflows, crons, driven port tags, `PdfRenderer` | `effect`, `@react-pdf/renderer`, `qrcode` | apps/server, cluster runners |
 | `@kvitbit/core/testing` | `TestCore` layer and fake adapters | as above | tests |
@@ -1524,7 +1524,7 @@ MCP tools call the same module methods with `channel: "mcp"`, `scopes` from the 
 
 ### 9.2 ui-port
 
-`packages/ui-port` depends on `@kvitbit/core/contract`, `@kvitbit/core/engines` and `packages/api-contract`, never on `@kvitbit/core`. Its TEA programs (Model, Message, update, Commands) run Commands against an `KvitbitApi` service, which is `HttpApiClient.make(Api)`; Foldkit (web) and Expo (mobile) each provide it with their own fetch layer.
+`packages/ui-port` depends on `@kvitbit/core/contract`, `@kvitbit/core/engines` and `packages/api-contract`, never on `@kvitbit/core`. Its TEA programs (Model, Message, update, Commands) run Commands against an `KvitbitApi` service, which is `HttpApiClient.make(Api)`; Effect UI (web) and Expo (mobile) each provide it with their own fetch layer.
 
 - Views are `Schema` classes, so they serialize across SSR hydration and React Native unchanged.
 - Typed errors arrive as `CoreError` values and become Messages (for example `IssueFailed { error: Invalid }`). `Invalid.issues[].code` are i18n keys rendered by the shared i18n package.

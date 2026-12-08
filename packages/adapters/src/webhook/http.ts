@@ -7,6 +7,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request } from "node:https";
 import type { LookupFunction } from "node:net";
+import { WEBHOOK_TIMEOUT_SECONDS } from "@kvitbit/api-contract";
 import { type OutboundWebhook, WebhookNotAccepted, WebhookRejected } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -16,7 +17,7 @@ import { isForbiddenAddress } from "./address";
 import type { WebhookSenderService } from "./local";
 import { signedHeaders } from "./sign";
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = WEBHOOK_TIMEOUT_SECONDS * 1000;
 const FORBIDDEN_ADDRESS = "forbidden address";
 
 const rejected = (reason: string) => WebhookRejected.make({ reason });

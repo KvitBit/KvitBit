@@ -1,3 +1,5 @@
+import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -48,7 +50,6 @@ const PUBLIC_PATHS = new Set([
   "/privacy",
   "/about",
   "/contact",
-  "/cli",
   "/android",
   "/sign-in",
   "/sign-up",
@@ -56,6 +57,7 @@ const PUBLIC_PATHS = new Set([
   "/reset-password",
   "/oauth/consent",
   "/onboarding",
+  ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
 ]);
 
 const analyticsPathname = (path: string): string => {

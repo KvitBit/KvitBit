@@ -12,11 +12,12 @@
     "typecheck": "bun --bun effect-tsgo tsc@7.1.0-beta -p tsconfig.json --runExternalCode",
     "test": "bun test test",
     "test:suite": ":",
+    "test:docs-parity": "bun test parity",
     "test:altcha": "bun test test/public/altcha.test.ts",
     "test:feedback": "bun test test/feedback",
     "test:runtime": "bun test test/runtime",
     "test:verify": "bun test test/verify test/ssr.smoke.test.ts test/analytics.test.ts",
-    "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts",
+    "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts test/public/docs.parity.test.ts",
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/web"
   },
   "dependencies": {

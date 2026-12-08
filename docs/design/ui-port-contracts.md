@@ -1,8 +1,8 @@
-# ui-port contracts: portable TEA presenters for Foldkit Web and Expo Mobile
+# ui-port contracts: shared contracts for Effect UI web and Expo Mobile
 
 Issue #20. Status: proposed design, ready for review. Owner of this file: envoy `ui-port-contracts`.
 
-This spec defines `packages/ui-port`: the screen state, messages, pure transitions, typed commands, intents, forms, theme state and platform ports that both UI adapters share. `apps/web` (Foldkit 0.171, Effect 4.1 TEA) renders it with `@foldkit/ui` and `@ui-sdk/core`. `apps/mobile` (Expo, React Native, expo-router) renders the same programs with Material 3 components, and the same Expo build ships as the Android APK and the `/app/` PWA. Mobile has full feature parity (user decision 16 in `user-flows.md` section 6).
+This spec defines `packages/ui-port`: the typed API client, theme and style tokens, formatting, i18n, route codec, view-model helpers and form state that both UI adapters share. `apps/web` (Effect UI, ADR 0006) keeps its screen state and transitions in the adapter (`apps/web/src/main.etsx`, `apps/web/src/app/page.ts`) and renders them with the Kvitbit component kit over `@ui-sdk/web` elements and `@ui-sdk/core` behaviours. `apps/mobile` (Expo, React Native, expo-router) uses the same shared contracts with Material 3 components, and the same Expo build ships as the Android APK and the `/app/` PWA. Mobile has full feature parity (user decision 16 in `user-flows.md` section 6).
 
 Inputs, and what each one fixes:
 
@@ -11,18 +11,18 @@ Inputs, and what each one fixes:
 | `docs/design/core-ports.md` (#18), section 9.2 | ui-port depends on `@kvitbit/core/contract`, `@kvitbit/core/engines` and the HttpApi contract only. Views are `Schema` classes. Errors arrive as `CoreError`. `can(caller, action)` hides controls. The editor calls `VatMath.calculate` per keystroke and `preview` debounced. |
 | `docs/design/user-flows.md` | 72 flow headings (1.1 to 10.10) and the mobile screen set M01 to M19. The brief says 62 flows; the file has 72, and section 9 traces all 72. |
 | `screens.md` (screen-by-screen design dir) | The 25 composite screens 01 to 25 that section 8 gives presenters for. |
-| ADR 0001, 0002, 0004 | Foldkit TEA on web, ALTCHA PoW v2 with a native RN solver, the sealed `Caller` and five shared errors. |
+| ADR 0002, 0004, 0006 | Effect UI TEA on web (ADR 0006 supersedes ADR 0001), ALTCHA PoW v2 with a native RN solver, the sealed `Caller` and five shared errors. |
 | Peer agreements with `http-mcp-contracts` (#19) | Routes, headers, pagination, binary transfer, theme endpoints. Section 10 lists them. |
 | User requirement (Material 3 themes) | Custom palettes from Google Material Theme Builder JSON, seed colours, built-in presets, Android Dynamic Color, harmonized `paid`/`proforma`/`overdue` extended colours. Section 4. |
 
-Effect spellings follow `effect@4.1.4` as used in `core-ports.md` (`Context.Service`, `Schema.TaggedError`, `Schema.Literals`). Foldkit spellings follow 0.171 as far as known; section 12 lists every name to confirm during implementation. None of them changes the design.
+Effect spellings follow `effect@4.2.0`, the version the workspace pins (`Context.Service`, `Schema.TaggedError`, `Schema.Literals`). Effect UI names follow the pinned `@effect/ui` snapshot (ADR 0006); section 12 lists them. None of them changes the design.
 
 ---
 
 ## 0. Decisions in one page
 
 1. **One program shape for both adapters.** Every screen is a `Program<Model, Message>` with a pure `update` that returns `Next = { model, commands, intents }`. Commands are named Effects that always end in a Message. Intents are plain data (navigate, toast, confirm) handled by the portable Shell or the router.
-2. **Presenters, not views.** Each program exports `present(model, ctx): ViewModel`, a pure function producing render-ready data: `Text` descriptors (i18n keys and params), formatted money with tabular hints, badges, enabled actions, field errors. Foldkit `view` and React Native components render only the ViewModel. They never read the Model or call the API.
+2. **Pure view-model helpers.** `packages/ui-port` provides pure functions that build render-ready data: `Text` descriptors (i18n keys and params), formatted money with tabular hints, badges, enabled actions, field errors (`src/text.ts`, `src/format/`, `src/view-models/`). Web page views call these helpers from `view(model, ctx, send)` (`apps/web/src/app/page.ts`). Views never call the API; API calls go through Commands.
 3. **Errors are values.** Every Command folds its failure into a `UiError` and then a Message. There is one mapping from wire errors to UI behaviour (section 2.6).
 4. **Server is the authority, engines give instant feedback.** Editors run `VatMath`, `Numbering`, `PaymentQr` and `StatutoryText` locally on each change and replace the local result with the server `preview` when it arrives.
 5. **Pessimistic for money and numbers, optimistic for reversible flags.** Issue, send, cancel, correct, Final Invoice, Payments and Expense saves wait for the server. Lock, archive, share-link create and revoke, and list filter changes update at once and roll back on failure.
@@ -60,7 +60,7 @@ Allowed imports, enforced by `dependency-cruiser` (or ESLint `no-restricted-impo
 
 | Allowed | Forbidden |
 |---|---|
-| `effect` (4.1.4), `@kvitbit/core/contract`, `@kvitbit/core/engines`, `@kvitbit/api-contract` | `@kvitbit/core` (server modules), anything under `react`, `react-native`, `expo*`, `@foldkit/*`, `@ui-sdk/*`, `better-auth*`, DOM lib types (`tsconfig` sets `"lib": ["ES2023"]` with no `DOM`), `@material/material-color-utilities` |
+| `effect` (4.2.0), `@kvitbit/core/contract`, `@kvitbit/core/engines`, `@kvitbit/api-contract` | `@kvitbit/core` (server modules), anything under `react`, `react-native`, `expo*`, `@effect/ui`, `@ui-sdk/*`, `better-auth*`, DOM lib types (`tsconfig` sets `"lib": ["ES2023"]` with no `DOM`), `@material/material-color-utilities` |
 
 `effect` is implied by the brief: core's contract is built on it. The API contract package name is `@kvitbit/api-contract` (`packages/api-contract`), fixed in agreement AG-UI-2. The brief's `@kvitbit/contracts` refers to the same package.
 
@@ -132,7 +132,7 @@ Rules:
 - T1. `update` is total and pure. No `Date.now()`, no random ids, no I/O. Request keys are minted by a Command (`Ids.requestKey`) and arrive in a Message, so a retry reuses the key stored in the Model.
 - T2. Every Command ends in a Message, including failures and cancellation (`Interrupted` is folded into the command's result Message as `UiError.Cancelled`). A screen never waits on a Command that cannot report back.
 - T3. A Command with a `key` supersedes the in-flight Command with the same key (latest wins). Debounced previews, searches and list reloads use keys. Results also carry a sequence number in the Model so a late result from a superseded run is ignored even if an adapter could not interrupt it.
-- T4. Model and Message are Schema codecs. `BigDecimal` encodes as a decimal string, ids stay branded strings. This is what lets Foldkit hydrate SSR state and Expo restore a screen after process death.
+- T4. Model and Message are Schema codecs. `BigDecimal` encodes as a decimal string, ids stay branded strings. This is what lets the web SSR payload (`#kb-state`) carry flags and saved state as JSON, and lets Expo restore a screen after process death.
 - T5. `present` is pure and cheap. It may call engines (VatMath for totals display) but must not allocate commands.
 
 ### 2.2 Messages
@@ -276,7 +276,7 @@ export interface Confirmation {
 
 The Shell answers a confirmation by sending the owning screen `Confirmed { id, input }` or `ConfirmDismissed { id }`. Because the reply is a Message, the screen's `update` stays the only place that decides what happens next.
 
-Rendering: web shows confirmations as `@foldkit/ui` modal dialogs and toasts as an M3 snackbar region with `aria-live="polite"` (errors `assertive`). Mobile shows M3 dialogs (full-screen dialog on compact for `TypeToConfirm`) and an M3 snackbar above the navigation bar. Only one snackbar is visible; the Shell queues the rest and drops duplicates with the same `id`.
+Rendering: web shows confirmations with `Dialog` from `apps/web/src/ui/kit.etsx`, which has an alert-dialog variant. Toasts go in a `ui-toast-region` that shows up to three at once (`apps/web/src/app/shell.etsx`); the Model keeps the last three and does not drop duplicates (`apps/web/src/main.etsx`). Mobile shows M3 dialogs (full-screen dialog on compact for `TypeToConfirm`) and an M3 snackbar above the navigation bar. Only one mobile snackbar is visible; the Shell queues the rest and drops duplicates with the same `id`.
 
 ### 2.6 UiError and the one error mapping
 
@@ -729,7 +729,7 @@ Dynamic colour is read by the `SystemTheme` port on Android (`@pchmn/expo-materi
 
 ### 4.6 Applying the theme
 
-| | Foldkit Web (`apps/web`) | Expo Mobile (`apps/mobile`, APK and PWA) |
+| | Effect UI web (`apps/web`) | Expo Mobile (`apps/mobile`, APK and PWA) |
 |---|---|---|
 | Roles | CSS custom properties `--md-sys-color-<role-kebab>` on `:root` (for example `--md-sys-color-surface-container-high`) | a `MaterialTheme` object (`colors.<role>`) in a React context, read by the M3 component kit and Kvitbit primitives |
 | Extended | `--kb-color-paid`, `--kb-color-on-paid`, `--kb-color-paid-container`, `--kb-color-on-paid-container`, same for `proforma`, `overdue`, `draft` | `extended.paid.color` etc. on the same object |
@@ -745,7 +745,7 @@ WCAG 2.1 AA (PRODUCT.md) is checked in CI for every preset and for the default: 
 
 ## 5. Platform ports
 
-Ports are `Context.Service` tags in `@kvitbit/ui-port/ports`. Their interfaces use only `effect` types and ui-port data types. Each port lists its web (Foldkit), Android (Expo native) and PWA (Expo web export) implementation.
+Ports are `Context.Service` tags defined in `@kvitbit/ui-port` files, for example `KvitbitApi` (`src/api/client.ts`) and `ThemeEngine` (`src/theme/engine.ts`). Their interfaces use only `effect` types and ui-port data types. Each port lists its web (Effect UI, `apps/web`), Android (Expo native) and PWA (Expo web export) implementation.
 
 `UiServices` is the union of every tag below plus `KvitbitApi`. Commands require `UiServices`; tests provide `TestUiServices`.
 
@@ -863,7 +863,7 @@ HEIC photos are uploaded as captured; the server accepts HEIC (AG-UI-1). The And
 | `Clipboard` | `copy(text): Effect<void>` | `navigator.clipboard` | `expo-clipboard` | `navigator.clipboard` |
 | `ShareSheet` | `share({ url, title, text }): Effect<"shared" \| "dismissed" \| "unsupported">` | `navigator.share`, else `unsupported` (presenter falls back to copy) | `Share.share` | `navigator.share` |
 | `ExternalLink` | `open(url)` | `window.open` | `expo-web-browser` / `Linking` | `window.open` |
-| `DeepLinks` | `incoming: Stream<string>`, `initial: Effect<Option<string>>` | Foldkit URL changes | `expo-linking` and Android App Links for `/auth/*`, `/invite/*`, `/s/*` | URL |
+| `DeepLinks` | `incoming: Stream<string>`, `initial: Effect<Option<string>>` | Effect UI router: `Router.subscription` on `BrowserRoutes` (`apps/web/src/main.etsx`); initial URL from `router.location()` (`apps/web/src/entry.ts`) | `expo-linking` and Android App Links for `/auth/*`, `/invite/*`, `/s/*` | URL |
 | `KeyValue` | `get`, `set`, `remove` on string keys; for caches only (last workspace, cached preferences, cached theme) | `localStorage` | `react-native-mmkv` or AsyncStorage | `localStorage` |
 | `CaptureStore` | `load: Effect<ReadonlyArray<CaptureJob>>`, `put(job)`, `remove(id)`; durable, transactional per job | not provided (no queue on web) | SQLite (`expo-sqlite`) table, one row per job | IndexedDB |
 | `Ids` | `requestKey: Effect<RequestKey>` (UUIDv7), `local: Effect<string>` | `crypto.getRandomValues` | `expo-crypto` | web crypto |
@@ -940,42 +940,51 @@ Online capture uses the same protocol with no wait, so there is one code path. W
 
 ## 7. Adapters
 
-### 7.1 Foldkit Web (`apps/web`)
+### 7.1 Effect UI web (`apps/web`)
 
 ```ts
-// apps/web/src/main.ts (sketch; Foldkit names to confirm, section 12)
-import { Runtime } from "foldkit"
-import { AppShell, Routes, toFoldkit } from "@kvitbit/ui-port"
+// apps/web/src/entry.ts, condensed. The file also wires demo fetch, analytics and row activation.
+const state = readBootstrap(document)                          // #kb-state, or None
+const host = Layer.unwrap(Effect.gen(function* () {
+  const router = yield* Router.Router
+  const App = yield* makeBrowserApp(router)                    // wraps makeApp, the Shell Html.component
+  const container = document.querySelector<HTMLDivElement>("#root")
+  if (container === null) return yield* Effect.die("Missing #root for the application")
+  if (Option.isSome(state)) {
+    const { flags, state: saved } = state.value
+    return Layer.effectDiscard(Effect.gen(function* () {
+      const root = yield* HtmlHydrate.hydrateEffect(App, flags, container, saved)
+      yield* root.adopted
+      yield* registerUiSdk
+    }))
+  }
+  yield* registerUiSdk
+  return mountFresh(App, initialFlags, container)
+}))
 
-const app = toFoldkit(AppShell, {
-  view: ShellView,                                  // renders AppShell.present(model) with @foldkit/ui
-  routing: {
-    onUrlChange: (url) => ShellMsg.RouteChanged({ route: Routes.fromPath(url.pathname + url.search, "/") }),
-    onUrlRequest: (req) => ShellMsg.LinkClicked({ req }),
-  },
-})
-
-Runtime.makeApplication({ ...app, container: document.getElementById("root")!, layer: WebUiServices })
+host.pipe(Layer.provide(layers), Layer.launch, Effect.runFork)  // layers include BrowserRouter.layer({ routes: BrowserRoutes })
 ```
 
-`toFoldkit(program, options)` is a thin adapter in `apps/web` (not in ui-port):
+`makeApp` in `apps/web/src/main.etsx` is the Shell. Pages use `definePage` (`apps/web/src/app/page.ts`). The server half is `apps/web/src/entry-server.ts`.
 
-| ui-port concept | Foldkit mapping |
+| ui-port concept | Effect UI web mapping |
 |---|---|
-| `Program.Model`, `Message` Schemas | Foldkit Model and Message Schemas directly (Foldkit is Schema-based) |
-| `update` returning `Next` | Foldkit update returning `[model, commands]`; `Navigate` intents become Foldkit navigation commands (`pushUrl`/`replaceUrl` of `Routes.toPath`); other intents are already handled inside the Shell's update |
-| `Command<Msg>` | Foldkit Command (an Effect producing a Message), run with the `WebUiServices` layer; `key` supersession implemented by a small keyed-fiber map in the adapter |
-| `Subscription<Msg>` | Foldkit subscriptions keyed by `key` |
-| `present(model)` | pure input to view functions; views never read the Model |
-| SSR | Foldkit SSR (experimental, ADR 0001) renders public routes and the signed-in shell. The server runs `init` with flags loaded through `KvitbitApi` using the forwarded cookie, encodes the Model with its Schema into the page, and the client hydrates by decoding it. Public Share Link (screen 04), landing, legal, `/android` and auth pages are always SSR. |
+| `Program.Model`, `Message` Schemas | Schema codecs passed to `Html.component`: the Shell `Model` and `Message` in `apps/web/src/app/root.ts`, page `Model` and `Message` through `definePage`. |
+| `update` returning `Next` | Pages return `PageReturn { model, commands?, outMessage? }` and the Shell applies `outMessage`. The Shell returns `{ model, commands? }`. `applyIntent` in `main.etsx` handles `Navigate`, `Toast`, `SetPrefs`, `ReloadSession` and `SignedOut`. |
+| `Navigate` intent | `navigate(path, replace)` builds a Command that calls `router.navigate` after a same-origin check. Paths come from `href(route)` in `apps/web/src/app/routing.ts`. |
+| `Command<Msg>` | Effect UI `Command`. API calls use `apiCommand` and `defineApiCommand` over `RunApi` (`apps/web/src/app/commands.ts`); browser-only work uses `browserCommand`. |
+| `key` supersession | `RunApi` groups Commands by `name` in the default concurrent mode. A Command that must supersede uses `mode: "switch"` (for example `delayCommand` in `apps/web/src/page/documents/shared.etsx`). `Command.interrupt(RunApi, { name })` stops one explicitly. A page's key includes its path, so leaving the page closes its command scope. |
+| `Subscription<Msg>` | `Subscription.make`, for example the Workspace switcher shortcut in `main.etsx` and `notifications-poll` in `apps/web/src/app/notifications.ts`. Pages declare theirs in `PageDefinition.subscriptions`. |
+| `present(model)` | No `present` function. `view(model, ctx, send)` reads the Model and calls the pure ui-port helpers. |
+| SSR | `HtmlServer.renderToHtml(App, flags)` in `entry-server.ts` renders the page and its `{ flags, state }` payload as `#kb-state`. The server splices the HTML, `<html data-style>` and `#kb-state` into `index.html` (`apps/server/src/http/site/ssr.ts`) and falls back to the plain template after a 2 s timeout or a render error. The browser hydrates when `#kb-state` decodes. |
 
-`WebUiServices` = `KvitbitApi` (`HttpApiClient.make(Api, { baseUrl: "/api/v1" })` over `FetchHttpClient` with `credentials: "same-origin"`), `AuthClient` (Better Auth web client), `RemoteThemeEngine`, and the web column of every port in section 5.
+Services: `WebServicesLive` (`apps/web/src/app/api.ts`) builds the ui-port `Api.layer` over `FetchHttpClient` with the session cookie, and `StartupConfig` caches the startup config. The browser entry provides `RunApi.fromClient` and `Navigate.layer`. Auth calls are same-origin `fetch` requests to `/api/auth/*` without a Better Auth client package. Theme CSS comes from the ui-port `Theme` helpers (`apps/web/src/app/theme.etsx`); the web does not use the `ThemeEngine` port.
 
-Components: views compose `@foldkit/ui` elements with `@ui-sdk/core` behaviours for the stateful widgets (combobox for Contact and Price List search, listbox, menu, dialog focus trap, date picker grid). Where a `@ui-sdk/core` behaviour holds its own state machine, its state lives in the screen Model as an opaque Schema field and its events are Messages, so TEA remains the single source of truth. `@ui-sdk/web` custom elements are allowed for leaf widgets with no domain state (for example a QR SVG frame).
+Components: views compose the Kvitbit kit in `apps/web/src/ui/kit.etsx`, which wraps `@ui-sdk/web` custom elements registered by `registerUiSdk` (`apps/web/src/ui/sdk.ts`). `@ui-sdk/core` supplies keyboard helpers such as `matchesShortcut` and `ariaKeyshortcuts`. Styling is Tailwind v4 with CVA recipes (ADR 0007). Stateful widgets emit events that become Messages through `send` (ADR 0008), so TEA remains the single source of truth.
 
-Web-only ergonomics live in the adapter or in `present` branches keyed by `formFactor`, never in `update`: keyboard shortcuts (Ctrl/Cmd+K Workspace switcher, `n` new document, `/` focus search) are a Foldkit subscription that emits the same Messages a click would.
+Web-only ergonomics live in the adapter. Ctrl/Cmd+K opens the Workspace switcher through a keyed `Subscription` in `main.etsx`, which emits its own `PressedSwitcherShortcut` Message. A plain `f` outside text fields opens the feedback overlay (`apps/web/src/runtime/feedback/shortcut.ts`). `n` (new document) and `/` (focus search) are not implemented.
 
-Layout by `formFactor`: `expanded` (1280x800 target) uses a navigation rail or drawer plus list-detail panes for Documents, Expenses and Contacts; `compact` web uses the same layout as mobile.
+Layout by `formFactor` (design intent, not implemented on web): `expanded` (1280x800 target) uses a navigation rail or drawer plus list-detail panes for Documents, Expenses and Contacts; `compact` web uses the same layout as mobile.
 
 ### 7.2 Expo Mobile (`apps/mobile`, Android APK and `/app/` PWA)
 
@@ -1650,8 +1659,8 @@ Core gaps found while mapping screens to `core-ports.md`. None changes the ui-po
 
 These do not change the design; confirm each during implementation.
 
-- Foldkit 0.171: `Runtime.makeApplication` (or the current application constructor), the Command type as an Effect producing a Message, routing hooks for URL change and URL request, navigation commands for push and replace, keyed subscriptions, SSR render and hydrate entry points. ADR 0001 accepts that these may move with the planned Foldkit rebuild; `toFoldkit` is the only file that should change.
-- `effect@4.1.4`: `Schema.toStandardSchemaV1` (Standard Schema V1 export), `Schema.Codec` as the two-sided Schema type, `HttpApiClient.make` import path, `Effect.catch` for catching all expected errors, `Stream` interop in subscriptions.
+- Effect UI (`@effect/ui`, pinned snapshot, ADR 0006): `Html.component`, `Command` and `Command.Service`, `Subscription.make`, `Router` with `BrowserRouter.layer` and `Router.subscription`, `HtmlServer.renderToHtml`, `HtmlHydrate.hydrateEffect` and `BrowserHost.mount`. The API is experimental, so the snapshot is pinned. When upstream publishes a compatible release, update the pin and lockfile together and rerun the web checks (ADR 0006). The adapter files are `apps/web/src/entry.ts`, `entry-server.ts`, `main.etsx`, `app/page.ts`, `app/commands.ts`, `app/routing.ts` and `runtime/boot.ts`.
+- `effect@4.2.0`: `Schema.toStandardSchemaV1` (Standard Schema V1 export), `Schema.Codec` as the two-sided Schema type, `HttpApiClient.make` import path, `Effect.catch` for catching all expected errors, `Stream` interop in subscriptions.
 - `@ui-sdk/core` behaviours for combobox, listbox, menu, dialog and date grid exist with state that can be held externally (TEA-owned). If a behaviour keeps state internally only, the adapter wraps it and reports events as Messages.
 - Expo libraries: `@pchmn/expo-material3-theme` (dynamic colour), `react-native-passkey` (Credential Manager), `react-native-altcha` plus `react-native-quick-crypto` (ADR 0002), `expo-share-intent` (share sheet), `expo-background-task`, `react-native-pdf`, `react-native-paper` v5 MD3. Each is a candidate; the port interfaces stay the same if a different library is chosen.
 - Hermes `Intl.NumberFormat` and `Intl.DateTimeFormat` with `cs-CZ` locale data on Android (enable full ICU in the Expo build if the default is trimmed).
@@ -1667,8 +1676,8 @@ These do not change the design; confirm each during implementation.
 | Commands | run Commands against `TestUiServices`: an `KvitbitApi` built from the real `Api` with handlers backed by `TestCore` (core-ports section 10), plus fake ports | `packages/ui-port/src/screens/*/commands.test.ts` |
 | Program | `runProgram(program, flags, script)` drives Messages through update and Commands end to end, asserting the ViewModel after each step | per presenter |
 | Engines in presenters | editor totals equal `Documents.preview` totals for the core's VAT table cases (drift test) | `documents/editor` |
-| Routes | `toPath`/`fromPath` round trip property test; every route has a Foldkit path and an expo-router file | `routes.test.ts`, plus a script in `apps/mobile` checking the file tree |
+| Routes | `toPath`/`fromPath` round trip for every route; every route has an expo-router file | `packages/ui-port/test/view-models/routes.test.ts`, the fast-check round trip in `apps/web/test/verify/tea-invariants.test.ts`, plus a script in `apps/mobile` checking the file tree |
 | Theme | parser accepts real Theme Builder exports (fixtures), rejects oversized and malformed files with the server's codes; default theme snapshot equals the resolver output; WCAG contrast for every preset | `theme/*.test.ts` |
 | Capture queue | crash at every step boundary gives exactly one Expense and one attachment per file hash (Q5); `NeedsSignIn` and `Blocked` transitions | `shell/captureQueue.test.ts` |
 | Purity | dependency rule check (section 1) and a `tsconfig` without DOM types; a test that imports every presenter in a plain Node environment with no globals beyond ES2023 | CI |
-| Adapters | Foldkit: SSR hydration round trip for public routes; Expo: `useProgram` interrupts commands on unmount; `LocalThemeEngine` equals the server resolver for a table of primaries | `apps/web`, `apps/mobile` |
+| Adapters | Effect UI web: `apps/web/test/ssr.smoke.test.ts` checks that `#kb-state` decodes for every major route group, the condition the browser entry hydrates on; Expo: commands are interrupted on unmount (section 7.2 sketches this as `useProgram`, which `apps/mobile` does not define); `LocalThemeEngine` equals the server resolver for a table of primaries | `apps/web`, `apps/mobile` |

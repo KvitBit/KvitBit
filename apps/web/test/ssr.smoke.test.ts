@@ -36,7 +36,8 @@ const ROUTE_GROUPS: ReadonlyArray<RouteCase> = [
   { name: "android", path: "/android", expectedChrome: "public" },
   { name: "developers", path: "/developers", expectedChrome: "public" },
   { name: "about", path: "/about", expectedChrome: "public" },
-  { name: "cli", path: "/cli", expectedChrome: "public" },
+  { name: "cli docs", path: "/docs/cli", expectedChrome: "public" },
+  { name: "api docs", path: "/docs/api", expectedChrome: "public" },
   { name: "contact", path: "/contact", expectedChrome: "public" },
   { name: "privacy alias", path: "/privacy", expectedChrome: "public" },
   { name: "share", path: "/i/v1.demo-share-token", expectedChrome: "public" },
@@ -120,8 +121,8 @@ describe("server render smoke (all route groups × cs/en)", () => {
     }
   });
 
-  test("covers all 27 route cases across both locales", () => {
-    expect(ROUTE_GROUPS.length).toBe(27);
+  test("covers all 28 route cases across both locales", () => {
+    expect(ROUTE_GROUPS.length).toBe(28);
     expect(LOCALES).toEqual(["cs", "en"]);
   });
 

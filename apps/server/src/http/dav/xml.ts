@@ -2,6 +2,7 @@
  * WebDAV/CardDAV XML for the read-only /dav server. Request bodies are scanned, never parsed
  * with a DTD-aware parser, so external entities cannot be resolved.
  */
+import { CARDDAV_REPORTS } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
@@ -28,15 +29,20 @@ const unescapeXml = (text: string): string =>
     Str.replaceAll("&amp;", "&"),
   );
 
-const MULTIGET = /<(?:[\w.-]+:)?addressbook-multiget[\s/>]/u;
+// The REPORT's root element under any namespace prefix.
+const REPORTS = Arr.map(
+  CARDDAV_REPORTS,
+  (name) => new RegExp(`<(?:[\\w.-]+:)?${name}[\\s/>]`, "u"),
+);
 const DOCTYPE = /<!DOCTYPE/iu;
 const HREF = /<((?:[\w.-]+:)?)href\b[^<>]*>([^<]*)<\/\1href\s*>/gu;
 // XML 1.0 forbids these code points even when escaped.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const XML_INVALID = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/gu;
 
-/** True when the body is an `addressbook-multiget` REPORT (any namespace prefix). */
-export const isAddressbookMultiget = (body: string): boolean => MULTIGET.test(body);
+/** True when the body is a supported REPORT (`addressbook-multiget`) under any namespace prefix. */
+export const isSupportedReport = (body: string): boolean =>
+  Arr.some(REPORTS, (report) => report.test(body));
 
 /** True when the body declares a DOCTYPE; such bodies are refused outright. */
 export const hasDoctype = (body: string): boolean => DOCTYPE.test(body);

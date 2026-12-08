@@ -56,6 +56,41 @@ describe("PriceList page TEA", () => {
     expect(model.items.data).toHaveLength(1);
   });
 
+  test("clearing an applied search navigates back to the unfiltered list at once", () => {
+    const route: PriceList.Route = { _tag: "PriceList", ws: WS, text: "design" };
+    const ctx = ctxFor({ route });
+    const { model } = PriceList.init(route, ctx);
+    expect(model.search).toBe("design");
+
+    const cleared = PriceList.update(model, PriceList.Message.ClearedSearch(), ctx);
+    expect(cleared.model.search).toBe("");
+    expect(cleared.outMessage).toEqual({
+      _tag: "Navigate",
+      path: `/w/${WS}/price-list`,
+      replace: false,
+    });
+
+    const unfiltered: PriceList.Route = { _tag: "PriceList", ws: WS };
+    const unfilteredCtx = ctxFor({ route: unfiltered });
+    let idle = PriceList.init(unfiltered, unfilteredCtx).model;
+    // Toggling archived changes no URL, so a clear of unsubmitted text must not navigate.
+    idle = PriceList.update(
+      idle,
+      PriceList.Message.ToggledIncludeArchived({ checked: true }),
+      unfilteredCtx,
+    ).model;
+    idle = PriceList.update(
+      idle,
+      PriceList.Message.ChangedSearch({ value: "draft" }),
+      unfilteredCtx,
+    ).model;
+    const noop = PriceList.update(idle, PriceList.Message.ClearedSearch(), unfilteredCtx);
+    expect(noop.model.search).toBe("");
+    expect(noop.model.includeArchived).toBe(true);
+    expect(noop.outMessage).toBeUndefined();
+    expect(noop.commands ?? []).toEqual([]);
+  });
+
   test("create/edit validation and save flow updates list optimistically on success", () => {
     const route: PriceList.Route = { _tag: "PriceList", ws: WS };
     const ctx = ctxFor({ route });
