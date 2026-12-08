@@ -487,7 +487,7 @@ Downloads:
 
 ### 3.5 Groups
 
-27 groups, 145 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+28 groups, 147 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -754,6 +754,8 @@ Theme rules:
 | `workspace` | `current` | `GET {ws}` | `Workspaces.current` | | `WorkspaceView` (ETag) | |
 | `workspace` | `updateIssuingEntity` | `PATCH {ws}/issuing-entity` | `Workspaces.updateIssuingEntity` | If-Match | `WorkspaceView` (ETag) | `Invalid`, `Conflict` |
 | `workspace` | `updateSettings` | `PATCH {ws}/settings` | `Workspaces.updateSettings` | If-Match | `WorkspaceView` (ETag) | `Invalid`, `Conflict` |
+| `taxProfile` | `get` | `GET {ws}/tax-profile` | `TaxProfiles.get` | | `TaxProfileView` (ETag) | |
+| `taxProfile` | `save` | `PUT {ws}/tax-profile` | `TaxProfiles.save` (expectedRevision) | If-Match (`"0"` creates) | `TaxProfileView` (ETag) | `Invalid`, `Conflict` |
 | `workspace` | `listBankAccounts` | `GET {ws}/bank-accounts` | `Workspaces.current` (projection of its bank accounts) | | `BankAccountView[]` | |
 | `workspace` | `createBankAccount` | `POST {ws}/bank-accounts` | `Workspaces.saveBankAccount` | Idem | 201 `BankAccountView` | `Invalid` |
 | `workspace` | `updateBankAccount` | `PUT {ws}/bank-accounts/{bankAccountId}` | `Workspaces.saveBankAccount` with id | | `BankAccountView` | `Invalid` |
@@ -919,6 +921,7 @@ Rules for the edge-owned administration endpoints:
 - `listConnectedApps` returns the caller's own grants, or every grant in the Workspace for `owner` and `admin` (flow 10.9). `revokeConnectedApp` revokes the grant and every access and refresh token under it; the client gets 401 on its next call.
 - `removeMember` and `leave` revoke the affected Member's API Keys and grants in the same request, after core commits the membership change (flow 2.6, 2.7). The response of `removeMember` is 204; the dialog count in flow 2.6 comes from `listApiKeys` and `listConnectedApps` before the call.
 - `setRole` to `admin` and `removeMember` of an `admin` are `owner` only (user-flows section 4). Core enforces this with the owner-only action `member.manageAdmins` (core-ports rule R1c).
+- The `taxProfile` group (`workspace.settings`: owner and admin) keeps the Tax Profile in `workspace_tax_profiles` with its own revision, apart from `WorkspaceView`, because it holds personal and health data. Until the first save `get` returns `{profile: null, revision: 0}`, and `save` with `If-Match: "0"` creates it; a concurrent first save gets 412. The table is part of the Workspace export.
 
 #### 3.5.4 Domain groups
 
