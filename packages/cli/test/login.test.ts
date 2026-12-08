@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { CLI_EXIT_CODE } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { ExitCode } from "../src/errors";
 import { API_KEY, files, id, runCli, WORKSPACE } from "./harness";
 
 const parseJson = (raw: string) =>
@@ -48,7 +48,7 @@ describe("kvitbit login & logout", () => {
       ],
     });
 
-    expect(out.code).toBe(ExitCode.ok);
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
     expect(out.stdout).toContain(AUTHORIZE_URL);
     expect(out.stdout).toContain("Alfa s.r.o.");
     expect(out.stdout).toContain(WORKSPACE);
@@ -94,7 +94,7 @@ describe("kvitbit login & logout", () => {
       ],
     });
 
-    expect(out.code).toBe(ExitCode.ok);
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
     expect(out.stderr).toContain(AUTHORIZE_URL);
     expect(out.json).toEqual({
       path: files.configFile(out.configDir),
@@ -121,7 +121,7 @@ describe("kvitbit login & logout", () => {
         { status: 200, body: { _tag: "Denied" } },
       ],
     });
-    expect(denied.code).toBe(ExitCode.auth);
+    expect(denied.code).toBe(CLI_EXIT_CODE.auth);
     expect(denied.stderr).toContain("denied");
 
     const expired = await runCli(["login", "--no-browser"], {
@@ -138,7 +138,7 @@ describe("kvitbit login & logout", () => {
         { status: 200, body: { _tag: "Expired" } },
       ],
     });
-    expect(expired.code).toBe(ExitCode.auth);
+    expect(expired.code).toBe(CLI_EXIT_CODE.auth);
     expect(expired.stderr).toContain("expired");
   });
 
@@ -159,7 +159,7 @@ describe("kvitbit login & logout", () => {
       ],
     });
 
-    expect(out.code).toBe(ExitCode.ok);
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
     expect(out.requests[0]?.url.href).toBe("http://localhost:8080/api/v1/cli-auth/whoami");
     expect(out.requests[0]?.headers).toMatchObject({ authorization: `Bearer ${API_KEY}` });
     const file = files.configFile(out.configDir);
@@ -173,13 +173,13 @@ describe("kvitbit login & logout", () => {
     const loggedOut = await runCli(["logout", "--json"], {
       configDir: out.configDir,
     });
-    expect(loggedOut.code).toBe(ExitCode.ok);
+    expect(loggedOut.code).toBe(CLI_EXIT_CODE.ok);
     expect(loggedOut.json).toEqual({ path: file, removed: true });
   });
 
   test("non-interactive --api-key rejects mismatched --workspace and conflicting flags", async () => {
     const both = await runCli(["login", "--api-key", API_KEY, "--api-key-stdin"]);
-    expect(both.code).toBe(ExitCode.usage);
+    expect(both.code).toBe(CLI_EXIT_CODE.usage);
 
     const mismatch = await runCli(["login", "--api-key", API_KEY, "--workspace", id(99)], {
       replies: [
@@ -195,7 +195,7 @@ describe("kvitbit login & logout", () => {
         },
       ],
     });
-    expect(mismatch.code).toBe(ExitCode.usage);
+    expect(mismatch.code).toBe(CLI_EXIT_CODE.usage);
     expect(mismatch.stderr).toContain(WORKSPACE);
   });
 
@@ -229,7 +229,7 @@ describe("kvitbit login & logout", () => {
       ],
     });
 
-    expect(out.code).toBe(ExitCode.ok);
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
     expect(out.json).toMatchObject({ storage: "keychain", workspaceId: WORKSPACE });
     const [account = "", stored] = [...keyring.entries()][0] ?? [];
     expect(account).toStartWith("api-key@https://kvitbit.com#");
@@ -247,7 +247,7 @@ describe("kvitbit login & logout", () => {
       configDir: out.configDir,
       keyring,
     });
-    expect(shown.code).toBe(ExitCode.ok);
+    expect(shown.code).toBe(CLI_EXIT_CODE.ok);
     expect(shown.json).toMatchObject({
       apiKey: { value: "kvb_****cret", source: "keychain" },
       workspaceId: { value: WORKSPACE, source: "config" },
@@ -258,7 +258,7 @@ describe("kvitbit login & logout", () => {
       configDir: out.configDir,
       keyring,
     });
-    expect(loggedOut.code).toBe(ExitCode.ok);
+    expect(loggedOut.code).toBe(CLI_EXIT_CODE.ok);
     expect(keyring.size).toBe(0);
     expect(await files.exists(file)).toBe(false);
   });
@@ -269,7 +269,7 @@ describe("kvitbit login & logout", () => {
       stdin: `${API_KEY}\n`,
       replies: [{ status: 200, body: whoami() }],
     });
-    expect(first.code).toBe(ExitCode.ok);
+    expect(first.code).toBe(CLI_EXIT_CODE.ok);
     expect(keyring.size).toBe(1);
 
     // A key the keyring guard refuses (whitespace) must not leave the old entry shadowing it.
@@ -280,7 +280,7 @@ describe("kvitbit login & logout", () => {
       stdin: `${unsafeKey}\n`,
       replies: [{ status: 200, body: whoami() }],
     });
-    expect(second.code).toBe(ExitCode.ok);
+    expect(second.code).toBe(CLI_EXIT_CODE.ok);
     expect(second.json).toMatchObject({ storage: "config" });
     expect(keyring.size).toBe(0);
     const file = files.configFile(first.configDir);
@@ -331,7 +331,7 @@ describe("kvitbit login & logout", () => {
       configDir: first.configDir,
       keyring,
     });
-    expect(set.code).toBe(ExitCode.ok);
+    expect(set.code).toBe(CLI_EXIT_CODE.ok);
     expect(keyring.size).toBe(1);
     const [[account, value] = []] = [...keyring.entries()];
     expect(account).not.toBe(firstAccount);
@@ -343,7 +343,7 @@ describe("kvitbit login & logout", () => {
       ["login", "--api-key-stdin", "--json", "--base-url", "https://eu.kvitbit.example"],
       { stdin: `${API_KEY}\n`, replies: [{ status: 200, body: whoami() }] },
     );
-    expect(custom.code).toBe(ExitCode.ok);
+    expect(custom.code).toBe(CLI_EXIT_CODE.ok);
     const file = files.configFile(custom.configDir);
     expect(parseJson(await files.read(file))).toMatchObject({
       baseUrl: "https://eu.kvitbit.example",
@@ -361,7 +361,7 @@ describe("kvitbit login & logout", () => {
         replies: [{ status: 200, body: whoami() }],
       },
     );
-    expect(defaults.code).toBe(ExitCode.ok);
+    expect(defaults.code).toBe(CLI_EXIT_CODE.ok);
     expect(parseJson(await files.read(file))).toEqual({ apiKey: API_KEY, workspaceId: WORKSPACE });
   });
 
@@ -384,7 +384,7 @@ describe("kvitbit login & logout", () => {
           },
         ],
       });
-      expect(out.code).toBe(ExitCode.auth);
+      expect(out.code).toBe(CLI_EXIT_CODE.auth);
       expect(out.stderr).toContain("unexpected sign-in URL");
       expect(out.requests).toHaveLength(1);
     }
@@ -419,7 +419,7 @@ describe("kvitbit login & logout", () => {
         },
       ],
     });
-    expect(out.code).toBe(ExitCode.ok);
+    expect(out.code).toBe(CLI_EXIT_CODE.ok);
     expect(out.requests).toHaveLength(4);
   });
 });

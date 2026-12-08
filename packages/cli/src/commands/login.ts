@@ -1,5 +1,6 @@
 /** `kvitbit login` (secret-URL browser approval or non-interactive API key) and `kvitbit logout`. */
 import * as os from "node:os";
+import { CLI_COMMANDS, CLI_DEFAULT_BASE_URL, CLI_EXIT_CODE } from "@kvitbit/api-contract";
 import * as Console from "effect/Console";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
@@ -12,12 +13,11 @@ import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { connectPublic, connectWithKey, session } from "../api";
-import { CliFailure, ExitCode, usageError } from "../errors";
+import { CliFailure, usageError } from "../errors";
 import { printJson } from "../output";
 import { root } from "../root";
 import {
   configPath,
-  DEFAULT_BASE_URL,
   dropPreviousEntry,
   isLoopback,
   persistApiKey,
@@ -26,9 +26,10 @@ import {
   signOut,
   writeStored,
 } from "../settings";
+import { switchFlag, textFlag } from "../spec";
 
 const authFailure = (code: string, message: string) =>
-  CliFailure.make({ code, message, exitCode: ExitCode.auth });
+  CliFailure.make({ code, message, exitCode: CLI_EXIT_CODE.auth });
 
 const readStdinKey = Effect.fn("cli.login.readStdinKey")(function* () {
   const stdio = yield* Stdio.Stdio;
@@ -85,7 +86,7 @@ const saveCredentials = Effect.fn("cli.login.saveCredentials")(function* (params
   const saved = yield* persistApiKey(params.path, previous, params.apiKey, params.baseUrl);
   // The base URL is always rewritten, so a login to the default never keeps an older custom one.
   const stored: StoredConfig =
-    params.baseUrl !== DEFAULT_BASE_URL
+    params.baseUrl !== CLI_DEFAULT_BASE_URL
       ? { ...saved.stored, workspaceId: params.workspaceId, baseUrl: params.baseUrl }
       : { ...saved.stored, workspaceId: params.workspaceId };
   yield* writeStored({ file: params.path, stored });
@@ -243,21 +244,14 @@ const loginWithBrowser = Effect.fn("cli.login.withBrowser")(function* (params: {
   });
 });
 
+const { login: loginSpec, logout: logoutSpec } = CLI_COMMANDS;
+
 export const login = Command.make(
-  "login",
+  loginSpec.name,
   {
-    name: Flag.String("name").pipe(
-      Flag.withDescription("Device label shown on the approval page (default: hostname)"),
-      Flag.optional,
-    ),
-    noBrowser: Flag.Boolean("no-browser").pipe(
-      Flag.withDescription("Print the secret sign-in URL without opening a browser"),
-      Flag.withDefault(false),
-    ),
-    apiKeyStdin: Flag.Boolean("api-key-stdin").pipe(
-      Flag.withDescription("Non-interactive: read an API key from stdin and auto-detect workspace"),
-      Flag.withDefault(false),
-    ),
+    name: textFlag(loginSpec.flags.name).pipe(Flag.optional),
+    noBrowser: switchFlag(loginSpec.flags.noBrowser),
+    apiKeyStdin: switchFlag(loginSpec.flags.apiKeyStdin),
   },
   Effect.fn("cli.login")(function* ({ name, noBrowser, apiKeyStdin }) {
     const flags = yield* root;
@@ -265,7 +259,7 @@ export const login = Command.make(
     if (apiKeyStdin && Option.isSome(flags.apiKey)) {
       return yield* usageError("Pass --api-key or --api-key-stdin, not both.");
     }
-    const baseUrl = Option.getOrElse(settings.baseUrl.value, () => DEFAULT_BASE_URL);
+    const baseUrl = Option.getOrElse(settings.baseUrl.value, () => CLI_DEFAULT_BASE_URL);
     if (Option.contains(settings.apiKey.source, "env")) {
       yield* Console.error("Warning: KVITBIT_API_KEY is set and overrides the key saved by login.");
     }
@@ -288,14 +282,10 @@ export const login = Command.make(
       json,
     });
   }),
-).pipe(
-  Command.withDescription(
-    "Sign in via a secret browser URL, or non-interactively with --api-key / --api-key-stdin.",
-  ),
-);
+).pipe(Command.withDescription(loginSpec.description));
 
 export const logout = Command.make(
-  "logout",
+  logoutSpec.name,
   {},
   Effect.fn("cli.logout")(function* () {
     const { json } = yield* root;
@@ -308,8 +298,4 @@ export const logout = Command.make(
         : `Already signed out (no credentials found at ${path}).`,
     );
   }),
-).pipe(
-  Command.withDescription(
-    "Sign out by removing the API key and workspace from the system keyring and config file.",
-  ),
-);
+).pipe(Command.withDescription(logoutSpec.description));

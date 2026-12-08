@@ -214,7 +214,7 @@ jobs:
           cat > tap/Formula/kvitbit.rb <<EOF
           class Kvitbit < Formula
             desc "Command-line client for the Kvitbit invoicing API"
-            homepage "https://kvitbit.com/cli"
+            homepage "https://kvitbit.com/docs/cli"
             url "$TARBALL_URL"
             sha256 "$TARBALL_SHA256"
 

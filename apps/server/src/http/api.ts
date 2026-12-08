@@ -1,5 +1,8 @@
-/** The `Api` HttpApi at `/api/v1` with every group, its middleware and `openapi.json`. */
-import { API_PREFIX, Api } from "@kvitbit/api-contract";
+/**
+ * The `Api` HttpApi at `/api/v1` with every group, its middleware, `openapi.json` and the
+ * webhook payload JSON Schema.
+ */
+import { API_PREFIX, Api, RATE_LIMITS, webhooksJsonSchema } from "@kvitbit/api-contract";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -9,11 +12,11 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as Layer from "effect/Layer";
 import type * as Types from "effect/Types";
-import { apiDocsRoute, openApiRoute } from "./apiPaths";
+import { apiDocsRoute, openApiRoute, webhooksSchemaRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
-import { RATE_LIMITS, RateLimiter } from "./edge/RateLimiter";
+import { RateLimiter } from "./edge/RateLimiter";
 import { consumeRestRateLimit } from "./edge/rateLimitHeaders";
 import { clientIp } from "./edge/request";
 import { SchemaErrorsLive } from "./edge/response";
@@ -75,7 +78,21 @@ const ApiGroupsLive = Layer.mergeAll(
   WorkspaceNotificationsGroupLive,
 ).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 
-const metadataPaths = new Set<string>([`${API_PREFIX}/config`, openApiRoute[1], apiDocsRoute[1]]);
+const metadataPaths = new Set<string>([
+  `${API_PREFIX}/config`,
+  openApiRoute[1],
+  apiDocsRoute[1],
+  webhooksSchemaRoute[1],
+]);
+
+const webhooksSchemaResponse = HttpServerResponse.jsonUnsafe(webhooksJsonSchema, {
+  contentType: "application/schema+json",
+});
+
+/** `webhooks.schema.json`: static like `openapi.json`, built once. */
+const WebhooksSchemaRouteLive = HttpRouter.use((router) =>
+  router.add(...webhooksSchemaRoute, Effect.succeed(webhooksSchemaResponse)),
+);
 
 const PublicMetadataLimitLive = HttpRouter.middleware(
   Effect.gen(function* () {
@@ -106,8 +123,9 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
   }),
 ).layer;
 
-/** Registers the HttpApi, OpenAPI document, and public API reference. */
-export const ApiRoutesLive = Layer.merge(
+/** Registers the HttpApi, OpenAPI document, webhook JSON Schema and public API reference. */
+export const ApiRoutesLive = Layer.mergeAll(
   HttpApiBuilder.layer(Api, { openapiPath: openApiRoute[1] }).pipe(Layer.provide(ApiGroupsLive)),
   HttpApiScalar.layer(Api, { path: apiDocsRoute[1] }),
+  WebhooksSchemaRouteLive,
 ).pipe(Layer.provide(PublicMetadataLimitLive), HttpRouter.provideRequest(Digest.layerWebCrypto));

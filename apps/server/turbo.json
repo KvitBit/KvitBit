@@ -35,7 +35,8 @@
         "test/analytics-fixture.ts",
         "test/persistence/conformance/sqlCore.ts",
         "$TURBO_ROOT$/assets/brand/web/og-image.png",
-        "$TURBO_ROOT$/apps/web/index.html"
+        "$TURBO_ROOT$/apps/web/index.html",
+        "$TURBO_ROOT$/docs/design/http-mcp-contracts.md"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
@@ -53,7 +54,11 @@
         "!src/worker.ts",
         "!src/migrate.ts",
         "test/mcp/**",
-        "test/persistence/conformance/sqlCore.ts"
+        "test/persistence/conformance/sqlCore.ts",
+        "core-surface-audit.ts",
+        "$TURBO_ROOT$/docs/design/core-surface-audit.tsv",
+        "$TURBO_ROOT$/apps/web/capabilities.ts",
+        "$TURBO_ROOT$/apps/mobile/capabilities.ts"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],

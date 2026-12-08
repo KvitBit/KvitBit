@@ -1,8 +1,8 @@
-import { RateLimited } from "@kvitbit/api-contract";
+import { RateLimited, type RateRule } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import type { RateDecision, RateLimiterShape, RateRule } from "./RateLimiter";
+import type { RateDecision, RateLimiterShape } from "./RateLimiter";
 
 export interface RatePolicy {
   readonly name: string;

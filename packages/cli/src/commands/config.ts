@@ -1,9 +1,9 @@
 /** `kvitbit config set|show|clear`: the stored API key, Workspace and base URL. */
+import { CLI_DEFAULT_BASE_URL, CLI_GROUPS } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Command from "effect/cli/Command";
-import * as Flag from "effect/cli/Flag";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -19,7 +19,6 @@ import {
   checkBaseUrl,
   clearStored,
   configPath,
-  DEFAULT_BASE_URL,
   dropPreviousEntry,
   type GlobalFlags,
   persistApiKey,
@@ -29,6 +28,7 @@ import {
   type StoredConfig,
   writeStored,
 } from "../settings";
+import { switchFlag } from "../spec";
 
 /** The values `config set` writes; absent ones keep what the file has. */
 interface Update {
@@ -80,14 +80,11 @@ const merge = (stored: StoredConfig, update: Update): StoredConfig => ({
   ...Option.match(update.baseUrl, { onNone: () => ({}), onSome: (baseUrl) => ({ baseUrl }) }),
 });
 
+const { commands: spec } = CLI_GROUPS.config;
+
 const set = Command.make(
-  "set",
-  {
-    apiKeyStdin: Flag.Boolean("api-key-stdin").pipe(
-      Flag.withDescription("Read the API key from stdin instead of --api-key"),
-      Flag.withDefault(false),
-    ),
-  },
+  spec.set.name,
+  { apiKeyStdin: switchFlag(spec.set.flags.apiKeyStdin) },
   Effect.fn("cli.config.set")(function* ({ apiKeyStdin }) {
     const flags = yield* root;
     const update = yield* readUpdate(flags, apiKeyStdin);
@@ -101,7 +98,7 @@ const set = Command.make(
           path,
           previous,
           apiKey,
-          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? DEFAULT_BASE_URL),
+          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
         ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
     });
     yield* writeStored({ file: path, stored });
@@ -119,18 +116,14 @@ const set = Command.make(
         })
       : Console.log(`Saved ${path}`);
   }),
-).pipe(
-  Command.withDescription(
-    "Save --api-key (or --api-key-stdin), --workspace and --base-url to the config file (mode 0600).",
-  ),
-);
+).pipe(Command.withDescription(spec.set.description));
 const shown = (resolved: Resolved<string>, redact = false) => ({
   value: Option.getOrNull(Option.map(resolved.value, redact ? redactApiKey : (value) => value)),
   source: Option.getOrNull(resolved.source),
 });
 
 const show = Command.make(
-  "show",
+  spec.show.name,
   {},
   Effect.fn("cli.config.show")(function* () {
     const { json, settings } = yield* session();
@@ -152,10 +145,10 @@ const show = Command.make(
       }),
     );
   }),
-).pipe(Command.withDescription("Show the settings in effect and where each comes from."));
+).pipe(Command.withDescription(spec.show.description));
 
 const clear = Command.make(
-  "clear",
+  spec.clear.name,
   {},
   Effect.fn("cli.config.clear")(function* () {
     const { json } = yield* root;
@@ -165,9 +158,9 @@ const clear = Command.make(
       ? printJson({ path, removed })
       : Console.log(removed ? `Removed ${path}` : `No config file at ${path}`);
   }),
-).pipe(Command.withDescription("Delete stored credentials from the keyring and config file."));
+).pipe(Command.withDescription(spec.clear.description));
 
-export const config = Command.make("config").pipe(
-  Command.withDescription("Manage the stored API key, workspace and base URL."),
+export const config = Command.make(CLI_GROUPS.config.name).pipe(
+  Command.withDescription(CLI_GROUPS.config.description),
   Command.withSubcommands([set, show, clear]),
 );

@@ -1,3 +1,4 @@
+import { RATE_LIMITS } from "@kvitbit/api-contract";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -8,7 +9,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Str from "effect/String";
 import { HttpConfig, type HttpConfigShape } from "./config";
-import { RATE_LIMITS, RateLimiter } from "./edge/RateLimiter";
+import { RateLimiter } from "./edge/RateLimiter";
 import { clientIp } from "./edge/request";
 
 const upstreamBasePattern = /\/+$/;

@@ -9,6 +9,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Router } from "@effect/ui";
+import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import {
   AttachmentId,
   ContactId,
@@ -100,10 +101,10 @@ const arbPeriod = fc.oneof(
 
 const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "Landing" }),
-  fc.constant<Route>({ _tag: "McpDocs" }),
-  fc.constant<Route>({ _tag: "Developers" }),
+  fc
+    .constantFrom(...Arr.map(DEVELOPER_DOCS, (page) => page.id))
+    .map((page): Route => ({ _tag: "DeveloperDocs", page })),
   fc.constant<Route>({ _tag: "About" }),
-  fc.constant<Route>({ _tag: "Cli" }),
   fc.constant<Route>({ _tag: "SiteContact" }),
   fc
     .constantFrom("terms" as const, "privacy" as const)
@@ -292,10 +293,8 @@ const WS_NON_MEMBER = WorkspaceSlug.make("foreign-workspace");
 
 const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "Landing" },
-  { _tag: "McpDocs" },
-  { _tag: "Developers" },
+  { _tag: "DeveloperDocs", page: "cli" },
   { _tag: "About" },
-  { _tag: "Cli" },
   { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "SignUp" },
@@ -331,10 +330,8 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
 
 const expectedScope = {
   Landing: "public",
-  McpDocs: "public",
-  Developers: "public",
+  DeveloperDocs: "public",
   About: "public",
-  Cli: "public",
   SiteContact: "public",
   Legal: "public",
   SignUp: "public",
@@ -429,17 +426,14 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/.well-known/oauth-protected-resource/mcp",
       "/manifest.webmanifest",
       "/llms.txt",
-      "/docs/api",
-      "/docs/api.md",
       "/llms-full.txt",
       "/robots.txt",
       "/sitemap.xml",
       "/index.md",
       "/docs/mcp.md?download=1",
+      ...Arr.map(DEVELOPER_DOCS, (page) => page.mirror),
       "/android.md",
-      "/developers.md",
       "/about.md",
-      "/cli.md",
       "/contact.md",
       "/privacy.md",
       "/legal/privacy.md",
@@ -452,7 +446,16 @@ describe("route round-trip & Shell access gate invariants", () => {
   });
 
   test("unknown paths resolve to NOT_FOUND", () => {
-    for (const bad of ["/no/such/page", "/w/", "/legal/unknown", "/account/nope", "/error/bogus"]) {
+    for (const bad of [
+      "/no/such/page",
+      "/w/",
+      "/legal/unknown",
+      "/account/nope",
+      "/error/bogus",
+      "/cli",
+      "/docs/nope",
+      "/docs/developers",
+    ]) {
       expect(routeFromPath(bad)).toEqual(NOT_FOUND);
     }
   });

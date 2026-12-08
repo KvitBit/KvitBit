@@ -1,4 +1,4 @@
-import { RequestCaller } from "@kvitbit/api-contract";
+import { RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
 /** `invitations` group handlers (http-mcp-contracts 3.5.1): anonymous peek (rate-limited) + session accept. */
 
 import { Api } from "@kvitbit/api-contract";
@@ -10,7 +10,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Option from "effect/Option";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig } from "../config";
-import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { acceptLanguageLocale, clientIp } from "../edge/request";
 

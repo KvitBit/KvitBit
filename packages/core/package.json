@@ -15,6 +15,7 @@
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
+    "test:docs-parity": "bun test parity",
     "test:suite": ":",
     "test:policy": "bun test test/policy test/policy.test.ts",
     "test:engines": "bun test test/engines/calendar.test.ts test/engines/decimal.test.ts test/engines/fx.test.ts test/engines/numbering.test.ts test/engines/numbering.property.test.ts test/engines/schedules.test.ts test/engines/statutory.test.ts test/engines/vat.test.ts test/engines/vat-rounding.property.test.ts",

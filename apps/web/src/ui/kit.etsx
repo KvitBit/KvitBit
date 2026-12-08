@@ -911,37 +911,87 @@ export const ToggleChip = (o: {
   </UiToggle>
 );
 
+// Mouse-only like the native cancel button: keyboard users clear with Escape, and a
+// focusable button would drop focus to <body> once clearing removes it.
+const SearchClearButton = (o: { readonly label: string; readonly onClear: Action }): Markup => (
+  <button
+    type="button"
+    aria-label={o.label}
+    title={o.label}
+    class="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-on-surface-variant transition-colors duration-150 ease-out hover:bg-surface-container-high hover:text-on-surface"
+    use={(builder) =>
+      builder
+        .attr("tabindex", "-1")
+        .attr("data-search-clear", "")
+        // A press never moves focus here, so a focused field stays focused.
+        .on("mousedown", () => undefined, { preventDefault: "always" })
+        .on("click", () => o.onClear)
+    }
+  >
+    <Icon name="close" size={14} />
+  </button>
+);
+
+/**
+ * `type="search"` field with its own clear button, shown only while the field has text.
+ * WebKit's native cancel button is hidden so there is never a second ×; Escape clears too.
+ */
 export const SearchInput = (o: {
   readonly value: string;
   readonly placeholder: string;
+  readonly clearLabel: string;
   readonly onInput: (value: string) => Action;
+  /** Defaults to `onInput("")`; pass it when clearing must also apply the search. */
+  readonly onClear?: Action | undefined;
   readonly name?: string;
   readonly ariaLabel?: string;
   readonly class?: string;
   readonly inputClassName?: string;
-}): Markup => (
-  <UiInput
-    use={(builder) =>
-      builder
-        .class(cn("block w-full", o.class))
-        .value(o.value)
-        .on("valuechange", ({ value }) => o.onInput(value))
-    }
-  >
-    <input
-      use={(builder) =>
-        withAttributes(builder.class(), [
-          (element) => element.class(cn(controlVariants({ kind: "input" }), o.inputClassName)),
-          (element) => element.attr("type", "search"),
-          (element) => element.attr("placeholder", o.placeholder),
-          (element) => element.attr("aria-label", o.ariaLabel ?? o.placeholder),
-          (element) => element.value(o.value),
-          (node) => (o.name === undefined ? node : node.attr("name", o.name)),
-        ])
-      }
-    />
-  </UiInput>
-);
+}): Markup => {
+  const clear = o.onClear ?? o.onInput("");
+  return (
+    <div class={cn("relative block w-full", o.class)}>
+      <UiInput
+        use={(builder) =>
+          builder
+            .class("block w-full")
+            .value(o.value)
+            .on("valuechange", ({ value }) => o.onInput(value))
+        }
+      >
+        <input
+          use={(builder) =>
+            withAttributes(builder.class(), [
+              (element) =>
+                element.class(
+                  cn(
+                    controlVariants({ kind: "input" }),
+                    "pr-8 [&::-webkit-search-cancel-button]:hidden",
+                    o.inputClassName,
+                  ),
+                ),
+              (element) => element.attr("type", "search"),
+              (element) => element.attr("placeholder", o.placeholder),
+              (element) => element.attr("aria-label", o.ariaLabel ?? o.placeholder),
+              (element) => element.value(o.value),
+              // Only a non-empty field claims Escape, so an empty one leaves it to ancestors.
+              (node) =>
+                o.value === ""
+                  ? node
+                  : node.on(
+                      "keydown",
+                      ({ key, composing }) => (key === "Escape" && !composing ? clear : undefined),
+                      { preventDefault: true },
+                    ),
+              (node) => (o.name === undefined ? node : node.attr("name", o.name)),
+            ])
+          }
+        />
+      </UiInput>
+      {o.value !== "" && <SearchClearButton label={o.clearLabel} onClear={clear} />}
+    </div>
+  );
+};
 
 type SeparatorOptions = {
   readonly orientation?: "horizontal" | "vertical";

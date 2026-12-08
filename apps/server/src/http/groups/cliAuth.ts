@@ -11,6 +11,7 @@ import {
   ApiKeyId,
   CurrentPrincipal,
   expandAccess,
+  RATE_LIMITS,
   RequestCaller,
   Unauthorized,
 } from "@kvitbit/api-contract";
@@ -40,7 +41,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Analytics } from "../../runtime/analytics";
 import { HttpConfig, type HttpConfigShape } from "../config";
-import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { clientIp } from "../edge/request";
 import { dbUnavailable, enforceRoleScopeCap, roleGrantableScopes } from "./credentials/helpers";
