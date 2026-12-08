@@ -121,7 +121,7 @@ const local = copy({
       "Odwiedziny stron w witrynie i w mobilnej aplikacji webowej mierzymy za pomocą PostHog EU (Frankfurt nad Menem, Niemcy). Do analityki przesyłamy wyłącznie uogólnione adresy stron, bez parametrów i tokenów dostępu. PostHog wykorzystuje adres IP i informacje o przeglądarce do obliczania dziennych statystyk odwiedzin bez użycia plików cookie. Nie przesyłamy do PostHog treści faktur ani danych osobowych Twoich klientów.",
     privacyS4Title: "4. Linki publiczne i Twoje prawa",
     privacyS4Body:
-      "Publiczne linki do dokumentów (/i/:token) nie są nigdzie wymieniane ani indeksowane przez wyszukiwarki i można je w każdej chwili unieważnić. Masz prawo dostępu do swoich danych, ich sprostowania i eksportu oraz usunięcia konta w sekcji Konto.",
+      "Publiczne linki do dokumentów (/i/:token) nie są nigdzie publikowane ani indeksowane przez wyszukiwarki i można je w każdej chwili unieważnić. Masz prawo dostępu do swoich danych, ich sprostowania i eksportu oraz usunięcia konta w sekcji Konto.",
     privacyS5Title: "5. Kontakt",
     privacyS5Body:
       "Kvitbit to osobisty projekt, za którym nie stoi żadna firma. Pytania dotyczące Twoich danych i wnioski na podstawie RODO prosimy kierować na adres",
