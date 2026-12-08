@@ -25,6 +25,7 @@ export const makeRegistry = (factory: IDBFactory): Registry => {
   const spec = { name: REGISTRY_NAME, version: REGISTRY_VERSION, upgrade: Upgrades.registry };
   const hooks = {
     blocked: () => undefined,
+    opened: () => undefined,
     versionChange: () => undefined,
     closed: () => undefined,
   };

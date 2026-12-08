@@ -6,6 +6,7 @@ import {
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 
 import {
@@ -102,6 +103,46 @@ describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
     expect(result.failed).toBe("Failure");
     expect(result.after).toEqual({ _tag: "Acquired", value: "free" });
     expect(held.size).toBe(0);
+  });
+
+  test("an interruption right after the grant still releases the lock", async () => {
+    const grants: Array<() => Promise<void>> = [];
+    const counts = { granted: 0, released: 0 };
+    const locks: LockRequester = {
+      request: (name, _options, callback) =>
+        // @effect-diagnostics-next-line newPromise:off -- the test decides when the browser grants.
+        new Promise((settled) => {
+          grants.push(() => {
+            counts.granted += 1;
+            return Promise.resolve(callback({ name, mode: "exclusive" })).finally(() => {
+              counts.released += 1;
+              settled(undefined);
+            });
+          });
+        }),
+    };
+    await run(environment({ locks }), (coordination) =>
+      Effect.gen(function* () {
+        // The grant and the interrupt land in one slice of this fiber, before the holder resumes.
+        const fiber = yield* Effect.forkChild(
+          coordination
+            .withLock("db", { wait: true }, Effect.never)
+            .pipe(Effect.provideService(References.MaxOpsBeforeYield, 1)),
+          { startImmediately: true },
+        );
+        yield* Effect.repeat(
+          Effect.sync(() => grants.length),
+          {
+            until: (requested) => requested > 0,
+          },
+        );
+        yield* Effect.sync(() => grants[0]?.());
+        yield* Fiber.interrupt(fiber);
+        // Web Locks releases a microtask after the held promise settles.
+        yield* Effect.sleep("2 millis");
+      }),
+    );
+    expect(counts).toEqual({ granted: 1, released: 1 });
   });
 
   test("without Web Locks the adapter fails closed", async () => {

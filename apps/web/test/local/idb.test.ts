@@ -20,6 +20,7 @@ import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import fc from "fast-check";
 
+import { makeConnection } from "../../src/local/idb/connection";
 import { classify } from "../../src/local/idb/errors";
 import { type IdbEnvironment, layer, parseScope } from "../../src/local/idb/persistence";
 import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
@@ -369,6 +370,62 @@ describe("IndexedDB persistence: connection lifecycle", () => {
     expect(idsOf(result.outbox)).toEqual(["i1"]);
     expect(result.cached).toEqual(Option.none());
     expect(events).toContainEqual({ _tag: "Reopened", scope: workspace });
+  });
+
+  test("a late close event from a replaced handle leaves the reopened handle and cache alone", async () => {
+    const { environment, opened } = fakeIndexedDb();
+    const events: Array<PersistenceEvent> = [];
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* Effect.forkChild(
+          Stream.runForEach(persistence.events, (event) => Effect.sync(() => events.push(event))),
+          { startImmediately: true },
+        );
+        const storage = yield* persistence.open(workspace);
+        yield* storage.readOutbox;
+        const first = opened[0]?.result;
+        first?.close();
+        first?.onclose?.call(first, new Event("close"));
+        yield* storage.commitCache({ ...emptyPlan, putRecords: [record("contacts", "b", 1)] });
+        // The dead handle reports again (or a stale transaction fails on it) after the reopen.
+        first?.onclose?.call(first, new Event("close"));
+        return { cached: yield* storage.readRecord("contacts", "b"), handles: opened.length };
+      }),
+    );
+    expect(Option.map(result.cached, (row) => row.revision)).toEqual(Option.some(1));
+    expect(result.handles).toBe(2);
+    expect(Arr.filter(events, (event) => event._tag === "Reopened")).toHaveLength(1);
+  });
+
+  test("a connection closed while its open is pending closes the late handle", async () => {
+    const { factory, real } = fakeIndexedDb();
+    const name = "kvitbit-web:u1:w1";
+    // An open handle would block the delete; a closed one lets it through.
+    const deleteBlocks = Effect.callback<boolean>((resume) => {
+      const request = real.deleteDatabase(name);
+      request.onblocked = () => resume(Effect.succeed(true));
+      request.onsuccess = () => resume(Effect.succeed(false));
+    });
+    const { exit, blocked } = await Effect.runPromise(
+      Effect.gen(function* () {
+        const connection = yield* makeConnection({
+          factory,
+          name,
+          scope: workspace,
+          publish: () => undefined,
+          opened: Effect.void,
+        });
+        const pending = yield* Effect.forkChild(Effect.exit(connection.ready), {
+          startImmediately: true,
+        });
+        yield* connection.close;
+        const ended = yield* Fiber.join(pending);
+        return { exit: ended, blocked: yield* deleteBlocks };
+      }),
+    );
+    const exitTag = failureTag(exit);
+    expect(exitTag).toEqual(Option.some("StorageUnavailable"));
+    expect(blocked).toBe(false);
   });
 
   test("a closed handle under a request (Safari UnknownError/InvalidStateError) reopens", async () => {

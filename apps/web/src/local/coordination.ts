@@ -68,15 +68,23 @@ const StoreNoticeSchema = Schema.Struct({
 });
 const decodeNotice = Schema.decodeUnknownOption(StoreNoticeSchema);
 
-type Release = () => void;
+/**
+ * The release of a granted lock. `granted` stores it synchronously and `withLockOn` runs it
+ * from a finalizer outside the interruptible region, so no interruption between the grant and
+ * the caller's effect can leak the lock.
+ */
+interface Held {
+  release: (() => void) | null;
+  finished: boolean;
+}
 
 /**
- * Waits for (or, with `wait: false`, tries) the exclusive lock. The lock stays held until the
- * returned release runs. An interrupted wait aborts the request; a grant that arrives after the
+ * Waits for (or, with `wait: false`, tries) the exclusive lock. The lock stays held until
+ * `held.release` runs. An interrupted wait aborts the request; a grant that arrives after the
  * fiber left is released at once.
  */
-const acquire = (locks: LockRequester, name: string, wait: boolean) =>
-  Effect.callback<LockOutcome<Release>>((resume, signal) => {
+const acquire = (locks: LockRequester, name: string, wait: boolean, held: Held) =>
+  Effect.callback<LockOutcome<void>>((resume, signal) => {
     const options: LockOptions = wait
       ? { mode: "exclusive", signal }
       : { mode: "exclusive", ifAvailable: true };
@@ -85,10 +93,11 @@ const acquire = (locks: LockRequester, name: string, wait: boolean) =>
         resume(Effect.succeed({ _tag: "Busy" }));
         return undefined;
       }
-      if (signal.aborted) return undefined;
+      if (signal.aborted || held.finished) return undefined;
       // @effect-diagnostics-next-line newPromise:off -- Web Locks holds the lock until this promise settles.
       return new Promise<void>((release) => {
-        resume(Effect.succeed({ _tag: "Acquired", value: release }));
+        held.release = release;
+        resume(Effect.succeed({ _tag: "Acquired", value: undefined }));
       });
     };
     // A rejected request (aborted wait, SecurityError) never granted the lock: fail closed.
@@ -97,15 +106,19 @@ const acquire = (locks: LockRequester, name: string, wait: boolean) =>
       .then(undefined, () => resume(Effect.succeed({ _tag: "Unsupported" })));
   });
 
-/** Runs `effect` while the lock is held and releases it however `effect` ends. */
+const releaseHeld = (held: Held) =>
+  Effect.sync(() => {
+    held.finished = true;
+    held.release?.();
+    held.release = null;
+  });
+
+/** Runs `effect` while the lock is held; a missing lock passes through. */
 const holding =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  (outcome: LockOutcome<Release>): Effect.Effect<LockOutcome<A>, E, R> =>
+  (outcome: LockOutcome<void>): Effect.Effect<LockOutcome<A>, E, R> =>
     outcome._tag === "Acquired"
-      ? effect.pipe(
-          Effect.map((value): LockOutcome<A> => ({ _tag: "Acquired", value })),
-          Effect.ensuring(Effect.sync(outcome.value)),
-        )
+      ? Effect.map(effect, (value): LockOutcome<A> => ({ _tag: "Acquired", value }))
       : Effect.succeed(outcome);
 
 const withLockOn =
@@ -115,11 +128,15 @@ const withLockOn =
     options: { readonly wait: boolean },
     effect: Effect.Effect<A, E, R>,
   ): Effect.Effect<LockOutcome<A>, E, R> =>
-    Effect.uninterruptibleMask((restore) =>
-      restore(acquire(locks, database, options.wait)).pipe(
-        Effect.flatMap(holding(restore(effect))),
-      ),
-    );
+    Effect.suspend(() => {
+      const held: Held = { release: null, finished: false };
+      return Effect.uninterruptibleMask((restore) =>
+        restore(acquire(locks, database, options.wait, held)).pipe(
+          Effect.flatMap(holding(restore(effect))),
+          Effect.ensuring(releaseHeld(held)),
+        ),
+      );
+    });
 
 const noticesFrom = (channel: NoticeChannel): Stream.Stream<StoreNotice> =>
   Stream.callback<StoreNotice>((queue) =>

@@ -114,10 +114,15 @@ const transact: <A>(db: IDBDatabase, spec: TxSpec, body: TxBody<A>) => Effect.Ef
 export interface OpenHooks {
   /** `onblocked` (true) and its end (false): an upgrade waits for other tabs. */
   readonly blocked: (pending: boolean) => void;
-  /** Another tab upgrades or deletes the database; the connection is already closed. */
-  readonly versionChange: () => void;
-  /** Abnormal closure (`onclose`): the handle is gone and the cache is suspect. */
-  readonly closed: () => void;
+  /**
+   * The open succeeded: the owner takes the handle synchronously in `onsuccess`, so no fiber
+   * interruption between the success and the owner's bookkeeping can leak it.
+   */
+  readonly opened: (db: IDBDatabase) => void;
+  /** Another tab upgrades or deletes the database; this handle is already closed. */
+  readonly versionChange: (db: IDBDatabase) => void;
+  /** Abnormal closure (`onclose`) of this handle: its cache is suspect. */
+  readonly closed: (db: IDBDatabase) => void;
 }
 
 export interface DatabaseSpec {
@@ -160,9 +165,10 @@ const beginOpen = (
     // Close synchronously and await nothing: waiting on the upgrading tab can deadlock it.
     db.onversionchange = () => {
       db.close();
-      hooks.versionChange();
+      hooks.versionChange(db);
     };
-    db.onclose = hooks.closed;
+    db.onclose = () => hooks.closed(db);
+    hooks.opened(db);
     done(Exit.succeed(db));
   };
 };

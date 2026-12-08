@@ -3,13 +3,14 @@ import { emptyPlan, type StorageError, StorageQuota } from "@kvitbit/ui-port/loc
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import { IDBFactory } from "fake-indexeddb";
 
 import { Bodies } from "../../src/local/idb/bodies";
 import { type Connection, makeConnection } from "../../src/local/idb/connection";
 import type { TxBody, TxSpec } from "../../src/local/idb/request";
 import { scopeStorage } from "../../src/local/idb/scope-storage";
-import { workspace } from "./fixtures";
+import { Rows, workspace } from "./fixtures";
 
 /** A real connection whose first `quotaFailures` read-write transactions fail with QuotaExceeded. */
 const quotaConnection = (quotaFailures: number) =>
@@ -50,6 +51,30 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(log).toEqual(["readwrite:records,lists,meta", "wipe", "readwrite:records,lists,meta"]);
+  });
+
+  test("the retry after the wipe drops the checkpoint, so the engine rehydrates", async () => {
+    const plan = {
+      ...emptyPlan,
+      putRecords: [Rows.record("contacts", "c1", 2)],
+      checkpoint: Option.some(Rows.checkpoint("c2")),
+    };
+    const stored = await Effect.runPromise(
+      Effect.flatMap(quotaConnection(1), ({ storage }) =>
+        Effect.andThen(
+          storage.commitCache(plan),
+          Effect.all(
+            {
+              record: storage.readRecord("contacts", "c1"),
+              checkpoint: storage.readCheckpoint,
+            },
+            { concurrency: 1 },
+          ),
+        ),
+      ),
+    );
+    expect(Option.map(stored.record, (row) => row.revision)).toEqual(Option.some(2));
+    expect(stored.checkpoint).toEqual(Option.none());
   });
 
   test("a second quota failure after the wipe surfaces as StorageQuota", async () => {

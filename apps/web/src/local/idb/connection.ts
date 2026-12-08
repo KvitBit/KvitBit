@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { Bodies, CACHE_WRITE } from "./bodies";
-import { type IdbError, isConnectionLost, unavailable } from "./errors";
+import { ConnectionLost, type IdbError, isConnectionLost, unavailable } from "./errors";
 import { IdbRequest, type TxBody, type TxSpec } from "./request";
 import { SCOPE_VERSION, Upgrades } from "./schema";
 
@@ -47,6 +47,8 @@ interface State {
 const REOPEN = { schedule: Schedule.exponential("25 millis"), times: 3 } as const;
 
 const readOnly = StorageVersionChanged.make({ readOnly: true });
+/** `onclose` fired between the open's success and its first use: reopen. */
+const closedWhileOpening = ConnectionLost.make({ reason: "the handle closed while opening" });
 
 export const makeConnection = Effect.fn("LocalIdb.connection")(function* (
   options: ConnectionOptions,
@@ -59,48 +61,17 @@ export const makeConnection = Effect.fn("LocalIdb.connection")(function* (
     registered: false,
   };
   const lock = yield* Semaphore.make(1);
-
-  const markReadOnly = () => {
-    state.db = null;
-    if (!state.readOnly) options.publish({ _tag: "ReadOnly" });
-    state.readOnly = true;
-  };
-  const drop = () => {
-    state.db?.close();
-    state.db = null;
-    state.suspect = true;
-  };
-
-  const hooks = {
-    blocked: (pending: boolean) => options.publish({ _tag: "UpdatePending", pending }),
-    versionChange: markReadOnly,
-    closed: drop,
-  };
+  const book = bookkeeping(state, options);
 
   /** The suspect cache of a reopened connection goes before anything reads it. */
   const recover = Effect.fn("LocalIdb.recover")(function* (db: IDBDatabase) {
     if (!state.suspect) return;
-    yield* IdbRequest.transact(db, CACHE_WRITE, Bodies.wipeCache);
+    yield* IdbRequest.transact(db, CACHE_WRITE, Bodies.wipeCache).pipe(
+      Effect.tapError(book.lost(db)),
+    );
     state.suspect = false;
     options.publish({ _tag: "Reopened", scope: options.scope });
   });
-
-  const open = IdbRequest.open(
-    options.factory,
-    { name: options.name, version: SCOPE_VERSION, upgrade: Upgrades.scope },
-    hooks,
-  ).pipe(
-    Effect.tapError((error) =>
-      Effect.sync(() => {
-        if (error._tag === "StorageVersionChanged") markReadOnly();
-      }),
-    ),
-    Effect.tap((db) =>
-      Effect.sync(() => {
-        state.db = db;
-      }),
-    ),
-  );
 
   const registerOnce = Effect.suspend(() => {
     if (state.registered) return Effect.void;
@@ -108,33 +79,30 @@ export const makeConnection = Effect.fn("LocalIdb.connection")(function* (
     return options.opened;
   });
 
-  const handle: Effect.Effect<IDBDatabase, IdbError> = Effect.suspend(() => {
-    if (state.closed) return Effect.fail(unavailable(`${options.name} is closed`));
-    if (state.readOnly) return Effect.fail(readOnly);
-    const db = state.db;
-    return db === null ? Effect.tap(open, () => registerOnce) : Effect.succeed(db);
-  }).pipe(Effect.tap(recover), lock.withPermits(1));
+  const open = IdbRequest.open(
+    options.factory,
+    { name: options.name, version: SCOPE_VERSION, upgrade: Upgrades.scope },
+    book.hooks,
+  ).pipe(Effect.tapError(book.openFailed), Effect.andThen(registerOnce));
 
-  const lost = (error: IdbError) =>
-    Effect.sync(() => {
-      if (isConnectionLost(error)) drop();
-    });
+  const needsOpen = Effect.sync(() => state.db === null && !state.closed && !state.readOnly);
 
-  const withReopen = <A>(attempt: Effect.Effect<A, IdbError>): Effect.Effect<A, StorageError> =>
-    attempt.pipe(
-      Effect.tapError(lost),
-      Effect.retry({ ...REOPEN, while: (error: IdbError) => isConnectionLost(error) }),
-      Effect.catchTag("ConnectionLost", (error) =>
-        Effect.fail(unavailable(`connection lost: ${error.reason}`)),
-      ),
-    );
+  const handle: Effect.Effect<IDBDatabase, IdbError> = Effect.when(open, needsOpen).pipe(
+    Effect.andThen(book.current),
+    Effect.tap(recover),
+    lock.withPermits(1),
+  );
 
   const connection: Connection = {
     name: options.name,
     scope: options.scope,
     ready: withReopen(handle.pipe(Effect.asVoid)),
     run: (spec, body) =>
-      withReopen(handle.pipe(Effect.flatMap((db) => IdbRequest.transact(db, spec, body)))),
+      withReopen(
+        Effect.flatMap(handle, (db) =>
+          IdbRequest.transact(db, spec, body).pipe(Effect.tapError(book.lost(db))),
+        ),
+      ),
     close: Effect.sync(() => {
       state.closed = true;
       state.db?.close();
@@ -143,3 +111,62 @@ export const makeConnection = Effect.fn("LocalIdb.connection")(function* (
   };
   return connection;
 });
+
+/** Retries a lost connection a few times, then reports it unavailable. */
+const withReopen = <A>(attempt: Effect.Effect<A, IdbError>): Effect.Effect<A, StorageError> =>
+  attempt.pipe(
+    Effect.retry({ ...REOPEN, while: (error: IdbError) => isConnectionLost(error) }),
+    Effect.catchTag("ConnectionLost", (error) =>
+      Effect.fail(unavailable(`connection lost: ${error.reason}`)),
+    ),
+  );
+
+/**
+ * Which handle the connection holds. Every event names its handle, so a late event from a
+ * replaced handle never drops the newer one; a fresh handle is taken synchronously in
+ * `onsuccess`, so no fiber interruption between the open and the bookkeeping can leak it.
+ */
+const bookkeeping = (state: State, options: ConnectionOptions) => {
+  /** Another tab upgrades or deletes the database: every handle of this scope is read-only. */
+  const markReadOnly = (db: IDBDatabase | null) => {
+    if (db === null || state.db === db) state.db = null;
+    if (!state.readOnly) options.publish({ _tag: "ReadOnly" });
+    state.readOnly = true;
+  };
+  /** Drops the failed handle; `null` (a failed open) only marks the cache suspect. */
+  const drop = (db: IDBDatabase | null) => {
+    db?.close();
+    if (db !== null && state.db !== db) return;
+    state.db = null;
+    state.suspect = true;
+  };
+  /** A connection closed (or turned read-only) while the open was pending closes the handle. */
+  const adopt = (db: IDBDatabase) => {
+    if (state.closed || state.readOnly) return db.close();
+    state.db = db;
+  };
+  const lost = (db: IDBDatabase | null) => (error: IdbError) =>
+    Effect.sync(() => {
+      if (isConnectionLost(error)) drop(db);
+    });
+  const openFailed = (error: IdbError) =>
+    Effect.andThen(
+      Effect.sync(() => {
+        if (error._tag === "StorageVersionChanged") markReadOnly(null);
+      }),
+      lost(null)(error),
+    );
+  /** The installed handle, rechecked after an open (the connection may have closed meanwhile). */
+  const current = Effect.suspend((): Effect.Effect<IDBDatabase, IdbError> => {
+    if (state.closed) return Effect.fail(unavailable(`${options.name} is closed`));
+    if (state.readOnly) return Effect.fail(readOnly);
+    return state.db === null ? Effect.fail(closedWhileOpening) : Effect.succeed(state.db);
+  });
+  const hooks = {
+    blocked: (pending: boolean) => options.publish({ _tag: "UpdatePending", pending }),
+    opened: adopt,
+    versionChange: markReadOnly,
+    closed: drop,
+  };
+  return { hooks, lost, openFailed, current };
+};
