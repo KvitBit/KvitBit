@@ -19,6 +19,7 @@ import { injectPwaHead, staticAssetUrls, urlsOutsideBase } from "./pwa/html";
 import { jsonManifest } from "./pwa/json";
 import { APP_BASE, appleTouchIcon, pwaIcons, pwaManifest, pwaThemeColors } from "./pwa/manifest";
 import { serviceWorkerSource } from "./pwa/service-worker";
+import { injectBootSplash } from "./pwa/splash";
 
 const iconFiles = [...Arr.map(pwaIcons, (icon) => icon.file), appleTouchIcon];
 
@@ -42,7 +43,10 @@ class PwaBuildError extends Schema.TaggedError<PwaBuildError, { readonly brand: 
 const buildError = (cause: unknown) =>
   PwaBuildError.make({ reason: Predicate.isError(cause) ? cause.message : String(cause) });
 
-/** Short content hash of the shell, whose bundle names carry their content hashes. */
+/**
+ * Short content hash of the final, injected shell, whose bundle names carry their content
+ * hashes. Any shell or bundle change renames the worker's cache.
+ */
 export const exportVersion = (html: string): string =>
   Str.slice(0, 12)(new Bun.CryptoHasher("sha256").update(html).digest("hex"));
 
@@ -73,7 +77,7 @@ export const decorateExport = Effect.fn("MobilePwa.decorate")(function* ({
     `${jsonManifest(pwaManifest())}\n`,
   );
   const shell = yield* Effect.try({
-    try: () => injectPwaHead(exported, pwaThemeColors),
+    try: () => injectBootSplash(injectPwaHead(exported, pwaThemeColors)),
     catch: buildError,
   });
   const outside = urlsOutsideBase(shell);
@@ -102,16 +106,21 @@ export const decorateExport = Effect.fn("MobilePwa.decorate")(function* ({
     { concurrency: 1 },
   );
   const integrity: Readonly<Record<string, string>> = Rec.fromEntries(entries);
-  const precache = staticAssetUrls(exported);
-  const missingArtifacts = Arr.filter(precache, (url) => !Rec.has(integrity, url));
+  const missingArtifacts = Arr.filter(staticAssetUrls(shell), (url) => !Rec.has(integrity, url));
   if (missingArtifacts.length > 0) {
     return yield* PwaBuildError.make({
       reason: `The PWA build lacks static artifacts: ${Arr.join(missingArtifacts, ", ")}`,
     });
   }
+  // Every static artifact, lazy chunks included: a page booted from this shell must be able to
+  // load any of them after the next deployment removed them from the server.
+  const precache = Arr.filter(
+    Rec.keys(integrity),
+    (url) => url !== `${APP_BASE}index.html` && !Str.endsWith(".map")(url),
+  );
   yield* fs.writeFileString(
     path.join(dist, "sw.js"),
-    serviceWorkerSource({ version: exportVersion(exported), precache, integrity }),
+    serviceWorkerSource({ version: exportVersion(shell), precache, integrity }),
   );
 
   const missing = yield* Effect.filter(
