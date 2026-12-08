@@ -210,7 +210,7 @@ function ExistingContactScreen(props: ExistingContactProps) {
       refreshing={contactRemote.state._tag === "Loading"}
     >
       <RemoteView state={contactRemote.state} onRetry={contactRemote.reload}>
-        {(contact) => <ExistingContactContent {...props} contact={contact} />}
+        {(contact) => <ExistingContactContent {...props} contact={contact} editing={editing} />}
       </RemoteView>
     </Screen>
   );
@@ -218,14 +218,18 @@ function ExistingContactScreen(props: ExistingContactProps) {
 
 function ExistingContactContent({
   contact,
+  editing,
   data,
   detail,
   draft,
   editor,
-}: ExistingContactProps & { readonly contact: ContactRecord | null }) {
+}: ExistingContactProps & {
+  readonly contact: ContactRecord | null;
+  readonly editing: boolean;
+}) {
   const { t } = useI18n();
   if (contact === null) return <EmptyState title={t("error.notFound")} />;
-  if (draft.mode === "edit" && data.editable && draft.form.editingRevision !== null) {
+  if (editing) {
     return <ContactEditorView {...editor} isNew={false} onCancel={() => draft.cancel(contact)} />;
   }
   return (
