@@ -583,6 +583,15 @@ Invariants:
 Idempotency: `create` and `invite` use `requestKey`; `invite` to an email with a pending invitation returns it. `MemberInvitation` workflow sends the email (section 7); `resendInvitation` bumps the invitation's send epoch and starts a new execution.
 Audit: every method except reads, dry runs (`previewBranding`, `lookupCompany`, `peekInvitation`) and `enter` writes an audit entry on subject `Workspace`. `recordAccessEvent` writes on subject `ApiKey` or `McpGrant`.
 
+#### Tax Profile (`TaxProfiles`)
+
+Optional DPFDP7 facts about the Workspace's taxpayer that the books do not hold: name and rodné číslo, family (spouse, children and their months per tax year), disability, §15 deductions, advances and filing defaults. It is a singleton per Workspace in `workspace_tax_profiles`, separate from the Workspace aggregate, so it has its own revision and never appears in `WorkspaceView`.
+
+- `get(caller)` and `save(caller, profile, expectedRevision)` both need `workspace.settings` (owner and admin). `get` returns `{ profile: null, revision: 0, updatedAt: null }` before the first save.
+- `save` replaces the whole profile with compare-and-set (C2): `expectedRevision` 0 creates, otherwise it must equal the stored revision; a mismatch is `Conflict{revision_changed, currentRevision}`. It locks the Workspace row first, so a closed Workspace (W5) and a demoted actor (R1) fail before the revision check.
+- Cross-field rules fail with `Invalid{request.malformed}` at the offending field path, with `params.rule` naming the rule: unique child ids, `years[y].children` keys name a child, ZTP/P months within the months claimed, a spouse or child with a birth date or rodné číslo, a birth date not in the future, spouse months only with a spouse, disability months only with a disability.
+- The profile holds personal and health data. Its audit entry (`workspace.taxProfile.update`, subject `Workspace`) lists the changed field paths (`taxProfile.children.<id>`, `taxProfile.years.2025.deductions.pensionCzk`) with `before` and `after` null; a save that changes nothing writes no entry. The table is part of the Workspace export.
+
 ### 4.2 `Contacts`
 
 ```ts
