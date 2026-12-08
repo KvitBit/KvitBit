@@ -9,9 +9,15 @@ import { runMobileEffect } from "../runtime/request-intent";
  * every export the app takes from expo-updates. Updates are disabled and
  * every call is inert.
  */
+const nullableString: string | null = null;
+const nullableDate: Date | null = null;
+
 export const expoUpdatesStandIn = {
   isEnabled: false,
   isEmbeddedLaunch: true,
+  runtimeVersion: nullableString,
+  updateId: nullableString,
+  createdAt: nullableDate,
   useUpdates: () => ({ restartCount: 0 }),
   checkForUpdateAsync: () =>
     runMobileEffect(

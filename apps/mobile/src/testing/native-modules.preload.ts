@@ -365,5 +365,27 @@ mock.module("expo-document-picker", () => ({
   getDocumentAsync: () => resolve(() => ({ canceled: true, assets: null })),
 }));
 mock.module("expo-sharing", () => ({ shareAsync: unavailable }));
+mock.module("expo-updates", () => ({
+  isEnabled: false,
+  isEmbeddedLaunch: true,
+  runtimeVersion: null,
+  updateId: null,
+  createdAt: null,
+  useUpdates: () => ({ restartCount: 0 }),
+  checkForUpdateAsync: () =>
+    resolve(() => ({
+      isAvailable: false as const,
+      isRollBackToEmbedded: false as const,
+      manifest: undefined,
+      reason: undefined,
+    })),
+  fetchUpdateAsync: () =>
+    resolve(() => ({
+      isNew: false as const,
+      isRollBackToEmbedded: false as const,
+      manifest: undefined,
+    })),
+  reloadAsync: () => resolve(() => undefined),
+}));
 
 // Analytics clients are built on this stand-in in every test file.

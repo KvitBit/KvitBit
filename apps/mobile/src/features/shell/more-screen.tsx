@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   Hash,
+  Info,
   Key,
   Landmark,
   LogOut,
@@ -73,6 +74,7 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   connectedApps: Plug,
   importData: FileInput,
   dangerZone: AlertTriangle,
+  about: Info,
 };
 
 function WorkspaceSwitcher() {

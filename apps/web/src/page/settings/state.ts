@@ -61,6 +61,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "addressBooks",
   "importData",
   "dangerZone",
+  "about",
 ];
 
 // --- Form Sub-Schemas ---------------------------------------------------------------------------
@@ -317,6 +318,7 @@ const sectionReads = {
   addressBooks: [],
   importData: [],
   dangerZone: ["workspace", "members"],
+  about: [],
 } as const satisfies Record<SettingsSection, ReadonlyArray<SettingsRead>>;
 
 export const settingsReads = (section: SettingsSection): ReadonlyArray<SettingsRead> =>

@@ -90,6 +90,7 @@ export const SettingsSection = Schema.Literals([
   "connectedApps",
   "importData",
   "dangerZone",
+  "about",
 ]);
 export type SettingsSection = typeof SettingsSection.Type;
 

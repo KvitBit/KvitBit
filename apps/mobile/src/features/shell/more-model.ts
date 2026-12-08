@@ -40,6 +40,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<SettingsNavItem> = [
   { section: "addressBooks", labelKey: "settings.nav.addressBooks" },
   { section: "importData", labelKey: "settings.nav.importData" },
   { section: "dangerZone", labelKey: "settings.nav.dangerZone", ownerOnly: true },
+  { section: "about", labelKey: "settings.nav.about" },
 ];
 
 /** Sections with no mobile screen yet (capability gaps in capabilities.ts); kept out of the list. */
