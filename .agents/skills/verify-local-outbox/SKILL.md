@@ -249,6 +249,7 @@ Commit verification and digest updates separately from product fixes.
   - `outbox.ts` `begin` derives a new `requestKey` per attempt → 7 of 11 replays fail, `CrashResend` among them.
   - `outbox.ts` `replayExpired` always false → `Unconfirmed` and `UnconfirmedResent` fail.
   - `intents.ts` `collides` counts only Queued and InFlight intents → `GuardStale` fails. This break passed the first 10 witnesses, which is why `GuardStale` was added.
+- Rerun 2026-12-08 on the stricter harness at `2d5302de9`: the fresh-key break fails 8 of 11 replays and the Queued/InFlight-only guard fails `GuardStale`. `bun formal/run-formal.ts --wide --only local-outbox.model --only local-cache.model` passed in 976 s (LocalOutbox_wide 3,794,641 distinct states in 470 s, LocalCache_wide 5,477,537 in 416 s).
 - The orphaned-edit path needs 2 user steps, so no base-model witness reaches it. The `resolve-requeues-orphans` mutant and the pure test cover it.
 
 ### LocalCache
