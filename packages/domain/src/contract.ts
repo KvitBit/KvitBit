@@ -17,6 +17,7 @@ export * from "./modules/expenses";
 export * from "./modules/notifications";
 export * from "./modules/payments";
 export * from "./modules/reports";
+export * from "./modules/sync";
 export * from "./modules/workspaces";
 export * as MoneyMath from "./money";
 export * from "./registerEntry";

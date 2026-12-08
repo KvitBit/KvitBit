@@ -278,6 +278,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
       },
     },
     requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
+    changes: changeLogScaffold,
     audit: {
       append: (workspaceId, entry) =>
         Effect.andThen(
@@ -320,3 +321,9 @@ export const CoreStoreSql: Layer.Layer<CoreStore, never, SqlClient.SqlClient> = 
   CoreStore,
   makeCoreStoreSql,
 );
+
+// Scaffold: replaced by reads of sync_changes (rule S8).
+const changeLogScaffold: CoreStoreShape["changes"] = {
+  watermark: () => Effect.succeed(0),
+  read: () => Effect.succeed([]),
+};

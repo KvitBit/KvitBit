@@ -59,6 +59,8 @@ export const makeMemoryStore: Effect.Effect<MemoryStore> = Effect.sync(() => {
       ...makeMemoryNumbering(access),
       requestLog: makeMemoryRequestLog(access),
       audit: makeMemoryAudit(access),
+      // Scaffold: replaced by the frame-buffered change log (rule S8).
+      changes: { watermark: () => Effect.succeed(0), read: () => Effect.succeed([]) },
     },
     tables: { collection: (definition) => makeMemoryCollection(access, definition) },
   };

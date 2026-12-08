@@ -13,7 +13,13 @@
  * - a broken unique index is `UniqueViolation{constraint: <index name>}`;
  * - failures of the database are `StoreUnavailable`.
  */
-import type { Conflict, EntityKind, NotFound, WorkspaceId } from "@kvitbit/domain/contract";
+import type {
+  Conflict,
+  EntityKind,
+  NotFound,
+  SyncCollection,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
@@ -48,6 +54,23 @@ export interface UniqueConstraint<A> {
   readonly key: (row: A) => ReadonlyArray<Scalar> | null;
 }
 
+/**
+ * Marks a table as part of a synced entity (rule S8): the in-memory store records a change-log
+ * entry for the entity when a transaction that wrote such a row commits. The SQL store does
+ * the same with triggers declared in packages/db migrations.
+ */
+export interface SyncSpec<A> {
+  readonly collection: SyncCollection;
+  /**
+   * Child tables: the id of the entity the row belongs to, or `null` when the row belongs to
+   * no entity of `collection` (a payment of an expense, seen from `documents`). Absent on the
+   * entity's own table, whose `id` is the entity id.
+   */
+  readonly entityId?: (row: A) => string | null;
+  /** Entity table only: a row for which this holds is soft-deleted and recorded as a tombstone. */
+  readonly removed?: (row: A) => boolean;
+}
+
 /** One aggregate's table, declared once by the module that owns it. */
 export interface CollectionDef<A extends Row> {
   /** Table name, e.g. `"price_list_items"`. */
@@ -57,6 +80,8 @@ export interface CollectionDef<A extends Row> {
   /** Row codec; the SQL implementation encodes and decodes rows through it. */
   readonly schema: Schema.Codec<A, unknown>;
   readonly unique?: ReadonlyArray<UniqueConstraint<A>>;
+  /** Synced entities this table belongs to (rule S8). */
+  readonly sync?: ReadonlyArray<SyncSpec<A>>;
 }
 
 export const defineCollection = <A extends Row>(def: CollectionDef<A>): CollectionDef<A> => def;
