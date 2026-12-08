@@ -7,7 +7,7 @@ Terms follow [CONTEXT.md](../../CONTEXT.md) exactly. Two terms used here are not
 - Final Invoice. An Invoice issued after a Proforma that deducts the deposit already paid.
 - EPC QR. The European Payments Council SEPA credit transfer QR code, used on EUR documents. QR Platba covers CZK only, because the Czech standard v1.2 permits CZK only.
 
-Inputs: [ADR 0001](../adr/0001-foldkit-web-adapter.md), [ADR 0002](../adr/0002-altcha-pow-bot-protection.md), [ADR 0003](../adr/0003-alchemy-gcp-neon-cluster-and-nix-self-hosting.md), [Czech invoicing specs](../research/czech-invoicing-specs.md), and the consolidated command catalogue in [core-ports.md section 4](core-ports.md#4-domain-modules).
+Inputs: [ADR 0006](../adr/0006-effect-ui-web-adapter.md), [ADR 0002](../adr/0002-altcha-pow-bot-protection.md), [ADR 0003](../adr/0003-alchemy-gcp-neon-cluster-and-nix-self-hosting.md), [Czech invoicing specs](../research/czech-invoicing-specs.md), and the consolidated command catalogue in [core-ports.md section 4](core-ports.md#4-domain-modules).
 
 ## 1. Shared rules every flow assumes
 
@@ -29,8 +29,8 @@ Inputs: [ADR 0001](../adr/0001-foldkit-web-adapter.md), [ADR 0002](../adr/0002-a
 
 | Surface | Who uses it | Served by | Session |
 |---|---|---|---|
-| Public Web | Visitors, invited people, document recipients, MCP clients during OAuth | Foldkit web adapter, SSR | None, or a signed-in session for OAuth consent |
-| App Web | Members on desktop and laptop | Foldkit web adapter at `/` | Signed in, one active Workspace |
+| Public Web | Visitors, invited people, document recipients, MCP clients during OAuth | Effect UI web adapter, SSR | None, or a signed-in session for OAuth consent |
+| App Web | Members on desktop and laptop | Effect UI web adapter at `/` | Signed in, one active Workspace |
 | Expo Mobile | Members on phones. Android APK from `/android` and the PWA at `/app/` run the same Expo build | `apps/mobile`, PWA static export served by `apps/server` | Signed in, one active Workspace |
 | Remote MCP | AI clients acting for one Member in one Workspace | `apps/server` at `/mcp`, OAuth 2.1 | Bearer token from flow 10.8 |
 | HTTP API | Scripts and integrations | `apps/server` at `/api` | API Key from flow 10.7 |

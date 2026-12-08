@@ -20,7 +20,7 @@ Success means an operator can issue a compliant CZ/EN invoice in seconds from de
 
 ## Positioning
 
-Combines full Czech/EU statutory invoicing compliance (all three Czech tax regimes, ARES lookup, CNB daily FX rates, CZK SPAYD QR Platba + EUR EPC QR) with an interface-first hexagonal architecture delivering full feature parity across four native adapters: a Foldkit (Effect 4.1 TEA) web app, an Expo Android APK and `/app/` PWA, an Effect `HttpApi` REST API, and an OAuth 2.1 remote MCP server, deployable both on GCP (Alchemy + Effect Cluster/Workflow + Neon) and self-hosted via Nix flake or Docker.
+Combines full Czech/EU statutory invoicing compliance (all three Czech tax regimes, ARES lookup, CNB daily FX rates, CZK SPAYD QR Platba + EUR EPC QR) with an interface-first hexagonal architecture delivering full feature parity across four native adapters: an Effect UI web app, an Expo Android APK and `/app/` PWA, an Effect `HttpApi` REST API, and an OAuth 2.1 remote MCP server, deployable both on GCP (Alchemy + Effect Cluster/Workflow + Neon) and self-hosted via Nix flake or Docker.
 
 ## Operating Context
 
@@ -35,7 +35,7 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 - All three Czech tax regimes (`non_vat_payer`, `vat_payer`, `identified_person`), multi-currency with CNB daily FX rates, per-rate-bucket VAT rounding, and Czech + English UI, PDFs, and emails.
 - Facturoid permissive editing: drafts freely editable/deletable; issued documents editable with full audit history until manually locked; never hard-deleted (Credit Note / Storno); soft-delete Workspace/account for 10-year tax retention.
 - Zero third-party SaaS CAPTCHA: self-hosted ALTCHA PoW v2 behind `BotProtection`.
-- Components built on `@ui-sdk/core` (+ `@foldkit/ui` on web, native React Native primitives on Expo).
+- Components built on `@ui-sdk/core` and `@ui-sdk/web` on web (the kit in `apps/web/src/ui/kit.etsx`), and native React Native primitives on Expo.
 - Out of scope in v1: Fio Bank automatic payment matching, quotes/estimates, Czech accounting XML exports (ISDOC, Pohoda, DPH/KH XML), paid subscriptions/Stripe, OCR/email-inbox expense ingestion, per-workspace custom Resend domains.
 - Far-out roadmap candidates (post-v1): optional local/self-hosted receipt and invoice extraction (e.g., GLM-OCR behind an extraction port) to prefill Expense fields from uploaded attachments.
 
@@ -52,7 +52,7 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 - Domain glossary: `CONTEXT.md`
 - Approved end-to-end flow map: `docs/design/user-flows.md`
 - Primary-source Czech legal/VAT/ARES/CNB/SPAYD specs: `docs/research/czech-invoicing-specs.md`
-- Settled architecture decisions: `docs/adr/0001-foldkit-web-adapter.md`, `0002-altcha-pow-bot-protection.md`, `0003-alchemy-gcp-neon-cluster-and-nix-self-hosting.md`
+- Settled architecture decisions: `docs/adr/0006-effect-ui-web-adapter.md`, `0002-altcha-pow-bot-protection.md`, `0003-alchemy-gcp-neon-cluster-and-nix-self-hosting.md`
 - Absences (must not be fabricated): no customer testimonials, no live user metrics, no paid pricing tiers, and no final operator legal entity name yet (shipped as configurable EN/CZ legal templates).
 
 ## Product Principles
