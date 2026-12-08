@@ -2172,6 +2172,7 @@ const viewExpenseList = (
           <SearchInput
             value={model.search}
             placeholder={tr.t("expenses.list.search")}
+            clearLabel={tr.t("common.action.clearSearch")}
             ariaLabel={tr.t("expenses.list.search")}
             inputClassName={"pl-[34px]"}
             onInput={(value) => send(Message.ChangedSearch({ value }))}

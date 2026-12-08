@@ -549,6 +549,7 @@ const renderFilters = (
           <SearchInput
             value={model.searchInput}
             placeholder={txt(locale, "searchPlaceholder")}
+            clearLabel={t.t("common.action.clearSearch")}
             ariaLabel={txt(locale, "searchLabel")}
             onInput={(value) => send(Message.ChangedSearch({ value }))}
           />
