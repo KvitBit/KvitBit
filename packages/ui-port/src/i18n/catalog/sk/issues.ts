@@ -4,7 +4,7 @@ import type { issues as en } from "../en/issues";
 export const issues = {
   "issue.ico.checksum": "Toto IČO nie je platné. Skontrolujte číslice.",
   "issue.vat.not_allowed_for_regime": "Tento režim DPH nie je pre váš daňový režim dostupný.",
-  "issue.document.buyer_vat_id_required": "Pre tento režim DPH je potrebné DIČ odberateľa.",
+  "issue.document.buyer_vat_id_required": "Pre tento režim DPH je potrebné IČ DPH odberateľa.",
   "issue.document.lines_required": "Pridajte aspoň jednu položku.",
   "issue.document.due_before_issue": "Dátum splatnosti nemôže byť skôr ako dátum vystavenia.",
   "issue.credit_note.exceeds_original": "Opravný daňový doklad nemôže prekročiť pôvodný doklad.",
@@ -23,7 +23,7 @@ export const issues = {
   "issue.schedule.cadence_invalid": "Interval opakovania nie je platný.",
   "issue.schedule.missed_occurrences": "Plán bol pozastavený, pretože viacero termínov neprebehlo.",
   "issue.schedule.contact_email_required":
-    "Doplňte kontaktu fakturačný e-mail, skôr než budete pravidelné doklady odosielať automaticky.",
+    "Doplňte kontaktu fakturačný e-mail, skôr ako budete pravidelné doklady odosielať automaticky.",
   "issue.workspace.slug_invalid": "Použite iba malé písmená bez diakritiky, číslice a pomlčky.",
   "issue.workspace.slug_taken": "Táto adresa je už obsadená.",
   "issue.member.owner_cannot_leave": "Vlastník nemôže odísť. Najprv odovzdajte vlastníctvo.",
@@ -63,8 +63,8 @@ export const issues = {
   "issue.form.positive_required": "Hodnota musí byť väčšia ako nula.",
   "issue.form.ico_format": "IČO má 8 číslic.",
   "issue.form.dic_invalid": "Zadajte DIČ v tvare CZ a 8 až 10 číslic.",
-  "issue.form.vat_id_invalid": "Toto DIČ nezodpovedá formátu používanému v krajine {country}.",
-  "issue.form.vat_id_country_unknown": "DIČ musí začínať kódom štátu EÚ, napr. CZ alebo DE.",
+  "issue.form.vat_id_invalid": "Toto IČ DPH nezodpovedá formátu používanému v krajine {country}.",
+  "issue.form.vat_id_country_unknown": "IČ DPH musí začínať kódom štátu EÚ, napr. CZ alebo DE.",
   "issue.form.iban_invalid": "Zadajte platný IBAN.",
   "issue.form.bic_invalid": "Zadajte platný BIC (8 alebo 11 znakov).",
   "issue.form.bank_account_invalid": "Zadajte platné české číslo účtu, napr. 19-2000145399/0800.",

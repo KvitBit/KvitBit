@@ -113,7 +113,7 @@ export const documents = {
   "documents.editor.warning.total_below_payments":
     "Nová celková suma je nižšia ako už prijaté platby.",
   "documents.editor.warning.reverse_charge_needs_vat_id":
-    "Prenesenie daňovej povinnosti vyžaduje DIČ odberateľa.",
+    "Prenesenie daňovej povinnosti vyžaduje IČ DPH odberateľa.",
   "documents.editor.warning.qr_invalid": "S týmito platobnými údajmi nemožno vytvoriť QR kód.",
   "documents.editor.quickStart": "Začať zo šablóny",
 
