@@ -2064,11 +2064,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "df1b0f730a19b53ce2eaa99a361fa828b817bb6c46a632198db512aa64067a9c"
+          "sha256": "6cf685cf26c2e100df969c65a05880192a0d8202bb1c1d3cccb446a5e751f5fa"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "02c8d7b74a2a4e997f1cfa3bc1261595a8c6246d7a7b693a259b9885b569d64f"
+          "sha256": "d004494611469a828becb46604ac7fe055c00553d7d9c4332406f296151c1a82"
         }
       ],
       "guardedSymbols": [
@@ -2084,7 +2084,7 @@
       ],
       "bounds": "56 Actions x 4 roles x (3^10 normalized grants + session) = 13,227,200 calls; raw two-area lists in 2 orders + all-writes = 323,008; 12 non-Member callers; 44 callers x 56 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 56 = 234,881,024",
       "assumptions": [
-        "oracle from core-ports.md 2.3 rows 274-287 and http-mcp-contracts.md 1319-1346",
+        "oracle from core-ports.md 2.3 rows 274-287 and http-mcp-contracts.md 1328-1355",
         "invitation->members and schedule->templates are conventions",
         "R2 covered by store/Contacts example tests only"
       ],
