@@ -55,6 +55,11 @@
       "dependsOn": ["test"],
       "cache": false
     },
+    "test:docs-parity": {
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "cache": false
+    },
     "coverage": {
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/coverage.ts", "!**/*.md"],

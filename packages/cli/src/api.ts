@@ -2,7 +2,7 @@
  * The typed Kvitbit client for one invocation: flags and settings resolved, API key attached.
  * API keys are bound to one Workspace, so the Workspace id must be the key's own.
  */
-import { Api } from "@kvitbit/api-contract";
+import { Api, CLI_DEFAULT_BASE_URL } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -15,7 +15,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { usageFailure } from "./errors";
 import { type Printer, printer } from "./output";
 import { root } from "./root";
-import { checkBaseUrl, DEFAULT_BASE_URL, resolveSettings, type Settings } from "./settings";
+import { checkBaseUrl, resolveSettings, type Settings } from "./settings";
 
 export const VERSION = packageJson.version;
 
@@ -44,7 +44,7 @@ export const connect = Effect.fn("cli.connect")(function* (settings: Settings) {
   if (Option.isNone(settings.apiKey.value)) return yield* missingKey;
   const apiKey = settings.apiKey.value.value;
   const baseUrl = yield* checkBaseUrl(
-    Option.getOrElse(settings.baseUrl.value, () => DEFAULT_BASE_URL),
+    Option.getOrElse(settings.baseUrl.value, () => CLI_DEFAULT_BASE_URL),
   );
   return yield* HttpApiClient.make(Api, {
     baseUrl,

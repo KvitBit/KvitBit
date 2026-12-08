@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -23,7 +24,6 @@ import {
   guardClientMetadataFetch,
   makeAuth,
   makeEmailRateLimiter,
-  OAUTH_SCOPES,
 } from "../../src/auth";
 import { layerFromPglite, makeMigratedPglite } from "../../src/testing";
 
@@ -230,10 +230,10 @@ describe("makeAuth configuration", () => {
     expect(options.advanced.cookiePrefix).toBe("kvitbit");
     expect(options.user.changeEmail.enabled).toBe(true);
     expect(options.user.deleteUser.enabled).toBe(true);
-    expect(OAUTH_SCOPES).toContain("kvitbit:read");
-    expect(OAUTH_SCOPES).toContain("kvitbit:documents:write");
-    expect(OAUTH_SCOPES).toContain("offline_access");
-    expect(OAUTH_SCOPES).toHaveLength(2 + 20 + 1);
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:read");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("kvitbit:documents:write");
+    expect(OAUTH_SCOPES_SUPPORTED).toContain("offline_access");
+    expect(OAUTH_SCOPES_SUPPORTED).toHaveLength(2 + 20 + 1);
     expect(API_KEY_PLUGIN_PATHS).toContain("/api-key/create");
     expect(options.disabledPaths).toEqual([...API_KEY_PLUGIN_PATHS]);
   });
@@ -743,7 +743,7 @@ describe("OAuth 2.1 for MCP", () => {
       token_endpoint_auth_methods_supported: ["none", "client_secret_basic"],
       code_challenge_methods_supported: ["S256"],
       client_id_metadata_document_supported: true,
-      scopes_supported: expect.arrayContaining([...OAUTH_SCOPES]),
+      scopes_supported: expect.arrayContaining([...OAUTH_SCOPES_SUPPORTED]),
     });
   });
 

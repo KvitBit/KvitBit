@@ -1,6 +1,6 @@
 /** `botProtection` group handler (http-mcp-contracts 2.6, 3.5.1): ALTCHA v2 challenge issuance. */
 import { BotProtection } from "@kvitbit/adapters/altcha";
-import { AltchaChallenge, Api } from "@kvitbit/api-contract";
+import { AltchaChallenge, Api, RATE_LIMITS } from "@kvitbit/api-contract";
 import { Unavailable } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
@@ -10,7 +10,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Schema from "effect/Schema";
 import { HttpConfig } from "../config";
 import { compact } from "../conventions";
-import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { clientIp } from "../edge/request";
 

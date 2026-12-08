@@ -1,5 +1,11 @@
 /** `kvitbit documents list|get|create|issue`. */
-import { IssueDraftPayload, IssueFromInputPayload, PageQueryFields } from "@kvitbit/api-contract";
+import {
+  CLI_GROUPS,
+  type CliFlagSpec,
+  IssueDraftPayload,
+  IssueFromInputPayload,
+  PageQueryFields,
+} from "@kvitbit/api-contract";
 import {
   DocumentId,
   DocumentInput,
@@ -18,8 +24,8 @@ import * as Schema from "effect/Schema";
 import { decodeId } from "../api";
 import { usageError } from "../errors";
 import { decodeFlags, decodeInput, readJson } from "../input";
+import { textArgument, textFlag } from "../spec";
 import {
-  idArgument,
   idempotencyHeaders,
   idempotencyKeyFlag,
   ifMatchHeaders,
@@ -28,22 +34,23 @@ import {
   pageFlags,
 } from "./common";
 
+const { commands: spec } = CLI_GROUPS.documents;
 const documentId = decodeId(DocumentId);
 
-const text = (name: string, description: string) =>
-  Flag.String(name).pipe(Flag.withDescription(description), Flag.optional);
+const text = (flag: CliFlagSpec) => textFlag(flag).pipe(Flag.optional);
 
 const ListQuery = Schema.Struct({ ...DocumentQuery.fields, ...PageQueryFields });
 
+const listFlags = spec.list.flags;
 const list = Command.make(
-  "list",
+  spec.list.name,
   {
-    kind: text("kind", "Document kind, e.g. invoice"),
-    status: text("status", "Status, e.g. draft or issued"),
-    contact: text("contact", "Contact id"),
-    from: text("from", "Issued on or after (YYYY-MM-DD)"),
-    to: text("to", "Issued on or before (YYYY-MM-DD)"),
-    search: text("search", "Match number, contact or text"),
+    kind: text(listFlags.kind),
+    status: text(listFlags.status),
+    contact: text(listFlags.contact),
+    from: text(listFlags.from),
+    to: text(listFlags.to),
+    search: text(listFlags.search),
     ...pageFlags,
   },
   Effect.fn("cli.documents.list")(function* (flags) {
@@ -62,11 +69,11 @@ const list = Command.make(
     const page = yield* client.documents.list({ params: { workspaceId }, query });
     yield* print.value(Page(DocumentSummary))(page);
   }),
-).pipe(Command.withDescription("List documents, newest first."));
+).pipe(Command.withDescription(spec.list.description));
 
 const get = Command.make(
-  "get",
-  { id: idArgument("Document id") },
+  spec.get.name,
+  { id: textArgument(spec.get.args.id) },
   Effect.fn("cli.documents.get")(function* ({ id }) {
     const { print, client, workspaceId } = yield* inWorkspace();
     const document = yield* client.documents.get({
@@ -74,10 +81,10 @@ const get = Command.make(
     });
     yield* print.value(DocumentView)(document);
   }),
-).pipe(Command.withDescription("Show a document with its lines and totals."));
+).pipe(Command.withDescription(spec.get.description));
 
 const create = Command.make(
-  "create",
+  spec.create.name,
   { input: inputFlag, idempotencyKey: idempotencyKeyFlag },
   Effect.fn("cli.documents.create")(function* ({ input, idempotencyKey }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -91,7 +98,7 @@ const create = Command.make(
     });
     yield* print.value(DocumentView)(document);
   }),
-).pipe(Command.withDescription("Create a draft document from JSON."));
+).pipe(Command.withDescription(spec.create.description));
 
 const isWrapped = Schema.is(Schema.Struct({ input: Schema.Json }));
 
@@ -141,17 +148,11 @@ const issueFromInput = Effect.fn("cli.documents.issueFromInput")(function* (flag
 
 /** Issues the draft `id`, or, without an id, a new document from `--input`. */
 const issue = Command.make(
-  "issue",
+  spec.issue.name,
   {
-    id: Argument.String("id").pipe(
-      Argument.withDescription("Draft to issue (omit to issue straight from --input)"),
-      Argument.optional,
-    ),
+    id: textArgument(spec.issue.args.id).pipe(Argument.optional),
     input: inputFlag.pipe(Flag.optional),
-    ifMatch: Flag.String("if-match").pipe(
-      Flag.withDescription("The draft's revision, required with an id (see `documents get`)"),
-      Flag.optional,
-    ),
+    ifMatch: text(spec.issue.flags.ifMatch),
     idempotencyKey: idempotencyKeyFlag,
   },
   Effect.fn("cli.documents.issue")(function* ({ id, ...flags }) {
@@ -160,13 +161,9 @@ const issue = Command.make(
       onSome: (draft) => issueDraft(draft, flags),
     });
   }),
-).pipe(
-  Command.withDescription(
-    "Issue a draft by id (with --if-match), or a new document from --input (a document, or {input, send}).",
-  ),
-);
+).pipe(Command.withDescription(spec.issue.description));
 
-export const documents = Command.make("documents").pipe(
-  Command.withDescription("List, create and issue invoices and other documents."),
+export const documents = Command.make(CLI_GROUPS.documents.name).pipe(
+  Command.withDescription(CLI_GROUPS.documents.description),
   Command.withSubcommands([list, get, create, issue]),
 );
