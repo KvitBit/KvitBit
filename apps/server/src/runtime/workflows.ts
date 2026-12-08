@@ -45,7 +45,6 @@ import {
   ExportId,
   InvitationId,
   IsoDate,
-  type Locale,
   NotificationDeliveryId,
   NotificationDeliveryStatus,
   ScheduleId,
@@ -83,6 +82,7 @@ import { loadValidatedAppOrigin } from "../config-contract";
 import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
 import { RecurringOutcome, runWake } from "./recurringWake";
 import { retryWakeStep, sleepUntil } from "./sleepUntil";
+import { workspaceLocale } from "./workspaceLocale";
 import { MAX_ZIP_BYTES, streamZip, type ZipEntry } from "./zip";
 
 // 1. Workflow definitions ---------------------------------------------------------------------
@@ -576,11 +576,10 @@ const getReportingFiles = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   workspaceId: WorkspaceId,
 ) {
-  // Determine workspace locale (fallback "cs")
   const wsRows = yield* sql<{ readonly default_language: string }>`
     SELECT default_language FROM workspaces WHERE id = ${workspaceId}
   `;
-  const locale: Locale = wsRows[0]?.default_language === "en" ? "en" : "cs";
+  const locale = workspaceLocale(wsRows[0]?.default_language);
 
   return yield* exportJob.reportingFiles(workspaceId, locale, (table, read) =>
     archivePages(sql, workspaceId, table, sql`id`, (rows) =>

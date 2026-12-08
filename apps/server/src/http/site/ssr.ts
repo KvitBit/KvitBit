@@ -1,7 +1,7 @@
 import type { Auth } from "@kvitbit/adapters/auth";
 import type { ReleaseInfo } from "@kvitbit/api-contract";
 import { type Caller, UserId, type WorkspaceSummary } from "@kvitbit/domain";
-import { PublicShareLinks, Workspaces } from "@kvitbit/domain/contract";
+import { type Locale, PublicShareLinks, Workspaces } from "@kvitbit/domain/contract";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -22,7 +22,7 @@ import { AuthServer } from "../../auth/AuthServer";
 import { withDrizzleSqlContext } from "../../auth/drizzleBridge";
 import { Analytics } from "../../runtime/analytics";
 import { RateLimiter } from "../edge/RateLimiter";
-import type { ClientIpConfig } from "../edge/request";
+import { acceptLanguageLocale, type ClientIpConfig } from "../edge/request";
 import { canSubmitFeedback, type FeedbackConfig } from "../feedback/access";
 import { preloadSsrPageData, type SsrInitialPageData, type SsrPreloadDeps } from "./ssrPreload";
 
@@ -188,13 +188,14 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
   workspaces: Context.Service.Shape<typeof Workspaces>,
   sql: SqlClient.SqlClient,
   feedback: FeedbackConfig | undefined,
+  locale: Locale,
 ): Effect.fn.Return<SsrSessionState> {
   const caller: Caller = {
     _tag: "Account",
     userId: UserId.make(user.id),
     email: user.email,
     channel: "web",
-    locale: "cs",
+    locale,
   };
   const list = yield* workspaces.listMine(caller).pipe(Effect.option);
   if (Option.isNone(list)) return { _tag: "Unknown" };
@@ -220,6 +221,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
 export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
   cookieHeader: string | undefined,
   deps: SsrSessionDeps,
+  acceptLanguage?: string,
 ): Effect.fn.Return<SsrSessionState> {
   if (cookieHeader === undefined || Str.trim(cookieHeader) === "") {
     return { _tag: "Anonymous" };
@@ -237,7 +239,13 @@ export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
   );
   if (sessionResult === "failed") return { _tag: "Unknown" };
   if (sessionResult === null || sessionResult === undefined) return { _tag: "Anonymous" };
-  return yield* buildSignedInState(sessionResult.user, deps.workspaces.value, sql, deps.feedback);
+  return yield* buildSignedInState(
+    sessionResult.user,
+    deps.workspaces.value,
+    sql,
+    deps.feedback,
+    acceptLanguageLocale(acceptLanguage) ?? "cs",
+  );
 });
 
 /** Splices server-rendered markup, head tags, and `#kb-state` into `index.html`. */
@@ -272,7 +280,7 @@ export const renderSsrIntoTemplate = Effect.fn("renderSsrIntoTemplate")(function
   if (Option.isNone(renderer)) return { html: templateHtml, personalized };
 
   const acceptLanguage = Option.getOrUndefined(Headers.get(request.headers, "accept-language"));
-  const session = yield* resolveSsrSession(cookieHeader, deps);
+  const session = yield* resolveSsrSession(cookieHeader, deps, acceptLanguage);
   const now = yield* Clock.currentTimeMillis;
   const today = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now));
   const url = new URL(request.url, "http://localhost");
