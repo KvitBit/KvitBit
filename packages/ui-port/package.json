@@ -10,6 +10,8 @@
     "./i18n": "./src/i18n/index.ts",
     "./format": "./src/format/index.ts",
     "./api": "./src/api/index.ts",
+    "./api/transport": "./src/api/transport/index.ts",
+    "./local": "./src/local/index.ts",
     "./view-models": "./src/view-models/index.ts"
   },
   "scripts": {
@@ -22,7 +24,8 @@
     "test:style": "bun test test/style",
     "test:theme": "bun test test/theme",
     "test:view-models": "bun test test/view-models",
-    "coverage": "bun ../../scripts/coverage.ts --workspace packages/ui-port"
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/ui-port",
+    "test:local": "bun test test/local"
   },
   "dependencies": {
     "@kvitbit/api-contract": "workspace:*",

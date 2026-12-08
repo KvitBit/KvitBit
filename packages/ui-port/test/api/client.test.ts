@@ -14,25 +14,27 @@ import * as Scheduler from "effect/Scheduler";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import {
-  layer as apiLayer,
   attempt,
-  bearer,
-  call,
   describeError,
   fromExit,
   idempotencyHeaders,
   ifMatchHeaders,
   inWorkspace,
-  KvitbitApi,
-  type KvitbitApiConfig,
   keyAfter,
-  layerFetch,
   pageQuery,
   ResponseObserver,
-  runCommand,
-  sessionCookie,
   toUiError,
 } from "../../src/api";
+import {
+  layer as apiLayer,
+  bearer,
+  call,
+  KvitbitApi,
+  type KvitbitApiConfig,
+  layerFetch,
+  runCommand,
+  sessionCookie,
+} from "../../src/api/transport";
 import { stringifyJson } from "../../src/json";
 import { hangingFetch, json, mockFetch } from "./mock-fetch";
 
@@ -303,8 +305,8 @@ describe("typed error decoding into UiError", () => {
 
 describe("client configuration", () => {
   test("keeps the existing API and observer service keys", () => {
-    expect(KvitbitApi.key).toBe("@kvitbit/ui-port/api/client/KvitbitApi");
-    expect(ResponseObserver.key).toBe("@kvitbit/ui-port/api/client/ResponseObserver");
+    expect(KvitbitApi.key).toBe("@kvitbit/ui-port/api/transport/client/KvitbitApi");
+    expect(ResponseObserver.key).toBe("@kvitbit/ui-port/api/observer/ResponseObserver");
   });
   test("Accept-Language follows a locale switch between requests", async () => {
     let locale = "cs";

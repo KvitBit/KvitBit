@@ -1,0 +1,246 @@
+/**
+ * What the local store knows about each cached collection and each queueable write: the
+ * contract schemas that encode a value into storage and decode it back out, and the aggregate
+ * an intent drains behind (ADR-0014 "Ordering"). Values cross storage only as JSON.
+ */
+
+import {
+  AccountPreferences,
+  AccountPreferencesPatch,
+  type Api,
+  BrandingView,
+} from "@kvitbit/api-contract";
+import {
+  BrandingPatch,
+  ContactInput,
+  ContactView,
+  DocumentInput,
+  DocumentPatch,
+  DocumentSummary,
+  DocumentView,
+  ExpenseSummary,
+  ExpenseView,
+  Page,
+  PriceListItemView,
+  type WorkspaceId,
+  WorkspaceSettingsPatch,
+  WorkspaceView,
+} from "@kvitbit/domain/contract";
+import type * as HttpApiClient from "effect/http-api/HttpApiClient";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
+
+import type { CachedCollection, IntentKind, TargetRef } from "./schema";
+
+/** The generated typed client's shape (a type only: this module never builds or calls one). */
+export type ContractClient = HttpApiClient.ForApi<typeof Api>;
+
+/** Encoded list responses and records, per collection. */
+export const COLLECTION_SCHEMAS = {
+  contacts: { list: Page(ContactView), record: ContactView },
+  priceListItems: { list: Schema.Array(PriceListItemView), record: PriceListItemView },
+  expenses: { list: Page(ExpenseSummary), record: ExpenseView },
+  documents: { list: Page(DocumentSummary), record: DocumentView },
+} as const;
+
+interface ListEndpoints {
+  readonly contacts: ContractClient["contacts"]["search"];
+  readonly priceListItems: ContractClient["priceList"]["list"];
+  readonly expenses: ContractClient["expenses"]["list"];
+  readonly documents: ContractClient["documents"]["list"];
+}
+
+export type ListQuery<C extends CachedCollection> = NonNullable<
+  Parameters<ListEndpoints[C]>[0]
+>["query"];
+export type ListValue<C extends CachedCollection> = (typeof COLLECTION_SCHEMAS)[C]["list"]["Type"];
+
+/** Collections with a `get` endpoint (price list items have none, http-mcp-contracts 3.5.5). */
+export const GETTABLE_COLLECTIONS = ["contacts", "expenses", "documents"] as const;
+export type GettableCollection = (typeof GETTABLE_COLLECTIONS)[number];
+export type RecordValue<C extends GettableCollection> =
+  (typeof COLLECTION_SCHEMAS)[C]["record"]["Type"];
+
+/** A record reference that may still be a queued create's placeholder. */
+export type RecordRef<Id extends string> = Id | { readonly pendingIntentId: string };
+
+interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
+  readonly payload: Payload;
+  readonly value: Value;
+  /** The cached collection the confirmed reply lands in, if any. */
+  readonly collection: CachedCollection | null;
+  readonly scope: "Workspace" | "Account";
+  readonly payloadOf: (input: Input) => Payload["Type"];
+  readonly target: (input: Input) => TargetRef | null;
+  /** `null` for creates, whose aggregate is their own intent id. */
+  readonly aggregate: (input: Input) => string | null;
+  readonly expectedRevision: (input: Input) => number | null;
+}
+
+/** The shape every entry of `INTENT_SPECS` has, whatever its input type. */
+interface SpecShape {
+  readonly payload: Schema.Top;
+  readonly value: Schema.Top;
+  readonly collection: CachedCollection | null;
+  readonly scope: "Workspace" | "Account";
+  readonly payloadOf: (input: never) => unknown;
+  readonly target: (input: never) => TargetRef | null;
+  readonly aggregate: (input: never) => string | null;
+  readonly expectedRevision: (input: never) => number | null;
+}
+
+const targetOf = (ref: RecordRef<string>): TargetRef =>
+  Predicate.isString(ref)
+    ? { _tag: "Server", id: ref }
+    : { _tag: "Pending", intentId: ref.pendingIntentId };
+
+/** `document:<id>`, `contact:<id>`, `workspace`, `account` (ADR-0014 "Ordering"). */
+export const aggregateKey = {
+  document: (ref: TargetRef): string =>
+    ref._tag === "Server" ? `document:${ref.id}` : `pending:${ref.intentId}`,
+  contact: (ref: TargetRef): string =>
+    ref._tag === "Server" ? `contact:${ref.id}` : `pending:${ref.intentId}`,
+  pending: (intentId: string): string => `pending:${intentId}`,
+  workspace: "workspace",
+  account: "account",
+} as const;
+
+interface ContactsCreate {
+  readonly workspaceId: WorkspaceId;
+  readonly payload: ContactInput;
+}
+interface ContactsUpdate {
+  readonly workspaceId: WorkspaceId;
+  readonly contactId: RecordRef<string>;
+  readonly expectedRevision: number;
+  readonly payload: ContactInput;
+}
+interface DocumentsCreateDraft {
+  readonly workspaceId: WorkspaceId;
+  readonly payload: DocumentInput;
+}
+interface DocumentsEdit {
+  readonly workspaceId: WorkspaceId;
+  readonly documentId: RecordRef<string>;
+  readonly expectedRevision: number;
+  readonly payload: DocumentPatch;
+}
+interface DocumentsDiscardDraft {
+  readonly workspaceId: WorkspaceId;
+  readonly documentId: RecordRef<string>;
+  readonly expectedRevision: number;
+}
+interface WorkspaceUpdateSettings {
+  readonly workspaceId: WorkspaceId;
+  readonly expectedRevision: number;
+  readonly payload: WorkspaceSettingsPatch;
+}
+interface BrandingUpdate {
+  readonly workspaceId: WorkspaceId;
+  readonly expectedRevision: number;
+  readonly payload: BrandingPatch;
+}
+interface AccountUpdatePreferences {
+  readonly expectedRevision: number;
+  readonly payload: AccountPreferencesPatch;
+}
+
+const Empty = Schema.Struct({});
+const NoValue = Schema.Null;
+
+export const INTENT_SPECS = {
+  "contacts.create": {
+    payload: ContactInput,
+    value: ContactView,
+    collection: "contacts",
+    scope: "Workspace",
+    payloadOf: (input: ContactsCreate) => input.payload,
+    target: () => null,
+    aggregate: () => null,
+    expectedRevision: () => null,
+  } satisfies Spec<ContactsCreate, typeof ContactInput, typeof ContactView>,
+  "contacts.update": {
+    payload: ContactInput,
+    value: ContactView,
+    collection: "contacts",
+    scope: "Workspace",
+    payloadOf: (input: ContactsUpdate) => input.payload,
+    target: (input: ContactsUpdate) => targetOf(input.contactId),
+    aggregate: (input: ContactsUpdate) => aggregateKey.contact(targetOf(input.contactId)),
+    expectedRevision: (input: ContactsUpdate) => input.expectedRevision,
+  } satisfies Spec<ContactsUpdate, typeof ContactInput, typeof ContactView>,
+  "documents.createDraft": {
+    payload: DocumentInput,
+    value: DocumentView,
+    collection: "documents",
+    scope: "Workspace",
+    payloadOf: (input: DocumentsCreateDraft) => input.payload,
+    target: () => null,
+    aggregate: () => null,
+    expectedRevision: () => null,
+  } satisfies Spec<DocumentsCreateDraft, typeof DocumentInput, typeof DocumentView>,
+  "documents.edit": {
+    payload: DocumentPatch,
+    value: DocumentView,
+    collection: "documents",
+    scope: "Workspace",
+    payloadOf: (input: DocumentsEdit) => input.payload,
+    target: (input: DocumentsEdit) => targetOf(input.documentId),
+    aggregate: (input: DocumentsEdit) => aggregateKey.document(targetOf(input.documentId)),
+    expectedRevision: (input: DocumentsEdit) => input.expectedRevision,
+  } satisfies Spec<DocumentsEdit, typeof DocumentPatch, typeof DocumentView>,
+  "documents.discardDraft": {
+    payload: Empty,
+    value: NoValue,
+    collection: "documents",
+    scope: "Workspace",
+    payloadOf: () => ({}),
+    target: (input: DocumentsDiscardDraft) => targetOf(input.documentId),
+    aggregate: (input: DocumentsDiscardDraft) => aggregateKey.document(targetOf(input.documentId)),
+    expectedRevision: (input: DocumentsDiscardDraft) => input.expectedRevision,
+  } satisfies Spec<DocumentsDiscardDraft, typeof Empty, typeof NoValue>,
+  "workspace.updateSettings": {
+    payload: WorkspaceSettingsPatch,
+    value: WorkspaceView,
+    collection: null,
+    scope: "Workspace",
+    payloadOf: (input: WorkspaceUpdateSettings) => input.payload,
+    target: () => null,
+    aggregate: () => aggregateKey.workspace,
+    expectedRevision: (input: WorkspaceUpdateSettings) => input.expectedRevision,
+  } satisfies Spec<WorkspaceUpdateSettings, typeof WorkspaceSettingsPatch, typeof WorkspaceView>,
+  "branding.updateBranding": {
+    payload: BrandingPatch,
+    value: BrandingView,
+    collection: null,
+    scope: "Workspace",
+    payloadOf: (input: BrandingUpdate) => input.payload,
+    target: () => null,
+    aggregate: () => aggregateKey.workspace,
+    expectedRevision: (input: BrandingUpdate) => input.expectedRevision,
+  } satisfies Spec<BrandingUpdate, typeof BrandingPatch, typeof BrandingView>,
+  "account.updatePreferences": {
+    payload: AccountPreferencesPatch,
+    value: AccountPreferences,
+    collection: null,
+    scope: "Account",
+    payloadOf: (input: AccountUpdatePreferences) => input.payload,
+    target: () => null,
+    aggregate: () => aggregateKey.account,
+    expectedRevision: (input: AccountUpdatePreferences) => input.expectedRevision,
+  } satisfies Spec<
+    AccountUpdatePreferences,
+    typeof AccountPreferencesPatch,
+    typeof AccountPreferences
+  >,
+} as const satisfies Record<IntentKind, SpecShape>;
+
+type Specs = typeof INTENT_SPECS;
+/** The page's input for one queueable write. */
+export type WriteInput<K extends IntentKind> = Parameters<Specs[K]["payloadOf"]>[0];
+/** The confirmed server value of one queueable write. */
+export type WriteValue<K extends IntentKind> = Specs[K]["value"]["Type"];
+/** `{ kind, ...input }`, the argument of `LocalStore.write`. */
+export type WriteRequest<K extends IntentKind = IntentKind> = K extends IntentKind
+  ? { readonly kind: K } & WriteInput<K>
+  : never;

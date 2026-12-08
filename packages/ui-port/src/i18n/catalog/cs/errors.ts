@@ -4,6 +4,7 @@ import type { errors as en } from "../en/errors";
 export const errors = {
   "error.network": "Nelze se spojit s Kvitbitem. Zkontrolujte připojení a zkuste to znovu.",
   "error.offline": "Jste offline.",
+  "error.pendingSync": "Počkejte, až se odešlou čekající změny, a zkuste to znovu.",
   "error.timeout": "Server neodpověděl včas. Zkuste to prosím znovu.",
   "error.cancelled": "Požadavek byl zrušen.",
   "error.unknown": "Na naší straně se něco pokazilo. Zkuste to prosím znovu.",
