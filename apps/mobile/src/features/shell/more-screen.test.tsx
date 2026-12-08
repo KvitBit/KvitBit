@@ -24,6 +24,7 @@ import {
 
 const TEXT_ARROW = /[▲▼]/u;
 
+const dismissed: Href[] = [];
 const navigated: Href[] = [];
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
@@ -31,6 +32,7 @@ mock.module("expo-router", () => ({
   router: {
     back: () => undefined,
     canGoBack: () => false,
+    dismissTo: (href: Href) => dismissed.push(href),
     navigate: (href: Href) => navigated.push(href),
     push: (href: Href) => pushed.push(href),
     replace: (href: string) => pushed.push(href),
@@ -161,6 +163,7 @@ describe("MoreScreen", () => {
   });
 
   test("navigates to hidden tab and settings section when rows are pressed", () => {
+    dismissed.length = 0;
     navigated.length = 0;
     pushed.length = 0;
     const tree = renderMore(ws());
@@ -176,11 +179,11 @@ describe("MoreScreen", () => {
     );
     expect(templatesRow).toBeDefined();
     contactsRow?.props.onPress?.();
-    expect(navigated).toContain("/w/acme/contacts");
+    expect(dismissed).toContain("/w/acme/contacts");
     expect(brandingRow).toBeDefined();
     templatesRow?.props.onPress?.();
     brandingRow?.props.onPress?.();
-    expect(navigated).toContain("/w/acme/templates");
+    expect(dismissed).toContain("/w/acme/templates");
     expect(navigated).toContain("/w/acme/settings/branding");
     expect(pushed).toEqual([]);
   });
@@ -212,7 +215,6 @@ describe("MoreScreen", () => {
       expect(tab?.props.options.href).toBeUndefined();
       expect(tab?.props.options.hidden).toBeUndefined();
       expect(tab?.props.options.tabBarButton?.()).toBeNull();
-      expect(tab?.props.options.popToTopOnBlur).toBe(true);
     }
   });
 

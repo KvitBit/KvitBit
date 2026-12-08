@@ -16,22 +16,28 @@ interface NavigationOptions {
 }
 
 /**
- * Workspace tab roots and flat tab destinations use `router.navigate` so switching
- * tabs or sections never stacks duplicate screens onto a nested tab stack.
+ * Stack-backed tab roots use `router.dismissTo` so switching to a tab root pops or replaces
+ * any stale detail/editor route instead of stacking a duplicate `index` above it.
  */
-const TAB_DESTINATIONS: ReadonlySet<Route["_tag"]> = new Set([
-  "Dashboard",
+const STACK_TAB_ROOTS: ReadonlySet<Route["_tag"]> = new Set([
   "Documents",
   "Expenses",
-  "More",
   "Contacts",
   "Templates",
+]);
+
+/** Flat tab destinations (no nested stack) use `router.navigate`. */
+const FLAT_TAB_DESTINATIONS: ReadonlySet<Route["_tag"]> = new Set([
+  "Dashboard",
+  "More",
   "PriceList",
   "Settings",
   "Reports",
 ]);
 
-export const isTabDestination = (route: Route): boolean => TAB_DESTINATIONS.has(route._tag);
+export const isStackTabRoot = (route: Route): boolean => STACK_TAB_ROOTS.has(route._tag);
+export const isFlatTabDestination = (route: Route): boolean =>
+  FLAT_TAB_DESTINATIONS.has(route._tag);
 
 export const navigate: {
   (options?: NavigationOptions): (route: Route) => void;
@@ -41,10 +47,16 @@ export const navigate: {
   (route: Route, options: NavigationOptions = {}) => {
     const href = hrefOf(route);
     if (options.replace === true) router.replace(href);
-    else if (isTabDestination(route)) router.navigate(href);
+    else if (isStackTabRoot(route)) router.dismissTo(href);
+    else if (isFlatTabDestination(route)) router.navigate(href);
     else router.push(href);
   },
 );
+
+export const backOrReplace = (fallback: Route): void => {
+  if (router.canGoBack()) router.back();
+  else navigate(fallback, { replace: true });
+};
 
 export const openWorkspaceAccount = ({
   ws,
