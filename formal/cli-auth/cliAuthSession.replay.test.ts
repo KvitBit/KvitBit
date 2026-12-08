@@ -13,7 +13,7 @@
  * API with it.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { ok, strictEqual } from "node:assert/strict";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -42,6 +42,10 @@ import {
 import type { MemberCaller } from "../../packages/domain/src/contract";
 
 const TTL_MS = 10 * 60 * 1000;
+// The CI formal job runs TLC beside this file; there the first PGlite boot took
+// over 20s, and later tests near 4s, against Bun's 5s default.
+const SLOW_RUNNER_MS = 60_000;
+setDefaultTimeout(SLOW_RUNNER_MS);
 
 let h: Harness;
 let owner: TestUser;
@@ -58,11 +62,11 @@ beforeEach(async () => {
   ownerCaller = await createSeededWorkspace(h, owner, "alfa-sro", "Alfa s.r.o.");
   await joinMember(h, ownerCaller, admin, "admin");
   await joinMember(h, ownerCaller, member, "member");
-}, 20_000);
+}, SLOW_RUNNER_MS);
 
 afterEach(async () => {
   await h.dispose();
-});
+}, SLOW_RUNNER_MS);
 
 const decodeStart = Fn.flow(Schema.decodeUnknownEffect(CliAuthStartResponse), Effect.runSync);
 const decodePoll = Fn.flow(Schema.decodeUnknownEffect(CliAuthPollResponse), Effect.runSync);
