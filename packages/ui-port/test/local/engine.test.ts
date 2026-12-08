@@ -8,9 +8,10 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
-import { LocalEngine, type Origin } from "../../src/local";
+import { LocalEngine, type Origin, OutboxReducer, REPLAY_WINDOW_MS } from "../../src/local";
 import { Fake, run, type Server, setup, USER, WS, WS2 } from "./support";
 
 const workspace = { _tag: "Workspace", workspaceId: WS } as const;
@@ -173,6 +174,32 @@ describe("interactive wait", () => {
       }).pipe(Effect.provide(TestClock.layer())),
     );
     expect(result).toEqual({ written: "Queued", outbox: 0, contacts: 1 });
+  });
+});
+
+describe("recovery", () => {
+  test("a create left in flight past the replay window shows as needing attention", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin, clock } = yield* setup();
+        yield* goOffline(origin, server);
+        const created = yield* tab.store.write("contacts.create", create("Acme"));
+        if (created._tag !== "Queued") return yield* Effect.die("create not queued");
+        const storage = yield* tab.engine.persistence.open(scope);
+        const sentAt = yield* clock.now;
+        // a tab died mid-send: the row stays in flight with its first send recorded
+        yield* storage.updateOutbox(
+          (rows) => [OutboxReducer.begin(rows, created.intent.id, sentAt), undefined] as const,
+        );
+        yield* clock.advance(REPLAY_WINDOW_MS);
+        yield* goOnline(origin, server);
+        server.sent.length = 0;
+        yield* LocalEngine.drainAll(tab.engine);
+        const status = yield* SubscriptionRef.get(tab.engine.status);
+        return { attention: status.attention, sent: server.sent.length };
+      }),
+    );
+    expect(result).toEqual({ attention: 1, sent: 0 });
   });
 });
 

@@ -164,7 +164,13 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
   scope: StorageScope,
 ) {
   const storage = yield* openStorage(engine, scope);
-  yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), undefined] as const);
+  const now = yield* engine.clock.now;
+  const moved = yield* storage.updateOutbox((rows) => {
+    const next = OutboxReducer.expire(OutboxReducer.recover(rows), now);
+    return [next, !Arr.every(next, (intent, i) => intent.state === rows[i]?.state)] as const;
+  });
+  // recovered or expired rows change what the shell counts and shows
+  if (moved) yield* publish(engine, { _tag: "Outbox", scope });
   const results: Array<Drained> = [];
   for (let i = 0; i < MAX_STEPS; i++) {
     if (!(yield* mayDrain(engine, scope))) break;
