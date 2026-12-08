@@ -8,16 +8,29 @@ export const CACHE_PREFIX = `${LEGACY_CACHE_PREFIX}v2-`;
 export interface ServiceWorkerOptions {
   /** Distinguishes one export from the next; changes the cache name. */
   readonly version: string;
-  /** Hashed `/app/_expo/static/**` URLs to precache on install. */
+  /** Every hashed `/app/_expo/static/**` URL, precached on install. */
   readonly precache: ReadonlyArray<string>;
   readonly integrity: Readonly<Record<string, string>>;
 }
 
 /**
- * Source of `dist/sw.js`. Hashed static bundles are cache-first; navigations
- * are network-first with the known public shell as the offline fallback.
- * `/api/**`, `/mcp/**`, cross-origin, non-GET, `private`, `no-store`, and
- * `Set-Cookie` responses are never written to any cache.
+ * Source of `dist/sw.js`.
+ *
+ * Navigations get the shell from this version's cache, so launch paints without a network
+ * round trip; on a miss they go to the network while the cache refills. The shell is cached
+ * only after every static artifact (lazy chunks included), so a cached shell never points at
+ * an uncached bundle.
+ *
+ * Updates: every navigation (and `registration.update()` on resume) re-fetches `sw.js`; its
+ * bytes change with the shell and every artifact hash. The new worker caches its own shell and
+ * bundles, skips waiting, and claims open pages. Activation keeps the replaced worker's cache
+ * and deletes older ones, and `_expo/static/**` requests this version does not list are served
+ * from that kept cache, so a page booted from the old shell can still load the old bundles and chunks
+ * after the deployment removed them. The page reloads only if the takeover lands before the
+ * app mounts (see `html.ts`).
+ *
+ * `/api/**`, `/mcp/**`, cross-origin, non-GET, `private`, `no-store`, and `Set-Cookie`
+ * responses are never written to any cache.
  */
 export const serviceWorkerSource = ({
   version,
@@ -28,6 +41,7 @@ const CACHE = ${jsonLiteral(`${CACHE_PREFIX}${version}`)};
 const PREFIX = ${jsonLiteral(LEGACY_CACHE_PREFIX)};
 const BASE = ${jsonLiteral(APP_BASE)};
 const SHELL = ${jsonLiteral(`${APP_BASE}index.html`)};
+const STATIC = ${jsonLiteral(`${APP_BASE}_expo/static/`)};
 const PRECACHE = ${jsonLiteral(precache)};
 const INTEGRITY = ${jsonLiteral(integrity)};
 const NO_CACHE_DIRECTIVE = /(?:^|,)\\s*(?:private|no-store)\\b/i;
@@ -43,43 +57,48 @@ const fetchPublicArtifact = async (path) => {
   }));
 };
 
+/** Resolves true when the response was stored. */
 const storePublicArtifact = async (cache, path, response) => {
-  if (response.status !== 200 || response.url !== new URL(path, self.location.origin).href) return;
-  if (response.type !== "basic" && response.type !== "default") return;
+  if (response.status !== 200 || response.url !== new URL(path, self.location.origin).href) return false;
+  if (response.type !== "basic" && response.type !== "default") return false;
   const headers = response.headers;
-  if (NO_CACHE_DIRECTIVE.test(headers.get("cache-control") || "")) return;
-  if (PRIVATE_VARY.test(headers.get("vary") || "")) return;
-  if (headers.has("set-cookie") || headers.has("set-cookie2")) return;
-  if (path === SHELL && !(headers.get("content-type") || "").toLowerCase().startsWith("text/html")) return;
+  if (NO_CACHE_DIRECTIVE.test(headers.get("cache-control") || "")) return false;
+  if (PRIVATE_VARY.test(headers.get("vary") || "")) return false;
+  if (headers.has("set-cookie") || headers.has("set-cookie2")) return false;
+  if (path === SHELL && !(headers.get("content-type") || "").toLowerCase().startsWith("text/html")) return false;
   // Browsers filter Set-Cookie from script-visible headers. Cache only the SRI-checked,
   // anonymous artifact and its filtered headers, so offline replays cannot carry cookies.
   const storedHeaders = new Headers(headers);
   storedHeaders.delete("content-encoding");
   storedHeaders.delete("content-length");
   await cache.put(path, new Response(response.clone().body, { headers: storedHeaders }));
+  return true;
+};
+
+/** Caches the missing static artifacts, then the shell once all of them are cached. */
+const fillCache = async (cache) => {
+  const bundles = await Promise.all(PRECACHE.map(async (path) =>
+    (await cache.match(path)) !== undefined ||
+    storePublicArtifact(cache, path, await fetchPublicArtifact(path))));
+  if (!bundles.every(Boolean)) return;
+  await storePublicArtifact(cache, SHELL, await fetchPublicArtifact(SHELL));
 };
 
 self.addEventListener("install", (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    await Promise.all([SHELL, ...PRECACHE].map(async (path) => {
-      await storePublicArtifact(cache, path, await fetchPublicArtifact(path));
-    }));
-    await self.skipWaiting();
-  })());
+  // A network or SRI failure rejects the install; the browser retries on a later navigation.
+  event.waitUntil(caches.open(CACHE).then(fillCache).then(() => self.skipWaiting()));
 });
 
+const olderCaches = async () =>
+  (await caches.keys()).filter((key) => key.startsWith(PREFIX) && key !== CACHE);
+
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).map((key) => caches.delete(key)),
-        ),
-      )
-      .then(() => self.clients.claim()),
-  );
+  event.waitUntil((async () => {
+    // Cache names list in creation order; the last older one belongs to the replaced worker.
+    const older = await olderCaches();
+    await Promise.all(older.slice(0, -1).map((key) => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
 const cacheFirst = async (path, request) => {
@@ -96,14 +115,21 @@ const cacheFirst = async (path, request) => {
   }
 };
 
-const networkFirstShell = async (request) => {
-  try {
-    return await fetch(request);
-  } catch (error) {
-    const shell = await (await caches.open(CACHE)).match(SHELL);
-    if (shell) return shell;
-    throw error;
+/** A bundle of the replaced version, for pages it served that are still running. */
+const previousArtifact = async (path, request) => {
+  for (const cacheName of await olderCaches()) {
+    const hit = await caches.match(path, { cacheName });
+    if (hit) return hit;
   }
+  return fetch(request);
+};
+
+const cachedShell = async (event) => {
+  const cache = await caches.open(CACHE);
+  const shell = await cache.match(SHELL);
+  if (shell) return shell;
+  event.waitUntil(fillCache(cache).catch(() => {}));
+  return fetch(event.request);
 };
 
 self.addEventListener("fetch", (event) => {
@@ -112,11 +138,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
   if (request.mode === "navigate" || url.pathname === BASE || url.pathname === SHELL) {
-    event.respondWith(networkFirstShell(request));
+    event.respondWith(cachedShell(event));
     return;
   }
-  if (url.search === "" && Object.hasOwn(INTEGRITY, url.pathname)) {
+  if (url.search !== "") return;
+  if (Object.hasOwn(INTEGRITY, url.pathname)) {
     event.respondWith(cacheFirst(url.pathname, request));
+  } else if (url.pathname.startsWith(STATIC)) {
+    event.respondWith(previousArtifact(url.pathname, request));
   }
 });
 `;
