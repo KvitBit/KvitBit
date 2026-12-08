@@ -2064,7 +2064,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "d7b82aca2671c3dbdbcffa2729b6aeea5d2b85147d89c94dcc1d1ad7e15f05bb"
+          "sha256": "786e4b63a80412163c316a4e669932e519b11ea71a7208a90693ca3ee36fc80c"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
