@@ -42,6 +42,7 @@ import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
 import { Reads } from "./reads";
+import { Revoke } from "./revoke";
 import { Session } from "./session";
 import { Sync } from "./sync";
 import { Writes } from "./writes";
@@ -77,10 +78,12 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
     isContractWrite(request) ? Effect.fail(UiError.unexpected()) : engine.remote.site(request),
   keyValue: engine.keyValue,
   changes: Stream.fromPubSub(engine.changes),
+  deviceUnsynced: Revoke.deviceUnsynced(engine).pipe(Effect.orElseSucceed(() => false)),
 });
 
 const makeSession = (engine: Engine): LocalSessionShape => ({
-  activate: (userId) => Session.activate(engine, userId),
+  activate: (userId, options) =>
+    engine.activation.withPermits(1)(Session.activate(engine, userId, options)),
   unsynced: Session.unsynced(engine),
   signOut: (mode) => Session.signOut(engine, mode),
   onSessionLost: Session.onSessionLost(engine),
@@ -92,10 +95,9 @@ const makeSession = (engine: Engine): LocalSessionShape => ({
 /** Another tab committed: refresh this tab's subscribers (the notice carries no data). */
 const onNotice = Effect.fn("LocalEngine.onNotice")(
   function* (engine: Engine, notice: StoreNotice) {
-    if (notice.store === "session") return yield* Session.pause(engine);
+    if (Session.isSessionNotice(notice)) return yield* Session.onSessionNotice(engine, notice);
     const scope = scopeFromDatabase(notice.database);
     if (scope === null) return;
-    if (notice.store === "activated") return yield* Session.onActivated(engine, scope.userId);
     const change: LocalChange =
       notice.store === "outbox"
         ? { _tag: "Outbox", scope }
@@ -116,9 +118,15 @@ const onPersistence = (engine: Engine, event: PersistenceEvent) => {
   }
 };
 
-/** One periodic pass: drain what is queued, then follow the feeds of the read Workspaces. */
+/**
+ * One periodic pass: drain what is queued, then follow the feeds of the read Workspaces. A
+ * paused or signed-out tab only drops the outboxes whose lost-session retention ended.
+ */
 const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
-  if (!(yield* engine.coordination.online) || (yield* Ref.get(engine.paused))) return;
+  const paused = yield* Ref.get(engine.paused);
+  const user = yield* Ref.get(engine.user);
+  if (paused || Option.isNone(user)) return yield* Revoke.sweepExpired(engine);
+  if (!(yield* engine.coordination.online)) return;
   yield* Session.drainAll(engine);
   const active = yield* Ref.get(engine.active);
   yield* Effect.forEach(active, (workspaceId) => Sync.syncWorkspace(engine, workspaceId), {
@@ -155,6 +163,8 @@ const makeEngine = Effect.gen(function* () {
     clock: yield* LocalClock,
     reactivity: yield* Effect.serviceOption(Reactivity.Reactivity),
     user: yield* Ref.make(Option.none<string>()),
+    ephemeral: yield* Ref.make(false),
+    sessionAt: yield* Ref.make(Number.NEGATIVE_INFINITY),
     paused: yield* Ref.make(false),
     readOnly: yield* Ref.make(false),
     updatePending: yield* Ref.make(false),
@@ -164,6 +174,7 @@ const makeEngine = Effect.gen(function* () {
     settled: yield* Ref.make<ReadonlyMap<string, Drained>>(new Map()),
     changes: yield* PubSub.unbounded<LocalChange>(),
     status: yield* SubscriptionRef.make(initialStatus(coordination.locksAvailable)),
+    activation: yield* Semaphore.make(1),
     drainGate: yield* Semaphore.make(1),
     syncGate: yield* Semaphore.make(1),
     fibers,

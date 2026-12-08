@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
-import { type OnlineCall, touchedAggregates } from "../online";
+import { isReadOnly, type OnlineCall, touchedAggregates } from "../online";
 import { OutboxReducer } from "../outbox";
 import type { ScopeStorage } from "../ports";
 import type { Intent, StorageScope } from "../schema";
@@ -19,10 +19,10 @@ import { Drainer } from "./drain";
 
 const { openStorage, publish, storageFailure } = EngineContext;
 
-/** The storage scope a page names, for the signed-in user; none when signed out. */
+/** The storage scope a page names, for the signed-in user; none when signed out or shared. */
 const storageScope = (engine: Engine, scope: OutboxScope) =>
   Effect.map(
-    Ref.get(engine.user),
+    EngineContext.storedUser(engine),
     Option.map(
       (userId): StorageScope =>
         scope._tag === "Account"
@@ -119,6 +119,13 @@ const collides = (
  * refuses the call with `PendingSync`. Unreadable outboxes count as undrained.
  */
 const guard = Effect.fn("LocalEngine.guard")(function* (engine: Engine, call: OnlineCall) {
+  // a write from a tab whose user signed out, switched or lost the session could land under
+  // another user's cookie; one racing this tab's own sign-in waits for it instead
+  if (!isReadOnly(call)) yield* EngineContext.settled(engine);
+  const [user, paused] = yield* Effect.all([Ref.get(engine.user), Ref.get(engine.paused)], {
+    concurrency: 1,
+  });
+  if (!isReadOnly(call) && (Option.isNone(user) || paused)) return yield* UiError.signedOut;
   const touched = touchedAggregates(call);
   if (touched.aggregates.length === 0) return;
   const scopes = yield* EngineContext.userScopes(engine).pipe(

@@ -1,7 +1,8 @@
 /**
- * Who the store works for (ADR-0014 invariant 5 and "Sign-out"): activation wipes other users'
- * caches and keeps their unsynced outboxes; sign-out deletes the user's databases; a lost
- * session pauses the drainer and wipes every cache on the origin, keeping outboxes.
+ * Who the store works for (ADR-0014 invariant 5, "Sign-out" and "Retention"): activation drops
+ * other users' databases, outboxes included; sign-out deletes the user's databases; a lost
+ * session pauses the drainer, wipes every cache on the origin and starts the outboxes'
+ * retention clock. A shared-device (`ephemeral`) session writes nothing to IndexedDB.
  */
 
 import * as Arr from "effect/Array";
@@ -12,32 +13,31 @@ import * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { OutboxReducer } from "../outbox";
-import { Intent, type StorageScope } from "../schema";
-import type { UnsyncedIntents } from "../store";
+import type { StoreNotice } from "../ports";
+import { Intent, type StorageScope, scopeFromDatabase } from "../schema";
+import type { ActivateOptions, UnsyncedIntents } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
 
-const { allIntents, openStorage, refreshStatus, storageFailure, userScopes, withAdmission } =
-  EngineContext;
-const { noticeSession, originScopes, wipeCaches } = Revoke;
+const { allIntents, refreshStatus, storageFailure, userScopes, withAdmission } = EngineContext;
+const {
+  markBoundary,
+  noticeSession,
+  originScopes,
+  stampScopes,
+  sweepExpired,
+  wipeCaches,
+  withListed,
+} = Revoke;
 
 /**
- * Deletes a scope's cache, or the whole database when its outbox is empty. The admission lock
- * keeps another tab from queueing into it between the read and the drop.
+ * Deletes another user's database, outbox included: its intents would otherwise wait for an
+ * account this browser no longer signs in (the sign-in screen warned before). The admission
+ * lock keeps another tab from queueing into it between the listing and the drop.
  */
 const retire = (engine: Engine, scope: StorageScope) =>
-  withAdmission(
-    engine,
-    [scope],
-    openStorage(engine, scope).pipe(
-      Effect.flatMap((storage) =>
-        Effect.flatMap(storage.readOutbox, (rows) =>
-          rows.length === 0 ? engine.persistence.drop(scope) : storage.wipeCache,
-        ),
-      ),
-    ),
-  ).pipe(Effect.ignore);
+  withAdmission(engine, [scope], engine.persistence.drop(scope)).pipe(Effect.ignore);
 
 /** Drains every scope of the signed-in user that this tab can lock now. */
 const drainAll = Effect.fn("LocalEngine.drainAll")(
@@ -51,48 +51,158 @@ const drainAll = Effect.fn("LocalEngine.drainAll")(
   (effect) => Effect.ignore(effect),
 );
 
-/** A new sign-in resumes the intents a 401 paused. */
+/**
+ * A new sign-in by the same user: the session is back, so the retention clock stops and the
+ * intents a 401 paused resume. Under the admission lock, so a sweep never drops it midway.
+ */
 const resume = (engine: Engine, scope: StorageScope) =>
-  openStorage(engine, scope).pipe(
-    Effect.flatMap((storage) =>
-      storage.updateOutbox((rows) => [OutboxReducer.resumeAfterSignIn(rows), undefined] as const),
-    ),
-    Effect.ignore,
+  withListed(engine, scope, (storage) =>
+    storage
+      .updateLostAt(() => Option.none())
+      .pipe(
+        Effect.andThen(
+          storage.updateOutbox(
+            (rows) => [OutboxReducer.resumeAfterSignIn(rows), undefined] as const,
+          ),
+        ),
+      ),
   );
 
-const activate = Effect.fn("LocalEngine.activate")(function* (engine: Engine, userId: string) {
-  yield* Ref.set(engine.user, Option.some(userId));
-  yield* Ref.set(engine.paused, false);
+/**
+ * A shared-device sign-in leaves the user's earlier databases as they are (their outbox and its
+ * retention stamp) apart from the cache, which this session must not show or extend.
+ */
+const wipeOwnCache = (engine: Engine, scope: StorageScope) =>
+  withListed(engine, scope, (storage) => storage.wipeCache);
+
+/** Wipes the caches of `userId`'s databases, keeping their outboxes and stamps. */
+const wipeUserCaches = Effect.fn("LocalEngine.wipeUserCaches")(function* (
+  engine: Engine,
+  userId: string,
+) {
   const scopes = yield* originScopes(engine);
+  const theirs = Arr.filter(scopes, (scope) => scope.userId === userId);
+  yield* Effect.forEach(theirs, (scope) => wipeOwnCache(engine, scope), {
+    concurrency: 1,
+    discard: true,
+  });
+});
+
+/** `resume` for each of `userId`'s databases: the session is live again. */
+const resumeUser = Effect.fn("LocalEngine.resumeUser")(function* (engine: Engine, userId: string) {
+  const scopes = yield* originScopes(engine);
+  const theirs = Arr.filter(scopes, (scope) => scope.userId === userId);
+  yield* Effect.forEach(theirs, (scope) => resume(engine, scope), {
+    concurrency: 1,
+    discard: true,
+  });
+});
+
+/** This tab no longer holds a user: nothing it shows or sends belongs to the current cookie. */
+const forgetUser = (engine: Engine) =>
+  Effect.all(
+    [
+      Ref.set(engine.user, Option.none()),
+      Ref.set(engine.ephemeral, false),
+      Ref.set(engine.active, new Set<string>()),
+    ],
+    { concurrency: 1, discard: true },
+  );
+
+/**
+ * Starts the retention clock of `userId`'s databases, as a lost session would: a shared-device
+ * sign-out leaves the earlier outbox it never touched, and a tab that forgot its user may have
+ * queued into a database after another tab dropped it.
+ */
+const stampUser = Effect.fn("LocalEngine.stampUser")(function* (engine: Engine, userId: string) {
+  const scopes = yield* originScopes(engine);
+  yield* stampScopes(
+    engine,
+    Arr.filter(scopes, (scope) => scope.userId === userId),
+  );
+});
+
+/** Takes `userId` (and the shared-device flag) as this tab's user, paused until cleanup ends. */
+const adopt = Effect.fn("LocalEngine.adopt")(function* (
+  engine: Engine,
+  userId: string,
+  ephemeral: boolean,
+) {
+  yield* Ref.set(engine.paused, true);
+  yield* markBoundary(engine);
+  const previous = yield* Ref.get(engine.user);
+  if (!Option.contains(previous, userId)) yield* forgetUser(engine);
+  yield* Ref.set(engine.user, Option.some(userId));
+  yield* Ref.set(engine.ephemeral, ephemeral);
+});
+
+/**
+ * Drops expired and other users' databases, then readies the user's own. Other tabs hear
+ * `activated` before the drops, so a tab holding another user pauses and forgets it first.
+ */
+const cleanUp = Effect.fn("LocalEngine.cleanUp")(function* (
+  engine: Engine,
+  userId: string,
+  ephemeral: boolean,
+) {
+  yield* sweepExpired(engine);
+  const scopes = yield* originScopes(engine);
+  const own = Arr.filter(scopes, (scope) => scope.userId === userId);
   const others = Arr.filter(scopes, (scope) => scope.userId !== userId);
+  yield* noticeSession(engine, userId, ephemeral ? "activatedEphemeral" : "activated");
   yield* Effect.forEach(others, (scope) => retire(engine, scope), {
     concurrency: 1,
     discard: true,
   });
-  const own = yield* userScopes(engine).pipe(
-    Effect.orElseSucceed((): ReadonlyArray<StorageScope> => []),
-  );
-  yield* Effect.forEach(own, (scope) => resume(engine, scope), { concurrency: 1, discard: true });
-  yield* noticeSession(engine, userId, "activated");
-  yield* refreshStatus(engine);
-  yield* Effect.forkIn(drainAll(engine), engine.fibers);
+  const prepare = ephemeral ? wipeOwnCache : resume;
+  yield* Effect.forEach(own, (scope) => prepare(engine, scope), { concurrency: 1, discard: true });
 });
 
 /**
- * Another tab signed `userId` in, so the origin's cookie is theirs: a tab holding another user
- * pauses (its sends would go out under the wrong account); a tab holding that user resumes.
+ * Takes the signed-in user. The tab stays paused through the cleanup, so nothing sends or caches
+ * under the new cookie for a database about to go.
+ */
+const activate = Effect.fn("LocalEngine.activate")(function* (
+  engine: Engine,
+  userId: string,
+  options?: ActivateOptions,
+) {
+  const ephemeral = options?.ephemeral === true;
+  yield* adopt(engine, userId, ephemeral);
+  yield* cleanUp(engine, userId, ephemeral);
+  yield* Ref.set(engine.paused, false);
+  yield* refreshStatus(engine);
+  if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
+});
+
+/**
+ * Another tab signed `userId` in, so the origin's cookie is theirs. A tab holding another user
+ * pauses and forgets it (its sends would go out under the wrong account), and stamps that user's
+ * databases: the activating tab dropped them, but one this tab queued into since must still
+ * expire. A stamp, not a drop: a notice older than this tab's own sign-in loses nothing. A tab
+ * holding that
+ * user takes the session's shared-device flag and resumes; it drains unless shared.
  */
 const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
   engine: Engine,
   userId: string,
+  ephemeral: boolean,
 ) {
   const user = yield* Ref.get(engine.user);
   if (Option.isNone(user)) return;
-  const same = user.value === userId;
-  yield* Ref.set(engine.paused, !same);
-  if (!same) yield* Ref.set(engine.active, new Set());
+  if (user.value !== userId) {
+    yield* Ref.set(engine.paused, true);
+    yield* forgetUser(engine);
+    yield* stampUser(engine, user.value);
+    return yield* refreshStatus(engine);
+  }
+  yield* Ref.set(engine.ephemeral, ephemeral);
+  // a shared-device session keeps no cache, including one this tab wrote before it heard; a
+  // stored one is live again, so a stamp this tab set while paused must not outlive it
+  yield* ephemeral ? wipeUserCaches(engine, userId) : resumeUser(engine, userId);
+  yield* Ref.set(engine.paused, false);
   yield* refreshStatus(engine);
-  if (same) yield* Effect.forkIn(drainAll(engine), engine.fibers);
+  if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
 });
 
 /** Fails when any outbox is unreadable: sign-out must not take that for "nothing unsynced". */
@@ -133,9 +243,11 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
   const user = yield* Ref.get(engine.user);
   const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
   yield* withAdmission(engine, scopes, dropHeld(engine, mode, scopes));
-  yield* Ref.set(engine.user, Option.none());
-  yield* Ref.set(engine.active, new Set());
-  if (Option.isSome(user)) yield* noticeSession(engine, user.value, "session");
+  yield* markBoundary(engine);
+  if (Option.isSome(user) && (yield* Ref.get(engine.ephemeral)))
+    yield* stampUser(engine, user.value);
+  yield* forgetUser(engine);
+  if (Option.isSome(user)) yield* noticeSession(engine, user.value, "signedOut");
   yield* refreshStatus(engine);
 });
 
@@ -143,11 +255,74 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
  * Another tab lost or ended the session: pause, then wipe every cache again, since a reply this
  * tab received before it paused may have landed after the other tab's wipe.
  */
-const pause = (engine: Engine) =>
-  Ref.set(engine.paused, true).pipe(
-    Effect.andThen(wipeCaches(engine)),
-    Effect.andThen(refreshStatus(engine)),
-    Effect.ignore,
+const pause = Effect.fn("LocalEngine.pause")(
+  function* (engine: Engine) {
+    yield* Ref.set(engine.paused, true);
+    yield* wipeCaches(engine);
+    // an intent this tab queued before hearing it created a database the loss never stamped
+    const user = yield* Ref.get(engine.user);
+    if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    yield* refreshStatus(engine);
+  },
+  (effect) => Effect.ignore(effect),
+);
+
+/**
+ * Another tab signed the user out: pause and wipe like a lost session, and forget the user, so
+ * this tab neither recreates the dropped databases nor sends a form under the next cookie. An
+ * intent it queued before hearing the notice recreated a database: stamping it lets it expire.
+ */
+const onSignedOut = Effect.fn("LocalEngine.onSignedOut")(
+  function* (engine: Engine) {
+    yield* Ref.set(engine.paused, true);
+    const user = yield* Ref.get(engine.user);
+    yield* forgetUser(engine);
+    yield* wipeCaches(engine);
+    if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    yield* refreshStatus(engine);
+  },
+  (effect) => Effect.ignore(effect),
+);
+
+type SessionNotice = StoreNotice & {
+  readonly store: "session" | "signedOut" | "activated" | "activatedEphemeral";
+};
+
+const isSessionNotice = (notice: StoreNotice): notice is SessionNotice =>
+  notice.store !== "cache" && notice.store !== "outbox";
+
+/**
+ * Whether a session notice is newer than the session boundary this tab last applied, recording
+ * it if so. A notice posted before this tab's own sign-in or sign-out is stale: applying it would
+ * pause, forget or stamp a session that replaced it. A loss marks no boundary: a sign-out posted
+ * before it must still make this tab forget the user. Older bundles send no `epoch`.
+ */
+const freshNotice = Effect.fn("LocalEngine.freshNotice")(function* (
+  engine: Engine,
+  notice: SessionNotice,
+) {
+  if (notice.epoch === undefined) return true;
+  const since = yield* Ref.get(engine.sessionAt);
+  if (notice.epoch < since) return false;
+  yield* Ref.set(engine.sessionAt, notice.epoch);
+  return true;
+});
+
+const applyNotice = (engine: Engine, notice: SessionNotice) => {
+  if (notice.store === "session") return pause(engine);
+  if (notice.store === "signedOut") return onSignedOut(engine);
+  const scope = scopeFromDatabase(notice.database);
+  if (scope === null) return Effect.void;
+  return onActivated(engine, scope.userId, notice.store === "activatedEphemeral");
+};
+
+/**
+ * Another tab's session notice. It waits for an activation in flight here (the permit `activate`
+ * holds), so nothing it does lands between that activation's pause and its cleanup.
+ */
+const onSessionNotice = (engine: Engine, notice: SessionNotice) =>
+  engine.activation.withPermits(1)(
+    applyNotice(engine, notice).pipe(Effect.when(freshNotice(engine, notice)), Effect.asVoid),
   );
 
 const encodeIntent = Schema.encodeUnknownEffect(Schema.toCodecJson(Intent));
@@ -167,6 +342,9 @@ export const Session = {
   signOut,
   onSessionLost: Revoke.sessionLost,
   onActivated,
+  onSignedOut,
+  isSessionNotice,
+  onSessionNotice,
   pause,
   drainAll,
   exportIntents,
