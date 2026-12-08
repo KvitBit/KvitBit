@@ -7,6 +7,7 @@ import {
   NumberingSeriesId,
   type NumberingSeriesView,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import type { BankAccountOption, ContactOption, WorkspaceDefaultsView } from "./codecs";
 import { applyContactDefaults, draftForNew } from "./editor-model";
 import {
@@ -311,5 +312,131 @@ describe("mergeLoadedNewDraftDefaults", () => {
     expect(merged.note).toBe(expectedAfterLoad.note);
     expect(merged.bankAccountId).toBe(expectedAfterLoad.bankAccountId);
     expect(merged.seriesId).toBe(expectedAfterLoad.seriesId);
+  });
+
+  test("selecting a CZK bank account before EUR workspace defaults load replaces it with the EUR bank account", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const pickedCzkBank = { ...baseline, bankAccountId: CZK_BANK_ID };
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: pickedCzkBank,
+      baseline,
+      touchedFields: trackEdits([baseline, pickedCzkBank]),
+      today: TODAY,
+      references: {
+        contacts: [],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    expect(merged.currency).toBe(EUR);
+    expect(merged.bankAccountId).toBe(EUR_BANK_ID);
+
+    const czkOnlyAccounts = Arr.filter(bankAccounts, (b) => b.currency === CZK);
+    const mergedNoEurBank = mergeLoadedNewDraftDefaults({
+      current: pickedCzkBank,
+      baseline,
+      touchedFields: trackEdits([baseline, pickedCzkBank]),
+      today: TODAY,
+      references: {
+        contacts: [],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts: czkOnlyAccounts,
+        seriesList,
+      },
+    });
+    expect(mergedNoEurBank.currency).toBe(EUR);
+    expect(mergedNoEurBank.bankAccountId).toBeNull();
+  });
+
+  test("editing currency and dueOn before picking a contact with no defaults still hydrates workspace defaults on load", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const editedBeforePick = { ...baseline, currency: EUR, dueOn: "2026-12-31" };
+    const pickedPlain = applyContactDefaults(
+      editedBeforePick,
+      plainContact,
+      placeholderDefaults,
+      [],
+      [],
+    );
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: pickedPlain,
+      baseline,
+      touchedFields: trackEdits([baseline, editedBeforePick, pickedPlain]),
+      today: TODAY,
+      references: {
+        contacts: [plainContact],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    const loadedBase = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: eurWorkspaceDefaults,
+      contact: null,
+      bankAccounts,
+      seriesList,
+      today: TODAY,
+    });
+    const expectedAfterLoad = applyContactDefaults(
+      loadedBase,
+      plainContact,
+      eurWorkspaceDefaults,
+      bankAccounts,
+      seriesList,
+    );
+
+    expect(merged.currency).toBe(expectedAfterLoad.currency);
+    expect(merged.dueOn).toBe(expectedAfterLoad.dueOn);
+    expect(merged.bankAccountId).toBe(expectedAfterLoad.bankAccountId);
+    expect(merged.seriesId).toBe(expectedAfterLoad.seriesId);
+  });
+
+  test("editing issuedOn to a post-dated date and picking a contact before load derives dueOn from issuedOn", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const postDated = { ...baseline, issuedOn: "2027-01-15" };
+    const pickedPlain = applyContactDefaults(postDated, plainContact, placeholderDefaults, [], []);
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: pickedPlain,
+      baseline,
+      touchedFields: trackEdits([baseline, postDated, pickedPlain]),
+      today: TODAY,
+      references: {
+        contacts: [plainContact],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    expect(merged.issuedOn).toBe("2027-01-15");
+    expect(merged.dueOn).toBe("2027-02-14");
   });
 });

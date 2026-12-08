@@ -1,5 +1,11 @@
-import type { ContactId, DocumentId, FxRateView, IsoDate } from "@kvitbit/domain/contract";
+import {
+  type ContactId,
+  type DocumentId,
+  type FxRateView,
+  IsoDate,
+} from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
+import { parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -13,7 +19,7 @@ import {
 } from "react";
 import { useReloadSignal } from "../../runtime/api-runtime";
 import { runFeatureEffect } from "../ui-effect";
-import type { WorkspaceDefaultsView } from "./codecs";
+import type { BankAccountOption, WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
   defaultBankAccountId,
@@ -23,6 +29,7 @@ import {
   type EditableDocumentKind,
   type EditorDraft,
   type EditorLineDraft,
+  matchingBankAccounts,
 } from "./editor-model";
 import {
   type EditorReferences,
@@ -98,7 +105,15 @@ export function recordNewDraftTouchedFields({
   readonly prev: EditorDraft | null;
   readonly next: EditorDraft | null;
 }): void {
-  if (prev === null || next === null || prev.contactId !== next.contactId) return;
+  if (prev === null || next === null) return;
+  if (prev.contactId !== next.contactId) {
+    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
+    touched.delete("currency");
+    touched.delete("bankAccountId");
+    touched.delete("seriesId");
+    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
+    return;
+  }
   for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
     if (prev[field] === next[field]) continue;
     if (
@@ -371,7 +386,7 @@ export function mergeLoadedNewDraftDefaults({
   touchedFields,
   fallbackContactId,
   today,
-  references: { contacts, workspaceDefaults, bankAccounts, seriesList },
+  references,
 }: {
   readonly current: EditorDraft;
   readonly baseline: EditorDraft;
@@ -387,47 +402,108 @@ export function mergeLoadedNewDraftDefaults({
   const activeContactId = userPickedContact
     ? current.contactId
     : (fallbackContactId ?? current.contactId);
-  const activeContact = findEditorContact({ contacts, id: activeContactId });
-  const loaded = draftForNew(
-    today !== undefined
-      ? {
-          kind: current.kind,
-          workspaceDefaults,
-          contact: activeContact,
-          bankAccounts,
-          seriesList,
-          today,
-        }
-      : {
-          kind: current.kind,
-          workspaceDefaults,
-          contact: activeContact,
-          bankAccounts,
-          seriesList,
-        },
-  );
-  const isTouched = (field: NewDraftDefaultField): boolean =>
-    touchedFields !== undefined
-      ? touchedFields.has(field)
-      : !userPickedContact && current[field] !== baseline[field];
-  const currency = isTouched("currency") ? current.currency : loaded.currency;
-  const bankAccountId =
-    isTouched("bankAccountId") && current.bankAccountId !== null
-      ? current.bankAccountId
-      : defaultBankAccountId(bankAccounts, currency);
-  const seriesId =
-    isTouched("seriesId") && current.seriesId !== null ? current.seriesId : loaded.seriesId;
+  const validIssuedOn = parseIsoDate(current.issuedOn) !== undefined;
+  const loaded = buildLoadedNewDraft({
+    current,
+    activeContactId,
+    dateBase: validIssuedOn ? IsoDate.make(current.issuedOn) : today,
+    references,
+  });
+  const keep = (field: NewDraftDefaultField) =>
+    isMergedFieldTouched({ field, current, baseline, touchedFields, userPickedContact });
+  const currency = keep("currency") ? current.currency : loaded.currency;
   return {
     ...current,
     contactId: activeContactId,
     currency,
-    dueOn: isTouched("dueOn") ? current.dueOn : loaded.dueOn,
-    language: isTouched("language") ? current.language : loaded.language,
-    seriesId,
-    bankAccountId,
-    paymentMethod: isTouched("paymentMethod") ? current.paymentMethod : loaded.paymentMethod,
-    note: isTouched("note") ? current.note : loaded.note,
+    dueOn: keep("dueOn") || !validIssuedOn ? current.dueOn : loaded.dueOn,
+    language: keep("language") ? current.language : loaded.language,
+    seriesId: resolveMergedSeriesId(current.seriesId, loaded.seriesId, keep("seriesId")),
+    bankAccountId: resolveMergedBankAccountId(
+      references.bankAccounts,
+      currency,
+      current.bankAccountId,
+      keep("bankAccountId"),
+    ),
+    paymentMethod: keep("paymentMethod") ? current.paymentMethod : loaded.paymentMethod,
+    note: keep("note") ? current.note : loaded.note,
   };
+}
+
+function buildLoadedNewDraft({
+  current,
+  activeContactId,
+  dateBase,
+  references: { contacts, workspaceDefaults, bankAccounts, seriesList },
+}: {
+  readonly current: EditorDraft;
+  readonly activeContactId: ContactId | null;
+  readonly dateBase: IsoDate | undefined;
+  readonly references: Pick<
+    EditorReferences,
+    "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
+  >;
+}): EditorDraft {
+  const contact = findEditorContact({ contacts, id: activeContactId });
+  if (dateBase !== undefined) {
+    return draftForNew({
+      kind: current.kind,
+      workspaceDefaults,
+      contact,
+      bankAccounts,
+      seriesList,
+      today: dateBase,
+    });
+  }
+  return draftForNew({
+    kind: current.kind,
+    workspaceDefaults,
+    contact,
+    bankAccounts,
+    seriesList,
+  });
+}
+
+function isMergedFieldTouched({
+  field,
+  current,
+  baseline,
+  touchedFields,
+  userPickedContact,
+}: {
+  readonly field: NewDraftDefaultField;
+  readonly current: EditorDraft;
+  readonly baseline: EditorDraft;
+  readonly touchedFields: ReadonlySet<NewDraftDefaultField> | undefined;
+  readonly userPickedContact: boolean;
+}): boolean {
+  if (touchedFields !== undefined) return touchedFields.has(field);
+  return !userPickedContact && current[field] !== baseline[field];
+}
+
+function resolveMergedSeriesId(
+  currentSeriesId: EditorDraft["seriesId"],
+  loadedSeriesId: EditorDraft["seriesId"],
+  touched: boolean,
+): EditorDraft["seriesId"] {
+  if (touched && currentSeriesId !== null) return currentSeriesId;
+  return loadedSeriesId;
+}
+
+function resolveMergedBankAccountId(
+  bankAccounts: ReadonlyArray<BankAccountOption>,
+  currency: EditorDraft["currency"],
+  currentBankAccountId: EditorDraft["bankAccountId"],
+  touched: boolean,
+): EditorDraft["bankAccountId"] {
+  if (
+    touched &&
+    currentBankAccountId !== null &&
+    Arr.some(matchingBankAccounts(bankAccounts, currency), (b) => b.id === currentBankAccountId)
+  ) {
+    return currentBankAccountId;
+  }
+  return defaultBankAccountId(bankAccounts, currency);
 }
 
 export function useEditorLineActions({
