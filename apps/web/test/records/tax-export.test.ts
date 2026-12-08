@@ -87,7 +87,8 @@ describe("tax export panel", () => {
       incomeYear: 2025,
       office: null,
       filingType: "B",
-      subjectType: "F",
+      // Not chosen: the server takes it from the legal form (an s.r.o. gets P).
+      subjectType: null,
     });
     expect(commands?.length).toBe(1);
 
@@ -120,6 +121,7 @@ describe("tax export panel", () => {
     expect(missing.commands ?? []).toEqual([]);
     const html = await render(missing.model, ctx);
     expect(html).toContain("Choose a tax office.");
+    expect(html).toContain("From legal form");
 
     const workplace = run(ctx, [
       ...withOffice,
@@ -140,7 +142,7 @@ describe("tax export panel", () => {
     expect(vat.commands?.length).toBe(1);
     expect(vat.model.preview._tag).toBe("Loading");
     expect(vat.model.previewKey).toBe(
-      "DPHDP3?year=2026&month=11&office=451&workplace=2001&subjectType=F&filingType=B",
+      "DPHDP3?year=2026&month=11&office=451&workplace=2001&filingType=B",
     );
 
     const kh = run(ctx, [
@@ -150,7 +152,25 @@ describe("tax export panel", () => {
       TaxExport.Message.ChangedFilingType({ filingType: "O" }),
       TaxExport.Message.SubmittedPreview(),
     ]);
-    expect(kh.previewKey).toBe("DPHKH1?year=2026&quarter=3&office=451&subjectType=F&filingType=O");
+    expect(kh.previewKey).toBe("DPHKH1?year=2026&quarter=3&office=451&filingType=O");
+
+    const chosen = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.ChangedSubjectType({ subjectType: "F" }),
+      TaxExport.Message.SubmittedPreview(),
+    ]);
+    expect(chosen.previewKey).toBe(
+      "DPHDP3?year=2026&month=11&office=451&subjectType=F&filingType=B",
+    );
+    const auto = run(
+      ctx,
+      [
+        TaxExport.Message.ChangedSubjectType({ subjectType: null }),
+        TaxExport.Message.SubmittedPreview(),
+      ],
+      chosen,
+    );
+    expect(auto.previewKey).toBe("DPHDP3?year=2026&month=11&office=451&filingType=B");
 
     const sh = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHSHV" })], kh);
     expect(sh.filingType).toBe("R");

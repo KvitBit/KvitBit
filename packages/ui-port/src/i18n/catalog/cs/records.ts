@@ -193,6 +193,7 @@ export const records = {
     "Čtyřmístný kód územního pracoviště. Bez něj podání míří na krajský úřad.",
   "reports.tax.workplaceInvalid": "Zadejte čtyři číslice.",
   "reports.tax.subjectType": "Typ subjektu",
+  "reports.tax.subjectType.auto": "Podle právní formy",
   "reports.tax.filingType": "Typ podání",
   "reports.tax.filingKh.O": "Řádné opravné",
   "reports.tax.khMonthly": "Právnické osoby podávají kontrolní hlášení měsíčně.",

@@ -13,7 +13,8 @@ import type { SessionState } from "./session";
 export const TaxExportPrefs = Schema.Struct({
   office: TaxOfficeCode,
   workplace: Schema.String,
-  subjectType: TaxSubjectType,
+  /** Null: taken from the business's legal form. */
+  subjectType: Schema.NullOr(TaxSubjectType),
 });
 export type TaxExportPrefs = typeof TaxExportPrefs.Type;
 

@@ -187,6 +187,7 @@ export const records = {
     "The territorial office's four-digit code. Without it the filing goes to the regional office.",
   "reports.tax.workplaceInvalid": "Enter four digits.",
   "reports.tax.subjectType": "Taxpayer type",
+  "reports.tax.subjectType.auto": "From legal form",
   "reports.tax.filingType": "Filing type",
   "reports.tax.filingKh.O": "Regular corrective",
   "reports.tax.khMonthly": "Legal entities file the control statement monthly.",

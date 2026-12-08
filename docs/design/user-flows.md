@@ -848,7 +848,7 @@ All reports default to the current month, convert foreign amounts to CZK with th
 - Entry: Reports → "Tax exports (EPO XML)" panel.
 - Actor: owner or accountant.
 - Happy path:
-  1. User picks the form (VAT return, control statement, EC sales list, or personal income tax return), the period, the tax office and filing type.
+  1. User picks the form (VAT return, control statement, EC sales list, or personal income tax return), the period, the tax office and filing type. The taxpayer type follows the business's legal form unless the user picks one.
   2. "Show preview" shows the headline figures and checks. An error, such as a missing DIČ, blocks the download until it is fixed.
   3. User downloads the XML and loads it in MOJE daně or EPO with "Načíst ze souboru", reviews it there and submits.
 - Outcome: an XML file the user files through the Financial Administration portal.

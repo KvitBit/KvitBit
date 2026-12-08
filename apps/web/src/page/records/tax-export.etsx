@@ -96,7 +96,8 @@ export const Model = Schema.Struct({
   incomeYear: Schema.Int,
   office: Schema.NullOr(TaxOfficeCode),
   workplace: Schema.String,
-  subjectType: TaxSubjectType,
+  /** Null until chosen: the server then takes it from the business's legal form. */
+  subjectType: Schema.NullOr(TaxSubjectType),
   filingType: TaxFilingType,
   expenseMode: IncomeExpenseMode,
   showErrors: Schema.Boolean,
@@ -116,7 +117,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedIncomeYear: { year: Schema.Int },
   ChangedOffice: { office: TaxOfficeCode },
   ChangedWorkplace: { workplace: Schema.String },
-  ChangedSubjectType: { subjectType: TaxSubjectType },
+  ChangedSubjectType: { subjectType: Schema.NullOr(TaxSubjectType) },
   ChangedFilingType: { filingType: TaxFilingType },
   ChangedExpenseMode: { expenseMode: IncomeExpenseMode },
   SubmittedPreview: {},
@@ -198,7 +199,7 @@ interface TaxQuery {
   readonly quarter?: number;
   readonly office: TaxOfficeCode;
   readonly workplace?: string | undefined;
-  readonly subjectType?: TaxSubjectType;
+  readonly subjectType?: TaxSubjectType | undefined;
   readonly filingType: TaxFilingType;
   readonly expenseMode?: IncomeExpenseMode;
 }
@@ -216,7 +217,11 @@ const queryOf = (model: Model): TaxQuery | null => {
   };
   return model.form === "DPFDP7"
     ? { ...shared, year: model.incomeYear, expenseMode: model.expenseMode }
-    : { ...shared, ...parseVatPeriod(model.vatPeriod), subjectType: model.subjectType };
+    : {
+        ...shared,
+        ...parseVatPeriod(model.vatPeriod),
+        subjectType: model.subjectType ?? undefined,
+      };
 };
 
 const searchOf = (query: TaxQuery): string => {
@@ -295,7 +300,7 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       incomeYear: todayMonth(ctx.today).year - 1,
       office: null,
       workplace: "",
-      subjectType: "F",
+      subjectType: null,
       filingType: defaultFilingType("DPHDP3"),
       expenseMode: "flat_60",
       showErrors: false,
@@ -450,6 +455,7 @@ type Act = (message: Message) => Action;
 const decodeTaxForm = Schema.is(TaxForm);
 const decodeOffice = Schema.is(TaxOfficeCode);
 const decodeSubjectType = Schema.is(TaxSubjectType);
+const SUBJECT_TYPE_AUTO = "auto";
 const decodeFilingType = Schema.is(TaxFilingType);
 const decodeExpenseMode = Schema.is(IncomeExpenseMode);
 const decodeCadence = Schema.is(Cadence);
@@ -560,16 +566,22 @@ const viewFilingFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Markup>
           <span class={ui.fieldLabel}>{tr.t("reports.tax.subjectType")}</span>
           <Segmented
             label={tr.t("reports.tax.subjectType")}
-            selected={model.subjectType}
-            items={Arr.map(TaxSubjectType.literals, (type) => ({
-              id: type,
-              label: enumLabel(tr, "taxSubjectType", type),
-            }))}
-            onSelect={(id) =>
-              decodeSubjectType(id)
+            selected={model.subjectType ?? SUBJECT_TYPE_AUTO}
+            items={[
+              { id: SUBJECT_TYPE_AUTO, label: tr.t("reports.tax.subjectType.auto") },
+              ...Arr.map(TaxSubjectType.literals, (type) => ({
+                id: type,
+                label: enumLabel(tr, "taxSubjectType", type),
+              })),
+            ]}
+            onSelect={(id) => {
+              if (id === SUBJECT_TYPE_AUTO) {
+                return act(Message.ChangedSubjectType({ subjectType: null }));
+              }
+              return decodeSubjectType(id)
                 ? act(Message.ChangedSubjectType({ subjectType: id }))
-                : undefined
-            }
+                : undefined;
+            }}
           />
         </div>,
       ]),
