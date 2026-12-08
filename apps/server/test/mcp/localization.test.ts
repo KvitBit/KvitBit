@@ -14,20 +14,22 @@ import {
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Str from "effect/String";
 import { formatCoreErrorText } from "../../src/mcp/errors";
 import { guideMarkdown } from "../../src/mcp/guide";
 
 const codeSpans = (markdown: string): ReadonlySet<string> =>
-  new Set(Array.from(markdown.matchAll(/`([^`]+)`/g), (match) => match[1]));
+  new Set(Arr.map(Arr.fromIterable(Str.matchAll(/`[^`]+`/g)(markdown)), (match) => match[0]));
 
 const headings = (markdown: string): number =>
-  markdown.split("\n").filter((line) => line.startsWith("## ")).length;
+  Arr.filter(Str.split("\n")(markdown), Str.startsWith("## ")).length;
 
 describe("kvitbit://guide", () => {
   const en = guideMarkdown("en");
 
   test("every Locale has its own guide", () => {
-    const guides = LOCALES.map(guideMarkdown);
+    const guides = Arr.map(LOCALES, (locale) => guideMarkdown(locale));
     expect(new Set(guides).size).toBe(LOCALES.length);
     for (const guide of guides) {
       expect(guide).toStartWith("# ");
@@ -55,7 +57,7 @@ describe("kvitbit://guide", () => {
       vi: "# Hướng dẫn Kvitbit MCP",
     };
     for (const locale of LOCALES) {
-      expect(guideMarkdown(locale).split("\n")[0]).toBe(titles[locale]);
+      expect(Arr.headNonEmpty(Str.split("\n")(guideMarkdown(locale)))).toBe(titles[locale]);
     }
   });
 });
@@ -90,7 +92,7 @@ const cases: ReadonlyArray<Case> = [
     name: "Forbidden on a read-only grant",
     role: "member",
     scopes: ["documents:read"],
-    error: new Forbidden({ action: issue }),
+    error: Forbidden.make({ action: issue }),
     expected: {
       cs: "Toto připojení je pouze pro čtení. Znovu připojte Kvitbit s přístupem pro čtení i zápis, abyste mohli vystavovat doklady.",
       en: "This connection is read only. Reconnect Kvitbit with read and write access to issue documents.",
@@ -104,7 +106,7 @@ const cases: ReadonlyArray<Case> = [
     name: "Forbidden on a grant missing the scope",
     role: "member",
     scopes: ["documents:read", "contacts:write"],
-    error: new Forbidden({ action: "document.correct" }),
+    error: Forbidden.make({ action: "document.correct" }),
     expected: {
       cs: "Toto připojení nemá oprávnění vystavovat opravné daňové doklady. Znovu připojte Kvitbit s potřebným přístupem.",
       en: "This connection does not have access to create credit notes. Reconnect Kvitbit with the required scopes.",
@@ -118,7 +120,7 @@ const cases: ReadonlyArray<Case> = [
     name: "Forbidden by role",
     role: "accountant",
     scopes: "all",
-    error: new Forbidden({ action: issue }),
+    error: Forbidden.make({ action: issue }),
     expected: {
       cs: "Vaše role v tomto pracovním prostoru (accountant) nemůže vystavovat doklady.",
       en: "Your role in this Workspace (accountant) cannot issue documents.",
@@ -132,7 +134,7 @@ const cases: ReadonlyArray<Case> = [
     name: "NotFound",
     role: "owner",
     scopes: "all",
-    error: new NotFound({ entity: "Contact", id: "c-1" }),
+    error: NotFound.make({ entity: "Contact", id: "c-1" }),
     expected: {
       cs: "Záznam Contact (c-1) nebyl nalezen.",
       en: "Contact (c-1) was not found.",
@@ -146,7 +148,7 @@ const cases: ReadonlyArray<Case> = [
     name: "Conflict with a detail",
     role: "owner",
     scopes: "all",
-    error: new Conflict({ reason: "duplicate", detail: "payment.has_tax_document" }),
+    error: Conflict.make({ reason: "duplicate", detail: "payment.has_tax_document" }),
     expected: {
       cs: "Duplicitní záznam (payment.has_tax_document).",
       en: "Duplicate record (payment.has_tax_document).",
@@ -160,7 +162,7 @@ const cases: ReadonlyArray<Case> = [
     name: "Conflict on a stale revision",
     role: "owner",
     scopes: "all",
-    error: new Conflict({ reason: "revision_changed" }),
+    error: Conflict.make({ reason: "revision_changed" }),
     expected: {
       cs: "Záznam byl mezitím změněn (aktuální revize neznámá). Načtěte jej znovu.",
       en: "The record changed since you last read it (current revision unknown). Read it again before retrying.",
@@ -175,7 +177,7 @@ const cases: ReadonlyArray<Case> = [
 describe("MCP tool error text", () => {
   for (const { name, role, scopes, error, expected } of cases) {
     test.each([...LOCALES])(`${name} in %s`, (locale) => {
-      expect(formatCoreErrorText(caller(locale, role, scopes))(error)).toBe(expected[locale]);
+      expect(error.pipe(formatCoreErrorText(caller(locale, role, scopes)))).toBe(expected[locale]);
     });
   }
 
@@ -187,11 +189,11 @@ describe("MCP tool error text", () => {
       "duplicate",
       "idempotency_mismatch",
     ] as const;
-    for (const locale of LOCALES.filter((candidate) => candidate !== "en")) {
+    for (const locale of Arr.filter(LOCALES, (candidate) => candidate !== "en")) {
       for (const reason of reasons) {
-        const error = new Conflict({ reason, currentRevision: 3 });
-        const text = formatCoreErrorText(caller(locale, "owner"))(error);
-        expect(text).not.toBe(formatCoreErrorText(caller("en", "owner"))(error));
+        const error = Conflict.make({ reason, currentRevision: 3 });
+        const text = error.pipe(formatCoreErrorText(caller(locale, "owner")));
+        expect(text).not.toBe(error.pipe(formatCoreErrorText(caller("en", "owner"))));
       }
     }
   });
