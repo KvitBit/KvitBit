@@ -122,14 +122,14 @@ describe("Transfer downloads", () => {
           path: "/api/v1/workspaces/w/branding/preview-pdf",
           auth: "Bearer tok",
           body: '{"kind":"invoice","language":"en"}',
-          appVersion: "15/4",
+          appVersion: "15/5",
         },
         {
           method: "GET",
           path: "/api/v1/workspaces/w/branding/logo",
           auth: "Bearer tok",
           body: "",
-          appVersion: "15/4",
+          appVersion: "15/5",
         },
       ]);
       expect(posted).toMatchObject({
