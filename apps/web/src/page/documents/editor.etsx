@@ -1226,7 +1226,12 @@ const startDraftWrite = (
 
   if (retainedVariableSymbol(model) !== undefined) return { model };
   const doc = model.savedDoc;
-  if (doc !== null && intent === "issue" && !model.dirty) {
+  // In a review the form is saved onto the latest revision first; see `onDraftWriteSucceeded`.
+  if (doc !== null && intent === "issue" && !model.dirty && model.revisionState === "current") {
+    // The confirmed revision lags behind this draft's queued edits; issuing it would skip them.
+    if (model.pending.length > 0) {
+      return { model: { ...model, submitError: txt(ctx.locale, "issueNeedsSync") } };
+    }
     return runDraftWrite(
       model,
       {
@@ -1996,8 +2001,13 @@ const UNREAD_FIELDS: ReadonlyArray<string> = [
 /** The same comparison as a draft patch, over the fields a document reads back into the form. */
 const sameContent = (model: Model, doc: DocumentView, locale: PageContext["locale"]): boolean => {
   const built = buildDocumentInput(hydrateFromDocument(model, doc, true), locale);
-  if (!built.ok) return false;
-  const differing = Struct.keys(buildDraftPatch(built.input, model.savedInput));
+  const saved = model.savedInput;
+  if (!built.ok || saved === null) return false;
+  // Both ways: a patch skips fields its input leaves out, such as a cleared variable symbol.
+  const differing = [
+    ...Struct.keys(buildDraftPatch(built.input, saved)),
+    ...Struct.keys(buildDraftPatch(saved, built.input)),
+  ];
   return Arr.every(differing, (field) => Arr.contains(UNREAD_FIELDS, field));
 };
 
@@ -2011,13 +2021,20 @@ const continuesDraft = (model: Model, saved: DocumentView, doc: DocumentView): b
 /**
  * Settles a newer confirmed revision. Edits from an earlier session reopen the draft from it unless
  * the user typed meanwhile. The user's own synced input adopts it; content that differs from that
- * input changed elsewhere, so it goes through the stale review and is never adopted silently.
+ * input changed elsewhere, so it goes through the stale review and is never adopted silently. The
+ * form then counts as unsaved against the confirmed input, so saving it reasserts the user's edits.
  */
 const adoptRevision = (model: Model, doc: DocumentView, locale: PageContext["locale"]): Model => {
   if (model.waitForSync && !model.dirty) return openDraft(model, doc, [], locale);
   return !model.waitForSync && sameContent(model, doc, locale)
     ? { ...model, savedDoc: doc, confirmedInput: model.savedInput }
-    : { ...model, revisionState: "stale", submitError: txt(locale, "changedElsewhere") };
+    : {
+        ...model,
+        savedInput: model.confirmedInput,
+        dirty: true,
+        revisionState: "stale",
+        submitError: txt(locale, "changedElsewhere"),
+      };
 };
 
 /**
