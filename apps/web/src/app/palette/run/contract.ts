@@ -5,7 +5,7 @@
  * the inbox) never reach a runner: `SHELL_COMMANDS` lists them.
  */
 
-import { WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { type UserId, WorkspaceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import type { ViewModels } from "@kvitbit/ui-port";
 import type { CommandId, Subject } from "@kvitbit/ui-port/commands";
 import type * as Effect from "effect/Effect";
@@ -20,6 +20,7 @@ export const SHELL_COMMANDS: ReadonlySet<CommandId> = new Set<CommandId>([
   "account.signOut",
   "workspace.switch",
   "notifications.open",
+  "help.feedback",
   "ui.theme.light",
   "ui.theme.dark",
   "ui.theme.system",
@@ -41,6 +42,8 @@ export interface RunRequest {
   /** Parameter-step values by `ParamSpec.name`, trimmed; an optional one left blank is `""`. */
   readonly params: Readonly<Record<string, string>>;
   readonly workspace: RunWorkspace | null;
+  /** The signed-in user; `null` signed out. */
+  readonly userId: UserId | null;
   /** The page the palette opened on (a share link's token, a CLI code). */
   readonly route: ViewModels.Route;
   readonly locale: Locale;
