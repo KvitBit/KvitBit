@@ -196,7 +196,7 @@ pattern context_read() {
 pattern lookup_tag() {
   or {
     r"^(?:\w+\.)*(?:KvitbitApi|HttpClient)$",
-    r"^(?:\w+\.)*(?:LocalRemote|LocalPersistence|LocalCoordination)$" where {
+    r"^(?:\w+\.)*(?:LocalRemote|LocalPersistence|LocalCoordination|KeyValue|LocalClock)$" where {
       not $filename <: r"(?s).*packages/ui-port/src/local/.*"
     }
   }
@@ -207,7 +207,7 @@ pattern unwrapped_tag() { contains lookup_tag() until not transparent_expression
 pattern names_tag() {
   or {
     r"(?s).*\b(?:KvitbitApi|HttpClient)\b(?:[^.\w].*|\z)",
-    r"(?s).*\b(?:LocalRemote|LocalPersistence|LocalCoordination)\b(?:[^.\w].*|\z)" where {
+    r"(?s).*\b(?:LocalRemote|LocalPersistence|LocalCoordination|KeyValue|LocalClock)\b(?:[^.\w].*|\z)" where {
       not $filename <: r"(?s).*packages/ui-port/src/local/.*"
     }
   }
@@ -225,7 +225,7 @@ pattern context_namespace() {
 }
 
 file($name, $body) where {
-  $body <: r"(?s).*\b(?:KvitbitApi|HttpClient|LocalRemote|LocalPersistence|LocalCoordination)\b.*",
+  $body <: r"(?s).*\b(?:KvitbitApi|HttpClient|LocalRemote|LocalPersistence|LocalCoordination|KeyValue|LocalClock)\b.*",
   $body <: contains bubble {
     or {
       JsCallExpression(callee=$callee, type_arguments=$types, arguments=$arguments) as $use where {

@@ -661,8 +661,9 @@
                     "message": "Only composition roots and apps/web/src/local use the transport; pages use LocalStore (ADR-0014)."
                   },
                   {
-                    "group": ["**/local/idb", "**/local/idb/**"],
-                    "message": "IndexedDB stays inside apps/web/src/local; import its index exports (ADR-0014)."
+                    // Relative only: a bare `**/local` would also catch the `@kvitbit/ui-port/local` port.
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
                     "group": ["effect/http", "effect/http/**"],
@@ -740,8 +741,9 @@
                     "message": "Only composition roots and apps/web/src/local use the transport; pages use LocalStore (ADR-0014)."
                   },
                   {
-                    "group": ["**/local/idb", "**/local/idb/**"],
-                    "message": "IndexedDB stays inside apps/web/src/local; import its index exports (ADR-0014)."
+                    // Relative only: a bare `**/local` would also catch the `@kvitbit/ui-port/local` port.
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The local adapter (IndexedDB, Web Locks, KeyValue, coordination) stays inside apps/web/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
                   },
                   {
                     "group": ["effect/http", "effect/http/**"],
