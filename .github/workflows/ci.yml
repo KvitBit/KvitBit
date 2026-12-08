@@ -152,7 +152,7 @@ jobs:
       # Bounded TLC models with their mutants, trace-replay harnesses and covered-file digests
       # (docs/adr/0005-formal-verification.md). A TLC timeout or incomplete search fails the job.
       - name: Formal checks and covered-file digests
-        run: bun run verify:formal:cached -- --continue
+        run: bun run verify:formal -- --continue
 
   coverage:
     needs: [changes, dependency-policy, check]

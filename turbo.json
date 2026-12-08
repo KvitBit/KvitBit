@@ -139,6 +139,7 @@
         "formal/manifest.json",
         "scripts/turbo-cache-guard/**",
         "!scripts/turbo-cache-guard/*.tsbuildinfo",
+        "scripts/verify-formal.ts",
         "packages/*/package.json",
         "packages/*/turbo.json",
         "apps/*/package.json",
@@ -668,6 +669,54 @@
         "!formal/.cache/**"
       ],
       "outputs": ["scripts/*.tsbuildinfo"]
+    },
+    "//#test:lint-rules": {
+      "inputs": ["lint/**"],
+      "outputs": []
+    },
+    "//#test:turbo-run": {
+      "inputs": ["scripts/turbo-run.ts", "scripts/turbo-run/**"],
+      "outputs": []
+    },
+    "//#test:verify-formal": {
+      "inputs": ["scripts/verify-formal.ts", "scripts/verify-formal/**", "scripts/turbo-run/**"],
+      "outputs": []
+    },
+    "//#format:check": {
+      "cache": false
+    },
+    "//#e2e:preview": {
+      "cache": false
+    },
+    "//#test:static-mounts": {
+      "cache": false
+    },
+    "//#check:changed": {
+      "cache": false
+    },
+    "//#check:ts-directives": {
+      "cache": false
+    },
+    "//#check:cycles": {
+      "cache": false
+    },
+    "//#knip:check": {
+      "cache": false
+    },
+    "//#knip:check:files": {
+      "cache": false
+    },
+    "//#knip:check:exports": {
+      "cache": false
+    },
+    "//#crapload": {
+      "cache": false
+    },
+    "//#crapload:changed": {
+      "cache": false
+    },
+    "//#crapload:crap": {
+      "cache": false
     },
     "//#test:static-checks": {
       "inputs": [
