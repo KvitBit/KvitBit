@@ -7,6 +7,11 @@
   --on-accent: #fff;
   --error: #a32c1e;
   --shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  /* Composer margins: 12px from each viewport edge, or the safe-area inset when larger. */
+  --safe-top: max(12px, env(safe-area-inset-top, 0px));
+  --safe-right: max(12px, env(safe-area-inset-right, 0px));
+  --safe-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  --safe-left: max(12px, env(safe-area-inset-left, 0px));
   position: fixed;
   inset: 0;
   inline-size: auto;
@@ -105,13 +110,17 @@ button:disabled {
 .toolbar,
 .toast {
   position: absolute;
-  inset-inline-end: 16px;
-  inset-block-end: calc(16px + env(safe-area-inset-bottom));
+  inset-inline-end: max(16px, env(safe-area-inset-right, 0px));
+  inset-block-end: calc(16px + env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px;
-  max-inline-size: calc(100% - 32px);
+  max-inline-size: calc(
+    100% -
+    max(16px, env(safe-area-inset-left, 0px)) -
+    max(16px, env(safe-area-inset-right, 0px))
+  );
 }
 
 /* The toolbar has no card: its buttons float on the page. */
@@ -149,7 +158,7 @@ button:disabled {
 }
 
 .toast {
-  inset-block-end: calc(74px + env(safe-area-inset-bottom));
+  inset-block-end: calc(74px + env(safe-area-inset-bottom, 0px));
   padding-inline-start: 12px;
 }
 
@@ -158,12 +167,13 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 900px) {
+/* The app's bottom nav shows below 901px. */
+@media (width < 901px) {
   .toolbar {
-    inset-block-end: calc(76px + env(safe-area-inset-bottom));
+    inset-block-end: calc(76px + env(safe-area-inset-bottom, 0px));
   }
   .toast {
-    inset-block-end: calc(134px + env(safe-area-inset-bottom));
+    inset-block-end: calc(134px + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -246,9 +256,17 @@ button:disabled {
   display: grid;
   gap: 8px;
   padding: 12px;
-  inline-size: min(360px, calc(100vw - 24px));
-  max-block-size: calc(100dvh - 24px);
+  inline-size: min(360px, calc(100vw - var(--safe-left) - var(--safe-right)));
+  max-block-size: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   overflow: auto;
+}
+
+/* Invisible probe: layoutComposer clamps the composer to this box, since JS cannot read env(). */
+.safe-area {
+  position: fixed;
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .composer header,

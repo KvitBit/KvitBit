@@ -2116,7 +2116,7 @@ const renderAttachmentViewer = (
       : "";
 
   return (
-    <Card class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-4">
+    <Card class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-[calc(var(--kb-below-header)+1rem)]">
       <CardTitle
         title={tr.t("expenses.detail.attachments")}
         actions={[

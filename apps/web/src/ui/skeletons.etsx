@@ -471,7 +471,10 @@ export const SkeletonDocumentEditorPreview = ({
   readonly previewTitle: string;
   readonly vatTitle: string;
 }): Markup => (
-  <aside class="flex flex-col gap-3 lg:sticky lg:top-4" aria-busy={String(true)}>
+  <aside
+    class="flex flex-col gap-3 lg:sticky lg:top-[calc(var(--kb-below-header)+1rem)]"
+    aria-busy={String(true)}
+  >
     <Card>
       <CardTitle title={previewTitle} actions={[<Skeleton width="4.5rem" height="1.25rem" />]} />
       <div class={ui.spread}>

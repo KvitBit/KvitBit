@@ -133,9 +133,11 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
   const dismiss = create("button", { type: "button", class: "toast-dismiss" }, "×");
   const toast = create("div", { class: "toast", hidden: "" }, issue, dismiss);
   const announcement = create("div", { class: "announcement", role: "status" });
+  const safeArea = create("div", { class: "safe-area", "aria-hidden": "true" });
 
   root.append(
     create("style", {}, css),
+    safeArea,
     overlay.highlight,
     overlay.areaSelection,
     markers,
@@ -157,5 +159,6 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
     issue,
     dismiss,
     announcement,
+    safeArea,
   };
 };

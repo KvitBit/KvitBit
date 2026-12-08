@@ -1060,8 +1060,9 @@ export const Dl = ({
 
 const DIALOG_BACKDROP_CLASS =
   "fixed inset-0 bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)] transition-opacity duration-160 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
+// Insets set to the safe-area insets make m-auto centre the dialog inside the safe area.
 const DIALOG_CONTENT_CLASS =
-  "fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-auto rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-on-surface shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_35%,transparent)] transition-[opacity,translate] duration-160 ease-out data-[ending-style]:translate-y-1.5 data-[starting-style]:translate-y-1.5 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
+  "fixed inset-[var(--kb-inset-top)_var(--kb-inset-right)_var(--kb-inset-bottom)_var(--kb-inset-left)] m-auto h-fit max-h-[calc(100dvh-32px-var(--kb-inset-top)-var(--kb-inset-bottom))] w-[min(520px,calc(100vw-32px-var(--kb-inset-left)-var(--kb-inset-right)))] overflow-auto rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-on-surface shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_35%,transparent)] transition-[opacity,translate] duration-160 ease-out data-[ending-style]:translate-y-1.5 data-[starting-style]:translate-y-1.5 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
 const DIALOG_TITLE_CLASS =
   "mb-3 block font-display text-sm leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 

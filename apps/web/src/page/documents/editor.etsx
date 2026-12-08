@@ -3166,7 +3166,7 @@ const renderEditorPreview = (
     Option.getOrUndefined,
   );
   return (
-    <aside class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-4">
+    <aside class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-[calc(var(--kb-below-header)+1rem)]">
       <Card>
         {[
           <CardTitle
