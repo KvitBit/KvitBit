@@ -158,7 +158,10 @@ pattern global_destructure() {
       JsObjectBindingPatternRest(),
       JsObjectAssignmentPatternRest(),
       destructured_key($key) where {
-        $key <: or { banned_global_member(), global_object_name() }
+        $key <: or {
+          banned_global_member(),
+          global_object_name()
+        }
       }
     }
   }
@@ -196,8 +199,14 @@ file($name, $body) where {
       } where {
         or {
           and {
-            $target <: or { JsIdentifierBinding(), JsIdentifierAssignment() },
-            $source <: or { global_alias(), navigator_alias() }
+            $target <: or {
+              JsIdentifierBinding(),
+              JsIdentifierAssignment()
+            },
+            $source <: or {
+              global_alias(),
+              navigator_alias()
+            }
           },
           and { $target <: global_destructure(), $source <: global_alias() },
           and { $target <: navigator_destructure(), $source <: navigator_alias() }

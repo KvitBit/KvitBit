@@ -188,7 +188,9 @@ pattern lookup_name() {
   r"^[\x22']?(?:service|serviceOption|context|contextWith|provideService|provideServiceEffect|updateService)[\x22']?$"
 }
 
-pattern context_read() { r"^[\x22']?(?:get|getOption|getUnsafe|getOrElse|getOrUndefined|unsafeGet)[\x22']?$" }
+pattern context_read() {
+  r"^[\x22']?(?:get|getOption|getUnsafe|getOrElse|getOrUndefined|unsafeGet)[\x22']?$"
+}
 
 // The port tags are the engine's own inputs inside packages/ui-port/src/local.
 pattern lookup_tag() {
