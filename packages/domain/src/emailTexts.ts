@@ -6,7 +6,7 @@ import { byLocale, type Localized } from "./locale";
 import { LOCALES, type Locale } from "./vocabulary";
 
 /** Languages an EmailTexts override can hold: every Locale. */
-export { LOCALES as EMAIL_LANGUAGES } from "./vocabulary";
+export { LOCALES as EMAIL_LANGUAGES };
 
 export const EMAIL_SUBJECT_MAX = 200;
 export const EMAIL_BODY_MAX = 4000;
