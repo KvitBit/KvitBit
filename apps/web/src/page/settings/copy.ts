@@ -140,6 +140,10 @@ const TABLE = {
     "preview.qr": "QR Platba",
     "preview.stamp": "Razítko",
     "preview.logo": "LOGO",
+    "pending.saveBlocked":
+      "Čekáme na synchronizaci vaší předchozí změny. Uložte znovu, až se dokončí.",
+    "pending.saveBlockedAttention":
+      "Vaše předchozí změna vyžaduje pozornost, než se může synchronizovat. Vyřešte ji v panelu synchronizace a uložte znovu.",
   },
   en: {
     "more.title": "More",
@@ -274,6 +278,9 @@ const TABLE = {
     "preview.qr": "QR Payment",
     "preview.stamp": "Stamp",
     "preview.logo": "LOGO",
+    "pending.saveBlocked": "Waiting for your earlier change to sync; save again once it has.",
+    "pending.saveBlockedAttention":
+      "Your earlier change needs attention before it can sync. Resolve it in the sync panel, then save again.",
   },
 } as const satisfies Copy<string>;
 

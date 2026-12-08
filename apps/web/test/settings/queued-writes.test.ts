@@ -118,6 +118,21 @@ const queuingStore = (recorded: Array<Recorded>): Partial<LocalStoreShape> => ({
   },
 });
 
+/** A queuing store whose outbox holds the intents it queued until `drain`. */
+const outboxStore = (recorded: Array<Recorded>, initial: ReadonlyArray<Intent> = []) => {
+  const intents = [...initial];
+  const store: Partial<LocalStoreShape> = {
+    write: (kind, input) => {
+      recorded.push({ kind, input });
+      const intent = queuedIntent(kind, `intent-${recorded.length}`);
+      intents.push(intent);
+      return Effect.succeed({ _tag: "Queued", intent });
+    },
+    outbox: () => Effect.sync(() => [...intents]),
+  };
+  return { store, drain: () => intents.splice(0) };
+};
+
 const rejecting = () => Response.json({}, { status: 409 });
 
 const sections = [
@@ -271,6 +286,74 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
     expect(drained.model.pending).toEqual([]);
   });
 
+  test("a save waits while a sibling form's settings edit is queued, keeping its input", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const recorded: Array<Recorded> = [];
+    const outbox = outboxStore(recorded);
+    const reminders = Settings.update(model, Settings.Message.ClickedSaveReminders(), ctx);
+    const queued = Settings.update(
+      reminders.model,
+      await runWithStore(reminders.commands ?? [], outbox.store),
+      ctx,
+    ).model;
+    const edited = Settings.update(
+      queued,
+      Settings.Message.ChangedDefaultNote({ value: "Thanks" }),
+      ctx,
+    ).model;
+    const saving = Settings.update(edited, Settings.Message.ClickedSaveDefaults(), ctx);
+    const reply = await runWithStore(saving.commands ?? [], outbox.store);
+    expect(reply).toEqual(
+      Settings.Message.SaveBlocked({
+        form: "defaultsForm",
+        pending: [
+          {
+            intentId: "intent-1",
+            kind: "workspace.updateSettings",
+            targetId: null,
+            attention: false,
+          },
+        ],
+      }),
+    );
+    expect(Arr.map(recorded, ({ kind }) => kind)).toEqual(["workspace.updateSettings"]);
+    const blocked = Settings.update(saving.model, reply, ctx);
+    expect(blocked.model.defaultsForm).toEqual({ ...edited.defaultsForm, saving: false });
+    expect(blocked.model.pendingSeq).toBe(saving.model.pendingSeq + 1);
+    expect(blocked.outMessage).toBeDefined();
+    expect(await renderSettings(blocked.model, ctx)).toContain(
+      'data-save-blocked="workspace.updateSettings"',
+    );
+  });
+
+  test("a blocked save goes through once the queued edit has synced", async () => {
+    const { ctx, model } = loadedSettings("reminders");
+    const recorded: Array<Recorded> = [];
+    const outbox = outboxStore(recorded, [queuedIntent("workspace.updateSettings", "earlier")]);
+    const first = Settings.update(model, Settings.Message.ClickedSaveReminders(), ctx);
+    const blocked = Settings.update(
+      first.model,
+      await runWithStore(first.commands ?? [], outbox.store),
+      ctx,
+    ).model;
+    expect(recorded).toEqual([]);
+    expect(blocked.pending).toHaveLength(1);
+    outbox.drain();
+    // The page still lists the drained edit; the save reads the outbox itself.
+    const second = Settings.update(blocked, Settings.Message.ClickedSaveReminders(), ctx);
+    const reply = await runWithStore(second.commands ?? [], outbox.store);
+    expect(reply).toMatchObject({ _tag: "QueuedWorkspace", form: "remindersForm" });
+    expect(recorded).toEqual([
+      {
+        kind: "workspace.updateSettings",
+        input: expect.objectContaining({
+          // An untouched auto-send flag stays out of the payload (see `autoSendChange`).
+          payload: expect.not.objectContaining({ defaults: expect.anything() }),
+        }),
+      },
+    ]);
+  });
+
   test("a sibling form's save never reverts a queued auto-send change", async () => {
     const { ctx, model } = loadedSettings("documentDefaults");
     const confirmed = workspace.defaults.paymentTaxDocumentAutoSend;
@@ -305,6 +388,51 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
         }),
       }),
     ]);
+  });
+
+  test("an edit that needs attention gets its own blocked notice", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const edit = {
+      intentId: "stale",
+      kind: "workspace.updateSettings",
+      targetId: null,
+      attention: true,
+    } as const;
+    const blocked = Settings.update(
+      model,
+      Settings.Message.SaveBlocked({ form: "defaultsForm", pending: [edit] }),
+      ctx,
+    );
+    expect(blocked.outMessage).toMatchObject({
+      _tag: "Toast",
+      text: expect.stringContaining("needs attention"),
+    });
+    expect(await renderSettings(blocked.model, ctx)).toContain("Resolve it in the sync panel");
+  });
+
+  test("a failed outbox read falls back to the page's pending list", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const known = Settings.update(
+      model,
+      Settings.Message.GotPending({
+        seq: model.pendingSeq,
+        pending: [
+          { intentId: "k", kind: "workspace.updateSettings", targetId: null, attention: false },
+        ],
+      }),
+      ctx,
+    ).model;
+    const recorded: Array<Recorded> = [];
+    const failing = { ...queuingStore(recorded), outbox: () => Effect.fail(Api.UiError.offline) };
+    const blocked = Settings.update(known, Settings.Message.ClickedSaveDefaults(), ctx);
+    expect(await runWithStore(blocked.commands ?? [], failing)).toMatchObject({
+      _tag: "SaveBlocked",
+    });
+    const clear = Settings.update(model, Settings.Message.ClickedSaveDefaults(), ctx);
+    expect(await runWithStore(clear.commands ?? [], failing)).toMatchObject({
+      _tag: "QueuedWorkspace",
+    });
+    expect(recorded).toHaveLength(1);
   });
 });
 
@@ -398,6 +526,30 @@ describe("Settings queued writes (branding.updateBranding)", () => {
     });
     expect(failedLoad).toEqual(
       Settings.Message.FailedBrandingImage({ kind: "logo", sha256: "sha-new" }),
+    );
+  });
+
+  test("a save waits while an earlier branding edit is queued, keeping its input", async () => {
+    const { ctx, model } = loadedSettings("branding");
+    const edited = Settings.update(
+      model,
+      Settings.Message.ChangedAccentColor({ value: "#123456" }),
+      ctx,
+    ).model;
+    const recorded: Array<Recorded> = [];
+    const outbox = outboxStore(recorded, [queuedIntent("branding.updateBranding", "earlier")]);
+    const saving = Settings.update(edited, Settings.Message.ClickedSaveBranding(), ctx);
+    const reply = await runWithStore(saving.commands ?? [], outbox.store);
+    expect(reply).toMatchObject({ _tag: "SaveBlocked", form: "brandingForm" });
+    expect(recorded).toEqual([]);
+    const blocked = Settings.update(saving.model, reply, ctx);
+    expect(blocked.model.brandingForm).toEqual({ ...edited.brandingForm, saving: false });
+    expect(blocked.model.pending).toEqual([
+      { intentId: "earlier", kind: "branding.updateBranding", targetId: null, attention: false },
+    ]);
+    expect(blocked.outMessage).toBeDefined();
+    expect(await renderSettings(blocked.model, ctx)).toContain(
+      'data-save-blocked="branding.updateBranding"',
     );
   });
 
@@ -559,6 +711,71 @@ describe("Account queued writes (account.updatePreferences)", () => {
     expect(failed.model.appearance.saving).toBe(false);
     expect(failed.model.actionFailure).not.toBeNull();
     expect(failed.model.pending).toEqual([]);
+  });
+
+  test("a save waits while an earlier preferences edit is queued", async () => {
+    const recorded: Array<Recorded> = [];
+    const outbox = outboxStore(recorded, [queuedIntent("account.updatePreferences", "earlier")]);
+    const reply = await runWithStore(saveCommand, outbox.store);
+    expect(reply).toEqual(
+      Account.Message.BlockedPreferences({
+        pending: [
+          {
+            intentId: "earlier",
+            kind: "account.updatePreferences",
+            targetId: null,
+            attention: false,
+          },
+        ],
+      }),
+    );
+    expect(recorded).toEqual([]);
+    const blocked = Account.update(saving.model, reply, ctx);
+    expect(blocked.model.appearance).toMatchObject({ saving: false, dirty: true });
+    expect(blocked.model.pendingSeq).toBe(saving.model.pendingSeq + 1);
+    expect(blocked.outMessage).toBeDefined();
+    expect(await renderAccount(blocked.model, ctx)).toContain(
+      'data-save-blocked="account.updatePreferences"',
+    );
+    outbox.drain();
+    const again = Account.update(blocked.model, Account.Message.ClickedSaveAppearance(), ctx);
+    const saved = await runWithStore(
+      commandNamed(again.commands, "Account.SavePreferences"),
+      outbox.store,
+    );
+    expect(saved._tag).toBe("QueuedPreferences");
+    expect(Arr.map(recorded, ({ kind }) => kind)).toEqual(["account.updatePreferences"]);
+  });
+
+  test("a language change waits while an earlier preferences edit is queued", async () => {
+    const profileRoute: Account.Route = { _tag: "Account", tab: "profile" };
+    const profileCtx = ctxFor({ route: profileRoute, locale: "en", session: signedIn });
+    const profile = Account.update(
+      Account.init(profileRoute, profileCtx).model,
+      Account.Message.GotPreferences({ seq: 1, data: preferences }),
+      profileCtx,
+    ).model;
+    const waiting = Account.update(
+      profile,
+      Account.Message.GotPendingPreferences({
+        seq: profile.pendingSeq,
+        pending: [
+          { intentId: "p", kind: "account.updatePreferences", targetId: null, attention: false },
+        ],
+      }),
+      profileCtx,
+    ).model;
+    expect(await renderAccount(waiting, profileCtx)).toContain("Waiting for your earlier change");
+    const refused = Account.update(
+      waiting,
+      Account.Message.ChangedLocale({ locale: "cs" }),
+      profileCtx,
+    );
+    // Refused before applying: no setPrefs, only the outbox re-read for a later retry.
+    expect(Arr.map(refused.commands ?? [], operationName)).toEqual([
+      "Account.LoadPendingPreferences",
+    ]);
+    expect(refused.outMessage?._tag).toBe("Toast");
   });
 
   test("reads queued preference edits back from the account outbox", async () => {

@@ -89,6 +89,7 @@ import {
   withDigest,
   withToggle,
 } from "./notification-prefs";
+import { blockedNotice, saveUnlessPending } from "./save-guard";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -212,6 +213,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedSaveAppearance: {},
   SavedPreferences: { data: AccountPreferences },
   QueuedPreferences: { edit: PendingEdit },
+  /** A preferences save found an earlier one still queued (see `save-guard.ts`). */
+  BlockedPreferences: { pending: Schema.Array(PendingEdit) },
   FailedSavePreferences: { failure: Failure },
   /** `pending` is `null` when the outbox read failed; the last good list stays. */
   GotPendingPreferences: {
@@ -453,7 +456,11 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
 
-const cmdSavePreferences = (prefs: Prefs, revision: number) => {
+const PREFERENCES = "account.updatePreferences";
+
+const isPreferencesEdit = (edit: PendingEdit): boolean => edit.kind === PREFERENCES;
+
+const cmdSavePreferences = (prefs: Prefs, revision: number, known: ReadonlyArray<PendingEdit>) => {
   const payload: AccountPreferencesPatch = {
     locale: prefs.locale,
     theme: {
@@ -467,15 +474,22 @@ const cmdSavePreferences = (prefs: Prefs, revision: number) => {
   return cmd(
     Message,
     "Account.SavePreferences",
-    queuedWrite(
-      "account.updatePreferences",
-      { expectedRevision: revision, payload },
-      {
-        confirmed: (data): Message => Message.SavedPreferences({ data }),
-        queued: (edit): Message => Message.QueuedPreferences({ edit }),
-        failed: (failure): Message => Message.FailedSavePreferences({ failure }),
-      },
-    ),
+    saveUnlessPending({
+      scope: { _tag: "Account" },
+      kind: "account.updatePreferences",
+      known,
+      blocked: (pending): Message =>
+        Message.BlockedPreferences({ pending: Arr.filter(pending, isPreferencesEdit) }),
+      save: queuedWrite(
+        "account.updatePreferences",
+        { expectedRevision: revision, payload },
+        {
+          confirmed: (data): Message => Message.SavedPreferences({ data }),
+          queued: (edit): Message => Message.QueuedPreferences({ edit }),
+          failed: (failure): Message => Message.FailedSavePreferences({ failure }),
+        },
+      ),
+    }),
   );
 };
 
@@ -488,10 +502,7 @@ const cmdLoadPendingPreferences = (seq: number) =>
       Effect.map((intents) =>
         Message.GotPendingPreferences({
           seq,
-          pending: Arr.filter(
-            pendingEdits(intents),
-            (edit) => edit.kind === "account.updatePreferences",
-          ),
+          pending: Arr.filter(pendingEdits(intents), isPreferencesEdit),
         }),
       ),
       Effect.orElseSucceed(() => Message.GotPendingPreferences({ seq, pending: null })),
@@ -927,7 +938,7 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
           appearance: { ...model.appearance, saving: true },
           actionFailure: null,
         },
-        commands: [cmdSavePreferences(ctx.prefs, revision)],
+        commands: [cmdSavePreferences(ctx.prefs, revision, model.pending)],
       };
     },
     SavedPreferences: ({ data }) => ({
@@ -945,6 +956,18 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
         pending: [...model.pending, edit],
       }),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+    }),
+    // The applied prefs stay as the user set them and stay marked unsaved for the next Save.
+    BlockedPreferences: ({ pending }) => ({
+      model: {
+        ...model,
+        appearance: { ...model.appearance, saving: false, dirty: true },
+        pending,
+        pendingSeq: model.pendingSeq + 1,
+      },
+      outMessage: Intent_.toast(
+        sCopy(ctx.locale, blockedNotice(pending, PREFERENCES) ?? "pending.saveBlocked"),
+      ),
     }),
     FailedSavePreferences: ({ failure }) =>
       reloadStalePreferences(
@@ -1142,11 +1165,18 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
       model: { ...model, profile: { ...model.profile, name: value } },
     }),
     ChangedLocale: ({ locale }) => {
+      // The language applies at once and has no Save of its own, so while an earlier edit waits
+      // it is refused before applying; the re-read lets a retry go through once that edit synced.
+      const notice = blockedNotice(model.pending, PREFERENCES);
+      if (notice !== undefined) {
+        return { ...rereadPending(model), outMessage: Intent_.toast(sCopy(ctx.locale, notice)) };
+      }
       const nextPrefs: Prefs = { ...ctx.prefs, locale };
       const revision = confirmedRevision(model);
       return {
         model,
-        commands: revision === undefined ? [] : [cmdSavePreferences(nextPrefs, revision)],
+        commands:
+          revision === undefined ? [] : [cmdSavePreferences(nextPrefs, revision, model.pending)],
         outMessage: Intent_.setPrefs(nextPrefs),
       };
     },
@@ -1833,6 +1863,7 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           <SelectField
             id="kb-account-language"
             label={t.t("account.profile.language")}
+            {...languageHint(model.pending, ctx.locale)}
             value={ctx.prefs.locale}
             options={[
               { value: "cs", label: "Čeština" },
@@ -2011,6 +2042,30 @@ const pendingBadge = (
   return badge === null ? [] : [badge];
 };
 
+// Save stays enabled: the save re-reads the outbox, so a drained edit never strands it.
+const saveBlockedNote = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): ReadonlyArray<Markup> => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined
+    ? []
+    : [
+        <p class={cn(ui.small, ui.muted)} data-save-blocked={PREFERENCES}>
+          {sCopy(locale, notice)}
+        </p>,
+      ];
+};
+
+/** The language select saves on change, so its blocked notice sits on the field. */
+const languageHint = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): { readonly hint?: string } => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined ? {} : { hint: sCopy(locale, notice) };
+};
+
 const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const activePreset = ctx.prefs.theme._tag === "Preset" ? ctx.prefs.theme.id : null;
@@ -2034,6 +2089,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
             />,
           ]}
         />
+        {saveBlockedNote(model.pending, ctx.locale)}
         <div class="contents">
           {model.appearance.dirty && (
             <Banner tone={"info"} text={t.t("account.appearance.unsaved")} />

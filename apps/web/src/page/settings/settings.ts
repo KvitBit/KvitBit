@@ -51,7 +51,7 @@ import { apiCommand as cmd } from "../../app/commands";
 import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
-import { pendingEdits, pendingLabels } from "../../app/pending";
+import { type PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
@@ -60,6 +60,7 @@ import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
+import { blockedNotice, saveUnlessPending } from "./save-guard";
 
 import {
   BRANDING_IMAGE_KINDS,
@@ -411,32 +412,43 @@ const cmdUpdateSettings = (
   revision: number,
   payload: WorkspaceSettingsPatch,
   form: "defaultsForm" | "remindersForm",
+  known: ReadonlyArray<PendingEdit>,
 ) =>
   cmd(
     Message,
     "Settings.UpdateSettings",
-    queuedWrite(
-      "workspace.updateSettings",
-      { workspaceId, expectedRevision: revision, payload },
-      {
-        confirmed: (raw): Message =>
-          Option.match(parseWorkspaceDetail(raw), {
-            onSome: (data) => Message.SavedWorkspace({ data }),
-            onNone: () =>
-              Message.FailedAction({
-                failure: failureFromUnknown(new Error("Invalid workspace response")),
-              }),
-          }),
-        queued: (edit): Message => Message.QueuedWorkspace({ edit, form }),
-        failed: (failure): Message => Message.FailedAction({ failure }),
-      },
-    ),
+    saveUnlessPending({
+      scope: { _tag: "Workspace", workspaceId },
+      kind: "workspace.updateSettings",
+      known,
+      blocked: (pending): Message =>
+        Message.SaveBlocked({ form, pending: settingsPending(pending) }),
+      save: queuedWrite(
+        "workspace.updateSettings",
+        { workspaceId, expectedRevision: revision, payload },
+        {
+          confirmed: (raw): Message =>
+            Option.match(parseWorkspaceDetail(raw), {
+              onSome: (data) => Message.SavedWorkspace({ data }),
+              onNone: () =>
+                Message.FailedAction({
+                  failure: failureFromUnknown(new Error("Invalid workspace response")),
+                }),
+            }),
+          queued: (edit): Message => Message.QueuedWorkspace({ edit, form }),
+          failed: (failure): Message => Message.FailedAction({ failure }),
+        },
+      ),
+    }),
   );
 
 const PENDING_KINDS: ReadonlyArray<string> = [
   "workspace.updateSettings",
   "branding.updateBranding",
 ];
+
+const settingsPending = (edits: ReadonlyArray<PendingEdit>): ReadonlyArray<PendingEdit> =>
+  Arr.filter(edits, (edit) => PENDING_KINDS.includes(edit.kind));
 
 // Sections that show queued edits; the outbox is re-read each time one opens, so a fresh
 // visit sees edits queued earlier and a drained edit drops its badge.
@@ -454,7 +466,7 @@ const cmdLoadPending = (workspaceId: WorkspaceId, seq: number) =>
       Effect.map((intents) =>
         Message.GotPending({
           seq,
-          pending: Arr.filter(pendingEdits(intents), (edit) => PENDING_KINDS.includes(edit.kind)),
+          pending: settingsPending(pendingEdits(intents)),
         }),
       ),
       Effect.orElseSucceed(() => Message.GotPending({ seq, pending: null })),
@@ -535,19 +547,27 @@ const cmdUpdateBranding = (
     readonly footerText: string | null;
     readonly theme: ThemeSource | null;
   },
+  known: ReadonlyArray<PendingEdit>,
 ) =>
   cmd(
     Message,
     "Settings.UpdateBranding",
-    queuedWrite(
-      "branding.updateBranding",
-      { workspaceId, expectedRevision: revision, payload },
-      {
-        confirmed: (data): Message => Message.SavedBranding({ data }),
-        queued: (edit): Message => Message.QueuedBranding({ edit }),
-        failed: (failure): Message => Message.FailedAction({ failure }),
-      },
-    ),
+    saveUnlessPending({
+      scope: { _tag: "Workspace", workspaceId },
+      kind: "branding.updateBranding",
+      known,
+      blocked: (pending): Message =>
+        Message.SaveBlocked({ form: "brandingForm", pending: settingsPending(pending) }),
+      save: queuedWrite(
+        "branding.updateBranding",
+        { workspaceId, expectedRevision: revision, payload },
+        {
+          confirmed: (data): Message => Message.SavedBranding({ data }),
+          queued: (edit): Message => Message.QueuedBranding({ edit }),
+          failed: (failure): Message => Message.FailedAction({ failure }),
+        },
+      ),
+    }),
   );
 
 // putImage is a multipart contract endpoint, so it stays on the typed online client.
@@ -1075,7 +1095,8 @@ const openSection = (
 const workspaceRevision = (model: Model): number => Remote.dataOf(model.workspace)?.revision ?? 1;
 
 // Defaults and Reminders both edit the auto-send flag. Each sends it only when it differs from
-// the confirmed value, so one form's save never reverts the other's queued change.
+// the confirmed value: the outbox read before a save and the write are not atomic, so a sibling
+// edit queued in between must not be reverted by an untouched flag.
 const autoSendChange = (
   model: Model,
   value: boolean,
@@ -1354,7 +1375,32 @@ const issuingEntityHandlers = (
     }),
     GotPending: ({ seq, pending }) =>
       seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
+    SaveBlocked: (blocked) => saveBlocked(model, ctx, blocked),
   }) satisfies Partial<UpdateHandlers>;
+
+const BLOCKED_FORM_KIND = {
+  defaultsForm: "workspace.updateSettings",
+  remindersForm: "workspace.updateSettings",
+  brandingForm: "branding.updateBranding",
+} as const;
+
+// The form keeps its input; the fresh read also drops any older outbox read in flight.
+const saveBlocked = (
+  model: Model,
+  ctx: PageContext,
+  { form, pending }: Extract<Message, { readonly _tag: "SaveBlocked" }>,
+): PageReturn<Model, Message> => {
+  const notice = blockedNotice(pending, BLOCKED_FORM_KIND[form]) ?? "pending.saveBlocked";
+  return {
+    model: {
+      ...model,
+      [form]: { ...model[form], saving: false },
+      pending,
+      pendingSeq: model.pendingSeq + 1,
+    },
+    outMessage: Intent_.toast(sCopy(ctx.locale, notice)),
+  };
+};
 
 const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
@@ -1592,12 +1638,17 @@ const brandingSaveHandlers = (
       return {
         model: { ...model, brandingForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateBranding(wsId, Remote.dataOf(model.branding)?.revision ?? 1, {
-            pdfTemplate: f.pdfTemplate,
-            accentColor: brandingAccentColor(f.accentColor),
-            footerText: Str.trim(f.footerText) || null,
-            theme,
-          }),
+          cmdUpdateBranding(
+            wsId,
+            Remote.dataOf(model.branding)?.revision ?? 1,
+            {
+              pdfTemplate: f.pdfTemplate,
+              accentColor: brandingAccentColor(f.accentColor),
+              footerText: Str.trim(f.footerText) || null,
+              theme,
+            },
+            model.pending,
+          ),
         ],
       };
     },
@@ -2028,6 +2079,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
               },
             },
             "defaultsForm",
+            model.pending,
           ),
         ],
       };
@@ -2094,6 +2146,7 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
               ...remindersDefaults(autoSendChange(model, f.paymentTaxDocumentAutoSend)),
             },
             "remindersForm",
+            model.pending,
           ),
         ],
       };
