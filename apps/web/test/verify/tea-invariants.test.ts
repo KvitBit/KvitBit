@@ -770,8 +770,9 @@ describe("Shell update & prefs invariants", () => {
       session: signedInSession,
       today: "2026-11-26",
     });
-    expect(booted.commands).toHaveLength(1);
-    expect(booted.commands?.[0]).toMatchObject({ name: "PersistLastWorkspace" });
+    // Booting signed in also activates the user's local store (ADR-0014): one more command.
+    expect(booted.commands).toHaveLength(2);
+    expect(booted.commands?.[0]).toMatchObject({ args: { name: "PersistLastWorkspace" } });
     const sameAgain = update(onOther, Message.ChangedUrl({ path: `/w/${other}` }));
     expect(sameAgain.model.lastWorkspace).toBe(other);
     expect(sameAgain.commands ?? []).toEqual([]);
@@ -1015,16 +1016,7 @@ const effectFactories = new Set(["sync", "promise", "tryPromise", "gen", "suspen
 
 // ADR-0014 layer 4. Keep in step with the transport allowlist in biome.jsonc. Effect
 // callbacks get no exemption here: deferring a fetch does not move it into the adapter.
-const transportAllowlist = [
-  "src/local/",
-  "src/entry.ts",
-  "src/entry-server.ts",
-  "src/app/api.ts",
-  "src/app/browser.ts",
-  "src/app/notifications.ts",
-  "src/demo/",
-  "src/runtime/altcha.worker.ts",
-];
+const transportAllowlist = ["src/local/", "src/entry.ts", "src/entry-server.ts", "src/demo/"];
 const transportGuarded = (path: string) =>
   Str.startsWith("src/")(path) &&
   !Arr.some(transportAllowlist, (entry) =>

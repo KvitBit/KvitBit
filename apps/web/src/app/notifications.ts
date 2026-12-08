@@ -396,8 +396,7 @@ const tryPush = <A>(evaluate: () => PromiseLike<A>) =>
  */
 export const enrollWebPush = Effect.fn("enrollWebPush")(
   function* (publicKey: string) {
-    const navigator = globalThis.navigator;
-    const container = navigator?.serviceWorker;
+    const container = globalThis.navigator?.serviceWorker;
     const permission = globalThis.Notification;
     if (container === undefined || permission === undefined || !("PushManager" in globalThis)) {
       return { _tag: "Unsupported" } satisfies WebPushEnrollment;

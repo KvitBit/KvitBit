@@ -174,11 +174,7 @@
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/entry-server.ts",
-        "!apps/web/src/app/api.ts",
-        "!apps/web/src/app/browser.ts",
-        "!apps/web/src/app/notifications.ts",
-        "!apps/web/src/demo/**",
-        "!apps/web/src/runtime/altcha.worker.ts"
+        "!apps/web/src/demo/**"
       ]
     },
     {
@@ -621,11 +617,7 @@
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
         "!apps/web/src/entry-server.ts",
-        "!apps/web/src/app/api.ts",
-        "!apps/web/src/app/browser.ts",
-        "!apps/web/src/app/notifications.ts",
-        "!apps/web/src/demo/**",
-        "!apps/web/src/runtime/altcha.worker.ts"
+        "!apps/web/src/demo/**"
       ],
       "linter": {
         "rules": {
