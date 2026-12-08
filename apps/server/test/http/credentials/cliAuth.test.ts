@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 import { captureAnalytics } from "../../analytics-fixture";
 import { as, type Harness, json, makeHarness, TEST_NOW, type TestUser } from "../harness";
@@ -282,7 +283,9 @@ describe("cliAuth group", () => {
     );
   const cliKeyCount = async () => (await cliKeys()).length;
 
-  const sqlRun = (statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, unknown>) =>
+  const sqlRun = (
+    statement: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, SqlError.SqlError>,
+  ) =>
     h.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
