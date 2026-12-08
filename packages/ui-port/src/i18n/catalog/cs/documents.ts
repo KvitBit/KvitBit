@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { documents as en } from "../en/documents";
 
 export const documents = {
@@ -274,4 +274,4 @@ export const documents = {
   "shared.emailCopyPreview.placeholder.link": "sdílený odkaz",
   "shared.emailCopyPreview.placeholder.issuer": "název vaší firmy",
   "shared.emailCopyPreview.placeholder.contact": "jméno odběratele",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

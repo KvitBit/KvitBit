@@ -201,6 +201,10 @@ describe("Form: review round 1 regressions", () => {
     const input: Input = { name: "x", lines: [{ qty: BigDecimal.fromStringUnsafe("1.5") }] };
     expect(Effect.runSync(Schema.encodeEffect(spec.schema("cs"))(input)).lines[0]?.qty).toBe("1,5");
     expect(Effect.runSync(Schema.encodeEffect(spec.schema("en"))(input)).lines[0]?.qty).toBe("1.5");
+    for (const locale of ["pl", "sk", "uk", "vi"] as const)
+      expect(Effect.runSync(Schema.encodeEffect(spec.schema(locale))(input)).lines[0]?.qty).toBe(
+        "1,5",
+      );
     // a missing key is form.required
     const missing = spec.standard("cs")["~standard"].validate({ lines: [] });
     if (missing instanceof Promise) throw new Error("expected sync validation");

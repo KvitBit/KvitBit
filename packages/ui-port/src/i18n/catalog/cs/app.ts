@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { app as en } from "../en/app";
 
 export const app = {
@@ -114,4 +114,4 @@ export const app = {
   "dashboard.quick.snapReceipt": "Vyfoťte účtenku",
   "dashboard.quick.recordPayment": "Zapište platbu",
   "dashboard.quick.addContact": "Přidejte kontakt",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

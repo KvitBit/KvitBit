@@ -12,8 +12,10 @@ import {
   type AlertParams,
   type AlertSeverity,
   AlertTopic,
+  byLocale,
   DocumentId,
   decodeAlertParams,
+  type Localized,
   type NotificationChannel,
   type PushPlatform,
   type UnknownAlertParams,
@@ -384,6 +386,16 @@ export const pushTestText = (sent: boolean): Text =>
 
 // --- System Notice -------------------------------------------------------------------------------
 
+/** System Notices are written in cs and en only; each locale names the one its readers get. */
+const SYSTEM_NOTICE_LANGUAGE: Localized<"cs" | "en"> = {
+  cs: "cs",
+  en: "en",
+  pl: "en",
+  sk: "cs",
+  uk: "en",
+  vi: "en",
+};
+
 /** Stable dismissal key: a changed notice text shows again after a dismissal. */
 export const systemNoticeKey = (notice: SystemNotice): string =>
   `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
@@ -394,7 +406,7 @@ export const systemNoticeText = ({
 }: {
   readonly notice: SystemNotice;
   readonly locale: Locale;
-}): string => (locale === "cs" ? notice.text.cs : notice.text.en);
+}): string => notice.text[byLocale(locale, SYSTEM_NOTICE_LANGUAGE)];
 
 /** Notices not yet dismissed in this session. */
 export const visibleSystemNotices = ({

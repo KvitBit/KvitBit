@@ -1,31 +1,36 @@
+import type { Localized } from "@kvitbit/domain/contract";
 import type { TextParam } from "../text";
+import type { Locale } from "./locale";
 
-/** English plural message: forms selected by `Intl.PluralRules("en")`. */
-export interface EnPlural {
-  readonly one: string;
-  readonly other: string;
-}
+/**
+ * CLDR cardinal categories each locale's catalog must spell out, matching
+ * `Intl.PluralRules(INTL_TAG[locale]).resolvedOptions().pluralCategories` (pinned by tests).
+ */
+export const PLURAL_SLOTS = {
+  cs: ["one", "few", "many", "other"],
+  en: ["one", "other"],
+  pl: ["one", "few", "many", "other"],
+  sk: ["one", "few", "many", "other"],
+  uk: ["one", "few", "many", "other"],
+  vi: ["other"],
+} as const satisfies Localized<ReadonlyArray<Intl.LDMLPluralRule>>;
 
-/** Czech plural message: 1 one, 2-4 few, fractions many, otherwise other. */
-export interface CsPlural {
-  readonly one: string;
-  readonly few: string;
-  readonly many: string;
-  readonly other: string;
-}
+export type PluralSlot<L extends Locale> = (typeof PLURAL_SLOTS)[L][number];
 
-export type EnMessage = string | EnPlural;
-export type CsMessage = string | CsPlural;
+/** Plural message of locale `L`: exactly its CLDR categories, no more and no fewer. */
+export type Plural<L extends Locale> = { readonly [S in PluralSlot<L>]: string };
+
+export type Message<L extends Locale> = string | Plural<L>;
 export type AnyMessage = string | Partial<Record<Intl.LDMLPluralRule, string>>;
 
 /** Shape every `en` catalog section satisfies. */
 export interface EnSection {
-  readonly [key: string]: EnMessage;
+  readonly [key: string]: Message<"en">;
 }
 
-/** The Czech section must have exactly the keys of its English source, plural where it is plural. */
-export type CsSection<E extends EnSection> = {
-  readonly [K in keyof E]: E[K] extends string ? string : CsPlural;
+/** A `L` section has exactly the keys of its English source, plural where it is plural. */
+export type LocaleSection<L extends Locale, E extends EnSection> = {
+  readonly [K in keyof E]: E[K] extends string ? string : Plural<L>;
 };
 
 /** `{name}` placeholder names in a template literal type. */
@@ -36,7 +41,7 @@ export type Placeholders<S> = S extends `${string}{${infer P}}${infer R}`
 /** Placeholder names of a message; plurals also take `count`. */
 export type ParamNames<M> = M extends string
   ? Placeholders<M>
-  : M extends EnPlural
+  : M extends Plural<"en">
     ? Placeholders<M["one"]> | Placeholders<M["other"]> | "count"
     : never;
 
