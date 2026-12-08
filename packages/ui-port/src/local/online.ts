@@ -94,9 +94,11 @@ const record = (scan: Scan, key: string, value: string): void => {
 };
 
 /** The objects directly inside an entry: itself, or the objects of an array (one level). */
-const childNodes = (entry: Node[string]): ReadonlyArray<Node> => {
+/** The objects under an entry, through nested arrays too (bounded, in case of a cycle). */
+const childNodes = (entry: Node[string], depth = 0): ReadonlyArray<Node> => {
   if (Predicate.isReadonlyObject(entry)) return [entry];
-  return Arr.isArray(entry) ? Arr.filter(entry, Predicate.isReadonlyObject) : [];
+  if (!Arr.isArray(entry) || depth > MAX_SCAN_DEPTH) return [];
+  return Arr.flatMap(entry, (item) => childNodes(item, depth + 1));
 };
 
 /**

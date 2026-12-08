@@ -51,9 +51,9 @@ export interface Engine {
   readonly changes: PubSub.PubSub<LocalChange>;
   readonly status: SubscriptionRef.SubscriptionRef<SyncStatus>;
   /** One drain at a time in this tab; Web Locks serialise across tabs. */
+  readonly drainGate: Semaphore.Semaphore;
   /** One feed sync at a time per tab: the tick and a page's `sync` would interleave pages. */
   readonly syncGate: Semaphore.Semaphore;
-  readonly drainGate: Semaphore.Semaphore;
   /** Background work (syncs after online writes, drains after resolve) runs in the layer scope. */
   readonly fibers: Scope.Scope;
 }

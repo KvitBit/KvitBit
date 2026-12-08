@@ -236,6 +236,16 @@ describe("touchedAggregates (fail closed)", () => {
     expect(touched.aggregates).toEqual(["workspace", "contact:c-7"]);
   });
 
+  test("ids inside nested arrays are still found", () => {
+    const touched = touchedAggregates({
+      group: "documents",
+      endpoint: "bulk",
+      method: "POST",
+      request: { params: { workspaceId: WS }, payload: { rows: [[{ contactId: "c-9" }]] } },
+    });
+    expect(touched.aggregates).toEqual(["workspace", "contact:c-9"]);
+  });
+
   test("a multipart body still guards the ids in its params", () => {
     const touched = touchedAggregates({
       group: "expenses",
