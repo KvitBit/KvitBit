@@ -448,9 +448,13 @@ Foreign ==
   /\ UNCHANGED <<locks, now, nextW, ob, holders, alive, cur, msgs, keys, created, applied,
                  cacheRev, returned, createdId, flags, crashes, userOps>>
 
+\* 11 h pass. Not mid-send (the 30 s timeout) and not mid-drain: a drain only waits on a send,
+\* so a lock holder reads the clock and runs its transaction within milliseconds. A tab
+\* suspended between `clock.now` and the send is the stated assumption the 2 h margin covers.
 Tick ==
   /\ now < MaxTime
   /\ msgs = {}
+  /\ holders = {}
   /\ now' = now + 1
   /\ act' = <<"Tick">>
   /\ UNCHANGED <<locks, nextW, ob, holders, alive, cur, msgs, srv, keys, created, applied,
@@ -461,6 +465,7 @@ ClockBack ==
   /\ faults < MaxFaults
   /\ now > 0
   /\ msgs = {}
+  /\ holders = {}
   /\ faults' = faults + 1
   /\ now' = now - 1
   /\ act' = <<"ClockBack">>

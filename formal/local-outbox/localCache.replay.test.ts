@@ -25,6 +25,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
 import {
@@ -35,6 +36,7 @@ import {
   type GetReply,
   type ListReply,
   LocalClock,
+  LocalCoordination,
   LocalEngine,
   LocalMemory,
   LocalPersistence,
@@ -43,6 +45,7 @@ import {
   type Origin,
   type Reply,
   type SendResult,
+  type StoreNotice,
   type TestClock,
 } from "../../packages/ui-port/src/local";
 import {
@@ -70,7 +73,6 @@ const T0 = 1_700_000_000_000;
 const X = "c-1";
 const TABS = ["a", "b"] as const;
 const SCOPE = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
-const ACCOUNT_DB = databaseName({ _tag: "Account", userId: USER });
 
 type TabName = (typeof TABS)[number];
 type Kind = "feed" | "head" | "get" | "list";
@@ -121,6 +123,8 @@ interface Tab {
   readonly session: ReturnType<typeof LocalEngine.makeSession>;
   readonly scope: Scope.Closeable;
   readonly calls: Queue.Queue<Call>;
+  /** Notices other tabs published through the origin, delivered at the model's Hear. */
+  readonly inbox: Queue.Queue<StoreNotice>;
   pending: Call | null;
   sync: Fiber.Fiber<void> | null;
   /** Armed by SignOutCount; the tab's next drop takes it. */
@@ -298,6 +302,12 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       Effect.provide(layer),
       Effect.provideService(Scope.Scope, scope),
     );
+    const coordination = yield* Effect.provide(Effect.service(LocalCoordination), ports);
+    const inbox = yield* Queue.unbounded<StoreNotice>();
+    yield* Effect.forkIn(
+      Stream.runForEach(coordination.notices, (notice) => Queue.offer(inbox, notice)),
+      scope,
+    );
     const tab: Tab = {
       name,
       engine,
@@ -305,6 +315,7 @@ const makeTab = (world: World, name: TabName, clock: TestClock) =>
       session: LocalEngine.makeSession(engine),
       scope,
       calls,
+      inbox,
       pending: null,
       sync: null,
       gate: null,
@@ -463,8 +474,17 @@ const serverEvent = (s: Server, step: string) =>
     if (step === "LoseCookie") s.lostAt = s.clock;
   });
 
+/** The session notice another tab really published reaches this tab's handler. */
 const hear = (tab: Tab) =>
-  LocalEngine.onNotice(tab.engine, { database: ACCOUNT_DB, store: "session", generation: 0 });
+  Effect.flatMap(Queue.clear(tab.inbox), (notices) =>
+    Option.match(
+      Arr.findLast(notices, (notice) => notice.store === "session"),
+      {
+        onNone: () => diverged(`tab ${tab.name} heard no session notice`),
+        onSome: (notice) => LocalEngine.onNotice(tab.engine, notice),
+      },
+    ),
+  );
 
 const SERVER_STEPS = new Set(["OtherUpsert", "OtherDelete", "Compact", "LoseCookie"]);
 

@@ -69,7 +69,7 @@ import {
 } from "./tlcTrace.testkit";
 
 const SPEC = Bun.fileURLToPath(new URL("./LocalOutbox.tla", import.meta.url));
-const CONFIG = Bun.fileURLToPath(new URL("./LocalOutbox.cfg", import.meta.url));
+const CONFIG = Bun.fileURLToPath(new URL("./LocalOutbox_witness.cfg", import.meta.url));
 const T0 = 1_700_000_000_000;
 const TICK = 11 * 60 * 60 * 1000;
 const KEY_TTL = 24 * 60 * 60 * 1000;
@@ -111,6 +111,10 @@ interface Wire {
   readonly tab: TabName | null;
   readonly reply: Reply | null;
   readonly intent: Intent;
+  /** The target id the drainer put on the wire (null for a create). */
+  readonly targetId: string | null;
+  /** The request key's generation, as the model numbers keys. */
+  readonly gen: number;
   readonly answer: Deferred.Deferred<SendResult>;
 }
 
@@ -152,6 +156,8 @@ interface Observed {
   readonly applied: ReadonlyArray<number>;
   readonly holders: ReadonlyArray<string>;
   readonly wire: ReadonlyArray<string>;
+  /** Every outbox row, so a row the model does not have shows up. */
+  readonly rows: number;
 }
 
 const body = (id: string, revision: number) => ({ id, name: id, revision, defaults: {} });
@@ -205,14 +211,17 @@ const gatedCoordination = (base: LocalCoordinationShape, io: Io): LocalCoordinat
           const permit = yield* Deferred.make<void>();
           io.locks.push(permit);
           yield* Deferred.await(permit);
-          io.holding = true;
           const release = Effect.andThen(
             Effect.sync(() => {
               io.holding = false;
             }),
             Queue.offer(io.events, "end"),
           );
-          const held = effect.pipe(
+          // holding only once the real lock is granted, so a broken lock shows as two holders
+          const held = Effect.sync(() => {
+            io.holding = true;
+          }).pipe(
+            Effect.andThen(effect),
             Effect.provideService(InDrain, io.name),
             Effect.ensuring(release),
           );
@@ -236,7 +245,7 @@ const replyTo = (world: World, wire: Wire, at: number): Reply => {
     world.created[wire.i] = (world.created[wire.i] ?? 0) + 1;
     return { _tag: "Ok", id, revision: 1, body: body(id, 1) };
   }
-  const target = intent.target?._tag === "Server" ? intent.target.id : "none";
+  const target = wire.targetId ?? "none";
   const revision = world.revs.get(target) ?? 0;
   if (revision !== intent.expectedRevision) return http(412, "precondition_failed");
   world.revs.set(target, revision + 1);
@@ -252,15 +261,18 @@ const serve = (world: World, wire: Wire, reject: boolean) =>
     world.wire = wire.tab === null ? rest : Arr.append(rest, { ...wire, reply });
   });
 
-const fakeSend = (world: World, io: Io) => (intent: Intent) =>
+const fakeSend = (world: World, io: Io) => (intent: Intent, targetId: string | null) =>
   Effect.flatMap(Effect.serviceOption(InDrain), (inDrain) =>
     Option.isNone(inDrain)
       ? Effect.succeed<SendResult>({ reply: { _tag: "Network" }, error: UiError.offline })
       : Effect.gen(function* () {
           const answer = yield* Deferred.make<SendResult>();
           // the drainer sends the row as picked, before `begin` counted this attempt
+          const i = indexOf(world, intent.id);
           const wire: Wire = {
-            i: indexOf(world, intent.id),
+            i,
+            gen: keyGen(world, i, intent.requestKey),
+            targetId,
             att: intent.attempts + 1,
             tab: io.name,
             reply: null,
@@ -606,7 +618,7 @@ const observeIntent = (world: World, rows: ReadonlyArray<Intent>, i: number) =>
   );
 
 const wireKey = (w: Wire) =>
-  `${w.i}/${w.att}/${w.tab ?? "none"}/${w.reply === null ? "sent" : "answered"}`;
+  `${w.i}/${w.gen}/${w.intent.expectedRevision ?? 0}/${w.targetId ?? "none"}/${w.att}/${w.tab ?? "none"}/${w.reply === null ? "sent" : "answered"}`;
 
 /** The real state, in the model's vocabulary. */
 const observe = (world: World) =>
@@ -632,6 +644,7 @@ const observe = (world: World) =>
         Order.String,
       ),
       wire: Arr.sort(Arr.map(world.wire, wireKey), Order.String),
+      rows: rows.length,
     };
     return observed;
   });
@@ -652,7 +665,7 @@ const expectedIntent = (row: TlaValue) => {
 };
 
 const modelWire = (m: TlaValue) =>
-  `${int(field(m, "i"))}/${int(field(m, "att"))}/${text(field(m, "tab"))}/${text(field(m, "st"))}`;
+  `${int(field(m, "i"))}/${int(field(m, "gen"))}/${int(field(m, "exp"))}/${text(field(m, "tgt"))}/${int(field(m, "att"))}/${text(field(m, "tab"))}/${text(field(m, "st"))}`;
 
 /** The model state in the same shape. */
 const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
@@ -670,6 +683,8 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
       Order.String,
     ),
     wire: Arr.sort(Arr.map(items(vars.get("msgs")), modelWire), Order.String),
+    rows: Arr.filter(items(vars.get("ob")), (row) => UNDRAINED.has(text(field(row, "st")) ?? ""))
+      .length,
   };
 };
 

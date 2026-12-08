@@ -291,8 +291,8 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/*.tla",
-        "formal/local-outbox/*.cfg"
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox*.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -302,8 +302,8 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/*.tla",
-        "formal/local-outbox/*.cfg"
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache*.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -373,7 +373,10 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/**",
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox_witness.cfg",
+        "formal/local-outbox/localOutbox.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
@@ -385,7 +388,10 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/**",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache_witness.cfg",
+        "formal/local-outbox/localCache.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
@@ -505,8 +511,8 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/*.tla",
-        "formal/local-outbox/*.cfg"
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox*.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -516,8 +522,8 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
-        "formal/local-outbox/*.tla",
-        "formal/local-outbox/*.cfg"
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache*.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []

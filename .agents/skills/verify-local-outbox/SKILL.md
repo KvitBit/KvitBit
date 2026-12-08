@@ -54,12 +54,12 @@ bun run verify:formal --only local-outbox.model --only local-outbox.replay --onl
 Exit 0 means:
 
 - Both base models passed.
-- Each of the 10 outbox and 12 cache mutants failed with its declared violation.
+- Each of the 11 outbox and 12 cache mutants failed with its declared violation.
 - The 11 outbox and 12 cache witness replays matched their model at every step.
 
-The two outbox checks took 144 s on a loaded machine. The outbox base model takes about 45 s on one TLC worker. Most mutants fail within 7 s; `heads-ignore-aggregate` needs about 55 s. The replay takes about 25 s: it runs TLC once per witness, then plays the trace.
+All four checks took 321 s on a loaded machine. The outbox base model takes about 50 s on one TLC worker. Most mutants fail within 10 s; `heads-ignore-aggregate` needs about 60 s. The outbox replay takes about 80 s: it runs TLC once per witness without VIEW, then plays the trace.
 
-The LocalCache base takes about 55 s and its replay about 20 s. The nightly `bun run verify:formal --wide` runs `LocalOutbox_wide.cfg` (about 7.5 min) and `LocalCache_wide.cfg` (about 51 min, timeout 4500 s). Tools are pinned in `formal/toolchain/toolchain.json`: tla2tools 1.7.4 and JDK 17. Bun is 1.4.2 (also run on 1.4.4). TLC logs land in `formal/.cache/logs/local-{outbox,cache}.model.*.log`.
+The LocalCache base takes about 55 s and its replay about 20 s. The nightly `bun run verify:formal --wide` runs `LocalOutbox_wide.cfg` (about 8 min) and `LocalCache_wide.cfg` (about 11 min). The nightly `formal-wide` job has a 60-minute cap for every wide check together. Tools are pinned in `formal/toolchain/toolchain.json`: tla2tools 1.7.4 and JDK 17. Bun is 1.4.2 (also run on 1.4.4). TLC logs land in `formal/.cache/logs/local-{outbox,cache}.model.*.log`.
 
 Read a violation with `/statechart`. Give it the model's `.tla` and the config the runner used.
 
@@ -86,7 +86,7 @@ The server applies request keys (rule C3, 24 h retention) and If-Match (rule C2)
 | `Crash(t)` | The tab dies. Its lock is released, and its requests stay on the wire. |
 | `Discard(i)` / `Resolve(i, rev)` | `LocalStore.discard` / `resolve`. Followers turn Stale with `headResolved`. Resolving an edit of a discarded create is refused (`orphaned`). |
 | `OnlineOp(a)` | `guard`. PendingSync while the aggregate has any undrained intent. Otherwise the server applies the call and the page re-reads the record. |
-| `Foreign` / `Tick` / `ClockBack` | Another device edits `e`. 11 h pass (only with nothing on the wire). The device clock is set back. |
+| `Foreign` / `Tick` / `ClockBack` | Another device edits `e`. 11 h pass, or the device clock is set back by 11 h, only with nothing on the wire and no tab holding the lock: a drain only waits on a send. |
 
 Invariants:
 
@@ -114,6 +114,7 @@ Mutants (`Bug` constant; each must fail):
 | `invent-chained-revision` | a chained edit predicts cached revision + 1 | `NoInventedRevision` |
 | `fresh-key-on-retry` | `begin` mints a new key per retry | `CreateAtMostOnce` |
 | `no-replay-cutoff` | `expire`/`sendable` ignore the 22 h window | `NoResendPastWindow` |
+| `no-replay-cutoff-duplicates` | the same, at ticks 0..3 without the `NoResendPastWindow` flag, so the harm shows | `CreateAtMostOnce` |
 | `auto-rebase-on-412` | a 412 requeues at the server revision | `UpdateAtMostOnce` |
 | `guard-queued-only` | `guard` counts only Queued/InFlight | `PendingSyncGuard` |
 | `drain-without-lock` | draining skips the Web Lock | `MutualExclusion` |
@@ -157,13 +158,13 @@ Mutants: `no-cas` (`CheckpointMonotone`); `mismatch-no-wipe`, `list-unguarded`, 
 - At most 1 crash.
 - At most 1 user step (discard, resolve or an online-only call).
 
-Result: 356,608 distinct states, depth 33, complete search.
+Result: 346,508 distinct states, complete search.
 
-**Wide (`LocalOutbox_wide.cfg`, nightly).** The same, plus ticks 0..3 (past the 24 h key retention) and 2 user steps. Result: 3,943,673 distinct states, depth 38, complete search. It takes 7 min 20 s on one worker (timeout 1800 s).
+**Wide (`LocalOutbox_wide.cfg`, nightly).** The same, plus ticks 0..3 (past the 24 h key retention) and 2 user steps. Result: 3,794,641 distinct states, depth 42, complete search. It takes about 8 min on one worker (timeout 900 s).
 
-**Mutants.** Each mutant config states its own bounds. `heads-ignore-aggregate`, `invent-chained-revision` and `resolve-requeues-orphans` need 2 user steps.
+**Mutants.** Each mutant config states its own bounds. `heads-ignore-aggregate`, `invent-chained-revision` and `resolve-requeues-orphans` need 2 user steps. `no-replay-cutoff-duplicates` needs ticks 0..3, past the key retention.
 
-**Replay.** The 11 shortest witness traces of the base model (`W_*` in the spec):
+**Replay.** `LocalOutbox_witness.cfg` has the base bounds without VIEW or SYMMETRY, so states that differ only in `act` stay apart and traces name real tabs. The 11 shortest witness traces (`W_*` in the spec):
 
 - `ChainedCreate`
 - `LostUpdateStale`
@@ -182,14 +183,15 @@ After every step the harness compares:
 - each intent's state, Stale reason, key generation, If-Match, target, first-send tick and attempts;
 - server and cache revisions;
 - per-intent create and apply counts;
-- lock holders;
-- the wire.
+- the number of outbox rows, so a row the model lacks shows up;
+- lock holders, set only once the real lock is granted;
+- the wire: each request's intent, key generation, If-Match, target id, attempt, tab and whether it was answered.
 
 ### LocalCache
 
 **Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. Result: 918,478 distinct states, depth 26, complete search.
 
-**Wide (`LocalCache_wide.cfg`, nightly).** 2 writes by other devices and 2 queued updates. Result: 39,650,383 distinct states, depth 32, complete search, about 51 min.
+**Wide (`LocalCache_wide.cfg`, nightly).** 2 writes by other devices and 1 queued update. Result: 5,477,537 distinct states, depth 28, complete search, about 11 min (timeout 1200 s). With 2 queued updates as well it reaches 39,650,383 states in about 51 min, past the nightly job's 60-minute cap; with 1 write and 2 updates, 7,800,101 states in about 14 min.
 
 **Replay.** `LocalCache_witness.cfg` has the base bounds with named tabs and no VIEW or SYMMETRY, so traces name real tabs. 12 witnesses: `RefetchFresh`, `CasRaced`, `MismatchResync`, `ListRaced`, `HearWipes`, `DrainDropped`, `DrainStale`, `DrainUnanchored`, `ListAfterSignOut`, `Drain401`, `SignOutDiscard`, `EnqueueAfterSignOut`. After every step the harness compares the cached record's revision and stale flag, the list row, the checkpoint, the outbox and blocked intents, each tab's user, paused flag and pending call, the send in flight, the sign-out at its drop, and the server's feed, clock, compaction and cookie loss.
 
@@ -197,8 +199,8 @@ After every step the harness compares:
 
 - One user, one Workspace scope and one origin. The online-only call stands for every `online: true` endpoint, and Contacts stand for every collection.
 - Each outbox transaction is one atomic step, as an IndexedDB readwrite transaction is. The memory adapter's `updateOutbox` reads and writes without a lock of its own. Only the drain lock and `drainGate` serialise its callers, and the model does not interleave inside it.
-- The guard's outbox read and the online call's server effect form one step. So do the 412 settle and its `fetchCurrent`.
-- Time moves in 11 h ticks, and only with nothing on the wire. Sub-tick backoff timing is not modelled. Backoff rows are due at the next pick.
+- The guard's outbox read and the online call's server effect form one step. In the code, `intents.guard` reads the outbox and then the HTTP call goes out (`intents.ts` `guard`, `layer.ts`), so an intent another tab queues inside that window is not refused. The 412 settle and its `fetchCurrent` also form one step.
+- Time moves in 11 h ticks, only with nothing on the wire and no lock holder. Sub-tick backoff timing is not modelled; Backoff rows are due at the next pick. The drain reads the clock just before each outbox transaction (`drain.ts` `pick`), so a tab suspended between that read and the send can send a create past the 22 h window. The 2 h margin between the window and the server's 24 h key retention covers such a suspension; a longer one can create a record twice. No client-side check can close this, because the send itself can be delayed.
 - 401 (`NeedsSignIn`), session loss, sign-out, the change feed and cache resync are out of the outbox model. The LocalCache model covers them.
 - How the replay interleaves (`localOutbox.replay.test.ts`):
   - The harness gates the scope's drain-lock grant, every `updateOutbox` inside a drain, and every send. Other locks pass through.
@@ -207,7 +209,9 @@ After every step the harness compares:
 - LocalCache:
   - Each cache commit is atomic with its paused check. On IndexedDB a pause landing after the check is answered by a second wipe after the commit, so a commit can be visible for a moment.
   - `sessionLost` and the notice handler are atomic. Sign-out's count and drop are two steps.
-  - Not modelled: page reads through `reads.ts`, the 412 `fetchCurrent` path (unit-tested in `packages/ui-port/test/local/cache-session.test.ts`), re-activation, `retire` of other users' databases, the Account database and other collections.
+  - Not modelled: page reads through `reads.ts`, the 412 `fetchCurrent` path (unit-tested in `packages/ui-port/test/local/cache-session.test.ts`), re-activation, `activate` and `retire` of other users' databases, the Account database and other collections.
+  - No tab crashes. A tab that dies between a cache commit and the session wipe can leave cached data at rest until the next activation. ADR-0014 leaves data at rest after tab death open.
+  - Cross-lock races neither model sees: a sign-out discard against a drain send already in flight, the `keepUnsynced` window between settle and the CacheWrite, and `discard`/`resolve` outside the admission lock.
   - LocalMemory recreates a dropped database on a later commit, and IndexedDB does not. The model follows LocalMemory.
   - The replay holds every feed, head, get and Contacts list request until the model lands it. A send applies on the server when it goes out, and its reply waits for `DrainLand`.
 
@@ -238,7 +242,8 @@ Commit verification and digest updates separately from product fixes.
 
 ### LocalOutbox
 
-- Sync commit: `ffa92321f`. Rerun green after merging the LocalCache fixes to `drain.ts` and `writes.ts` (CacheWrite tagging, the admission lock); the outbox steps are unchanged.
+- Sync commit: `3c813a152` (before: `ffa92321f`). The LocalCache fixes to `drain.ts` and `writes.ts` (CacheWrite tagging, the admission lock) leave the outbox steps unchanged; model, mutants and replay rerun green.
+- The VIEW-free witness search found a replay divergence: tab b held the lock across two ticks between `Acquire` and `Pick`, and the real `pick` used the clock read before its gated transaction. A drain cannot idle holding the lock, so `Tick` and `ClockBack` now require no holder; the suspension case is a stated assumption above.
 - The bug found and fixed: `OutboxReducer.resolve` requeued an edit of a discarded create. That edit could never get a server id. Found by `OrphanEditsNeedUser`. Fixed in `ffa92321f` with a pure test in `packages/ui-port/test/local/pure.test.ts`.
 - Able-to-fail, recorded 2026-12-08. Each break was undone with `git checkout HEAD -- <file>` and the replay rerun green:
   - `outbox.ts` `begin` derives a new `requestKey` per attempt → 7 of 11 replays fail, `CrashResend` among them.

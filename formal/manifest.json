@@ -2011,7 +2011,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "ffa92321f",
+      "syncCommit": "3c813a152",
       "spec": "formal/local-outbox/LocalOutbox.tla",
       "config": "formal/local-outbox/LocalOutbox.cfg",
       "wideConfig": "formal/local-outbox/LocalOutbox_wide.cfg",
@@ -2067,6 +2067,16 @@
           "description": "`expire` and `sendable` ignore the 22 h window, so a create is resent after the server may have forgotten its key"
         },
         {
+          "name": "no-replay-cutoff-duplicates",
+          "config": "formal/local-outbox/LocalOutbox_mutant_no_replay_cutoff_duplicates.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "CreateAtMostOnce"
+          },
+          "description": "As no-replay-cutoff, at ticks 0..3 and without the NoResendPastWindow flag: a create resent after the server forgot its key is created twice"
+        },
+        {
           "name": "auto-rebase-on-412",
           "config": "formal/local-outbox/LocalOutbox_mutant_auto_rebase_on_412.cfg",
           "expect": "violation",
@@ -2118,7 +2128,7 @@
         }
       ],
       "timeoutSeconds": 240,
-      "wideTimeoutSeconds": 1800,
+      "wideTimeoutSeconds": 900,
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/outbox.ts",
@@ -2138,7 +2148,7 @@
         },
         {
           "path": "formal/local-outbox/LocalOutbox.tla",
-          "sha256": "30cae89ac3c976f44c2b68122c1aaead9a18b2095e0c871ac0962dbf735b0e1e"
+          "sha256": "a2652e1fc2dd2682f490f2ccfc06ca312a6b3dcea727187bd222e906085394d5"
         },
         {
           "path": "formal/local-outbox/LocalOutbox.cfg",
@@ -2146,7 +2156,7 @@
         },
         {
           "path": "formal/local-outbox/LocalOutbox_wide.cfg",
-          "sha256": "4ec8063521db1bb6805ba6de79e807d591a1400cf61d7034e1933a8381c3b3d2"
+          "sha256": "3843b1143fabc818d29b04ee73dca62f0d388ab7c782a5eb0c6245b88b7e76f2"
         },
         {
           "path": "formal/local-outbox/LocalOutbox_mutant_heads_ignore_aggregate.cfg",
@@ -2187,6 +2197,10 @@
         {
           "path": "formal/local-outbox/LocalOutbox_mutant_resolve_requeues_orphans.cfg",
           "sha256": "642500ee976a402c656c04725d8f881a3b8eeff51f06a6ad15b6e8b328a4f5be"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_no_replay_cutoff_duplicates.cfg",
+          "sha256": "09d98cf906828c5acc62284c186513ccf75c33a7ea2701545591495b551688d3"
         }
       ],
       "guardedSymbols": [
@@ -2198,13 +2212,15 @@
         "Intents.resolve",
         "Intents.discard"
       ],
-      "bounds": "Tabs {a, b} under symmetry; 4 scripted intents (create of Contact n, an edit of n behind it, two chained edits of Contact e from revision 1); Web Locks present or absent; ticks 0..2 of 11 h; at most 1 fault (lost reply, 422, foreign edit, clock set back), 1 crash, 1 user step (discard, resolve, online-only call). 356,608 distinct states, depth 33. Wide: ticks 0..3, 2 user steps, 3,943,673 distinct states, depth 38",
+      "bounds": "Tabs {a, b} under symmetry; 4 scripted intents (create of Contact n, an edit of n behind it, two chained edits of Contact e from revision 1); Web Locks present or absent; ticks 0..2 of 11 h; at most 1 fault (lost reply, 422, foreign edit, clock set back), 1 crash, 1 user step (discard, resolve, online-only call). 346,508 distinct states. Wide: ticks 0..3, 2 user steps, 3,794,641 distinct states, depth 42",
       "assumptions": [
         "One user and one Workspace scope, two tabs of one origin sharing one IndexedDB outbox and one Web Lock name; the online-only call stands for every `online: true` endpoint",
         "Each outbox transaction (enqueue, recover+expire, pick+begin, settle, discard, resolve) is one atomic step, as IndexedDB readwrite transactions are; the memory adapter's read-modify-write updateOutbox is not modelled as interleavable",
-        "The PendingSync guard's outbox read and the online call's server effect are one step; the 412 settle and its fetch-current re-read are one step",
         "Time moves in 11 h ticks and only with nothing on the wire (the 30 s send timeout); the 22 h window is 2 ticks and the server keeps request keys 24 h",
-        "Session loss (401, NeedsSignIn), the change feed and cache resync are out of this model; the LocalCache model covers them"
+        "Session loss (401, NeedsSignIn), the change feed and cache resync are out of this model; the LocalCache model covers them",
+        "The PendingSync guard's outbox read and the online call's server effect are one step; the real window between intents.guard and the HTTP call is not modelled, so an intent queued by another tab inside that window is not refused",
+        "The 412 settle and its fetchCurrent re-read are one step",
+        "A drain never idles holding the lock, so time does not pass mid-drain; a tab suspended between reading the clock and sending can still send a create past the 22 h window, which the 2 h margin to the server's 24 h key retention covers"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -2216,7 +2232,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "ffa92321f",
+      "syncCommit": "3c813a152",
       "replay": ["formal/local-outbox/localOutbox.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
@@ -2242,15 +2258,15 @@
         },
         {
           "path": "formal/local-outbox/LocalOutbox.tla",
-          "sha256": "30cae89ac3c976f44c2b68122c1aaead9a18b2095e0c871ac0962dbf735b0e1e"
+          "sha256": "a2652e1fc2dd2682f490f2ccfc06ca312a6b3dcea727187bd222e906085394d5"
         },
         {
-          "path": "formal/local-outbox/LocalOutbox.cfg",
-          "sha256": "0abb37dab65f60ea9e78b83414aecc5b9b525ef4a7f744ab5cc27c7d8d4abdba"
+          "path": "formal/local-outbox/LocalOutbox_witness.cfg",
+          "sha256": "9d77444bebd403686489ff0ecd0faf82557a10bd6da88c6447129a1294c826b6"
         },
         {
           "path": "formal/local-outbox/localOutbox.replay.test.ts",
-          "sha256": "2d7f9c00b04933d756ecc1092fdcda09647f5c7b05883f1666207a8afc052ca5"
+          "sha256": "ba8912e558c9fd7f7a4993ed9b99610225984d2523aeb50ff5d6b04d2f14dcdd"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2267,7 +2283,7 @@
         "Intents.discard",
         "LocalMemory (origin, tab, clock)"
       ],
-      "bounds": "11 TLC-generated witness traces (shortest path to each W_* predicate under the base cfg) played step by step on the real LocalEngine with two in-memory tabs, comparing outbox rows, server revisions, cache revisions, per-intent create/apply counts, lock holders and the wire after every step: ChainedCreate, LostUpdateStale, CrashResend, Unconfirmed, UnconfirmedResent, GuardRefused, GuardStale, FollowerStale, BlockedCreateWindow, ForeignStale, NoLocks",
+      "bounds": "11 TLC-generated witness traces (shortest path to each W_* predicate under LocalOutbox_witness.cfg: base bounds, named tabs, no VIEW or SYMMETRY) played step by step on the real LocalEngine with two in-memory tabs, comparing outbox rows, server revisions, cache revisions, per-intent create/apply counts, lock holders and the wire after every step: ChainedCreate, LostUpdateStale, CrashResend, Unconfirmed, UnconfirmedResent, GuardRefused, GuardStale, FollowerStale, BlockedCreateWindow, ForeignStale, NoLocks",
       "assumptions": [
         "One user and one Workspace scope, two tabs of one origin sharing one IndexedDB outbox and one Web Lock name; the online-only call stands for every `online: true` endpoint",
         "Interleavings come from gating the scope's drain lock grant, every outbox transaction inside a drain and every send; a crash closes the tab's Effect scope, which interrupts its drain mid-send",
@@ -2411,7 +2427,7 @@
         }
       ],
       "timeoutSeconds": 240,
-      "wideTimeoutSeconds": 4500,
+      "wideTimeoutSeconds": 1200,
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/cache.ts",
@@ -2455,7 +2471,7 @@
         },
         {
           "path": "formal/local-outbox/LocalCache_wide.cfg",
-          "sha256": "5699c1067a64cac86f5753040471acf12068cf52d953bdee1784e29f76ef5abe"
+          "sha256": "d4be36f2def2041d7fa8738fbdab9013d4b9ab3cdbb075d9f150291320e9df28"
         },
         {
           "path": "formal/local-outbox/LocalCache_mutant_no_cas.cfg",
@@ -2510,20 +2526,22 @@
         "CachePlanner (planChanges, planCheckpoint, planList, planRecord, planRemove, guardPlan, readAt, applyCachePlan)",
         "EngineContext (guardCache, cacheStorage, cursorBefore, tagRead, admissionLock, withAdmission)",
         "Sync.syncWorkspace (followFeed, applyPage, refetch, rehydrate, rehydrateCollection)",
-        "Drainer.drainScope (step, runEffect, fetchCurrent)",
+        "Drainer.drainScope (step, runEffect)",
         "Revoke (sessionLost, wipeCaches)",
-        "Session (activate, retire, signOut, dropHeld, pause)",
+        "Session (signOut, dropHeld, pause)",
         "Writes.write (enqueueIntent)",
         "LocalEngine.onNotice"
       ],
-      "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). 918,478 distinct states, depth 26. Wide: 2 writes by other devices and 2 queued updates, 39,650,383 distinct states, depth 32 (about 51 min)",
+      "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). 918,478 distinct states, depth 26. Wide: 2 writes by other devices and 1 queued update, 5,477,537 distinct states, depth 28 (about 11 min)",
       "assumptions": [
         "One user and one Workspace database shared by two tabs; one record and one collection (Contacts) stand for every collection",
         "Each read reply is served from the server state at an event the model picks when it lands, which yields the same behaviours as a separate serve step",
         "Pick, cursor read and send are one step: a feed page landing in between only makes the real cursor older, the stale direction CacheCovered tolerates",
         "Each cache commit is atomic with its paused check; on IndexedDB a pause landing after the check is answered by a second wipe after the commit",
         "sessionLost and the session-notice handler are atomic; sign-out's count and drop are two steps; no server events follow the cookie loss",
-        "Not modelled: reads.ts page reads, the 412 FetchCurrent path (unit-tested), re-activation, other users' databases and retire, the Account database"
+        "Not modelled: reads.ts page reads, the 412 FetchCurrent path (unit-tested), re-activation, other users' databases and retire, the Account database",
+        "No tab crashes: a tab that dies between a cache commit and the session wipe can leave data at rest until the next activation; ADR-0014 leaves data at rest after tab death open",
+        "Cross-lock races are not modelled: a sign-out discard against an in-flight drain send, the keepUnsynced window between settle and CacheWrite, and discard/resolve outside the admission lock"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -2585,7 +2603,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "b27d7ca2841b96dc10dd5b42cd13f72e550b08ae32980df8bd0d29611042ff1b"
+          "sha256": "b1e948c3d92ac8d931af19fd999031ab9f10f16ccc9fe1850d52812775732b96"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2596,9 +2614,9 @@
         "CachePlanner (planChanges, planCheckpoint, planList, planRecord, planRemove, guardPlan, readAt, applyCachePlan)",
         "EngineContext (guardCache, cacheStorage, cursorBefore, tagRead, admissionLock, withAdmission)",
         "Sync.syncWorkspace (followFeed, applyPage, refetch, rehydrate, rehydrateCollection)",
-        "Drainer.drainScope (step, runEffect, fetchCurrent)",
+        "Drainer.drainScope (step, runEffect)",
         "Revoke (sessionLost, wipeCaches)",
-        "Session (activate, retire, signOut, dropHeld, pause)",
+        "Session (signOut, dropHeld, pause)",
         "Writes.write (enqueueIntent)",
         "LocalEngine.onNotice",
         "LocalMemory (makeOrigin, tab, clock)"
