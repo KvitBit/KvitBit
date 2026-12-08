@@ -51,8 +51,10 @@ test("Cloudflare's global guard runs before the public routes and CORS", async (
   const headers = { "x-origin-secret": secret, "cf-connecting-ip": "198.51.100.10" };
   try {
     expect((await harness.fetch("/healthz")).status).toBe(200);
+    expect((await harness.fetch("/health")).status).toBe(403);
     expect((await harness.fetch("/readyz")).status).toBe(403);
     expect((await harness.fetch("/api/v1/config", { headers })).status).toBe(200);
+    expect((await harness.fetch("/health", { headers })).status).toBe(200);
     expect((await harness.fetch("/readyz", { headers })).status).toBe(200);
     expect((await harness.fetch("/mcp")).status).toBe(403);
     expect(

@@ -225,7 +225,7 @@ test("revalidates the PWA manifest and service worker", async () => {
   expect(await sw.text()).toContain('"/app/index.html"');
 });
 
-test.each(["/healthz", "/readyz"])("%s returns an uncached status", async (path) => {
+test.each(["/health", "/healthz", "/readyz"])("%s returns an uncached status", async (path) => {
   expect(await (await get(path, "application/json", "no-store")).json()).toEqual({ status: "ok" });
 });
 
