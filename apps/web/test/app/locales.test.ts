@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Copy, copy, isLocaleFirst, translator } from "../../src/app/i18n";
-import { LOCALE_NAME, localeCodeItems, localeOptions } from "../../src/app/locales";
+import { LOCALE_NAME, localeOptions } from "../../src/app/locales";
 import { defaultPrefs, Locale } from "../../src/app/prefs";
 import { CompactPrefs } from "../../src/app/prefs-controls.etsx";
 import { THEME_ROOT, themeCss } from "../../src/app/theme.etsx";
@@ -32,7 +32,6 @@ describe("language pickers", () => {
       "Українська",
       "Tiếng Việt",
     ]);
-    expect(Arr.map(localeCodeItems, (i) => i.label)).toEqual(["CS", "EN", "PL", "SK", "UK", "VI"]);
   });
 
   test("native names match the ui-port catalog's locale labels in every UI language", () => {

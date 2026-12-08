@@ -30,6 +30,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
+import { LOCALE_NAME } from "../../src/app/locales";
 import { definePage } from "../../src/app/page";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
@@ -40,12 +41,14 @@ import {
 } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
-import { SyncTabsScroll } from "../../src/ui/sdk";
+import { SyncTabsScroll, UiSelect } from "../../src/ui/sdk";
 import { runCommand } from "../documents/fixtures";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
 
 const EMAIL_SUBJECT_DISABLED = /id="kb-email-document-cs-subject"[^>]*\bdisabled\b/;
+
+const PREVIEW_LANGUAGE_SELECT = /<ui-select[^>]*id="kb-branding-preview-language"[^>]*value="en"/;
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
   const fixture = Html.component({
@@ -642,6 +645,47 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(editing).toContain("Save changes");
     model = Settings.update(model, Settings.Message.ClickedAskRemoveBank({ id: accId }), ctx).model;
     expect(model.bankForm.removingId).toBe(accId);
+  });
+
+  test("picks the branding PDF preview language from a ui-select dropdown", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          ...sampleWorkspace.branding,
+          revision: sampleWorkspace.revision,
+          resolvedTheme: null,
+        },
+      }),
+      ctx,
+    ).model;
+
+    const html = await renderText((send) => Settings.view(loaded, ctx, send));
+    expect(html).toMatch(PREVIEW_LANGUAGE_SELECT);
+    expect(html).toContain('aria-label="Preview language"');
+    for (const locale of I18n.LOCALES) {
+      expect(html).toContain(`value="${locale}" label="${LOCALE_NAME[locale]}"`);
+    }
+
+    const SettingsPage = definePage("Settings", Settings);
+    const language = Locator.attr("id", "kb-branding-preview-language");
+    await Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(SettingsPage, ctx);
+      scene
+        .given(loaded)
+        .expectMount(
+          SyncTabsScroll({
+            tabKey: Arr.join(Settings.SETTINGS_SECTIONS, "\0"),
+            selected: "branding",
+          }),
+        )
+        .fireElement(UiSelect, language, "valuechange", { value: "vi" })
+        .expect(language)
+        .toHaveAttribute("value", "vi");
+    }).pipe(Effect.scoped, Effect.runPromise);
   });
 
   test("toggles distinct Classic Czech vs Modern Minimal miniature PDF preview layouts", async () => {

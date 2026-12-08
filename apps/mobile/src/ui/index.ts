@@ -18,6 +18,7 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./layout";
+export { LocaleSelect, type LocaleSelectProps } from "./locale-select";
 export { MetaLine } from "./meta-line";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
 export { RemoteView } from "./remote-view";
