@@ -6,6 +6,7 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
+import * as EffectString from "effect/String";
 import { buildTaxExport, resolveTaxQuery } from "../../../../src/modules/reports/epo";
 import { NO_CORRECTION, reasonLines } from "../../../../src/modules/reports/epo/correction";
 import type { EpoCorrection } from "../../../../src/modules/reports/epo/model";
@@ -34,7 +35,11 @@ const reasons = (q: TaxExportQuery): ReadonlyArray<string> => {
   const error = exit.cause.pipe(Cause.findErrorOption, Option.getOrUndefined);
   return error === undefined
     ? ["defect"]
-    : EffectArray.map(error.issues, (i) => `${i.path.join(".")}:${i.params?.["reason"] ?? ""}`);
+    : EffectArray.map(
+        error.issues,
+        (i) =>
+          `${EffectArray.join(EffectArray.map(i.path, String), ".")}:${i.params?.["reason"] ?? ""}`,
+      );
 };
 
 const DISCOVERED = IsoDate.make("2026-12-01");
@@ -99,17 +104,21 @@ describe("corrective filing requests", () => {
     expect(reasons({ ...kh, callReference: "123/26/2001" })).toEqual([
       "callReference:call_reference_format",
     ]);
-    expect(reasons({ ...dp3, filingType: "D", reason: "x".repeat(4001) })).toEqual([
+    expect(reasons({ ...dp3, filingType: "D", reason: EffectString.repeat(4001)("x") })).toEqual([
       "reason:too_long",
     ]);
-    expect(reasons({ ...dp3, filingType: "D", reason: "a\n".repeat(1000) })).toEqual([
+    expect(reasons({ ...dp3, filingType: "D", reason: EffectString.repeat(1000)("a\n") })).toEqual([
       "reason:too_long",
     ]);
     expect(
       reasons({ ...dp3, filingType: "D", previousFilings: EffectArray.makeBy(13, () => "<x/>") }),
     ).toEqual(["previousFilings:too_long"]);
     expect(
-      reasons({ ...dp3, filingType: "D", previousFilings: ["x".repeat(512 * 1024 + 1)] }),
+      reasons({
+        ...dp3,
+        filingType: "D",
+        previousFilings: [EffectString.repeat(512 * 1024 + 1)("x")],
+      }),
     ).toEqual(["previousFilings:too_long"]);
     const dpfo = {
       form: "DPFDP7" as const,
@@ -137,7 +146,11 @@ describe("reason lines", () => {
   });
 
   test("split a word longer than a line", () => {
-    expect(reasonLines("y".repeat(150))).toEqual(["y".repeat(72), "y".repeat(72), "y".repeat(6)]);
+    expect(reasonLines(EffectString.repeat(150)("y"))).toEqual([
+      EffectString.repeat(72)("y"),
+      EffectString.repeat(72)("y"),
+      EffectString.repeat(6)("y"),
+    ]);
     expect(reasonLines(undefined)).toEqual([]);
   });
 });
@@ -156,8 +169,8 @@ describe("reading an earlier EPO file", () => {
   });
 
   test("finds no form in other text", () => {
-    expect(Option.isNone(readFiledForm("<Pisemnost><Other/></Pisemnost>"))).toBe(true);
-    expect(Option.isNone(readFiledForm("not xml"))).toBe(true);
+    expect(readFiledForm("<Pisemnost><Other/></Pisemnost>").pipe(Option.isNone)).toBe(true);
+    expect(readFiledForm("not xml").pipe(Option.isNone)).toBe(true);
   });
 });
 
@@ -299,10 +312,10 @@ describe("DPHDP3 dodatečné", () => {
   });
 
   test("warns that rows typed in EPO count as unchanged", () => {
-    const edited = filedB.replace(
+    const edited = EffectString.replace(
       "<Veta6 ",
       '<Veta5 koef_p20_nov="50"/>\n    <Veta6 dan_vrac="10" ',
-    );
+    )(filedB);
     const { view } = vatExport({
       form: "DPHDP3",
       filingType: "D",
@@ -326,7 +339,9 @@ describe("DPHKH1 následné", () => {
     });
     expect(errors).toEqual([]);
     expect(single(xml)("VetaD")).toMatchObject({ khdph_forma: "N", d_zjist: "01.12.2026" });
-    expect(xml.replace(VETA_D, "")).toBe(regular.xml.replace(VETA_D, ""));
+    expect(EffectString.replace(VETA_D, "")(xml)).toBe(
+      EffectString.replace(VETA_D, "")(regular.xml),
+    );
     expect(view.blocked).toBe(false);
   });
 
@@ -354,13 +369,13 @@ describe("DPHKH1 následné", () => {
 
 const goods = (n: number, dic: string, base: string) =>
   document(n, {
-    counterparty: { dic, ico: null, country: dic.slice(0, 2) },
+    counterparty: { dic, ico: null, country: EffectString.slice(0, 2)(dic) },
     buckets: [bucket("exempt_intra_eu_goods", "0", base, "0")],
   });
 
 const services = (n: number, dic: string, base: string) =>
   document(n, {
-    counterparty: { dic, ico: null, country: dic.slice(0, 2) },
+    counterparty: { dic, ico: null, country: EffectString.slice(0, 2)(dic) },
     buckets: [bucket("reverse_charge", "0", base, "0")],
   });
 
@@ -445,16 +460,18 @@ describe("DPHSHV následné", () => {
       form: "DPHSHV",
       filingType: "N",
       documents: [goods(1, "DE123456789", "1000")],
-      correction: correction({ previousFilings: [filedR, filedN, filedN.replace("ATU", "AT")] }),
+      correction: correction({
+        previousFilings: [filedR, filedN, EffectString.replace("ATU", "AT")(filedN)],
+      }),
     });
     expect(codes(twice.view)).toContain("previous_filing_order");
   });
 
   test("leaves rows with codes Kvitbit does not compute to the taxpayer", () => {
-    const withTriangle = filedR.replace(
+    const withTriangle = EffectString.replace(
       "</DPHSHV>",
       '  <VetaR k_stat="FR" c_vat="12345678901" k_pln_eu="2" pln_pocet="1" pln_hodnota="9"/>\n  </DPHSHV>',
-    );
+    )(filedR);
     const { xml, view } = vatExport({
       form: "DPHSHV",
       filingType: "N",
@@ -466,7 +483,7 @@ describe("DPHSHV následné", () => {
   });
 
   test("never writes storno rows into a souhrnné filing", () => {
-    expect(rowsOf(filedR).some((r) => "k_storno" in r)).toBe(false);
+    expect(EffectArray.some(rowsOf(filedR), (r) => "k_storno" in r)).toBe(false);
     const none = vatExport({ form: "DPHSHV", filingType: "N" });
     expect(blocking(none.view)).toEqual(["previous_filing_required"]);
   });
@@ -522,7 +539,8 @@ describe("DPFDP7 dodatečné", () => {
       kc_rozdil_dp: "-10840",
     });
     expect("kc_pzzt" in vetaD).toBe(false);
-    expect(result.xml.indexOf("<VetaR")).toBeGreaterThan(result.xml.indexOf("<VetaT"));
+    const at = (tag: string) => Option.getOrElse(EffectString.indexOf(tag)(result.xml), () => -1);
+    expect(at("<VetaR")).toBeGreaterThan(at("<VetaT"));
     expect(summaryOf(result.view)["tax_difference"]).toBe("-10840");
     expect(codes(result.view)).toContain("dpfo_difference_provisional");
     expect(codes(result.view)).not.toContain("supplementary_reason_missing");
