@@ -62,7 +62,7 @@ import {
   type TraceState,
   text,
   witnessTrace,
-} from "./tlcTrace";
+} from "./tlcTrace.testkit";
 
 const SPEC = Bun.fileURLToPath(new URL("./LocalCache.tla", import.meta.url));
 const CONFIG = Bun.fileURLToPath(new URL("./LocalCache_witness.cfg", import.meta.url));

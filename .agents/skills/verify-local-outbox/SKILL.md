@@ -1,25 +1,31 @@
 ---
 name: verify-local-outbox
-description: Model-check the local-first outbox (ADR-0014) with TLC and replay its traces on the real LocalEngine. Covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. Use before merging any change to packages/ui-port/src/local/outbox.ts, packages/ui-port/src/local/engine/{drain,writes,intents}.ts, the in-memory adapter packages/ui-port/src/local/memory.ts, or formal/local-outbox/**.
+description: Model-check the local-first store (ADR-0014) with two TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer}.ts, or formal/local-outbox/**.
 ---
 
-# Verify the local-first outbox
+# Verify the local-first outbox and cache
 
-**Property.** Every write a tab queues reaches the server at most once per user decision, in order per aggregate, with the request key and If-Match revision it was queued with. Only one tab drains a scope at a time. A crash or a lost reply never loses or duplicates an effect. Past the server's key retention, the outbox stops and asks the user. An online-only call never runs past an undrained edit of its aggregate.
+**Property (outbox).** Every write a tab queues reaches the server at most once per user decision, in order per aggregate, with the request key and If-Match revision it was queued with. Only one tab drains a scope at a time. A crash or a lost reply never loses or duplicates an effect. Past the server's key retention, the outbox stops and asks the user. An online-only call never runs past an undrained edit of its aggregate.
 
-**Harm.** Without these, one offline session could:
+**Property (cache).** A cached record or list is never shown fresh when a change at or below the cache's checkpoint contradicts it. The checkpoint never moves back. Once every tab knows the session is gone, the caches are empty and stay empty. No queued intent leaves the outbox unless it drained or the user discarded it at sign-out.
+
+**Harm.** Without the outbox properties, one offline session could:
 
 - create a Contact twice;
 - apply an edit twice or over another device's edit;
 - send an edit before the create it depends on, or with a revision nobody confirmed;
 - issue a document the user is still editing offline.
 
-There are two checks:
+Without the cache properties, a page could show a deleted or outdated record as current, the next user on a shared device could read the last user's data, and sign-out could silently lose unsynced work.
 
-- **`local-outbox.model`** is a bounded TLC model of the reducer and drainer: one step per outbox transaction or network event.
+There are four checks:
+
+- **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
 - **`local-outbox.replay`** asks TLC for the shortest trace to each of 11 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
+- **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
+- **`local-cache.replay`** does the same as the outbox replay for 12 cache witnesses.
 
-A pass covers the model within its bounds and the 11 replayed traces. It does not cover every interleaving of a real browser.
+The replays share `formal/local-outbox/tlcTrace.testkit.ts`, which runs TLC with a witness invariant and parses its trace. A pass covers each model within its bounds and the replayed traces. It does not cover every interleaving of a real browser.
 
 ## Does my change touch it?
 
@@ -29,27 +35,33 @@ Covered files (`formal/manifest.json` holds their sha256):
 - `packages/ui-port/src/local/engine/drain.ts`: `Drainer.drainScope`, which takes the Web Lock, runs recover and expire, then loops pick+begin → send → settle → `runEffect`. It also owns `fetchCurrent` on a 412.
 - `packages/ui-port/src/local/engine/writes.ts`: `Writes.write`. Admission goes through `enqueueIntent`. Without Web Locks a write goes through `sendDirect`, with no row.
 - `packages/ui-port/src/local/engine/intents.ts`: `guard` (PendingSync), `resolve`, `discard`.
-- `packages/ui-port/src/local/memory.ts`: the in-memory ports the replay runs on. This file is covered by the replay check only.
+- `packages/ui-port/src/local/memory.ts`: the in-memory ports the replays run on. The replay checks cover it.
+- `packages/ui-port/src/local/cache.ts`: `CachePlanner` (`planChanges`, `planCheckpoint`, `planList`, `planRecord`, `guardPlan` with the `checkpointAfter` CAS, `readAt`).
+- `packages/ui-port/src/local/engine/context.ts`: `guardCache`, `cacheStorage` (a commit drops while paused), `cursorBefore`, `tagRead`, `admissionLock`, `withAdmission`.
+- `packages/ui-port/src/local/engine/sync.ts`: `followFeed`, `applyPage`, `refetch`, `rehydrate`.
+- `packages/ui-port/src/local/engine/{revoke,session,layer}.ts`: `sessionLost`, `wipeCaches`, `signOut` (count, then drop under the admission lock), `retire`, `onNotice`.
+
+`drain.ts` and `writes.ts` are covered by both models: the outbox model checks the drain loop and admission, the cache model checks the CacheWrite after a 2xx and the admission lock.
 
 If `bun run verify:formal --check-digests` names these checks, run them.
 
 ## Run
 
 ```sh
-bun run verify:formal --only local-outbox.model --only local-outbox.replay
+bun run verify:formal --only local-outbox.model --only local-outbox.replay --only local-cache.model --only local-cache.replay
 ```
 
-Exit 0 means three things:
+Exit 0 means:
 
-- The base model passed.
-- Each of the 10 mutants failed with its declared invariant.
-- The 11 witness replays matched the model at every step.
+- Both base models passed.
+- Each of the 10 outbox and 12 cache mutants failed with its declared violation.
+- The 11 outbox and 12 cache witness replays matched their model at every step.
 
-The whole command took 144 s on a loaded machine. The base model takes about 45 s on one TLC worker. Most mutants fail within 7 s; `heads-ignore-aggregate` needs about 55 s. The replay takes about 25 s: it runs TLC once per witness, then plays the trace.
+The two outbox checks took 144 s on a loaded machine. The outbox base model takes about 45 s on one TLC worker. Most mutants fail within 7 s; `heads-ignore-aggregate` needs about 55 s. The replay takes about 25 s: it runs TLC once per witness, then plays the trace.
 
-The nightly `bun run verify:formal --wide` runs `LocalOutbox_wide.cfg`. Tools are pinned in `formal/toolchain/toolchain.json`: tla2tools 1.7.4 and JDK 17. Bun is 1.4.2 (also run on 1.4.4). TLC logs land in `formal/.cache/logs/local-outbox.model.*.log`.
+The LocalCache base takes about 55 s and its replay about 20 s. The nightly `bun run verify:formal --wide` runs `LocalOutbox_wide.cfg` (about 7.5 min) and `LocalCache_wide.cfg` (about 51 min, timeout 4500 s). Tools are pinned in `formal/toolchain/toolchain.json`: tla2tools 1.7.4 and JDK 17. Bun is 1.4.2 (also run on 1.4.4). TLC logs land in `formal/.cache/logs/local-{outbox,cache}.model.*.log`.
 
-Read a violation with `/statechart`. Give it `formal/local-outbox/LocalOutbox.tla` and the config the runner used.
+Read a violation with `/statechart`. Give it the model's `.tla` and the config the runner used.
 
 ## The model (`formal/local-outbox/LocalOutbox.tla`)
 
@@ -108,7 +120,33 @@ Mutants (`Bug` constant; each must fail):
 | `queue-without-locks` | writes persist without Web Locks | `NoQueueWithoutLocks` |
 | `resolve-requeues-orphans` | `resolve` requeues an edit of a discarded create | `OrphanEditsNeedUser` |
 
+## The model (`formal/local-outbox/LocalCache.tla`)
+
+Two tabs share one Workspace database. One record `x` exists at revision 1 before the feed starts. Other devices write `x`, the server may compact its feed once, and the session ends once: by a lost cookie or a sign-out. The model's header states its granularity in full.
+
+| Step | Code |
+|---|---|
+| `SyncStart(t)` / `FeedLand(t, e)` | `followFeed`: a feed page from the checkpoint. Its commit stores the new cursor only if it is past the stored one (`checkpointAfter` CAS). A `cursor_mismatch` wipes the cache and rehydrates. |
+| `HeadLand` / `ListLand` / `GetLand` | `rehydrate` and `refetch`. Each read is tagged with the cursor read before it (`readAt`). It lands stale when the checkpoint moved meanwhile, or when it began with no checkpoint. |
+| `Enqueue(t)` | `enqueueIntent` under the admission lock `${databaseName(scope)}:admit`. |
+| `DrainSend(t)` / `DrainLand` | The drain's pick, cursor read and send, then the reply's CacheWrite through `guardCache`, tagged with that cursor. |
+| `SessionLost(t)` / `Hear(t)` | A 401: pause, wipe every cache, notify. The other tab's notice handler pauses and wipes. |
+| `SignOutCount(t, mode)` / `SignOutDrop` | `signOut`: pause, count unsynced intents under the admission lock, then drop the databases (keeping a non-empty outbox in `keepUnsynced` mode). |
+| `OtherWrite` / `Compact` / `LoseCookie` | Server events. |
+
+| Invariant | Meaning |
+|---|---|
+| `CacheCovered` | A non-stale cached `x` is at least the revision of the last change at or below the checkpoint; no record or list survives a tombstone there unless stale. |
+| `CachesStayEmpty` | Once every tab is paused or signed out and no sign-out is mid-drop, the cache is empty. |
+| `NoSilentLoss` | An intent leaves the outbox only when it drained or the user discarded it at sign-out. |
+| `CheckpointMonotone` | Action property: the checkpoint moves forward only, apart from a reset to none. |
+| `TypeOK` | Variables keep their types. |
+
+Mutants: `no-cas` (`CheckpointMonotone`); `mismatch-no-wipe`, `list-unguarded`, `unanchored-fresh`, `drain-no-readat`, `refetch-no-readat` (`CacheCovered`); `lost-keeps-cache`, `drain-unguarded`, `notice-only-pauses`, `signout-no-pause` (`CachesStayEmpty`); `signout-ignores-unsynced`, `signout-no-lock` (`NoSilentLoss`). The manifest describes each.
+
 ## Bounds
+
+### LocalOutbox
 
 **Base (`LocalOutbox.cfg`).** Settings:
 
@@ -147,24 +185,38 @@ After every step the harness compares:
 - lock holders;
 - the wire.
 
+### LocalCache
+
+**Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. Result: 918,478 distinct states, depth 26, complete search.
+
+**Wide (`LocalCache_wide.cfg`, nightly).** 2 writes by other devices and 2 queued updates. Result: 39,650,383 distinct states, depth 32, complete search, about 51 min.
+
+**Replay.** `LocalCache_witness.cfg` has the base bounds with named tabs and no VIEW or SYMMETRY, so traces name real tabs. 12 witnesses: `RefetchFresh`, `CasRaced`, `MismatchResync`, `ListRaced`, `HearWipes`, `DrainDropped`, `DrainStale`, `DrainUnanchored`, `ListAfterSignOut`, `Drain401`, `SignOutDiscard`, `EnqueueAfterSignOut`. After every step the harness compares the cached record's revision and stale flag, the list row, the checkpoint, the outbox and blocked intents, each tab's user, paused flag and pending call, the send in flight, the sign-out at its drop, and the server's feed, clock, compaction and cookie loss.
+
 ## Assumptions and what is not covered
 
 - One user, one Workspace scope and one origin. The online-only call stands for every `online: true` endpoint, and Contacts stand for every collection.
 - Each outbox transaction is one atomic step, as an IndexedDB readwrite transaction is. The memory adapter's `updateOutbox` reads and writes without a lock of its own. Only the drain lock and `drainGate` serialise its callers, and the model does not interleave inside it.
 - The guard's outbox read and the online call's server effect form one step. So do the 412 settle and its `fetchCurrent`.
 - Time moves in 11 h ticks, and only with nothing on the wire. Sub-tick backoff timing is not modelled. Backoff rows are due at the next pick.
-- 401 (`NeedsSignIn`), session loss, sign-out, the change feed and cache resync are out of this model.
+- 401 (`NeedsSignIn`), session loss, sign-out, the change feed and cache resync are out of the outbox model. The LocalCache model covers them.
 - How the replay interleaves (`localOutbox.replay.test.ts`):
   - The harness gates the scope's drain-lock grant, every `updateOutbox` inside a drain, and every send. Other locks pass through.
   - A crash closes the tab's Effect scope, which interrupts its drain mid-send.
   - The fake server implements C2 and C3 for Contacts only.
+- LocalCache:
+  - Each cache commit is atomic with its paused check. On IndexedDB a pause landing after the check is answered by a second wipe after the commit, so a commit can be visible for a moment.
+  - `sessionLost` and the notice handler are atomic. Sign-out's count and drop are two steps.
+  - Not modelled: page reads through `reads.ts`, the 412 `fetchCurrent` path (unit-tested in `packages/ui-port/test/local/cache-session.test.ts`), re-activation, `retire` of other users' databases, the Account database and other collections.
+  - LocalMemory recreates a dropped database on a later commit, and IndexedDB does not. The model follows LocalMemory.
+  - The replay holds every feed, head, get and Contacts list request until the model lands it. A send applies on the server when it goes out, and its reply waits for `DrainLand`.
 
 ## Drift or bug?
 
 1. Read the violation with `/statechart` and retell it in code nouns. For example: "tab a picks intent 3 and sends it; the reply is lost; tab b acquires, recovers 3 and resends it with If-Match 1; the server answers 412".
 2. Get a replay of that path:
    - If it matches a `W_*` witness, rerun that test.
-   - If not, add a `W_<Name>` predicate to the spec and its row to `WITNESSES` in the replay. The harness asks TLC for the shortest path itself.
+   - If not, add a `W_<Name>` predicate to the spec and its row to `WITNESSES` in that model's replay. The harness asks TLC for the shortest path itself.
 3. If the real engine reaches the bad state, it is a real bug. Report the path and file:line, and keep the invariant strict. Fix the product in its own commit, then sync the model. ffa92321f is an example: `OrphanEditsNeedUser` found that `resolve` requeued an edit of a discarded create.
 4. If the replay diverges at a step but the invariant holds, the model's step is coarser or finer than the code's. Check the step table against the changed file and fix the model, not the invariant.
 
@@ -178,16 +230,36 @@ When a change to the covered files is intended, work in this order:
 4. Commit your intended change first, so you can undo the scratch break in the next step without losing it.
 5. Break the real code once, for example by making `begin` mint a fresh `requestKey`, and see a replay fail.
 6. Undo only the break with `git checkout HEAD -- <file>`, check that `git diff HEAD` is empty, and rerun green.
-7. Run `bun run verify:formal --update-digests --only local-outbox.model --only local-outbox.replay` and move the sync commit below and in the manifest.
+7. Run `bun run verify:formal --update-digests` with the same `--only` flags as the Run command, and move the sync commit below and in the manifest.
 
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
-- Sync commit: `ffa92321f`.
+### LocalOutbox
+
+- Sync commit: `ffa92321f`. Rerun green after merging the LocalCache fixes to `drain.ts` and `writes.ts` (CacheWrite tagging, the admission lock); the outbox steps are unchanged.
 - The bug found and fixed: `OutboxReducer.resolve` requeued an edit of a discarded create. That edit could never get a server id. Found by `OrphanEditsNeedUser`. Fixed in `ffa92321f` with a pure test in `packages/ui-port/test/local/pure.test.ts`.
 - Able-to-fail, recorded 2026-12-08. Each break was undone with `git checkout HEAD -- <file>` and the replay rerun green:
   - `outbox.ts` `begin` derives a new `requestKey` per attempt → 7 of 11 replays fail, `CrashResend` among them.
   - `outbox.ts` `replayExpired` always false → `Unconfirmed` and `UnconfirmedResent` fail.
   - `intents.ts` `collides` counts only Queued and InFlight intents → `GuardStale` fails. This break passed the first 10 witnesses, which is why `GuardStale` was added.
 - The orphaned-edit path needs 2 user steps, so no base-model witness reaches it. The `resolve-requeues-orphans` mutant and the pure test cover it.
+
+### LocalCache
+
+- Sync commit: `d36040150`.
+- Bugs found and fixed. Each was a TLC counterexample against the original code, and each mutant restores one of them:
+  - `unanchored_fresh`: a read begun with no checkpoint stayed fresh under a later head commit.
+  - `list_unguarded`: rehydrate's list reads were untagged.
+  - `drain_no_readat`: a write reply's cache commit was not tagged with the cursor read before the send.
+  - `drain_unguarded`: the same commit bypassed the paused guard.
+  - `notice_only_pauses`: the session notice paused without wiping.
+  - `signout_no_pause`: sign-out dropped without pausing, so a reply in flight recreated the cache.
+  - `signout_no_lock`: another tab could enqueue between sign-out's count and drop, losing the intent.
+  These were fixed in `fc52d710c`. Council found three more gaps the atomic steps hide (the `guardCache` check-to-commit window, a failed drop leaving the tab paused, `retire` without the admission lock); they were fixed in `3c813a152` with unit tests.
+- Able-to-fail: reverting any one product fix fails at least one witness. `DrainUnanchored` catches `unanchored_fresh`; `DrainStale` and `DrainUnanchored` catch `drain_no_readat`; `ListRaced` catches `list_unguarded`; `HearWipes` catches `notice_only_pauses`; `ListAfterSignOut`, `SignOutDiscard` and `EnqueueAfterSignOut` catch `signout_no_pause`; `DrainDropped` catches `drain_unguarded`. `signout_no_lock` has no witness, because with the fix the base model never enqueues mid-drop; unit tests cover it.
+- Known residuals:
+  - Lists are not cached before the first checkpoint.
+  - The admission lock is held across `deleteDatabase`, which can take unbounded time.
+  - A drop that fails right after a concurrent `sessionLost` restores the earlier `paused` value; the session notice pauses the tab again.

@@ -17,7 +17,7 @@ Before you change a file below, read the skill it maps to; after the change, run
 | `packages/core/src/modules/recurring/**`, `packages/core/src/modules/documents/deliveries/**`, `packages/core/src/modules/documents/record.ts`, `packages/core/src/store/{CoreStore,memory}.ts`, `packages/core/src/modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `formal/outbox/**` | `verify-outbox-recurring` |
 | `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, `infra/alchemy/src/resources/foundation.ts`, `.github/workflows/deploy.yml` | `verify-deploy-config` |
 | `infra/alchemy/src/release/{ledger,orchestrator}.ts`, `formal/release/**` | `verify-release-rollback` |
-| `packages/ui-port/src/local/{outbox,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents}.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
+| `packages/ui-port/src/local/{outbox,cache,memory}.ts`, `packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer}.ts`, `formal/local-outbox/**` | `verify-local-outbox` |
 
 A path in several rows needs every listed skill. `formal/manifest.json` is the exact coverage (covered files with sha256, guarded symbols); when it and this table disagree, the manifest wins.
 
