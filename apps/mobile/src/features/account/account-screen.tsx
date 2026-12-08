@@ -265,25 +265,23 @@ function PasskeysSection({
   return (
     <Section title={t("account.security.passkeys")}>
       <Card>
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("account.security.passkeyName")}
-              value={newPasskeyName}
-              onChangeText={setNewPasskeyName}
-              disabled={busy}
-              testID="passkey-name-input"
+        <TextField
+          label={t("account.security.passkeyName")}
+          value={newPasskeyName}
+          onChangeText={setNewPasskeyName}
+          disabled={busy}
+          testID="passkey-name-input"
+          action={
+            <Button
+              kind="tonal"
+              icon={KeyRound}
+              label={t("account.security.addPasskey")}
+              onPress={handleAddPasskey}
+              busy={busy}
+              testID="passkey-add-btn"
             />
-          </View>
-          <Button
-            kind="tonal"
-            icon={KeyRound}
-            label={t("account.security.addPasskey")}
-            onPress={handleAddPasskey}
-            busy={busy}
-            testID="passkey-add-btn"
-          />
-        </View>
+          }
+        />
 
         <PasskeyList passkeyForm={passkeyForm} busy={busy} />
       </Card>
@@ -329,22 +327,26 @@ function PasskeyRow({
   return (
     <View className="gap-1">
       {renamingId === pk.id ? (
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("account.security.passkeyName")}
-              value={renameText}
-              onChangeText={setRenameText}
-              disabled={busy}
-            />
-          </View>
-          <Button
-            label={t("common.action.save")}
-            onPress={() => handleRenamePasskey(pk.id)}
-            busy={busy}
-          />
-          <Button kind="text" label={t("common.action.cancel")} onPress={() => cancelRename()} />
-        </View>
+        <TextField
+          label={t("account.security.passkeyName")}
+          value={renameText}
+          onChangeText={setRenameText}
+          disabled={busy}
+          action={
+            <>
+              <Button
+                label={t("common.action.save")}
+                onPress={() => handleRenamePasskey(pk.id)}
+                busy={busy}
+              />
+              <Button
+                kind="text"
+                label={t("common.action.cancel")}
+                onPress={() => cancelRename()}
+              />
+            </>
+          }
+        />
       ) : (
         <>
           <ListRow leading={KeyRound} title={pk.name} subtitle={Str.slice(0, 10)(pk.createdAt)} />

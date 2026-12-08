@@ -149,31 +149,29 @@ function EntityStep({
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("onboarding.wizard.entity.intro")}
         </Text>
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("common.field.ico")}
-              value={ico}
-              onChangeText={(value) => updateField("ico", value)}
-              keyboardType="number-pad"
-              disabled={busy === true || aresStatus._tag === "loading"}
-              testID="onboarding-ico"
+        <TextField
+          label={t("common.field.ico")}
+          value={ico}
+          onChangeText={(value) => updateField("ico", value)}
+          keyboardType="number-pad"
+          disabled={busy === true || aresStatus._tag === "loading"}
+          testID="onboarding-ico"
+          action={
+            <Button
+              kind="tonal"
+              icon={Search}
+              label={
+                aresStatus._tag === "loading"
+                  ? t("onboarding.wizard.entity.lookingUp")
+                  : t("onboarding.wizard.entity.lookup")
+              }
+              onPress={onLookup}
+              busy={aresStatus._tag === "loading"}
+              disabled={Str.trim(ico).length === 0 || busy}
+              testID="onboarding-ares-lookup"
             />
-          </View>
-          <Button
-            kind="tonal"
-            icon={Search}
-            label={
-              aresStatus._tag === "loading"
-                ? t("onboarding.wizard.entity.lookingUp")
-                : t("onboarding.wizard.entity.lookup")
-            }
-            onPress={onLookup}
-            busy={aresStatus._tag === "loading"}
-            disabled={Str.trim(ico).length === 0 || busy}
-            testID="onboarding-ares-lookup"
-          />
-        </View>
+          }
+        />
 
         <AresBanner status={aresStatus} />
 
