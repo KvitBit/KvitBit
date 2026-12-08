@@ -49,8 +49,8 @@ export const authorizeMember = (
  * `accountant` is capped to `<area>:read`; other roles may grant all twenty scopes
  * (core rule R1 still enforces `role ∩ scopes` on every request).
  */
-const roleGrantableScopes = (role: Role): ReadonlySet<Scope> =>
-  new Set(role === "accountant" ? READ_SCOPES : ALL_SCOPES);
+export const roleGrantableScopes = (role: Role): ReadonlyArray<Scope> =>
+  role === "accountant" ? READ_SCOPES : ALL_SCOPES;
 
 /** Rejects any requested scope outside the creator's role ceiling. */
 export const enforceRoleScopeCap = Effect.fnUntraced(function* (
@@ -58,7 +58,7 @@ export const enforceRoleScopeCap = Effect.fnUntraced(function* (
   scopes: ReadonlyArray<Scope>,
   action: Action,
 ) {
-  const grantable = roleGrantableScopes(role);
+  const grantable = new Set(roleGrantableScopes(role));
   for (const scope of scopes) {
     if (!grantable.has(scope)) {
       return yield* Forbidden.make({ action });

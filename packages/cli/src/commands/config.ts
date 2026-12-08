@@ -1,5 +1,5 @@
 /** `kvitbit config set|show|clear`: the stored API key, Workspace and base URL. */
-import { CLI_GROUPS } from "@kvitbit/api-contract";
+import { CLI_DEFAULT_BASE_URL, CLI_GROUPS } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
@@ -17,12 +17,14 @@ import { printJson, renderRecord } from "../output";
 import { root } from "../root";
 import {
   checkBaseUrl,
+  clearStored,
   configPath,
+  dropPreviousEntry,
   type GlobalFlags,
+  persistApiKey,
   type Resolved,
   readStored,
   redactApiKey,
-  removeStored,
   type StoredConfig,
   writeStored,
 } from "../settings";
@@ -89,8 +91,18 @@ const set = Command.make(
     yield* checkUpdate(update);
     const path = yield* configPath();
     const previous = yield* readStored(path);
-    const stored = merge(previous, update);
+    const stored = yield* Option.match(update.apiKey, {
+      onNone: () => Effect.succeed(merge(previous, update)),
+      onSome: (apiKey) =>
+        persistApiKey(
+          path,
+          previous,
+          apiKey,
+          Option.getOrElse(update.baseUrl, () => previous.baseUrl ?? CLI_DEFAULT_BASE_URL),
+        ).pipe(Effect.map((saved) => merge(saved.stored, { ...update, apiKey: Option.none() }))),
+    });
     yield* writeStored({ file: path, stored });
+    yield* dropPreviousEntry(previous, stored);
     yield* flags.json
       ? printJson({
           path,
@@ -141,7 +153,7 @@ const clear = Command.make(
   Effect.fn("cli.config.clear")(function* () {
     const { json } = yield* root;
     const path = yield* configPath();
-    const removed = yield* removeStored(path);
+    const removed = yield* clearStored(path);
     yield* json
       ? printJson({ path, removed })
       : Console.log(removed ? `Removed ${path}` : `No config file at ${path}`);

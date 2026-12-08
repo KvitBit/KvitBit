@@ -56,6 +56,7 @@ const PUBLIC_PATHS = new Set([
   "/check-email",
   "/reset-password",
   "/oauth/consent",
+  "/cli/authorize",
   "/onboarding",
   ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
 ]);

@@ -218,6 +218,8 @@ When both credential and endpoint limits are checked, the fields report the one 
 | `/mcp` | grant | 300 per minute |
 | `/api/v1/share/{token}/*`, `/i/:token` | IP | 120 per minute |
 | `GET /api/v1/invitations/{token}` | IP | 30 per minute |
+| `POST /api/v1/cli-auth/start` | IP | 20 per minute |
+| `POST /api/v1/cli-auth/poll` | IP | 60 per minute (the CLI polls every 2 s) |
 
 Hosted counters live in Postgres (one table, sliding window per key and minute) so every Cloud Run instance shares them. Self-hosted installs use the same table.
 
@@ -485,7 +487,7 @@ Downloads:
 
 ### 3.5 Groups
 
-26 groups, 140 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+27 groups, 145 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -671,6 +673,24 @@ Consent rules (flow 10.8):
 - The consent ceiling for a Workspace is `offerableScopes = requestedScopes ∩ grantableScopes`, both expanded (section 2.2). The user may keep or narrow the request, never widen it: a preset is offered only when its expansion fits inside `offerableScopes`, and otherwise the picker opens in `custom` mode preselected with `offerableScopes`. An accountant keeps whatever read subset the client asked for (a request for `kvitbit:<area>:read` on two areas stays two areas); only `:write` scopes are dropped by the role cap. A Workspace whose `offerableScopes` is empty is listed but cannot be approved.
 - `decide` with `Approve` re-checks membership through `Workspaces.enter`, expands `grant` (section 2.2), recomputes `offerableScopes` from the stored request and the current role, and rejects an empty expansion or any scope outside it (`Forbidden{action: "grant.create"}`), so the grant never exceeds what the client requested or what the role may grant. It then stores the grant `(clientId, userId, workspaceId, access, scopes)`, and returns the redirect with the authorization code. `Deny` returns the redirect with `error=access_denied` and stores nothing.
 - A Member of no Workspace gets `workspaces: []`; P16 tells them to create one first.
+
+CLI browser sign-in (`cliAuth`, `kvitbit login`). The CLI starts a session, opens a secret approval URL in the browser, and polls until a signed-in owner or admin approves it, which mints a Workspace API Key for the CLI. Each endpoint picks its own credential:
+
+| Group | Endpoint | Method and path | Credential | Success | Errors |
+|---|---|---|---|---|---|
+| `cliAuth` | `start` | `POST /api/v1/cli-auth/start` | None | `CliAuthStartResponse` (`authorizeUrl`, `pollToken`, `expiresAt`, `pollIntervalMs`) | `Invalid`, `RateLimited` |
+| `cliAuth` | `poll` | `POST /api/v1/cli-auth/poll` | None (the `pollToken` in the body) | `Pending`, `Denied`, `Expired`, or `Approved` with the API Key | `RateLimited` |
+| `cliAuth` | `getSession` | `GET /api/v1/cli-auth/sessions/{token}` | Session only | `CliAuthSessionView` (device name, default key name, `expiresAt`, owner and admin Workspaces with `grantableScopes`) | `NotFound` |
+| `cliAuth` | `decide` | `POST /api/v1/cli-auth/sessions/{token}` | Session only | `Approved` or `Denied` | `NotFound`, `Invalid`, `Forbidden` |
+| `cliAuth` | `whoami` | `GET /api/v1/cli-auth/whoami` | API Key only | Workspace, key and scopes of the calling key | `Unauthorized{credential_not_allowed}`, `NotFound` |
+
+- Sessions live in `auth.verification` for 10 minutes. The row stores only SHA-256 hashes of the URL token (row id `cli-auth:<hash>`) and the poll token (`identifier`), never the tokens themselves. `start` also deletes a bounded batch of expired `cli-auth:` rows; every read still checks `expires_at`, so correctness does not depend on that cleanup.
+- The URL token is a bearer secret. `NotFound` names the fixed id `cli-auth-session` instead of echoing it. Log redaction covers `/cli-auth/sessions/` and `/cli/authorize`, and the `/cli/authorize` page is served with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
+- `decide` with `Approve` locks the row, re-checks membership through `Workspaces.enter`, requires `apiKey.manage`, and applies the same role cap as API Key creation (section 2.2). `getSession` computes each Workspace's `grantableScopes` from that cap, so the page never offers a scope that approval would reject. The page preselects the `read` preset.
+- Approval stores the new key in the row sealed with AES-256-GCM. The key is derived from the server's visitor secret, and the row id is the additional authenticated data, so a sealed value copied to another row does not decrypt. `poll` locks the row and deletes it when it reports `Denied` or `Approved`, so the plaintext key is delivered once. A later poll answers `Expired`.
+- `decide` and `poll` read the clock only after their last row lock (`Approve` also locks the Workspace row), so time spent waiting on a lock counts against `expires_at`.
+- Approval inserts the API Key disabled, with the session's `expires_at`. The `poll` that delivers it enables it and clears the expiry in the same transaction; a key deleted in the meantime (for example by a membership removal) makes that poll answer `Expired`. A key nobody polled stays disabled, and the `start` purge deletes disabled keys past their expiry. Better Auth's verification cleanup can delete an expired session row at any time, so the key's own expiry, not the row, drives that purge. A reply lost after the delivering poll commits leaves a live key the CLI never received; the user revokes it under API keys.
+- Anyone holding the approval URL can try to get it approved, so the page warns the user to approve only a `kvitbit login` they just ran on their own computer. The device name is reported by the CLI and shown as such.
 
 Material 3 theme (agreement AG-HTTP-THEME, user requirement for custom palettes):
 

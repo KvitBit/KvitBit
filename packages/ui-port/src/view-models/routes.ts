@@ -144,6 +144,7 @@ export const Route = Schema.Union([
     kind: Schema.Literals(["not_found", "no_access", "server", "offline"]),
   }),
   // Account scope
+  Schema.TaggedStruct("CliAuthorize", { token: Schema.String }),
   Schema.TaggedStruct("Onboarding", { step: opt(Schema.Int) }),
   Schema.TaggedStruct("Account", {
     tab: Schema.Literals([
@@ -277,6 +278,8 @@ const pathOf = (r: Route): string => {
       return `/invite/${enc(r.token)}`;
     case "Error":
       return `/error/${kebab(r.kind)}`;
+    case "CliAuthorize":
+      return withQuery("/cli/authorize", [["token", r.token]]);
     case "Onboarding":
       return withQuery("/onboarding", [
         ["step", r.step === undefined ? undefined : String(r.step)],
@@ -454,6 +457,10 @@ const twoSegmentRoute = (
     case "oauth":
       return value === "consent"
         ? { _tag: "McpConsent", consentId: query.get("consent_id") }
+        : undefined;
+    case "cli":
+      return value === "authorize"
+        ? { _tag: "CliAuthorize", token: query.get("token") }
         : undefined;
     case "consent":
       // Expo Router also accepts /consent/[consentId] (ui-port-contracts 2.10).

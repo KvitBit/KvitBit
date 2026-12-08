@@ -136,6 +136,7 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "AndroidDownload" }),
   arbSafeToken.map((t): Route => ({ _tag: "Share", token: ShareToken.make(`v1.${t}`) })),
   arbSafeToken.map((consentId): Route => ({ _tag: "McpConsent", consentId })),
+  arbSafeToken.map((token): Route => ({ _tag: "CliAuthorize", token })),
   arbSafeToken.map((token): Route => ({ _tag: "Invitation", token })),
   fc
     .constantFrom("not_found" as const, "no_access" as const, "server" as const, "offline" as const)
@@ -306,6 +307,7 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "McpConsent", consentId: "c1" },
   { _tag: "Invitation", token: "inv1" },
   { _tag: "Error", kind: "not_found" },
+  { _tag: "CliAuthorize", token: "cli-tok1" },
   { _tag: "Onboarding" },
   { _tag: "Account", tab: "profile" },
   { _tag: "Dashboard", ws },
@@ -342,6 +344,7 @@ const expectedScope = {
   McpConsent: "public",
   Invitation: "public",
   Error: "public",
+  CliAuthorize: "account",
   Onboarding: "account",
   Account: "account",
   Dashboard: "workspace",

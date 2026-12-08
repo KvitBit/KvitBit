@@ -19,18 +19,22 @@ To run it once without installing, use `npx @kvitbit/cli --help`.
 
 ## Authentication and configuration
 
-The CLI authenticates with an API key of the form `kvb_<key id>_<secret>`. Create one in Workspace Settings → API keys; the [authentication guide](https://kvitbit.com/docs/auth#api-keys) covers the steps and the scopes. A key belongs to one workspace, so the CLI also needs that workspace's UUID.
+The CLI authenticates with an API key of the form `kvb_<key id>_<secret>`, which belongs to one workspace. Run `kvitbit login` to get one: the CLI prints a one-time secret URL, and opens it in your browser on an interactive terminal. Pick a workspace and scopes in Kvitbit and approve, and the CLI stores the issued key and the workspace UUID. Use `--no-browser` over SSH or on a headless host. The [authentication guide](https://kvitbit.com/docs/auth#api-keys) covers API keys and scopes.
 
 ```sh
-kvitbit config set --api-key kvb_<key id>_<secret> --workspace <workspace-uuid>
+kvitbit login
+# or non-interactive (detects the workspace):
+printf '%s' "$KVITBIT_API_KEY" | kvitbit login --api-key-stdin
 kvitbit config show
 ```
 
-`config set` writes `~/.config/kvitbit/config.json`, or `$XDG_CONFIG_HOME/kvitbit/config.json` when `XDG_CONFIG_HOME` is set. The file has mode `0600`, so only your user can read it. To keep the key out of your shell history, pipe it in with `--api-key-stdin` instead of `--api-key`. `config show` prints each setting with where it came from, and the key as `kvb_****` plus its last four characters. `config clear` deletes the file.
+For CI and scripts, pipe an existing key to `login --api-key-stdin`, which looks up its workspace, or set the environment variables below. `login` and `config set` store the key in the system keyring (macOS Keychain, Linux Secret Service, or Windows Credential Manager) and other settings in `~/.config/kvitbit/config.json`, or `$XDG_CONFIG_HOME/kvitbit/config.json` when `XDG_CONFIG_HOME` is set. When no keyring is available, or the saved key cannot be read back, the key goes to that file instead; set `KVITBIT_NO_KEYRING=1` to skip the keyring. The file has mode `0600`, so only your user can read it. To keep a key out of your shell history, pipe it in with `--api-key-stdin` instead of `--api-key`.
+
+`config show` prints each setting with where it came from, and the key as `kvb_****` plus its last four characters. `logout` removes the keyring entry, the key and the workspace UUID but keeps a custom base URL; `config clear` removes the keyring entry and the whole file. Neither revokes the key: do that in Workspace Settings → API keys.
 
 ### Settings
 
-Each setting is read from, in order, its flag, its environment variable, the config file, then the default.
+Each setting is read from, in order, its flag, its environment variable, the config file (for the API key, the keyring entry it names), then the default. The keyring is read only when no flag or environment variable gives the key.
 
 | Setting | Flag | Environment variable | Default |
 | --- | --- | --- | --- |
@@ -55,6 +59,24 @@ Every command accepts these flags. They apply to that one run.
 
 Commands that read or change records work in the workspace the API key belongs to. Run any command with `--help` for its flags. List commands take `--limit` and `--cursor`, and print the cursor of the next page when there is one.
 
+### Sign in and out
+
+```text
+kvitbit login [--name <label>] [--no-browser] [--api-key-stdin]
+kvitbit logout
+```
+
+| Command | Does |
+| --- | --- |
+| `kvitbit login` | Sign in via a secret browser URL, or non-interactively with --api-key / --api-key-stdin. |
+| `kvitbit logout` | Sign out by removing the API key and workspace from the system keyring and config file. |
+
+| Option | Meaning |
+| --- | --- |
+| `--name <label>` | Device label shown on the approval page (default: hostname) |
+| `--no-browser` | Print the secret sign-in URL without opening a browser |
+| `--api-key-stdin` | Non-interactive: read an API key from stdin and auto-detect workspace |
+
 ### kvitbit config
 
 Manage the stored API key, workspace and base URL.
@@ -67,9 +89,9 @@ kvitbit config clear
 
 | Command | Does |
 | --- | --- |
-| `kvitbit config set` | Save --api-key (or --api-key-stdin), --workspace and --base-url to the config file (mode 0600). |
+| `kvitbit config set` | Save --api-key (or --api-key-stdin) to the system keyring, and --workspace and --base-url to the config file. |
 | `kvitbit config show` | Show the settings in effect and where each comes from. |
-| `kvitbit config clear` | Delete the config file. |
+| `kvitbit config clear` | Delete stored credentials from the keyring and config file. |
 
 | Option | Used by | Meaning |
 | --- | --- | --- |

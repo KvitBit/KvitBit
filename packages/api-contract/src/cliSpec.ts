@@ -141,6 +141,34 @@ const contactFields = {
   input,
 } as const;
 
+/** Commands directly under `kvitbit`, listed by help before the groups. */
+export const CLI_COMMANDS = {
+  login: defineCommand(
+    "login",
+    "Sign in via a secret browser URL, or non-interactively with --api-key / --api-key-stdin.",
+    {
+      args: {},
+      flags: {
+        name: text(
+          "name",
+          "<label>",
+          "Device label shown on the approval page (default: hostname)",
+        ),
+        noBrowser: toggle("no-browser", "Print the secret sign-in URL without opening a browser"),
+        apiKeyStdin: toggle(
+          "api-key-stdin",
+          "Non-interactive: read an API key from stdin and auto-detect workspace",
+        ),
+      },
+    },
+  ),
+  logout: defineCommand(
+    "logout",
+    "Sign out by removing the API key and workspace from the system keyring and config file.",
+    { args: {}, flags: {} },
+  ),
+} as const satisfies Readonly<Record<string, CliCommandSpec>>;
+
 /** Every command group under `kvitbit`, in the order help lists them. */
 export const CLI_GROUPS = {
   config: {
@@ -149,7 +177,7 @@ export const CLI_GROUPS = {
     commands: {
       set: defineCommand(
         "set",
-        "Save --api-key (or --api-key-stdin), --workspace and --base-url to the config file (mode 0600).",
+        "Save --api-key (or --api-key-stdin) to the system keyring, and --workspace and --base-url to the config file.",
         {
           args: {},
           flags: {
@@ -164,7 +192,10 @@ export const CLI_GROUPS = {
         args: {},
         flags: {},
       }),
-      clear: defineCommand("clear", "Delete the config file.", { args: {}, flags: {} }),
+      clear: defineCommand("clear", "Delete stored credentials from the keyring and config file.", {
+        args: {},
+        flags: {},
+      }),
     },
   },
   workspaces: {
@@ -479,19 +510,25 @@ const flagUsage = (flag: CliFlagSpec) => {
 };
 const argUsage = (spec: CliArgSpec) => (spec.required ? `<${spec.name}>` : `[<${spec.name}>]`);
 
-/** One synopsis line, such as `kvitbit contacts get <id>`. */
-export const cliSynopsis: {
-  (command: CliCommandSpec): (group: CliGroupSpec) => string;
-  (group: CliGroupSpec, command: CliCommandSpec): string;
-} = Fn.dual(2, (group: CliGroupSpec, command: CliCommandSpec): string =>
+const synopsisLine = (path: ReadonlyArray<string>, command: CliCommandSpec): string =>
   Arr.join(
     [
       CLI_BINARY,
-      group.name,
+      ...path,
       command.name,
       ...Arr.map(Rec.values(command.args), argUsage),
       ...Arr.map(Rec.values(command.flags), flagUsage),
     ],
     " ",
-  ),
+  );
+
+/** One synopsis line, such as `kvitbit contacts get <id>`. */
+export const cliSynopsis: {
+  (command: CliCommandSpec): (group: CliGroupSpec) => string;
+  (group: CliGroupSpec, command: CliCommandSpec): string;
+} = Fn.dual(2, (group: CliGroupSpec, command: CliCommandSpec): string =>
+  synopsisLine([group.name], command),
 );
+
+/** The synopsis of a command in `CLI_COMMANDS`, such as `kvitbit login [--no-browser]`. */
+export const cliCommandSynopsis = (command: CliCommandSpec): string => synopsisLine([], command);

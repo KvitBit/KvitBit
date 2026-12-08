@@ -5,6 +5,7 @@ import * as Str from "effect/String";
 import { API_KEY_PREFIX } from "../../api-key";
 import {
   CLI_BINARY,
+  CLI_COMMANDS,
   CLI_CONFIG_FILE,
   CLI_EXIT_CODE,
   CLI_EXIT_CODES,
@@ -20,6 +21,7 @@ import {
   type CliCommandSpec,
   type CliFlagSpec,
   type CliGroupSpec,
+  cliCommandSynopsis,
   cliExitCodeHttp,
   cliSynopsis,
   cliTakesFlag,
@@ -27,6 +29,7 @@ import {
 import { c, code, type DocBlock, type DocPage, list, p, section, table } from "../model";
 
 const groups: ReadonlyArray<CliGroupSpec> = Rec.values(CLI_GROUPS);
+const rootCommands: ReadonlyArray<CliCommandSpec> = Rec.values(CLI_COMMANDS);
 
 const flagLabel = (flag: CliFlagSpec) =>
   c(flag.value === "" ? `--${flag.name}` : `--${flag.name} ${flag.value}`);
@@ -99,6 +102,21 @@ const groupSection = (group: CliGroupSpec) => {
   );
 };
 
+/** `login` and `logout`, which sit directly under the binary. */
+const signInSection = section("Sign in and out", [
+  code("text", Arr.join(Arr.map(rootCommands, cliCommandSynopsis), "\n")),
+  table(
+    ["Command", "Does"],
+    Arr.map(rootCommands, (command) => [c(`${CLI_BINARY} ${command.name}`), command.description]),
+  ),
+  table(
+    ["Option", "Meaning"],
+    Arr.flatMap(rootCommands, (command) =>
+      Arr.map(Rec.values(command.flags), (flag) => [flagLabel(flag), flag.description]),
+    ),
+  ),
+]);
+
 const mode = Str.padStart(4, "0")(CLI_CONFIG_FILE.mode.toString(8));
 const configFile = `${CLI_CONFIG_FILE.directory}/${CLI_CONFIG_FILE.file}`;
 const { input, ifMatch, idempotencyKey } = CLI_SHARED_FLAGS;
@@ -124,24 +142,29 @@ export const cliDoc: DocPage = {
     ]),
     section("Authentication and configuration", [
       p(
-        `The CLI authenticates with an API key of the form ${c(`${API_KEY_PREFIX}<key id>_<secret>`)}. Create one in Workspace Settings → API keys; the [authentication guide](/docs/auth#api-keys) covers the steps and the scopes. A key belongs to one workspace, so the CLI also needs that workspace's UUID.`,
+        `The CLI authenticates with an API key of the form ${c(`${API_KEY_PREFIX}<key id>_<secret>`)}, which belongs to one workspace. Run ${c(`${CLI_BINARY} login`)} to get one: the CLI prints a one-time secret URL, and opens it in your browser on an interactive terminal. Pick a workspace and scopes in Kvitbit and approve, and the CLI stores the issued key and the workspace UUID. Use ${c("--no-browser")} over SSH or on a headless host. The [authentication guide](/docs/auth#api-keys) covers API keys and scopes.`,
       ),
       code(
         "sh",
         Arr.join(
           [
-            `${CLI_BINARY} config set --api-key ${API_KEY_PREFIX}<key id>_<secret> --workspace <workspace-uuid>`,
+            `${CLI_BINARY} login`,
+            "# or non-interactive (detects the workspace):",
+            `printf '%s' "$KVITBIT_API_KEY" | ${CLI_BINARY} login --api-key-stdin`,
             `${CLI_BINARY} config show`,
           ],
           "\n",
         ),
       ),
       p(
-        `${c("config set")} writes ${c(`~/.config/${configFile}`)}, or ${c(`$XDG_CONFIG_HOME/${configFile}`)} when ${c("XDG_CONFIG_HOME")} is set. The file has mode ${c(mode)}, so only your user can read it. To keep the key out of your shell history, pipe it in with ${c("--api-key-stdin")} instead of ${c("--api-key")}. ${c("config show")} prints each setting with where it came from, and the key as ${c(`${API_KEY_PREFIX}****`)} plus its last four characters. ${c("config clear")} deletes the file.`,
+        `For CI and scripts, pipe an existing key to ${c("login --api-key-stdin")}, which looks up its workspace, or set the environment variables below. ${c("login")} and ${c("config set")} store the key in the system keyring (macOS Keychain, Linux Secret Service, or Windows Credential Manager) and other settings in ${c(`~/.config/${configFile}`)}, or ${c(`$XDG_CONFIG_HOME/${configFile}`)} when ${c("XDG_CONFIG_HOME")} is set. When no keyring is available, or the saved key cannot be read back, the key goes to that file instead; set ${c("KVITBIT_NO_KEYRING=1")} to skip the keyring. The file has mode ${c(mode)}, so only your user can read it. To keep a key out of your shell history, pipe it in with ${c("--api-key-stdin")} instead of ${c("--api-key")}.`,
+      ),
+      p(
+        `${c("config show")} prints each setting with where it came from, and the key as ${c(`${API_KEY_PREFIX}****`)} plus its last four characters. ${c("logout")} removes the keyring entry, the key and the workspace UUID but keeps a custom base URL; ${c("config clear")} removes the keyring entry and the whole file. Neither revokes the key: do that in Workspace Settings → API keys.`,
       ),
       section("Settings", [
         p(
-          "Each setting is read from, in order, its flag, its environment variable, the config file, then the default.",
+          "Each setting is read from, in order, its flag, its environment variable, the config file (for the API key, the keyring entry it names), then the default. The keyring is read only when no flag or environment variable gives the key.",
         ),
         table(
           ["Setting", "Flag", "Environment variable", "Default"],
@@ -168,6 +191,7 @@ export const cliDoc: DocPage = {
       p(
         `Commands that read or change records work in the workspace the API key belongs to. Run any command with ${c("--help")} for its flags. List commands take ${c("--limit")} and ${c("--cursor")}, and print the cursor of the next page when there is one.`,
       ),
+      signInSection,
       ...Arr.map(groups, groupSection),
     ]),
     section("Writes", [

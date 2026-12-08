@@ -110,6 +110,20 @@ export const RATE_LIMITS = {
     applies: "CardDAV requests",
     status: 503,
   },
+  cliAuthStart: {
+    max: 20,
+    windowSeconds: 60,
+    per: "IP address",
+    applies: "CLI browser sign-in starts",
+    status: 429,
+  },
+  cliAuthPoll: {
+    max: 60,
+    windowSeconds: 60,
+    per: "IP address",
+    applies: "CLI browser sign-in polls",
+    status: 429,
+  },
 } as const satisfies Record<string, RateLimitSpec>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
