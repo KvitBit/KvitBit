@@ -23,23 +23,32 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
+import { readBrowser } from "../browser";
 import { type Connection, makeConnection } from "./connection";
 import { classify, type IdbError, isConnectionLost, unavailable } from "./errors";
 import { makeRegistry, type Registry } from "./registry";
 import { IdbRequest } from "./request";
 import { scopeStorage } from "./scope-storage";
 
-/** The browser objects the adapter uses; tests pass fakes. */
+/**
+ * The browser objects the adapter uses; tests pass fakes. A property may throw when read, so
+ * `make` reads each one through `readBrowser` and a throw means the object is absent.
+ */
 export interface IdbEnvironment {
   readonly indexedDB: IDBFactory | undefined;
   readonly storage: { readonly persist: () => Promise<boolean> } | undefined;
 }
 
-export const browserIdbEnvironment = (): IdbEnvironment => {
-  const factory: IDBFactory | undefined = globalThis.indexedDB;
-  const navigator: Navigator | undefined = globalThis.navigator;
-  return { indexedDB: factory, storage: navigator?.storage };
-};
+/** The browser's own objects, read on each access (getters), so a throw reaches `readBrowser`. */
+export const browserIdbEnvironment = (): IdbEnvironment => ({
+  get indexedDB() {
+    return globalThis.indexedDB;
+  },
+  get storage() {
+    const navigator: Navigator | undefined = globalThis.navigator;
+    return navigator?.storage;
+  },
+});
 
 /** `kvitbit-web:<userId>:<workspaceId>` or `kvitbit-web:<userId>:account` back to its scope. */
 export const parseScope = (name: string): Option.Option<StorageScope> => {
@@ -65,8 +74,10 @@ export const layer = (environment?: IdbEnvironment): Layer.Layer<LocalPersistenc
 const make = Effect.fn("LocalIdb.persistence")(function* (environment: IdbEnvironment) {
   const pubsub = yield* PubSub.unbounded<PersistenceEvent>();
   const events = Stream.fromPubSub(pubsub);
-  const persist = persistWith(environment.storage);
-  const factory = environment.indexedDB;
+  const storage = yield* readBrowser(() => environment.storage);
+  const persist = persistWith(storage);
+  // Without a readable IndexedDB the engine runs network-only (ADR-0014): every open fails.
+  const factory = yield* readBrowser(() => environment.indexedDB);
   if (factory === undefined) return { ...missing, events, persist };
   const scopes = yield* openScopes(factory, (event) => {
     PubSub.publishUnsafe(pubsub, event);
