@@ -45,6 +45,7 @@ import { PaymentsRepoMemory } from "../../src/modules/payments";
 import { ReportCompute } from "../../src/modules/reports";
 import { ReportsSource } from "../../src/modules/reports/source";
 import { ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
+import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
 import { WORKSPACE_A } from "../helpers";
@@ -84,6 +85,7 @@ const reportsLayer = ReportsSourceLive.pipe(
       ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
       WorkspacesRepoMemory,
       ContactsRepoMemory,
+      TaxProfilesRepoMemory,
     ),
   ),
 );

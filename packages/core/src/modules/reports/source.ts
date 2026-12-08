@@ -16,6 +16,7 @@ import type {
   IsoDate,
   Money,
   PaymentId,
+  TaxProfile,
   TaxRegime,
   VatBreakdown,
   VatBucket,
@@ -196,6 +197,10 @@ export interface ReportsSourceShape {
   readonly taxpayer: (
     workspaceId: WorkspaceId,
   ) => Effect.Effect<ReportTaxpayer | null, StoreUnavailable>;
+  /** The optional Tax Profile (DPFDP7 family, deductions, advances); null when none was saved. */
+  readonly taxProfile: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<TaxProfile | null, StoreUnavailable>;
 }
 
 export interface TaxRegimePeriod {
@@ -220,6 +225,10 @@ export interface ReportsSourceData {
   }>;
   readonly taxRegimes: ReadonlyArray<TaxRegimePeriod & { readonly workspaceId: WorkspaceId }>;
   readonly taxpayers: ReadonlyArray<ReportTaxpayer & { readonly workspaceId: WorkspaceId }>;
+  readonly taxProfiles: ReadonlyArray<{
+    readonly workspaceId: WorkspaceId;
+    readonly profile: TaxProfile;
+  }>;
 }
 
 const EMPTY: ReportsSourceData = {
@@ -230,6 +239,7 @@ const EMPTY: ReportsSourceData = {
   incompleteExpenses: [],
   taxRegimes: [],
   taxpayers: [],
+  taxProfiles: [],
 };
 
 const inRange = (date: IsoDate | null, range: DateRange) =>
@@ -261,6 +271,7 @@ const makeFake = Effect.gen(function* () {
         incompleteExpenses: [...d.incompleteExpenses, ...(rows.incompleteExpenses ?? [])],
         taxRegimes: [...d.taxRegimes, ...(rows.taxRegimes ?? [])],
         taxpayers: [...d.taxpayers, ...(rows.taxpayers ?? [])],
+        taxProfiles: [...d.taxProfiles, ...(rows.taxProfiles ?? [])],
       })),
   };
 });
@@ -318,6 +329,7 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
         ),
       taxRegimes: (workspaceId) => read((d) => taxRegimesOf(d.taxRegimes, workspaceId)),
       taxpayer: (workspaceId) => read((d) => taxpayerOf(d.taxpayers, workspaceId)),
+      taxProfile: (workspaceId) => read((d) => taxProfileOf(d.taxProfiles, workspaceId)),
     };
   }),
 ).pipe(Layer.provideMerge(Layer.effect(ReportsSourceFake, makeFake)));
@@ -346,6 +358,15 @@ const taxRegimesOf = (
   EffectArray.map(
     EffectArray.filter(rows, (row) => row.workspaceId === workspaceId),
     ({ effectiveFrom, regime }) => ({ effectiveFrom, regime }),
+  );
+
+const taxProfileOf = (
+  rows: ReportsSourceData["taxProfiles"],
+  workspaceId: WorkspaceId,
+): TaxProfile | null =>
+  Option.match(
+    EffectArray.findLast(rows, (row) => row.workspaceId === workspaceId),
+    { onNone: () => null, onSome: (row) => row.profile },
   );
 
 const taxpayerOf = (

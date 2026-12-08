@@ -6,10 +6,12 @@
 import type {
   IncomeExpenseMode,
   IsoDate,
+  TaxExportProfileUse,
   TaxExportWarning,
   TaxFilingType,
   TaxForm,
   TaxOfficeCode,
+  TaxProfile,
   TaxRegime,
   TaxSubjectType,
   TaxSummaryKey,
@@ -66,6 +68,8 @@ export interface EpoContext {
   /** Complete Expenses with the tax point in the period. */
   readonly purchases: ReadonlyArray<EpoPurchase>;
   readonly income: EpoIncome;
+  /** DPFDP7: the Workspace's Tax Profile; null without one (and for the VAT forms). */
+  readonly taxProfile: TaxProfile | null;
 }
 
 export interface EpoResult {
@@ -73,6 +77,8 @@ export interface EpoResult {
   readonly vety: ReadonlyArray<XmlElement>;
   readonly summary: ReadonlyArray<TaxSummaryLine>;
   readonly warnings: ReadonlyArray<TaxExportWarning>;
+  /** DPFDP7: how the Tax Profile fed the return. */
+  readonly taxProfile?: TaxExportProfileUse;
 }
 
 export type EpoBuilder = (ctx: EpoContext) => EpoResult;

@@ -253,12 +253,16 @@ const csvEncoder = new TextEncoder();
 const csvLine = (fields: ReadonlyArray<string | null | undefined>) =>
   csvEncoder.encode(`${Arr.join(Arr.map(fields, csvEscape), ",")}\r\n`);
 
+// Personal and health data: archived only when the export's starter held `taxProfile.export`.
+const TAX_PROFILE_TABLE = "workspace_tax_profiles";
+
 // Workspace-owned data only. Auth secrets, request replays, and global cache rows are operational data.
 const EXPORT_TABLES = [
   "workspaces",
   "workspace_slug_aliases",
   "issuing_entities",
   "tax_regime_periods",
+  TAX_PROFILE_TABLE,
   "memberships",
   "invitations",
   "bank_accounts",
@@ -588,9 +592,21 @@ const getReportingFiles = Effect.fnUntraced(function* (
   );
 });
 
+const includesTaxProfile = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  workspaceId: WorkspaceId,
+  exportId: ExportId,
+) {
+  const rows = yield* sql<{ readonly includes_tax_profile: boolean }>`
+    SELECT includes_tax_profile FROM exports WHERE workspace_id = ${workspaceId} AND id = ${exportId}
+  `;
+  return rows[0]?.includes_tax_profile === true;
+});
+
 const tableCsvFiles = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   workspaceId: WorkspaceId,
+  withTaxProfile: boolean,
 ) {
   const tableColumns = yield* sql<{
     readonly table_name: string;
@@ -606,6 +622,7 @@ const tableCsvFiles = Effect.fnUntraced(function* (
   );
   const entries: Array<ZipEntry<unknown, Documents>> = [];
   for (const table of EXPORT_TABLES) {
+    if (table === TAX_PROFILE_TABLE && !withTaxProfile) continue;
     const workspaceColumn = table === "workspaces" ? "id" : "workspace_id";
     const headers = headersByTable.get(table);
     if (headers === undefined) {
@@ -695,7 +712,8 @@ const buildExport = Effect.fnUntraced(function* (workspaceId: WorkspaceId, expor
     reportingFiles,
     ({ name, bytes }) => ({ name, bytes }),
   );
-  entries.push(...(yield* tableCsvFiles(sql, workspaceId)));
+  const withTaxProfile = yield* includesTaxProfile(sql, workspaceId, exportId);
+  entries.push(...(yield* tableCsvFiles(sql, workspaceId, withTaxProfile)));
   const attachments = archiveAttachments(sql, blobs, workspaceId);
   const pdfs = archivePdfs(sql, workspaceId, exportId);
   const services = yield* Effect.context<Documents>();

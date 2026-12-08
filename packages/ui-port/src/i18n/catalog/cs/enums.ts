@@ -173,6 +173,12 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Zaokrouhlený základ daně",
   "enum.taxSummary.tax": "Daň",
   "enum.taxSummary.tax_after_credits": "Daň po slevách",
+  "enum.taxSummary.deductions": "Odčitatelné položky (ř. 54)",
+  "enum.taxSummary.tax_credits": "Slevy na dani (ř. 70)",
+  "enum.taxSummary.child_benefit": "Daňové zvýhodnění na děti (ř. 72)",
+  "enum.taxSummary.tax_bonus": "Daňový bonus (ř. 77a)",
+  "enum.taxSummary.advances_paid": "Zaplacené zálohy (ř. 84–86)",
+  "enum.taxSummary.tax_balance": "Zbývá doplatit (+) nebo přeplatek (−) (ř. 91)",
   "enum.taxSummary.vat_difference": "Rozdíl oproti poslední známé dani (ř. 66)",
   "enum.taxSummary.sh_storno_rows": "Stornované řádky",
   "enum.taxSummary.tax_difference": "Rozdíl mezi poslední známou a nově tvrzenou daní (ř. 80)",
@@ -191,6 +197,21 @@ export const enums = {
   "enum.taxWarning.subject_type_mismatch": "Typ osoby neodpovídá právní formě firmy. Upravte ho.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Před odesláním doplňte v EPO kód CZ-NACE, počet měsíců činnosti, zálohy a odpočty.",
+  "enum.taxWarning.dpfo_profile_applied":
+    "Rodina, odčitatelné položky, slevy a zálohy jsou převzaty z daňového profilu. Případné další příjmy doplňte v EPO před odesláním.",
+  "enum.taxWarning.dpfo_profile_year_missing":
+    "Daňový profil obsahuje údaje o rodině nebo invaliditě, ale pro tento rok v něm nejsou měsíce, takže se slevy neuplatnily. Doplňte rok v Nastavení → Daňový profil.",
+  "enum.taxWarning.dpfo_attachment_required": "Před odesláním přiložte v EPO tato potvrzení:",
+  "enum.taxWarning.gift_deduction_below_minimum":
+    "Dary nepřesahují 2 % základu daně a jsou nižší než 1 000 Kč, proto je nelze odečíst.",
+  "enum.taxWarning.gift_deduction_capped":
+    "Dary byly sníženy na 30 % základu daně, nejvyšší částku, kterou lze odečíst.",
+  "enum.taxWarning.mortgage_interest_capped":
+    "Úroky z úvěru na bydlení byly sníženy na limit za měsíce placení (150 000 Kč ročně, u bydlení pořízeného před rokem 2021 300 000 Kč).",
+  "enum.taxWarning.savings_deduction_capped":
+    "Penzijní spoření, životní pojištění, dlouhodobý investiční produkt a pojištění dlouhodobé péče byly společně sníženy na 48 000 Kč.",
+  "enum.taxWarning.tax_bonus_income_test":
+    "Příjmy podle § 7 nedosahují šestinásobku minimální mzdy, proto daňový bonus na děti nebyl uplatněn. Pokud jste měli i příjmy ze zaměstnání, doplňte je v EPO a bonus uplatněte tam.",
   "enum.taxWarning.dpfo_year_unsupported":
     "EPO tento rok formuláře DPFDP7 nepřijímá. Zvolte jiné zdaňovací období.",
   "enum.taxWarning.dpfo_accrual_basis":
@@ -224,6 +245,8 @@ export const enums = {
     "Dodatečné přiznání, které daň snižuje nebo nemění, musí uvádět důvody (§ 141 odst. 5 daňového řádu).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Hodnoty na ř. 79 a 80 se změní, až přiznání v EPO dokončíte.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Váš přístup nezahrnuje daňový profil, proto rodina, odčitatelné položky, slevy a zálohy chybí. Doplňte je v EPO, nebo požádejte vlastníka či správce o export přiznání.",
   "enum.taxWarningSeverity.error": "Chyba",
   "enum.taxWarningSeverity.warning": "Upozornění",
   "enum.taxWarningSeverity.info": "Informace",

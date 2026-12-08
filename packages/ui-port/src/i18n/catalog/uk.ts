@@ -11,6 +11,7 @@ import { notifications } from "./uk/notifications";
 import { publicScreens } from "./uk/public";
 import { records } from "./uk/records";
 import { settings } from "./uk/settings";
+import { taxProfile } from "./uk/taxProfile";
 
 /** Ukrainian catalog: exactly the keys of `en` (checked per section and as a whole). */
 export const uk = {
@@ -24,5 +25,6 @@ export const uk = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const satisfies LocaleSection<"uk", EnCatalog>;

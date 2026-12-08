@@ -332,7 +332,7 @@ describe("OpenAPI (section 3.7)", () => {
   });
 
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(147);
+    expect(operations.length).toBe(149);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,
@@ -423,9 +423,17 @@ describe("LegacyTaxExportView", () => {
   const corrective = <A extends string>(all: ReadonlyArray<A>, legacy: ReadonlyArray<A>) =>
     Arr.filter(all, (literal) => !legacy.includes(literal));
 
-  test("its warning codes are every code except the corrective ones", () => {
+  test("its warning codes are every code except the corrective and tax-profile ones", () => {
     const legacy = LegacyTaxExportView.fields.warnings.value.fields.code.literals;
     expect(corrective(TaxExportWarningCode.literals, legacy)).toEqual([
+      "dpfo_profile_applied",
+      "dpfo_profile_year_missing",
+      "dpfo_attachment_required",
+      "gift_deduction_below_minimum",
+      "gift_deduction_capped",
+      "mortgage_interest_capped",
+      "savings_deduction_capped",
+      "tax_bonus_income_test",
       "discovery_date_required",
       "discovery_date_invalid",
       "kh_trigger_required",
@@ -441,12 +449,19 @@ describe("LegacyTaxExportView", () => {
       "last_known_tax_required",
       "supplementary_reason_missing",
       "dpfo_difference_provisional",
+      "dpfo_profile_withheld",
     ]);
   });
 
-  test("its summary keys are every key except the corrective ones", () => {
+  test("its summary keys are every key except the corrective and tax-profile ones", () => {
     const legacy = LegacyTaxExportView.fields.summary.value.fields.key.literals;
     expect(corrective(TaxSummaryKey.literals, legacy)).toEqual([
+      "deductions",
+      "tax_credits",
+      "child_benefit",
+      "tax_bonus",
+      "advances_paid",
+      "tax_balance",
       "vat_difference",
       "sh_storno_rows",
       "tax_difference",

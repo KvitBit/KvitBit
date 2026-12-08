@@ -65,6 +65,7 @@ import {
   epoContext,
   resolveTaxQuery,
   settleSubjectType,
+  withProfileDefaults,
 } from "./epo";
 import {
   type ExportRow,
@@ -378,8 +379,15 @@ const makeExportFile = (
   blobs: Context.Service.Shape<typeof BlobStorage>,
 ): ReportsImpl["exportFile"] =>
   Effect.fn("exportFile")(function* (caller: Caller, id) {
-    const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
+    const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+      caller,
+      "report.export",
+    );
     const row = yield* orUnavailable(liveExport(store, repo, workspaceId, id));
+    // Another Member may have started it: only a caller who could include the profile gets it.
+    if (row.includesTaxProfile && !can(workspaceCaller, "taxProfile.export")) {
+      return yield* ForbiddenError.make({ action: "taxProfile.export" });
+    }
     if (row.status !== "ready") {
       return yield* Conflict.make({ reason: "illegal_transition", detail: "export.not_ready" });
     }
@@ -427,6 +435,7 @@ const startExportAttempt = Effect.fnUntraced(function* (
     readyAt: null,
     expiresAt: null,
     sizeBytes: null,
+    includesTaxProfile: can(caller, "taxProfile.export"),
   };
   // A savepoint keeps the outer transaction usable after a one-running index clash.
   const inserted = yield* insertRunningExport(store, repo, row);
@@ -468,8 +477,23 @@ const readTaxData = Effect.fnUntraced(function* (
   const regimes = yield* source.taxRegimes(workspaceId);
   const taxpayer = yield* source.taxpayer(workspaceId);
   const incompleteExpenses = yearly ? yield* source.incompleteExpenses(workspaceId) : 0;
+  const taxProfile = yearly ? yield* source.taxProfile(workspaceId) : null;
   const filedOn = yield* today;
-  return { taxpayer, regimes, documents, expenses, incompleteExpenses, filedOn };
+  return { taxpayer, regimes, documents, expenses, incompleteExpenses, filedOn, taxProfile };
+});
+
+/** The return is built as if the Workspace had no Tax Profile, and says so. */
+const PROFILE_WITHHELD: TaxExportView["warnings"][number] = {
+  code: "dpfo_profile_withheld",
+  severity: "warning",
+};
+
+const withWarning = (
+  built: ReturnType<typeof buildTaxExport>,
+  warning: TaxExportView["warnings"][number],
+): ReturnType<typeof buildTaxExport> => ({
+  ...built,
+  view: { ...built.view, warnings: [...built.view.warnings, warning] },
 });
 
 const taxExport = Effect.fnUntraced(function* (
@@ -478,11 +502,20 @@ const taxExport = Effect.fnUntraced(function* (
   caller: Caller,
   q: TaxExportQuery,
 ) {
-  const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "report.export",
+  );
   const query = yield* resolveTaxQuery(q);
-  const data = yield* orUnavailable(store.transaction(readTaxData(source, workspaceId, query)));
+  const read = yield* orUnavailable(store.transaction(readTaxData(source, workspaceId, query)));
+  // The profile holds names, rodná čísla and health facts: `report.export` alone never shows it.
+  const withheld = read.taxProfile !== null && !can(workspaceCaller, "taxProfile.export");
+  const data = withheld ? { ...read, taxProfile: null } : read;
   const settled = yield* settleSubjectType(q, query, data.taxpayer);
-  return buildTaxExport(epoContext(settled, data));
+  const built = buildTaxExport(
+    epoContext(withProfileDefaults({ request: q, query: settled, profile: data.taxProfile }), data),
+  );
+  return withheld ? withWarning(built, PROFILE_WITHHELD) : built;
 });
 
 const XML_CONTENT_TYPE = "application/xml; charset=utf-8";

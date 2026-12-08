@@ -292,6 +292,10 @@ const endpointPolicies: EndpointPolicies = {
     adopt: write("contact.write", true),
     refresh: write("contact.write", true),
   },
+  taxProfile: {
+    get: read("workspace.settings"),
+    save: confirm("workspace.settings"),
+  },
 };
 
 export const httpEndpointPolicies = new Map<string, EndpointPolicy>(

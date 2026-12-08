@@ -1,6 +1,6 @@
 /**
  * DPFDP7 dodatečné (D) and dodatečné/opravné (E) returns: the whole return recalculated, plus
- * ř.78-80 (last known tax, tax found under §141 daňový řád = ř.77, their difference) and, when
+ * ř.78-80 (last known tax, tax found under §141 daňový řád = ř.77 or −ř.77a, their difference) and, when
  * a loss is involved, ř.81-83 for the loss (ř.82 = ř.61). EPO recalculates ř.79/80 once the
  * taxpayer completes the return there.
  */
@@ -20,7 +20,7 @@ const figures = (ctx: EpoContext, tax: DpfoTax) => {
   const lastLoss = whole(lastKnownLoss);
   return {
     lastTax,
-    taxDifference: BigDecimal.subtract(tax.afterCredits, lastTax),
+    taxDifference: BigDecimal.subtract(tax.finalTax, lastTax),
     lastLoss,
     lossDifference: BigDecimal.subtract(tax.loss, lastLoss),
     withLoss: lastKnownLoss > 0 || !BigDecimal.isZero(tax.loss),
@@ -40,7 +40,7 @@ const differenceAttrs = (ctx: EpoContext, tax: DpfoTax): ReadonlyArray<XmlAttr> 
   return [
     ...triggerAttrs(ctx),
     ["kc_pzdp", integerText(f.lastTax)],
-    ["kc_zjidp", integerText(tax.afterCredits)],
+    ["kc_zjidp", integerText(tax.finalTax)],
     ["kc_rozdil_dp", integerText(f.taxDifference)],
     ...loss,
   ];

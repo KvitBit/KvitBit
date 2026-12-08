@@ -75,6 +75,7 @@ import {
   scopePickerFromModel,
   settingsReads,
 } from "./state";
+import { viewTaxProfile } from "./tax-profile-view.etsx";
 import { viewNotificationsSection } from "./workspace-notifications-view.etsx";
 
 const visibleSettingsSections = (ctx: PageContext) =>
@@ -2246,6 +2247,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
 const sectionViews = {
   issuingEntity: viewIssuingEntity,
   taxRegime: viewTaxRegime,
+  taxProfile: viewTaxProfile,
   bankAccounts: viewBankAccounts,
   branding: viewBranding,
   numbering: viewNumbering,

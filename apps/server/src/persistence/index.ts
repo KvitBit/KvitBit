@@ -23,6 +23,7 @@ import { PriceListRepoSql } from "./repos/pricelist";
 import { PushDevicesRepoSql } from "./repos/pushDevices";
 import { RecurringRepoSql } from "./repos/recurring";
 import { ShareLinksRepoSql } from "./repos/sharelinks";
+import { TaxProfilesRepoSql } from "./repos/taxProfiles";
 import { UserDirectorySql } from "./repos/userDirectory";
 import { WorkspacesRepoSql } from "./repos/workspaces";
 import { WebhooksRepoSql } from "./repos/workspaceWebhooks";
@@ -47,6 +48,7 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   NotificationSettingsRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
+  TaxProfilesRepoSql,
 );
 
 export { PushDevicesRepoSql } from "./repos/pushDevices";

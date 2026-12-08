@@ -105,6 +105,8 @@ export const httpCoreCapabilities: Readonly<
   "AddressBooks.browse": ["addressBooks.browse"],
   "AddressBooks.adopt": ["addressBooks.adopt"],
   "AddressBooks.refresh": ["addressBooks.refresh"],
+  "TaxProfiles.get": ["taxProfile.get"],
+  "TaxProfiles.save": ["taxProfile.save"],
   "Inbox.list": ["notifications.list"],
   "Inbox.unreadCount": ["notifications.unreadCount"],
   "Inbox.markRead": ["notifications.markRead"],

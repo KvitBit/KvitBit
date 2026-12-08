@@ -11,6 +11,7 @@ import { notifications } from "./vi/notifications";
 import { publicScreens } from "./vi/public";
 import { records } from "./vi/records";
 import { settings } from "./vi/settings";
+import { taxProfile } from "./vi/taxProfile";
 
 /** Vietnamese catalog: exactly the keys of `en` (checked per section and as a whole). */
 export const vi = {
@@ -24,5 +25,6 @@ export const vi = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const satisfies LocaleSection<"vi", EnCatalog>;

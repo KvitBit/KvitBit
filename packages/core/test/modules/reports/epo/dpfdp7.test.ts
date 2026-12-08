@@ -57,6 +57,7 @@ const dpfo = (income: Income) =>
       expenses: d(income.expenses ?? "0"),
       incompleteExpenses: income.incomplete ?? 0,
     },
+    taxProfile: null,
   });
 
 const record = (xml: string, name: string) => EffectRecord.fromEntries(vety(xml, name)[0] ?? []);
@@ -306,6 +307,7 @@ describe("DPFDP7", () => {
       expenses,
       incompleteExpenses: 0,
       filedOn: IsoDate.make("2026-03-02"),
+      taxProfile: null,
     });
     const { xml, view } = buildTaxExport(ctx);
     expect(xsdErrors(xml, "DPFDP7")).toEqual([]);
