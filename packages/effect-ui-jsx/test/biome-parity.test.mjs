@@ -46,6 +46,9 @@ const rules = {
   "no-direct-process-env": "export const value = process['env'].NODE_ENV;",
   "no-known-value-widening": "export const data: object = { count: 1 };",
   "no-object-parameters": "export const id = (item: object) => item;",
+  "no-raw-transport": 'export const load = () => globalThis.fetch("/api");',
+  "no-transport-lookup":
+    'import * as Effect from "effect/Effect";\nexport const client = Effect.gen(function* () { return yield* Api.KvitbitApi; });',
   "no-repeated-computed-conditional-operand":
     "export const name = items[key] ? items[key].name : null;",
   "no-runtime-typeof": 'export const valid = typeof input === "string";',
