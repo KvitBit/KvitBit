@@ -1,4 +1,4 @@
-import { describeError, type UiError } from "@kvitbit/ui-port/api";
+import type { UiError } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -8,6 +8,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
+import { authErrorText } from "../auth/auth-error-text";
 import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
 import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { runFeatureEffect } from "../ui-effect";
@@ -44,7 +45,7 @@ function useAccountFeedback(auth: AuthClient) {
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const reportError = useCallback(
-    (error: UiError) => setErrorBanner(text(describeError(error).text)),
+    (error: UiError) => setErrorBanner(text(authErrorText(error))),
     [text],
   );
 
