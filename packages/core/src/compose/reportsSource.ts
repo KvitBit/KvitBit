@@ -90,6 +90,11 @@ const relatedDocument = (
     : Effect.succeed(found);
 };
 
+const correctedRef = (corrected: DocumentRecord | null): ReportDocument["corrects"] =>
+  corrected === null
+    ? null
+    : { id: corrected.id, number: corrected.number, gross: corrected.totals.gross.amount };
+
 const toReportDocument = (
   row: Reportable,
   related: ReadonlyMap<DocumentId, DocumentRecord>,
@@ -103,10 +108,11 @@ const toReportDocument = (
     const corrects = Option.getOrUndefined(
       EffectArray.findFirst(row.links, (l) => l.relation === "corrects"),
     );
-    const correctsKind: DocumentKind | null =
+    const corrected =
       row.kind === "credit_note" && corrects !== undefined
-        ? (yield* relatedDocument(related, row, corrects.id, "corrects")).kind
+        ? yield* relatedDocument(related, row, corrects.id, "corrects")
         : null;
+    const correctsKind: DocumentKind | null = corrected?.kind ?? null;
     const ptds = new Set<DocumentId>();
     for (const target of unique(deducted([row]))) {
       const doc = yield* relatedDocument(related, row, target, "deducts");
@@ -123,6 +129,12 @@ const toReportDocument = (
       status: row.status,
       number: row.number,
       contact: { id: row.contactId, name: row.contact.name },
+      counterparty: {
+        dic: row.contact.dic,
+        ico: row.contact.ico,
+        country: row.contact.address.country,
+      },
+      corrects: correctedRef(corrected),
       currency: row.currency,
       issuedOn: row.issuedOn,
       taxPoint: reportTaxPoint(row),
@@ -139,7 +151,10 @@ const toReportExpense = (workspaceId: WorkspaceId, e: ExpenseRecord): ReportExpe
   id: e.id,
   workspaceId,
   supplierDocumentNumber: e.supplierDocumentNumber,
-  supplier: e.supplier === null ? null : { contactId: e.supplier.contactId, name: e.supplier.name },
+  supplier:
+    e.supplier === null
+      ? null
+      : { contactId: e.supplier.contactId, name: e.supplier.name, dic: e.supplier.dic },
   category: e.category,
   tags: e.tags,
   issuedOn: e.issuedOn,
@@ -381,6 +396,26 @@ export const ReportsSourceLive: Layer.Layer<
         expenseRecords.incompleteCount(workspaceId),
       ),
       taxRegimes,
+      taxpayer: makeTaxpayer(workspacesRepo),
     });
   }),
 );
+
+const makeTaxpayer =
+  (workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>): ReportsSourceShape["taxpayer"] =>
+  (workspaceId) =>
+    workspacesRepo.getWorkspace(workspaceId).pipe(
+      Effect.map(({ issuingEntity: e }) => ({
+        name: e.name,
+        legalForm: e.legalForm,
+        ico: e.ico,
+        dic: e.dic,
+        street: e.address.street,
+        city: e.address.city,
+        postalCode: e.address.postalCode,
+        country: e.address.country,
+        email: e.email,
+        phone: e.phone,
+      })),
+      Effect.catchTag("NotFound", () => Effect.succeed(null)),
+    );

@@ -99,6 +99,150 @@ export const ExportJobView = Schema.Struct({
 });
 export type ExportJobView = typeof ExportJobView.Type;
 
+// Tax exports (Finanční správa EPO XML) --------------------------------------------------------
+
+/** EPO structure codes Reports exports: VAT return, control statement, EC sales list, DPFO. */
+export const TaxForm = Schema.Literals(["DPHDP3", "DPHKH1", "DPHSHV", "DPFDP7"]);
+export type TaxForm = typeof TaxForm.Type;
+
+/** Regional tax offices (`c_ufo`, krajské finanční úřady 451-464). */
+export const TaxOfficeCode = Schema.Literals([
+  "451",
+  "452",
+  "453",
+  "454",
+  "455",
+  "456",
+  "457",
+  "458",
+  "459",
+  "460",
+  "461",
+  "462",
+  "463",
+  "464",
+]);
+export type TaxOfficeCode = typeof TaxOfficeCode.Type;
+
+/** `typ_ds`: F natural person, P legal person. */
+export const TaxSubjectType = Schema.Literals(["F", "P"]);
+export type TaxSubjectType = typeof TaxSubjectType.Type;
+
+/**
+ * Filing type as each form codes it. DPHDP3 and DPFDP7: B řádné, O opravné, D dodatečné,
+ * E dodatečné opravné. DPHKH1: B, O, N následné, E. DPHSHV: R souhrnné, N následné.
+ */
+export const TaxFilingType = Schema.Literals(["B", "O", "D", "E", "N", "R"]);
+export type TaxFilingType = typeof TaxFilingType.Type;
+
+/** DPFDP7 §7 expenses: a flat-rate percentage (with its statutory cap) or actual expenses. */
+export const IncomeExpenseMode = Schema.Literals([
+  "flat_80",
+  "flat_60",
+  "flat_40",
+  "flat_30",
+  "actual",
+]);
+export type IncomeExpenseMode = typeof IncomeExpenseMode.Type;
+
+/**
+ * One tax export request. VAT forms take `month` or `quarter` (exactly one); DPFDP7 takes the
+ * year only. Omitted options default per form (core-ports 4.9 tax exports).
+ */
+export const TaxExportQuery = Schema.Struct({
+  form: TaxForm,
+  year: Schema.Int,
+  month: Schema.optional(Schema.Int),
+  quarter: Schema.optional(Schema.Int),
+  office: TaxOfficeCode,
+  /** `c_pracufo`, the territorial workplace (4 digits). */
+  workplace: Schema.optional(Schema.String),
+  subjectType: Schema.optional(TaxSubjectType),
+  filingType: Schema.optional(TaxFilingType),
+  expenseMode: Schema.optional(IncomeExpenseMode),
+});
+export type TaxExportQuery = typeof TaxExportQuery.Type;
+
+export const TaxExportWarningCode = Schema.Literals([
+  "missing_taxpayer_dic", // VetaP needs the Issuing Entity's DIČ
+  "not_vat_payer", // the Tax Regime in the period does not file this VAT form
+  "missing_counterparty_dic", // KH: a document over 10,000 CZK whose counterparty has no DIČ
+  "reverse_charge_code_assumed", // KH A1/B1: kod_pred_pl defaulted, check it in EPO
+  "missing_supplier_document_number", // KH: an Expense without the supplier's number
+  "missing_eu_vat_id", // SH: an EU supply whose buyer has no VAT ID, left out
+  "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only
+  "dpfo_accrual_basis", // §7 income counted by issue date, not by payment
+  "flat_rate_cap_applied", // flat-rate expenses hit the statutory cap
+  "incomplete_expenses", // incomplete Expenses are left out
+  "no_activity", // nothing to report in the period
+]);
+export type TaxExportWarningCode = typeof TaxExportWarningCode.Type;
+
+/** `error` blocks the download (the file would be rejected); the rest are advisory. */
+export const TaxExportWarning = Schema.Struct({
+  code: TaxExportWarningCode,
+  severity: Schema.Literals(["error", "warning", "info"]),
+  /** The document or Expense it concerns (number, else id), when it concerns one. */
+  subject: Schema.optional(Schema.String),
+  amount: Schema.optional(Money),
+  count: Schema.optional(Schema.Int),
+});
+export type TaxExportWarning = typeof TaxExportWarning.Type;
+
+export const TaxSummaryKey = Schema.Literals([
+  // DPHDP3
+  "output_vat",
+  "input_vat",
+  "vat_payable",
+  "excess_deduction",
+  // DPHKH1
+  "kh_a1_rows",
+  "kh_a2_rows",
+  "kh_a4_rows",
+  "kh_a5_base",
+  "kh_b1_rows",
+  "kh_b2_rows",
+  "kh_b3_base",
+  // DPHSHV
+  "sh_rows",
+  "sh_goods",
+  "sh_services",
+  // DPFDP7
+  "income",
+  "expenses",
+  "tax_base",
+  "tax_base_rounded",
+  "tax",
+  "tax_after_credits",
+]);
+export type TaxSummaryKey = typeof TaxSummaryKey.Type;
+
+/** A headline figure: an amount (CZK) or a row count. */
+export const TaxSummaryLine = Schema.Struct({
+  key: TaxSummaryKey,
+  amount: Schema.optional(Money),
+  count: Schema.optional(Schema.Int),
+});
+export type TaxSummaryLine = typeof TaxSummaryLine.Type;
+
+export const TaxExportView = Schema.Struct({
+  form: TaxForm,
+  period: Schema.Struct({
+    year: Schema.Int,
+    month: Schema.NullOr(Schema.Int),
+    quarter: Schema.NullOr(Schema.Int),
+    from: IsoDate,
+    to: IsoDate,
+  }),
+  /** `<FORM>-<period>.xml`, e.g. `DPHDP3-2026-11.xml`, `DPHKH1-2026-Q3.xml`, `DPFDP7-2025.xml`. */
+  filename: Schema.String,
+  summary: Schema.Array(TaxSummaryLine),
+  warnings: Schema.Array(TaxExportWarning),
+  /** True when a warning has severity `error`; the file download then fails Invalid. */
+  blocked: Schema.Boolean,
+});
+export type TaxExportView = typeof TaxExportView.Type;
+
 export class Reports extends Context.Service<
   Reports,
   {
@@ -116,6 +260,19 @@ export class Reports extends Context.Service<
       caller: Caller,
       period: ReportPeriod,
     ) => Effect.Effect<DashboardView, Invalid | Unavailable | Forbidden>;
+    /** Tax export preview: headline figures and warnings for one EPO form (report.export). */
+    readonly taxExportPreview: (
+      caller: Caller,
+      q: TaxExportQuery,
+    ) => Effect.Effect<TaxExportView, Invalid | Unavailable | Forbidden>;
+    /**
+     * The EPO XML file (UTF-8, `application/xml`) for MOJE daně "Načíst ze souboru"
+     * (report.export). Invalid{tax_export.blocked} when the preview has an `error` warning.
+     */
+    readonly taxExportFile: (
+      caller: Caller,
+      q: TaxExportQuery,
+    ) => Effect.Effect<FileDownload, Invalid | Unavailable | Forbidden>;
     /** CNB fixing for a currency on a date, through the fx_fixings cache (report.run). */
     readonly fxRate: (
       caller: Caller,

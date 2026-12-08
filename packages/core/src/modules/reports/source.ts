@@ -27,6 +27,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import { StoreUnavailable } from "../../store/CoreStore";
 
@@ -48,6 +49,14 @@ export interface ReportDocument {
   readonly status: "issued" | "cancelled";
   readonly number: string | null;
   readonly contact: { readonly id: ContactId | null; readonly name: string };
+  /** The buyer's tax identity as printed on the document (KH, SH). */
+  readonly counterparty: ReportCounterparty;
+  /** Credit Notes: the corrected document (its gross in the shared currency); null otherwise. */
+  readonly corrects: {
+    readonly id: DocumentId;
+    readonly number: string | null;
+    readonly gross: BigDecimal.BigDecimal;
+  } | null;
   readonly currency: CurrencyCode;
   readonly issuedOn: IsoDate;
   /** DUZP; null for a Proforma (not a tax document). */
@@ -73,6 +82,27 @@ export interface ReportDocument {
   readonly outstanding: BigDecimal.BigDecimal;
 }
 
+/** A counterparty's tax identity: DIČ or EU VAT ID as entered, IČO, ISO 3166-1 alpha-2 country. */
+export interface ReportCounterparty {
+  readonly dic: string | null;
+  readonly ico: string | null;
+  readonly country: string;
+}
+
+/** The Issuing Entity as tax forms identify the taxpayer (EPO `VetaP`). */
+export interface ReportTaxpayer {
+  readonly name: string;
+  readonly legalForm: string | null;
+  readonly ico: string | null;
+  readonly dic: string | null;
+  readonly street: string | null;
+  readonly city: string | null;
+  readonly postalCode: string | null;
+  readonly country: string;
+  readonly email: string | null;
+  readonly phone: string | null;
+}
+
 export interface ReportPayment {
   readonly id: PaymentId;
   readonly workspaceId: WorkspaceId;
@@ -90,7 +120,12 @@ export interface ReportExpense {
   readonly id: ExpenseId;
   readonly workspaceId: WorkspaceId;
   readonly supplierDocumentNumber: string | null;
-  readonly supplier: { readonly contactId: ContactId | null; readonly name: string | null } | null;
+  readonly supplier: {
+    readonly contactId: ContactId | null;
+    readonly name: string | null;
+    /** DIČ or EU VAT ID as entered on the Expense. */
+    readonly dic: string | null;
+  } | null;
   readonly category: string | null;
   readonly tags: ReadonlyArray<string>;
   readonly issuedOn: IsoDate;
@@ -159,6 +194,10 @@ export interface ReportsSourceShape {
   readonly taxRegimes: (
     workspaceId: WorkspaceId,
   ) => Effect.Effect<ReadonlyArray<TaxRegimePeriod>, StoreUnavailable>;
+  /** The Issuing Entity; null for an unknown Workspace. */
+  readonly taxpayer: (
+    workspaceId: WorkspaceId,
+  ) => Effect.Effect<ReportTaxpayer | null, StoreUnavailable>;
 }
 
 export interface TaxRegimePeriod {
@@ -182,6 +221,7 @@ export interface ReportsSourceData {
     readonly id: ExpenseId;
   }>;
   readonly taxRegimes: ReadonlyArray<TaxRegimePeriod & { readonly workspaceId: WorkspaceId }>;
+  readonly taxpayers: ReadonlyArray<ReportTaxpayer & { readonly workspaceId: WorkspaceId }>;
 }
 
 const EMPTY: ReportsSourceData = {
@@ -191,6 +231,7 @@ const EMPTY: ReportsSourceData = {
   expenses: [],
   incompleteExpenses: [],
   taxRegimes: [],
+  taxpayers: [],
 };
 
 const inRange = (date: IsoDate | null, range: DateRange) =>
@@ -221,6 +262,7 @@ const makeFake = Effect.gen(function* () {
         expenses: [...d.expenses, ...(rows.expenses ?? [])],
         incompleteExpenses: [...d.incompleteExpenses, ...(rows.incompleteExpenses ?? [])],
         taxRegimes: [...d.taxRegimes, ...(rows.taxRegimes ?? [])],
+        taxpayers: [...d.taxpayers, ...(rows.taxpayers ?? [])],
       })),
   };
 });
@@ -276,13 +318,8 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
             EffectArray.filter(d.incompleteExpenses, (row) => row.workspaceId === workspaceId)
               .length,
         ),
-      taxRegimes: (workspaceId) =>
-        read((d) =>
-          EffectArray.map(
-            EffectArray.filter(d.taxRegimes, (row) => row.workspaceId === workspaceId),
-            ({ effectiveFrom, regime }) => ({ effectiveFrom, regime }),
-          ),
-        ),
+      taxRegimes: (workspaceId) => read((d) => taxRegimesOf(d.taxRegimes, workspaceId)),
+      taxpayer: (workspaceId) => read((d) => taxpayerOf(d.taxpayers, workspaceId)),
     };
   }),
 ).pipe(Layer.provideMerge(Layer.effect(ReportsSourceFake, makeFake)));
@@ -302,4 +339,25 @@ const recentActivityRows = (
       .sort(compareActivity)
       .slice(0, limit),
     ({ id, kind, at, document }) => ({ id, kind, at, document }),
+  );
+
+const taxRegimesOf = (
+  rows: ReportsSourceData["taxRegimes"],
+  workspaceId: WorkspaceId,
+): ReadonlyArray<TaxRegimePeriod> =>
+  EffectArray.map(
+    EffectArray.filter(rows, (row) => row.workspaceId === workspaceId),
+    ({ effectiveFrom, regime }) => ({ effectiveFrom, regime }),
+  );
+
+const taxpayerOf = (
+  rows: ReportsSourceData["taxpayers"],
+  workspaceId: WorkspaceId,
+): ReportTaxpayer | null =>
+  Option.match(
+    EffectArray.findLast(rows, (t) => t.workspaceId === workspaceId),
+    {
+      onNone: () => null,
+      onSome: ({ workspaceId: _, ...taxpayer }): ReportTaxpayer => taxpayer,
+    },
   );
