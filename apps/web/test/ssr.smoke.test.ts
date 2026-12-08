@@ -18,6 +18,9 @@ import { renderSsrEffect } from "../src/entry-server";
 import { anonymous, mainText, renderPath, signedIn, WS } from "./support";
 
 const LOCALES = I18n.LOCALES;
+// The bundler fingerprints brand URLs, so match each master's file name.
+const MARK_LIGHT_SRC = /class="kb-only-light" src="[^"]*\/kvitbit-mark-light[^"/]*\.svg"/;
+const MARK_DARK_SRC = /class="kb-only-dark" src="[^"]*\/kvitbit-mark-dark[^"/]*\.svg"/;
 
 interface RouteCase {
   readonly name: string;
@@ -114,8 +117,8 @@ describe("server render smoke (all route groups × every locale)", () => {
     });
 
     for (const html of [workspaceHtml, publicHtml]) {
-      expect(html).toContain('class="kb-only-light" src="/assets/brand/kvitbit-mark-light.svg"');
-      expect(html).toContain('class="kb-only-dark" src="/assets/brand/kvitbit-mark-dark.svg"');
+      expect(html).toMatch(MARK_LIGHT_SRC);
+      expect(html).toMatch(MARK_DARK_SRC);
       expect(html).not.toContain("kvitbit-mark-current-");
     }
   });
