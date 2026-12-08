@@ -49,10 +49,12 @@ export const useInsetPadding = (spec: InsetPaddingSpec): InsetPadding =>
   insetPadding({ ...spec, insets: useWindowInsets() });
 
 /**
- * Spread on every RN `Modal`: Android then draws the modal window under the status and navigation
- * bars, as iOS does, so the window insets from `useSafeAreaInsets` apply inside it on both.
+ * Spread on every RN `Modal`. Android draws the modal under the system bars as iOS does (RN 0.88
+ * forces this when edge-to-edge is on), so `useWindowInsets` padding applies on both. iOS Modals
+ * default to portrait only, which would rotate a modal opened in landscape.
  */
-export const EDGE_TO_EDGE_MODAL = {
+export const FULL_WINDOW_MODAL = {
   statusBarTranslucent: true,
   navigationBarTranslucent: true,
+  supportedOrientations: ["portrait", "portrait-upside-down", "landscape-left", "landscape-right"],
 } as const;

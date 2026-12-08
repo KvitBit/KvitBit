@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, useEffect } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
@@ -13,7 +13,11 @@ import { type OverlayObstruction, ReportObstructionContext } from "../../ui/over
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 
-mock.module("expo-router", () => expoRouterStandIn());
+mock.module("expo-router", () => ({
+  ...expoRouterStandIn(),
+  // The pane renders on a focused workspace screen.
+  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+}));
 
 const { AdaptiveWorkspaceNav } = await import("./adaptive-nav");
 

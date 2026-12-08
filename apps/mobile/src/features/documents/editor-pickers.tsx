@@ -7,7 +7,7 @@ import { Modal, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
 import { Button, EmptyState, ListRow, Text, TextField } from "../../ui";
-import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import type { ContactOption, PriceListOption } from "./codecs";
 import { applyContactDefaults, applyPriceListItem, type EditorDraft } from "./editor-model";
 import type { EditorReferences } from "./editor-references";
@@ -39,7 +39,7 @@ function PickerModal<T>(props: {
       visible={props.visible}
       animationType="fade"
       onRequestClose={props.onClose}
-      {...EDGE_TO_EDGE_MODAL}
+      {...FULL_WINDOW_MODAL}
     >
       <View
         className="flex-1 items-center justify-center"

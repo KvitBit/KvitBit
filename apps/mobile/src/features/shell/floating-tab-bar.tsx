@@ -18,7 +18,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import type { IconComponent } from "../../ui/icon";
-import { useOverlayObstruction } from "../../ui/overlay-context";
+import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { Text } from "../../ui/text";
 import { textStyle } from "../../ui/text-style";

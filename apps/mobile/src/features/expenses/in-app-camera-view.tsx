@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal, StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, IconButton } from "../../ui";
-import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import { runFeatureEffect } from "../ui-effect";
 import {
   attachCameraHost,
@@ -34,12 +34,7 @@ export function InAppCameraModal({ request }: { readonly request: PhotoRequest }
     runFeatureEffect(capturePhoto(request, camera.current));
   };
   return (
-    <Modal
-      visible
-      animationType="slide"
-      onRequestClose={() => finish(null)}
-      {...EDGE_TO_EDGE_MODAL}
-    >
+    <Modal visible animationType="slide" onRequestClose={() => finish(null)} {...FULL_WINDOW_MODAL}>
       <View className="flex-1 bg-black">
         <View className="flex-1">
           <CameraView

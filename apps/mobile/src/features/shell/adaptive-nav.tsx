@@ -22,7 +22,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import { Badge, type IconComponent, Text } from "../../ui";
-import { useOverlayObstruction } from "../../ui/overlay-context";
+import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useCaptureQueueSummary } from "../expenses/use-expense-capture";
@@ -315,7 +315,7 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
   return (
     <SafeAreaView
       edges={["top", "left", "bottom"]}
-      className="border-r border-outline-variant bg-surface-container-low"
+      className="shrink-0 border-r border-outline-variant bg-surface-container-low"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       {mode === "rail" ? <NavigationRail {...paneProps} /> : <NavigationDrawer {...paneProps} />}

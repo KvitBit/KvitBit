@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import { createContext, useCallback, useContext, useEffect, useId } from "react";
+import { createContext, useCallback, useContext, useId } from "react";
 import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-context";
 import { space } from "./tokens";
 
@@ -51,15 +51,6 @@ export const useReportObstruction = (): ((obstruction: OverlayObstruction | unde
   const id = useId();
   const report = useContext(ReportObstructionContext);
   return useCallback((obstruction) => report(id, obstruction), [id, report]);
-};
-
-/** Keeps bottom toasts and banners clear of `obstruction` while the caller is mounted. */
-export const useOverlayObstruction = ({ bottom, left }: OverlayObstruction): void => {
-  const report = useReportObstruction();
-  useEffect(() => {
-    report({ bottom, left });
-    return () => report(undefined);
-  }, [report, bottom, left]);
 };
 
 /** Places a bottom toast or banner 16 dp above the system bar or covering chrome, inside the side insets and right of the navigation pane. */

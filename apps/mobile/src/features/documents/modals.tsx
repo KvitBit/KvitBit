@@ -34,7 +34,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
-import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import {
   decimalToInputString,
   type LineItemView,
@@ -69,7 +69,7 @@ function DialogShell(props: {
       visible={props.visible}
       animationType="fade"
       onRequestClose={props.onClose}
-      {...EDGE_TO_EDGE_MODAL}
+      {...FULL_WINDOW_MODAL}
     >
       <View
         className="flex-1 items-center justify-center"

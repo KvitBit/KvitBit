@@ -19,7 +19,7 @@ import {
   ReportObstructionContext,
   useBottomOverlayPlacement,
 } from "./overlay-context";
-import { EDGE_TO_EDGE_MODAL, insetPadding, useWindowInsets } from "./safe-area";
+import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "./safe-area";
 import { Text } from "./text";
 
 interface ToastState {
@@ -35,6 +35,12 @@ const withReport = (
   id: string,
   obstruction: OverlayObstruction | undefined,
 ): ReadonlyMap<string, OverlayObstruction> => {
+  const current = reports.get(id);
+  const same =
+    obstruction === undefined
+      ? current === undefined
+      : current?.bottom === obstruction.bottom && current.left === obstruction.left;
+  if (same) return reports;
   const next = new Map(reports);
   if (obstruction === undefined) next.delete(id);
   else next.set(id, obstruction);
@@ -136,7 +142,7 @@ function ConfirmDialog(props: {
   const { dialog, onClose } = props;
   return (
     <Modal
-      {...EDGE_TO_EDGE_MODAL}
+      {...FULL_WINDOW_MODAL}
       transparent
       visible={dialog !== null}
       animationType="fade"

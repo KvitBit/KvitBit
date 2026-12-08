@@ -7,7 +7,7 @@ import { useTheme } from "../theme/theme-provider";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
-import { EDGE_TO_EDGE_MODAL, insetPadding, useWindowInsets } from "./safe-area";
+import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -154,7 +154,7 @@ export function FilterSheet(props: {
       visible={props.visible}
       animationType={bottom ? "slide" : "fade"}
       onRequestClose={props.onClose}
-      {...EDGE_TO_EDGE_MODAL}
+      {...FULL_WINDOW_MODAL}
     >
       <View
         className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center")}

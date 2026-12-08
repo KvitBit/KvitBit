@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { FileText, House, Menu, Receipt } from "lucide-react-native";
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, useEffect } from "react";
 import { BackHandler } from "react-native";
 import { hrefOf } from "../../navigation/routes";
 import { clientRoot } from "../../testing/client-root";
@@ -26,6 +26,8 @@ import {
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
+  // The dock renders on a focused workspace screen.
+  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
   router: {
     back: () => undefined,
     canGoBack: () => false,

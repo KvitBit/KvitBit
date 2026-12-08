@@ -1,12 +1,12 @@
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
 import { IconButton } from "./button";
-import { useReportObstruction } from "./overlay-context";
+import { useOverlayObstruction } from "./overlay-obstruction";
 import { cn } from "./styles";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
@@ -117,6 +117,7 @@ function ScreenBody(
     readonly pad: { readonly paddingBottom: number } | undefined;
   },
 ) {
+  // A self-scrolling list ends above the system bar here; it does not scroll under it.
   if (props.scroll === false) {
     return (
       <View className="flex-1" style={props.pad}>
@@ -153,15 +154,9 @@ function ScreenFooter(props: {
   readonly children: ReactNode;
   readonly pad: { readonly paddingBottom: number };
 }) {
-  const report = useReportObstruction();
   const [height, setHeight] = useState(0);
   // The screen ends at the window bottom, so the footer reaches up by its own height.
-  useFocusEffect(
-    useCallback(() => {
-      report({ bottom: height, left: 0 });
-      return () => report(undefined);
-    }, [report, height]),
-  );
+  useOverlayObstruction({ bottom: height, left: 0 });
   return (
     <View
       className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3"

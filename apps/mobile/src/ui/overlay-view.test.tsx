@@ -3,20 +3,25 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
-import { act, type ReactNode, useEffect } from "react";
+import { act, createContext, type ReactNode, useContext, useEffect } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clientRoot } from "../testing/client-root";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
 
-// The rendered screen counts as focused: focus effects run on mount and clean up on unmount.
+// Focus effects run while `Focused` is true (the default) and clean up on blur or unmount.
+const Focused = createContext<boolean>(true);
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
-  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+  useFocusEffect: (effect: () => undefined | (() => void)) => {
+    const focused = useContext(Focused);
+    useEffect(() => (focused === true ? effect() : undefined), [effect, focused]);
+  },
 }));
 
 const { OverlayProvider } = await import("./overlay-view");
-const { useOverlay, useOverlayObstruction } = await import("./overlay-context");
+const { useOverlay } = await import("./overlay-context");
+const { useOverlayObstruction } = await import("./overlay-obstruction");
 const { Screen } = await import("./screen");
 const { Text } = await import("./text");
 
@@ -87,6 +92,21 @@ describe("OverlayProvider toast placement", () => {
     expect(toastStyle()).toEqual({ bottom: 50, left: 60, right: 75 });
   });
 
+  test("stops counting chrome whose screen loses focus while it stays mounted", async () => {
+    const chrome = (focused: boolean) => (
+      <Focused.Provider value={focused}>
+        <Chrome bottom={102} left={124} />
+      </Focused.Provider>
+    );
+    await mount(chrome(true));
+    expect(toastStyle()).toEqual({ bottom: 118, left: 140, right: 75 });
+    await mount(chrome(false));
+    expect(toastStyle()).toEqual({ bottom: 50, left: 60, right: 75 });
+    await mount(chrome(true));
+    expect(toastStyle()).toEqual({ bottom: 118, left: 140, right: 75 });
+    await mount(null);
+  });
+
   test("lifts the toast above the focused screen's pinned footer until the screen goes", async () => {
     await mount(
       <Screen title="Capture receipt" footer={<Text>Upload</Text>}>
@@ -120,6 +140,10 @@ describe("OverlayProvider confirm dialog", () => {
     expect(modal === undefined ? undefined : reactProp(modal, "statusBarTranslucent")).toBe(true);
     expect(modal === undefined ? undefined : reactProp(modal, "navigationBarTranslucent")).toBe(
       true,
+    );
+    // iOS would otherwise rotate a dialog opened in landscape back to portrait.
+    expect(modal === undefined ? undefined : reactProp(modal, "supportedOrientations")).toContain(
+      "landscape-left",
     );
     const backdrop = Option.getOrUndefined(Arr.head(Arr.fromIterable(modal?.children ?? [])));
     expect(backdrop === undefined ? undefined : reactProp(backdrop, "style")).toMatchObject({

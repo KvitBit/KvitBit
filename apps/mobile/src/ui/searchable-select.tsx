@@ -15,7 +15,7 @@ import { Button } from "./button";
 import type { Choice } from "./controls";
 import { TextField } from "./field";
 import { Icon } from "./icon";
-import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "./safe-area";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "./safe-area";
 import { fieldBoxVariants } from "./styles";
 import { EmptyState, ListRow } from "./surface";
 import { Text } from "./text";
@@ -183,7 +183,7 @@ function OptionsModal(props: {
       visible={props.visible}
       animationType="fade"
       onRequestClose={props.onClose}
-      {...EDGE_TO_EDGE_MODAL}
+      {...FULL_WINDOW_MODAL}
     >
       <View
         className="flex-1 items-center justify-center"

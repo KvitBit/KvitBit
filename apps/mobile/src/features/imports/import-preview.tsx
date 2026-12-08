@@ -12,7 +12,7 @@ import { useState } from "react";
 import { Modal, ScrollView, Switch, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Banner, Button, Card, Text } from "../../ui";
-import { EDGE_TO_EDGE_MODAL, insetPadding, useWindowInsets } from "../../ui/safe-area";
+import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { importCategories, type useImportWizard } from "./use-import";
 
 const previewCounts = (
@@ -64,7 +64,7 @@ export function ImportDetailsSheet({
   const notices = Arr.filter(warnings, (warning) => !isSkippedImportItem(warning));
   const insets = useWindowInsets();
   return (
-    <Modal animationType="slide" transparent onRequestClose={onClose} {...EDGE_TO_EDGE_MODAL}>
+    <Modal animationType="slide" transparent onRequestClose={onClose} {...FULL_WINDOW_MODAL}>
       <View
         className="flex-1 justify-end bg-black/40"
         style={insetPadding({ insets, base: 0, edges: ["top"] })}
