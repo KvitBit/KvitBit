@@ -1,7 +1,5 @@
-import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import type { ReleaseLedger, ReleaseManifest } from "./ledger";
 import type { ReleasePorts } from "./orchestrator";
 import { failure } from "./support";
@@ -30,19 +28,25 @@ export const requireRollbackFloor = Effect.fn(function* (
   }
 });
 
-const requireSoak = Effect.fn(function* (ledger: ReleaseLedger, prerequisite: string) {
+// A soaked release containing the prerequisite (itself or a descendant) satisfies the soak.
+// An ancestry lookup that fails (e.g. a history SHA missing locally) skips that release.
+const requireSoak = Effect.fn(function* (
+  ports: ReleasePorts,
+  ledger: ReleaseLedger,
+  prerequisite: string,
+) {
   const now = yield* Clock.currentTimeMillis;
-  const promoted = Arr.findFirst(
-    [ledger.lkgManifest, ...ledger.history],
-    (release) =>
-      release.sourceSha === prerequisite &&
-      now - (ledger.promotedAt?.[release.releaseId] ?? now) >= soakMillis,
-  );
-  if (Option.isNone(promoted)) {
-    return yield* failure(
-      `Contraction prerequisite ${prerequisite} needs 24 hours after production promotion`,
+  for (const release of [ledger.lkgManifest, ...ledger.history]) {
+    const promotedAt = ledger.promotedAt?.[release.releaseId];
+    if (promotedAt === undefined || now - promotedAt < soakMillis) continue;
+    const contains = yield* meetsRollbackFloor(ports, release, prerequisite).pipe(
+      Effect.orElseSucceed(() => false),
     );
+    if (contains) return;
   }
+  return yield* failure(
+    `Contraction prerequisite ${prerequisite} needs 24 hours after production promotion`,
+  );
 });
 
 const advanceFloor = Effect.fn(function* (
@@ -65,7 +69,7 @@ export const preflightContractions = Effect.fn(function* (
 ) {
   let floor = ledger.minRollbackSourceSha;
   for (const prerequisite of prerequisites) {
-    if (!forceContract) yield* requireSoak(ledger, prerequisite);
+    if (!forceContract) yield* requireSoak(ports, ledger, prerequisite);
     floor = yield* advanceFloor(ports, floor, prerequisite);
   }
   yield* requireRollbackFloor(ports, candidate, floor);
