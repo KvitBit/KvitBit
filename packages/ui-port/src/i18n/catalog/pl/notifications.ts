@@ -55,7 +55,7 @@ export const notifications = {
 
   "account.notifications.title": "Powiadomienia",
   "account.notifications.intro":
-    "Wybierz, jak Kvitbit ma cię informować o zdarzeniach w twoich przestrzeniach roboczych.",
+    "Wybierz, jak Kvitbit ma Cię informować o zdarzeniach w Twoich przestrzeniach roboczych.",
   "account.notifications.channel.email": "E-mail",
   "account.notifications.channel.in_app": "W aplikacji",
   "account.notifications.mandatory": "Zawsze włączone",

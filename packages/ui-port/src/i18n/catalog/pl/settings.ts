@@ -119,7 +119,7 @@ export const settings = {
   "settings.team.removeBody": "Natychmiast straci dostęp do tej przestrzeni roboczej.",
   "settings.team.leave": "Opuść przestrzeń roboczą",
   "settings.team.leaveTitle": "Opuścić przestrzeń {workspace}?",
-  "settings.team.leaveBody": "Stracisz dostęp, dopóki ktoś nie zaprosi cię ponownie.",
+  "settings.team.leaveBody": "Stracisz dostęp, dopóki ktoś nie zaprosi Cię ponownie.",
   "settings.team.lastOwner": "Przestrzeń robocza musi mieć właściciela. Najpierw przekaż własność.",
   "settings.team.you": "Ty",
   "settings.team.invitedBy": "Zaprasza: {name}",
@@ -141,7 +141,7 @@ export const settings = {
 
   "settings.apiKeys.title": "Klucze API",
   "settings.apiKeys.intro":
-    "Klucze API pozwalają skryptom i integracjom działać w twoim imieniu w granicach wybranych uprawnień.",
+    "Klucze API pozwalają skryptom i integracjom działać w Twoim imieniu w granicach wybranych uprawnień.",
   "settings.apiKeys.create": "Utwórz klucz API",
   "settings.apiKeys.name": "Nazwa klucza",
   "settings.apiKeys.expiry": "Wygasa",
@@ -232,7 +232,7 @@ export const settings = {
   "account.security.noPasskeys":
     "Brak kluczy dostępu. Klucze dostępu pozwalają logować się bez hasła.",
   "account.security.removePasskeyTitle": "Usunąć klucz {name}?",
-  "account.security.lastMethod": "To twoja jedyna metoda logowania, więc nie można jej usunąć.",
+  "account.security.lastMethod": "To Twoja jedyna metoda logowania, więc nie można jej usunąć.",
   "account.security.changePassword": "Zmień hasło",
   "account.security.currentPassword": "Obecne hasło",
   "account.security.newPassword": "Nowe hasło",

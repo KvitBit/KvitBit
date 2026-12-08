@@ -91,7 +91,7 @@ export const documents = {
     "Kurs ČNB {rate} CZK za {quantity} {currency}, obowiązujący w dniu {date}",
   "documents.editor.fx.manual": "Wpisz kurs ręcznie",
   "documents.editor.fx.rate": "Kurs (CZK)",
-  "documents.editor.fx.quantity": "Za jednostek",
+  "documents.editor.fx.quantity": "Liczba jednostek",
   "documents.editor.fx.unavailable":
     "Kurs ČNB na ten dzień nie jest jeszcze dostępny. Wpisz go ręcznie lub spróbuj później.",
   "documents.editor.fx.loading": "Wczytywanie kursu ČNB…",
@@ -206,7 +206,8 @@ export const documents = {
   "documents.creditNote.reason": "Przyczyna korekty",
   "documents.creditNote.reasonHint": "Na przykład: zwrot towaru, rabat, błędna cena.",
   "documents.creditNote.pickLines": "Wybierz pozycje i ilości do korekty",
-  "documents.creditNote.inheritsRate": "Zostaną użyte pierwotny kurs wymiany i stawki VAT.",
+  "documents.creditNote.inheritsRate":
+    "Zostanie użyty pierwotny kurs wymiany i pierwotne stawki VAT.",
   "documents.creditNote.submit": "Wystaw fakturę korygującą",
   "documents.creditNote.issued": "Wystawiono fakturę korygującą {number}",
   "documents.cancel.title": "Anulować {number}?",

@@ -5,7 +5,7 @@ export const publicScreens = {
   "public.mcp.title": "Kvitbit MCP — dokumentacja",
   "public.mcp.remote": "Zdalny serwer MCP",
   "public.mcp.connect":
-    "Połącz klienta MCP z /mcp w tej witrynie przez Streamable HTTP. Metadane chronionego zasobu OAuth wskazują serwer autoryzacji i zakresy, o które możesz poprosić. Przy każdej operacji w przestrzeni roboczej sprawdzana jest też twoja rola.",
+    "Połącz klienta MCP z /mcp w tej witrynie przez Streamable HTTP. Metadane chronionego zasobu OAuth wskazują serwer autoryzacji i zakresy, o które możesz poprosić. Przy każdej operacji w przestrzeni roboczej sprawdzana jest też Twoja rola.",
   "public.mcp.oauth": "Metadane chronionego zasobu OAuth",
   "public.mcp.serverCard": "Karta serwera MCP",
   "public.mcp.scopes": "Zakresy uprawnień OAuth",
@@ -74,7 +74,7 @@ export const publicScreens = {
   "public.error.not_found.body": "Adres może zawierać literówkę albo strona została usunięta.",
   "public.error.no_access.title": "Brak dostępu",
   "public.error.no_access.body":
-    "Nie jesteś członkiem tej przestrzeni roboczej albo odebrano ci dostęp.",
+    "Nie jesteś członkiem tej przestrzeni roboczej albo odebrano Ci dostęp.",
   "public.error.no_access.switch": "Przełącz przestrzeń roboczą",
   "public.error.server.title": "Coś poszło nie tak",
   "public.error.server.body": "Nie udało się zrealizować żądania. Spróbuj ponownie.",
@@ -122,7 +122,7 @@ export const publicScreens = {
   "mcp.consent.expired": "To żądanie wygasło. Rozpocznij łączenie ponownie w aplikacji.",
 
   "invitation.landing.title": "Dołącz do przestrzeni {workspace}",
-  "invitation.landing.body": "{inviter} zaprasza cię do przestrzeni {workspace} z rolą {role}.",
+  "invitation.landing.body": "{inviter} zaprasza Cię do przestrzeni {workspace} z rolą {role}.",
   "invitation.landing.accept": "Przyjmij zaproszenie",
   "invitation.landing.signInToAccept": "Zaloguj się, aby przyjąć",
   "invitation.landing.signUpToAccept": "Załóż konto, aby przyjąć",

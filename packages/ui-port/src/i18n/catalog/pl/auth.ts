@@ -10,7 +10,7 @@ export const auth = {
   "auth.signUp.acceptTerms": "Akceptuję regulamin i politykę prywatności",
   "auth.signUp.submit": "Załóż konto",
   "auth.signUp.haveAccount": "Masz już konto?",
-  "auth.signUp.invitationNote": "Dołączysz do przestrzeni roboczej, do której cię zaproszono.",
+  "auth.signUp.invitationNote": "Dołączysz do przestrzeni roboczej, do której Cię zaproszono.",
 
   "auth.signIn.title": "Zaloguj się do Kvitbit",
   "auth.signIn.submit": "Zaloguj się",
@@ -40,7 +40,7 @@ export const auth = {
   "auth.link.verified": "Twój adres e-mail został potwierdzony.",
 
   "auth.resetPassword.title": "Resetowanie hasła",
-  "auth.resetPassword.requestBody": "Podaj swój e-mail, a wyślemy ci link do zresetowania hasła.",
+  "auth.resetPassword.requestBody": "Podaj swój e-mail, a wyślemy Ci link do zresetowania hasła.",
   "auth.resetPassword.send": "Wyślij link resetujący",
   "auth.resetPassword.newPassword": "Nowe hasło",
   "auth.resetPassword.confirmPassword": "Powtórz nowe hasło",
