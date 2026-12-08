@@ -1042,6 +1042,16 @@ const transportGlobals = new Set([
   "EventSource",
 ]);
 const trailingGlob = /\*\*$/;
+// `(x)`, `x as T`, `x satisfies T`, `x!` and `<T>x` evaluate to `x`.
+const unwrapExpression = (expression: ts.Expression): ts.Expression =>
+  ts.isParenthesizedExpression(expression) ||
+  ts.isAsExpression(expression) ||
+  ts.isSatisfiesExpression(expression) ||
+  ts.isNonNullExpression(expression) ||
+  ts.isTypeAssertionExpression(expression)
+    ? unwrapExpression(expression.expression)
+    : expression;
+
 const globalObjects = new Set(["globalThis", "window", "self", "top", "parent", "frames"]);
 const navigatorMembers = new Set(["locks", "storage"]);
 const requestBuilders = new Set(["get", "post", "put", "patch", "del", "delete", "make"]);
@@ -1134,7 +1144,7 @@ const isValueReference = (node: ts.Identifier): boolean => {
 
 // `window`, `globalThis.self`, `window.window`; `navigator` directly or through them.
 const globalReceiver = (expression: ts.Expression): string | undefined => {
-  const inner = ts.skipOuterExpressions(expression);
+  const inner = unwrapExpression(expression);
   if (ts.isIdentifier(inner)) {
     const global = globalObjects.has(inner.text) || inner.text === "navigator";
     return global && !shadowed(inner) ? inner.text : undefined;
@@ -1148,7 +1158,7 @@ const globalReceiver = (expression: ts.Expression): string | undefined => {
 
 // An alias may pick the global through `a ? window : b` or `window ?? b`.
 const aliasSources = (expression: ts.Expression): ReadonlyArray<ts.Expression> => {
-  const inner = ts.skipOuterExpressions(expression);
+  const inner = unwrapExpression(expression);
   if (ts.isConditionalExpression(inner)) {
     return [...aliasSources(inner.whenTrue), ...aliasSources(inner.whenFalse)];
   }
@@ -1222,7 +1232,7 @@ const transportAccess = (node: ts.Node, modules: ReadonlySet<string>): string | 
   }
   const access = member(node);
   if (access?.name === undefined) return aliasTransport(node);
-  const module = ts.skipOuterExpressions(access.receiver).getText();
+  const module = unwrapExpression(access.receiver).getText();
   if (modules.has(module) && requestBuilders.has(access.name)) return `${module}.${access.name}`;
   const receiver = globalReceiver(access.receiver);
   const used = `${receiver}.${access.name}`;
@@ -1406,24 +1416,24 @@ describe("static architecture invariants", () => {
   });
 
   test("the transport allowlist matches the biome.jsonc guards", async () => {
-    const includes = Schema.optional(Schema.Array(Schema.String));
+    const includes = Schema.String.pipe(Schema.Array, Schema.optional);
     const BiomeGuards = Schema.Struct({
       plugins: Schema.Array(Schema.Unknown),
       overrides: Schema.Array(Schema.Struct({ includes })),
     });
-    const config = Schema.decodeUnknownSync(BiomeGuards)(
-      Bun.JSONC.parse(await Bun.file(resolve(WEB_SRC, "../../../biome.jsonc")).text()),
-    );
-    const plugins = Arr.getSomes(
-      Arr.map(
-        config.plugins,
-        Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String, includes })),
+    const config = await Effect.runPromise(
+      Schema.decodeUnknownEffect(BiomeGuards)(
+        Bun.JSONC.parse(await Bun.file(resolve(WEB_SRC, "../../../biome.jsonc")).text()),
       ),
     );
+    const decodePlugin = Schema.decodeUnknownOption(
+      Schema.Struct({ path: Schema.String, includes }),
+    );
+    const plugins = Arr.getSomes(Arr.map(config.plugins, (entry) => decodePlugin(entry)));
     const exclusions = (globs: ReadonlyArray<string> | undefined) =>
       Arr.filterMap(globs ?? [], (glob) =>
         Str.startsWith("!apps/web/src/")(glob)
-          ? Result.succeed(Str.replace(trailingGlob, "")(glob.slice("!apps/web/".length)))
+          ? Result.succeed(Str.replace(trailingGlob, "")(Str.slice("!apps/web/".length)(glob)))
           : Result.failVoid,
       );
     const pluginExclusions = (name: string) =>
