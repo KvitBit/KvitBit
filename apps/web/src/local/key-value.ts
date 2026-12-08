@@ -1,0 +1,47 @@
+/**
+ * `KeyValue` on `localStorage` and `sessionStorage` (ui-port-contracts 5.4). Reading either
+ * property can throw (`SecurityError` with storage disabled) and writes can hit the quota, so
+ * every access runs inside `Effect.try`: a failed read is "absent", a failed write is dropped,
+ * as preferences are a convenience, not data.
+ */
+
+import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+type Area = "local" | "session";
+
+/** Storage accessors, read lazily because the property access itself may throw. */
+export interface KeyValueEnvironment {
+  readonly local: () => Storage | undefined;
+  readonly session: () => Storage | undefined;
+}
+
+export const browserKeyValueEnvironment: KeyValueEnvironment = {
+  local: () => globalThis.localStorage,
+  session: () => globalThis.sessionStorage,
+};
+
+const make = (environment: KeyValueEnvironment): KeyValueShape => {
+  const using = <A>(area: Area, use: (storage: Storage) => A) =>
+    Effect.try({
+      try: () => {
+        const storage = area === "local" ? environment.local() : environment.session();
+        return storage === undefined ? Option.none<A>() : Option.some(use(storage));
+      },
+      catch: () => "storage unavailable",
+    }).pipe(Effect.orElseSucceed(Option.none<A>));
+  return {
+    get: (area, key) =>
+      using(area, (storage) => storage.getItem(key)).pipe(
+        Effect.map(Option.flatMap(Option.fromNullishOr)),
+      ),
+    set: (area, key, value) => Effect.asVoid(using(area, (storage) => storage.setItem(key, value))),
+    remove: (area, key) => Effect.asVoid(using(area, (storage) => storage.removeItem(key))),
+  };
+};
+
+export const layer = (
+  environment: KeyValueEnvironment = browserKeyValueEnvironment,
+): Layer.Layer<KeyValue> => Layer.succeed(KeyValue)(make(environment));

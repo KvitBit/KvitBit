@@ -1,0 +1,447 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type CachePlan,
+  CachePlanner,
+  type CacheState,
+  emptyCache,
+  emptyPlan,
+  type Intent,
+  LocalPersistence,
+  type LocalPersistenceShape,
+  type PersistenceEvent,
+  type ScopeStorage,
+} from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as References from "effect/References";
+import * as Stream from "effect/Stream";
+import fc from "fast-check";
+
+import { classify } from "../../src/local/idb/errors";
+import { type IdbEnvironment, layer, parseScope } from "../../src/local/idb/persistence";
+import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
+
+const { checkpoint, intent, list, record } = Rows;
+
+/** Every run forces a scheduler yield after each operation (ADR-0014 invariant 1 test). */
+const run = <A, E>(
+  environment: IdbEnvironment,
+  program: (persistence: LocalPersistenceShape) => Effect.Effect<A, E>,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const persistence = yield* LocalPersistence;
+      return yield* program(persistence);
+    }).pipe(
+      Effect.provide(layer(environment)),
+      Effect.provideService(References.MaxOpsBeforeYield, 1),
+    ),
+  );
+
+const runExit = <A, E>(
+  environment: IdbEnvironment,
+  program: (persistence: LocalPersistenceShape) => Effect.Effect<A, E>,
+) => run(environment, (persistence) => Effect.exit(program(persistence)));
+
+const failureTag = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
+  Exit.isFailure(exit) ? Option.map(Exit.findErrorOption(exit), (e) => e._tag) : Option.none();
+
+const idsOf = (rows: ReadonlyArray<{ readonly id: string }>) => Arr.map(rows, (row) => row.id);
+
+/** Opens and closes a database directly, as another bundle or the capture adapter would. */
+const touchDatabase = (factory: IDBFactory, name: string, version: number) =>
+  Effect.runPromise(
+    Effect.callback<void>((resume) => {
+      const open = factory.open(name, version);
+      open.onsuccess = () => {
+        open.result.close();
+        resume(Effect.void);
+      };
+    }),
+  );
+
+const COLLECTIONS = ["contacts", "documents"] as const;
+const IDS = ["a", "b", "c"] as const;
+const LIST_KEYS = ["k1", "k2"] as const;
+
+/** Everything the plans below can touch, read back through the adapter. */
+const snapshot = (storage: ScopeStorage) =>
+  Effect.gen(function* () {
+    const records = new Map<string, unknown>();
+    const lists = new Map<string, unknown>();
+    for (const collection of COLLECTIONS) {
+      for (const id of IDS) {
+        const row = yield* storage.readRecord(collection, id);
+        if (Option.isSome(row)) records.set(CachePlanner.recordKey(collection, id), row.value);
+      }
+      for (const key of LIST_KEYS) {
+        const row = yield* storage.readList(collection, key);
+        if (Option.isSome(row)) lists.set(CachePlanner.recordKey(collection, key), row.value);
+      }
+    }
+    return { records, lists, checkpoint: yield* storage.readCheckpoint };
+  });
+
+const asComparable = (state: CacheState) => ({
+  records: new Map(state.records),
+  lists: new Map(state.lists),
+  checkpoint: state.checkpoint,
+});
+
+const ref = fc.record({ collection: fc.constantFrom(...COLLECTIONS), id: fc.constantFrom(...IDS) });
+const planArbitrary: fc.Arbitrary<CachePlan> = fc.record({
+  putRecords: fc.array(
+    fc
+      .record({ ref, revision: fc.nat(3), stale: fc.boolean() })
+      .map(({ ref: r, revision, stale }) => record(r.collection, r.id, revision, stale)),
+    { maxLength: 4 },
+  ),
+  deleteRecords: fc.array(ref, { maxLength: 2 }),
+  staleRecords: fc.array(ref, { maxLength: 2 }),
+  putLists: fc.array(
+    fc
+      .record({
+        collection: fc.constantFrom(...COLLECTIONS),
+        key: fc.constantFrom(...LIST_KEYS),
+        ids: fc.subarray([...IDS]),
+      })
+      .map(({ collection, key, ids }) => list(collection, key, ids)),
+    { maxLength: 2 },
+  ),
+  dropListsWith: fc.array(ref, { maxLength: 2 }),
+  checkpoint: fc
+    .option(fc.constantFrom("c1", "c2"), { nil: undefined })
+    .map((cursor) => (cursor === undefined ? Option.none() : Option.some(checkpoint(cursor)))),
+});
+
+describe("IndexedDB persistence: cache", () => {
+  test("commitCache stores what the ui-port reference semantics say, under forced yields", async () => {
+    await fc.assert(
+      fc.asyncProperty(planArbitrary, planArbitrary, async (first, second) => {
+        const { environment } = fakeIndexedDb();
+        const stored = await run(environment, (persistence) =>
+          Effect.gen(function* () {
+            const storage = yield* persistence.open(workspace);
+            yield* storage.commitCache(first);
+            yield* storage.commitCache(second);
+            return yield* snapshot(storage);
+          }),
+        );
+        const expected = CachePlanner.applyCachePlan(
+          CachePlanner.applyCachePlan(emptyCache, first),
+          second,
+        );
+        expect(stored).toEqual(asComparable(expected));
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  test("a put never lowers a cached revision; equal revisions replace", async () => {
+    const { environment } = fakeIndexedDb();
+    const rows = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.commitCache({ ...emptyPlan, putRecords: [record("contacts", "a", 5)] });
+        yield* storage.commitCache({ ...emptyPlan, putRecords: [record("contacts", "a", 4)] });
+        const lower = yield* storage.readRecord("contacts", "a");
+        yield* storage.commitCache({
+          ...emptyPlan,
+          putRecords: [{ ...record("contacts", "a", 5), body: { replaced: true } }],
+        });
+        return [lower, yield* storage.readRecord("contacts", "a")] as const;
+      }),
+    );
+    expect(Option.map(rows[0], (row) => row.revision)).toEqual(Option.some(5));
+    expect(Option.map(rows[1], (row) => row.body)).toEqual(Option.some({ replaced: true }));
+  });
+
+  test("the checkpoint commits in the page's transaction and wipeCache keeps the outbox", async () => {
+    const { environment } = fakeIndexedDb();
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        yield* storage.commitCache({
+          ...emptyPlan,
+          putRecords: [record("documents", "d1", 1)],
+          checkpoint: Option.some(checkpoint("c9")),
+        });
+        const before = yield* storage.readCheckpoint;
+        yield* storage.wipeCache;
+        return {
+          before,
+          after: yield* storage.readCheckpoint,
+          record: yield* storage.readRecord("documents", "d1"),
+          outbox: yield* storage.readOutbox,
+        };
+      }),
+    );
+    expect(result.before).toEqual(Option.some(checkpoint("c9")));
+    expect(result.after).toEqual(Option.none());
+    expect(result.record).toEqual(Option.none());
+    expect(idsOf(result.outbox)).toEqual(["i1"]);
+  });
+});
+
+describe("IndexedDB persistence: outbox", () => {
+  test("updateOutbox runs the reducer on the current rows inside one transaction", async () => {
+    const { environment } = fakeIndexedDb();
+    const outcome = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i2", 2), intent("i1", 1)], undefined]);
+        const seen = yield* storage.updateOutbox((current) => [
+          Arr.filter(current, (row) => row.id !== "i1"),
+          idsOf(current),
+        ]);
+        return { seen, rows: yield* storage.readOutbox };
+      }),
+    );
+    expect(outcome.seen).toEqual(["i1", "i2"]);
+    expect(idsOf(outcome.rows)).toEqual(["i2"]);
+  });
+
+  test("concurrent updates under forced yields lose no write", async () => {
+    const { environment } = fakeIndexedDb();
+    const rows = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* Effect.forEach(
+          Arr.range(1, 40),
+          (seq) =>
+            storage.updateOutbox((current): readonly [ReadonlyArray<Intent>, undefined] => [
+              [...current, intent(`i${seq}`, seq)],
+              undefined,
+            ]),
+          { concurrency: "unbounded", discard: true },
+        );
+        return yield* storage.readOutbox;
+      }),
+    );
+    expect(Arr.map(rows, (row) => row.seq)).toEqual(Arr.range(1, 40));
+  });
+
+  test("an undecodable outbox row aborts the update and is never dropped", async () => {
+    const { environment, real } = fakeIndexedDb();
+    const exit = await runExit(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        yield* Effect.callback<void>((resume) => {
+          const open = real.open("kvitbit-web:u1:w1");
+          open.onsuccess = () => {
+            const tx = open.result.transaction("outbox", "readwrite");
+            tx.objectStore("outbox").put({ id: "broken", kind: "nope" });
+            tx.oncomplete = () => {
+              open.result.close();
+              resume(Effect.void);
+            };
+          };
+        });
+        return yield* storage.updateOutbox(() => [[], "cleared"]);
+      }),
+    );
+    const exitTag = failureTag(exit);
+    expect(exitTag).toEqual(Option.some("StorageAborted"));
+    const kept = await run(environment, (persistence) =>
+      Effect.flatMap(persistence.open(workspace), (storage) => Effect.exit(storage.readOutbox)),
+    );
+    const keptTag = failureTag(kept);
+    expect(keptTag).toEqual(Option.some("StorageAborted"));
+  });
+
+  test("a reducer that throws rolls the transaction back", async () => {
+    const { environment } = fakeIndexedDb();
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        const exit = yield* Effect.exit(
+          storage.updateOutbox((): readonly [ReadonlyArray<Intent>, undefined] => {
+            throw new Error("reducer bug");
+          }),
+        );
+        return { exit, rows: yield* storage.readOutbox };
+      }),
+    );
+    const result_exitTag = failureTag(result.exit);
+    expect(result_exitTag).toEqual(Option.some("StorageAborted"));
+    expect(idsOf(result.rows)).toEqual(["i1"]);
+  });
+});
+
+describe("IndexedDB persistence: connection lifecycle", () => {
+  test("versionchange closes the connection and turns the scope read-only", async () => {
+    const { environment, real } = fakeIndexedDb();
+    const events: Array<PersistenceEvent> = [];
+    const exit = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* Effect.forkChild(
+          Stream.runForEach(persistence.events, (event) => Effect.sync(() => events.push(event))),
+          { startImmediately: true },
+        );
+        const storage = yield* persistence.open(workspace);
+        yield* Effect.callback<void>((resume) => {
+          const upgrade = real.open("kvitbit-web:u1:w1", 2);
+          upgrade.onsuccess = () => {
+            upgrade.result.close();
+            resume(Effect.void);
+          };
+        });
+        const result = yield* Effect.exit(storage.readOutbox);
+        yield* Effect.yieldNow;
+        return result;
+      }),
+    );
+    expect(exit).toEqual(Exit.fail(expect.objectContaining({ readOnly: true })));
+    const exitTag = failureTag(exit);
+    expect(exitTag).toEqual(Option.some("StorageVersionChanged"));
+    expect(events).toContainEqual({ _tag: "ReadOnly" });
+  });
+
+  test("VersionError (an older bundle) is StorageVersionChanged{readOnly}", async () => {
+    const { environment, real } = fakeIndexedDb();
+    await touchDatabase(real, "kvitbit-web:u1:w1", 3);
+    const exit = await runExit(environment, (persistence) => persistence.open(workspace));
+    const exitTag = failureTag(exit);
+    expect(exitTag).toEqual(Option.some("StorageVersionChanged"));
+  });
+
+  test("an abnormal close reopens, wipes the suspect cache and keeps the outbox", async () => {
+    const { environment, opened } = fakeIndexedDb();
+    const events: Array<PersistenceEvent> = [];
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* Effect.forkChild(
+          Stream.runForEach(persistence.events, (event) => Effect.sync(() => events.push(event))),
+          { startImmediately: true },
+        );
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        yield* storage.commitCache({ ...emptyPlan, putRecords: [record("contacts", "a", 1)] });
+        // What the browser does on abnormal closure: the handle dies, then `close` fires.
+        for (const request of opened) {
+          request.result.close();
+          request.result.onclose?.call(request.result, new Event("close"));
+        }
+        const outbox = yield* storage.readOutbox;
+        const cached = yield* storage.readRecord("contacts", "a");
+        yield* Effect.yieldNow;
+        return { outbox, cached };
+      }),
+    );
+    expect(idsOf(result.outbox)).toEqual(["i1"]);
+    expect(result.cached).toEqual(Option.none());
+    expect(events).toContainEqual({ _tag: "Reopened", scope: workspace });
+  });
+
+  test("a closed handle under a request (Safari UnknownError/InvalidStateError) reopens", async () => {
+    const { environment, opened } = fakeIndexedDb();
+    const rows = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.updateOutbox(() => [[intent("i1", 1)], undefined]);
+        for (const request of opened) request.result.close();
+        return yield* storage.readOutbox;
+      }),
+    );
+    expect(idsOf(rows)).toEqual(["i1"]);
+  });
+});
+
+describe("IndexedDB persistence: scopes and drop", () => {
+  test("scopes lists only kvitbit-web databases; drop deletes one and spares the capture store", async () => {
+    const { environment, real } = fakeIndexedDb();
+    await touchDatabase(real, "kvitbit-expense-capture", 1);
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* persistence.open(workspace);
+        yield* persistence.open(account);
+        const before = yield* persistence.scopes;
+        yield* persistence.drop(workspace);
+        return { before, after: yield* persistence.scopes };
+      }),
+    );
+    expect(result.before).toEqual(expect.arrayContaining([workspace, account]));
+    expect(result.before).toHaveLength(2);
+    expect(result.after).toEqual([account]);
+    const names = Arr.map(await real.databases(), (info) => info.name);
+    expect(names).toContain("kvitbit-expense-capture");
+  });
+
+  test("without indexedDB.databases() the registry database lists the scopes", async () => {
+    const factory = withoutDatabasesList();
+    const environment: IdbEnvironment = { indexedDB: factory, storage: undefined };
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* persistence.open(workspace);
+        yield* persistence.open(account);
+        yield* persistence.drop(account);
+        return yield* persistence.scopes;
+      }),
+    );
+    expect(result).toEqual([workspace]);
+  });
+
+  test("a drop blocked by another tab's open connection reports update pending until it closes", async () => {
+    const { environment, real } = fakeIndexedDb();
+    const events: Array<PersistenceEvent> = [];
+    await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        yield* Effect.forkChild(
+          Stream.runForEach(persistence.events, (event) => Effect.sync(() => events.push(event))),
+          { startImmediately: true },
+        );
+        yield* persistence.open(workspace);
+        // An older bundle's connection without a versionchange handler.
+        const other = yield* Effect.callback<IDBDatabase>((resume) => {
+          const open = real.open("kvitbit-web:u1:w1");
+          open.onsuccess = () => resume(Effect.succeed(open.result));
+        });
+        const dropping = yield* Effect.forkChild(persistence.drop(workspace), {
+          startImmediately: true,
+        });
+        yield* Effect.sleep("20 millis");
+        other.close();
+        yield* Fiber.join(dropping);
+        yield* Effect.yieldNow;
+      }),
+    );
+    expect(events).toEqual([
+      { _tag: "UpdatePending", pending: true },
+      { _tag: "UpdatePending", pending: false },
+    ]);
+  });
+
+  test("no IndexedDB is StorageUnavailable; persist() is advisory", async () => {
+    const exit = await runExit({ indexedDB: undefined, storage: undefined }, (persistence) =>
+      Effect.andThen(persistence.persist, persistence.open(workspace)),
+    );
+    const exitTag = failureTag(exit);
+    expect(exitTag).toEqual(Option.some("StorageUnavailable"));
+    const { environment, persisted } = fakeIndexedDb();
+    await run(environment, (persistence) => persistence.persist);
+    expect(persisted).toEqual([true]);
+  });
+
+  test("database names parse back to their scopes", () => {
+    expect(parseScope("kvitbit-web:u1:w1")).toEqual(Option.some(workspace));
+    expect(parseScope("kvitbit-web:u1:account")).toEqual(Option.some(account));
+    expect(parseScope("kvitbit-web:nouser")).toEqual(Option.none());
+    expect(parseScope("kvitbit-expense-capture")).toEqual(Option.none());
+  });
+
+  test("DOM failures map onto the ui-port storage errors", () => {
+    const tag = (name: string) => classify({ name, message: "m" })._tag;
+    expect(tag("QuotaExceededError")).toBe("StorageQuota");
+    expect(tag("VersionError")).toBe("StorageVersionChanged");
+    expect(tag("UnknownError")).toBe("ConnectionLost");
+    expect(tag("InvalidStateError")).toBe("ConnectionLost");
+    expect(tag("ConstraintError")).toBe("StorageAborted");
+    expect(classify(null)._tag).toBe("StorageAborted");
+  });
+});
