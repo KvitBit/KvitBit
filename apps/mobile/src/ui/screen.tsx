@@ -1,14 +1,16 @@
 import { router } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
-import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
 import { IconButton } from "./button";
+import { useOverlayObstruction } from "./overlay-obstruction";
 import { cn } from "./styles";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
+import { space } from "./tokens";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
 
@@ -75,59 +77,94 @@ export function AppBar(props: {
   );
 }
 
+// Base bottom padding; keep in step with the footer's p-3 and SCROLL_CONTENT_CLASS's pb-8 / p-4.
+const FOOTER_PAD = space.md;
+const CONTENT_PAD = { top: space.xxl, center: space.lg, fill: space.lg } as const;
+
+/**
+ * Docked, the dock's clearance already covers the system bar. Undocked (wide layout, keyboard up,
+ * outside the workspace tabs), content ends `base` dp above the system bar and may scroll under it.
+ */
+const bottomPad = (clearance: number, inset: number, base: number) => ({
+  paddingBottom: clearance > 0 ? clearance : inset + base,
+});
+
 export function Screen(props: ScreenProps) {
   const verticalAlign = props.verticalAlign ?? "top";
-  // The floating tab dock covers the bottom: the footer, else the content, makes room for it.
   const clearance = useTabBarClearance();
-  const dockPad = clearance > 0 ? { paddingBottom: clearance } : undefined;
-  const contentPad = props.footer === undefined ? dockPad : undefined;
-  // The dock's clearance already covers the bottom inset.
-  const edges =
-    verticalAlign === "top" || clearance > 0
-      ? (["top", "left", "right"] as const)
-      : (["top", "bottom", "left", "right"] as const);
-  const body =
-    props.scroll === false ? (
-      <View className="flex-1" style={contentPad}>
-        {props.children}
-      </View>
-    ) : (
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerClassName={SCROLL_CONTENT_CLASS[verticalAlign]}
-        contentContainerStyle={contentPad}
-        refreshControl={
-          props.onRefresh === undefined ? undefined : (
-            <RefreshControl refreshing={props.refreshing === true} onRefresh={props.onRefresh} />
-          )
-        }
-      >
-        <View
-          className={cn(
-            "w-full gap-4",
-            MAX_WIDTH_CLASS[props.maxWidth ?? "wide"],
-            verticalAlign === "fill" && "grow",
-          )}
-        >
-          {props.children}
-        </View>
-      </ScrollView>
-    );
+  const inset = useSafeAreaInsets().bottom;
+  const contentBase = props.scroll === false ? 0 : CONTENT_PAD[verticalAlign];
   return (
-    <SafeAreaView edges={edges} className="relative flex-1 bg-surface">
+    <SafeAreaView edges={["top", "left", "right"]} className="relative flex-1 bg-surface">
       {props.background ?? null}
       {!(props.title === undefined && props.back === undefined) && (
         <AppBar title={props.title} back={props.back} actions={props.actions} />
       )}
-      {body}
+      <ScreenBody
+        {...props}
+        verticalAlign={verticalAlign}
+        pad={props.footer === undefined ? bottomPad(clearance, inset, contentBase) : undefined}
+      />
       {props.footer !== undefined && (
-        <View
-          className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3"
-          style={dockPad}
-        >
-          {props.footer}
-        </View>
+        <ScreenFooter pad={bottomPad(clearance, inset, FOOTER_PAD)}>{props.footer}</ScreenFooter>
       )}
     </SafeAreaView>
+  );
+}
+
+function ScreenBody(
+  props: ScreenProps & {
+    readonly verticalAlign: NonNullable<ScreenProps["verticalAlign"]>;
+    readonly pad: { readonly paddingBottom: number } | undefined;
+  },
+) {
+  // A self-scrolling list ends above the system bar here; it does not scroll under it.
+  if (props.scroll === false) {
+    return (
+      <View className="flex-1" style={props.pad}>
+        {props.children}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerClassName={SCROLL_CONTENT_CLASS[props.verticalAlign]}
+      contentContainerStyle={props.pad}
+      refreshControl={
+        props.onRefresh === undefined ? undefined : (
+          <RefreshControl refreshing={props.refreshing === true} onRefresh={props.onRefresh} />
+        )
+      }
+    >
+      <View
+        className={cn(
+          "w-full gap-4",
+          MAX_WIDTH_CLASS[props.maxWidth ?? "wide"],
+          props.verticalAlign === "fill" && "grow",
+        )}
+      >
+        {props.children}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** Pinned form actions. While its screen is focused, bottom toasts and banners stay above it. */
+function ScreenFooter(props: {
+  readonly children: ReactNode;
+  readonly pad: { readonly paddingBottom: number };
+}) {
+  const [height, setHeight] = useState(0);
+  // The screen ends at the window bottom, so the footer reaches up by its own height.
+  useOverlayObstruction({ bottom: height, left: 0 });
+  return (
+    <View
+      className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3"
+      style={props.pad}
+      onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
+    >
+      {props.children}
+    </View>
   );
 }

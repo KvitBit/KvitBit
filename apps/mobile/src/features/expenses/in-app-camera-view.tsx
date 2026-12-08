@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Modal, StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, IconButton } from "../../ui";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import { runFeatureEffect } from "../ui-effect";
 import {
   attachCameraHost,
@@ -20,10 +21,12 @@ export function InAppCameraHost() {
   return <InAppCameraModal request={request} />;
 }
 
-function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
+export function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
   const { local } = useI18n();
   const camera = useRef<CameraView>(null);
   const [busy, setBusy] = useState(false);
+  // The preview stays full-bleed; only the controls row clears the home indicator and side cutouts.
+  const controls = useInsetPadding({ base: 16, edges: ["bottom", "left", "right"] });
   const finish = (uri: string | null) => closePhotoRequest({ request, uri });
   const shoot = () => {
     if (busy === true) return;
@@ -31,7 +34,7 @@ function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
     runFeatureEffect(capturePhoto(request, camera.current));
   };
   return (
-    <Modal visible animationType="slide" onRequestClose={() => finish(null)}>
+    <Modal visible animationType="slide" onRequestClose={() => finish(null)} {...FULL_WINDOW_MODAL}>
       <View className="flex-1 bg-black">
         <View className="flex-1">
           <CameraView
@@ -41,7 +44,7 @@ function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
             testID="in-app-camera"
           />
         </View>
-        <View className="flex-row items-center justify-between p-4">
+        <View className="flex-row items-center justify-between" style={controls}>
           <IconButton
             icon={X}
             label={local({

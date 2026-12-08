@@ -11,6 +11,7 @@ import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
 import { Image, Modal, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Icon, IconButton, Section, Text } from "../../ui";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import type { useImportWizard } from "./use-import";
 
 export function ChooseImportProvider({
@@ -148,9 +149,15 @@ export function ImportLossyDialog({
   const review = { provider, inspection };
   const canContinue =
     wizard.include.contacts || wizard.include.documents || wizard.include.expenses;
+  const padding = useInsetPadding({ base: 16 });
   return (
-    <Modal animationType="fade" transparent onRequestClose={() => wizard.back(provider)}>
-      <View className="flex-1 justify-center bg-black/40 p-4">
+    <Modal
+      animationType="fade"
+      transparent
+      onRequestClose={() => wizard.back(provider)}
+      {...FULL_WINDOW_MODAL}
+    >
+      <View className="flex-1 justify-center bg-black/40" style={padding}>
         <Card>
           <Text variant="titleLarge" accessibilityRole="header">
             {copy.incomplete}

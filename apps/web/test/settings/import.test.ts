@@ -202,7 +202,17 @@ test("renders file errors, replacement guidance, preview details and completion"
   expect(detailMarkup).toContain("FV-042");
   expect(detailMarkup).toContain("Unsupported document type");
   const sheet = step(reviewed.model, ImportMessage.SetDetails({ details: "sheet" }));
-  expect((await renderWizard(sheet.model)).html).toContain('id="kb-import-details"');
+  const sheetMarkup = (await renderWizard(sheet.model)).html;
+  expect(sheetMarkup).toContain('id="kb-import-details"');
+  // On small screens the sheet is full-bleed at the bottom edge, so its content pads by the insets.
+  for (const token of [
+    "max-sm:pr-[calc(1.25rem+var(--kb-inset-right))]",
+    "max-sm:pb-[calc(1.25rem+var(--kb-inset-bottom))]",
+    "max-sm:pl-[calc(1.25rem+var(--kb-inset-left))]",
+    "max-sm:max-h-[min(85dvh,calc(100dvh-16px-var(--kb-inset-top)))]",
+  ]) {
+    expect(sheetMarkup).toContain(token);
+  }
 
   const running = step(reviewed.model, ImportMessage.Execute());
   const progress = (await renderWizard(running.model)).html;

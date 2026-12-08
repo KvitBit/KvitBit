@@ -15,6 +15,7 @@ import { Button } from "./button";
 import type { Choice } from "./controls";
 import { TextField } from "./field";
 import { Icon } from "./icon";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "./safe-area";
 import { fieldBoxVariants } from "./styles";
 import { EmptyState, ListRow } from "./surface";
 import { Text } from "./text";
@@ -175,11 +176,18 @@ function OptionsModal(props: {
 }) {
   const { t } = useI18n();
   const theme = useTheme();
+  const padding = useInsetPadding({ base: 16 });
   return (
-    <Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onClose}>
+    <Modal
+      transparent
+      visible={props.visible}
+      animationType="fade"
+      onRequestClose={props.onClose}
+      {...FULL_WINDOW_MODAL}
+    >
       <View
-        className="flex-1 items-center justify-center p-4"
-        style={{ backgroundColor: `${theme.colors.scrim}66` }}
+        className="flex-1 items-center justify-center"
+        style={{ backgroundColor: `${theme.colors.scrim}66`, ...padding }}
       >
         <View
           className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
