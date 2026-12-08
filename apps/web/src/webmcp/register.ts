@@ -23,6 +23,7 @@ export const registerTool = <Input, Failure>({
   readonly run: RunTool;
   readonly definition: {
     readonly name: string;
+    readonly title: string;
     readonly description: string;
     readonly input: Schema.Codec<Input, unknown, never, never>;
     readonly inputSchema?: ModelContextTool["inputSchema"];
@@ -46,6 +47,7 @@ export const registerTool = <Input, Failure>({
               return context.registerTool(
                 {
                   name: definition.name,
+                  title: definition.title,
                   description: definition.description,
                   inputSchema: definition.inputSchema ?? { ...schema, $defs: definitions },
                   annotations: definition.annotations,
