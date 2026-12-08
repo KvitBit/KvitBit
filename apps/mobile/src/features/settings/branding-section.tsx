@@ -240,7 +240,7 @@ function PersonalAppearanceSection() {
           description={
             appTheme.dynamicAvailable
               ? t("account.appearance.dynamicColorHint")
-              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device" })})`
+              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device", pl: "niedostępne na tym urządzeniu", sk: "na tomto zariadení nedostupné", uk: "недоступно на цьому пристрої", vi: "không khả dụng trên thiết bị này" })})`
           }
           value={appTheme.preference.dynamicColor}
           disabled={!appTheme.dynamicAvailable}
@@ -380,10 +380,21 @@ function useBrandingImages(
           ? local({
               cs: "Obrázek je příliš velký (max. 2 MB).",
               en: "Image is too large (max 2 MB).",
+              pl: "Obraz jest za duży (maks. 2 MB).",
+              sk: "Obrázok je príliš veľký (max. 2 MB).",
+              uk: "Зображення завелике (макс. 2 МБ).",
+              vi: "Hình ảnh quá lớn (tối đa 2 MB).",
             })
           : picked.reason === "type"
             ? t("settings.branding.uploadHint")
-            : local({ cs: "Výběr obrázku není dostupný.", en: "Image picker is unavailable." }),
+            : local({
+                cs: "Výběr obrázku není dostupný.",
+                en: "Image picker is unavailable.",
+                pl: "Wybór obrazu jest niedostępny.",
+                sk: "Výber obrázka nie je dostupný.",
+                uk: "Вибір зображення недоступний.",
+                vi: "Không thể chọn hình ảnh.",
+              }),
       );
       return;
     }
@@ -546,6 +557,10 @@ function BrandingForm({
                 ? local({
                     cs: "Zadejte hex barvu (#RRGGBB).",
                     en: "Enter a hex color (#RRGGBB).",
+                    pl: "Podaj kolor w formacie hex (#RRGGBB).",
+                    sk: "Zadajte farbu v hex formáte (#RRGGBB).",
+                    uk: "Введіть колір у форматі hex (#RRGGBB).",
+                    vi: "Nhập màu dạng hex (#RRGGBB).",
                   })
                 : fieldErrorText(errorState, ["accentColor"], i18n)
             }

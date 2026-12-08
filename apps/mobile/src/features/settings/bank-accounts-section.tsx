@@ -347,6 +347,10 @@ function ReplacementCard({
           {local({
             cs: `Přidejte nejprve jiný účet v měně ${target.currency}.`,
             en: `Add another ${target.currency} account first to replace this one.`,
+            pl: `Najpierw dodaj inny rachunek w walucie ${target.currency}, który zastąpi ten.`,
+            sk: `Najprv pridajte iný účet v mene ${target.currency}, ktorý tento nahradí.`,
+            uk: `Спочатку додайте інший банківський рахунок у валюті ${target.currency}, щоб замінити цей.`,
+            vi: `Hãy thêm một tài khoản ${target.currency} khác trước để thay thế tài khoản này.`,
           })}
         </Text>
       ) : (

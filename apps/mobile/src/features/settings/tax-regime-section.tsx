@@ -64,6 +64,10 @@ function confirmChangeBody(i18n: I18n, regime: TaxRegime, date: string) {
   return `${body} ${i18n.local({
     cs: "Pro plátce DPH bude připravena číselná řada daňových dokladů k přijaté platbě.",
     en: "A default Payment Tax Document numbering series will be added for VAT payers.",
+    pl: "Dla czynnych podatników VAT zostanie dodana domyślna seria numeracji faktur zaliczkowych.",
+    sk: "Pre platiteľov DPH sa pripraví predvolený číselný rad daňových dokladov k prijatej platbe.",
+    uk: "Для платників ПДВ буде додано типову серію нумерації податкових документів до отриманих платежів.",
+    vi: "Với đối tượng nộp thuế GTGT, một dãy đánh số mặc định dành cho chứng từ thuế cho khoản thanh toán sẽ được thêm vào.",
   })}`;
 }
 
@@ -97,7 +101,16 @@ function TaxRegimeHistory({
         </Text>
       </Card>
 
-      <Section title={local({ cs: "Historie daňového režimu", en: "Regime history" })}>
+      <Section
+        title={local({
+          cs: "Historie daňového režimu",
+          en: "Regime history",
+          pl: "Historia statusu VAT",
+          sk: "História daňového režimu",
+          uk: "Історія податкового режиму",
+          vi: "Lịch sử chế độ thuế",
+        })}
+      >
         <Card density="list">
           {taxRegimeHistory.length === 0 ? (
             <ListRow
@@ -112,7 +125,17 @@ function TaxRegimeHistory({
                 subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
                 badge={
                   idx === taxRegimeHistory.length - 1 ? (
-                    <Badge label={local({ cs: "Aktuální", en: "Current" })} tone="success" />
+                    <Badge
+                      label={local({
+                        cs: "Aktuální",
+                        en: "Current",
+                        pl: "Aktualny",
+                        sk: "Aktuálny",
+                        uk: "Поточний",
+                        vi: "Hiện tại",
+                      })}
+                      tone="success"
+                    />
                   ) : undefined
                 }
               />

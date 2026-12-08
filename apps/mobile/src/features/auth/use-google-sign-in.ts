@@ -91,26 +91,46 @@ const errorCopyFor = (provider: OAuthProviderId, error: OAuthMobileError): Local
       return {
         en: "To continue with Google, use a Gmail or Google Workspace account. If you already have a Kvitbit account, sign in another way and link your other Google account in Account Security on the web.",
         cs: "Pro přihlášení přes Google použijte účet Gmail nebo Google Workspace. Pokud už máte účet Kvitbit, přihlaste se jiným způsobem a propojte svůj další účet Google v nastavení zabezpečení účtu na webu.",
+        pl: "Aby kontynuować przez Google, użyj konta Gmail lub Google Workspace. Jeśli masz już konto Kvitbit, zaloguj się w inny sposób i połącz swoje drugie konto Google w ustawieniach bezpieczeństwa konta w wersji internetowej.",
+        sk: "Na prihlásenie cez Google použite účet Gmail alebo Google Workspace. Ak už máte účet Kvitbit, prihláste sa iným spôsobom a prepojte svoj ďalší účet Google v nastaveniach zabezpečenia účtu na webe.",
+        uk: "Щоб продовжити через Google, використайте обліковий запис Gmail або Google Workspace. Якщо у вас уже є обліковий запис Kvitbit, увійдіть іншим способом і прив’яжіть інший обліковий запис Google у розділі «Безпека» облікового запису у вебверсії.",
+        vi: "Để tiếp tục với Google, hãy dùng tài khoản Gmail hoặc Google Workspace. Nếu bạn đã có tài khoản Kvitbit, hãy đăng nhập bằng cách khác và liên kết tài khoản Google còn lại trong mục Bảo mật tài khoản trên web.",
       };
     case "google_invitation_email_mismatch":
       return {
         en: "Use the Gmail or Google Workspace account that matches your invitation email. If you already have a Kvitbit account, you can link another Google account in Account Security on the web.",
         cs: "Použijte účet Gmail nebo Google Workspace se stejnou e-mailovou adresou jako v pozvánce. Pokud už máte účet Kvitbit, další účet Google můžete propojit v nastavení zabezpečení účtu na webu.",
+        pl: "Użyj konta Gmail lub Google Workspace z tym samym adresem e-mail co w zaproszeniu. Jeśli masz już konto Kvitbit, możesz połączyć kolejne konto Google w ustawieniach bezpieczeństwa konta w wersji internetowej.",
+        sk: "Použite účet Gmail alebo Google Workspace s rovnakou e-mailovou adresou ako v pozvánke. Ak už máte účet Kvitbit, ďalší účet Google môžete prepojiť v nastaveniach zabezpečenia účtu na webe.",
+        uk: "Використайте обліковий запис Gmail або Google Workspace з тією самою email-адресою, що й у запрошенні. Якщо у вас уже є обліковий запис Kvitbit, ви можете прив’язати інший обліковий запис Google у розділі «Безпека» облікового запису у вебверсії.",
+        vi: "Hãy dùng tài khoản Gmail hoặc Google Workspace có cùng địa chỉ email với lời mời. Nếu bạn đã có tài khoản Kvitbit, bạn có thể liên kết thêm tài khoản Google trong mục Bảo mật tài khoản trên web.",
       };
     case "oauth_invitation_email_mismatch":
       return {
         en: `Use the ${name} account that matches your invitation email.`,
         cs: `Použijte účet ${name} se stejnou e-mailovou adresou jako v pozvánce.`,
+        pl: `Użyj konta ${name} z tym samym adresem e-mail co w zaproszeniu.`,
+        sk: `Použite účet ${name} s rovnakou e-mailovou adresou ako v pozvánke.`,
+        uk: `Використайте обліковий запис ${name} з тією самою email-адресою, що й у запрошенні.`,
+        vi: `Hãy dùng tài khoản ${name} có cùng địa chỉ email với lời mời.`,
       };
     case "oauth_email_not_verified":
       return {
         en: `Your ${name} account does not have a verified email address.`,
         cs: `Váš účet ${name} nemá ověřenou e-mailovou adresu.`,
+        pl: `Twoje konto ${name} nie ma zweryfikowanego adresu e-mail.`,
+        sk: `Váš účet ${name} nemá overenú e-mailovú adresu.`,
+        uk: `Ваш обліковий запис ${name} не має підтвердженої email-адреси.`,
+        vi: `Tài khoản ${name} của bạn chưa có địa chỉ email đã xác minh.`,
       };
     default:
       return {
         en: `Couldn’t continue with ${name}. Try again.`,
         cs: `Přihlášení přes ${name} se nezdařilo. Zkuste to znovu.`,
+        pl: `Nie udało się zalogować przez ${name}. Spróbuj ponownie.`,
+        sk: `Prihlásenie cez ${name} sa nepodarilo. Skúste to znova.`,
+        uk: `Не вдалося увійти через ${name}. Спробуйте ще раз.`,
+        vi: `Không thể tiếp tục với ${name}. Vui lòng thử lại.`,
       };
   }
 };

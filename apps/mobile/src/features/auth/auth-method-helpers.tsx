@@ -12,19 +12,47 @@ const PROVIDER_LABELS: Readonly<
   Record<OAuthProviderId, { readonly label: LocalCopy; readonly short: string }>
 > = {
   google: {
-    label: { en: "Continue with Google", cs: "Pokračovat přes Google" },
+    label: {
+      en: "Continue with Google",
+      cs: "Pokračovat přes Google",
+      pl: "Kontynuuj przez Google",
+      sk: "Pokračovať cez Google",
+      uk: "Продовжити через Google",
+      vi: "Tiếp tục với Google",
+    },
     short: "Google",
   },
   github: {
-    label: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub" },
+    label: {
+      en: "Continue with GitHub",
+      cs: "Pokračovat přes GitHub",
+      pl: "Kontynuuj przez GitHub",
+      sk: "Pokračovať cez GitHub",
+      uk: "Продовжити через GitHub",
+      vi: "Tiếp tục với GitHub",
+    },
     short: "GitHub",
   },
   gitlab: {
-    label: { en: "Continue with GitLab", cs: "Pokračovat přes GitLab" },
+    label: {
+      en: "Continue with GitLab",
+      cs: "Pokračovat přes GitLab",
+      pl: "Kontynuuj przez GitLab",
+      sk: "Pokračovať cez GitLab",
+      uk: "Продовжити через GitLab",
+      vi: "Tiếp tục với GitLab",
+    },
     short: "GitLab",
   },
   chatgpt: {
-    label: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT" },
+    label: {
+      en: "Continue with ChatGPT",
+      cs: "Pokračovat přes ChatGPT",
+      pl: "Kontynuuj przez ChatGPT",
+      sk: "Pokračovať cez ChatGPT",
+      uk: "Продовжити через ChatGPT",
+      vi: "Tiếp tục với ChatGPT",
+    },
     short: "ChatGPT",
   },
 };

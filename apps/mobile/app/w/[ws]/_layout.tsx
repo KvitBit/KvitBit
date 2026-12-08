@@ -153,7 +153,14 @@ export default function WorkspaceLayout() {
           return (
             <Screen title={t("app.name")}>
               <EmptyState
-                title={local({ cs: "Workspace nenalezen", en: "Workspace not found" })}
+                title={local({
+                  cs: "Workspace nenalezen",
+                  en: "Workspace not found",
+                  pl: "Nie znaleziono przestrzeni roboczej",
+                  sk: "Pracovný priestor sa nenašiel",
+                  uk: "Робочий простір не знайдено",
+                  vi: "Không tìm thấy không gian làm việc",
+                })}
                 action={{ label: t("common.action.back"), onPress: () => router.replace("/") }}
               />
             </Screen>
