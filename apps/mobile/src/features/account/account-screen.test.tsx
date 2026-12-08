@@ -5,6 +5,7 @@ import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
+import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -18,6 +19,8 @@ mock.module("expo-router", () => expoRouterStandIn());
 
 const realUi = { ...(await import("../../ui")) };
 const { AccountScreen } = await import("./account-screen");
+const { default: AccountRoute } = await import("../../../app/account/[tab]");
+const { default: WorkspaceAccountRoute } = await import("../../../app/w/[ws]/account");
 
 const fakeAuth: AuthClient = {
   signUpEmail: async () => ({ _tag: "Ok", value: null }),
@@ -52,6 +55,14 @@ const within = (node: ReactElement) => (
 );
 
 describe("AccountScreen", () => {
+  test("drops Back beside the wide workspace rail; phones and the standalone route keep it", () => {
+    expect(backButtonsAt(390, <WorkspaceAccountRoute />, within)).toBe(1);
+    expect(backButtonsAt(600, <WorkspaceAccountRoute />, within)).toBe(0);
+    expect(backButtonsAt(1280, <WorkspaceAccountRoute />, within)).toBe(0);
+    expect(backButtonsAt(390, <AccountRoute />, within)).toBe(1);
+    expect(backButtonsAt(1280, <AccountRoute />, within)).toBe(1);
+  });
+
   test("parseAccountTab falls back to profile", () => {
     expect(parseAccountTab("security")).toBe("security");
     expect(parseAccountTab("notifications")).toBe("notifications");

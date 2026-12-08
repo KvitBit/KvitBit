@@ -25,6 +25,7 @@ import {
   SwitchRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
 import type { AuthClient, PasskeyView, SessionView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
@@ -37,8 +38,11 @@ export function AccountScreen(props: {
   readonly tab: AccountTab;
   readonly onTabChange: (tab: AccountTab) => void;
   readonly authClient?: AuthClient;
+  /** Mounted in the workspace shell, whose wide rail or drawer replaces Back. */
+  readonly inWorkspace?: boolean;
 }) {
   const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const { state } = useSession();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
@@ -81,7 +85,7 @@ export function AccountScreen(props: {
     danger: <AccountDanger form={danger} busy={busy} />,
   };
   return (
-    <Screen title={t("account.title")} back>
+    <Screen title={t("account.title")} back={!(isWide && props.inWorkspace === true)}>
       <SegmentedChoice<AccountTab>
         value={props.tab}
         onChange={props.onTabChange}
