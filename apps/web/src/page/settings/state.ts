@@ -38,6 +38,7 @@ import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../
 import * as Remote from "../../app/remote";
 import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
+import { TaxProfileMessage, TaxProfileState } from "./tax-profile-state";
 
 export const Route = Schema.Union([RouteCases.Settings, RouteCases.More]);
 export type Route = typeof Route.Type;
@@ -243,6 +244,7 @@ export const Model = Schema.Struct({
     failure: Schema.NullOr(Failure),
     createKey: Schema.NullOr(Schema.String),
   }),
+  taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
   branding: Remote.remoteSchema(BrandingView),
   series: NumberingSeriesView.pipe(Schema.Array, Remote.remoteSchema),
@@ -319,6 +321,7 @@ export const settingsReads = (section: SettingsSection): ReadonlyArray<SettingsR
 
 export const Message = UiSchema.TaggedEnum({
   Import: { message: ImportMessage },
+  TaxProfile: { message: TaxProfileMessage },
   GotAddressBooks: { seq: Remote.Seq, data: Schema.Array(AddressBookView) },
   FailedAddressBooks: { seq: Remote.Seq, failure: Failure },
   GotContactsBackend: { seq: Remote.Seq, data: ContactsBackendSetting },

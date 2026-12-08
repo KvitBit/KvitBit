@@ -57,6 +57,7 @@ import {
 import { addressBookRoutes } from "./address-books";
 import { type DemoRoute, status } from "./router";
 import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
+import { taxProfileRoutes } from "./tax-profile";
 
 const wsId = WorkspaceId.make(DEMO_WORKSPACE.id);
 const ownerId = UserId.make(DEMO_USER.id);
@@ -1005,6 +1006,7 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
 
 export const routes: ReadonlyArray<DemoRoute> = [
   ...addressBookRoutes,
+  ...taxProfileRoutes,
   ...workspaceSettingsRoutes,
   ...bankAccountRoutes,
   ...brandingRoutes,

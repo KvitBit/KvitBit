@@ -9,6 +9,7 @@ import { notifications } from "./en/notifications";
 import { publicScreens } from "./en/public";
 import { records } from "./en/records";
 import { settings } from "./en/settings";
+import { taxProfile } from "./en/taxProfile";
 
 /** English catalog: the source of truth for `MessageKey`. */
 export const en = {
@@ -22,6 +23,7 @@ export const en = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const;
 
@@ -39,5 +41,6 @@ export const enSections = {
   documents,
   records,
   settings,
+  taxProfile,
   notifications,
 } as const;

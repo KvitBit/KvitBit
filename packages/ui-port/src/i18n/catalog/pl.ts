@@ -11,6 +11,7 @@ import { notifications } from "./pl/notifications";
 import { publicScreens } from "./pl/public";
 import { records } from "./pl/records";
 import { settings } from "./pl/settings";
+import { taxProfile } from "./pl/taxProfile";
 
 /** Polish catalog: exactly the keys of `en` (checked per section and as a whole). */
 export const pl = {
@@ -24,5 +25,6 @@ export const pl = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const satisfies LocaleSection<"pl", EnCatalog>;
