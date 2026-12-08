@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { CurrencyCode, type DocumentView, IsoDate, LineView, StatutoryNote } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
-import { ViewModels } from "@kvitbit/ui-port";
-import type { Intent, LocalStoreShape } from "@kvitbit/ui-port/local";
+import { Api, ViewModels } from "@kvitbit/ui-port";
+import type { Intent, LocalChange, LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as PubSub from "effect/PubSub";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -666,22 +667,60 @@ describe("DocumentEditor due term toggle", () => {
       id: "create-1",
     });
     const outboxOf = (...intents: ReadonlyArray<Intent>) => Effect.succeed(intents);
-    /** The first message of the editor's outbox subscription against a store double. */
-    const firstOutboxMessage = (
+    const ownChange = (ctx: ReturnType<typeof ctxFor>, workspaceId = ctx.workspace?.id ?? "") => ({
+      _tag: "Outbox" as const,
+      scope: { _tag: "Workspace" as const, userId: "user-1", workspaceId },
+    });
+    /** Messages of the editor's outbox subscription against a store double (`take`: stop after). */
+    const outboxMessages = (
       ctx: ReturnType<typeof ctxFor>,
       model: Editor.Model,
       store: Partial<LocalStoreShape>,
+      take?: number,
     ) => {
       const [subscription] = Editor.subscriptions(ctx, model);
       if (subscription === undefined) return Promise.reject(new Error("no outbox subscription"));
+      const stream =
+        take === undefined ? subscription.stream : Stream.take(subscription.stream, take);
       return Effect.runPromise(
-        subscription.stream.pipe(
-          Stream.take(1),
-          Stream.runCollect,
-          Effect.map((messages) => messages[0]),
-          Effect.provide(testLocalStore(store)),
-        ),
+        stream.pipe(Stream.runCollect, Effect.provide(testLocalStore(store))),
       );
+    };
+    const readOutbox = (model: Editor.Model, edits: ReadonlyArray<PendingEdit> = []) =>
+      Editor.Message.ReadOutbox({ epoch: model.outboxEpoch, edits });
+    /** An offline editor with one queued create (`create-1`) and its recorded writes. */
+    const queuedCreate = async (ctx: ReturnType<typeof ctxFor>) => {
+      const prepared = preparedEditor(null, ctx);
+      const save = await mintedSave(
+        prepared.update,
+        prepared.describeLine(prepared.model, "Offline draft").model,
+      );
+      const writes: Array<RecordedWrite> = [];
+      const queued = prepared.update(
+        save.model,
+        await runCommand({
+          commands: save.commands,
+          store: queuingStore({ writes, id: "create-1" }),
+        }),
+      );
+      return { ...prepared, writes, queued: queued.model };
+    };
+    /** An editor on `draft` with one queued edit (`edit-1`). */
+    const queuedEdit = async (ctx: ReturnType<typeof ctxFor>) => {
+      const prepared = preparedEditor(draft, ctx);
+      const save = prepared.update(
+        prepared.describeLine(prepared.model, "Queued edit").model,
+        Editor.Message.ClickedSaveDraft(),
+      );
+      const writes: Array<RecordedWrite> = [];
+      const queued = prepared.update(
+        save.model,
+        await runCommand({
+          commands: save.commands,
+          store: queuingStore({ writes, id: "edit-1" }),
+        }),
+      );
+      return { ...prepared, writes, queued: queued.model };
     };
     /** A new draft's first save mints its request key, then sends the create. */
     const mintedSave = async (
@@ -858,46 +897,89 @@ describe("DocumentEditor due term toggle", () => {
 
     test("the outbox subscription runs only while the editor has queued edits", async () => {
       const ctx = ctxFor({ route: editRoute, locale: "en" });
-      const { update, model, describeLine } = preparedEditor(draft, ctx);
-      expect(Editor.subscriptions(ctx, model)).toEqual([]);
-      const save = update(describeLine(model, "Queued").model, Editor.Message.ClickedSaveDraft());
-      const queued = update(
-        save.model,
-        await runCommand({ commands: save.commands, store: queuingStore({ writes: [] }) }),
-      );
-      expect(Arr.map(Editor.subscriptions(ctx, queued.model), (s) => s.name)).toEqual([
+      expect(Editor.subscriptions(ctx, preparedEditor(draft, ctx).model)).toEqual([]);
+      const { update, queued } = await queuedEdit(ctx);
+      expect(Arr.map(Editor.subscriptions(ctx, queued), (s) => s.name)).toEqual([
         "documents-editor-outbox",
       ]);
-      const drained = update(queued.model, Editor.Message.ReadOutbox({ edits: [] }));
+      const drained = update(queued, readOutbox(queued));
       expect(Editor.subscriptions(ctx, drained.model)).toEqual([]);
     });
 
-    test("a queued edit drains: the editor adopts the confirmed revision and the next save uses it", async () => {
+    test("the subscription reads on start and on this Workspace's outbox changes only", async () => {
       const ctx = ctxFor({ route: editRoute, locale: "en" });
-      const { update, model, describeLine } = preparedEditor(draft, ctx);
-      const writes: Array<RecordedWrite> = [];
-      const save = update(
-        describeLine(model, "Queued edit").model,
-        Editor.Message.ClickedSaveDraft(),
-      );
-      const queued = update(
-        save.model,
-        await runCommand({
-          commands: save.commands,
-          store: queuingStore({ writes, id: "edit-1" }),
-        }),
-      );
-      const workspaceId = ctx.workspace?.id ?? "";
-      const read = await firstOutboxMessage(ctx, queued.model, {
-        outbox: () => outboxOf(),
-        changes: Stream.make({
-          _tag: "Outbox" as const,
-          scope: { _tag: "Workspace" as const, userId: "user-1", workspaceId },
+      const { queued } = await queuedEdit(ctx);
+      let reads = 0;
+      const counted = {
+        outbox: () =>
+          Effect.sync(() => {
+            reads += 1;
+            return [];
+          }),
+      };
+      const other = await outboxMessages(ctx, queued, {
+        ...counted,
+        changes: Stream.make(ownChange(ctx, "other-workspace"), {
+          _tag: "Cache" as const,
+          scope: ownChange(ctx).scope,
+          collections: [],
         }),
       });
-      expect(read).toEqual(Editor.Message.ReadOutbox({ edits: [] }));
-      const drained = update(queued.model, Editor.Message.ReadOutbox({ edits: [] }));
-      expect(drained.model.pending).toEqual([]);
+      expect(other).toEqual([readOutbox(queued)]);
+      const own = await outboxMessages(ctx, queued, {
+        ...counted,
+        changes: Stream.make(ownChange(ctx)),
+      });
+      expect(own).toEqual([readOutbox(queued), readOutbox(queued)]);
+      expect(reads).toBe(3);
+      const failing = await outboxMessages(ctx, queued, {
+        outbox: () => Effect.fail(Api.UiError.offline),
+        changes: Stream.make(ownChange(ctx)),
+      });
+      expect(failing).toEqual([]);
+    });
+
+    test("a drain committed during the start read still produces a read", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { queued } = await queuedEdit(ctx);
+      const edit = queuedIntent({ kind: "documents.editDraft", targetId: draft.id, id: "edit-1" });
+      const messages = await Effect.runPromise(
+        Effect.flatMap(PubSub.unbounded<LocalChange>(), (pubsub) => {
+          let reads = 0;
+          return Effect.promise(() =>
+            outboxMessages(
+              ctx,
+              queued,
+              {
+                changes: Stream.fromPubSub(pubsub),
+                // The first read sees the queue before the drain, which commits during that read.
+                outbox: () =>
+                  Effect.suspend(() => {
+                    reads += 1;
+                    return reads === 1
+                      ? PubSub.publish(pubsub, ownChange(ctx)).pipe(Effect.as([edit]))
+                      : outboxOf();
+                  }),
+              },
+              2,
+            ),
+          );
+        }),
+      );
+      expect(Arr.map(messages, (m) => (m._tag === "ReadOutbox" ? m.edits.length : -1))).toEqual([
+        1, 0,
+      ]);
+    });
+
+    test("a queued edit drains: writes wait for the confirmed revision, then use it", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, describeLine, writes, queued } = await queuedEdit(ctx);
+      const drained = update(queued, readOutbox(queued));
+      expect(drained.model).toMatchObject({ pending: [], rereading: true });
+      const typed = describeLine(drained.model, "Typed meanwhile").model;
+      expect(update(typed, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
+      const due = update(typed, Editor.Message.AutosaveDue({ seq: typed.previewSeq }));
+      expect(due.commands).toBeUndefined();
       const confirmed = { ...draft, revision: draft.revision + 1 };
       const reread = await runCommand({
         commands: drained.commands,
@@ -905,22 +987,55 @@ describe("DocumentEditor due term toggle", () => {
           get: () => Effect.succeed({ value: confirmed, source: "server" as const, pending: [] }),
         },
       });
-      const adopted = update(drained.model, reread);
+      const adopted = update(due.model, reread);
       expect(adopted.model.savedDoc?.revision).toBe(draft.revision + 1);
-      expect(adopted.model.lines[0]?.description).toBe("Queued edit");
-
-      const next = update(
-        describeLine(adopted.model, "Next edit").model,
-        Editor.Message.ClickedSaveDraft(),
-      );
-      await runCommand({ commands: next.commands, store: queuingStore({ writes, id: "edit-2" }) });
+      expect(adopted.model.rereading).toBe(false);
+      expect(adopted.model.lines[0]?.description).toBe("Typed meanwhile");
+      await runCommand({
+        commands: adopted.commands,
+        store: queuingStore({ writes, id: "edit-2" }),
+      });
       expect(writes[1]?.input).toMatchObject({
         documentId: draft.id,
         expectedRevision: draft.revision + 1,
+        payload: { lines: [{ description: "Typed meanwhile" }] },
       });
     });
 
-    test("an edit that left the outbox after a Stale answer keeps the old revision", () => {
+    test("the re-read keeps the old revision during a conflict review or after a status change", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, queued } = await queuedEdit(ctx);
+      const drained = update(queued, readOutbox(queued));
+      const issued = { ...draft, status: "issued" as const, revision: draft.revision + 1 };
+      const kept = update(
+        drained.model,
+        Editor.Message.LoadedSyncedDraft({ doc: issued, pending: [] }),
+      );
+      expect(kept.model.savedDoc).toEqual(draft);
+      expect(kept.model.rereading).toBe(false);
+      const failed = update(drained.model, Editor.Message.FailedSyncedDraft());
+      expect(failed.model).toMatchObject({ rereading: false, savedDoc: draft });
+    });
+
+    test("an outbox read from before a newer queued edit cannot drop it", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, describeLine, queued } = await queuedEdit(ctx);
+      const staleRead = readOutbox(queued);
+      const save = update(describeLine(queued, "Second").model, Editor.Message.ClickedSaveDraft());
+      const second = update(
+        save.model,
+        await runCommand({
+          commands: save.commands,
+          store: queuingStore({ writes: [], id: "edit-2" }),
+        }),
+      );
+      expect(second.model.pending).toHaveLength(2);
+      const after = update(second.model, staleRead);
+      expect(after.model.pending).toHaveLength(2);
+      expect(after.commands).toBeUndefined();
+    });
+
+    test("an edit that left the outbox after waiting on the user keeps the old revision", () => {
       const { update, model } = preparedEditor(draft, undefined, [
         { intentId: "edit-0", kind: "documents.editDraft", targetId: draft.id, attention: false },
       ]);
@@ -930,33 +1045,26 @@ describe("DocumentEditor due term toggle", () => {
         targetId: draft.id,
         attention: true,
       };
-      const waiting = update(model, Editor.Message.ReadOutbox({ edits: [stale] }));
+      const waiting = update(model, readOutbox(model, [stale]));
       expect(waiting.model.pending).toEqual([stale]);
-      const discarded = update(waiting.model, Editor.Message.ReadOutbox({ edits: [] }));
+      const discarded = update(waiting.model, readOutbox(waiting.model));
       expect(discarded.commands).toBeUndefined();
       expect(discarded.model.savedDoc?.revision).toBe(draft.revision);
     });
 
-    test("a queued create syncs: saves and autosave are refused and nothing is written", async () => {
+    test("a queued create leaves the outbox: saves and autosave stop and nothing is written", async () => {
       const ctx = ctxEn();
-      const { update, model, describeLine } = preparedEditor(null, ctx);
-      const save = await mintedSave(update, describeLine(model, "Offline draft").model);
-      const writes: Array<RecordedWrite> = [];
-      const queued = update(
-        save.model,
-        await runCommand({
-          commands: save.commands,
-          store: queuingStore({ writes, id: "create-1" }),
-        }),
-      );
-      const read = await firstOutboxMessage(ctx, queued.model, { outbox: () => outboxOf() });
-      expect(read).toEqual(Editor.Message.ReadOutbox({ edits: [] }));
-      const synced = update(queued.model, Editor.Message.ReadOutbox({ edits: [] }));
+      const { update, describeLine, writes, queued } = await queuedCreate(ctx);
+      const read = await outboxMessages(ctx, queued, { outbox: () => outboxOf() });
+      expect(read).toEqual([readOutbox(queued)]);
+      const synced = update(queued, readOutbox(queued));
       expect(synced.commands).toBeUndefined();
       expect(synced.model.createSynced).toBe(true);
       const html = (await renderEditor(synced.model, ctx)).html;
-      expect(html).toContain("This draft has synced. Reopen it from the documents list");
+      expect(html).toContain("This editor can no longer save the draft");
       expect(html).toContain("Open documents list");
+      const csHtml = (await renderEditor(synced.model, ctxFor({ route: newInvoiceRoute }))).html;
+      expect(csHtml).toContain("Tento editor už koncept neuloží");
 
       expect(update(synced.model, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
       const edited = describeLine(synced.model, "After sync");
@@ -968,20 +1076,11 @@ describe("DocumentEditor due term toggle", () => {
       expect(writes).toHaveLength(1);
     });
 
-    test("an edit chained on a create that already synced is refused before it is queued", async () => {
+    test("an edit chained on a create that already left the outbox is refused before it is queued", async () => {
       const ctx = ctxEn();
-      const { update, model, describeLine } = preparedEditor(null, ctx);
-      const save = await mintedSave(update, describeLine(model, "Offline draft").model);
-      const writes: Array<RecordedWrite> = [];
-      const queued = update(
-        save.model,
-        await runCommand({
-          commands: save.commands,
-          store: queuingStore({ writes, id: "create-1" }),
-        }),
-      );
+      const { update, describeLine, writes, queued } = await queuedCreate(ctx);
       const edit = update(
-        describeLine(queued.model, "Late edit").model,
+        describeLine(queued, "Late edit").model,
         Editor.Message.ClickedSaveDraft(),
       );
       const reply = await runCommand({
@@ -991,25 +1090,29 @@ describe("DocumentEditor due term toggle", () => {
       expect(reply).toEqual(Editor.Message.RefusedSyncedCreate());
       expect(writes).toHaveLength(1);
       const stopped = update(edit.model, reply);
-      expect(stopped.model).toMatchObject({ createSynced: true, draftWrite: null });
+      expect(stopped.model).toMatchObject({ createSynced: true, draftWrite: null, pending: [] });
+    });
+
+    test("a chained edit confirmed after its create drained reopens writing", async () => {
+      const ctx = ctxEn();
+      const { update, describeLine, queued } = await queuedCreate(ctx);
+      const edit = update(
+        describeLine(queued, "Online again").model,
+        Editor.Message.ClickedSaveDraft(),
+      );
+      // Online, the store drains the create first, so its outbox change beats the edit's reply.
+      const drained = update(edit.model, readOutbox(edit.model));
+      expect(drained.model.createSynced).toBe(true);
+      const confirmed = update(drained.model, Editor.Message.DraftWriteSucceeded({ doc: draft }));
+      expect(confirmed.model).toMatchObject({ createSynced: false, pendingCreate: null });
+      expect(confirmed.model.savedDoc?.id).toBe(draft.id);
     });
 
     test("a create still in the outbox keeps its edits chained on the pending intent", async () => {
       const ctx = ctxEn();
-      const { update, model, describeLine } = preparedEditor(null, ctx);
-      const save = await mintedSave(update, describeLine(model, "Offline draft").model);
-      const writes: Array<RecordedWrite> = [];
-      const queued = update(
-        save.model,
-        await runCommand({
-          commands: save.commands,
-          store: queuingStore({ writes, id: "create-1" }),
-        }),
-      );
-      const read = await firstOutboxMessage(ctx, queued.model, {
-        outbox: () => outboxOf(createIntent),
-      });
-      const still = update(queued.model, read ?? Editor.Message.ReadOutbox({ edits: [] }));
+      const { update, describeLine, writes, queued } = await queuedCreate(ctx);
+      const [read] = await outboxMessages(ctx, queued, { outbox: () => outboxOf(createIntent) }, 1);
+      const still = update(queued, read ?? readOutbox(queued));
       expect(still.model).toMatchObject({ createSynced: false, pendingCreate: "create-1" });
       expect(still.model.pending).toMatchObject([{ intentId: "create-1" }]);
       const edit = update(

@@ -296,7 +296,7 @@ const CopyTable: Copy<
     draftSaved: "Koncept uložen.",
     issueNeedsSync: "Koncept je uložen v zařízení. Vystavit ho půjde po synchronizaci.",
     draftSynced:
-      "Koncept se synchronizoval. Pro další úpravy ho znovu otevřete ze seznamu dokladů.",
+      "Tento editor už koncept neuloží: synchronizoval se, nebo byl zahozen. Pokračujte v seznamu dokladů.",
     openDocuments: "Otevřít seznam dokladů",
     reloadRevision: "Načíst aktuální verzi",
     reviewRevision: "Zkontrolujte své úpravy před uložením do aktuální verze.",
@@ -386,7 +386,8 @@ const CopyTable: Copy<
     savingDraft: "Saving draft…",
     draftSaved: "Draft saved.",
     issueNeedsSync: "The draft is saved on this device. You can issue it once it syncs.",
-    draftSynced: "This draft has synced. Reopen it from the documents list to keep editing.",
+    draftSynced:
+      "This editor can no longer save the draft: it has synced or was discarded. Continue from the documents list.",
     openDocuments: "Open documents list",
     reloadRevision: "Reload latest version",
     reviewRevision: "Review your edits before saving them to the latest version.",
@@ -473,8 +474,12 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** Intent id of this draft's queued create while it has no server id. */
   pendingCreate: Schema.NullOr(Schema.String),
-  /** The queued create left the outbox: this session has no server id, so it stops writing. */
+  /** The queued create left the outbox (synced or discarded): no server id, so writing stops. */
   createSynced: Schema.Boolean,
+  /** Bumped when `pending` grows; an outbox read from before that cannot drop the new edit. */
+  outboxEpoch: Schema.Int,
+  /** Re-reading the draft after its edits drained; writes wait for the confirmed revision. */
+  rereading: Schema.Boolean,
   contactId: Schema.String,
   issuedOn: Schema.String,
   taxableSupplyOn: Schema.String,
@@ -568,8 +573,8 @@ export const Message = UiSchema.TaggedEnum({
   DraftWriteSucceeded: { doc: DocumentView },
   DraftWriteQueued: { edit: PendingEdit },
   DraftWriteFailed: { failure: Failure },
-  /** Intent ids in this Workspace's outbox after it changed (see `subscriptions`). */
-  ReadOutbox: { edits: Schema.Array(PendingEdit) },
+  /** This Workspace's outbox after it changed (see `subscriptions`). */
+  ReadOutbox: { epoch: Schema.Int, edits: Schema.Array(PendingEdit) },
   LoadedSyncedDraft: { doc: DocumentView, pending: Schema.Array(PendingEdit) },
   FailedSyncedDraft: {},
   RefusedSyncedCreate: {},
@@ -752,6 +757,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     pending: [],
     pendingCreate: null,
     createSynced: false,
+    outboxEpoch: 0,
+    rereading: false,
     contactId: route._tag === "DocumentNew" && route.from?._tag === "Contact" ? route.from.id : "",
     issuedOn: today,
     taxableSupplyOn: today,
@@ -1164,7 +1171,13 @@ const startDraftWrite = (
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
   const ws = ctx.workspace;
-  if (ws === null || model.submitting || model.aresBusy || !canWriteDraft(model, intent, ws))
+  if (
+    ws === null ||
+    model.submitting ||
+    model.aresBusy ||
+    model.rereading ||
+    !canWriteDraft(model, intent, ws)
+  )
     return { model };
   const pending = model.draftWrite;
   if (pending !== null) {
@@ -1411,8 +1424,8 @@ const editorWriteHandlers = (
     ClickedIssue: () => startDraftWrite(model, "issue", ctx),
     RefusedSyncedCreate: () => onRefusedSyncedCreate(model),
     ReadOutbox: (reply) => onReadOutbox(model, ws, reply),
-    LoadedSyncedDraft: (reply) => onLoadedSyncedDraft(model, reply),
-    FailedSyncedDraft: () => ({ model }),
+    LoadedSyncedDraft: (reply) => onLoadedSyncedDraft(model, ctx, reply),
+    FailedSyncedDraft: () => afterSyncedRead(model, ctx),
     ClickedSaveIssued: () => onClickedSaveIssued(ws, model, ctx),
     SavedDocument: ({ doc }) => (model.submitting ? showSavedDocument(model, doc) : { model }),
     FailedSubmit: (reply) => onFailedSubmit(model, ctx, reply),
@@ -1854,6 +1867,7 @@ const onDraftWriteSucceeded = (
     // Online, the store drained this document's queue before confirming.
     pending: [],
     pendingCreate: null,
+    createSynced: false,
     draftWrite: null,
     dirty: write.seq !== model.previewSeq,
     revisionState: "current",
@@ -1878,28 +1892,32 @@ const onDraftWriteSucceeded = (
     : { model: saved };
 };
 
-/** Offline: the write is accepted locally, so the editor settles as after a save and keeps going. */
 /** The chained edit found its create gone from the outbox, so nothing was queued. */
 const onRefusedSyncedCreate = (model: Model): PageReturn<Model, Message> => {
   const write = model.draftWrite;
   if (write === null || !write.running) return { model };
-  return { model: { ...model, draftWrite: null, createSynced: true } };
+  const pending = Arr.filter(model.pending, (edit) => edit.intentId !== model.pendingCreate);
+  return {
+    model: { ...model, pending, draftWrite: null, createSynced: true, autosaveError: null },
+  };
 };
 
 const isQueued = (edits: ReadonlyArray<PendingEdit>, intentId: string): boolean =>
   Arr.some(edits, (edit) => edit.intentId === intentId);
 
 /**
- * The outbox changed: keep the pending edits still in it, with their current state. A drained
- * queued create ends this session's writes (see `createSynced`). A confirmed draft whose own edits
- * all drained, none of them after a Stale or Blocked answer, re-reads its revision so the next edit
- * is not a 412 against the user's own synced change.
+ * The outbox changed: keep the pending edits still in it, with their current state. A queued
+ * create that left it ends this session's writes (see `createSynced`). A confirmed draft whose own
+ * edits all drained re-reads its revision, so the next edit is not a 412 against the user's own
+ * synced change. An edit last seen waiting on the user (Stale, Blocked, NeedsSignIn) skips the
+ * re-read: it may have been discarded, and a later save then goes through the 412 review.
  */
 const onReadOutbox = (
   model: Model,
   ws: PageContext["workspace"],
-  { edits }: Extract<Message, { readonly _tag: "ReadOutbox" }>,
+  { epoch, edits }: Extract<Message, { readonly _tag: "ReadOutbox" }>,
 ): PageReturn<Model, Message> => {
+  if (epoch !== model.outboxEpoch) return { model };
   const pending = Arr.filter(edits, (edit) => isQueued(model.pending, edit.intentId));
   const gone = Arr.filter(model.pending, (own) => !isQueued(edits, own.intentId));
   const createGone = model.pendingCreate !== null && !isQueued(edits, model.pendingCreate);
@@ -1908,7 +1926,7 @@ const onReadOutbox = (
   const drained =
     pending.length === 0 && gone.length > 0 && !Arr.some(gone, (edit) => edit.attention);
   return ws !== null && doc !== null && drained
-    ? { model: next, commands: [syncedDraftCommand(ws.id, doc.id)] }
+    ? { model: { ...next, rereading: true }, commands: [syncedDraftCommand(ws.id, doc.id)] }
     : { model: next };
 };
 
@@ -1926,17 +1944,36 @@ const syncedDraftCommand = (workspaceId: WorkspaceId, id: DocumentView["id"]) =>
 /**
  * Adopts the confirmed revision (and the saved document) after the draft's own edits drained;
  * the form keeps its input. A newer edit queued meanwhile, here or in another tab, waits again.
+ * A conflict review, a status change or a lock keeps the old revision for the 412 path.
  */
+const syncedDraft = (model: Model, doc: DocumentView, pending: ReadonlyArray<PendingEdit>) => {
+  const saved = model.savedDoc;
+  if (saved === null || saved.id !== doc.id || model.pending.length > 0) return model;
+  const queued = pendingFor(pending, doc.id);
+  if (queued.length > 0) return { ...model, pending: queued, outboxEpoch: model.outboxEpoch + 1 };
+  const adoptable =
+    model.revisionState === "current" &&
+    doc.status === saved.status &&
+    !doc.locked &&
+    doc.revision > saved.revision;
+  return adoptable ? { ...model, savedDoc: doc } : model;
+};
+
+/** The re-read settled: writes held meanwhile resume (autosave restarts if it was due). */
+const afterSyncedRead = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  if (!model.rereading) return { model };
+  const next: Model = { ...model, rereading: false };
+  return next.dirty && next.autosaveReady && next.draftWrite === null
+    ? startDraftWrite(next, "autosave", ctx)
+    : { model: next };
+};
+
 const onLoadedSyncedDraft = (
   model: Model,
+  ctx: PageContext,
   { doc, pending }: Extract<Message, { readonly _tag: "LoadedSyncedDraft" }>,
-): PageReturn<Model, Message> => {
-  const saved = model.savedDoc;
-  if (saved === null || saved.id !== doc.id || model.pending.length > 0) return { model };
-  const queued = pendingFor(pending, doc.id);
-  if (queued.length > 0) return { model: { ...model, pending: queued } };
-  return doc.revision > saved.revision ? { model: { ...model, savedDoc: doc } } : { model };
-};
+): PageReturn<Model, Message> =>
+  model.rereading ? afterSyncedRead(syncedDraft(model, doc, pending), ctx) : { model };
 
 const isWorkspaceOutbox =
   (workspaceId: WorkspaceId) =>
@@ -1945,21 +1982,25 @@ const isWorkspaceOutbox =
     change.scope._tag === "Workspace" &&
     change.scope.workspaceId === workspaceId;
 
-/** Reads once on start too: the queue may have drained before the subscription started. */
-const outboxMessages = (workspaceId: WorkspaceId): Stream.Stream<Message, never, LocalStore> =>
+/**
+ * Reads once on start too: the queue may have drained before the subscription started. The start
+ * read runs alongside the change feed, so a drain committed during that read still yields a read.
+ */
+const outboxMessages = ([workspaceId, epoch]: readonly [WorkspaceId, number]) =>
   Stream.unwrap(
     Effect.map(LocalStore, (store) =>
-      Stream.concat(
-        Stream.succeed(null),
+      Stream.merge(
         Stream.filter(store.changes, isWorkspaceOutbox(workspaceId)),
+        Stream.succeed(null),
       ).pipe(
         Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
         Stream.filter(Option.isSome),
-        Stream.map((read) => Message.ReadOutbox({ edits: pendingEdits(read.value) })),
+        Stream.map((read) => Message.ReadOutbox({ epoch, edits: pendingEdits(read.value) })),
       ),
     ),
   );
 
+/** Offline: the write is accepted locally, so the editor settles as after a save and keeps going. */
 const onDraftWriteQueued = (
   model: Model,
   ctx: PageContext,
@@ -1972,6 +2013,7 @@ const onDraftWriteQueued = (
     ...model,
     savedInput: "input" in operation ? operation.input : model.savedInput,
     pending: [...model.pending, edit],
+    outboxEpoch: model.outboxEpoch + 1,
     pendingCreate: operation._tag === "Create" ? edit.intentId : model.pendingCreate,
     draftWrite: null,
     dirty: write.seq !== model.previewSeq,
@@ -2224,7 +2266,13 @@ type EditorSubscriptions = ReadonlyArray<Subscription.Subscription<Message, Loca
 
 const subscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscriptions =>
   ctx.workspace !== null && model.pending.length > 0
-    ? [Subscription.make("documents-editor-outbox", ctx.workspace.id, outboxMessages)]
+    ? [
+        Subscription.make(
+          "documents-editor-outbox",
+          [ctx.workspace.id, model.outboxEpoch] as const,
+          outboxMessages,
+        ),
+      ]
     : [];
 
 /** Watches this Workspace's outbox only while the editor has queued edits. */
@@ -2293,6 +2341,7 @@ const renderDraftActions = (
   const blockedFor = (intent: WriteIntent) =>
     retainedSymbol !== undefined ||
     model.aresBusy ||
+    model.rereading ||
     (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
   return [
     ...(canWriteDraft(model, "save_draft", ws)
