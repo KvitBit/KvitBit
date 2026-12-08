@@ -184,7 +184,7 @@ describe("skeleton alignment across distinct screen sizes", () => {
       {
         name: "BrandingSkeleton",
         element: <BrandingSkeleton label="Loading" />,
-        minCards: 2,
+        minCards: 3,
         minFieldBoxes: 4,
       },
       {

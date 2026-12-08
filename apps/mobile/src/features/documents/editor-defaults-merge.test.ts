@@ -159,4 +159,60 @@ describe("mergeLoadedNewDraftDefaults", () => {
     expect(merged.seriesId).toBe(WS_SERIES_ID);
     expect(merged.note).toBe("Custom user note");
   });
+
+  test("picking an EUR contact then switching currency back to CZK before load keeps CZK and picks the CZK bank account", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const pickedEarly = applyContactDefaults(baseline, eurContact, placeholderDefaults, [], []);
+    const revertedCurrency = { ...pickedEarly, currency: CZK, bankAccountId: null };
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: revertedCurrency,
+      baseline,
+      references: {
+        contacts: [eurContact],
+        workspaceDefaults: loadedDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    expect(merged.currency).toBe(CZK);
+    expect(merged.bankAccountId).toBe(CZK_BANK_ID);
+    expect(merged.seriesId).toBe(CONTACT_SERIES_ID);
+  });
+
+  test("picking an English contact then switching language back to Czech before load keeps Czech", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const pickedEarly = applyContactDefaults(baseline, eurContact, placeholderDefaults, [], []);
+    const revertedLanguage = { ...pickedEarly, language: "cs" as const };
+
+    const merged = mergeLoadedNewDraftDefaults({
+      current: revertedLanguage,
+      baseline,
+      references: {
+        contacts: [eurContact],
+        workspaceDefaults: loadedDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    expect(merged.language).toBe("cs");
+    expect(merged.currency).toBe(EUR);
+    expect(merged.bankAccountId).toBe(EUR_BANK_ID);
+  });
 });

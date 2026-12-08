@@ -293,10 +293,10 @@ export function mergeLoadedNewDraftDefaults({
     "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
   >;
 }): EditorDraft {
-  const activeContactId =
-    current.contactId === baseline.contactId
-      ? (fallbackContactId ?? current.contactId)
-      : current.contactId;
+  const userPickedContact = current.contactId !== baseline.contactId;
+  const activeContactId = userPickedContact
+    ? current.contactId
+    : (fallbackContactId ?? current.contactId);
   const activeContact = findEditorContact({ contacts, id: activeContactId });
   const loaded = draftForNew({
     kind: current.kind,
@@ -305,6 +305,18 @@ export function mergeLoadedNewDraftDefaults({
     bankAccounts,
     seriesList,
   });
+  // A user contact pick already applied that contact's scalar defaults; keep every scalar field
+  // as the user left it and only fill bankAccountId / seriesId once their option lists arrive.
+  if (userPickedContact) {
+    return {
+      ...current,
+      bankAccountId:
+        current.bankAccountId === null
+          ? defaultBankAccountId(bankAccounts, current.currency)
+          : current.bankAccountId,
+      seriesId: current.seriesId === null ? loaded.seriesId : current.seriesId,
+    };
+  }
   const currency = current.currency === baseline.currency ? loaded.currency : current.currency;
   const bankAccountId =
     current.bankAccountId === baseline.bankAccountId

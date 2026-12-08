@@ -232,7 +232,26 @@ export function TaxRegimeSkeleton(props: { readonly editable?: boolean; readonly
   );
 }
 
-/** Mirrors `BrandingSection` (below personal appearance): workspace theme card + branding form card. */
+function BrandingImageRowSkeleton() {
+  return (
+    <View className="flex-row items-center gap-3">
+      <Skeleton className="size-12 rounded-sm" />
+      <View className="flex-1 gap-1.5">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-3 w-40" />
+      </View>
+      <Skeleton className="h-9 w-24 rounded-sm" />
+    </View>
+  );
+}
+
+/**
+ * Mirrors `BrandingSection` (below personal appearance):
+ * 1. Workspace theme card
+ * 2. Branding card (logo + stamp image rows, PDF template choice, accent color, footer text)
+ * 3. Save button below the branding card
+ * 4. PDF preview card (language select, preview button, meta line)
+ */
 export function BrandingSkeleton(props: { readonly label?: string }) {
   return (
     <View className="gap-4" accessibilityRole="progressbar" accessibilityLabel={props.label}>
@@ -250,12 +269,25 @@ export function BrandingSkeleton(props: { readonly label?: string }) {
       <View className="gap-2">
         <Skeleton className="h-4 w-28" />
         <Card>
+          <BrandingImageRowSkeleton />
+          <BrandingImageRowSkeleton />
+          <View className="flex-row flex-wrap gap-2">
+            <Skeleton className="h-9 w-28 rounded-sm" />
+            <Skeleton className="h-9 w-32 rounded-sm" />
+          </View>
           <FieldSkeleton labelWidth="w-28" />
           <FieldSkeleton labelWidth="w-32" />
+        </Card>
+      </View>
+      <View className="items-start">
+        <Skeleton className="h-11 w-32 rounded-sm" />
+      </View>
+      <View className="gap-2">
+        <Skeleton className="h-4 w-28" />
+        <Card>
           <FieldSkeleton labelWidth="w-24" />
-          <View className="items-end pt-1">
-            <Skeleton className="h-11 w-32 rounded-sm" />
-          </View>
+          <Skeleton className="h-11 w-36 rounded-sm" />
+          <Skeleton className="h-3.5 w-48" />
         </Card>
       </View>
     </View>
