@@ -68,6 +68,18 @@ describe("revealPaint", () => {
     expect(allHidden(paint.strips)).toBe(true);
     expect(paint.dimOpacity).toBe(0);
   });
+
+  test("a tinted reveal holds full bit tint before expansion and fades to 0 before flood", () => {
+    const tintedAt = (progress: number) =>
+      revealPaint({ layout, frame: sampleSplashReveal({ layout, progress }), tinted: true });
+    expect(tintedAt(0).bitTintOpacity).toBe(1);
+    expect(tintedAt(0.2).bitTintOpacity).toBe(1);
+    const mid = tintedAt(0.45);
+    expect(mid.bitTintOpacity).toBeGreaterThan(0);
+    expect(mid.bitTintOpacity).toBeLessThan(1);
+    expect(tintedAt(0.65).bitTintOpacity).toBe(0);
+    expect(tintedAt(0.65).bitTint).toBe(HIDDEN_MATRIX);
+  });
 });
 
 const isHiddenUpdate = (update: PaintUpdate) => update.props.matrix === HIDDEN_MATRIX;
@@ -86,7 +98,7 @@ const hidesLast = (updates: readonly PaintUpdate[]) => {
 describe("paintUpdates", () => {
   test("the first frame sets every node, visible ones before hidden ones", () => {
     const updates = paintUpdates({ previous: undefined, paint: paintAt(0) });
-    expect(updates).toHaveLength(16 + layout.strips.length);
+    expect(updates).toHaveLength(17 + layout.strips.length);
     expect(hidesLast(updates)).toBe(true);
   });
 

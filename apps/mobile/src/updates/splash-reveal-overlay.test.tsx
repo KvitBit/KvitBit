@@ -176,4 +176,70 @@ describe("SplashRevealOverlay", () => {
       await root.render(null);
     }
   });
+
+  test("starts the post-update bit green, fades it to brand ink as it expands, and keeps the flood brand ink", async () => {
+    const reducedSpy = reduceMotion(false);
+    const frames = manualFrames();
+    try {
+      await root.render(
+        <TestProviders>
+          <SplashRevealOverlay entry="updating" onDone={() => undefined} />
+        </TestProviders>,
+      );
+      expect(tags("path")[2]?.getAttribute("fill")).toBe("#006D37");
+      await fireLayout(root.container().firstElementChild ?? undefined);
+      await waitForRender({
+        label: "updating kinetic scene",
+        attempts: 40,
+        check: () => tags("clippath").length === 1,
+      });
+      await fireLayout(tags("svg").at(-1)?.parentElement ?? undefined);
+      const recorded = record();
+      const tintRect = Arr.findFirst(tags("rect"), (el) => el.getAttribute("fill") === "#006D37");
+      expect(Option.getOrUndefined(tintRect)?.getAttribute("opacity")).toBe("1");
+
+      // Mid-expansion (u ≈ 0.45): tint is fading out smoothly.
+      const expandFrames = Math.round((0.45 * SPLASH_REVEAL_DURATION_MS) / 16);
+      frames.step(3 + expandFrames, 16);
+      const midOpacity = Option.match(tintRect, {
+        onNone: () => undefined,
+        onSome: (el) => recorded.get(el)?.at(-1)?.opacity,
+      });
+      expect(midOpacity).toBeGreaterThan(0);
+      expect(midOpacity).toBeLessThan(1);
+
+      // By flood (u ≈ 0.65): tint is fully gone and flood stays monochrome brand ink.
+      const toFlood = Math.round((0.2 * SPLASH_REVEAL_DURATION_MS) / 16);
+      frames.step(toFlood, 16);
+      const floodOpacity = Option.match(tintRect, {
+        onNone: () => undefined,
+        onSome: (el) => recorded.get(el)?.at(-1)?.opacity,
+      });
+      expect(floodOpacity).toBe(0);
+
+      const updatingLayout = planSplashReveal({
+        master: "light",
+        width: WIDTH,
+        height: HEIGHT,
+        markSize: 160,
+      });
+      const updatingFlood = Arr.findFirst(
+        tags("rect"),
+        (el) => el.getAttribute("width") === String(updatingLayout.sMax),
+      );
+      expect(Option.getOrUndefined(updatingFlood)?.getAttribute("fill")).toBe("#111111");
+
+      await root.render(null);
+      await root.render(
+        <TestProviders>
+          <SplashRevealOverlay entry="splash" onDone={() => undefined} />
+        </TestProviders>,
+      );
+      expect(tags("path")[2]?.getAttribute("fill")).toBe("#111111");
+    } finally {
+      reducedSpy.mockRestore();
+      frames.restore();
+      await root.render(null);
+    }
+  });
 });

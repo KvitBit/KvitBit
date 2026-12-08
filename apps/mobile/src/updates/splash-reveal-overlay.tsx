@@ -70,8 +70,11 @@ type RevealMode =
  */
 export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
   const { t } = useI18n();
-  const { effective } = useAppTheme();
+  const { effective, native } = useAppTheme();
   const surface = launchUpdateSurface(effective.scheme);
+  const tinted = props.entry === "updating";
+  const bitTint = native.extended.paid.color;
+  const staticBitFill = tinted ? bitTint : surface.textColor;
   const [mode, setMode] = useState<RevealMode>({ kind: "measuring" });
   const opacity = useRef(new Animated.Value(1)).current;
   const staticOpacity = useRef(new Animated.Value(1)).current;
@@ -105,6 +108,7 @@ export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
   useFadeReveal(mode.kind === "fade", opacity, callbacks);
   const startKinetic = useKineticReveal({
     layout,
+    tinted,
     nodesRef,
     staticOpacity,
     caption,
@@ -120,12 +124,14 @@ export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
           { backgroundColor: surface.backgroundColor, opacity: staticOpacity },
         ]}
       >
-        <StaticMark master={surface.master} fill={surface.textColor} />
+        <StaticMark master={surface.master} fill={surface.textColor} bitFill={staticBitFill} />
       </Animated.View>
       {layout !== undefined && (
         <RevealScene
           layout={layout}
           ink={surface.textColor}
+          bitTint={bitTint}
+          tinted={tinted}
           bg={surface.backgroundColor}
           nodes={nodesRef.current}
           onLayout={startKinetic}
@@ -204,6 +210,7 @@ const useFadeReveal = (
 
 interface KineticInput {
   readonly layout: SplashRevealLayout | undefined;
+  readonly tinted: boolean;
   readonly nodesRef: RefObject<RevealNodes>;
   readonly staticOpacity: Animated.Value;
   readonly caption: CaptionMotion;
@@ -212,7 +219,7 @@ interface KineticInput {
 
 /** Starts the 950ms clock once the scene has laid out; returns the scene's `onLayout`. */
 const useKineticReveal = (input: KineticInput): (() => void) => {
-  const { layout, nodesRef, staticOpacity, caption, callbacks } = input;
+  const { layout, tinted, nodesRef, staticOpacity, caption, callbacks } = input;
   const [laidOut, setLaidOut] = useState<boolean>(false);
   useEffect(() => {
     if (layout === undefined || laidOut === false) return;
@@ -222,10 +229,11 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
     let previous: RevealPaint = revealPaint({
       layout,
       frame: sampleSplashReveal({ layout, progress: 0 }),
+      tinted,
     });
     const apply = (u: number) => {
       const frame = sampleSplashReveal({ layout, progress: u });
-      const paint = revealPaint({ layout, frame });
+      const paint = revealPaint({ layout, frame, tinted });
       applyRevealPaint({ nodes: nodesRef.current, updates: paintUpdates({ previous, paint }) });
       previous = paint;
       caption.opacity.setValue(frame.captionOpacity);
@@ -245,24 +253,33 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
       stop();
       callbacks.current.appScale?.setValue(1);
     };
-  }, [layout, laidOut, nodesRef, staticOpacity, caption, callbacks]);
+  }, [layout, tinted, laidOut, nodesRef, staticOpacity, caption, callbacks]);
   // Stable, so the memoized scene does not re-render when the overlay does.
   return useCallback(() => setLaidOut(true), []);
 };
 
-const StaticMark = (props: { readonly master: MarkMaster; readonly fill: string }) => (
-  <Svg viewBox="0 0 256 256" width={SPLASH_MARK_HEIGHT} height={SPLASH_MARK_HEIGHT}>
-    <G fill={props.fill}>
-      {Arr.map(markMasters[props.master].paths, (d) => (
-        <Path key={d} d={d} />
-      ))}
-    </G>
-  </Svg>
-);
+const StaticMark = (props: {
+  readonly master: MarkMaster;
+  readonly fill: string;
+  readonly bitFill: string;
+}) => {
+  const [stem, chevron, bit] = markMasters[props.master].paths;
+  return (
+    <Svg viewBox="0 0 256 256" width={SPLASH_MARK_HEIGHT} height={SPLASH_MARK_HEIGHT}>
+      <G fill={props.fill}>
+        <Path d={stem} />
+        <Path d={chevron} />
+        <Path d={bit} fill={props.bitFill} />
+      </G>
+    </Svg>
+  );
+};
 
 interface SceneProps {
   readonly layout: SplashRevealLayout;
   readonly ink: string;
+  readonly bitTint: string;
+  readonly tinted: boolean;
   readonly bg: string;
   readonly nodes: RevealNodes;
   readonly onLayout: () => void;
@@ -312,6 +329,18 @@ const SceneMark = (
         height={44}
         fill={props.ink}
         transform={paint.bit}
+      />
+      <Rect
+        ref={(n) => {
+          nodes.bitTint = n;
+        }}
+        x={-22}
+        y={-22}
+        width={44}
+        height={44}
+        fill={props.bitTint}
+        opacity={paint.bitTintOpacity}
+        transform={paint.bitTint}
       />
       <G<Record<never, never>>
         ref={(n) => {
@@ -454,6 +483,7 @@ const RevealScene = memo((props: SceneProps) => {
   const paint = revealPaint({
     layout: props.layout,
     frame: sampleSplashReveal({ layout: props.layout, progress: 0 }),
+    tinted: props.tinted,
   });
   return (
     // RNSVG's Svg does not report onLayout on Fabric, so a plain View tells us the scene is mounted.
