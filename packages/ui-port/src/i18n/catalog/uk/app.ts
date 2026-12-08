@@ -53,8 +53,8 @@ export const app = {
 
   "onboarding.wizard.title": "Налаштуйте робочий простір",
   "onboarding.wizard.stepOf": "Крок {step} з {steps}",
-  "onboarding.wizard.step.entity": "Дані компанії",
-  "onboarding.wizard.step.tax": "Система оподаткування",
+  "onboarding.wizard.step.entity": "Реквізити компанії",
+  "onboarding.wizard.step.tax": "Податковий режим",
   "onboarding.wizard.step.bank": "Банківський рахунок",
   "onboarding.wizard.step.numbering": "Нумерація",
   "onboarding.wizard.entity.intro": "Введіть свій IČO, і ми завантажимо ваші дані з ARES.",
@@ -71,7 +71,7 @@ export const app = {
   "onboarding.wizard.entity.workspaceName": "Назва робочого простору",
   "onboarding.wizard.entity.slug": "Адреса робочого простору",
   "onboarding.wizard.tax.intro":
-    "Від системи оподаткування залежить, що має бути зазначено у ваших рахунках.",
+    "Від податкового режиму залежить, що має бути зазначено у ваших рахунках.",
   "onboarding.wizard.tax.effectiveFrom": "Діє з",
   "onboarding.wizard.bank.intro":
     "Платежі надходитимуть на цей банківський рахунок. Він також буде в QR-коді.",
@@ -104,7 +104,7 @@ export const app = {
   "dashboard.recent.title": "Остання активність",
   "dashboard.recent.empty": "Активності поки немає.",
   "dashboard.recent.sent": "{number} надіслано: {contact}",
-  "dashboard.recent.viewed": "{contact} переглянув(-ла) {number}",
+  "dashboard.recent.viewed": "{contact} — переглянуто {number}",
   "dashboard.recent.paid": "Записано платіж до {number}",
   "dashboard.cashflow.title": "Грошовий потік за останні 12 місяців",
   "dashboard.cashflow.income": "Надходження",

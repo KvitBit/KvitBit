@@ -4,7 +4,7 @@ import type { issues as en } from "../en/issues";
 export const issues = {
   // domain IssueCode (@kvitbit/domain action.ts)
   "issue.ico.checksum": "Цей IČO недійсний. Перевірте цифри.",
-  "issue.vat.not_allowed_for_regime": "Цей режим ПДВ недоступний для вашої системи оподаткування.",
+  "issue.vat.not_allowed_for_regime": "Цей режим ПДВ недоступний для вашого податкового режиму.",
   "issue.document.buyer_vat_id_required": "Для цього режиму ПДВ потрібен податковий номер клієнта.",
   "issue.document.lines_required": "Додайте принаймні одну позицію.",
   "issue.document.due_before_issue": "Термін оплати не може бути раніше дати виставлення.",
