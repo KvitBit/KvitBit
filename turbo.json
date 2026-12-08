@@ -124,6 +124,14 @@
       ],
       "outputs": []
     },
+    "//#test:legislation-watch": {
+      "inputs": [
+        "formal/legislation-manifest.json",
+        "scripts/legislation-watch/**",
+        "!scripts/legislation-watch/*.tsbuildinfo"
+      ],
+      "outputs": []
+    },
     "//#test:cache-graph": {
       "inputs": [
         "package.json",

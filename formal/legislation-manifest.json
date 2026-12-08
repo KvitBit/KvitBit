@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "lawRepo": {
+    "repo": "lexifina/czechia-law",
+    "branch": "main",
+    "commit": "101c9816cbba51211fb72591bd7004a8f0a85200",
+    "committedAt": "2026-12-08T06:58:41Z",
+    "maxStaleDays": 30
+  },
+  "statutes": [
+    {
+      "id": "235/2004 Sb.",
+      "name": "Zakon o dani z pridane hodnoty",
+      "path": "sb/2004/235.md",
+      "sections": [
+        {
+          "section": "§ 6",
+          "sha256": "f0bef8a0bb8713dd44b577a4d26a4842bd812640e17a3a99b6b52918a51ab07a",
+          "reason": "VAT registration turnover thresholds",
+          "files": [
+            "apps/web/src/page/records/reports.etsx",
+            "docs/research/czech-invoicing-specs.md"
+          ]
+        },
+        {
+          "section": "§ 29",
+          "sha256": "f1ff0c66a15f3b99a743a8051dece4eaeec869673336773541ce3a509b83f3cb",
+          "reason": "Mandatory tax document particulars",
+          "files": [
+            "packages/core/src/engines/statutory.ts",
+            "docs/research/czech-invoicing-specs.md"
+          ]
+        },
+        {
+          "section": "§ 36",
+          "sha256": "2f1fba118a66f52dbf9b80bef83be662dcb3d3b4b1bd7ae5f38531188eb53f0c",
+          "reason": "VAT tax base calculation",
+          "files": [
+            "packages/core/src/engines/vat.ts",
+            "packages/core/src/modules/reports/epo/dphdp3.ts"
+          ]
+        },
+        {
+          "section": "§ 37",
+          "sha256": "e1030fd7cedb2f558e57962b1ff1b322cffffa501466f68ea5a03ecbee2b671b",
+          "reason": "VAT calculation and rounding",
+          "files": [
+            "packages/core/src/engines/vat.ts",
+            "packages/core/src/modules/reports/epo/dphdp3.ts"
+          ]
+        },
+        {
+          "section": "§ 47",
+          "sha256": "816b46699b7e2aca3dfbcec8762ed03b2cbfd3e53bed18ffcfa7c04b357c76ff",
+          "reason": "VAT rates (standard and reduced)",
+          "files": ["packages/core/src/engines/vat.ts"]
+        },
+        {
+          "section": "§ 73",
+          "sha256": "478e8720c48e6440b5856233841a49abee01bf186b71056d5c4ea548822a84a3",
+          "reason": "Input VAT deduction conditions",
+          "files": [
+            "packages/core/src/modules/reports/epo/dphdp3.ts",
+            "packages/core/src/modules/reports/epo/dphkh1.ts"
+          ]
+        },
+        {
+          "section": "§ 101a",
+          "sha256": "5a0ff51898e8f42ea688040ea6a9d6a4f0999ae04329121620266ea13e07a8fb",
+          "reason": "Mandatory electronic VAT filing format and validity",
+          "files": ["packages/core/src/modules/reports/epo/index.ts"]
+        },
+        {
+          "section": "§ 101c",
+          "sha256": "cc092a5dd5c169333f24ea602c4747e791808a64438573525af68a06c99ecf33",
+          "reason": "Kontrolni hlaseni scope and filing obligation",
+          "files": ["packages/core/src/modules/reports/epo/dphkh1.ts"]
+        },
+        {
+          "section": "§ 101d",
+          "sha256": "61f0097868918b264a737a9925d9d3503d36ab3ecb9cdaf00c4ffa493cbb78d7",
+          "reason": "Kontrolni hlaseni contents and 10,000 CZK threshold",
+          "files": ["packages/core/src/modules/reports/epo/dphkh1.ts"]
+        },
+        {
+          "section": "§ 102",
+          "sha256": "47944a00a8a26964e0b0ca703c34af5ab9531659c46b40fe606963edefc4465a",
+          "reason": "Souhrnne hlaseni (VIES) rules",
+          "files": ["packages/core/src/modules/reports/epo/dphshv.ts"]
+        }
+      ]
+    },
+    {
+      "id": "586/1992 Sb.",
+      "name": "Zakon o danich z prijmu",
+      "path": "sb/1992/586.md",
+      "sections": [
+        {
+          "section": "§ 7",
+          "sha256": "67af76b11c00472518f583e6c69982252f5dd03cebd52e3f32050c1add6d5fa8",
+          "reason": "Self-employment income and flat-rate expense percentages and caps (80/60/40/30%)",
+          "files": [
+            "packages/core/src/modules/reports/epo/dpfoTax.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7.ts"
+          ]
+        },
+        {
+          "section": "§ 15",
+          "sha256": "b285f81e26d3d58ac4f6c69856c4879e3311b53329975e50f22468f63a54734b",
+          "reason": "Non-taxable deductions (gifts, mortgage interest, 48,000 CZK savings cap)",
+          "files": [
+            "packages/core/src/modules/reports/epo/dpfoTax.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7.ts"
+          ]
+        },
+        {
+          "section": "§ 16",
+          "sha256": "2ff7b4ef72806c6c80943a456aaaf7b3d1f6089cc28577036e970f39e631c129",
+          "reason": "Personal income tax rates (15% / 23% above 36x average wage) and base rounding",
+          "files": ["packages/core/src/modules/reports/epo/dpfoTax.ts"]
+        },
+        {
+          "section": "§ 35ba",
+          "sha256": "96622fab1ee2aaca5abeae81338bd392cea0a5104b20aa310c7c2aa7d1e56b8f",
+          "reason": "Taxpayer, disability, and ZTP/P tax credits",
+          "files": [
+            "packages/core/src/modules/reports/epo/dpfoTax.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7.ts"
+          ]
+        },
+        {
+          "section": "§ 35bb",
+          "sha256": "795029c43a086a2bfa849f374dd6816f91c42ec421e2e9c3726c9801df85fe30",
+          "reason": "Spouse tax credit eligibility and amounts",
+          "files": [
+            "packages/core/src/modules/reports/epo/dpfoTax.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7.ts"
+          ]
+        },
+        {
+          "section": "§ 35c",
+          "sha256": "2e23f025dc3e78422635b0998bf25ccac794b7ce93ce405c572c6b11b9fc7bf1",
+          "reason": "Dependent child tax benefit, ZTP/P doubling, and 6x minimum-wage bonus test",
+          "files": [
+            "packages/core/src/modules/reports/epo/dpfoTax.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "280/2009 Sb.",
+      "name": "Danovy rad",
+      "path": "sb/2009/280.md",
+      "sections": [
+        {
+          "section": "§ 71",
+          "sha256": "68db94ebc5a9e73fbf0b0162781c6d2f0abc4c9ca8fbb3e333a0a952320b72dd",
+          "reason": "Electronic tax filing authentication and 5-day confirmation rule",
+          "files": ["docs/research/czech-tax-filing-dis-plus-eid.md"]
+        },
+        {
+          "section": "§ 141",
+          "sha256": "a7ad69419e1d44edb0d769a301f8077ba0d5b9a5b42fa584e185d3726e3f8f79",
+          "reason": "Supplementary (dodatecne) tax returns and discovery date",
+          "files": [
+            "packages/core/src/modules/reports/epo/correction.ts",
+            "packages/core/src/modules/reports/epo/dphdp3Difference.ts",
+            "packages/core/src/modules/reports/epo/dpfdp7Difference.ts"
+          ]
+        }
+      ]
+    }
+  ],
+  "epoForms": [
+    {
+      "code": "DPHDP3",
+      "name": "Priznani k DPH",
+      "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dphdp3_epo2.xsd",
+      "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPHDP3",
+      "verzePis": "03.01.04",
+      "xsdSha256": "08e7b168b0675c896298217b7049889d14789353220a973665a0bf33064aa0cf",
+      "files": [
+        "packages/core/src/modules/reports/epo/dphdp3.ts",
+        "packages/core/test/modules/reports/epo/xsd/dphdp3.json"
+      ]
+    },
+    {
+      "code": "DPHKH1",
+      "name": "Kontrolni hlaseni DPH",
+      "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dphkh1_epo2.xsd",
+      "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPHKH1",
+      "verzePis": "03.01.15",
+      "xsdSha256": "fdee7efed604acff9c4862d6b5391ae019c4f0940a32086e0032b032245429f9",
+      "files": [
+        "packages/core/src/modules/reports/epo/dphkh1.ts",
+        "packages/core/test/modules/reports/epo/xsd/dphkh1.json"
+      ]
+    },
+    {
+      "code": "DPHSHV",
+      "name": "Souhrnne hlaseni VIES",
+      "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dphshv_epo2.xsd",
+      "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPHSHV",
+      "verzePis": "02.01.05",
+      "xsdSha256": "29cab9ccb767704a6f9d897a6656dce8423e3b9e1d1e734719b79ab18ff88dde",
+      "files": [
+        "packages/core/src/modules/reports/epo/dphshv.ts",
+        "packages/core/test/modules/reports/epo/xsd/dphshv.json"
+      ]
+    },
+    {
+      "code": "DPFDP7",
+      "name": "Priznani k dani z prijmu fyzickych osob",
+      "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp7_epo2.xsd",
+      "structureUrl": "https://adisspr.mfcr.cz/dpr/adis/idpr_pub/epo2_info/popis_struktury_detail.faces?zkratka=DPFDP7",
+      "verzePis": "01.01.02",
+      "xsdSha256": "d475043377ed4c273d148a9af466834d5d877e6d4d51a6eb8da38db0774a29c0",
+      "files": [
+        "packages/core/src/modules/reports/epo/dpfdp7.ts",
+        "packages/core/src/modules/reports/epo/dpfoTax.ts",
+        "packages/core/test/modules/reports/epo/xsd/dpfdp7.json"
+      ]
+    }
+  ],
+  "probeNextForms": [
+    {
+      "code": "DPFDP8",
+      "xsdUrl": "https://adisspr.mfcr.cz/adis/jepo/schema/dpfdp8_epo2.xsd",
+      "reason": "DPFDP7 01.01.02 accepts tax years 2024 and 2025 only; DPFDP8 (or a newer DPFDP7) is needed for 2026+.",
+      "files": [
+        "packages/core/src/modules/reports/epo/dpfdp7.ts",
+        "packages/core/src/modules/reports/epo/dpfoTax.ts"
+      ]
+    }
+  ],
+  "annualConstants": {
+    "latestCoveredYear": 2025,
+    "rolloverCheckMonth": 10,
+    "description": "Average wage (36x 23% DPFO bracket) and minimum wage (6x child tax bonus threshold) decrees for the next tax year",
+    "files": ["packages/core/src/modules/reports/epo/dpfoTax.ts"]
+  }
+}
