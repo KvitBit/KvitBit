@@ -7,22 +7,25 @@ import {
   CARDDAV_DAV_HEADER,
   CARDDAV_FAILURES,
   CARDDAV_PRINCIPAL_PATH,
-  CARDDAV_RATE_LIMIT,
   CARDDAV_REPORTS,
   CARDDAV_REQUIRED_SCOPE,
   CARDDAV_ROOT,
+  CARDDAV_UNAVAILABLE_RETRY_SECONDS,
   CARDDAV_VCARD_VERSION,
   CARDDAV_WELL_KNOWN_PATH,
   CARDDAV_WELL_KNOWN_STATUS,
   CARDDAV_WWW_AUTHENTICATE,
   carddavBookPath,
   carddavCardPath,
+  RATE_LIMITS,
   READ_SCOPES,
 } from "@kvitbit/api-contract";
+import { Unavailable } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
+import { answerUnavailable } from "../../src/http/dav/routes";
 import { type Harness, makeHarness, type TestUser } from "./harness";
 
 setDefaultTimeout(30_000);
@@ -68,20 +71,20 @@ describe("CardDAV contract parity: headers", () => {
     "%s answers 405 with the contract Allow",
     async (method) => {
       const res = await dav(carddavCardPath(workspaceId, CONTACT), method, { headers: auth() });
-      expect(res.status).toBe(CARDDAV_FAILURES.methodNotAllowed.status);
+      expect(res.status).toBe(CARDDAV_FAILURES.methodNotAllowed);
       expect(res.headers.get("allow")).toBe(CARDDAV_ALLOW);
     },
   );
 
   test("GET on a collection answers 405 with the collection Allow", async () => {
     const res = await dav(carddavBookPath(workspaceId), "GET", { headers: auth() });
-    expect(res.status).toBe(CARDDAV_FAILURES.methodNotAllowed.status);
+    expect(res.status).toBe(CARDDAV_FAILURES.methodNotAllowed);
     expect(res.headers.get("allow")).toBe(CARDDAV_COLLECTION_ALLOW);
   });
 
   test("a missing credential gets the contract challenge", async () => {
     const res = await dav(CARDDAV_ROOT, "PROPFIND");
-    expect(res.status).toBe(CARDDAV_FAILURES.unauthorized.status);
+    expect(res.status).toBe(CARDDAV_FAILURES.unauthorized);
     expect(res.headers.get("www-authenticate")).toBe(CARDDAV_WWW_AUTHENTICATE);
   });
 
@@ -111,26 +114,33 @@ describe("CardDAV contract parity: resources", () => {
     for (const report of CARDDAV_REPORTS) expect(body).toContain(`<card:${report}/>`);
   });
 
+  test("HEAD on a card answers like GET without a body", async () => {
+    const card = carddavCardPath(workspaceId, CONTACT);
+    const get = await dav(card, "GET", { headers: auth() });
+    const head = await dav(card, "HEAD", { headers: auth() });
+    expect(head.status).toBe(200);
+    expect(head.headers.get("etag")).toBe(get.headers.get("etag"));
+    expect(await head.text()).toBe("");
+  });
+
   test("cards are served in the contract vCard version", async () => {
     const res = await dav(carddavCardPath(workspaceId, CONTACT), "GET", { headers: auth() });
     expect(await res.text()).toContain(`\r\nVERSION:${CARDDAV_VCARD_VERSION}\r\n`);
   });
 
-  test("each supported REPORT type is answered and others are refused", async () => {
-    const supported = await Promise.all(
-      Arr.map(CARDDAV_REPORTS, (report) =>
-        dav(carddavBookPath(workspaceId), "REPORT", {
-          headers: auth(),
-          body: `<C:${report} xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:href>${carddavCardPath(workspaceId, CONTACT)}</D:href></C:${report}>`,
-        }),
-      ),
-    );
-    expect(Arr.map(supported, (res) => res.status)).toEqual(Arr.map(CARDDAV_REPORTS, () => 207));
+  test("multiget is the only REPORT and others are refused", async () => {
+    // The server answers every listed type as a multiget: a new type needs its own handler first.
+    expect(CARDDAV_REPORTS).toEqual(["addressbook-multiget"]);
+    const multiget = await dav(carddavBookPath(workspaceId), "REPORT", {
+      headers: auth(),
+      body: `<C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:href>${carddavCardPath(workspaceId, CONTACT)}</D:href></C:addressbook-multiget>`,
+    });
+    expect(multiget.status).toBe(207);
     const other = await dav(carddavBookPath(workspaceId), "REPORT", {
       headers: auth(),
       body: '<D:sync-collection xmlns:D="DAV:"/>',
     });
-    expect(other.status).toBe(CARDDAV_FAILURES.forbidden.status);
+    expect(other.status).toBe(CARDDAV_FAILURES.forbidden);
   });
 });
 
@@ -141,34 +151,44 @@ describe("CardDAV contract parity: refusals and limits", () => {
     expect(allowed.status).toBe(207);
     const others = Arr.filter(READ_SCOPES, (scope) => scope !== CARDDAV_REQUIRED_SCOPE);
     const refused = await dav(book, "PROPFIND", { headers: { ...auth(others), depth: "0" } });
-    expect(refused.status).toBe(CARDDAV_FAILURES.forbidden.status);
+    expect(refused.status).toBe(CARDDAV_FAILURES.forbidden);
+  });
+
+  test("an unavailable dependency answers the contract 503 and Retry-After", async () => {
+    const res = await Unavailable.make({ dependency: "database" }).pipe(
+      Effect.fail,
+      answerUnavailable,
+      Effect.runPromise,
+    );
+    expect(res.status).toBe(CARDDAV_FAILURES.unavailable);
+    expect(res.headers["retry-after"]).toBe(String(CARDDAV_UNAVAILABLE_RETRY_SECONDS));
   });
 
   test("an unknown path answers the contract 404", async () => {
     const res = await dav(`${CARDDAV_ROOT}not-a-uuid/`, "PROPFIND", { headers: auth() });
-    expect(res.status).toBe(CARDDAV_FAILURES.notFound.status);
+    expect(res.status).toBe(CARDDAV_FAILURES.notFound);
   });
 
   test("a DOCTYPE body answers the contract 400", async () => {
     const res = await propfindBook("<!DOCTYPE x><x/>");
-    expect(res.status).toBe(CARDDAV_FAILURES.badRequest.status);
+    expect(res.status).toBe(CARDDAV_FAILURES.badRequest);
   });
 
   test("the body limit is exactly the contract limit", async () => {
     const atLimit = await propfindBook(Str.repeat(CARDDAV_BODY_MAX_BYTES)("x"));
     expect(atLimit.status).toBe(207);
     const over = await propfindBook(Str.repeat(CARDDAV_BODY_MAX_BYTES + 1)("x"));
-    expect(over.status).toBe(CARDDAV_FAILURES.payloadTooLarge.status);
+    expect(over.status).toBe(CARDDAV_FAILURES.payloadTooLarge);
   });
 
   test("the rate limit admits the contract maximum and refuses with its status", async () => {
     const responses = await Promise.all(
-      Arr.makeBy(CARDDAV_RATE_LIMIT.max + 1, () =>
+      Arr.makeBy(RATE_LIMITS.dav.max + 1, () =>
         dav(CARDDAV_PRINCIPAL_PATH, "PROPFIND", { headers: auth() }),
       ),
     );
     const limited = Arr.filter(responses, (res) => res.status !== 207);
-    expect(Arr.map(limited, (res) => res.status)).toEqual([CARDDAV_FAILURES.rateLimited.status]);
+    expect(Arr.map(limited, (res) => res.status)).toEqual([CARDDAV_FAILURES.rateLimited]);
     expect(Number(limited[0]?.headers.get("retry-after"))).toBeGreaterThan(0);
   });
 });

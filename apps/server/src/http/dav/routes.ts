@@ -12,7 +12,6 @@ import {
   CARDDAV_FAILURES,
   CARDDAV_METHODS,
   CARDDAV_PRINCIPAL_PATH,
-  CARDDAV_RATE_LIMIT,
   CARDDAV_REPORTS,
   CARDDAV_ROOT,
   CARDDAV_UNAVAILABLE_RETRY_SECONDS,
@@ -22,6 +21,7 @@ import {
   CARDDAV_WWW_AUTHENTICATE,
   carddavBookPath,
   carddavCardPath,
+  RATE_LIMITS,
 } from "@kvitbit/api-contract";
 import {
   type ContactId,
@@ -65,7 +65,7 @@ const { payloadTooLarge, rateLimited, unauthorized, unavailable } = CARDDAV_FAIL
 
 const empty = (status: number, headers: Record<string, string> = {}) =>
   HttpServerResponse.empty({ status, headers });
-const notFound = empty(missing.status);
+const notFound = empty(missing);
 const xml = (body: string) =>
   HttpServerResponse.text(body, { status: 207, contentType: "application/xml; charset=utf-8" });
 
@@ -124,7 +124,7 @@ const bookResponse = Effect.fn("Dav.bookResponse")(function* (
 const listsChildren = (depth: string | undefined) => Str.trim(depth ?? "infinity") !== "0";
 
 const denied = (access: DavAccess) =>
-  access === "allowed" ? undefined : access === "forbidden" ? empty(forbidden.status) : notFound;
+  access === "allowed" ? undefined : access === "forbidden" ? empty(forbidden) : notFound;
 
 interface DavContext {
   readonly store: DavStore;
@@ -151,7 +151,7 @@ const propfindBook = Effect.fn("Dav.propfindBook")(function* (
 const propfindRoot = Effect.fn("Dav.propfindRoot")(function* (ctx: DavContext) {
   if (!listsChildren(ctx.depth)) return xml(multistatus([rootResponse()]));
   const access = yield* ctx.enter(ctx.key.workspaceId);
-  if (access === "forbidden") return empty(forbidden.status);
+  if (access === "forbidden") return empty(forbidden);
   if (access === "notFound") return xml(multistatus([rootResponse()]));
   const book = yield* bookResponse(ctx.store, ctx.key.workspaceId);
   return xml(multistatus([rootResponse(), book]));
@@ -213,7 +213,7 @@ const report = Effect.fn("Dav.report")(function* (
   if (target._tag !== "Book") return notFound;
   const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
   if (refusal !== undefined) return refusal;
-  if (!isSupportedReport(body)) return empty(forbidden.status);
+  if (!isSupportedReport(body)) return empty(forbidden);
   const hrefs = extractHrefs(body);
   const ids = multigetIds(hrefs, target.workspaceId, origin);
   const cards = yield* ctx.store.cards(target.workspaceId, Arr.dedupe(Arr.getSomes(ids)));
@@ -243,8 +243,7 @@ const getCard = Effect.fn("Dav.getCard")(function* (
   ifNoneMatch: string | undefined,
 ) {
   if (target._tag === "Unknown") return notFound;
-  if (target._tag !== "Card")
-    return empty(methodNotAllowed.status, { allow: CARDDAV_COLLECTION_ALLOW });
+  if (target._tag !== "Card") return empty(methodNotAllowed, { allow: CARDDAV_COLLECTION_ALLOW });
   const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
   if (refusal !== undefined) return refusal;
   const cards = yield* ctx.store.cards(target.workspaceId, [target.contactId]);
@@ -262,17 +261,27 @@ const readBody = Effect.fn("Dav.readBody")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
   if (Number(request.headers["content-length"] ?? "0") > CARDDAV_BODY_MAX_BYTES) {
-    return empty(payloadTooLarge.status);
+    return empty(payloadTooLarge);
   }
   const text = yield* request.text.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(CARDDAV_BODY_MAX_BYTES)),
     Effect.result,
   );
   if (Result.isSuccess(text)) return text.success;
-  return empty(isRequestBodyTooLarge(text.failure) ? payloadTooLarge.status : badRequest.status);
+  return empty(isRequestBodyTooLarge(text.failure) ? payloadTooLarge : badRequest);
 });
 
 const optionsResponse = empty(200, { allow: CARDDAV_ALLOW, dav: CARDDAV_DAV_HEADER });
+
+/** A briefly unavailable dependency answers 503 so clients retry instead of dropping the book. */
+export const answerUnavailable = <A, E, R>(effect: Effect.Effect<A, E | Unavailable, R>) =>
+  effect.pipe(
+    Effect.catchTag("Unavailable", () =>
+      Effect.succeed(
+        empty(unavailable, { "retry-after": String(CARDDAV_UNAVAILABLE_RETRY_SECONDS) }),
+      ),
+    ),
+  );
 
 interface DavDeps {
   readonly origin: string;
@@ -293,7 +302,7 @@ const dispatch = Effect.fn("Dav.dispatch")(function* (
   }
   const body = yield* readBody(request);
   if (!Predicate.isString(body)) return body;
-  if (hasDoctype(body)) return empty(badRequest.status);
+  if (hasDoctype(body)) return empty(badRequest);
   if (request.method === "PROPFIND") return yield* propfind(ctx, target);
   return yield* report(ctx, target, body, origin);
 });
@@ -309,27 +318,19 @@ const handleDav = Effect.fn("Dav.handle")(function* (deps: DavDeps) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.method === "OPTIONS") return optionsResponse;
   if (!METHODS.has(request.method)) {
-    return empty(methodNotAllowed.status, { allow: CARDDAV_ALLOW });
+    return empty(methodNotAllowed, { allow: CARDDAV_ALLOW });
   }
   if (!isCanonicalDavPath(new URL(request.url, deps.origin).pathname)) return notFound;
   const key = yield* authenticateDav(deps.resolver, deps.origin, request.headers["authorization"]);
   if (Option.isNone(key)) {
-    return empty(unauthorized.status, { "www-authenticate": CARDDAV_WWW_AUTHENTICATE });
+    return empty(unauthorized, { "www-authenticate": CARDDAV_WWW_AUTHENTICATE });
   }
-  const decision = yield* deps.limiter.consume(`dav:${key.value.keyId}`, CARDDAV_RATE_LIMIT);
+  const decision = yield* deps.limiter.consume(`dav:${key.value.keyId}`, RATE_LIMITS.dav);
   if (!decision.allowed) {
-    return empty(rateLimited.status, { "retry-after": String(decision.retryAfterSeconds) });
+    return empty(rateLimited, { "retry-after": String(decision.retryAfterSeconds) });
   }
   const ctx = contextFor(deps, key.value, request.headers["depth"]);
-  return yield* dispatch(request, ctx, deps.origin).pipe(
-    Effect.catchTag("Unavailable", () =>
-      Effect.succeed(
-        empty(unavailable.status, {
-          "retry-after": String(CARDDAV_UNAVAILABLE_RETRY_SECONDS),
-        }),
-      ),
-    ),
-  );
+  return yield* answerUnavailable(dispatch(request, ctx, deps.origin));
 });
 
 export const DavRoutesLive = HttpRouter.use(

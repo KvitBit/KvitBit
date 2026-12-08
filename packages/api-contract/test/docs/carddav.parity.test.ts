@@ -9,7 +9,6 @@ import {
   CARDDAV_FAILURES,
   CARDDAV_METHODS,
   CARDDAV_PRINCIPAL_PATH,
-  CARDDAV_RATE_LIMIT,
   CARDDAV_REPORTS,
   CARDDAV_REQUIRED_SCOPE,
   CARDDAV_ROOT,
@@ -22,6 +21,7 @@ import {
   type DocBlock,
   docPageMarkdown,
   pageSections,
+  RATE_LIMITS,
   READ_SCOPES,
   rateLimitText,
 } from "../../src";
@@ -52,10 +52,10 @@ describe("/docs/carddav matches the CardDAV contract", () => {
     for (const report of CARDDAV_REPORTS) expect(markdown).toContain(`\`${report}\``);
   });
 
-  test("the status table lists every documented refusal with its contract wording", () => {
-    expect(tableIn("Limits and status codes")).toEqual(
-      Arr.map(Rec.values(CARDDAV_FAILURES), ({ status, when }) => [String(status), when]),
-    );
+  test("the status table lists every documented refusal status, in order", () => {
+    const rows = tableIn("Limits and status codes");
+    expect(column(rows, 0)).toEqual(Arr.map(Rec.values(CARDDAV_FAILURES), String));
+    for (const row of rows) expect(row[1]).not.toBe("");
   });
 
   test("the paths table derives from the contract builders", () => {
@@ -75,7 +75,7 @@ describe("/docs/carddav matches the CardDAV contract", () => {
     expect(markdown).toContain(CARDDAV_WWW_AUTHENTICATE);
     expect(markdown).toContain(`at most ${CARDDAV_BODY_MAX_BYTES / 1024} KiB`);
     expect(markdown).toContain(
-      `${rateLimitText(CARDDAV_RATE_LIMIT)} per ${CARDDAV_RATE_LIMIT.per}, answered with ${CARDDAV_RATE_LIMIT.status}`,
+      `${rateLimitText(RATE_LIMITS.dav)} per ${RATE_LIMITS.dav.per}, answered with ${RATE_LIMITS.dav.status}`,
     );
     expect(markdown).toContain(`vCard ${CARDDAV_VCARD_VERSION}`);
   });
