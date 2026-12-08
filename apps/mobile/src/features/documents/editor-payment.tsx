@@ -173,7 +173,14 @@ function BankAccountChoice({ draft, setDraft, isLocked, bankAccounts }: BankAcco
 function savedValueChoice(local: ReturnType<typeof useI18n>["local"]) {
   return {
     value: "keep" as const,
-    label: local({ cs: "Ponechat uložené", en: "Keep saved value" }),
+    label: local({
+      cs: "Ponechat uložené",
+      en: "Keep saved value",
+      pl: "Zachowaj zapisaną wartość",
+      sk: "Ponechať uloženú hodnotu",
+      uk: "Залишити збережене значення",
+      vi: "Giữ giá trị đã lưu",
+    }),
   };
 }
 
@@ -313,8 +320,28 @@ function VatPricingBasis({
       }
       choices={[
         keepSaved,
-        { value: "inclusive", label: local({ cs: "S DPH", en: "Including VAT" }) },
-        { value: "exclusive", label: local({ cs: "Bez DPH", en: "Excluding VAT" }) },
+        {
+          value: "inclusive",
+          label: local({
+            cs: "S DPH",
+            en: "Including VAT",
+            pl: "Z VAT",
+            sk: "S DPH",
+            uk: "З ПДВ",
+            vi: "Đã gồm thuế GTGT",
+          }),
+        },
+        {
+          value: "exclusive",
+          label: local({
+            cs: "Bez DPH",
+            en: "Excluding VAT",
+            pl: "Bez VAT",
+            sk: "Bez DPH",
+            uk: "Без ПДВ",
+            vi: "Chưa gồm thuế GTGT",
+          }),
+        },
       ]}
       onChange={(basis) => {
         if (!isLocked)

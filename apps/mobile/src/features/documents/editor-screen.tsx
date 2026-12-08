@@ -226,6 +226,10 @@ function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["write
         text={local({
           cs: "Doklad se uložil, ale nastavení šablony se na tomto zařízení nepodařilo uložit. Než budete pokračovat, zkuste obnovu znovu.",
           en: "The document was saved, but its template settings could not be saved on this device. Retry recovery to continue.",
+          pl: "Dokument został zapisany, ale nie udało się zapisać ustawień szablonu na tym urządzeniu. Aby kontynuować, ponów odzyskiwanie.",
+          sk: "Doklad sa uložil, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť. Skôr než budete pokračovať, skúste obnovu znova.",
+          uk: "Документ збережено, але налаштування шаблону не вдалося зберегти на цьому пристрої. Щоб продовжити, повторіть відновлення.",
+          vi: "Chứng từ đã được lưu, nhưng không thể lưu cài đặt mẫu trên thiết bị này. Hãy thử khôi phục lại để tiếp tục.",
         })}
       />
       <Button
@@ -253,6 +257,10 @@ function TemplateLoadError({
           ? local({
               cs: "Uložené nastavení šablony neodpovídá této verzi dokladu. Úpravy jsou pozastavené, aby se nezměnily údaje na dokladu.",
               en: "The saved template settings do not match this document revision. Editing is paused to protect the document’s terms.",
+              pl: "Zapisane ustawienia szablonu nie pasują do tej wersji dokumentu. Edycja została wstrzymana, aby nie zmienić danych dokumentu.",
+              sk: "Uložené nastavenia šablóny nezodpovedajú tejto verzii dokladu. Úpravy sú pozastavené, aby sa nezmenili údaje na doklade.",
+              uk: "Збережені налаштування шаблону не відповідають цій версії документа. Редагування призупинено, щоб не змінити дані документа.",
+              vi: "Cài đặt mẫu đã lưu không khớp với phiên bản này của chứng từ. Việc chỉnh sửa tạm dừng để không làm thay đổi thông tin trên chứng từ.",
             })
           : t("error.unknown")
       }
@@ -370,6 +378,10 @@ function EditorBanners({
           text={local({
             cs: "Některá uložená nastavení se v editoru nezobrazují. Uložením se změní jen upravená pole.",
             en: "Some saved settings are unavailable in this editor. Saving changes only the fields you edit.",
+            pl: "Niektóre zapisane ustawienia nie są dostępne w tym edytorze. Zapisanie zmieni tylko edytowane pola.",
+            sk: "Niektoré uložené nastavenia sa v editore nezobrazujú. Uložením sa zmenia iba upravené polia.",
+            uk: "Деякі збережені налаштування недоступні в цьому редакторі. Під час збереження зміняться лише поля, які ви редагуєте.",
+            vi: "Một số cài đặt đã lưu không hiển thị trong trình chỉnh sửa này. Khi lưu, chỉ các trường bạn sửa mới thay đổi.",
           })}
         />
       )}
@@ -379,6 +391,10 @@ function EditorBanners({
           text={local({
             cs: "Kontakt ze šablony je archivovaný. Vyberte jiný kontakt.",
             en: "The template's contact is archived. Select another contact.",
+            pl: "Kontakt z szablonu jest zarchiwizowany. Wybierz inny kontakt.",
+            sk: "Kontakt zo šablóny je archivovaný. Vyberte iný kontakt.",
+            uk: "Контакт із шаблону архівовано. Виберіть інший контакт.",
+            vi: "Liên hệ trong mẫu đã được lưu trữ. Hãy chọn liên hệ khác.",
           })}
         />
       )}

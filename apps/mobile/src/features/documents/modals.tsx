@@ -116,11 +116,29 @@ export function RecordPaymentModal(props: {
       parsedAmount === null ||
       BigDecimal.isLessThanOrEqualTo(parsedAmount, BigDecimal.fromBigInt(0n))
     ) {
-      setError(local({ cs: "Zadejte kladnou částku.", en: "Enter a positive amount." }));
+      setError(
+        local({
+          cs: "Zadejte kladnou částku.",
+          en: "Enter a positive amount.",
+          pl: "Wpisz dodatnią kwotę.",
+          sk: "Zadajte kladnú sumu.",
+          uk: "Введіть додатну суму.",
+          vi: "Nhập số tiền dương.",
+        }),
+      );
       return;
     }
     if (parseIsoDate(paidOn) === undefined) {
-      setError(local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }));
+      setError(
+        local({
+          cs: "Použijte datum RRRR-MM-DD.",
+          en: "Use YYYY-MM-DD date format.",
+          pl: "Wpisz datę w formacie RRRR-MM-DD.",
+          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
+          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
+          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
+        }),
+      );
       return;
     }
     setError(null);
@@ -205,7 +223,16 @@ export function RemovePaymentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(local({ cs: "Zadejte důvod odstranění.", en: "Enter a reason." }));
+      setError(
+        local({
+          cs: "Zadejte důvod odstranění.",
+          en: "Enter a reason.",
+          pl: "Wpisz powód usunięcia.",
+          sk: "Zadajte dôvod odstránenia.",
+          uk: "Введіть причину видалення.",
+          vi: "Nhập lý do xóa.",
+        }),
+      );
       return;
     }
     setError(null);
@@ -239,6 +266,10 @@ export function RemovePaymentModal(props: {
           text={local({
             cs: "Vystavený daňový doklad k přijaté platbě zůstane zachován; opravte jej dobropisem.",
             en: "The issued payment tax document stays issued and needs a credit note if wrong.",
+            pl: "Wystawiona faktura zaliczkowa pozostanie bez zmian; jeśli jest błędna, wystaw fakturę korygującą.",
+            sk: "Vystavený daňový doklad k prijatej platbe zostane zachovaný; ak je chybný, opravte ho opravným daňovým dokladom.",
+            uk: "Виставлений податковий документ до отриманого платежу залишиться чинним; якщо він помилковий, виправте його коригувальним податковим документом.",
+            vi: "Chứng từ thuế cho khoản thanh toán đã phát hành vẫn được giữ nguyên; nếu sai, hãy điều chỉnh bằng hóa đơn điều chỉnh.",
           })}
         />
       )}
@@ -390,12 +421,39 @@ function SendPreviewCard({ preview }: { readonly preview: ServerPreview<SendPrev
             value={Arr.join(value.to, ", ")}
             testID="send-preview-to"
           />
-          <PreviewRow label={local({ cs: "Předmět", en: "Subject" })} value={value.subject} />
+          <PreviewRow
+            label={local({
+              cs: "Předmět",
+              en: "Subject",
+              pl: "Temat",
+              sk: "Predmet",
+              uk: "Тема",
+              vi: "Tiêu đề",
+            })}
+            value={value.subject}
+          />
           {Predicate.isNotNullish(value.body) && (
-            <PreviewRow label={local({ cs: "Zpráva", en: "Message" })} value={value.body} />
+            <PreviewRow
+              label={local({
+                cs: "Zpráva",
+                en: "Message",
+                pl: "Wiadomość",
+                sk: "Správa",
+                uk: "Повідомлення",
+                vi: "Nội dung",
+              })}
+              value={value.body}
+            />
           )}
           <PreviewRow
-            label={local({ cs: "Přílohy", en: "Attachments" })}
+            label={local({
+              cs: "Přílohy",
+              en: "Attachments",
+              pl: "Załączniki",
+              sk: "Prílohy",
+              uk: "Вкладення",
+              vi: "Tệp đính kèm",
+            })}
             value={Arr.join(
               Arr.map(value.attachments, (a) => a.filename),
               ", ",
@@ -444,11 +502,29 @@ export function CancelDocumentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(local({ cs: "Zadejte důvod storna.", en: "Enter a reason." }));
+      setError(
+        local({
+          cs: "Zadejte důvod storna.",
+          en: "Enter a reason.",
+          pl: "Wpisz powód anulowania.",
+          sk: "Zadajte dôvod storna.",
+          uk: "Введіть причину скасування.",
+          vi: "Nhập lý do hủy.",
+        }),
+      );
       return;
     }
     if (Str.trim(onDate) !== "" && parseIsoDate(onDate) === undefined) {
-      setError(local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }));
+      setError(
+        local({
+          cs: "Použijte datum RRRR-MM-DD.",
+          en: "Use YYYY-MM-DD date format.",
+          pl: "Wpisz datę w formacie RRRR-MM-DD.",
+          sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
+          uk: "Введіть дату у форматі РРРР-ММ-ДД.",
+          vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
+        }),
+      );
       return;
     }
     setError(null);
@@ -528,11 +604,29 @@ function selectedCreditNoteLines(
 }
 
 const creditNoteErrorCopy = {
-  reason: { cs: "Zadejte důvod opravy.", en: "Enter a correction reason." },
-  date: { cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." },
+  reason: {
+    cs: "Zadejte důvod opravy.",
+    en: "Enter a correction reason.",
+    pl: "Wpisz przyczynę korekty.",
+    sk: "Zadajte dôvod opravy.",
+    uk: "Введіть причину коригування.",
+    vi: "Nhập lý do điều chỉnh.",
+  },
+  date: {
+    cs: "Použijte datum RRRR-MM-DD.",
+    en: "Use YYYY-MM-DD date format.",
+    pl: "Wpisz datę w formacie RRRR-MM-DD.",
+    sk: "Zadajte dátum vo formáte RRRR-MM-DD.",
+    uk: "Введіть дату у форматі РРРР-ММ-ДД.",
+    vi: "Nhập ngày theo định dạng YYYY-MM-DD.",
+  },
   lines: {
     cs: "Vyberte alespoň jednu položku s kladným množstvím.",
     en: "Enter a positive quantity on at least one line.",
+    pl: "Wpisz dodatnią ilość w co najmniej jednej pozycji.",
+    sk: "Zadajte kladné množstvo aspoň pri jednej položke.",
+    uk: "Введіть додатну кількість принаймні в одній позиції.",
+    vi: "Nhập số lượng dương cho ít nhất một mục.",
   },
 };
 
@@ -750,7 +844,16 @@ export function UnlockDocumentModal(props: {
 
   const submit = () => {
     if (Str.trim(reason) === "") {
-      setError(local({ cs: "Zadejte důvod odemknutí.", en: "Enter a reason." }));
+      setError(
+        local({
+          cs: "Zadejte důvod odemknutí.",
+          en: "Enter a reason.",
+          pl: "Wpisz powód odblokowania.",
+          sk: "Zadajte dôvod odomknutia.",
+          uk: "Введіть причину розблокування.",
+          vi: "Nhập lý do mở khóa.",
+        }),
+      );
       return;
     }
     setError(null);

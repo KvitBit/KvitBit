@@ -75,7 +75,14 @@ export function CreditNoteCreatorScreen() {
 
   return (
     <Screen
-      title={local({ cs: "Nový dobropis", en: "New credit note" })}
+      title={local({
+        cs: "Nový dobropis",
+        en: "New credit note",
+        pl: "Nowa faktura korygująca",
+        sk: "Nový opravný daňový doklad",
+        uk: "Новий коригувальний податковий документ",
+        vi: "Hóa đơn điều chỉnh mới",
+      })}
       back={() => leaveCreditNoteCreator(workspace.slug)}
       footer={
         <Button
@@ -95,6 +102,10 @@ export function CreditNoteCreatorScreen() {
         title={local({
           cs: "Vyberte vystavenou fakturu nebo daňový doklad",
           en: "Select an issued invoice or payment tax document",
+          pl: "Wybierz wystawioną fakturę lub fakturę zaliczkową",
+          sk: "Vyberte vystavenú faktúru alebo daňový doklad k prijatej platbe",
+          uk: "Виберіть виставлений рахунок-фактуру або податковий документ до отриманого платежу",
+          vi: "Chọn hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành",
         })}
       >
         <RemoteView state={issuedRemote.state} onRetry={issuedRemote.reload}>
@@ -154,15 +165,42 @@ function useCreditNoteSubmission(workspace: WorkspaceSummary, i18n: I18n) {
     readonly setError: (error: string | null) => void;
   }) {
     if (selectedDocId === null) {
-      setError(local({ cs: "Vyberte původní doklad.", en: "Select the original document." }));
+      setError(
+        local({
+          cs: "Vyberte původní doklad.",
+          en: "Select the original document.",
+          pl: "Wybierz dokument pierwotny.",
+          sk: "Vyberte pôvodný doklad.",
+          uk: "Виберіть початковий документ.",
+          vi: "Chọn chứng từ gốc.",
+        }),
+      );
       return;
     }
     if (Str.trim(reason) === "") {
-      setError(local({ cs: "Zadejte důvod opravy.", en: "Enter a correction reason." }));
+      setError(
+        local({
+          cs: "Zadejte důvod opravy.",
+          en: "Enter a correction reason.",
+          pl: "Wpisz przyczynę korekty.",
+          sk: "Zadajte dôvod opravy.",
+          uk: "Введіть причину коригування.",
+          vi: "Nhập lý do điều chỉnh.",
+        }),
+      );
       return;
     }
     if (Str.trim(correctedOn) !== "" && parseIsoDate(correctedOn) === undefined) {
-      setError(local({ cs: "Použijte formát RRRR-MM-DD.", en: "Use YYYY-MM-DD format." }));
+      setError(
+        local({
+          cs: "Použijte formát RRRR-MM-DD.",
+          en: "Use YYYY-MM-DD format.",
+          pl: "Użyj formatu RRRR-MM-DD.",
+          sk: "Použite formát RRRR-MM-DD.",
+          uk: "Використовуйте формат РРРР-ММ-ДД.",
+          vi: "Dùng định dạng YYYY-MM-DD.",
+        }),
+      );
       return;
     }
     setBusy(true);
@@ -217,6 +255,10 @@ function CreditSourceList({
         title={local({
           cs: "Žádné vystavené faktury k opravě",
           en: "No issued invoices to credit",
+          pl: "Brak wystawionych faktur do skorygowania",
+          sk: "Žiadne vystavené faktúry na opravu",
+          uk: "Немає виставлених рахунків для коригування",
+          vi: "Không có hóa đơn đã phát hành nào để điều chỉnh",
         })}
       />
     );
