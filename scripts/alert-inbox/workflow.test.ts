@@ -933,6 +933,13 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(h.askCalls[0]?.options.title).toBe(
         "Certificate expires in 3 days. (recommended: Renew)",
       );
+
+      h = new Harness();
+      h.agentReplies.set("triage-and-fix", needsHuman({ recommendedChoice: " Dismiss" }));
+      await runTriage(alert(1));
+      expect(h.askCalls[0]?.options.title).toBe(
+        "Renew the certificate now? (recommended: dismiss)",
+      );
     });
 
     test("always offers dismiss among the choices", async () => {
