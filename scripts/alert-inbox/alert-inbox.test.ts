@@ -1046,17 +1046,12 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     expect(noDomains.stderr).toContain("--allowed-domains must contain at least one domain");
   });
 
-  test("--export-legacy-sqlite reads terminal rows read-only and returns empty keys for a missing ledger", async () => {
+  test("--export-legacy-sqlite reads terminal rows read-only, keeps rejected mail out of dedup keys, and fails on a missing ledger", async () => {
     const dir = mkdtempSync(join(tmpdir(), "alert-inbox-legacy-"));
     try {
       const missing = await runCli(["--export-legacy-sqlite", join(dir, "absent.sqlite")]);
-      expect(missing.exitCode).toBe(0);
-      expect(await decodeLegacyExport(missing.stdout)).toEqual({
-        objectKeys: [],
-        deliveryHashes: [],
-        dedupKeys: [],
-        messageIds: [],
-      });
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr).toContain("Legacy SQLite export failed: no ledger at");
       expect(await Bun.file(join(dir, "absent.sqlite")).exists()).toBe(false);
 
       const dbPath = join(dir, "inbox.sqlite");
@@ -1072,7 +1067,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       const insert = db.prepare("INSERT INTO processed_alert VALUES (?, ?, ?, ?, ?, ?)");
       insert.run("inbound/alerts/1.eml", "h1", "k1", "<m1@google.com>", "created", 1);
       insert.run("inbound/alerts/2.eml", "h2", "k1", "<m1@google.com>", "duplicate", 1);
-      insert.run("inbound/alerts/3.eml", "h3", null, null, "rejected", null);
+      insert.run("inbound/alerts/3.eml", "h3", "k3", "<m3@google.com>", "rejected", null);
       insert.run("inbound/alerts/4.eml", "h4", "k4", "<m4@google.com>", "retry", null);
       insert.run("inbound/alerts/5.eml", "h5", "k5", "<m5@google.com>", "claiming", null);
       db.close();
@@ -1084,7 +1079,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       expect(exported.exitCode).toBe(0);
       expect(await decodeLegacyExport(exported.stdout)).toEqual({
         objectKeys: ["inbound/alerts/1.eml", "inbound/alerts/2.eml", "inbound/alerts/3.eml"],
-        deliveryHashes: ["h1", "h2", "h3"],
+        deliveryHashes: ["h1", "h2"],
         dedupKeys: ["k1"],
         messageIds: ["<m1@google.com>"],
       });

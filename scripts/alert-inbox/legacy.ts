@@ -28,12 +28,13 @@ const LegacyRows = Schema.Array(
     delivery_hash: Schema.String,
     dedup_key: Schema.NullOr(Schema.String),
     message_id: Schema.NullOr(Schema.String),
+    status: Schema.Literals(["created", "duplicate", "rejected"]),
   }),
 );
 
 // Only terminal rows: `claiming` and `retry` rows never produced a settled outcome.
 const TERMINAL_ROWS_SQL = `
-  SELECT object_key, delivery_hash, dedup_key, message_id
+  SELECT object_key, delivery_hash, dedup_key, message_id, status
     FROM processed_alert
    WHERE status IN ('created', 'duplicate', 'rejected')
    ORDER BY object_key`;
@@ -46,13 +47,6 @@ const failed = (cause: unknown) =>
 const nonEmpty = (values: ReadonlyArray<string | null>): ReadonlyArray<string> =>
   Arr.dedupe(Arr.filter(values, (value): value is string => value !== null && value !== ""));
 
-const EMPTY_LEGACY_KEYS: LegacyAlertKeys = {
-  objectKeys: [],
-  deliveryHashes: [],
-  dedupKeys: [],
-  messageIds: [],
-};
-
 const readTerminalRows = (path: string) =>
   Effect.acquireUseRelease(
     Effect.try({ try: () => new Database(path, { readonly: true }), catch: failed }),
@@ -64,17 +58,22 @@ const readTerminalRows = (path: string) =>
     ),
   );
 
-/** Returns empty keys when `path` does not exist; never writes to or creates the database. */
+/**
+ * Fails when `path` does not exist, so a wrong path cannot seed an empty ledger; never writes to
+ * or creates the database. Every terminal row marks its object settled, but only `created` and
+ * `duplicate` rows seed dedup keys: the poller never dedups against rejected (unverified) mail.
+ */
 export const exportLegacySqlite = Effect.fn("AlertInbox.exportLegacySqlite")(function* (
   path: string,
 ) {
   const exists = yield* Effect.tryPromise({ try: () => Bun.file(path).exists(), catch: failed });
-  if (!exists) return EMPTY_LEGACY_KEYS;
+  if (!exists) return yield* failed(`no ledger at ${path}`);
   const rows = yield* readTerminalRows(path);
+  const accepted = Arr.filter(rows, (row) => row.status !== "rejected");
   return {
     objectKeys: nonEmpty(Arr.map(rows, (row) => row.object_key)),
-    deliveryHashes: nonEmpty(Arr.map(rows, (row) => row.delivery_hash)),
-    dedupKeys: nonEmpty(Arr.map(rows, (row) => row.dedup_key)),
-    messageIds: nonEmpty(Arr.map(rows, (row) => row.message_id)),
+    deliveryHashes: nonEmpty(Arr.map(accepted, (row) => row.delivery_hash)),
+    dedupKeys: nonEmpty(Arr.map(accepted, (row) => row.dedup_key)),
+    messageIds: nonEmpty(Arr.map(accepted, (row) => row.message_id)),
   } satisfies LegacyAlertKeys;
 });
