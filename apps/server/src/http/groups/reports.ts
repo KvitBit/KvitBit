@@ -1,12 +1,55 @@
-/** `reports` group handlers (http-mcp-contracts 3.5.4): dashboard, reports, FX rates, exports. */
+/**
+ * `reports` group handlers (http-mcp-contracts 3.5.4): dashboard, reports, FX rates, exports,
+ * EPO tax exports.
+ */
 
 import { Api, RequestCaller } from "@kvitbit/api-contract";
-import { Reports } from "@kvitbit/domain/contract";
+import {
+  Reports,
+  type TaxExportQuery,
+  type TaxForm,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Analytics } from "../../runtime/analytics";
 import { compact, fileDownload, requestOptions } from "../conventions";
 import { jsonizeReport } from "./records/json";
+
+interface TaxExportRequest {
+  readonly params: { readonly workspaceId: WorkspaceId; readonly form: TaxForm };
+  readonly query: Omit<TaxExportQuery, "form">;
+}
+
+/** `taxExportPreview` and `taxExport` (XML download, captured for Member callers). */
+const taxExportHandlers = (
+  reports: Context.Service.Shape<typeof Reports>,
+  analytics: Context.Service.Shape<typeof Analytics>,
+) => ({
+  preview: ({ params, query }: TaxExportRequest) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      reports.taxExportPreview(caller, { ...query, form: params.form }),
+    ),
+  file: ({ params, query }: TaxExportRequest) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      reports.taxExportFile(caller, { ...query, form: params.form }).pipe(
+        Effect.tap(
+          Effect.fn("Analytics.captureTaxExport")(function* () {
+            if (caller._tag === "Member") {
+              yield* analytics.capture({
+                event: "tax_export_downloaded",
+                userId: caller.userId,
+                workspaceId: params.workspaceId,
+                form: params.form,
+              });
+            }
+          }),
+        ),
+        Effect.map((file) => fileDownload(file)),
+      ),
+    ),
+});
 
 export const ReportsGroupLive = HttpApiBuilder.group(
   Api,
@@ -14,6 +57,7 @@ export const ReportsGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const reports = yield* Reports;
     const analytics = yield* Analytics;
+    const tax = taxExportHandlers(reports, analytics);
     return handlers
       .handle("dashboard", ({ query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
@@ -64,6 +108,8 @@ export const ReportsGroupLive = HttpApiBuilder.group(
           ),
         ),
       )
+      .handle("taxExportPreview", tax.preview)
+      .handle("taxExport", tax.file)
       .handle("fxRate", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           reports.fxRate(caller, { currency: params.currency, on: query.on }),

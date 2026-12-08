@@ -92,6 +92,8 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Reports.startExport": { routes: ["reports.startExport"] },
   "Reports.getExport": { routes: ["reports.getExport"] },
   "Reports.exportFile": { routes: ["reports.exportFile"] },
+  "Reports.taxExportPreview": { routes: ["reports.taxExportPreview"] },
+  "Reports.taxExportFile": { routes: ["reports.taxExport"] },
   "AddressBooks.list": { routes: ["addressBooks.list"] },
   "AddressBooks.get": { routes: ["addressBooks.get"] },
   "AddressBooks.create": { routes: ["addressBooks.create"] },

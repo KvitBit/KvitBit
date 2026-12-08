@@ -98,6 +98,8 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Reports.startExport": { routes: ["reports.startExport"] },
   "Reports.getExport": { routes: ["reports.getExport"] },
   "Reports.exportFile": { routes: ["reports.exportFile"] },
+  "Reports.taxExportPreview": { gap: "EPO tax exports ship on web first; add a mobile screen." },
+  "Reports.taxExportFile": { gap: "EPO tax exports ship on web first; add a mobile screen." },
   "AddressBooks.list": { routes: ["addressBooks.list"] },
   "AddressBooks.get": { routes: ["addressBooks.get"] },
   "AddressBooks.create": { routes: ["addressBooks.create"] },

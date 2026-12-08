@@ -485,7 +485,7 @@ Downloads:
 
 ### 3.5 Groups
 
-26 groups, 134 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+26 groups, 140 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -972,6 +972,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+| `reports` | `taxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` | `Invalid` (period, workplace, filing type) |
+| `reports` | `taxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
 
 The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 
@@ -1591,6 +1593,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
 | `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
 | `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
+| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked |
 | `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
 | `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
 
