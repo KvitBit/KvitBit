@@ -19,11 +19,21 @@ export {
   loaderSvg,
   sampleLoaderFrame,
 } from "./loader";
+export type { LoaderClock } from "./loader-intro";
+export {
+  LOADER_INTRO_MS,
+  LOADER_REST_FRAME,
+  LOADER_RIDE_END_X,
+  loaderLoopClock,
+  loaderRunClock,
+  sampleLoaderClockFrame,
+  sampleLoaderRunFrame,
+} from "./loader-intro";
 export type { LoaderSettlePlan } from "./loader-settle";
 export {
-  LOADER_RIDE_END_X,
   LOADER_SETTLE_MS,
   planLoaderSettle,
+  planLoaderSettleFrom,
   sampleLoaderSettleFrame,
 } from "./loader-settle";
 export type { MarkFill, MarkMaster, MarkMasterGeometry, MarkSvgOptions } from "./mark";
