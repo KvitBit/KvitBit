@@ -103,6 +103,50 @@ describe("ui kit", () => {
     expect(forced?.props.className ?? "").toContain("border-b");
   });
 
+  test("Card and ListRow share consistent horizontal inset without double-padding", () => {
+    const rowInnerClass = (node: React.ReactElement) => {
+      const tree = hostTree(node, within);
+      const pressable = find<ClassProps>(tree, "Pressable");
+      const [inner] = childElements(pressable);
+      return inner?.props.className ?? "";
+    };
+
+    const listCardTree = hostTree(
+      <Card density="list">
+        <ListRow testID="list-row" title="Settings" onPress={() => undefined} />
+      </Card>,
+      within,
+    );
+    const listCard = find<ClassProps>(listCardTree, "View");
+    expect(listCard?.props.className).toContain("overflow-hidden");
+    expect(listCard?.props.className).toContain("py-1");
+    expect(listCard?.props.className).not.toContain("p-1");
+    const [listRowInner] = childElements(find<ClassProps>(listCardTree, "Pressable"));
+    expect(listRowInner?.props.className).toContain("px-4");
+
+    expect(
+      rowInnerClass(
+        <Card>
+          <ListRow title="Workspace" onPress={() => undefined} />
+        </Card>,
+      ),
+    ).toContain("px-0");
+
+    expect(rowInnerClass(<ListRow title="Standalone" onPress={() => undefined} />)).toContain(
+      "px-1",
+    );
+    expect(
+      rowInnerClass(<ListRow title="Explicit" inset="card" onPress={() => undefined} />),
+    ).toContain("px-4");
+
+    const skeletonTree = hostTree(<ListSkeleton rows={2} label="Loading" />, within);
+    const skeletonViews = findAll<ClassProps>(skeletonTree, "View");
+    const skeletonRow = Option.getOrUndefined(
+      Arr.findFirst(skeletonViews, (v) => Str.includes("min-h-16")(v.props.className ?? "")),
+    );
+    expect(skeletonRow?.props.className).toContain("px-4");
+  });
+
   test("a disclosure ListRow swaps the trailing chevron and reports its expanded state", () => {
     const row = (props: { readonly expanded?: boolean; readonly chevron?: boolean }) => {
       const tree = hostTree(
