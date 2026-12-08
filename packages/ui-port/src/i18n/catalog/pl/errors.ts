@@ -2,7 +2,8 @@ import type { LocaleSection } from "../../types";
 import type { errors as en } from "../en/errors";
 
 export const errors = {
-  "error.network": "Nie można połączyć się z Kvitbitem. Sprawdź połączenie i spróbuj ponownie.",
+  "error.network":
+    "Nie można połączyć się z serwerem Kvitbit. Sprawdź połączenie i spróbuj ponownie.",
   "error.offline": "Jesteś offline.",
   "error.timeout": "Serwer nie odpowiedział na czas. Spróbuj ponownie.",
   "error.cancelled": "Żądanie zostało anulowane.",
