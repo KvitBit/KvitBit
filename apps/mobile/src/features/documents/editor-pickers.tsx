@@ -7,6 +7,7 @@ import { Modal, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
 import { Button, EmptyState, ListRow, Text, TextField } from "../../ui";
+import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "../../ui/safe-area";
 import type { ContactOption, PriceListOption } from "./codecs";
 import { applyContactDefaults, applyPriceListItem, type EditorDraft } from "./editor-model";
 import type { EditorReferences } from "./editor-references";
@@ -26,16 +27,23 @@ function PickerModal<T>(props: {
   const { t } = useI18n();
   const theme = useTheme();
   const [query, setQuery] = useState("");
+  const padding = useInsetPadding({ base: 16 });
   const filtered = useMemo(() => {
     const q = Str.toLowerCase(Str.trim(query));
     return q === "" ? props.items : Arr.filter(props.items, (item) => props.filter(item, q));
   }, [props, query]);
 
   return (
-    <Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onClose}>
+    <Modal
+      transparent
+      visible={props.visible}
+      animationType="fade"
+      onRequestClose={props.onClose}
+      {...EDGE_TO_EDGE_MODAL}
+    >
       <View
-        className="flex-1 items-center justify-center p-4"
-        style={{ backgroundColor: `${theme.colors.scrim}66` }}
+        className="flex-1 items-center justify-center"
+        style={{ backgroundColor: `${theme.colors.scrim}66`, ...padding }}
       >
         <View
           className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"

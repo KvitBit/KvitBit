@@ -34,6 +34,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { EDGE_TO_EDGE_MODAL, useInsetPadding } from "../../ui/safe-area";
 import {
   decimalToInputString,
   type LineItemView,
@@ -61,11 +62,18 @@ function DialogShell(props: {
 }) {
   const theme = useTheme();
   const c = theme.colors;
+  const padding = useInsetPadding({ base: 16 });
   return (
-    <Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onClose}>
+    <Modal
+      transparent
+      visible={props.visible}
+      animationType="fade"
+      onRequestClose={props.onClose}
+      {...EDGE_TO_EDGE_MODAL}
+    >
       <View
-        className="flex-1 items-center justify-center p-4"
-        style={{ backgroundColor: `${c.scrim}66` }}
+        className="flex-1 items-center justify-center"
+        style={{ backgroundColor: `${c.scrim}66`, ...padding }}
       >
         <View
           className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
