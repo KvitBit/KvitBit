@@ -103,13 +103,10 @@ function WorkspaceSwitcher() {
           badge={
             workspace.closed ? (
               <Badge label={t("common.state.readOnly")} tone="warning" />
-            ) : (
-              <Badge label={t(roleLabelKey(workspace.role))} tone="info" />
-            )
+            ) : undefined
           }
           onPress={() => setSwitcherOpen((open) => !open)}
-          chevron={false}
-          trailing={switcherOpen === true ? "▲" : "▼"}
+          expanded={switcherOpen}
         />
         {switcherOpen === true && (
           <View className="gap-2 pt-2">

@@ -8,7 +8,7 @@ import * as Str from "effect/String";
 
 const readReactProps = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
 
-const findReactHandler = (element: Element | null, event: "onClick" | "onChange") => {
+const findReactHandler = (element: Element | null, event: "onClick" | "onChange" | "onPress") => {
   if (element === null) throw new Error("Element not found");
   const key = Option.getOrUndefined(
     Arr.findFirst(Rec.keys(element), (name) => Str.startsWith("__reactProps$")(name)),
@@ -21,6 +21,11 @@ const findReactHandler = (element: Element | null, event: "onClick" | "onChange"
 };
 
 export const reactEventHandler: {
-  (element: Element | null, event: "onClick" | "onChange"): ReturnType<typeof findReactHandler>;
-  (event: "onClick" | "onChange"): (element: Element | null) => ReturnType<typeof findReactHandler>;
+  (
+    element: Element | null,
+    event: "onClick" | "onChange" | "onPress",
+  ): ReturnType<typeof findReactHandler>;
+  (
+    event: "onClick" | "onChange" | "onPress",
+  ): (element: Element | null) => ReturnType<typeof findReactHandler>;
 } = Fn.dual(2, findReactHandler);
