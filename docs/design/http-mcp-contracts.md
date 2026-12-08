@@ -51,7 +51,7 @@ Cross-cutting edge behaviour:
 - TLS terminates at Cloud Run or the self-host reverse proxy. The server trusts `X-Forwarded-For` only from the configured proxy hops, for rate limits and `VisitorHash`.
 - Every response carries `X-Request-Id` (generated, or echoed when the client sent a valid UUID). Logs and traces carry it too.
 - CORS: `/api/v1/*` and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
-- Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB. Larger bodies get 413 before the handler runs.
+- Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB, tax export bodies 8 MB (up to 12 earlier EPO files of 512 KiB). Larger bodies get 413 before the handler runs.
 
 ---
 
@@ -488,7 +488,7 @@ Downloads:
 
 ### 3.5 Groups
 
-28 groups, 146 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+28 groups, 148 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -996,8 +996,10 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
-| `reports` | `taxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` | `Invalid` (period, workplace, filing type) |
-| `reports` | `taxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
+| `reports` | `taxExportPreview` | `POST {ws}/tax-exports/{form}/preview` | `Reports.taxExportPreview` | `TaxExportQuery` without `form` (JSON body: corrective filings carry earlier EPO files) | `TaxExportView` | `Invalid` (period, workplace, filing type, corrective field not applicable or malformed) |
+| `reports` | `taxExport` | `POST {ws}/tax-exports/{form}` | `Reports.taxExportFile` | same body | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
+| `reports` | `legacyTaxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` with only the pre-corrective warning codes and summary keys | as `taxExportPreview`; `Invalid{request.malformed, reason corrective_filing_requires_post}` for filing types D, E and N. Deprecated query-string alias kept for existing clients |
+| `reports` | `legacyTaxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes | as `taxExport`, and as `legacyTaxExportPreview` for filing types D, E and N. Deprecated query-string alias |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 
@@ -1626,7 +1628,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
 | `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
 | `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
-| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked |
+| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked. The transfer link token carries the request body and is capped at `MCP_TRANSFER_TOKEN_MAX_BYTES` (6 KiB encoded), so a corrective request with larger earlier files gets `Invalid`; use HTTP for those |
 | `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
 | `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
 

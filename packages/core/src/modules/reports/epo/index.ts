@@ -9,17 +9,17 @@ import type {
   TaxExportQuery,
   TaxExportView,
   TaxExportWarning,
-  TaxFilingType,
   TaxForm,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
-import { Invalid } from "@kvitbit/domain/contract";
+import { Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import { profit, regimeOn } from "../compute";
 import type { ReportDocument, ReportExpense, ReportTaxpayer, TaxRegimePeriod } from "../source";
+import { correctionIssues, correctionOf, isDeltaFiling, triggerWarnings } from "./correction";
 import { dpfdp7 } from "./dpfdp7";
 import { dphdp3 } from "./dphdp3";
 import { dphkh1 } from "./dphkh1";
@@ -37,18 +37,6 @@ const BUILDERS: Readonly<Record<TaxForm, EpoBuilder>> = {
   DPHKH1: dphkh1,
   DPHSHV: dphshv,
   DPFDP7: dpfdp7,
-};
-
-/**
- * Filing types each form supports; the first is the default (řádné). Only full-period filings:
- * dodatečné (D, E) and následné (N) filings carry differences against an earlier filing and
- * `d_zjist`, which Tax Exports do not compute.
- */
-export const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
-  DPHDP3: ["B", "O"],
-  DPHKH1: ["B", "O"],
-  DPHSHV: ["R"],
-  DPFDP7: ["B", "O"],
 };
 
 const WORKPLACE = /^[0-9]{4}$/u;
@@ -80,7 +68,7 @@ const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   if (q.workplace !== undefined && !WORKPLACE.test(q.workplace)) {
     issues.push({ path: "workplace", reason: "four_digits" });
   }
-  if (q.filingType !== undefined && !FILING_TYPES[q.form].includes(q.filingType)) {
+  if (q.filingType !== undefined && !TAX_FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
   }
   if (q.form === "DPFDP7" && q.subjectType === "P") {
@@ -111,7 +99,9 @@ const toInvalid = (first: QueryIssue, rest: ReadonlyArray<QueryIssue>) =>
 
 /** Validates a request and applies the defaults; Invalid{request.malformed} per bad field. */
 export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExportQuery) {
-  const [first, ...rest] = [...periodIssues(q), ...optionIssues(q)];
+  const filingType = q.filingType ?? TAX_FILING_TYPES[q.form][0] ?? "B";
+  const issues = [...periodIssues(q), ...optionIssues(q), ...correctionIssues(q, filingType)];
+  const [first, ...rest] = issues;
   if (first !== undefined) return yield* toInvalid(first, rest);
   const query: EpoQuery = {
     form: q.form,
@@ -119,8 +109,9 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
     office: q.office,
     workplace: q.workplace,
     subjectType: q.subjectType ?? "F",
-    filingType: q.filingType ?? FILING_TYPES[q.form][0] ?? "B",
+    filingType,
     expenseMode: q.expenseMode ?? "flat_60",
+    correction: correctionOf(q),
   };
   return query;
 });
@@ -226,8 +217,9 @@ export const commonWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning>
   if (!FORM_REGIMES[ctx.query.form].has(ctx.regime)) {
     warnings.push({ code: "not_vat_payer", severity: "warning" });
   }
-  const vatForm = ctx.query.form !== "DPFDP7";
-  if (vatForm && ctx.sales.length === 0 && ctx.purchases.length === 0) {
+  // A filing of changes only is judged by its changes (`no_changes`), not by the period's rows.
+  const periodRows = ctx.query.form !== "DPFDP7" && !isDeltaFiling(ctx);
+  if (periodRows && ctx.sales.length === 0 && ctx.purchases.length === 0) {
     warnings.push({ code: "no_activity", severity: "info" });
   }
   return warnings;
@@ -241,7 +233,7 @@ export const buildTaxExport = (
   ctx: EpoContext,
 ): { readonly view: TaxExportView; readonly xml: string } => {
   const result = BUILDERS[ctx.query.form](ctx);
-  const warnings = [...commonWarnings(ctx), ...result.warnings];
+  const warnings = [...commonWarnings(ctx), ...triggerWarnings(ctx), ...result.warnings];
   const { period } = ctx.query;
   return {
     view: {

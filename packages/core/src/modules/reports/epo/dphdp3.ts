@@ -7,6 +7,9 @@ import type { TaxRegime } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import { sumAll, ZERO } from "../../../engines/decimal";
+import { isCorrective, triggerAttrs } from "./correction";
+import { differenceReturn } from "./dphdp3Difference";
+import { amountOf, type Pair, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
 import { type EpoPurchase, type EpoSale, total } from "./ledger";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
 import type { Origin } from "./party";
@@ -19,24 +22,7 @@ import {
   taxpayerRecord,
   unknownOrigins,
 } from "./vatRows";
-import { epoDate, integerText, nonZero, roundWhole, veta, type XmlElement } from "./xml";
-
-/** A form row: its attribute and its whole-CZK value. */
-type Row = readonly [name: string, value: BigDecimal.BigDecimal];
-
-const row = (name: string, value: BigDecimal.BigDecimal): Row => [name, roundWhole(value)];
-
-const amountOf = (r: Row) => r[1];
-
-const record = (name: string, rows: ReadonlyArray<Row>): ReadonlyArray<XmlElement> =>
-  EffectArray.every(rows, (r) => BigDecimal.isZero(amountOf(r)))
-    ? []
-    : [
-        veta(
-          name,
-          EffectArray.map(rows, ([attr, value]) => [attr, nonZero(value, integerText)]),
-        ),
-      ];
+import { epoDate, veta, type XmlElement } from "./xml";
 
 const PLATCE: Readonly<Record<TaxRegime, string>> = {
   vat_payer: "P",
@@ -62,9 +48,6 @@ const CHANNEL_ROWS: ReadonlyArray<readonly [Channel, string, string, string, str
   ["domestic", "rez_pren23", "dan_rpren23", "rez_pren5", "dan_rpren5"],
   ["third_country", "p_sl23_z", "dan_psl23_z", "p_sl5_z", "dan_psl5_z"],
 ];
-
-/** A base row and its tax row. */
-type Pair = readonly [base: Row, tax: Row];
 
 const channelPairs = (
   purchases: ReadonlyArray<EpoPurchase>,
@@ -192,8 +175,7 @@ const deductionRows = (purchases: ReadonlyArray<EpoPurchase>) => {
       total(selfAssessed, (p) => claimedAmounts(p.selfAssessedReduced).base),
     ),
   ];
-  const sum = sumAll(EffectArray.map(deductions, amountOf));
-  return { rows: [...bases, ...deductions, row("odp_sum_nar", sum)], sum };
+  return { bases, deductions };
 };
 
 const positive = (value: BigDecimal.BigDecimal) => (BigDecimal.isPositive(value) ? value : ZERO);
@@ -213,6 +195,7 @@ const header = (ctx: EpoContext, trans: boolean): ReadonlyArray<XmlElement> => [
     ["dokument", "DP3"],
     ["k_uladis", "DPH"],
     ["dapdph_forma", ctx.query.filingType],
+    ...triggerAttrs(ctx),
     ["typ_platce", PLATCE[ctx.regime]],
     ...periodAttrs(ctx.query.period),
     ["d_poddp", epoDate(ctx.filedOn)],
@@ -228,26 +211,41 @@ const totalRows = (t: Totals): ReadonlyArray<Row> => [
   ["dano_no", t.excess],
 ];
 
-export const dphdp3: EpoBuilder = (ctx) => {
-  const output = outputPairs(ctx);
-  const taxRows = EffectArray.map(output, ([, tax]) => tax);
-  const deduction = deductionRows(ctx.purchases);
-  const totals = totalsOf(sumAll(EffectArray.map(taxRows, amountOf)), deduction.sum);
-  const body = [
-    ...record("Veta1", EffectArray.flatten(output)),
-    ...record("Veta2", exemptRows(ctx.sales)),
-    ...record("Veta4", deduction.rows),
-    ...record("Veta6", totalRows(totals)),
-  ];
+const returnRows = (ctx: EpoContext): ReturnRows => ({
+  output: outputPairs(ctx),
+  exempt: exemptRows(ctx.sales),
+  ...deductionRows(ctx.purchases),
+});
+
+const regularReturn = (rows: ReturnRows) => {
+  const taxRows = EffectArray.map(rows.output, ([, tax]) => tax);
+  const deduction = sumAll(EffectArray.map(rows.deductions, amountOf));
+  const totals = totalsOf(sumAll(EffectArray.map(taxRows, amountOf)), deduction);
   return {
-    // `trans` is N only for a return without any row ("neexistují-li údaje").
-    vety: [...header(ctx, body.length > 0), ...body],
+    body: [
+      ...record("Veta1", EffectArray.flatten(rows.output)),
+      ...record("Veta2", rows.exempt),
+      ...record("Veta4", [...rows.bases, ...rows.deductions, row("odp_sum_nar", deduction)]),
+      ...record("Veta6", totalRows(totals)),
+    ],
     summary: [
       amountLine("output_vat", totals.outputTax),
       amountLine("input_vat", totals.deduction),
       amountLine("vat_payable", totals.payable),
       amountLine("excess_deduction", totals.excess),
     ],
-    warnings: unknownOrigins(ctx.purchases),
+    warnings: [],
+  };
+};
+
+/** Řádné/opravné returns report the period; dodatečné ones its changes (`dphdp3Difference`). */
+export const dphdp3: EpoBuilder = (ctx) => {
+  const rows = returnRows(ctx);
+  const result = isCorrective(ctx) ? differenceReturn(ctx, rows) : regularReturn(rows);
+  return {
+    // `trans` is N only for a return without any row ("neexistují-li údaje").
+    vety: [...header(ctx, result.body.length > 0), ...result.body],
+    summary: result.summary,
+    warnings: [...unknownOrigins(ctx.purchases), ...result.warnings],
   };
 };

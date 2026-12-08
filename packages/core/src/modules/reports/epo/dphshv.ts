@@ -7,14 +7,16 @@
 import type { TaxExportWarning } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as Order from "effect/Order";
 import * as EffectRecord from "effect/Record";
 import { sumAll, ZERO } from "../../../engines/decimal";
+import { isCorrective } from "./correction";
+import { changedRows } from "./dphshvFollowUp";
 import type { EpoSale } from "./ledger";
 import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model";
 import { EU_VAT_PREFIXES, type VatId, vatTaxpayerAttrs } from "./party";
 import { periodAttrs } from "./period";
-import { epoDate, integerText, roundWholeUp, veta, type XmlElement } from "./xml";
+import { type ListEntry, type ListedRow, listVety, rowKey, sortRows } from "./shRows";
+import { epoDate, roundWholeUp, veta, type XmlElement } from "./xml";
 
 type SupplyCode = "0" | "3";
 
@@ -25,16 +27,9 @@ interface Supply {
   readonly amount: BigDecimal.BigDecimal;
 }
 
-interface ShRow {
-  readonly country: string;
-  readonly number: string;
+interface ShRow extends ListedRow {
   readonly code: SupplyCode;
-  readonly count: number;
-  readonly value: BigDecimal.BigDecimal;
 }
-
-// `c_rad` has two digits, so rows run 1-99 on each `por_c_stran` page.
-const ROWS_PER_PAGE = 99;
 
 // VIES takes another member state's VAT ID (`c_vat` at most 12 characters); `XI` (Northern
 // Ireland) covers goods only.
@@ -68,14 +63,6 @@ const suppliesOf = (sale: EpoSale): ReadonlyArray<Supply> => {
   );
 };
 
-const byRow: Order.Order<ShRow> = Order.combine(
-  Order.combine(
-    Order.mapInput(Order.String, (row: ShRow) => row.country),
-    Order.mapInput(Order.String, (row: ShRow) => row.number),
-  ),
-  Order.mapInput(Order.String, (row: ShRow) => row.code),
-);
-
 const toRow = (group: EffectArray.NonEmptyReadonlyArray<Supply>): ShRow => {
   const [first] = group;
   return {
@@ -92,23 +79,9 @@ const toRow = (group: EffectArray.NonEmptyReadonlyArray<Supply>): ShRow => {
 /** Rows grouped by (state, VAT number, code), sorted the same way. */
 const shRows = (sales: ReadonlyArray<EpoSale>): ReadonlyArray<ShRow> => {
   const supplies = EffectArray.flatMap(sales, suppliesOf);
-  const groups = EffectArray.groupBy(
-    supplies,
-    (s) => `${s.country}\u0000${s.number}\u0000${s.code}`,
-  );
-  return EffectArray.sort(EffectArray.map(EffectRecord.values(groups), toRow), byRow);
+  const groups = EffectArray.groupBy(supplies, rowKey);
+  return sortRows(EffectArray.map(EffectRecord.values(groups), toRow));
 };
-
-const vetaR = (row: ShRow, index: number): XmlElement =>
-  veta("VetaR", [
-    ["por_c_stran", String(Math.floor(index / ROWS_PER_PAGE) + 1)],
-    ["c_rad", String((index % ROWS_PER_PAGE) + 1)],
-    ["k_stat", row.country],
-    ["c_vat", row.number],
-    ["k_pln_eu", row.code],
-    ["pln_pocet", String(row.count)],
-    ["pln_hodnota", integerText(row.value)],
-  ]);
 
 /** Blocks: the return still reports the supply (ř.20/21), so the list may not leave it out. */
 const missingVatId = (sale: EpoSale): ReadonlyArray<TaxExportWarning> =>
@@ -122,7 +95,7 @@ const missingVatId = (sale: EpoSale): ReadonlyArray<TaxExportWarning> =>
       ]
     : [];
 
-const codeTotal = (rows: ReadonlyArray<ShRow>, code: SupplyCode) =>
+const codeTotal = (rows: ReadonlyArray<ListedRow>, code: SupplyCode) =>
   EffectArray.reduce(
     EffectArray.filter(rows, (row) => row.code === code),
     ZERO,
@@ -149,15 +122,30 @@ const vetaP = (ctx: EpoContext): XmlElement =>
     }),
   );
 
+const listSummary = (entries: ReadonlyArray<ListEntry>) => {
+  const rows = EffectArray.map(
+    EffectArray.filter(entries, (e) => !e.storno),
+    (e) => e.row,
+  );
+  return [
+    countLine("sh_rows", rows.length),
+    amountLine("sh_goods", codeTotal(rows, "0")),
+    amountLine("sh_services", codeTotal(rows, "3")),
+  ];
+};
+
+/** Souhrnné (R) lists the period; následné (N) only its changes (`dphshvFollowUp`). */
 export const dphshv: EpoBuilder = (ctx) => {
   const rows = shRows(ctx.sales);
+  const followUp = isCorrective(ctx) ? changedRows(ctx, rows) : null;
+  const entries = followUp?.entries ?? EffectArray.map(rows, (row) => ({ row, storno: false }));
+  const stornoCount = EffectArray.filter(entries, (e) => e.storno).length;
   return {
-    vety: [vetaD(ctx), vetaP(ctx), ...EffectArray.map(rows, vetaR)],
+    vety: [vetaD(ctx), vetaP(ctx), ...listVety(entries)],
     summary: [
-      countLine("sh_rows", rows.length),
-      amountLine("sh_goods", codeTotal(rows, "0")),
-      amountLine("sh_services", codeTotal(rows, "3")),
+      ...listSummary(entries),
+      ...(followUp === null ? [] : [countLine("sh_storno_rows", stornoCount)]),
     ],
-    warnings: EffectArray.flatMap(ctx.sales, missingVatId),
+    warnings: [...EffectArray.flatMap(ctx.sales, missingVatId), ...(followUp?.warnings ?? [])],
   };
 };

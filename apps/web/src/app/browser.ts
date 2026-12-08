@@ -58,6 +58,21 @@ const saveBlob = (document: Document, blob: Blob, filename: string) =>
     releaseDownloadUrl,
   );
 
+/** Saves bytes the page already holds (a typed client download) as a file. */
+export const saveBytes = Effect.fn("saveBytes")(function* ({
+  bytes,
+  filename,
+  contentType,
+}: {
+  readonly bytes: Uint8Array;
+  readonly filename: string;
+  readonly contentType: string;
+}) {
+  const document = globalThis.document;
+  if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
+  yield* saveBlob(document, new Blob([Uint8Array.from(bytes)], { type: contentType }), filename);
+});
+
 export const downloadFile = Effect.fn("downloadFile")(function* ({
   path,
   filename,
@@ -66,16 +81,14 @@ export const downloadFile = Effect.fn("downloadFile")(function* ({
   readonly filename?: string | undefined;
 }) {
   const response = yield* siteOk({ method: "GET", path });
-  const suggestedName =
-    filename ??
-    dispositionFileName({
-      header: response.headers["content-disposition"] ?? null,
-      fallback: "kvitbit-export.zip",
-    });
-  const document = globalThis.document;
-  if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
-  const blob = new Blob([Uint8Array.from(response.body)], {
-    type: response.headers["content-type"] ?? "",
+  yield* saveBytes({
+    bytes: response.body,
+    filename:
+      filename ??
+      dispositionFileName({
+        header: response.headers["content-disposition"] ?? null,
+        fallback: "kvitbit-export.zip",
+      }),
+    contentType: response.headers["content-type"] ?? "",
   });
-  yield* saveBlob(document, blob, suggestedName);
 });

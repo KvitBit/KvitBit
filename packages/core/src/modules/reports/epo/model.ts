@@ -23,6 +23,16 @@ import type { EpoPurchase, EpoSale } from "./ledger";
 import type { EpoPeriod } from "./period";
 import type { XmlElement } from "./xml";
 
+/** Corrective filing inputs (all empty on a řádné/opravné filing). */
+export interface EpoCorrection {
+  readonly discoveredOn: IsoDate | undefined;
+  readonly callReference: string | undefined;
+  readonly reason: string | undefined;
+  readonly previousFilings: ReadonlyArray<string>;
+  readonly lastKnownTax: number | undefined;
+  readonly lastKnownLoss: number;
+}
+
 /** A validated request with every default applied. */
 export interface EpoQuery {
   readonly form: TaxForm;
@@ -32,6 +42,7 @@ export interface EpoQuery {
   readonly subjectType: TaxSubjectType;
   readonly filingType: TaxFilingType;
   readonly expenseMode: IncomeExpenseMode;
+  readonly correction: EpoCorrection;
 }
 
 /** DPFDP7 inputs for the tax year, CZK (the Profit report's figures). */

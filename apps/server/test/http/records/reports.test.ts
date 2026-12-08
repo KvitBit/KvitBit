@@ -19,6 +19,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { captureAnalytics } from "../../analytics-fixture";
 import { as, type Harness, json, makeHarness, TEST_NOW, type TestUser } from "../harness";
@@ -325,11 +326,20 @@ describe("reports group", () => {
       return patched.status;
     };
 
-    test("preview returns the TaxExportView with numeric query params decoded", async () => {
-      const res = await h.fetch(
-        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451&subjectType=P`,
-        { headers: as.mobile(owner) },
-      );
+    const taxExport = (path: string, body: Schema.Json) =>
+      h.fetch(`${wsBase}/tax-exports/${path}`, {
+        ...json(body),
+        method: "POST",
+        headers: { "content-type": "application/json", ...as.mobile(owner) },
+      });
+
+    test("preview returns the TaxExportView for a POST body", async () => {
+      const res = await taxExport("DPHDP3/preview", {
+        year: 2026,
+        month: 11,
+        office: "451",
+        subjectType: "P",
+      });
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body).toMatchObject({
@@ -347,9 +357,7 @@ describe("reports group", () => {
     });
 
     test("download is 422 tax_export_blocked while the preview has an error", async () => {
-      const res = await h.fetch(`${wsBase}/tax-exports/DPHDP3?year=2026&month=11&office=451`, {
-        headers: as.mobile(owner),
-      });
+      const res = await taxExport("DPHDP3", { year: 2026, month: 11, office: "451" });
       expect(res.status).toBe(422);
       expect(await issueCode(res)).toMatchObject({
         code: "request.malformed",
@@ -360,10 +368,12 @@ describe("reports group", () => {
 
     test("download streams UTF-8 XML as an attachment once unblocked", async () => {
       expect(await setTaxpayerDic()).toBe(200);
-      const res = await h.fetch(
-        `${wsBase}/tax-exports/DPHKH1?year=2026&quarter=3&office=452&workplace=2001`,
-        { headers: as.mobile(owner) },
-      );
+      const res = await taxExport("DPHKH1", {
+        year: 2026,
+        quarter: 3,
+        office: "452",
+        workplace: "2001",
+      });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
       expect(res.headers.get("content-disposition")).toStartWith(
@@ -383,34 +393,117 @@ describe("reports group", () => {
     });
 
     test("bad periods and unknown codes are 422", async () => {
-      const both = await h.fetch(
-        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&quarter=4&office=451`,
-        { headers: as.mobile(owner) },
-      );
+      const both = await taxExport("DPHDP3/preview", {
+        year: 2026,
+        month: 11,
+        quarter: 4,
+        office: "451",
+      });
       expect(both.status).toBe(422);
       expect(await issueCode(both)).toMatchObject({ code: "request.malformed" });
 
-      const monthly = await h.fetch(
-        `${wsBase}/tax-exports/DPFDP7/preview?year=2025&month=1&office=451`,
-        { headers: as.mobile(owner) },
-      );
+      const monthly = await taxExport("DPFDP7/preview", { year: 2025, month: 1, office: "451" });
       expect(monthly.status).toBe(422);
 
-      const office = await h.fetch(
-        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=999`,
-        {
-          headers: as.mobile(owner),
-        },
-      );
+      const office = await taxExport("DPHDP3/preview", { year: 2026, month: 11, office: "999" });
       expect(office.status).toBe(422);
 
-      const form = await h.fetch(
-        `${wsBase}/tax-exports/DPXXX/preview?year=2026&month=11&office=451`,
-        {
-          headers: as.mobile(owner),
-        },
-      );
+      const form = await taxExport("DPXXX/preview", { year: 2026, month: 11, office: "451" });
       expect(form.status).toBe(422);
+    });
+    test("a corrective preview reads the earlier filings from the body", async () => {
+      const res = await taxExport("DPHSHV/preview", {
+        year: 2026,
+        month: 11,
+        office: "451",
+        filingType: "N",
+        previousFilings: ["<Pisemnost/>"],
+      });
+      expect(res.status).toBe(200);
+      const view = Schema.decodeUnknownEffect(Schema.toCodecJson(TaxExportView))(
+        await res.json(),
+      ).pipe(Effect.runSync);
+      expect(view.warnings).toContainEqual({
+        code: "previous_filing_invalid",
+        severity: "error",
+        subject: "1",
+      });
+      expect(view.blocked).toBe(true);
+
+      // Earlier files may take the body past the general 1 MB JSON limit.
+      const large = await taxExport("DPHSHV/preview", {
+        year: 2026,
+        month: 11,
+        office: "451",
+        filingType: "N",
+        previousFilings: Array.from(
+          { length: 4 },
+          () => `<Pisemnost/>${Str.repeat(400 * 1024)(" ")}`,
+        ),
+      });
+      expect(large.status).toBe(200);
+
+      const unused = await taxExport("DPHDP3/preview", {
+        year: 2026,
+        month: 11,
+        office: "451",
+        discoveredOn: "2026-12-01",
+      });
+      expect(unused.status).toBe(422);
+      expect(await issueCode(unused)).toMatchObject({
+        code: "request.malformed",
+        params: { reason: "not_applicable" },
+      });
+    });
+
+    test("the deprecated GET aliases serve the same export from a query string", async () => {
+      expect(await setTaxpayerDic()).toBe(200);
+      const get = (path: string) =>
+        h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
+      const query = "year=2026&quarter=3&office=452&workplace=2001";
+      const preview = await get(`DPHKH1/preview?${query}`);
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("deprecation")).toStartWith("@");
+      const posted = await taxExport("DPHKH1/preview", {
+        year: 2026,
+        quarter: 3,
+        office: "452",
+        workplace: "2001",
+      });
+      expect(posted.headers.get("deprecation")).toBeNull();
+      expect(await preview.json()).toEqual(await posted.json());
+
+      const file = await get(`DPHKH1?${query}`);
+      expect(file.status).toBe(200);
+      expect(file.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+      expect(file.headers.get("deprecation")).toStartWith("@");
+      expect(await file.text()).toStartWith("<?xml");
+
+      const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
+      expect(bad.status).toBe(422);
+
+      // Corrective filings carry earlier files and dates only in the POST body.
+      const shv = "year=2026&month=11&office=451&filingType=N";
+      const [shvPreview, shvFile] = await Promise.all([
+        get(`DPHSHV/preview?${shv}`),
+        get(`DPHSHV?${shv}`),
+      ]);
+      expect([shvPreview.status, shvFile.status]).toEqual([422, 422]);
+      const issue = {
+        code: "request.malformed",
+        params: { reason: "corrective_filing_requires_post" },
+      };
+      expect(await Promise.all([issueCode(shvPreview), issueCode(shvFile)])).toMatchObject([
+        issue,
+        issue,
+      ]);
+
+      // A filing type the form lacks keeps the core's own rejection.
+      const unsupported = await get("DPHDP3/preview?year=2026&month=11&office=451&filingType=N");
+      expect(unsupported.status).toBe(422);
+      expect(await issueCode(unsupported)).not.toMatchObject({
+        params: { reason: "corrective_filing_requires_post" },
+      });
     });
   });
 });

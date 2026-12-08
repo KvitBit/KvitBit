@@ -2707,10 +2707,10 @@
     url = "https://github.com/totalolage/crapload/tarball/82ac62f";
     hash = "sha512-qbqWMHiuPo4HTV32aa8E8yCH1CuSVcwC9ENF2f6UASqjnII2eqZiZkbKQk564qOk2EZxntHu8OgxUamOUkysxA==";
   };
-  "github:totalolage-issue-pool-dispatcher-950db19" = fetchurl {
+  "github:totalolage-issue-pool-dispatcher-9e7f337" = fetchurl {
     name = "issue-pool-dispatcher.tgz";
-    url = "https://github.com/totalolage/issue-pool-dispatcher/tarball/950db19";
-    hash = "sha512-B3qRBvwzSJBqXjxQhE44YXEsxph/H9lydXQC09HgFacCUYuaXUHewWGEP/l69pd9LQCdvtMMdSqqDJQEjpeYSg==";
+    url = "https://github.com/totalolage/issue-pool-dispatcher/tarball/9e7f337";
+    hash = "sha512-9qA5FRPo1vvNTNmWwuASK7CpAdvMPvyZDk7eZHY6qYMkSttGLozP4mCGVd5bLJy7hghYmv2pRyGkbmKF44+5Qg==";
   };
   "graceful-fs@4.2.12" = fetchurl {
     url = "https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz";
