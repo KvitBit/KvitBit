@@ -60,6 +60,23 @@ describe("LocalRemote.list", () => {
   });
 });
 
+describe("LocalRemote.list rejects items the cache cannot key", () => {
+  test.each([
+    { name: "x", revision: 1 },
+    { id: CONTACT, name: "x" },
+    { ...contactJson, id: "" },
+  ])("an item without an id or revision, or an empty id, is unexpected (%o)", async (item) => {
+    const remote = withRemote(() => json(200)({ items: [item], nextCursor: null }));
+    const error = await remote.run((r) => Effect.flip(r.list(WS, "contacts", {}, null)));
+    expect(error).toEqual({ _tag: "Unexpected", status: 200, requestId: null });
+  });
+
+  test("an empty ETag is no tag", async () => {
+    const remote = withRemote(() => json(200)(page([contactJson]), { etag: "" }));
+    expect(await remote.run((r) => r.list(WS, "contacts", {}, null))).toMatchObject({ tag: null });
+  });
+});
+
 describe("LocalRemote.get", () => {
   test("Found carries the body's revision", async () => {
     const remote = withRemote(() => json(200)(documentJson, { etag: '"6"' }));

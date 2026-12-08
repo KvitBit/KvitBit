@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Rec from "effect/Record";
 
+import { IfNoneMatch } from "../../../src/local/remote";
 import { ShellTransportLive } from "../../../src/local/transport";
 import { BASE, CONTACT, contactJson, json, mockFetch, WS, withRemote } from "./harness";
 
@@ -159,12 +160,16 @@ describe("LocalRemote.site", () => {
           { method: "POST", path: "/x/../api/v1/a" },
           { method: "DELETE", path: "/api/%76%31/me" },
           { method: "POST", path: "/api/v1%2Fme" },
+          { method: "POST", path: "/API/v1/contacts" },
+          { method: "POST", path: "/api//v1/contacts" },
+          { method: "POST", path: "/api/v1;x=1" },
+          { method: "PUT", path: "/x/..%2fapi/v1/me" },
         ] as const,
         (request) => Effect.flip(r.site(request)),
         { concurrency: 1 },
       ),
     );
-    expect(Arr.map(refused, (error) => error._tag)).toEqual(Arr.replicate("Unexpected", 6));
+    expect(Arr.map(refused, (error) => error._tag)).toEqual(Arr.replicate("Unexpected", 10));
     expect(remote.calls).toHaveLength(0);
   });
 
@@ -185,6 +190,7 @@ describe("ShellTransportLive", () => {
           api.documents.list({ params: { workspaceId: WorkspaceId.make(WS) }, query: {} }),
         );
       }).pipe(
+        Effect.provideService(IfNoneMatch, '"t-1"'),
         Effect.provide(ShellTransportLive),
         Effect.provideService(FetchHttpClient.Fetch, mock.fetch),
       ),
@@ -194,5 +200,6 @@ describe("ShellTransportLive", () => {
     expect(call?.url.origin).toBe("http://localhost");
     expect(call?.init?.credentials).toBe("include");
     expect(call?.headers.get("accept-language")).toBe("cs");
+    expect(call?.headers.get("if-none-match")).toBe('"t-1"');
   });
 });

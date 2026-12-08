@@ -27,7 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { stampOf, type UnexpectedBody } from "./reply";
+import { ItemStamp, stampOf, type UnexpectedBody } from "./reply";
 import { callFailure, encodeBody, IfNoneMatch, observed } from "./wire";
 
 /** `LocalRemote.list`: a 304 for the tag sent, else the encoded page with its ids and tag. */
@@ -45,7 +45,7 @@ export const listWith =
         return observed(lister(api, workspace, query));
       }),
       Effect.provideService(IfNoneMatch, ifNoneMatch),
-      Effect.map(([body, response]) => freshList(body, response)),
+      Effect.flatMap(([body, response]) => freshList(body, response)),
       Effect.catchTag("NotModified", () => Effect.succeed<ListReply>({ _tag: "NotModified" })),
       Effect.mapError(uiErrorOf),
       Effect.withSpan("LocalRemote.list"),
@@ -155,27 +155,37 @@ function decodeId<T, E>(schema: Schema.Codec<T, E>, id: string): Effect.Effect<T
 const uiErrorOf = (failure: UiError | UnexpectedBody): UiError =>
   failure._tag === "UnexpectedBody" ? UiError.unexpected(200) : failure;
 
-const ListItems = Schema.Union([
-  Schema.Array(Schema.Json),
-  Schema.Struct({ items: Schema.Array(Schema.Json) }),
+const ListStamps = Schema.Union([
+  Schema.Array(ItemStamp),
+  Schema.Struct({ items: Schema.Array(ItemStamp) }),
 ]);
-const decodeItems = Schema.decodeUnknownOption(ListItems);
+const decodeStamps = Schema.decodeUnknownOption(ListStamps);
 
-/** Item ids and revisions in body order (`Page` has items; the price list is an array). */
-const freshList = (body: Schema.Json, response: ObservedResponse | null): ListReply => {
-  const items = Option.match(decodeItems(body), {
-    onNone: () => [],
-    onSome: (list) => ("items" in list ? list.items : list),
+/** The raw `ETag`, when the response sent a non-empty one. */
+const tagOf = (response: ObservedResponse | null): string | null =>
+  response === null || response.tag === "" ? null : response.tag;
+
+/**
+ * Item ids and revisions in body order (`Page` has items; the price list is an array). An item
+ * without both is unexpected: the cache keys records by them and must not invent any.
+ */
+const freshList = (
+  body: Schema.Json,
+  response: ObservedResponse | null,
+): Effect.Effect<ListReply, UiError> =>
+  Option.match(decodeStamps(body), {
+    onNone: () => Effect.fail(UiError.unexpected(response?.status ?? 200)),
+    onSome: (list) => {
+      const stamps = "items" in list ? list.items : list;
+      return Effect.succeed({
+        _tag: "Fresh",
+        body,
+        ids: Arr.map(stamps, (stamp) => stamp.id),
+        revisions: Arr.map(stamps, (stamp) => stamp.revision),
+        tag: tagOf(response),
+      });
+    },
   });
-  const stamps = Arr.map(items, stampOf);
-  return {
-    _tag: "Fresh",
-    body,
-    ids: Arr.map(stamps, (stamp) => stamp.id ?? ""),
-    revisions: Arr.map(stamps, (stamp) => stamp.revision ?? 0),
-    tag: response?.tag ?? null,
-  };
-};
 
 /** The body's revision, else the strong `ETag`; a record without either is unexpected. */
 const found = (
@@ -206,7 +216,7 @@ const changesPage = (page: ChangeFeedPage, response: ObservedResponse | null): C
   })),
   nextCursor: page.nextCursor,
   hasMore: page.hasMore,
-  tag: response?.tag ?? strongTag(page.tag),
+  tag: tagOf(response) ?? strongTag(page.tag),
 });
 
 const changesFailure = (failure: NotModified | UiError): Effect.Effect<ChangesReply, UiError> => {
