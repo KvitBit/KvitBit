@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  Api,
   CLI_BINARY,
   CLI_DESCRIPTION,
   CLI_EXIT_CODE,
@@ -22,10 +23,14 @@ import * as Command from "effect/cli/Command";
 import type * as HelpDoc from "effect/cli/HelpDoc";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpApi from "effect/http-api/HttpApi";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { command } from "../src/cli";
+import { API_ERROR_STATUS } from "../src/errors";
 import { contact } from "./fixtures";
 import { authedEnv, runCli } from "./harness";
 
@@ -157,6 +162,29 @@ const specExit = (status: number) => {
   );
 };
 
+/** A declared error's tag: tagged errors carry it as their schema identifier. */
+const IDENTIFIER = "identifier";
+const tagOf = (schema: Schema.Top): Option.Option<string> => {
+  const identifier = schema.ast.annotations?.[IDENTIFIER];
+  return Predicate.isString(identifier) ? Option.some(identifier) : Option.none();
+};
+
+/** Every error tag the REST API declares, with the statuses it is declared at. */
+const declaredErrorStatuses = () => {
+  const declared = new Map<string, Set<number>>();
+  HttpApi.reflect(Api, {
+    onGroup: () => undefined,
+    onEndpoint: ({ errors }) => {
+      for (const [status, schemas] of errors) {
+        for (const tag of Arr.getSomes(Arr.map(schemas, tagOf))) {
+          declared.set(tag, (declared.get(tag) ?? new Set()).add(status));
+        }
+      }
+    },
+  });
+  return new Map(Arr.map([...declared], ([tag, statuses]) => [tag, [...statuses]] as const));
+};
+
 const listedStatuses = Arr.flatMap(CLI_EXIT_CODES, (row) => row.statuses);
 const probedStatuses = Arr.dedupe([...listedStatuses, 400, 413, 418, 422, 500, 502, 503, 599]);
 
@@ -187,6 +215,14 @@ describe("exit code parity", () => {
       replies: [{ status: 200, body: contact }],
     });
     expect(outcome.code).toBe(CLI_EXIT_CODE.ok);
+  });
+
+  test("each API error tag the CLI maps has a status the API declares for it", () => {
+    const declared = declaredErrorStatuses();
+    expect(declared.size).toBeGreaterThan(0);
+    for (const [tag, statuses] of declared) {
+      expect([tag, statuses]).toEqual([tag, expect.arrayContaining([API_ERROR_STATUS[tag]])]);
+    }
   });
 
   test("a usage error exits with the usage code", async () => {

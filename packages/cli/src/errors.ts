@@ -32,7 +32,7 @@ export const usageFailure = (code: string) => (message: string) =>
 export const usageError = usageFailure("usage");
 
 /** Declared API error tags and the HTTP status the server sends them with. */
-const API_ERROR_STATUS: Readonly<Record<string, number>> = {
+export const API_ERROR_STATUS: Readonly<Record<string, number>> = {
   Unauthorized: 401,
   Forbidden: 403,
   OriginRejected: 403,
