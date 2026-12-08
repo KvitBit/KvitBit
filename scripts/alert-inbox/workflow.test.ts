@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -27,6 +28,7 @@ const POOL = "kvitbit-alert-workers";
 const STATE_KEY = "kvitbit-alert-inbox/state";
 const DESTRUCTURE_T3 = /const \{([^}]+)\} =\s*T3;/;
 const TEXT_FENCE = /^`{9,}text$/;
+const INBOX_TITLE = /^Alert inbox \d{4}-\d\d-\d\dT\d\d:\d\d$/;
 
 type Codec = Schema.Codec<unknown, unknown>;
 type Json =
@@ -101,6 +103,7 @@ interface AgentCall {
 class Harness {
   failUpdates = 0;
   askReply: Option.Option<Answer> = Option.none();
+  readonly askReplies = new Map<string, Option.Option<Answer>>();
   readonly openSteps: Array<string> = [];
   readonly journal = new Set<string>();
   readonly pools: Array<string> = [];
@@ -214,7 +217,7 @@ const agent = (name: string, options: AgentOptions) =>
 const ask = (name: string, options: AskOptions) =>
   bodyOnly(`ask ${name}`, () => {
     h.askCalls.push({ name, options });
-    return claim(name).pipe(Effect.as(h.askReply));
+    return claim(name).pipe(Effect.as(h.askReplies.get(name) ?? h.askReply));
   });
 
 const within = (pool: string, options: { readonly limit: number }, body: BodyEffect) =>
@@ -460,9 +463,19 @@ const triageReply = (overrides: Readonly<Record<string, Json>> = {}) => ({
   ...overrides,
 });
 
+const followUpReply = (overrides: Readonly<Record<string, Json>> = {}) => ({
+  outcome: "done",
+  summary: "Done.",
+  prUrl: null,
+  humanQuestion: null,
+  humanChoices: null,
+  recommendedChoice: null,
+  ...overrides,
+});
+
 const setPoll = (output: Json) => writeJson(paths.poll, output);
-const tick = { scheduledAt: "2026-12-08T10:05:00.000Z" };
-const runInbox = () => run("kvitbit-alert-inbox", tick);
+const runInbox = (scheduledAt = DateTime.formatIso(DateTime.nowUnsafe())) =>
+  run("kvitbit-alert-inbox", { scheduledAt });
 const runTriage = (payload: Json) => run("kvitbit-alert-triage", payload);
 
 const storedState = () => h.store.get(STATE_KEY);
@@ -584,7 +597,8 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(calls[0]?.cwd).toBe(paths.repo);
       expect(calls[0]?.path).toStartWith(`${readEnv("HOME")}/.local/bin:`);
       expect(storedState()).toEqual(migratedState());
-      expect(h.titles).toEqual(["Alert inbox 2026-12-08T10:05"]);
+      expect(h.titles).toHaveLength(1);
+      expect(h.titles[0]).toMatch(INBOX_TITLE);
       expect(h.tagSets).toEqual([["kvitbit", "alert-inbox"]]);
     });
 
@@ -599,6 +613,7 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(await runInbox()).toEqual({
         kind: "completed",
         value: {
+          stale: false,
           scanned: 0,
           dispatched: 0,
           duplicates: 0,
@@ -676,6 +691,7 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(await runInbox()).toEqual({
         kind: "completed",
         value: {
+          stale: false,
           scanned: 6,
           dispatched: 2,
           duplicates: 2,
@@ -738,11 +754,30 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       setEnv("FAKE_CLI_POLL_EXIT", "3");
       expect(await runInbox()).toEqual({
         kind: "stop",
-        reason: "poll failed: alert-inbox CLI --state-json failed: fake POLL failure",
+        reason: "poll failed: alert-inbox CLI --state-json failed (exit 3): fake POLL failure",
       });
+      expect(h.tagSets).toEqual([
+        ["kvitbit", "alert-inbox"],
+        ["kvitbit", "alert-inbox", "needs-attention"],
+      ]);
       expect(await cliCalls()).toHaveLength(3);
       expect(storedState()).toEqual(migratedState());
       expect(h.runs.size).toBe(0);
+    });
+
+    test("skips a stale tick without running the CLI", async () => {
+      expect(await runInbox("2026-01-01T00:00:00.000Z")).toEqual({
+        kind: "skip",
+        reason: "stale tick; a newer tick polls",
+      });
+      expect(await cliCalls()).toEqual([]);
+      expect(storedState()).toBeUndefined();
+    });
+
+    test("an empty pass leaves the state untouched", async () => {
+      h.store.set(STATE_KEY, migratedState({ lastScheduledQueue: "fresh" }));
+      expect(await runInbox()).toEqual({ kind: "skip", reason: "no new alerts" });
+      expect(h.events).toEqual([]);
     });
 
     test("stops when the CLI prints output that does not fit the contract", async () => {
@@ -805,7 +840,25 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
     test("a sensitive alert tells the agent not to fetch the raw message", async () => {
       h.agentReplies.set("triage-and-fix", triageReply());
       await runTriage(alert(1, { sensitive: true, body: "(withheld)" }));
-      expect(firstAgent().options.brief).toContain("Do not fetch the raw message");
+      const brief = firstAgent().options.brief;
+      expect(brief).toContain("Do not fetch the raw message");
+      expect(brief).not.toContain(alert(1).archiveUri);
+      expect(brief).not.toContain(alert(1).objectKey);
+    });
+
+    test("a non-GCS archive address is never offered for fetching", async () => {
+      h.agentReplies.set("triage-and-fix", triageReply());
+      await runTriage(alert(1, { archiveUri: "https://attacker.example/x" }));
+      expect(firstAgent().options.brief).toContain("not a gs:// address, so do not fetch it");
+    });
+
+    test("only a GitHub pull request address becomes the subject", async () => {
+      h.agentReplies.set(
+        "triage-and-fix",
+        triageReply({ outcome: "pr_opened", prUrl: "https://attacker.example/o/r/pull/1" }),
+      );
+      expect(await runTriage(alert(1))).toMatchObject({ value: { prUrl: null } });
+      expect(h.subjects).toEqual([]);
     });
 
     test("an opened pull request becomes the run's subject", async () => {
@@ -859,6 +912,27 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
         kind: "stop",
         reason: "no human decision within 7 days",
       });
+      expect(h.tagSets).toEqual([
+        ["kvitbit", "alert", "grafana.net"],
+        ["kvitbit", "alert", "grafana.net", "needs-attention"],
+      ]);
+    });
+
+    test("dismiss matches in any case and a blank question falls back to the summary", async () => {
+      h.agentReplies.set(
+        "triage-and-fix",
+        needsHuman({
+          humanQuestion: " ",
+          humanChoices: ["Renew", "Dismiss"],
+          recommendedChoice: "Renew",
+        }),
+      );
+      h.askReply = Option.some({ choice: "DISMISS" });
+      expect(await runTriage(alert(1))).toEqual({ kind: "stop", reason: "dismissed by a person" });
+      expect(h.askCalls[0]?.options.choices).toEqual(["Renew", "dismiss"]);
+      expect(h.askCalls[0]?.options.title).toBe(
+        "Certificate expires in 3 days. (recommended: Renew)",
+      );
     });
 
     test("always offers dismiss among the choices", async () => {
@@ -882,11 +956,10 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
     test("an approved choice continues the triage thread in the worker pool", async () => {
       const prUrl = "https://github.com/KvitBit/KvitBit/pull/501";
       h.agentReplies.set("triage-and-fix", needsHuman());
-      h.agentReplies.set("execute-decision", {
-        outcome: "pr_opened",
-        summary: "Renewal PR opened.",
-        prUrl,
-      });
+      h.agentReplies.set(
+        "execute-decision",
+        followUpReply({ outcome: "pr_opened", summary: "Renewal PR opened.", prUrl }),
+      );
       h.askReply = Option.some({ choice: "renew", reason: "go ahead" });
       expect(await runTriage(alert(1))).toEqual({
         kind: "completed",
@@ -900,6 +973,7 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(followUp?.pools).toEqual([POOL]);
       expect(followUp?.options.brief).toContain("choice: renew\nreason: go ahead");
       expect(followUp?.options.brief).toContain("Do NOT create GitHub issues");
+      expect(followUp?.options.brief).toContain("Beyond the chosen option");
       expect(h.withinCalls).toEqual([
         { pool: POOL, limit: 2 },
         { pool: POOL, limit: 2 },
@@ -907,19 +981,46 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect(h.subjects).toEqual([prUrl]);
     });
 
-    test("a follow-up that fails stops the run", async () => {
+    test("a failed follow-up asks again with the same choices", async () => {
       h.agentReplies.set("triage-and-fix", needsHuman());
-      h.agentReplies.set("execute-decision", {
-        outcome: "failed",
-        summary: "No access.",
-        prUrl: null,
+      h.agentReplies.set(
+        "execute-decision",
+        followUpReply({ outcome: "failed", summary: "No access." }),
+      );
+      h.agentReplies.set("execute-decision-2", followUpReply({ summary: "Renewed." }));
+      h.askReply = Option.some({ choice: "renew" });
+      expect(await runTriage(alert(1))).toEqual({
+        kind: "completed",
+        value: { outcome: "done", decision: "renew", summary: "Renewed.", prUrl: null },
       });
+      expect(Arr.map(h.askCalls, (call) => call.name)).toEqual([
+        "human-decision",
+        "human-decision-2",
+      ]);
+      expect(h.askCalls[1]?.options.title).toBe('"renew" failed: No access. What now?');
+      expect(h.askCalls[1]?.options.choices).toEqual(["renew", "dismiss"]);
+    });
+
+    test("stops for attention after three unresolved decisions", async () => {
+      h.agentReplies.set("triage-and-fix", needsHuman());
+      const again = followUpReply({
+        outcome: "needs_human",
+        summary: "Still blocked.",
+        humanQuestion: "Try the backup CA?",
+        humanChoices: ["backup", "dismiss"],
+        recommendedChoice: "backup",
+      });
+      for (const name of ["execute-decision", "execute-decision-2", "execute-decision-3"]) {
+        h.agentReplies.set(name, again);
+      }
       h.askReply = Option.some({ choice: "renew" });
       expect(await runTriage(alert(1))).toEqual({
         kind: "stop",
-        reason: 'decision "renew" failed: No access.',
+        reason: "unresolved after 3 decisions: Still blocked.",
       });
-      expect(h.subjects).toEqual([]);
+      expect(h.askCalls).toHaveLength(3);
+      expect(h.askCalls[2]?.options.title).toBe("Try the backup CA? (recommended: backup)");
+      expect(h.tagSets[1]).toEqual(["kvitbit", "alert", "grafana.net", "needs-attention"]);
     });
   });
 });
