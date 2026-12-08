@@ -48,8 +48,28 @@ const withBody = (
   return Effect.succeed(HttpClientRequest.bodyFormData(request, form));
 };
 
-const isContractPath = (path: string): boolean =>
-  path === "/api/v1" || Str.startsWith("/api/v1/")(path) || Str.startsWith("/api/v1?")(path);
+const parseUrl = Option.liftThrowable((path: string, base: string) => new URL(path, base));
+const decodePath = Option.liftThrowable(decodeURIComponent);
+
+const isContractPathname = (pathname: string): boolean =>
+  pathname === "/api/v1" || Str.startsWith("/api/v1/")(pathname);
+
+/** Percent-encoding cannot hide a contract path: an undecodable one counts as contract too. */
+const isContractPath = (url: URL): boolean =>
+  isContractPathname(url.pathname) ||
+  Option.match(decodePath(url.pathname), { onNone: () => true, onSome: isContractPathname });
+
+/**
+ * The request's URL once resolved and normalised (`//host`, dot segments), when it stays on
+ * `origin` and is no contract write (those go through the typed client and the store's guard).
+ */
+const siteUrl = (request: SiteRequest, origin: string): Option.Option<URL> =>
+  Option.filter(
+    parseUrl(request.path, origin),
+    (url) =>
+      Option.exists(parseUrl("/", origin), (home) => url.origin === home.origin) &&
+      (request.method === "GET" || !isContractPath(url)),
+  );
 
 /**
  * Sends the session cookie and refuses redirects on every same-origin request, keeping other fetch
@@ -66,11 +86,9 @@ const withCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 export const makeSite = ({ http, origin }: { http: HttpClient.HttpClient; origin: string }) =>
   Effect.fn("LocalRemote.site")(function* (request: SiteRequest) {
-    // Contract writes go through the typed client and the store's guard; GET downloads may not.
-    if (request.method !== "GET" && isContractPath(request.path)) {
-      return yield* Effect.fail(UiError.unexpected());
-    }
-    const url = new URL(request.path, origin);
+    const resolved = siteUrl(request, origin);
+    if (Option.isNone(resolved)) return yield* Effect.fail(UiError.unexpected());
+    const url = resolved.value;
     const base = HttpClientRequest.make(request.method)(url, {
       headers: request.headers ?? {},
     });

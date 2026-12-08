@@ -148,6 +148,26 @@ describe("LocalRemote.site", () => {
     ]);
   });
 
+  test("paths that leave the origin or hide a contract write are refused", async () => {
+    const remote = withRemote(() => json(200)({}));
+    const refused = await remote.run((r) =>
+      Effect.forEach(
+        [
+          { method: "GET", path: "//evil.example/x" },
+          { method: "POST", path: "//evil.example/api/auth/sign-in" },
+          { method: "POST", path: "/./api/v1/contacts" },
+          { method: "POST", path: "/x/../api/v1/a" },
+          { method: "DELETE", path: "/api/%76%31/me" },
+          { method: "POST", path: "/api/v1%2Fme" },
+        ] as const,
+        (request) => Effect.flip(r.site(request)),
+        { concurrency: 1 },
+      ),
+    );
+    expect(Arr.map(refused, (error) => error._tag)).toEqual(Arr.replicate("Unexpected", 6));
+    expect(remote.calls).toHaveLength(0);
+  });
+
   test("a request with no response fails as a UiError", async () => {
     const remote = withRemote(() => Promise.reject(new TypeError("redirect not allowed")));
     const error = await remote.run((r) => Effect.flip(r.site({ method: "GET", path: "/x" })));
