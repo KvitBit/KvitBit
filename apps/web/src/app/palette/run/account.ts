@@ -7,6 +7,7 @@ import type { CommandId } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { type Failure, sendAuthRequest } from "../../api";
 import { downloadFile } from "../../browser";
@@ -59,19 +60,17 @@ const invitationIn = (route: ViewModels.Route) =>
 
 const decodeInvitation = Schema.decodeUnknownEffect(InvitationToken);
 
-/** Accepts a token or a pasted invitation link, then opens the joined Workspace. */
+/**
+ * Checks a token or a pasted invitation link, then opens the invitation page: the user sees the
+ * Workspace, inviter and role there before joining.
+ */
 const invitationAccept = runner(
   Effect.fn("palette.invitation.accept")(function* (request: RunRequest) {
     const raw = yield* param("invitation", text)(request);
     const token = yield* decodeInvitation(tokenFrom(invitationIn)(raw));
     const store = yield* LocalStore;
     yield* store.online((c) => c.invitations.peek({ params: { token } }));
-    const joined = yield* store.online((c) => c.invitations.accept({ params: { token } }));
-    return done({
-      toast: toast(request.locale, "joined"),
-      navigate: href({ _tag: "Dashboard", ws: joined.slug }),
-      session: true,
-    });
+    return done({ navigate: href({ _tag: "Invitation", token }) });
   }),
 );
 
@@ -116,8 +115,9 @@ const markAllRead = runner(
 );
 
 /**
- * Sends a test to every registered device (the palette has no device picker). With none
- * registered it opens the notification settings, where a device is added.
+ * Sends a test to every registered device (the palette has no device picker); one device's
+ * failure does not hide another's delivery. With none registered it opens the notification
+ * settings, where a device is added. The server may revoke a dead token, hence the refresh.
  */
 const pushSendTest = runner(
   Effect.fn("palette.pushDevice.sendTest")(function* (request: RunRequest) {
@@ -132,11 +132,16 @@ const pushSendTest = runner(
     const results = yield* Effect.forEach(
       devices,
       (device) =>
-        store.online((c) => c.notifications.testPushDevice({ params: { id: device.id } })),
+        store
+          .online((c) => c.notifications.testPushDevice({ params: { id: device.id } }))
+          .pipe(Effect.match({ onSuccess: (result) => result.sent, onFailure: () => false })),
       { concurrency: 4 },
     );
-    const sent = Arr.some(results, (result) => result.sent);
-    return done({ toast: toast(request.locale, sent ? "pushSent" : "pushNotDelivered") });
+    const sent = Arr.some(results, Fn.identity);
+    return done({
+      toast: toast(request.locale, sent ? "pushSent" : "pushNotDelivered"),
+      refresh: true,
+    });
   }),
 );
 

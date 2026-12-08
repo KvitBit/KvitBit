@@ -44,6 +44,11 @@ export interface RunRequest {
   readonly workspace: RunWorkspace | null;
   /** The signed-in user; `null` signed out. */
   readonly userId: UserId | null;
+  /**
+   * Idempotency key of this submission: minted when the command's step opens and kept when the
+   * palette re-runs it after a retryable `Failed`, so a lost reply never applies twice.
+   */
+  readonly requestKey: string;
   /** The page the palette opened on (a share link's token, a CLI code). */
   readonly route: ViewModels.Route;
   readonly locale: Locale;
@@ -54,7 +59,8 @@ export interface RunRequest {
 /**
  * `Done`: an optional toast (already localized), an optional in-app path to open, `refresh` when
  * the mounted page must reload to show the change, `session` when the session (memberships)
- * must reload. `Failed`: shown in the palette, which stays open.
+ * must reload. The shell reloads the session before it navigates: a path into a just-joined
+ * Workspace would otherwise hit the no-access gate. `Failed`: shown in the palette, which stays open.
  */
 export const RunOutcome = Schema.Union([
   Schema.TaggedStruct("Done", {

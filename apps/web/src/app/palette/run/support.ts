@@ -10,6 +10,7 @@ import type { LocalStore } from "@kvitbit/ui-port/local";
 import type * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -57,6 +58,18 @@ export const runner =
       Fn.identity,
       failed,
     );
+
+const readRevision = Schema.decodeUnknownOption(Schema.Struct({ revision: Schema.Int }));
+
+/**
+ * The revision the user saw, when the shell put it on the subject (`Subject.revision` of a
+ * document or expense; `null` when the palette knows the record from the route alone).
+ */
+export const knownRevision = (subject: Subject): number | null =>
+  Option.match(readRevision(subject), { onNone: () => null, onSome: (seen) => seen.revision });
+
+/** The submission's idempotency key as request headers (`RunRequest.requestKey`). */
+export const idempotent = (request: RunRequest) => Api.idempotencyHeaders(request.requestKey);
 
 const missingContext = () => Api.UiError.unexpected(null);
 

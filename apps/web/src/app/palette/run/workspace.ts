@@ -18,6 +18,7 @@ import {
   date,
   email,
   ico,
+  idempotent,
   optional,
   param,
   requireWorkspace,
@@ -50,12 +51,11 @@ const memberInvite = runner(
     const address = yield* param("email", email)(request);
     const invitedAs = yield* param("role", role)(request);
     const ws = yield* requireWorkspace(request);
-    const key = yield* Api.uuidV7;
     const store = yield* LocalStore;
     yield* store.online((c) =>
       c.team.invite({
         params: { workspaceId: ws.id },
-        headers: Api.idempotencyHeaders(key),
+        headers: idempotent(request),
         payload: { email: address, role: invitedAs },
       }),
     );

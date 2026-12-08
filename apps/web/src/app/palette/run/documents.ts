@@ -6,7 +6,7 @@
 import type { DocumentId } from "@kvitbit/domain/contract";
 import { MoneyMath } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
-import type { CommandId } from "@kvitbit/ui-port/commands";
+import type { CommandId, Subject } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 
@@ -19,6 +19,8 @@ import {
   amount,
   date,
   email,
+  idempotent,
+  knownRevision,
   optional,
   param,
   requireSubject,
@@ -30,7 +32,7 @@ import {
 const target = Effect.fn("palette.document.target")(function* (request: RunRequest) {
   const ws = yield* requireWorkspace(request);
   const doc = yield* requireSubject("document")(request);
-  return { ws, params: { workspaceId: ws.id, documentId: doc.id } };
+  return { ws, doc, params: { workspaceId: ws.id, documentId: doc.id } };
 });
 
 const current = Effect.fn("palette.document.current")(function* (ws: RunWorkspace, id: DocumentId) {
@@ -39,16 +41,25 @@ const current = Effect.fn("palette.document.current")(function* (ws: RunWorkspac
   return got.value;
 });
 
-const idempotent = Effect.map(Api.uuidV7, Api.idempotencyHeaders);
+/** If-Match comes from what the user saw; the cached or fetched record only when that is unknown. */
+const revisionOf = Effect.fn("palette.document.revision")(function* (
+  ws: RunWorkspace,
+  doc: Extract<Subject, { readonly kind: "document" }>,
+) {
+  const known = knownRevision(doc);
+  if (known !== null) return known;
+  const record = yield* current(ws, doc.id);
+  return record.revision;
+});
 
 const detail = (ws: RunWorkspace, id: DocumentId) =>
   href({ _tag: "Document", ws: ws.slug, id, tab: "preview" });
 
 const issue = runner(
   Effect.fn("palette.document.issue")(function* (request: RunRequest) {
-    const { ws, params } = yield* target(request);
-    const doc = yield* current(ws, params.documentId);
-    const headers = { ...(yield* idempotent), ...Api.ifMatchHeaders(doc.revision) };
+    const { ws, doc, params } = yield* target(request);
+    const revision = yield* revisionOf(ws, doc);
+    const headers = { ...idempotent(request), ...Api.ifMatchHeaders(revision) };
     const store = yield* LocalStore;
     yield* store.online((c) => c.documents.issueDraft({ params, headers, payload: {} }));
     return done({ toast: toast(request.locale, "issued"), refresh: true });
@@ -58,8 +69,8 @@ const issue = runner(
 /** Offline-safe (ADR-0014): a queued discard still leaves the draft's page. */
 const discardDraft = runner(
   Effect.fn("palette.document.discardDraft")(function* (request: RunRequest) {
-    const { ws, params } = yield* target(request);
-    const doc = yield* current(ws, params.documentId);
+    const { ws, doc, params } = yield* target(request);
+    const revision = yield* revisionOf(ws, doc);
     const left = (key: "discarded" | "discardQueued") =>
       done({
         toast: toast(request.locale, key),
@@ -67,7 +78,7 @@ const discardDraft = runner(
       });
     return yield* queuedWrite(
       "documents.discardDraft",
-      { ...params, expectedRevision: doc.revision },
+      { ...params, expectedRevision: revision },
       { confirmed: () => left("discarded"), queued: () => left("discardQueued"), failed },
     );
   }),
@@ -77,7 +88,7 @@ const send = runner(
   Effect.fn("palette.document.send")(function* (request: RunRequest) {
     const recipient = yield* param("recipient", optional(email))(request);
     const { params } = yield* target(request);
-    const headers = yield* idempotent;
+    const headers = idempotent(request);
     const store = yield* LocalStore;
     const payload = recipient === undefined ? {} : { to: [recipient] };
     yield* store.online((c) => c.documents.send({ params, headers, payload }));
@@ -102,7 +113,7 @@ const recordPayment = runner(
     const paidOn = yield* param("paidOn", optional(date))(request);
     const { ws, params } = yield* target(request);
     const doc = yield* current(ws, params.documentId);
-    const headers = yield* idempotent;
+    const headers = idempotent(request);
     const payment = {
       target: { document: params.documentId },
       amount: MoneyMath.make(value, doc.totals.gross.currency),
@@ -145,7 +156,7 @@ const cancel = runner(
     const { ws, params } = yield* target(request);
     const reason = yield* param(request, "reason", optional(text));
     if (reason === undefined) return done({ navigate: detail(ws, params.documentId) });
-    const headers = yield* idempotent;
+    const headers = idempotent(request);
     const store = yield* LocalStore;
     yield* store.online((c) => c.documents.cancel({ params, headers, payload: { reason } }));
     return done({ toast: toast(request.locale, "cancelled"), refresh: true });
@@ -155,7 +166,7 @@ const cancel = runner(
 const finalInvoice = runner(
   Effect.fn("palette.document.finalInvoice")(function* (request: RunRequest) {
     const { ws, params } = yield* target(request);
-    const headers = yield* idempotent;
+    const headers = idempotent(request);
     const store = yield* LocalStore;
     const created = yield* store.online((c) =>
       c.documents.issueFinalInvoice({ params, headers, payload: {} }),
@@ -167,14 +178,18 @@ const finalInvoice = runner(
 /** Creates the public link and copies it, so it can be pasted straight away. */
 const share = runner(
   Effect.fn("palette.document.share")(function* (request: RunRequest) {
-    const { params } = yield* target(request);
+    const { ws, params } = yield* target(request);
     const store = yield* LocalStore;
     const link = yield* store.online((c) => c.shareLinks.create({ params }));
     const copied = yield* writeClipboard(link.url);
-    return done({
-      toast: toast(request.locale, copied ? "shareCopied" : "shareCreated"),
-      refresh: true,
-    });
+    // Without the clipboard the link would be lost: open the share tab that shows it.
+    return copied
+      ? done({ toast: toast(request.locale, "shareCopied"), refresh: true })
+      : done({
+          toast: toast(request.locale, "shareCreated"),
+          navigate: href({ _tag: "Document", ws: ws.slug, id: params.documentId, tab: "share" }),
+          refresh: true,
+        });
   }),
 );
 

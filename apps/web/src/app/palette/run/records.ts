@@ -1,14 +1,14 @@
 /** Runners for contacts, expenses, price list items and templates. */
 
 import { Api } from "@kvitbit/ui-port";
-import type { CommandId } from "@kvitbit/ui-port/commands";
+import type { CommandId, Subject } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 
 import { href } from "../../routing";
-import { done, type Runner, type RunRequest } from "./contract";
+import { done, type Runner, type RunRequest, type RunWorkspace } from "./contract";
 import { type ToastKey, toast } from "./copy";
-import { requireSubject, requireWorkspace, runner } from "./support";
+import { idempotent, knownRevision, requireSubject, requireWorkspace, runner } from "./support";
 
 const subjectIn = <K extends "contact" | "expense" | "priceListItem" | "template">(kind: K) =>
   Effect.fn("palette.record.subject")(function* (request: RunRequest) {
@@ -48,16 +48,28 @@ const contactRefresh = runner(
   }),
 );
 
-/** Revision-guarded: reads the expense for its current revision first. */
+/** If-Match comes from what the user saw; the cached or fetched expense only when that is unknown. */
+const expenseRevision = Effect.fn("palette.expense.revision")(function* (
+  ws: RunWorkspace,
+  expense: Extract<Subject, { readonly kind: "expense" }>,
+) {
+  const known = knownRevision(expense);
+  if (known !== null) return known;
+  const store = yield* LocalStore;
+  const got = yield* store.get({ collection: "expenses", workspaceId: ws.id, id: expense.id });
+  return got.value.revision;
+});
+
+/** Revision-guarded (rule C2). */
 const expenseRemove = runner(
   Effect.fn("palette.expense.remove")(function* (request: RunRequest) {
     const { ws, subject } = yield* subjectIn("expense")(request);
     const store = yield* LocalStore;
-    const got = yield* store.get({ collection: "expenses", workspaceId: ws.id, id: subject.id });
+    const revision = yield* expenseRevision(ws, subject);
     yield* store.online((c) =>
       c.expenses.remove({
         params: { workspaceId: ws.id, expenseId: subject.id },
-        headers: Api.ifMatchHeaders(got.value.revision),
+        headers: Api.ifMatchHeaders(revision),
       }),
     );
     return done({
@@ -94,12 +106,11 @@ const templateResume = runner(
 const templateUse = runner(
   Effect.fn("palette.template.use")(function* (request: RunRequest) {
     const { ws, subject } = yield* templateAt(request);
-    const key = yield* Api.uuidV7;
     const store = yield* LocalStore;
     const created = yield* store.online((c) =>
       c.templates.use({
         params: { workspaceId: ws.id, templateId: subject.id },
-        headers: Api.idempotencyHeaders(key),
+        headers: idempotent(request),
         payload: { as: "draft" },
       }),
     );
