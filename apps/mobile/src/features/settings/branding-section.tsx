@@ -40,10 +40,10 @@ import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   Banner,
+  BrandingSkeleton,
   Button,
   Card,
   cn,
-  FormSectionSkeleton,
   LocaleSelect,
   RemoteView,
   Section,
@@ -108,7 +108,7 @@ export function BrandingSection() {
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}
-        loading={<FormSectionSkeleton fields={4} label={t("common.state.loading")} />}
+        loading={<BrandingSkeleton label={t("common.state.loading")} />}
       >
         {(branding) => (
           <View className="gap-4">

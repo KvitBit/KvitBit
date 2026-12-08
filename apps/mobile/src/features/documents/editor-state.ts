@@ -15,6 +15,7 @@ import { runFeatureEffect } from "../ui-effect";
 import type { WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
+  defaultBankAccountId,
   defaultTreatmentForRegime,
   draftForNew,
   draftFromDocument,
@@ -207,17 +208,24 @@ function hydrateNewDraftDefaults(
   baseline: EditorDraft | null,
   setDraft: SetEditorDraft,
 ) {
-  const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
-  const loaded = draftForNew({
-    kind: props.kind,
-    workspaceDefaults: references.workspaceDefaults,
-    contact: preselected,
-    bankAccounts: references.bankAccounts,
-    seriesList: references.seriesList,
+  setDraft((current) => {
+    if (current === null || baseline === null) {
+      const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+      return draftForNew({
+        kind: props.kind,
+        workspaceDefaults: references.workspaceDefaults,
+        contact: preselected,
+        bankAccounts: references.bankAccounts,
+        seriesList: references.seriesList,
+      });
+    }
+    return mergeLoadedNewDraftDefaults({
+      current,
+      baseline,
+      fallbackContactId: props.contactId,
+      references,
+    });
   });
-  setDraft((current) =>
-    current === null || baseline === null ? loaded : mergeLoadedDefaults(current, baseline, loaded),
-  );
 }
 
 function initializeExistingDraft({
@@ -271,22 +279,46 @@ function initializeExistingDraft({
   }
 }
 
-function mergeLoadedDefaults(
-  current: EditorDraft,
-  baseline: EditorDraft,
-  loaded: EditorDraft,
-): EditorDraft {
+export function mergeLoadedNewDraftDefaults({
+  current,
+  baseline,
+  fallbackContactId,
+  references: { contacts, workspaceDefaults, bankAccounts, seriesList },
+}: {
+  readonly current: EditorDraft;
+  readonly baseline: EditorDraft;
+  readonly fallbackContactId?: ContactId | undefined;
+  readonly references: Pick<
+    EditorReferences,
+    "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
+  >;
+}): EditorDraft {
+  const activeContactId =
+    current.contactId === baseline.contactId
+      ? (fallbackContactId ?? current.contactId)
+      : current.contactId;
+  const activeContact = findEditorContact({ contacts, id: activeContactId });
+  const loaded = draftForNew({
+    kind: current.kind,
+    workspaceDefaults,
+    contact: activeContact,
+    bankAccounts,
+    seriesList,
+  });
+  const currency = current.currency === baseline.currency ? loaded.currency : current.currency;
+  const bankAccountId =
+    current.bankAccountId === baseline.bankAccountId
+      ? defaultBankAccountId(bankAccounts, currency)
+      : current.bankAccountId;
+  const seriesId = current.seriesId === baseline.seriesId ? loaded.seriesId : current.seriesId;
   return {
     ...current,
-    contactId: current.contactId === baseline.contactId ? loaded.contactId : current.contactId,
-    currency: current.currency === baseline.currency ? loaded.currency : current.currency,
+    contactId: activeContactId,
+    currency,
     dueOn: current.dueOn === baseline.dueOn ? loaded.dueOn : current.dueOn,
     language: current.language === baseline.language ? loaded.language : current.language,
-    seriesId: current.seriesId === baseline.seriesId ? loaded.seriesId : current.seriesId,
-    bankAccountId:
-      current.bankAccountId === baseline.bankAccountId
-        ? loaded.bankAccountId
-        : current.bankAccountId,
+    seriesId,
+    bankAccountId,
     paymentMethod:
       current.paymentMethod === baseline.paymentMethod
         ? loaded.paymentMethod

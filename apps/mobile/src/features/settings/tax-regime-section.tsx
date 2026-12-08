@@ -12,12 +12,12 @@ import {
   Badge,
   Button,
   Card,
-  FormSectionSkeleton,
   ListRow,
   type Overlay,
   RemoteView,
   Section,
   SegmentedChoice,
+  TaxRegimeSkeleton,
   Text,
   TextField,
   useOverlay,
@@ -294,7 +294,7 @@ export function TaxRegimeSection() {
     <RemoteView
       state={remote.state}
       onRetry={remote.reload}
-      loading={<FormSectionSkeleton fields={4} />}
+      loading={<TaxRegimeSkeleton editable={editable} />}
     >
       {(raw) => {
         const parsed = parseWorkspaceView(raw);

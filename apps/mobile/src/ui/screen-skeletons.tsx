@@ -196,6 +196,72 @@ export function CardListSkeleton(props: { readonly cards?: number; readonly labe
   );
 }
 
+/** Mirrors `TaxRegimeSection`: summary card, titled history card, and optional change form. */
+export function TaxRegimeSkeleton(props: { readonly editable?: boolean; readonly label?: string }) {
+  const editable = props.editable ?? true;
+  return (
+    <View className="gap-4" accessibilityRole="progressbar" accessibilityLabel={props.label}>
+      <Card>
+        <View className="flex-row items-center justify-between gap-2">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-6 w-20 rounded-badge" />
+        </View>
+        <Skeleton className="h-3.5 w-3/4" />
+      </Card>
+      <View className="gap-2">
+        <Skeleton className="h-4 w-32" />
+        <ListSkeleton rows={2} showLeading={false} />
+      </View>
+      {editable && (
+        <View className="gap-2">
+          <Skeleton className="h-4 w-36" />
+          <Card>
+            <View className="flex-row flex-wrap gap-2">
+              <Skeleton className="h-9 w-28 rounded-sm" />
+              <Skeleton className="h-9 w-28 rounded-sm" />
+              <Skeleton className="h-9 w-32 rounded-sm" />
+            </View>
+            <FieldSkeleton labelWidth="w-28" />
+            <View className="items-end pt-1">
+              <Skeleton className="h-11 w-32 rounded-sm" />
+            </View>
+          </Card>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Mirrors `BrandingSection` (below personal appearance): workspace theme card + branding form card. */
+export function BrandingSkeleton(props: { readonly label?: string }) {
+  return (
+    <View className="gap-4" accessibilityRole="progressbar" accessibilityLabel={props.label}>
+      <View className="gap-2">
+        <Skeleton className="h-4 w-36" />
+        <Card>
+          <View className="flex-row flex-wrap gap-2">
+            <Skeleton className="h-9 w-24 rounded-sm" />
+            <Skeleton className="h-9 w-24 rounded-sm" />
+            <Skeleton className="h-9 w-24 rounded-sm" />
+          </View>
+          <FieldSkeleton labelWidth="w-28" />
+        </Card>
+      </View>
+      <View className="gap-2">
+        <Skeleton className="h-4 w-28" />
+        <Card>
+          <FieldSkeleton labelWidth="w-28" />
+          <FieldSkeleton labelWidth="w-32" />
+          <FieldSkeleton labelWidth="w-24" />
+          <View className="items-end pt-1">
+            <Skeleton className="h-11 w-32 rounded-sm" />
+          </View>
+        </Card>
+      </View>
+    </View>
+  );
+}
+
 /** Mirrors narrow invitation / invited-signup cards. */
 export function InvitationSkeleton(props: { readonly label?: string }) {
   return (

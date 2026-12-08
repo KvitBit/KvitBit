@@ -9,6 +9,7 @@ import { find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { TestWindowDimensions } from "../testing/window-dimensions";
 import {
+  BrandingSkeleton,
   CardListSkeleton,
   DetailCardSkeleton,
   DocumentDetailSkeleton,
@@ -16,6 +17,7 @@ import {
   DocumentEditorSkeleton,
   FormSectionSkeleton,
   InvitationSkeleton,
+  TaxRegimeSkeleton,
   ToggleListSkeleton,
 } from "./screen-skeletons";
 import { DashboardOverviewSkeleton, ScreenSkeleton } from "./skeleton";
@@ -135,15 +137,71 @@ describe("skeleton alignment across distinct screen sizes", () => {
     expect(viewsWith(expanded, (c) => hasClass(c, "max-w-7xl")).length).toBe(1);
   });
 
-  test("all screen skeletons render progressbar placeholders with zero spinners across all sizes", () => {
-    const cases: ReadonlyArray<{ readonly name: string; readonly element: ReactElement }> = [
-      { name: "DocumentEditorSkeleton", element: <DocumentEditorSkeleton label="Loading" /> },
-      { name: "DocumentDetailSkeleton", element: <DocumentDetailSkeleton label="Loading" /> },
-      { name: "DetailCardSkeleton", element: <DetailCardSkeleton label="Loading" /> },
-      { name: "FormSectionSkeleton", element: <FormSectionSkeleton label="Loading" /> },
-      { name: "ToggleListSkeleton", element: <ToggleListSkeleton label="Loading" /> },
-      { name: "CardListSkeleton", element: <CardListSkeleton label="Loading" /> },
-      { name: "InvitationSkeleton", element: <InvitationSkeleton label="Loading" /> },
+  test("all screen skeletons match their page card/field/row structure with zero spinners across all sizes", () => {
+    const isCard = (c: string | undefined) => hasClass(c, "rounded-panel");
+    const isFieldBox = (c: string | undefined) =>
+      hasClass(c, "h-11") && hasClass(c, "w-full") && hasClass(c, "rounded-sm");
+
+    const cases: ReadonlyArray<{
+      readonly name: string;
+      readonly element: ReactElement;
+      readonly minCards: number;
+      readonly minFieldBoxes?: number;
+    }> = [
+      {
+        name: "DocumentEditorSkeleton",
+        element: <DocumentEditorSkeleton label="Loading" />,
+        minCards: 3,
+        minFieldBoxes: 6,
+      },
+      {
+        name: "DocumentDetailSkeleton",
+        element: <DocumentDetailSkeleton label="Loading" />,
+        minCards: 2,
+      },
+      {
+        name: "DetailCardSkeleton",
+        element: <DetailCardSkeleton label="Loading" />,
+        minCards: 2,
+      },
+      {
+        name: "FormSectionSkeleton",
+        element: <FormSectionSkeleton fields={4} label="Loading" />,
+        minCards: 1,
+        minFieldBoxes: 4,
+      },
+      {
+        name: "TaxRegimeSkeleton (editable)",
+        element: <TaxRegimeSkeleton editable={true} label="Loading" />,
+        minCards: 3,
+        minFieldBoxes: 1,
+      },
+      {
+        name: "TaxRegimeSkeleton (read-only)",
+        element: <TaxRegimeSkeleton editable={false} label="Loading" />,
+        minCards: 2,
+      },
+      {
+        name: "BrandingSkeleton",
+        element: <BrandingSkeleton label="Loading" />,
+        minCards: 2,
+        minFieldBoxes: 4,
+      },
+      {
+        name: "ToggleListSkeleton",
+        element: <ToggleListSkeleton rows={4} label="Loading" />,
+        minCards: 1,
+      },
+      {
+        name: "CardListSkeleton",
+        element: <CardListSkeleton cards={3} label="Loading" />,
+        minCards: 3,
+      },
+      {
+        name: "InvitationSkeleton",
+        element: <InvitationSkeleton label="Loading" />,
+        minCards: 1,
+      },
     ];
 
     for (const size of SCREEN_SIZES) {
@@ -156,6 +214,11 @@ describe("skeleton alignment across distinct screen sizes", () => {
         expect(Option.isSome(progress)).toBe(true);
         expect(find(tree, "ActivityIndicator")).toBeUndefined();
         expect(find(tree, "Svg")).toBeUndefined();
+        expect(viewsWith(tree, isCard).length).toBe(item.minCards);
+        expect(
+          item.minFieldBoxes === undefined ||
+            viewsWith(tree, isFieldBox).length === item.minFieldBoxes,
+        ).toBe(true);
       }
       const footer = hostTree(
         <DocumentEditorFooterSkeleton />,
