@@ -54,8 +54,6 @@ const rowsOf = (title: string): ReadonlyArray<ReadonlyArray<string>> =>
 const unquote = Str.replaceAll("`", "");
 const firstColumn = (title: string) => Arr.map(rowsOf(title), (row) => unquote(row[0] ?? ""));
 
-const topicTitle = (topic: string) => `\`${topic}\``;
-
 /** Field names of a struct, plus `parent.child` for an inline (unnamed) object member. */
 const fieldNames = (fields: Schema.Struct.Fields): ReadonlyArray<string> =>
   Arr.flatMap(Rec.toEntries(fields), ([name, field]) => {
@@ -77,9 +75,7 @@ describe("webhooks guide parity", () => {
     for (const title of ["Payload", "Topics", "Test event", "Headers", "Retries"]) {
       expect(blocksOf(title)).not.toHaveLength(0);
     }
-    const topics = Arr.flatMap(blocksOf("Topics"), (b) =>
-      b._tag === "Section" ? [unquote(b.title)] : [],
-    );
+    const topics = Arr.flatMap(blocksOf("Topics"), (b) => (b._tag === "Section" ? [b.title] : []));
     expect(topics).toEqual([...AlertTopic.literals]);
   });
 
@@ -91,9 +87,7 @@ describe("webhooks guide parity", () => {
 
   test("each topic table lists exactly its params fields", () => {
     for (const topic of AlertTopic.literals) {
-      expect(firstColumn(topicTitle(topic))).toEqual(
-        keysOf(WEBHOOK_TOPIC_EVENTS[topic].fields.params.fields),
-      );
+      expect(firstColumn(topic)).toEqual(keysOf(WEBHOOK_TOPIC_EVENTS[topic].fields.params.fields));
     }
   });
 
@@ -102,7 +96,7 @@ describe("webhooks guide parity", () => {
   });
 
   test("every documented field has a type and a description", () => {
-    const titles = ["Payload", "Test event", ...Arr.map(AlertTopic.literals, topicTitle)];
+    const titles = ["Payload", "Test event", ...AlertTopic.literals];
     for (const row of Arr.flatMap(titles, rowsOf)) {
       expect(row[1]).not.toBe("");
       expect(row[2]).not.toBe("");
@@ -185,6 +179,10 @@ const JsonSchemaDocument = Schema.Struct({
   ),
 });
 
+const Definitions = Schema.Struct({ $defs: Schema.Record(Schema.String, Schema.Json) });
+const toJsonText = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+const fromJsonText = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json));
+
 const BODIES = [
   ...Arr.map(AlertTopic.literals, (topic) => [topic, WEBHOOK_TOPIC_EVENTS[topic]] as const),
   [WEBHOOK_TEST_TOPIC, WebhookTestEvent] as const,
@@ -200,6 +198,21 @@ describe("webhooks JSON Schema and OpenAPI parity", () => {
         for (const [, schema] of BODIES) {
           const id = SchemaAST.resolveIdentifier(schema.ast) ?? "";
           expect(Rec.keys(document.$defs[id]?.properties ?? {})).toEqual(keysOf(schema.fields));
+        }
+      }),
+    ));
+
+  test("every webhook schema reaches OpenAPI unchanged, so no REST component shadows one", () =>
+    run(
+      Effect.gen(function* () {
+        const { $defs } = yield* Schema.decodeUnknownEffect(Definitions)(webhooksJsonSchema);
+        const spec = yield* decodeSpec(Api.pipe(OpenApi.fromApi));
+        for (const [name, definition] of Rec.toEntries($defs)) {
+          const text = yield* toJsonText(definition);
+          const expected = yield* fromJsonText(
+            Str.replaceAll("#/$defs/", "#/components/schemas/")(text),
+          );
+          expect(spec.components.schemas[name]).toEqual(expected);
         }
       }),
     ));

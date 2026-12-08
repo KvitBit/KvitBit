@@ -9,7 +9,9 @@
  */
 import {
   type AlertEventId,
+  AlertTopic,
   WEBHOOK_TEST_TOPIC,
+  WEBHOOK_TOPIC_EVENTS,
   WebhookEvent,
   type WebhookId,
   WebhookTestEvent,
@@ -66,6 +68,25 @@ export const testWebhookBody = (fields: {
   // Built from typed fields only, so it always encodes.
   Effect.orDie(encodeTest({ ...fields, topic: WEBHOOK_TEST_TOPIC }));
 
+const ParamsVersion = Schema.Struct({ version: Schema.Union([Schema.Finite, Schema.String]) });
+const decodeVersion = Schema.decodeUnknownOption(ParamsVersion);
+const isAlertTopic = Schema.is(AlertTopic);
+
+/**
+ * Logs an untyped send without `params`. A topic and params version this build knows should
+ * always encode, so that is an error; a newer topic or version is expected during rollouts.
+ */
+const logUntypedSend = Effect.fn("logUntypedSend")(function* (event: AlertEventRecord) {
+  const version = Option.getOrNull(Option.map(decodeVersion(event.params), (p) => p.version));
+  const known =
+    isAlertTopic(event.topic) &&
+    version === WEBHOOK_TOPIC_EVENTS[event.topic].fields.params.fields.version.literal;
+  const log = known ? Effect.logError : Effect.logWarning;
+  yield* log("webhook body sent without the typed schema").pipe(
+    Effect.annotateLogs({ eventId: event.id, topic: event.topic, paramsVersion: String(version) }),
+  );
+});
+
 /** The signed JSON body, encoded with the public `WebhookEvent` schema. */
 export const webhookBody = Effect.fn("webhookBody")(function* (event: AlertEventRecord) {
   const value = {
@@ -78,9 +99,11 @@ export const webhookBody = Effect.fn("webhookBody")(function* (event: AlertEvent
       event.resourceType === null ? null : { type: event.resourceType, id: event.resourceId },
     createdAt: event.createdAt,
   };
-  // The fallback accepts any stored row, so its failure is a defect.
+  // Never dropped (ADR-0009); the fallback accepts any stored row, so its failure is a defect.
   return yield* encodeEvent(value).pipe(
-    Effect.catchTag("SchemaError", () => Effect.orDie(encodeUnknownEvent(value))),
+    Effect.catchTag("SchemaError", () =>
+      Effect.andThen(logUntypedSend(event), Effect.orDie(encodeUnknownEvent(value))),
+    ),
   );
 });
 

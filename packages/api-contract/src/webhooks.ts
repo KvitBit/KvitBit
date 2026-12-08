@@ -101,14 +101,30 @@ export const webhooksJsonSchema: JsonSchema.JsonSchema = {
 
 const openApi = JsonSchema.toMultiDocumentOpenApi3_1(multiDocument);
 
-const webhookOperation = (topic: string, schema: JsonSchema.JsonSchema) => ({
-  post: {
-    summary: topic,
-    description: `Kvitbit POSTs this body to each enabled webhook subscribed to \`${topic}\`. See the [webhooks guide](/docs/webhooks).`,
-    requestBody: { required: true, content: { "application/json": { schema } } },
-    responses: { "2XX": { description: "Delivered. Any other status is retried or rejected." } },
-  },
+const GUIDE = "See the [webhooks guide](/docs/webhooks).";
+
+const eventText = (topic: string) => ({
+  description: `Kvitbit POSTs this body to each enabled webhook subscribed to \`${topic}\`, retrying failed attempts. ${GUIDE}`,
+  delivered: "Delivered. A 3xx is rejected; any other status is retried.",
 });
+
+// `webhook.test` is not a subscribable topic: the test endpoint sends it once, on request.
+const testText = {
+  description: `Kvitbit POSTs this body once when you call the webhook test endpoint, whether or not the webhook is enabled, and never retries it. ${GUIDE}`,
+  delivered: "Delivered. The test endpoint reports any other status as not delivered.",
+};
+
+const webhookOperation = (topic: string, schema: JsonSchema.JsonSchema) => {
+  const text = topic === WEBHOOK_TEST_TOPIC ? testText : eventText(topic);
+  return {
+    post: {
+      summary: topic,
+      description: text.description,
+      requestBody: { required: true, content: { "application/json": { schema } } },
+      responses: { "2XX": { description: text.delivered } },
+    },
+  };
+};
 
 /** Adds OpenAPI 3.1 `webhooks` (one per topic) and their schemas to `components.schemas`. */
 export const addWebhooksToOpenApi: Context.Service.Shape<typeof OpenApi.Transform> = (spec) => {
@@ -124,7 +140,8 @@ export const addWebhooksToOpenApi: Context.Service.Shape<typeof OpenApi.Transfor
     ),
     components: {
       ...components,
-      schemas: { ...components["schemas"], ...openApi.definitions },
+      // REST schemas win a name clash, so the parity test sees a changed webhook schema.
+      schemas: { ...openApi.definitions, ...components["schemas"] },
     },
   };
 };

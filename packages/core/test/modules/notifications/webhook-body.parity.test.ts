@@ -13,6 +13,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
@@ -128,6 +129,28 @@ describe("webhook body parity", () => {
         expect(Schema.is(WebhookEvent)(sent)).toBe(false);
       }),
     ));
+
+  test.each([
+    ["a newer topic", "invoice.paid", { topic: "invoice.paid", version: 1 }, "Warn"],
+    ["a newer params version", "export.failed", { topic: "export.failed", version: 2 }, "Warn"],
+    [
+      "known params that do not match",
+      "export.failed",
+      { topic: "export.failed", version: 1 },
+      "Error",
+    ],
+  ] as const)("an untyped send of %s logs at %s", (_, topic, params, level) => {
+    const levels: Array<string> = [];
+    const logger = Logger.make((options) => {
+      levels.push(options.logLevel);
+    });
+    return Effect.runPromise(
+      bodyOf(topic, params, true).pipe(
+        Effect.provide(Logger.layer([logger])),
+        Effect.map(() => expect(levels).toEqual([level])),
+      ),
+    );
+  });
 
   test("the test body decodes with the public webhook.test schema", () =>
     Effect.runPromise(

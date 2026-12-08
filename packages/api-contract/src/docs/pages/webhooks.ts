@@ -167,7 +167,7 @@ const topicSection = (topic: AlertTopic): DocBlock => {
     Option.fromNullishOr(Schema.resolveAnnotations(event)?.description),
     () => "",
   );
-  return section(c(topic), [
+  return section(topic, [
     p(description),
     fieldTable(webhookTopicFields(topic).params, paramsFallback),
   ]);
@@ -363,12 +363,12 @@ export const webhooksDoc: DocPage = {
         `Creating a webhook takes ${c("name")}, ${c("url")} and a non-empty ${c("topics")} list, and returns the webhook with its ${c("secret")}. Each webhook reports ${c("lastDeliveredAt")} and ${c("lastError")} for its latest attempt. The test endpoint sends a signed ${c(WEBHOOK_TEST_TOPIC)} event once, without retries, and returns ${c('{"delivered": ..., "status": ..., "error": ...}')}; ${c('"error": "disabled"')} means the server sends no webhooks.`,
       ),
       note(
-        `Self-hosted servers send webhooks only with ${c("KVITBIT_WEBHOOK_MODE=http")}. The default, ${c("disabled")}, sends nothing.`,
+        `Self-hosted servers send webhooks only with ${c("KVITBIT_WEBHOOK_MODE=http")}; the default, ${c("disabled")}, sends nothing. Signing secrets are stored encrypted under ${c("KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY")} (32 bytes, base64), which production requires in ${c("http")} mode.`,
       ),
     ]),
     section("Payload", [
       p(
-        `Every event body has the same envelope. ${c("topic")} decides the shape of ${c("params")}. Ignore fields and topics you do not know: new ones can appear without a version change.`,
+        `Every event body has the same envelope. ${c("topic")} decides the shape of ${c("params")}. Ignore fields you do not know: new ones can appear without a version change. Expect topics and ${c("params.version")} values you do not know as well, for example while Kvitbit rolls out a new release, and answer them with a 2xx.`,
       ),
       fieldTable(webhookEnvelopeFields(), () => ""),
       code(
@@ -408,24 +408,24 @@ export const webhooksDoc: DocPage = {
       table(
         ["Outcome", "Result"],
         [
-          ["Any 2xx status", "Delivered. `lastDeliveredAt` is updated."],
+          ["Any 2xx status", "Delivered. `lastDeliveredAt` is updated and `lastError` cleared."],
           [
             "Any 3xx status",
             "Rejected, not retried: redirects are not followed. `lastError` is `rejected: redirects are not followed`.",
           ],
           ["Any other status (4xx, 5xx)", "Retried. `lastError` is `http_<status>`."],
           [
-            `No response within ${WEBHOOK_TIMEOUT_SECONDS} seconds, or a network error`,
+            `A connection idle for ${WEBHOOK_TIMEOUT_SECONDS} seconds before the response, or a network error`,
             "Retried. `lastError` is `network_error`.",
           ],
           [
-            "URL that is not `https`, has credentials, names a local host, or resolves to a loopback, private, link-local, CGNAT, multicast or unspecified address",
+            "A URL Kvitbit will not call: not `https`, with credentials, a `localhost`, `.localhost` or `.internal` host, or an address that is not public (for example loopback, private, link-local, CGNAT, multicast, reserved or documentation ranges), including after DNS resolution",
             "Rejected, not retried. `lastError` starts with `rejected:`.",
           ],
         ],
       ),
       list([
-        `Answer within ${WEBHOOK_TIMEOUT_SECONDS} seconds. Queue slow work and reply first.`,
+        `Start answering within ${WEBHOOK_TIMEOUT_SECONDS} seconds. Queue slow work and reply first.`,
         "Answer 2xx for duplicates and for topics you ignore, or Kvitbit retries them.",
       ]),
     ]),
@@ -437,8 +437,8 @@ export const webhooksDoc: DocPage = {
     ]),
     section("Schemas", [
       list([
-        `[${c(WEBHOOKS_SCHEMA_PATH)}](${WEBHOOKS_SCHEMA_PATH}): JSON Schema 2020-12 of every body. Each topic's event and params are under ${c("$defs")}.`,
-        `[${c(`${API_PREFIX}/openapi.json`)}](${API_PREFIX}/openapi.json): the OpenAPI 3.1 ${c("webhooks")} object, one entry per topic plus ${c(WEBHOOK_TEST_TOPIC)}.`,
+        `[${WEBHOOKS_SCHEMA_PATH}](${WEBHOOKS_SCHEMA_PATH}): JSON Schema 2020-12 of every body. Each topic's event and params are under ${c("$defs")}.`,
+        `[${API_PREFIX}/openapi.json](${API_PREFIX}/openapi.json): the OpenAPI 3.1 ${c("webhooks")} object, one entry per topic plus ${c(WEBHOOK_TEST_TOPIC)}.`,
       ]),
     ]),
   ],
