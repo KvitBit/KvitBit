@@ -2068,7 +2068,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "3f4e9a1a0a0557fe10621ba8338f2f9ac5d2ef669db57948b76fd91c3a05dddc"
+          "sha256": "2a3380a4a81b4173613b183dc595c854d4f63ef69a6e9efe85f3d49c3affb351"
         }
       ],
       "guardedSymbols": [
@@ -2593,6 +2593,161 @@
       "toolVersions": {
         "bun": "1.4.2",
         "effect": "4.2.0"
+      }
+    },
+    {
+      "id": "cli-auth.keyring",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "33810b3e",
+      "spec": "formal/cli-auth/CliKeyring.tla",
+      "config": "formal/cli-auth/CliKeyring.cfg",
+      "wideConfig": "formal/cli-auth/CliKeyring_wide.cfg",
+      "mutants": [
+        {
+          "name": "shared-account",
+          "config": "formal/cli-auth/CliKeyring_mutant_shared_account.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PointerResolves"
+          },
+          "description": "one keychain account per origin and config file (pre-fix keyringAccountFor): a login whose readback sees the other login's key removes the entry the other login's pointer names"
+        },
+        {
+          "name": "keep-on-failure",
+          "config": "formal/cli-auth/CliKeyring_mutant_keep_on_failure.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "FallbackLeavesNoEntry"
+          },
+          "description": "storeInKeyring keeps the entry when the readback fails, so a login that fell back to the config file leaves its key in the keychain"
+        },
+        {
+          "name": "drop-before-save",
+          "config": "formal/cli-auth/CliKeyring_mutant_drop_before_save.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PointerResolves"
+          },
+          "description": "the previous login's entry is removed before the new config is written (the order before dropPreviousEntry), so the old config points at a removed entry"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 300,
+      "coveredFiles": [
+        {
+          "path": "packages/cli/src/keyring.ts",
+          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+        },
+        {
+          "path": "packages/cli/src/settings.ts",
+          "sha256": "a6ecd81b131975c0018ea8bdbb40c5be053db8062cbffb8db92301b6eaffcbf5"
+        },
+        {
+          "path": "packages/cli/src/commands/login.ts",
+          "sha256": "7709fc79931b74deec6604104c2f5ef90ac50d95d5a4b5bb059a18705b392e9f"
+        },
+        {
+          "path": "packages/cli/src/commands/config.ts",
+          "sha256": "f26fdf5f81f61c33fd024723bdf691393b34e3af62fdacc2700ab91708cb6fe1"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring.tla",
+          "sha256": "d0ae398bc610e9be31afa36818cedec61a660513a788c34eb4651dd1914a7d3f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring.cfg",
+          "sha256": "d4d0a175d07c737221ef587d26b1db983b1a5a8235d8aa0fe90c5a79eed66782"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_wide.cfg",
+          "sha256": "f77940ab47c7e9031ec275b5edff78e9accd66fc910094d84b78fbd20f195b65"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_shared_account.cfg",
+          "sha256": "afa2dbc6bd3aa899260c978fdb95d95da965683fd1b827acb1948b72021f564f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_keep_on_failure.cfg",
+          "sha256": "cb5cb909a3db338cda62e885b402acc4fd824bbb132e26874c274b13331dc47f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_drop_before_save.cfg",
+          "sha256": "5834e62e6cf475601bf4905e08d5f2c3ef75643f13059947394c2c1dc7306675"
+        }
+      ],
+      "guardedSymbols": [
+        "storeInKeyring",
+        "persistApiKey",
+        "dropPreviousEntry",
+        "keyringAccountFor",
+        "readStored",
+        "writeStored",
+        "saveCredentials"
+      ],
+      "bounds": "Base: two overlapping logins to one origin and config file, starting from no config or a pointer to an earlier login's entry; each keyring.set outcome ok, readfail or setfail. Wide: three logins.",
+      "assumptions": [
+        "Each keyring call (set, get, remove) and each config read or write is one atomic step; the OS keychain tools are a black box",
+        "writeStored is an atomic rename, so the last writer wins (settings.ts writeStored)",
+        "Per-login accounts are modelled as distinct; keyringAccountFor makes them distinct with a random uuid",
+        "PointerResolves is checked in every state; FallbackLeavesNoEntry once the logins finish",
+        "An entry left by a login that lost the race to save the config, or whose config write failed, is a known leak, not an invariant (replays K6, K7)"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "cli-auth.keyring-replay",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "33810b3e",
+      "replay": ["formal/cli-auth/cliKeyring.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/cli/src/keyring.ts",
+          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+        },
+        {
+          "path": "packages/cli/src/settings.ts",
+          "sha256": "a6ecd81b131975c0018ea8bdbb40c5be053db8062cbffb8db92301b6eaffcbf5"
+        },
+        {
+          "path": "packages/cli/src/commands/login.ts",
+          "sha256": "7709fc79931b74deec6604104c2f5ef90ac50d95d5a4b5bb059a18705b392e9f"
+        },
+        {
+          "path": "packages/cli/src/commands/config.ts",
+          "sha256": "f26fdf5f81f61c33fd024723bdf691393b34e3af62fdacc2700ab91708cb6fe1"
+        },
+        {
+          "path": "formal/cli-auth/cliKeyring.replay.test.ts",
+          "sha256": "1d7d1398592c9e2cf41454d0335dc24de064c6dc7d95554634ca900b6300b1af"
+        }
+      ],
+      "guardedSymbols": [
+        "storeInKeyring",
+        "persistApiKey",
+        "dropPreviousEntry",
+        "readStored",
+        "writeStored",
+        "Keyring",
+        "saveCredentials"
+      ],
+      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) on the real readStored, persistApiKey, writeStored and dropPreviousEntry against a temp config file, with a Keyring that gates every call over one shared in-memory store, so each test runs one model interleaving; K7 fails the config write.",
+      "assumptions": [
+        "saveCredentials (commands/login.ts) is not exported; the replay repeats its readStored, persistApiKey, writeStored, dropPreviousEntry sequence for the default base URL. config set (commands/config.ts) runs the same sequence",
+        "Gates are deterministic; OS keychain tools are not run"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
       }
     }
   ]
