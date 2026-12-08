@@ -208,6 +208,7 @@
         "packages/cli/src/settings.ts",
         "packages/cli/src/commands/config.ts",
         "packages/cli/src/commands/login.ts",
+        "packages/ui-port/src/local/**",
         "packages/db/drizzle/20261123175822_init/migration.sql",
         "apps/server/src/**",
         "apps/server/test/http/harness.ts",

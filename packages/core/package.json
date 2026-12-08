@@ -23,7 +23,7 @@
     "test:fk": "bun test test/numberReservationFk.pglite.test.ts",
     "test:modules": "bun test test/modules",
     "test:compose": "bun test test/compose test/e2e",
-    "test:unit": "bun test test/fakes.test.ts test/fx.test.ts test/importGraph.test.ts test/jobs.test.ts test/membership.test.ts test/overrides.test.ts test/shared.test.ts test/store.test.ts test/testingEntry.test.ts",
+    "test:unit": "bun test test/changeLog.test.ts test/fakes.test.ts test/fx.test.ts test/importGraph.test.ts test/jobs.test.ts test/membership.test.ts test/overrides.test.ts test/shared.test.ts test/store.test.ts test/testingEntry.test.ts",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/core"
   },
   "dependencies": {
