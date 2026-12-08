@@ -487,7 +487,7 @@ Downloads:
 
 ### 3.5 Groups
 
-27 groups, 143 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+27 groups, 145 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -995,6 +995,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+| `reports` | `taxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` | `Invalid` (period, workplace, filing type) |
+| `reports` | `taxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 
@@ -1615,6 +1617,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
 | `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
 | `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
+| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked |
 | `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
 | `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
 

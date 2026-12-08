@@ -116,6 +116,9 @@ describe("binary bodies and uploads (section 3.4)", () => {
       "application/pdf",
     ]);
     expect(g.reports.endpoints.exportFile.pipe(streamContentTypes)).toEqual(["application/zip"]);
+    expect(g.reports.endpoints.taxExport.pipe(streamContentTypes)).toEqual([
+      "application/xml; charset=utf-8",
+    ]);
   });
 
   test("uploads are streamed multipart with one part and the size limit", () => {
@@ -308,7 +311,7 @@ describe("OpenAPI (section 3.7)", () => {
   });
 
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(143);
+    expect(operations.length).toBe(145);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,

@@ -131,3 +131,9 @@ _Avoid_: SEPA QR, GiroCode, euro QR
 **Exchange Rate Fixing**:
 The Czech National Bank daily rate valid on a document's tax point, stored on the document and used to state VAT in CZK.
 _Avoid_: FX rate, conversion rate, kurz
+
+### Tax reporting
+
+**Tax Export**:
+An EPO XML file for one Finanční správa form and tax period (DPHDP3 VAT return, DPHKH1 control statement, DPHSHV EC sales list, DPFDP7 personal income tax return), recomputed from issued documents and complete Expenses and uploaded by the user through MOJE daně "Načíst ze souboru". Kvitbit never submits it.
+_Avoid_: filing, submission, podání (the user files; Kvitbit only exports)

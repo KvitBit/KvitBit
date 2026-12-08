@@ -95,6 +95,10 @@ export const AttachmentBytes = HttpApiSchema.StreamUint8Array({
 export const ReportExportBytes = HttpApiSchema.StreamUint8Array({
   contentType: ["text/csv; charset=utf-8", "application/pdf"],
 });
+/** EPO XML for MOJE daně "Načíst ze souboru". */
+export const TaxExportXmlBytes = HttpApiSchema.StreamUint8Array({
+  contentType: "application/xml; charset=utf-8",
+});
 export const ZipBytes = HttpApiSchema.StreamUint8Array({ contentType: "application/zip" });
 
 /** One multipart part named `file` (filename and content type), streamed to core. */

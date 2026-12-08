@@ -35,6 +35,7 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
+import { ContactsRepoMemory } from "../../src/modules/contacts/repo";
 import { DocumentPayments } from "../../src/modules/documents";
 import { DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import { LineViewData } from "../../src/modules/documents/view";
@@ -82,6 +83,7 @@ const reportsLayer = ReportsSourceLive.pipe(
       ShareLinksRepoMemory,
       ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
       WorkspacesRepoMemory,
+      ContactsRepoMemory,
     ),
   ),
 );

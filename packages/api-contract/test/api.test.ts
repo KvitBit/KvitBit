@@ -179,6 +179,8 @@ reports fxRate GET {ws}/fx-rates/:currency 200 -
 reports startExport POST {ws}/exports 202 I
 reports getExport GET {ws}/exports/:exportId 200 -
 reports exportFile GET {ws}/exports/:exportId/file bin -
+reports taxExportPreview GET {ws}/tax-exports/:form/preview 200 -
+reports taxExport GET {ws}/tax-exports/:form bin -
 imports inspect POST {ws}/imports/inspect 200 -
 imports execute POST {ws}/imports/execute 200 -
 `;
@@ -284,10 +286,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 27 groups and 143 endpoints", () => {
+  test("has exactly the spec's 27 groups and 145 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(27);
-    expect(reflected.length).toBe(143);
-    expect(spec.length).toBe(143);
+    expect(reflected.length).toBe(145);
+    expect(spec.length).toBe(145);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -613,6 +615,8 @@ reports.fxRate Reports.fxRate Invalid,Unavailable,Forbidden
 reports.startExport Reports.startExport Conflict,Unavailable,Forbidden
 reports.getExport Reports.getExport NotFound,Unavailable,Forbidden
 reports.exportFile Reports.exportFile NotFound,Conflict,Unavailable,Forbidden
+reports.taxExportPreview Reports.taxExportPreview Invalid,Unavailable,Forbidden
+reports.taxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
 imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;
