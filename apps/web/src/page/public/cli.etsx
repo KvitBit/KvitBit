@@ -157,6 +157,288 @@ const local = copy({
     markdown: "Markdown version of this page",
     github: "Kvitbit on GitHub",
   },
+  pl: {
+    title: "Kvitbit CLI",
+    subtitle: "Dokumenty, kontakty i wydatki z wiersza poleceń.",
+    intro:
+      "Polecenie kvitbit wywołuje REST API Kvitbit z kluczem API przestrzeni roboczej. Sprawdzi się w skryptach powłoki, zadaniach CI i przy szybkiej pracy w terminalu. Jak cały Kvitbit jest bezpłatne.",
+    toc: "Na tej stronie",
+    installTitle: "Instalacja",
+    installText:
+      "Zainstaluj pakiet @kvitbit/cli z npm albo użyj Homebrew. Aby uruchomić go jednorazowo bez instalacji, użyj npx @kvitbit/cli.",
+    installNpm: "npm",
+    installBrew: "Homebrew",
+    configTitle: "Uwierzytelnianie i konfiguracja",
+    configKey:
+      "CLI uwierzytelnia się kluczem API w formacie kvb_<id klucza>_<sekret>. Klucz utworzysz w Ustawieniach przestrzeni roboczej → Klucze API.",
+    configKeyGuide: "Jak utworzyć klucz i wybrać jego zakresy",
+    configWorkspace:
+      "Każdy klucz należy do jednej przestrzeni roboczej, więc CLI potrzebuje też jej UUID. Ustawisz go poleceniem kvitbit config set --workspace <uuid>, zmienną KVITBIT_WORKSPACE_ID albo flagą --workspace.",
+    configFile:
+      "Polecenie kvitbit config set zapisuje ustawienia w ~/.config/kvitbit/config.json. Gdy ustawiona jest zmienna XDG_CONFIG_HOME, używa zamiast tego $XDG_CONFIG_HOME/kvitbit/config.json. Plik ma uprawnienia 0600, więc odczyta go tylko Twój użytkownik.",
+    configStdin:
+      "Aby klucz nie trafił do historii powłoki, przekaż go na standardowe wejście flagą --api-key-stdin zamiast --api-key.",
+    configCaption: "Zapisanie klucza i przestrzeni roboczej",
+    configEnv: "Zmienne środowiskowe:",
+    envKey: "Klucz API.",
+    envWorkspace: "UUID przestrzeni roboczej.",
+    envBaseUrl:
+      "Adres serwera, domyślnie https://kvitbit.com. Zmień go dla własnej instalacji lub lokalnego sandboksa. Każde żądanie zawiera klucz API, dlatego adres musi używać https://. Zwykłe http:// działa tylko dla localhost, np. http://localhost:8080.",
+    configFlags: "Flagi globalne dotyczą pojedynczego polecenia:",
+    flagKey: "Klucz API.",
+    flagWorkspace: "UUID przestrzeni roboczej.",
+    flagBaseUrl: "Adres serwera.",
+    flagJson: "Wynik w formacie JSON zamiast tekstu.",
+    commandsTitle: "Polecenia",
+    commandsIntro: "Każde polecenie działa w przestrzeni roboczej, do której należy klucz API.",
+    cmdConfig: "Zapisuje, wyświetla lub usuwa lokalną konfigurację.",
+    cmdWorkspaces: "Wyświetla skonfigurowaną przestrzeń roboczą albo przestrzeń o podanym ID.",
+    cmdRegistry: "Wyszukuje czeską firmę po numerze IČO w rejestrze ARES.",
+    cmdContacts:
+      "Zarządza kontaktami. Podpolecenie from-ico tworzy kontakt z danych z ARES, a archive archiwizuje kontakt.",
+    cmdDocuments:
+      "Wyświetla listę i szczegóły faktur oraz innych dokumentów, tworzy wersję roboczą i ją wystawia. Wystawienie nadaje numer dokumentu.",
+    cmdExpenses: "Wyświetla listę i szczegóły wydatków, tworzy je, edytuje i usuwa.",
+    commandsHelp:
+      "Flagi każdego polecenia wyświetlisz przez --help. Polecenia listujące przyjmują --limit i --cursor oraz wypisują kursor następnej strony, jeśli istnieje.",
+    referenceCaption: "Wszystkie polecenia i ich flagi",
+    commandsInput:
+      "--input przyjmuje treść żądania w formacie JSON zgodnym z API, bezpośrednio lub jako @ścieżka/do/pliku.json. Przed wysłaniem CLI sprawdza ją ze schematem API. Flagi pól kontaktu (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) nadpisują te same pola z --input.",
+    commandsRevision:
+      "Edycja, usunięcie i wystawienie wersji roboczej wymagają --if-match z aktualną rewizją rekordu (pole revision), którą wypisuje get. Jeśli ktoś w międzyczasie zmienił rekord, zapis kończy się kodem wyjścia 4 i nic nie zostaje nadpisane.",
+    commandsIssue:
+      "documents issue <id> wystawia wersję roboczą. Bez ID pobiera z --input nowy dokument w tym samym formacie JSON co documents create i od razu go wystawia.",
+    commandsCaption: "Przykład: firma z ARES jako kontakt",
+    issueCaption: "Przykład: utworzenie wersji roboczej faktury i jej wystawienie",
+    scriptingTitle: "Skrypty i kody wyjścia",
+    scriptingJson:
+      "Z flagą --json polecenia wypisują JSON, który przetworzysz w skrypcie lub w jq. Kod wyjścia mówi skryptowi, co się nie powiodło:",
+    exit0: "Sukces.",
+    exit1: "Nieoczekiwany błąd.",
+    exit2: "Błędne użycie, nieprawidłowe dane wejściowe lub brak konfiguracji.",
+    exit3: "Błąd uwierzytelniania lub autoryzacji (HTTP 401 lub 403).",
+    exit4: "Nie znaleziono lub konflikt (HTTP 404, 409, 412 lub 428).",
+    exit5: "Limit żądań, błąd serwera lub sieci (HTTP 429, 5xx lub błąd transportu).",
+    scriptingRetry:
+      "Utworzenie lub wystawienie zakończone kodem 5 mogło mimo to dotrzeć do serwera, a ponowne uruchomienie może utworzyć drugi rekord. Dlatego contacts create, documents create, documents issue i expenses create przyjmują --idempotency-key z wybraną przez Ciebie wartością (od 8 do 128 liter, cyfr, - lub _; nada się też UUID). Uruchom to samo polecenie z tym samym kluczem w ciągu 24 godzin, a serwer zwróci pierwszy wynik, zamiast tworzyć rekord ponownie.",
+    resourcesTitle: "Zasoby",
+    developers: "Portal dla deweloperów: klucze API, zakresy i limity żądań",
+    apiReference: "Interaktywna dokumentacja API",
+    markdown: "Wersja tej strony w Markdownie",
+    github: "Kvitbit na GitHubie",
+  },
+  sk: {
+    title: "Kvitbit CLI",
+    subtitle: "Doklady, kontakty a náklady z príkazového riadka.",
+    intro:
+      "Príkaz kvitbit volá REST API služby Kvitbit s API kľúčom pracovného priestoru. Hodí sa do shellových skriptov, CI úloh aj na rýchlu prácu v termináli. Rovnako ako celý Kvitbit je zadarmo.",
+    toc: "Na tejto stránke",
+    installTitle: "Inštalácia",
+    installText:
+      "Nainštalujte balík @kvitbit/cli z npm alebo použite Homebrew. Jednorazovo ho spustíte bez inštalácie cez npx @kvitbit/cli.",
+    installNpm: "npm",
+    installBrew: "Homebrew",
+    configTitle: "Overenie a nastavenie",
+    configKey:
+      "CLI sa overuje API kľúčom v tvare kvb_<id kľúča>_<tajný kľúč>. Kľúč vytvoríte v Nastaveniach pracovného priestoru → API kľúče.",
+    configKeyGuide: "Ako vytvoriť kľúč a zvoliť jeho rozsahy",
+    configWorkspace:
+      "Každý kľúč patrí jednému pracovnému priestoru, takže CLI potrebuje aj UUID tohto priestoru. Nastavíte ho cez kvitbit config set --workspace <uuid>, premennú KVITBIT_WORKSPACE_ID alebo prepínač --workspace.",
+    configFile:
+      "Príkaz kvitbit config set uloží údaje do ~/.config/kvitbit/config.json. Keď je nastavená premenná XDG_CONFIG_HOME, použije namiesto toho $XDG_CONFIG_HOME/kvitbit/config.json. Súbor má práva 0600, takže ho číta iba váš používateľ.",
+    configStdin:
+      "Aby kľúč nezostal v histórii shellu, odovzdajte ho na štandardný vstup prepínačom --api-key-stdin namiesto --api-key.",
+    configCaption: "Uloženie kľúča a pracovného priestoru",
+    configEnv: "Premenné prostredia:",
+    envKey: "API kľúč.",
+    envWorkspace: "UUID pracovného priestoru.",
+    envBaseUrl:
+      "Adresa servera, predvolená je https://kvitbit.com. Zmeňte ju pre vlastnú inštaláciu alebo lokálny sandbox. Každá požiadavka nesie API kľúč, preto adresa musí používať https://. Obyčajné http:// prejde iba pre localhost, napríklad http://localhost:8080.",
+    configFlags: "Globálne prepínače platia pre jeden príkaz:",
+    flagKey: "API kľúč.",
+    flagWorkspace: "UUID pracovného priestoru.",
+    flagBaseUrl: "Adresa servera.",
+    flagJson: "Výstup vo formáte JSON namiesto textu.",
+    commandsTitle: "Príkazy",
+    commandsIntro: "Každý príkaz pracuje s pracovným priestorom, ku ktorému patrí API kľúč.",
+    cmdConfig: "Uloží, vypíše alebo vymaže lokálne nastavenia.",
+    cmdWorkspaces: "Vypíše nastavený pracovný priestor, prípadne priestor so zadaným ID.",
+    cmdRegistry: "Vyhľadá českú firmu podľa IČO v registri ARES.",
+    cmdContacts:
+      "Spravuje kontakty. Podpríkaz from-ico založí kontakt z údajov v ARES, archive kontakt archivuje.",
+    cmdDocuments:
+      "Vypíše a zobrazí faktúry a ďalšie doklady, založí koncept a vystaví ho. Vystavenie pridelí číslo dokladu.",
+    cmdExpenses: "Vypíše, zobrazí, založí, upraví a vymaže náklady.",
+    commandsHelp:
+      "Prepínače každého príkazu vypíše --help. Výpisy prijímajú --limit a --cursor a vypíšu kurzor ďalšej stránky, ak nejaká je.",
+    referenceCaption: "Všetky príkazy a ich prepínače",
+    commandsInput:
+      "--input prijíma telo požiadavky vo formáte JSON podľa API, priamo alebo ako @cesta/k/súboru.json. CLI ho pred odoslaním overí voči schéme API. Prepínače polí kontaktu (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) prepíšu rovnaké polia z --input.",
+    commandsRevision:
+      "Úprava, vymazanie a vystavenie konceptu vyžadujú --if-match s aktuálnou revíziou záznamu (pole revision), ktorú vypíše get. Ak záznam medzitým niekto zmenil, zápis skončí návratovým kódom 4 a nič sa neprepíše.",
+    commandsIssue:
+      "documents issue <id> vystaví koncept. Bez ID vezme z --input nový doklad v rovnakom JSON ako documents create a rovno ho vystaví.",
+    commandsCaption: "Príklad: firma z ARES ako kontakt",
+    issueCaption: "Príklad: založenie konceptu faktúry a jeho vystavenie",
+    scriptingTitle: "Skripty a návratové kódy",
+    scriptingJson:
+      "S prepínačom --json vypisujú príkazy JSON, ktorý spracujete v skripte alebo v jq. Podľa návratového kódu skript zistí, čo zlyhalo:",
+    exit0: "Úspech.",
+    exit1: "Neočakávaná chyba.",
+    exit2: "Nesprávne použitie, neplatný vstup alebo chýbajúce nastavenie.",
+    exit3: "Chyba overenia alebo oprávnenia (HTTP 401 alebo 403).",
+    exit4: "Záznam sa nenašiel alebo konflikt (HTTP 404, 409, 412 alebo 428).",
+    exit5: "Limit požiadaviek, chyba servera alebo siete (HTTP 429, 5xx alebo prenos).",
+    scriptingRetry:
+      "Založenie alebo vystavenie, ktoré skončí kódom 5, mohlo na server aj tak doraziť a opakovanie môže vytvoriť druhý záznam. Príkazy contacts create, documents create, documents issue a expenses create preto prijímajú --idempotency-key s hodnotou, ktorú si zvolíte (8 až 128 písmen, číslic, - alebo _; poslúži aj UUID). Spustite rovnaký príkaz s rovnakým kľúčom do 24 hodín a server odpovie prvým výsledkom namiesto toho, aby záznam založil znova.",
+    resourcesTitle: "Odkazy",
+    developers: "Portál pre vývojárov: API kľúče, rozsahy a limity požiadaviek",
+    apiReference: "Interaktívna referenčná dokumentácia API",
+    markdown: "Verzia tejto stránky v Markdowne",
+    github: "Kvitbit na GitHube",
+  },
+  uk: {
+    title: "Kvitbit CLI",
+    subtitle: "Документи, контакти й витрати з командного рядка.",
+    intro:
+      "Команда kvitbit викликає REST API Kvitbit із ключем API робочого простору. Вона знадобиться в shell-скриптах, завданнях CI і для швидкої роботи в терміналі. Як і весь Kvitbit, вона безкоштовна.",
+    toc: "На цій сторінці",
+    installTitle: "Встановлення",
+    installText:
+      "Встановіть пакет @kvitbit/cli з npm або скористайтеся Homebrew. Щоб запустити його одноразово без встановлення, виконайте npx @kvitbit/cli.",
+    installNpm: "npm",
+    installBrew: "Homebrew",
+    configTitle: "Автентифікація та налаштування",
+    configKey:
+      "CLI автентифікується ключем API у форматі kvb_<id ключа>_<секрет>. Створіть ключ у розділі Налаштування робочого простору → Ключі API.",
+    configKeyGuide: "Як створити ключ і вибрати його області доступу",
+    configWorkspace:
+      "Кожен ключ належить одному робочому простору, тож CLI потрібен ще й UUID цього простору. Задайте його командою kvitbit config set --workspace <uuid>, змінною KVITBIT_WORKSPACE_ID або параметром --workspace.",
+    configFile:
+      "Команда kvitbit config set зберігає налаштування у ~/.config/kvitbit/config.json. Якщо задано змінну XDG_CONFIG_HOME, натомість використовується $XDG_CONFIG_HOME/kvitbit/config.json. Файл має права доступу 0600, тож прочитати його може лише ваш користувач.",
+    configStdin:
+      "Щоб ключ не потрапив до історії shell, передайте його через стандартний вхід параметром --api-key-stdin замість --api-key.",
+    configCaption: "Збереження ключа й робочого простору",
+    configEnv: "Змінні середовища:",
+    envKey: "Ключ API.",
+    envWorkspace: "UUID робочого простору.",
+    envBaseUrl:
+      "Адреса сервера, типово https://kvitbit.com. Змініть її для власного сервера або локальної пісочниці. Кожен запит містить ключ API, тому адреса має використовувати https://. Звичайний http:// працює лише для localhost, наприклад http://localhost:8080.",
+    configFlags: "Глобальні параметри діють для однієї команди:",
+    flagKey: "Ключ API.",
+    flagWorkspace: "UUID робочого простору.",
+    flagBaseUrl: "Адреса сервера.",
+    flagJson: "Виводити JSON замість тексту.",
+    commandsTitle: "Команди",
+    commandsIntro: "Кожна команда працює з робочим простором, якому належить ключ API.",
+    cmdConfig: "Зберігає, показує або видаляє локальні налаштування.",
+    cmdWorkspaces: "Показує налаштований робочий простір або простір із заданим ID.",
+    cmdRegistry: "Шукає чеську компанію за IČO в реєстрі ARES.",
+    cmdContacts:
+      "Керує контактами. Підкоманда from-ico створює контакт з даних ARES, а archive архівує контакт.",
+    cmdDocuments:
+      "Показує список і подробиці рахунків та інших документів, створює чернетку й виставляє її. Під час виставлення документ отримує номер.",
+    cmdExpenses: "Показує список і подробиці витрат, створює, редагує й видаляє їх.",
+    commandsHelp:
+      "Параметри будь-якої команди покаже --help. Команди списків приймають --limit і --cursor та виводять курсор наступної сторінки, якщо вона є.",
+    referenceCaption: "Усі команди та їхні параметри",
+    commandsInput:
+      "--input приймає тіло запиту у форматі JSON згідно з API, безпосередньо або як @шлях/до/файлу.json. Перед надсиланням CLI перевіряє його за схемою API. Параметри полів контакту (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) перезаписують ті самі поля з --input.",
+    commandsRevision:
+      "Редагування, видалення й виставлення чернетки потребують --if-match з поточною версією запису (поле revision), яку виводить get. Якщо хтось тим часом змінив запис, зміна не застосується: команда поверне код завершення 4, і нічого не буде перезаписано.",
+    commandsIssue:
+      "documents issue <id> виставляє чернетку. Без ID бере з --input новий документ у тому самому форматі JSON, що й documents create, і одразу його виставляє.",
+    commandsCaption: "Приклад: компанія з ARES як контакт",
+    issueCaption: "Приклад: створення чернетки рахунку та її виставлення",
+    scriptingTitle: "Скрипти й коди завершення",
+    scriptingJson:
+      "З параметром --json команди виводять JSON, який можна обробити скриптом або jq. За кодом завершення скрипт дізнається, що саме не вдалося:",
+    exit0: "Успіх.",
+    exit1: "Неочікувана помилка.",
+    exit2: "Неправильне використання, недійсні вхідні дані або відсутні налаштування.",
+    exit3: "Помилка автентифікації або авторизації (HTTP 401 або 403).",
+    exit4: "Не знайдено або конфлікт (HTTP 404, 409, 412 або 428).",
+    exit5:
+      "Перевищено ліміт запитів, помилка сервера або мережі (HTTP 429, 5xx або транспортна помилка).",
+    scriptingRetry:
+      "Створення чи виставлення, що завершилося з кодом 5, могло все ж дійти до сервера, і повторний запуск може створити другий запис. Тому contacts create, documents create, documents issue та expenses create приймають --idempotency-key зі значенням, яке ви оберете (від 8 до 128 літер, цифр, - або _; підійде й UUID). Повторіть ту саму команду з тим самим ключем протягом 24 годин, і сервер поверне перший результат замість повторного створення.",
+    resourcesTitle: "Ресурси",
+    developers: "Портал для розробників: ключі API, області доступу та ліміти запитів",
+    apiReference: "Інтерактивний довідник API",
+    markdown: "Версія цієї сторінки в Markdown",
+    github: "Kvitbit на GitHub",
+  },
+  vi: {
+    title: "Kvitbit CLI",
+    subtitle: "Chứng từ, liên hệ và chi phí ngay từ dòng lệnh.",
+    intro:
+      "Lệnh kvitbit gọi REST API của Kvitbit bằng khóa API của không gian làm việc. Bạn có thể dùng nó trong script shell, tác vụ CI hoặc để làm việc nhanh trong terminal. Giống như toàn bộ Kvitbit, công cụ này miễn phí.",
+    toc: "Trên trang này",
+    installTitle: "Cài đặt",
+    installText:
+      "Cài gói @kvitbit/cli từ npm hoặc dùng Homebrew. Để chạy một lần mà không cần cài đặt, dùng npx @kvitbit/cli.",
+    installNpm: "npm",
+    installBrew: "Homebrew",
+    configTitle: "Xác thực và cấu hình",
+    configKey:
+      "CLI xác thực bằng khóa API có dạng kvb_<id khóa>_<khóa bí mật>. Tạo khóa trong Cài đặt không gian làm việc → Khóa API.",
+    configKeyGuide: "Cách tạo khóa và chọn phạm vi",
+    configWorkspace:
+      "Mỗi khóa thuộc về một không gian làm việc, nên CLI cũng cần UUID của không gian đó. Đặt UUID bằng kvitbit config set --workspace <uuid>, biến KVITBIT_WORKSPACE_ID hoặc tùy chọn --workspace.",
+    configFile:
+      "kvitbit config set lưu cấu hình vào ~/.config/kvitbit/config.json. Khi biến XDG_CONFIG_HOME được đặt, lệnh dùng $XDG_CONFIG_HOME/kvitbit/config.json thay thế. Tệp có quyền 0600 nên chỉ người dùng của bạn đọc được.",
+    configStdin:
+      "Để khóa không bị lưu trong lịch sử shell, truyền khóa qua đầu vào chuẩn bằng --api-key-stdin thay cho --api-key.",
+    configCaption: "Lưu khóa và không gian làm việc",
+    configEnv: "Biến môi trường:",
+    envKey: "Khóa API.",
+    envWorkspace: "UUID của không gian làm việc.",
+    envBaseUrl:
+      "Địa chỉ máy chủ, mặc định là https://kvitbit.com. Đổi địa chỉ này khi dùng máy chủ tự lưu trữ hoặc sandbox cục bộ. Mọi yêu cầu đều mang khóa API, nên địa chỉ phải dùng https://. http:// thông thường chỉ dùng được cho localhost, chẳng hạn http://localhost:8080.",
+    configFlags: "Tùy chọn toàn cục áp dụng cho một lệnh:",
+    flagKey: "Khóa API.",
+    flagWorkspace: "UUID của không gian làm việc.",
+    flagBaseUrl: "Địa chỉ máy chủ.",
+    flagJson: "In JSON thay vì văn bản.",
+    commandsTitle: "Lệnh",
+    commandsIntro: "Mọi lệnh đều thao tác trong không gian làm việc mà khóa API thuộc về.",
+    cmdConfig: "Lưu, hiển thị hoặc xóa cấu hình cục bộ.",
+    cmdWorkspaces:
+      "Hiển thị không gian làm việc đã cấu hình, hoặc không gian làm việc có ID đã cho.",
+    cmdRegistry: "Tra cứu công ty Séc theo IČO trong sổ đăng ký ARES.",
+    cmdContacts:
+      "Quản lý liên hệ. from-ico tạo liên hệ từ dữ liệu ARES, còn archive lưu trữ một liên hệ.",
+    cmdDocuments:
+      "Liệt kê và xem hóa đơn cùng các chứng từ khác, tạo bản nháp và phát hành. Khi phát hành, chứng từ được cấp số.",
+    cmdExpenses: "Liệt kê, xem, tạo, cập nhật và xóa chi phí.",
+    commandsHelp:
+      "Chạy bất kỳ lệnh nào với --help để xem các tùy chọn của lệnh đó. Các lệnh liệt kê nhận --limit và --cursor, và in con trỏ của trang tiếp theo nếu có.",
+    referenceCaption: "Tất cả lệnh cùng các tùy chọn",
+    commandsInput:
+      "--input nhận nội dung yêu cầu ở định dạng JSON của API, viết trực tiếp hoặc dưới dạng @path/to/file.json. CLI kiểm tra nội dung theo lược đồ API trước khi gửi. Các tùy chọn trường liên hệ (--name, --ico, --dic, --email, --phone, --street, --city, --postal-code, --country, --kind) ghi đè các trường tương ứng từ --input.",
+    commandsRevision:
+      "Cập nhật, xóa và phát hành bản nháp cần --if-match với phiên bản hiện tại của bản ghi (trường revision) mà get in ra. Nếu ai đó đã thay đổi bản ghi kể từ lúc bạn đọc, thao tác ghi sẽ thất bại với mã thoát 4 và không có gì bị ghi đè.",
+    commandsIssue:
+      "documents issue <id> phát hành một bản nháp. Khi không có id, lệnh lấy chứng từ mới từ --input, cùng định dạng JSON như documents create, và phát hành ngay trong một bước.",
+    commandsCaption: "Ví dụ: thêm công ty từ ARES làm liên hệ",
+    issueCaption: "Ví dụ: tạo bản nháp hóa đơn và phát hành",
+    scriptingTitle: "Script và mã thoát",
+    scriptingJson:
+      "Với --json, các lệnh in JSON để script hoặc jq phân tích. Mã thoát cho script biết lỗi nằm ở đâu:",
+    exit0: "Thành công.",
+    exit1: "Lỗi không mong đợi.",
+    exit2: "Sai cách dùng, đầu vào không hợp lệ hoặc thiếu cấu hình.",
+    exit3: "Lỗi xác thực hoặc phân quyền (HTTP 401 hoặc 403).",
+    exit4: "Không tìm thấy hoặc xung đột (HTTP 404, 409, 412 hoặc 428).",
+    exit5: "Vượt giới hạn tần suất, lỗi máy chủ hoặc lỗi mạng (HTTP 429, 5xx hoặc lỗi truyền tải).",
+    scriptingRetry:
+      "Lệnh tạo hoặc phát hành kết thúc với mã thoát 5 vẫn có thể đã đến được máy chủ, và chạy lại có thể tạo bản ghi thứ hai. Vì vậy contacts create, documents create, documents issue và expenses create nhận --idempotency-key với giá trị bạn chọn (8 đến 128 chữ cái, chữ số, - hoặc _; có thể dùng UUID). Chạy lại cùng lệnh với cùng khóa trong vòng 24 giờ, máy chủ sẽ trả về kết quả đầu tiên thay vì tạo thêm lần nữa.",
+    resourcesTitle: "Tài nguyên",
+    developers: "Cổng thông tin cho nhà phát triển: khóa API, phạm vi và giới hạn tần suất",
+    apiReference: "Tài liệu tham chiếu API tương tác",
+    markdown: "Phiên bản Markdown của trang này",
+    github: "Kvitbit trên GitHub",
+  },
 });
 
 type Key = Parameters<typeof local>[1];
