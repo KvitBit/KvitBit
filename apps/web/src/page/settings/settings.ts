@@ -1084,6 +1084,7 @@ const gotBranding = (
 const actionFormBySection = {
   issuingEntity: "entityForm",
   taxRegime: "taxForm",
+  taxProfile: null,
   bankAccounts: "bankForm",
   branding: "brandingForm",
   numbering: "numberingForm",

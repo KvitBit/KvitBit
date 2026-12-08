@@ -1065,6 +1065,7 @@ const reportsSkeleton = (
 const SETTINGS_SECTIONS: ReadonlyArray<ViewModels.SettingsSection> = [
   "issuingEntity",
   "taxRegime",
+  "taxProfile",
   "bankAccounts",
   "branding",
   "numbering",

@@ -46,6 +46,7 @@ export type SettingsSection = ViewModels.SettingsSection;
 export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "issuingEntity",
   "taxRegime",
+  "taxProfile",
   "bankAccounts",
   "branding",
   "numbering",
@@ -296,6 +297,7 @@ type SettingsRead =
 const sectionReads = {
   issuingEntity: ["workspace"],
   taxRegime: ["workspace"],
+  taxProfile: [],
   bankAccounts: ["bankAccounts"],
   branding: ["workspace", "branding"],
   numbering: ["series"],

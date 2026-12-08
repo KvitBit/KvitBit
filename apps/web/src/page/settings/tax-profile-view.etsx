@@ -1,0 +1,19 @@
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Fn from "effect/Function";
+import { translator } from "../../app/i18n";
+import type { PageContext } from "../../app/page";
+import type { Markup } from "../../ui/html";
+import { Card, CardTitle } from "../../ui/kit.etsx";
+import type { Message, Model } from "./state";
+
+export const viewTaxProfile: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(
+  3,
+  (_model: Model, ctx: PageContext, _send: Send<Message>): Markup => (
+    <Card>
+      <CardTitle title={translator(ctx.locale).t("settings.nav.taxProfile")} />
+    </Card>
+  ),
+);

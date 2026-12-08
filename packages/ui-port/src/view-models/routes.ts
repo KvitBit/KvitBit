@@ -77,6 +77,7 @@ export type Period = typeof Period.Type;
 export const SettingsSection = Schema.Literals([
   "issuingEntity",
   "taxRegime",
+  "taxProfile",
   "bankAccounts",
   "branding",
   "numbering",
