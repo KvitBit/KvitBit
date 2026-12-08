@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Str from "effect/String";
 import {
   DEVELOPER_DOCS,
   DOC_PAGES,
@@ -81,9 +82,9 @@ describe("doc model", () => {
     );
     const targets = Arr.flatMap(DEVELOPER_DOCS, (page) =>
       Arr.map(
-        Array.from(docPageMarkdown({ origin: "" })(page).matchAll(anchorLink)),
+        Array.from(Str.matchAll(anchorLink)(docPageMarkdown({ origin: "" })(page))),
         ([, path, anchor]) =>
-          `${path === "" ? page.path : (path ?? "").replace(mdSuffix, "")}#${anchor}`,
+          `${path === "" ? page.path : Str.replace(mdSuffix, "")(path ?? "")}#${anchor}`,
       ),
     );
     expect(targets.length).toBeGreaterThan(0);

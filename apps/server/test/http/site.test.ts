@@ -166,7 +166,14 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     const guide = await (await request("/docs/mcp.md")).text();
     expect(guide).toContain("OAuth 2.1 for one workspace");
     expect(guide).toContain("templates_set_schedule");
-    for (const path of ["/cli", "/cli.md"]) expect((await request(path)).status).toBe(404);
+    for (const [path, location] of [
+      ["/cli", "/docs/cli"],
+      ["/cli.md", "/docs/cli.md"],
+    ] as const) {
+      const moved = await request(path, { redirect: "manual" });
+      expect(moved.status).toBe(301);
+      expect(moved.headers.get("location")).toBe(location);
+    }
     const skills = await (await request("/.well-known/agent-skills/index.json")).json();
     const skill = await (await request(skillPath)).arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", skill)).toHex();

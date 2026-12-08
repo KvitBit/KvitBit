@@ -48,6 +48,10 @@ const cardCors = {
 };
 const cache = { "cache-control": "public, max-age=300" };
 const cardCache = { "cache-control": "public, max-age=3600" };
+const movedPages = [
+  ["/cli", DOC_PAGES.cli.path],
+  ["/cli.md", DOC_PAGES.cli.mirror],
+] as const;
 const repositoryUrl = "https://github.com/KvitBit/KvitBit";
 
 const skillMarkdown = (origin: string) => `---
@@ -286,6 +290,14 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
     const card = Effect.map(HttpServerRequest.HttpServerRequest, respond);
     yield* router.add("GET", serverCardPath, card);
     yield* router.add("GET", legacyCardPath, card);
+    // `/cli` moved to `/docs/cli`; published CLI packages and the Homebrew formula link the old path.
+    for (const [from, to] of movedPages) {
+      yield* router.add(
+        "GET",
+        from,
+        Effect.succeed(HttpServerResponse.redirect(to, { status: 301, headers: cache })),
+      );
+    }
     const discovery = yield* discoveryRoutes(appOrigin);
     for (const [path, response] of [...markdownRoutes(appOrigin), ...discovery]) {
       yield* router.add("GET", path, Effect.succeed(response));
