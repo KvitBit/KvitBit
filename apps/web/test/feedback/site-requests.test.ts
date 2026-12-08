@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { FeedbackSubmission } from "@kvitbit/api-contract";
 import type { SiteRequest, SiteResponse } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
 import { sendFeedback } from "../../src/runtime/feedback/feedback-overlay";
 import { fetchSameOriginDataUrl } from "../../src/runtime/feedback/screenshot";
 import { testLocalStore } from "../support/local-store";
@@ -21,10 +21,11 @@ const siteDouble = (reply: (request: SiteRequest) => SiteResponse) => {
   return { requests, layer };
 };
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 const json = (status: number, value: Schema.Json): SiteResponse => ({
   status,
   headers: { "content-type": "application/json" },
-  body: encoder.encode(JSON.stringify(value)),
+  body: encoder.encode(Effect.runSync(encodeJson(value))),
 });
 
 const submission: FeedbackSubmission = {

@@ -34,6 +34,7 @@ import {
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { type Failure, queuedWrite } from "../app/api";
 import { href } from "../app/routing";
 import type { ModelContext, RunTool, ToolNavigation } from "./context";
 import { registerTool } from "./register";
@@ -158,13 +159,19 @@ const invoiceDraftTool = (
     execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigation }),
   });
 
+type DraftOutcome =
+  | { readonly _tag: "Confirmed"; readonly draft: DocumentView }
+  | { readonly _tag: "Queued"; readonly intentId: string }
+  | { readonly _tag: "Failed"; readonly failure: Failure };
+
 /**
- * Saves the draft through the outbox. Online the result is the saved draft and its editor opens;
- * offline the draft is queued (no number, ADR-0014) and the result names the queued intent.
- * `idempotencyKey` is accepted but the store mints the request key for the queued intent.
+ * Saves the draft through the outbox, keyed by the agent's `idempotencyKey` when it sends one.
+ * Online the result is the saved draft and its editor opens; offline the draft is queued (no
+ * number, ADR-0014) and the result names the queued intent. A refusal fails the call and, as on
+ * a form, leaves no intent behind (`queuedWrite` discards it).
  */
 const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
-  args: { idempotencyKey: _idempotencyKey, ...input },
+  args: { idempotencyKey, ...input },
   workspaceId,
   ws,
   navigation,
@@ -175,16 +182,21 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
   readonly navigation: ToolNavigation;
 }) {
   const expectedSequence = yield* Effect.sync(navigation.sequence);
-  const store = yield* LocalStore;
-  const written = yield* store.write("documents.createDraft", {
-    workspaceId,
-    payload: { ...input, kind: "invoice" },
-  });
-  if (written._tag === "Rejected") return yield* Effect.fail(written.error);
-  if (written._tag === "Queued") {
-    return { queued: true, intentId: written.intent.id, kind: "invoice" } as const;
+  const base = { workspaceId, payload: { ...input, kind: "invoice" as const } };
+  const outcome = yield* queuedWrite<"documents.createDraft", DraftOutcome>(
+    "documents.createDraft",
+    idempotencyKey === undefined ? base : { ...base, requestKey: idempotencyKey },
+    {
+      confirmed: (saved) => ({ _tag: "Confirmed", draft: saved }),
+      queued: (edit) => ({ _tag: "Queued", intentId: edit.intentId }),
+      failed: (failure) => ({ _tag: "Failed", failure }),
+    },
+  );
+  if (outcome._tag === "Failed") return yield* Effect.fail(outcome.failure);
+  if (outcome._tag === "Queued") {
+    return { queued: true, intentId: outcome.intentId, kind: "invoice" } as const;
   }
-  const draft = written.value;
+  const draft = outcome.draft;
   const result = yield* Schema.encodeEffect(Schema.toCodecJson(DocumentView))(draft);
   yield* Effect.sync(() =>
     navigation.open(href({ _tag: "DocumentEdit", ws, id: draft.id }), expectedSequence),

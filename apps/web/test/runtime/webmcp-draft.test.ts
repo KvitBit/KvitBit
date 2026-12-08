@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Api } from "@kvitbit/ui-port";
-import { Intent, type LocalStoreShape } from "@kvitbit/ui-port/local";
+import { Intent, type LocalStoreShape, type OutboxScope } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -21,25 +21,27 @@ const args = {
   lines: [{ description: "Design", quantity: "1", unitPrice: "42" }],
 };
 
-const queuedIntent = Schema.decodeUnknownSync(Intent)({
-  id: "intent-1",
-  kind: "documents.createDraft",
-  scope: { _tag: "Workspace", userId: "user-1", workspaceId },
-  aggregate: "document:new:intent-1",
-  target: null,
-  requestKey: "key-1",
-  expectedRevision: null,
-  payload: { ...args, kind: "invoice" },
-  attempts: 0,
-  firstSentAt: null,
-  createdAt: 0,
-  seq: 0,
-  state: { _tag: "Queued" },
-});
+const queuedIntent = Effect.runSync(
+  Schema.decodeEffect(Intent)({
+    id: "intent-1",
+    kind: "documents.createDraft",
+    scope: { _tag: "Workspace", userId: "user-1", workspaceId },
+    aggregate: "document:new:intent-1",
+    target: null,
+    requestKey: "key-1",
+    expectedRevision: null,
+    payload: { ...args, kind: "invoice" },
+    attempts: 0,
+    firstSentAt: null,
+    createdAt: 0,
+    seq: 0,
+    state: { _tag: "Queued" },
+  }),
+);
 
 /** Mounts the workspace tools over a test `LocalStore` and returns the draft tool. */
 const draftTool = async (write?: LocalStoreShape["write"]) => {
-  const active = new Map<string, ModelContextTool>();
+  const registered = Promise.withResolvers<ModelContextTool>();
   const navigations: Array<string> = [];
   const writes: Array<{ readonly kind: string; readonly input: object }> = [];
   const recorded: LocalStoreShape["write"] | undefined =
@@ -49,7 +51,12 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
           writes.push({ kind, input });
           return write(kind, input);
         };
-  const layer = testLocalStore(recorded === undefined ? {} : { write: recorded });
+  const discards: Array<{ readonly scope: OutboxScope; readonly intentId: string }> = [];
+  const discard: LocalStoreShape["discard"] = (scope, intentId) =>
+    Effect.sync(() => {
+      discards.push({ scope, intentId });
+    });
+  const layer = testLocalStore(recorded === undefined ? { discard } : { discard, write: recorded });
   const run: RunTool = (effect, options) =>
     Effect.runPromise(
       effect.pipe(
@@ -61,9 +68,8 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
   const fiber = Effect.runFork(
     mountTools({
       context: {
-        registerTool: (tool, { signal }) => {
-          active.set(tool.name, tool);
-          signal.addEventListener("abort", () => active.delete(tool.name), { once: true });
+        registerTool: (tool) => {
+          if (tool.name === "kvitbit_create_invoice_draft") registered.resolve(tool);
           return Promise.resolve();
         },
       },
@@ -77,13 +83,9 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
       },
     }),
   );
-  for (let attempt = 0; attempt < 100 && !active.has("kvitbit_create_invoice_draft"); attempt++) {
-    await Promise.resolve();
-  }
-  const create = active.get("kvitbit_create_invoice_draft");
-  if (create === undefined) throw new Error("Missing invoice draft tool");
+  const create = await registered.promise;
   const stop = () => fiber.pipe(Fiber.interrupt, Effect.runPromise);
-  return { create, navigations, writes, stop };
+  return { create, navigations, writes, discards, stop };
 };
 
 test("a confirmed draft returns the saved document and opens its editor", async () => {
@@ -148,13 +150,35 @@ test("an offline draft is queued: the result names the intent and no editor open
   }
 });
 
-test("a rejected draft fails the tool call and opens nothing", async () => {
+test("the agent's idempotency key becomes the intent's request key", async () => {
   const tool = await draftTool(() =>
-    Effect.succeed({ _tag: "Rejected" as const, error: Api.UiError.unexpected(422) }),
+    Effect.succeed({ _tag: "Queued" as const, intent: queuedIntent }),
+  );
+  const idempotencyKey = "agent-retry-key-0001";
+  try {
+    await tool.create.execute({ ...args, idempotencyKey });
+    expect(tool.writes).toMatchObject([
+      { kind: "documents.createDraft", input: { workspaceId, requestKey: idempotencyKey } },
+    ]);
+  } finally {
+    await tool.stop();
+  }
+});
+
+test("a rejected draft fails the tool call, leaves no intent behind and opens nothing", async () => {
+  const tool = await draftTool(() =>
+    Effect.succeed({
+      _tag: "Rejected" as const,
+      intent: queuedIntent,
+      error: Api.UiError.unexpected(422),
+    }),
   );
   try {
-    await expect(tool.create.execute(args)).rejects.toBeDefined();
+    await expect(tool.create.execute(args)).rejects.toMatchObject({ tag: "Unexpected" });
     expect(tool.writes).toHaveLength(1);
+    expect(tool.discards).toEqual([
+      { scope: { _tag: "Workspace", workspaceId }, intentId: "intent-1" },
+    ]);
     expect(tool.navigations).toEqual([]);
   } finally {
     await tool.stop();
