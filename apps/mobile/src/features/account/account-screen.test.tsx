@@ -157,7 +157,14 @@ describe("AccountScreen", () => {
   });
 
   test("puts Sign out in the header as an icon button on every tab", () => {
-    for (const tab of ["profile", "sessions", "security"] as const) {
+    for (const tab of [
+      "profile",
+      "appearance",
+      "security",
+      "sessions",
+      "notifications",
+      "danger",
+    ] as const) {
       const pressables = findAll<{ testID?: string; accessibilityLabel?: string }>(
         hostTree(
           <AccountScreen onTabChange={() => undefined} tab={tab} authClient={fakeAuth} />,
