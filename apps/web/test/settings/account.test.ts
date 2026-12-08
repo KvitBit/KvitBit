@@ -152,7 +152,7 @@ describe("Account & Security page (Screen 22)", () => {
     }
   });
 
-  test("initializes and renders all 6 Account tabs in cs and en", async () => {
+  test("initializes and renders all 6 Account tabs in every locale", async () => {
     const tabs: ReadonlyArray<Account.AccountTab> = [
       "profile",
       "appearance",

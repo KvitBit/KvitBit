@@ -864,7 +864,7 @@ describe("Shell update & prefs invariants", () => {
     }
   });
 
-  test("prefs serialize/parse round-trip exhaustively across all 216 preset combinations", () => {
+  test("prefs serialize/parse round-trip exhaustively across every locale × preset combination", () => {
     const locales: ReadonlyArray<Locale> = I18n.LOCALES;
     const styles: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
     const modes: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
@@ -898,7 +898,10 @@ describe("Shell update & prefs invariants", () => {
       }
     }
 
-    expect(count).toBe(2 * 2 * 3 * 3 * 6);
+    expect(count).toBe(
+      locales.length * styles.length * modes.length * contrasts.length * presets.length,
+    );
+    expect(count).toBe(6 * 2 * 3 * 3 * 6);
   });
 
   test("prefs serialize/parse round-trip across random custom hex seeds (fast-check)", async () => {
