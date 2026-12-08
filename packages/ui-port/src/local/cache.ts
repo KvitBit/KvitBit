@@ -22,6 +22,7 @@ export const emptyPlan: CachePlan = {
   putLists: [],
   dropListsWith: [],
   checkpoint: Option.none(),
+  readAtCursor: Option.none(),
 };
 
 /**
@@ -218,10 +219,32 @@ const applyLists = (
 };
 
 /** The reference semantics of `ScopeStorage.commitCache`: what every adapter must store. */
-const applyCachePlan = (state: CacheState, plan: CachePlan): CacheState => ({
-  records: applyRecords(state.records, plan),
-  lists: applyLists(state.lists, plan),
-  checkpoint: Option.orElse(plan.checkpoint, () => state.checkpoint),
+/** Whether the checkpoint moved since the plan's read began (see `CachePlan.readAtCursor`). */
+const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
+  Option.match(plan.readAtCursor, {
+    onNone: () => false,
+    onSome: (cursor) => Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
+  });
+
+/** The plan as it may commit over `current`: reads that raced a feed page land stale. */
+const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan =>
+  movedSinceRead(current, plan)
+    ? { ...plan, putRecords: Arr.map(plan.putRecords, markStale), putLists: [] }
+    : plan;
+
+const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
+  const plan = guardPlan(state.checkpoint, raw);
+  return {
+    records: applyRecords(state.records, plan),
+    lists: applyLists(state.lists, plan),
+    checkpoint: Option.orElse(plan.checkpoint, () => state.checkpoint),
+  };
+};
+
+/** Tags a read's plan with the cursor seen before the read began. */
+const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
+  ...plan,
+  readAtCursor: Option.some(cursor),
 });
 
 export const CachePlanner = {
@@ -236,5 +259,7 @@ export const CachePlanner = {
   planCheckpoint,
   upsertedRefs,
   recordKey,
+  guardPlan,
+  readAt,
   applyCachePlan,
 } as const;

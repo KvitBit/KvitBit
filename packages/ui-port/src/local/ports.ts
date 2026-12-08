@@ -80,6 +80,12 @@ export interface CachePlan {
     readonly id: string;
   }>;
   readonly checkpoint: Option.Option<Checkpoint>;
+  /**
+   * The checkpoint cursor (`null`: none yet) when the read behind `putRecords`/`putLists` began.
+   * If the stored cursor differs at commit, a feed page landed in between: records are stored
+   * stale and lists are not stored. `none`: the plan comes from the feed itself.
+   */
+  readonly readAtCursor: Option.Option<string | null>;
 }
 
 /**
@@ -136,7 +142,8 @@ export type LockOutcome<A> =
 /** A post-commit notice from another tab: the store name and a generation, never data. */
 export interface StoreNotice {
   readonly database: string;
-  readonly store: "cache" | "outbox";
+  /** `session`: a tab lost or ended the session; others pause and wipe their caches. */
+  readonly store: "cache" | "outbox" | "session";
   readonly generation: number;
 }
 
@@ -175,7 +182,10 @@ export type ListReply =
 
 export type GetReply =
   | { readonly _tag: "Found"; readonly revision: number; readonly body: Schema.Json }
-  /** 404: a tombstone follows in the feed (http-mcp-contracts 3.5.5). `error` is the 404 itself. */
+  /**
+   * 404 for the record: a tombstone follows in the feed (http-mcp-contracts 3.5.5). `error` is
+   * the 404 itself. A 404 for the Workspace (`NotFound{Workspace}`) is a failure, not `Gone`.
+   */
   | { readonly _tag: "Gone"; readonly error: UiError };
 
 export type ChangesReply =

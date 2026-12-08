@@ -29,6 +29,7 @@ import {
 import type * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import type { CachedCollection, IntentKind, TargetRef } from "./schema";
 
@@ -64,7 +65,7 @@ export type RecordValue<C extends GettableCollection> =
 /** A record reference that may still be a queued create's placeholder. */
 export type RecordRef<Id extends string> = Id | { readonly pendingIntentId: string };
 
-interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
+export interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
   readonly payload: Payload;
   readonly value: Value;
   /** The cached collection the confirmed reply lands in, if any. */
@@ -75,6 +76,8 @@ interface Spec<Input, Payload extends Schema.Top, Value extends Schema.Top> {
   /** `null` for creates, whose aggregate is their own intent id. */
   readonly aggregate: (input: Input) => string | null;
   readonly expectedRevision: (input: Input) => number | null;
+  /** A caller's own Idempotency-Key (a retried MCP tool call); `null` mints one. */
+  readonly requestKey: (input: Input) => string | null;
 }
 
 /** The shape every entry of `INTENT_SPECS` has, whatever its input type. */
@@ -87,6 +90,7 @@ interface SpecShape {
   readonly target: (input: never) => TargetRef | null;
   readonly aggregate: (input: never) => string | null;
   readonly expectedRevision: (input: never) => number | null;
+  readonly requestKey: (input: never) => string | null;
 }
 
 const targetOf = (ref: RecordRef<string>): TargetRef =>
@@ -107,28 +111,32 @@ export const aggregateKey = {
 
 interface ContactsCreate {
   readonly workspaceId: WorkspaceId;
+  /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
+  readonly requestKey?: string;
   readonly payload: ContactInput;
 }
 interface ContactsUpdate {
   readonly workspaceId: WorkspaceId;
   readonly contactId: RecordRef<string>;
-  readonly expectedRevision: number;
+  readonly expectedRevision: number | null;
   readonly payload: ContactInput;
 }
 interface DocumentsCreateDraft {
   readonly workspaceId: WorkspaceId;
+  /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
+  readonly requestKey?: string;
   readonly payload: DocumentInput;
 }
 interface DocumentsEdit {
   readonly workspaceId: WorkspaceId;
   readonly documentId: RecordRef<string>;
-  readonly expectedRevision: number;
-  readonly payload: DocumentPatch;
+  readonly expectedRevision: number | null;
+  readonly payload: typeof DraftPatch.Type;
 }
 interface DocumentsDiscardDraft {
   readonly workspaceId: WorkspaceId;
   readonly documentId: RecordRef<string>;
-  readonly expectedRevision: number;
+  readonly expectedRevision: number | null;
 }
 interface WorkspaceUpdateSettings {
   readonly workspaceId: WorkspaceId;
@@ -145,6 +153,12 @@ interface AccountUpdatePreferences {
   readonly payload: AccountPreferencesPatch;
 }
 
+/**
+ * A queued draft edit: no `number` (issued only, rule D4) and no `refreshParties` (rule D10).
+ * Edits of issued documents stay online-only (ADR-0014 table).
+ */
+export const DraftPatch = DocumentPatch.mapFields(Struct.omit(["number", "refreshParties"]));
+
 const Empty = Schema.Struct({});
 const NoValue = Schema.Null;
 
@@ -158,6 +172,7 @@ export const INTENT_SPECS = {
     target: () => null,
     aggregate: () => null,
     expectedRevision: () => null,
+    requestKey: (input) => input.requestKey ?? null,
   } satisfies Spec<ContactsCreate, typeof ContactInput, typeof ContactView>,
   "contacts.update": {
     payload: ContactInput,
@@ -168,6 +183,7 @@ export const INTENT_SPECS = {
     target: (input: ContactsUpdate) => targetOf(input.contactId),
     aggregate: (input: ContactsUpdate) => aggregateKey.contact(targetOf(input.contactId)),
     expectedRevision: (input: ContactsUpdate) => input.expectedRevision,
+    requestKey: () => null,
   } satisfies Spec<ContactsUpdate, typeof ContactInput, typeof ContactView>,
   "documents.createDraft": {
     payload: DocumentInput,
@@ -178,9 +194,10 @@ export const INTENT_SPECS = {
     target: () => null,
     aggregate: () => null,
     expectedRevision: () => null,
+    requestKey: (input) => input.requestKey ?? null,
   } satisfies Spec<DocumentsCreateDraft, typeof DocumentInput, typeof DocumentView>,
-  "documents.edit": {
-    payload: DocumentPatch,
+  "documents.editDraft": {
+    payload: DraftPatch,
     value: DocumentView,
     collection: "documents",
     scope: "Workspace",
@@ -188,7 +205,8 @@ export const INTENT_SPECS = {
     target: (input: DocumentsEdit) => targetOf(input.documentId),
     aggregate: (input: DocumentsEdit) => aggregateKey.document(targetOf(input.documentId)),
     expectedRevision: (input: DocumentsEdit) => input.expectedRevision,
-  } satisfies Spec<DocumentsEdit, typeof DocumentPatch, typeof DocumentView>,
+    requestKey: () => null,
+  } satisfies Spec<DocumentsEdit, typeof DraftPatch, typeof DocumentView>,
   "documents.discardDraft": {
     payload: Empty,
     value: NoValue,
@@ -198,6 +216,7 @@ export const INTENT_SPECS = {
     target: (input: DocumentsDiscardDraft) => targetOf(input.documentId),
     aggregate: (input: DocumentsDiscardDraft) => aggregateKey.document(targetOf(input.documentId)),
     expectedRevision: (input: DocumentsDiscardDraft) => input.expectedRevision,
+    requestKey: () => null,
   } satisfies Spec<DocumentsDiscardDraft, typeof Empty, typeof NoValue>,
   "workspace.updateSettings": {
     payload: WorkspaceSettingsPatch,
@@ -208,6 +227,7 @@ export const INTENT_SPECS = {
     target: () => null,
     aggregate: () => aggregateKey.workspace,
     expectedRevision: (input: WorkspaceUpdateSettings) => input.expectedRevision,
+    requestKey: () => null,
   } satisfies Spec<WorkspaceUpdateSettings, typeof WorkspaceSettingsPatch, typeof WorkspaceView>,
   "branding.updateBranding": {
     payload: BrandingPatch,
@@ -218,6 +238,7 @@ export const INTENT_SPECS = {
     target: () => null,
     aggregate: () => aggregateKey.workspace,
     expectedRevision: (input: BrandingUpdate) => input.expectedRevision,
+    requestKey: () => null,
   } satisfies Spec<BrandingUpdate, typeof BrandingPatch, typeof BrandingView>,
   "account.updatePreferences": {
     payload: AccountPreferencesPatch,
@@ -228,6 +249,7 @@ export const INTENT_SPECS = {
     target: () => null,
     aggregate: () => aggregateKey.account,
     expectedRevision: (input: AccountUpdatePreferences) => input.expectedRevision,
+    requestKey: () => null,
   } satisfies Spec<
     AccountUpdatePreferences,
     typeof AccountPreferencesPatch,
