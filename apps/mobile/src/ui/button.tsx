@@ -72,6 +72,7 @@ export function IconButton(props: {
   readonly disabled?: boolean;
   readonly children?: ReactNode;
   readonly className?: string;
+  readonly testID?: string;
 }) {
   return (
     <Pressable
@@ -80,6 +81,7 @@ export function IconButton(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       hitSlop={4}
+      testID={props.testID}
       className={cn(
         "size-12 items-center justify-center active:opacity-60",
         props.disabled === true && "opacity-40",

@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
@@ -8,14 +9,29 @@ import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
+import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { recordedOverlay } from "../../testing/recorded-overlay";
+import type { Overlay } from "../../ui/overlay";
 import type { AuthClient } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 import { parseAccountTab } from "./account-tab";
 
-mock.module("expo-router", () => expoRouterStandIn());
+const replaced: string[] = [];
+mock.module("expo-router", () => {
+  const standIn = expoRouterStandIn();
+  return {
+    ...standIn,
+    router: {
+      ...standIn.router,
+      replace: (href: string) => {
+        replaced.push(href);
+      },
+    },
+  };
+});
 
 const realUi = { ...(await import("../../ui")) };
 const { AccountScreen } = await import("./account-screen");
@@ -44,8 +60,8 @@ const fakeAuth: AuthClient = {
   deleteAccount: async () => ({ _tag: "Ok", value: undefined }),
 };
 
-const within = (node: ReactElement) => (
-  <TestProviders>
+const within = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
+  <TestProviders overlay={overlay}>
     <SessionProvider origin="https://kvitbit.test">
       <ApiProvider token={null} origin="https://kvitbit.test">
         {node}
@@ -78,7 +94,6 @@ describe("AccountScreen", () => {
     );
     expect(profileText).toContain("Your name");
     expect(profileText).toContain("Change email");
-    expect(profileText).toContain("Sign out");
 
     const appearanceText = allText(
       hostTree(
@@ -141,27 +156,21 @@ describe("AccountScreen", () => {
     ]);
   });
 
-  test("renders Sign out as a danger button on the profile and sessions tabs", () => {
-    const signOutOn = (tab: "profile" | "sessions", testID: string) =>
-      Option.getOrUndefined(
-        Arr.findFirst(
-          findAll<{ testID?: string; className?: string }>(
-            hostTree(
-              <AccountScreen onTabChange={() => undefined} tab={tab} authClient={fakeAuth} />,
-              within,
-            ),
-            "Pressable",
-          ),
-          (el) => el.props.testID === testID,
+  test("puts Sign out in the header as an icon button on every tab", () => {
+    for (const tab of ["profile", "sessions", "security"] as const) {
+      const pressables = findAll<{ testID?: string; accessibilityLabel?: string }>(
+        hostTree(
+          <AccountScreen onTabChange={() => undefined} tab={tab} authClient={fakeAuth} />,
+          within,
         ),
+        "Pressable",
       );
-    for (const button of [
-      signOutOn("profile", "account-sign-out"),
-      signOutOn("sessions", "sessions-sign-out"),
-    ]) {
-      expect(allText(button)).toBe("Sign out");
-      expect(button?.props.className).toContain("bg-error");
-      expect(button?.props.className).not.toContain("border-outline");
+      const signOuts = Arr.filter(
+        pressables,
+        (el) => el.props.accessibilityLabel === "Sign out" || allText(el) === "Sign out",
+      );
+      expect(Arr.map(signOuts, (el) => el.props.testID)).toEqual(["account-sign-out"]);
+      expect(allText(signOuts[0])).toBe("");
     }
   });
 });
@@ -209,5 +218,60 @@ describe("AccountScreen profile draft", () => {
     });
     expect(email()?.value).toBe("");
     expect(email()?.disabled).toBe(false);
+  });
+
+  describe("header Sign out", () => {
+    beforeEach(() => {
+      replaced.length = 0;
+    });
+
+    const pressSignOut = async (answer: boolean) => {
+      const overlay = recordedOverlay();
+      overlay.answer = answer;
+      const confirm = spyOn(overlay, "confirm");
+      const signOut = mock<AuthClient["signOut"]>(fakeAuth.signOut);
+      await root.render(
+        within(
+          <AccountScreen
+            onTabChange={() => undefined}
+            tab="sessions"
+            authClient={{ ...fakeAuth, signOut }}
+          />,
+          overlay,
+        ),
+      );
+      await act(async () => {
+        const button = root.container().querySelector('[data-testid="account-sign-out"]');
+        reactEventHandler(button, "onClick")();
+        await Effect.runPromise(eventually(() => confirm.mock.calls.length > 0));
+      });
+      return { confirm, signOut };
+    };
+
+    test("asks for a destructive confirmation, then signs out and returns to sign-in", async () => {
+      const { confirm, signOut } = await pressSignOut(true);
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Sign out", confirmLabel: "Sign out", destructive: true }),
+      );
+      await act(() => Effect.runPromise(eventually(() => replaced.length > 0)));
+      expect(signOut).toHaveBeenCalledTimes(1);
+      expect(replaced).toEqual(["/sign-in"]);
+      const button = root
+        .container()
+        .querySelector<HTMLButtonElement>('[data-testid="account-sign-out"]');
+      expect(button?.disabled).toBe(false);
+    });
+
+    test("does nothing when the confirmation is cancelled", async () => {
+      const { confirm, signOut } = await pressSignOut(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await act(() => Effect.runPromise(Effect.sleep(5)));
+      expect(signOut).not.toHaveBeenCalled();
+      expect(replaced).toEqual([]);
+      const button = root
+        .container()
+        .querySelector<HTMLButtonElement>('[data-testid="account-sign-out"]');
+      expect(button?.disabled).toBe(false);
+    });
   });
 });
