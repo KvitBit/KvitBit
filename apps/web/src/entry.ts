@@ -8,6 +8,12 @@ const evaluate = <A>(load: () => Promise<A>) =>
   Effect.andThen(Effect.yieldNow, Effect.promise(load));
 
 Effect.gen(function* () {
+  // The typed API client is the largest layer: domain schemas, the HTTP modules, the contract's
+  // endpoints, then the client wiring. A stage keeps every export of the module it imports in the
+  // bundle, so the contract stage imports a module that re-exports `Api` alone.
+  yield* evaluate(() => import("@kvitbit/domain/contract"));
+  yield* evaluate(() => import("effect/http-api/HttpApiClient"));
+  yield* evaluate(() => import("./app/contract"));
   yield* evaluate(() => import("./app/api"));
   yield* evaluate(() => import("./ui/sdk"));
   yield* evaluate(() => import("./app/i18n"));
