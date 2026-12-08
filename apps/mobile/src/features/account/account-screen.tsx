@@ -183,7 +183,7 @@ function AccountProfile({
       </Section>
 
       <Button
-        kind="outlined"
+        kind="danger"
         icon={LogOut}
         label={t("common.action.signOut")}
         onPress={handleSignOut}
@@ -463,11 +463,12 @@ function AccountSessions({
         <SessionList sessions={sessions} busy={busy} onRevoke={handleRevokeSession} />
       </Card>
       <Button
-        kind="outlined"
+        kind="danger"
         icon={LogOut}
         label={t("common.action.signOut")}
         onPress={handleSignOut}
         busy={busy}
+        testID="sessions-sign-out"
       />
     </Section>
   );

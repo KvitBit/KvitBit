@@ -141,6 +141,19 @@ describe("MoreScreen", () => {
     expect(text).toContain("Sign out");
   });
 
+  test("renders Sign out as a danger button", () => {
+    const tree = renderMore(ws());
+    const signOut = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; className?: string }>(tree, "Pressable"),
+        (p) => p.props.testID === "more-sign-out",
+      ),
+    );
+    expect(allText(signOut)).toBe("Sign out");
+    expect(signOut?.props.className).toContain("bg-error");
+    expect(signOut?.props.className).not.toContain("border-outline");
+  });
+
   test("navigates to hidden tab and settings section when rows are pressed", () => {
     pushed.length = 0;
     const tree = renderMore(ws());
