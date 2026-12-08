@@ -164,7 +164,7 @@ describe("notification settings hooks against a stub API", () => {
     expect(requests.at(-1)?.body).toContain('"quietHours"');
   });
 
-  test("useNotificationTiming rolls back a failed quiet save and turns off despite a bad draft", async () => {
+  test("useNotificationTiming keeps edited quiet hours on failure for retry and turns off despite a bad draft", async () => {
     let timing: Probed<Parameters<typeof TimingProbe>[0]> | undefined;
     const current = () => {
       if (timing === undefined) throw new Error("timing not rendered");
@@ -185,8 +185,20 @@ describe("notification settings hooks against a stub API", () => {
     failNext = true;
     current().commitQuiet({ enabled: true, start: "22:00", end: "07:00" });
     await waitForRender({ check: () => current().error !== null, attempts: 50 });
-    expect(current().quiet.enabled).toBe(false);
+    expect(current().quiet).toEqual({ enabled: true, start: "22:00", end: "07:00" });
     expect(current().prefs.quietHours.enabled).toBe(false);
+    expect(current().quietAutosave.state.status._tag).toBe("Failed");
+
+    const beforeRetry = requests.length;
+    current().quietAutosave.retry();
+    await waitForRender({ check: () => requests.length > beforeRetry, attempts: 50 });
+    await waitForRender({
+      check: () => current().quietAutosave.state.status._tag === "Saved",
+      attempts: 50,
+    });
+    expect(requests.at(-1)?.body).toContain(
+      '"quietHours":{"enabled":true,"start":"22:00","end":"07:00"}',
+    );
 
     current().commitQuiet({ enabled: true, start: "21:00", end: "06:00" });
     await waitForRender({ check: () => current().error === null, attempts: 50 });

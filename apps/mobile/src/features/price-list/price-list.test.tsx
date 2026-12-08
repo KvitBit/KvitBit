@@ -14,8 +14,9 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
-import { makeApiRunner } from "../../runtime/api-runtime";
+import { act, type ReactElement } from "react";
+import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import {
   buildPriceListInput,
@@ -33,6 +34,9 @@ mock.module("expo-router", () => expoRouterStandIn());
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
 const { PriceListContent } = await import("./price-list-screen");
+const { PriceListProbe } = await import("./price-list.test-probe");
+
+import type { usePriceList } from "./use-price-list";
 
 const CZK = CurrencyCode.make("CZK");
 
@@ -333,5 +337,113 @@ describe("PriceListContent", () => {
     expect(text).toContain("No items yet");
     expect(text).not.toContain("Add your first item");
     expect(text).toContain("This workspace is closed. Everything is read only.");
+  });
+});
+
+describe("usePriceList autosave", () => {
+  const root = clientRoot();
+
+  test("uses updated revision for trailing edit and keeps editor open when close flush fails", async () => {
+    const ifMatches: Array<string | null> = [];
+    let releaseFirst: (() => void) | null = null;
+    let failNext = false;
+    let rev = sampleItem.revision;
+
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        if (req.method === "GET") {
+          return Response.json([{ ...sampleItem, unitPrice: "2400", revision: rev }]);
+        }
+        if (req.method === "PUT" || req.method === "PATCH") {
+          ifMatches.push(req.headers.get("if-match"));
+          if (ifMatches.length === 1) {
+            const gate = Promise.withResolvers<void>();
+            releaseFirst = gate.resolve;
+            await gate.promise;
+          }
+          if (failNext) {
+            failNext = false;
+            return Response.json({ _tag: "Unavailable" }, { status: 503 });
+          }
+          rev += 1;
+          return Response.json({ ...sampleItem, unitPrice: "2400", revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    let hook: ReturnType<typeof usePriceList> | undefined;
+    const current = () => {
+      if (hook === undefined) throw new Error("hook not rendered");
+      return hook;
+    };
+
+    try {
+      await root.render(
+        within(
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PriceListProbe
+              api={api}
+              workspaceId={workspace.id}
+              sink={(v) => {
+                hook = v;
+              }}
+            />
+          </ApiProvider>,
+        ),
+      );
+      await act(() => {
+        current().draft.openEdit(sampleItem);
+      });
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "First Edit" }), "text");
+        current().autosave.flush();
+      });
+      await waitForRender({ check: () => releaseFirst !== null, attempts: 50 });
+
+      // Trailing edit while first PATCH is in-flight.
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Second Edit" }), "text");
+      });
+      await act(() => {
+        releaseFirst?.();
+      });
+      await waitForRender({
+        check: () => ifMatches.length === 2 && current().autosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      expect(ifMatches).toEqual(['"2"', '"3"']);
+
+      // Close while dirty when flush fails -> editor stays open.
+      failNext = true;
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Third Edit" }), "text");
+        current().draft.closeEditor();
+      });
+      await waitForRender({
+        check: () => current().autosave.state.status._tag === "Failed",
+        attempts: 50,
+      });
+      expect(current().draft.form).not.toBeNull();
+
+      // Retry succeeds, then close closes immediately.
+      await act(() => {
+        current().autosave.retry();
+      });
+      await waitForRender({
+        check: () => current().autosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      await act(() => {
+        current().draft.closeEditor();
+      });
+      await waitForRender({ check: () => current().draft.form === null, attempts: 50 });
+      expect(current().draft.form).toBeNull();
+    } finally {
+      await api.dispose();
+      server.stop(true);
+    }
   });
 });

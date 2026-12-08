@@ -140,8 +140,6 @@ function useQuietHoursAutosave({
           );
           if (result._tag === "Ok") return { _tag: "Confirmed" };
           setPrefs((p) => ({ ...p, quietHours: before }));
-          quietRef.current = before;
-          setQuiet(before);
           setError(result.error);
           return autosaveOutcomeFromError(result.error);
         }),

@@ -3,7 +3,15 @@ import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { type Dispatch, type SetStateAction, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
@@ -240,7 +248,21 @@ function usePasskeyRenameAutosave(
     }),
   });
 
+  const [pendingClose, setPendingClose] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!pendingClose) return;
+    const tag = renameAutosave.state.status._tag;
+    if (tag === "Saved" || tag === "Clean") {
+      setPendingClose(false);
+      setRenamingId(null);
+    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+      setPendingClose(false);
+    }
+  }, [pendingClose, renameAutosave.state.status._tag]);
+
   const startRename = (pk: PasskeyView) => {
+    setPendingClose(false);
     renameRef.current = { id: pk.id, text: pk.name };
     setRenamingId(pk.id);
     setRenameTextState(pk.name);
@@ -257,8 +279,8 @@ function usePasskeyRenameAutosave(
   );
 
   const finishRename = useCallback(() => {
+    setPendingClose(true);
     renameAutosave.flush();
-    setRenamingId(null);
   }, [renameAutosave]);
 
   return { renamingId, renameText, setRenameText, renameAutosave, startRename, finishRename };

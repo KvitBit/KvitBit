@@ -230,8 +230,10 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   const formRef = useRef(form);
   formRef.current = form;
   const detailRef = useRef(loadedDetail);
-  detailRef.current = loadedDetail;
+  if (loadedDetail !== null) detailRef.current = loadedDetail;
+  const createdRef = useRef<ExpenseDetailData | null>(null);
   const forceSyncRef = useRef(false);
+  const [pendingBack, setPendingBack] = useState<boolean>(false);
 
   useSyncExpenseForm(loadedDetail, mode, forceSyncRef, setForm);
 
@@ -241,10 +243,19 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
     runMutation,
     formRef,
     detailRef,
+    createdRef,
     setFieldErrors,
     setBannerError,
     workspaceSlug: workspace.slug,
   });
+
+  usePendingBackOnSettle(
+    pendingBack,
+    autosave.state.status._tag,
+    setPendingBack,
+    setMode,
+    setBannerError,
+  );
 
   const callbacks = useExpenseEditorCallbacks({
     writable,
@@ -257,6 +268,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
     setFieldErrors,
     setBannerError,
     setMode,
+    setPendingBack,
   });
 
   return {
@@ -271,6 +283,25 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   };
 }
 
+function usePendingBackOnSettle(
+  pendingBack: boolean,
+  tag: ReturnType<typeof useExpenseAutosave>["state"]["status"]["_tag"],
+  setPendingBack: (pending: boolean) => void,
+  setMode: (mode: "view" | "edit") => void,
+  setBannerError: (error: string | null) => void,
+) {
+  useEffect(() => {
+    if (!pendingBack) return;
+    if (tag === "Saved" || tag === "Clean") {
+      setPendingBack(false);
+      setMode("view");
+      setBannerError(null);
+    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+      setPendingBack(false);
+    }
+  }, [pendingBack, setBannerError, setMode, setPendingBack, tag]);
+}
+
 function useExpenseEditorCallbacks(params: {
   readonly writable: boolean;
   readonly loadedDetail: ExpenseDetailData | null;
@@ -282,6 +313,7 @@ function useExpenseEditorCallbacks(params: {
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
   readonly setBannerError: (error: string | null) => void;
   readonly setMode: (mode: "view" | "edit") => void;
+  readonly setPendingBack: (pending: boolean) => void;
 }) {
   const {
     writable,
@@ -294,6 +326,7 @@ function useExpenseEditorCallbacks(params: {
     setFieldErrors,
     setBannerError,
     setMode,
+    setPendingBack,
   } = params;
 
   const onFieldChange = useCallback(
@@ -316,9 +349,20 @@ function useExpenseEditorCallbacks(params: {
     }
     setFieldErrors({});
     setBannerError(null);
+    setPendingBack(false);
     autosave.markReloaded();
     setMode("edit");
-  }, [autosave, formRef, loadedDetail, setBannerError, setFieldErrors, setForm, setMode, writable]);
+  }, [
+    autosave,
+    formRef,
+    loadedDetail,
+    setBannerError,
+    setFieldErrors,
+    setForm,
+    setMode,
+    setPendingBack,
+    writable,
+  ]);
 
   const reloadFromServer = useCallback(() => {
     forceSyncRef.current = true;
@@ -329,10 +373,9 @@ function useExpenseEditorCallbacks(params: {
   }, [autosave, detailRemote, forceSyncRef, setBannerError, setFieldErrors]);
 
   const backFromEdit = useCallback(() => {
+    setPendingBack(true);
     autosave.flush();
-    setMode("view");
-    setBannerError(null);
-  }, [autosave, setBannerError, setMode]);
+  }, [autosave, setPendingBack]);
 
   return { onFieldChange, startEdit, reloadFromServer, backFromEdit };
 }
@@ -342,7 +385,8 @@ function useExpenseAutosave(params: {
   readonly isNew: boolean;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
   readonly formRef: { readonly current: ExpenseFormState };
-  readonly detailRef: { readonly current: ExpenseDetailData | null };
+  readonly detailRef: { current: ExpenseDetailData | null };
+  readonly createdRef: { current: ExpenseDetailData | null };
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
   readonly setBannerError: (error: string | null) => void;
   readonly workspaceSlug: WorkspaceSummary["slug"];
@@ -353,18 +397,22 @@ function useExpenseAutosave(params: {
     runMutation,
     formRef,
     detailRef,
+    createdRef,
     setFieldErrors,
     setBannerError,
     workspaceSlug,
   } = params;
   const adapter = useMemo<WriteAdapter<ExpensePayload, ExpenseDetailData | null>>(
     () => ({
-      write: (payload) =>
-        isNew
-          ? recordExpenseEffect(context, runMutation, setFieldErrors, payload)
-          : editExpenseEffect(context, detailRef.current, setFieldErrors, payload),
+      write: (payload) => {
+        if (isNew && createdRef.current === null) {
+          return recordExpenseEffect(context, runMutation, createdRef, setFieldErrors, payload);
+        }
+        const activeRef = isNew ? createdRef : detailRef;
+        return editExpenseEffect(context, activeRef, setFieldErrors, payload);
+      },
     }),
-    [context, detailRef, isNew, runMutation, setFieldErrors],
+    [context, createdRef, detailRef, isNew, runMutation, setFieldErrors],
   );
 
   return useAutosave<ExpensePayload, ExpenseDetailData | null>({
@@ -472,6 +520,7 @@ function mapExpenseFieldErrors(
 const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
   context: ExpenseActionContext,
   runMutation: ReturnType<typeof useRequestMutation>,
+  createdRef: { current: ExpenseDetailData | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
@@ -490,23 +539,26 @@ const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
   }
   const created = decodeExpenseDetail(result.value);
   if (created === null) return { _tag: "Failed", error: UiError.unexpected() };
+  createdRef.current = created;
   return { _tag: "Confirmed", value: created };
 });
 
 const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
   context: ExpenseActionContext,
-  loadedDetail: ExpenseDetailData | null,
+  detailRef: { current: ExpenseDetailData | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
   const { workspace, expenseId, api, detailRemote } = context;
-  if (expenseId === null || loadedDetail === null) {
+  const loadedDetail = detailRef.current;
+  if (loadedDetail === null) {
     return { _tag: "Failed", error: UiError.unexpected() };
   }
+  const targetId = expenseId ?? loadedDetail.id;
   const result = yield* Effect.promise(() =>
     api.run((client) =>
       client.expenses.edit({
-        params: { workspaceId: workspace.id, expenseId },
+        params: { workspaceId: workspace.id, expenseId: targetId },
         headers: ifMatchHeaders(loadedDetail.revision),
         payload,
       }),
@@ -516,6 +568,8 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
     mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
     return autosaveOutcomeFromError(result.error);
   }
+  const updated = decodeExpenseDetail(result.value);
+  if (updated !== null) detailRef.current = updated;
   detailRemote.set(result.value);
   return { _tag: "Confirmed", value: null };
 });

@@ -610,17 +610,20 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
     if (view.issues.length > 0) draft.setServerIssues(view.issues);
     return autosaveOutcomeFromError(result.error);
   }
-  applySavedPriceListItem(result.value, rows, draft.setForm);
+  applySavedPriceListItem(result.value, rows, draft);
   return { _tag: "Confirmed" };
 });
 
 function applySavedPriceListItem(
   value: Parameters<typeof parsePriceListItem>[0],
   { itemsRemote, optimisticRef, setOptimistic }: PriceListMutationContext["rows"],
-  setForm: PriceListMutationContext["draft"]["setForm"],
+  { formRef, setForm }: Pick<PriceListMutationContext["draft"], "formRef" | "setForm">,
 ) {
   const saved = parsePriceListItem(value);
   if (saved !== null) {
+    if (formRef.current !== null && formRef.current.editingId === saved.id) {
+      formRef.current = { ...formRef.current, editingRevision: saved.revision };
+    }
     setForm((prev) =>
       prev !== null && prev.editingId === saved.id
         ? { ...prev, editingRevision: saved.revision }
@@ -634,6 +637,23 @@ function applySavedPriceListItem(
     optimisticRef.current = next;
   }
   itemsRemote.reload();
+}
+
+function usePendingCloseOnSettle(
+  pendingClose: boolean,
+  tag: ReturnType<typeof usePriceListAutosave>["state"]["status"]["_tag"],
+  setPendingClose: (pending: boolean) => void,
+  closeEditor: () => void,
+) {
+  useEffect(() => {
+    if (!pendingClose) return;
+    if (tag === "Saved" || tag === "Clean") {
+      setPendingClose(false);
+      closeEditor();
+    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+      setPendingClose(false);
+    }
+  }, [closeEditor, pendingClose, setPendingClose, tag]);
 }
 
 export function usePriceList({
@@ -664,8 +684,18 @@ export function usePriceList({
     [autosave, draft],
   );
 
+  const [pendingClose, setPendingClose] = useState<boolean>(false);
+
+  usePendingCloseOnSettle(
+    pendingClose,
+    autosave.state.status._tag,
+    setPendingClose,
+    draft.closeEditor,
+  );
+
   const openEdit = useCallback(
     (item: PriceListItemRecord) => {
+      setPendingClose(false);
       draft.openEdit(item);
       autosave.markReloaded();
     },
@@ -673,8 +703,13 @@ export function usePriceList({
   );
 
   const closeEditor = useCallback(() => {
-    if (draft.formRef.current?.editingId !== null) autosave.flush();
-    draft.closeEditor();
+    const current = draft.formRef.current;
+    if (current === null || current.editingId === null) {
+      draft.closeEditor();
+      return;
+    }
+    setPendingClose(true);
+    autosave.flush();
   }, [autosave, draft]);
 
   const handleReload = useCallback(() => {

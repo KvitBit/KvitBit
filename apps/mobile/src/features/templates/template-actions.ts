@@ -377,7 +377,7 @@ function useTemplateBodyAutosave(params: {
   readonly api: ApiRunner;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly templateId: TemplateId | null;
-  readonly loadedRef: { readonly current: TemplateViewData | null };
+  readonly loadedRef: { current: TemplateViewData | null };
   readonly formRef: { readonly current: TemplateFormState };
   readonly remote: TemplateActionContext["remote"];
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
@@ -401,6 +401,8 @@ function useTemplateBodyAutosave(params: {
             ),
           );
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          const updated = decodeTemplate(result.value);
+          if (updated !== null) loadedRef.current = updated;
           remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
@@ -423,7 +425,7 @@ function useTemplateScheduleAutosave(params: {
   readonly api: ApiRunner;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly templateId: TemplateId | null;
-  readonly loadedRef: { readonly current: TemplateViewData | null };
+  readonly loadedRef: { current: TemplateViewData | null };
   readonly scheduleFormRef: { readonly current: ScheduleFormState };
   readonly remote: TemplateActionContext["remote"];
 }) {
@@ -446,6 +448,8 @@ function useTemplateScheduleAutosave(params: {
             ),
           );
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          const updated = decodeTemplate(result.value);
+          if (updated !== null) loadedRef.current = updated;
           remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
