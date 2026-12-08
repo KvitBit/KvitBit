@@ -22,7 +22,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import { Failure, request } from "../../app/api";
+import { Failure, request, settle } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -277,8 +277,8 @@ const startArchive = (workspaceId: WorkspaceId, key: string) =>
   apiCommand(
     Message,
     "ReportsStartArchive",
-    request(
-      (client) => startReportExport({ client, workspaceId, key }),
+    settle(
+      startReportExport({ workspaceId, key }),
       (job): Message => Message.ReceivedArchive({ job }),
       (failure): Message => Message.FailedArchive({ failure }),
     ),

@@ -166,7 +166,8 @@ describe("Contacts over LocalStore", () => {
     const { ctx, model, command } = submitted(CONTACT_ID);
     expect(model.editor?.saving).toBe(true);
     const reply = await run(command, {
-      write: () => Effect.succeed({ _tag: "Rejected", error: Api.UiError.unexpected(500) }),
+      write: () =>
+        Effect.succeed({ _tag: "Rejected", intent: null, error: Api.UiError.unexpected(500) }),
     });
     expect(reply._tag).toBe("FailedSave");
     const failed = Contacts.update(model, reply, ctx);
