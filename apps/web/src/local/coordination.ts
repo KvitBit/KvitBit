@@ -63,7 +63,7 @@ export const browserCoordinationEnvironment = (): CoordinationEnvironment => {
 
 const StoreNoticeSchema = Schema.Struct({
   database: Schema.String,
-  store: Schema.Literals(["cache", "outbox"]),
+  store: Schema.Literals(["cache", "outbox", "session"]),
   generation: Schema.Int,
 });
 const decodeNotice = Schema.decodeUnknownOption(StoreNoticeSchema);

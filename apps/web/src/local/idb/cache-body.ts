@@ -11,6 +11,7 @@ import {
   CachedRecord,
   type CachePlan,
   CachePlanner,
+  Checkpoint,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -21,6 +22,7 @@ import { CHECKPOINT_KEY, LISTS_BY_COLLECTION, STORES } from "./schema";
 
 const decodeRecord = Schema.decodeUnknownOption(CachedRecord);
 const decodeList = Schema.decodeUnknownOption(CachedList);
+const decodeCheckpoint = Schema.decodeUnknownOption(Checkpoint);
 
 interface Ref {
   readonly collection: CachedCollection;
@@ -40,6 +42,8 @@ const touchedRecords = (plan: CachePlan): ReadonlyArray<Ref> =>
 interface Snapshot {
   readonly records: Map<string, CachedRecord>;
   readonly lists: Map<string, CachedList>;
+  /** The stored checkpoint, which `guardPlan` compares with the plan's `readAtCursor`. */
+  checkpoint: Option.Option<Checkpoint>;
 }
 
 const listKey = (list: CachedList): string => CachePlanner.recordKey(list.collection, list.key);
@@ -52,29 +56,52 @@ const writeRecords = (store: IDBObjectStore, refs: ReadonlyArray<Ref>, after: Sn
   }
 };
 
+/**
+ * Lists read in the first phase are kept or deleted as `after` says; a put list is written
+ * only if it survived (a guarded plan or a tombstone may drop it), never deleted, because a
+ * stored list of an unread collection must stay.
+ */
 const writeLists = (
   store: IDBObjectStore,
-  candidates: ReadonlyArray<CachedList>,
+  read: Snapshot,
+  puts: ReadonlyArray<CachedList>,
   after: Snapshot,
 ) => {
-  for (const list of candidates) {
+  for (const list of read.lists.values()) {
     const kept = after.lists.get(listKey(list));
     if (kept === undefined) store.delete([list.collection, list.key]);
     else store.put(kept);
+  }
+  for (const list of puts) {
+    const key = listKey(list);
+    const kept = after.lists.get(key);
+    if (kept !== undefined && !read.lists.has(key)) store.put(kept);
   }
 };
 
 const finish = (tx: IDBTransaction, plan: CachePlan, refs: ReadonlyArray<Ref>, read: Snapshot) => {
   const next = CachePlanner.applyCachePlan(
-    { records: read.records, lists: read.lists, checkpoint: Option.none() },
+    { records: read.records, lists: read.lists, checkpoint: read.checkpoint },
     plan,
   );
-  const after: Snapshot = { records: new Map(next.records), lists: new Map(next.lists) };
+  const after: Snapshot = {
+    records: new Map(next.records),
+    lists: new Map(next.lists),
+    checkpoint: next.checkpoint,
+  };
   writeRecords(tx.objectStore(STORES.records), refs, after);
-  writeLists(tx.objectStore(STORES.lists), [...read.lists.values(), ...plan.putLists], after);
+  writeLists(tx.objectStore(STORES.lists), read, plan.putLists, after);
   Option.map(plan.checkpoint, (checkpoint) =>
     tx.objectStore(STORES.meta).put(checkpoint, CHECKPOINT_KEY),
   );
+};
+
+const readCheckpoint = (tx: IDBTransaction, into: Snapshot, step: () => void) => {
+  const request = tx.objectStore(STORES.meta).get(CHECKPOINT_KEY);
+  request.onsuccess = () => {
+    into.checkpoint = decodeCheckpoint(request.result);
+    step();
+  };
 };
 
 const readRecords = (
@@ -118,18 +145,15 @@ export const commitCacheBody =
   (tx, settle) => {
     const refs = touchedRecords(plan);
     const collections = Arr.dedupe(Arr.map(plan.dropListsWith, (ref) => ref.collection));
-    const read: Snapshot = { records: new Map(), lists: new Map() };
-    let pending = refs.length + collections.length;
+    const read: Snapshot = { records: new Map(), lists: new Map(), checkpoint: Option.none() };
+    let pending = refs.length + collections.length + 1;
     const step = () => {
       pending -= 1;
       if (pending > 0) return;
       finish(tx, plan, refs, read);
       settle.ok(undefined);
     };
+    readCheckpoint(tx, read, step);
     readRecords(tx, refs, read, step);
     readLists(tx, collections, read, step);
-    if (pending === 0) {
-      pending = 1;
-      step();
-    }
   };

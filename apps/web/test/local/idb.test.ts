@@ -112,6 +112,12 @@ const planArbitrary: fc.Arbitrary<CachePlan> = fc.record({
     { maxLength: 2 },
   ),
   dropListsWith: fc.array(ref, { maxLength: 2 }),
+  readAtCursor: fc.constantFrom<Option.Option<string | null>>(
+    Option.none(),
+    Option.some(null),
+    Option.some("c1"),
+    Option.some("c2"),
+  ),
   checkpoint: fc
     .option(fc.constantFrom("c1", "c2"), { nil: undefined })
     .map((cursor) => (cursor === undefined ? Option.none() : Option.some(checkpoint(cursor)))),
@@ -185,6 +191,32 @@ describe("IndexedDB persistence: cache", () => {
     expect(result.record).toEqual(Option.none());
     expect(idsOf(result.outbox)).toEqual(["i1"]);
   });
+});
+
+test("a read whose cursor the feed has passed lands stale and keeps the stored lists", async () => {
+  const { environment } = fakeIndexedDb();
+  const result = await run(environment, (persistence) =>
+    Effect.gen(function* () {
+      const storage = yield* persistence.open(workspace);
+      yield* storage.commitCache({
+        ...emptyPlan,
+        putLists: [list("contacts", "k1", ["a"])],
+        checkpoint: Option.some(checkpoint("c2")),
+      });
+      yield* storage.commitCache({
+        ...emptyPlan,
+        putRecords: [record("contacts", "a", 3)],
+        putLists: [list("contacts", "k1", ["a", "b"])],
+        readAtCursor: Option.some("c1"),
+      });
+      return {
+        record: yield* storage.readRecord("contacts", "a"),
+        list: yield* storage.readList("contacts", "k1"),
+      };
+    }),
+  );
+  expect(Option.map(result.record, (row) => row.stale)).toEqual(Option.some(true));
+  expect(Option.map(result.list, (row) => row.ids)).toEqual(Option.some(["a"]));
 });
 
 describe("IndexedDB persistence: outbox", () => {
