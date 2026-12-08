@@ -1,10 +1,294 @@
-/** DPHKH1: placeholder builder (VetaD + VetaP only); replaced by the full form. */
+/**
+ * DPHKH1, the control statement (Kontrolní hlášení). Amounts keep two decimals and carry the
+ * full VAT on each document, not the deductible share. Sales and purchases over 10,000 CZK incl.
+ * VAT with a Czech DIČ are itemised (A4, B2); the rest is aggregated (A5, B3).
+ */
+import type { TaxExportWarning } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
+import * as Order from "effect/Order";
+import { czk } from "../compute";
+import { type EpoAmounts, type EpoParty, type EpoPurchase, type EpoSale, total } from "./ledger";
+import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model";
+import { clip, czechDicNumber } from "./party";
+import { periodAttrs } from "./period";
+import {
+  claimedAmounts,
+  claimsInput,
+  hasAmounts,
+  hasOutput,
+  hasSelfAssessed,
+  taxpayerRecord,
+} from "./vatRows";
+import { amount2, epoDate, nonZero, veta, type XmlAttr, type XmlElement } from "./xml";
 
-import type { EpoBuilder } from "./model";
-import { veta } from "./xml";
+/** §101c: documents above this CZK gross (incl. VAT) are itemised. */
+const LIMIT = BigDecimal.fromBigInt(10_000n);
 
-export const dphkh1: EpoBuilder = () => ({
-  vety: [veta("VetaD", []), veta("VetaP", [])],
-  summary: [],
-  warnings: [],
+const overLimit = (row: { readonly limitGross: BigDecimal.BigDecimal }) =>
+  BigDecimal.isGreaterThan(row.limitGross, LIMIT);
+
+const dicOf = (party: EpoParty) => czechDicNumber(party.vatId);
+
+interface Dated {
+  readonly taxPoint: string;
+  readonly label: string;
+}
+
+/** Records in tax-point order, then by document number. */
+const byTaxPoint: Order.Order<Dated> = Order.combine(
+  Order.mapInput(Order.String, (r: Dated) => r.taxPoint),
+  Order.mapInput(Order.String, (r: Dated) => r.label),
+);
+
+/** `c_evid_dd` is at most 60 characters. */
+const evidence = (label: string) => clip(label, 60) ?? label;
+
+interface Lines {
+  readonly standard: EpoAmounts;
+  readonly reduced: EpoAmounts;
+}
+
+/** `zakl_dane1`/`dan1` (21 %) and `zakl_dane2`/`dan2` (12 %). */
+const amountAttrs = (l: Lines): ReadonlyArray<XmlAttr> => [
+  ["zakl_dane1", nonZero(l.standard.base, amount2)],
+  ["dan1", nonZero(l.standard.vat, amount2)],
+  ["zakl_dane2", nonZero(l.reduced.base, amount2)],
+  ["dan2", nonZero(l.reduced.vat, amount2)],
+];
+
+/** B2/B3 amounts: what is claimed, in proportion under §75. */
+const claimedLines = (p: EpoPurchase): Lines => ({
+  standard: claimedAmounts(p.standard),
+  reduced: claimedAmounts(p.reduced),
 });
+
+const selfAssessedLines = (p: EpoPurchase): Lines => ({
+  standard: p.selfAssessedStandard,
+  reduced: p.selfAssessedReduced,
+});
+
+const sumLines = (rows: ReadonlyArray<Lines>): Lines => ({
+  standard: {
+    base: total(rows, (r) => r.standard.base),
+    vat: total(rows, (r) => r.standard.vat),
+  },
+  reduced: { base: total(rows, (r) => r.reduced.base), vat: total(rows, (r) => r.reduced.vat) },
+});
+
+const baseOf = (l: Lines) => BigDecimal.sum(l.standard.base, l.reduced.base);
+
+/** A5 / B3: one aggregate record, left out when empty. */
+const aggregate = (name: string, sum: Lines): ReadonlyArray<XmlElement> =>
+  hasAmounts(sum.standard) || hasAmounts(sum.reduced) ? [veta(name, amountAttrs(sum))] : [];
+
+const a1 = (s: EpoSale, dic: string) =>
+  veta("VetaA1", [
+    ["dic_odb", dic],
+    ["c_evid_dd", evidence(s.label)],
+    ["duzp", epoDate(s.taxPoint)],
+    ["kod_pred_pl", "4"],
+    ["zakl_dane1", amount2(s.reverseCharge)],
+  ]);
+
+/** The supplier's VAT ID only for an EU supplier; no internal id stands in for its number. */
+const a2 = (p: EpoPurchase) => {
+  const euId = p.supplier.origin === "eu" ? p.supplier.vatId : null;
+  return veta("VetaA2", [
+    ["vatid_dod", clip(euId?.number, 12)],
+    ["k_stat", euId?.country],
+    ["c_evid_dd", clip(p.supplierDocumentNumber, 60)],
+    ["dppd", epoDate(p.taxPoint)],
+    ...amountAttrs(selfAssessedLines(p)),
+  ]);
+};
+
+const a4 = (s: EpoSale, dic: string) =>
+  veta("VetaA4", [
+    ["dic_odb", dic],
+    ["c_evid_dd", evidence(s.label)],
+    ["dppd", epoDate(s.taxPoint)],
+    ["kod_rezim_pl", "0"],
+    ["zdph_44", "N"],
+    ...amountAttrs(s),
+  ]);
+
+const b1 = (p: EpoPurchase, dic: string) =>
+  veta("VetaB1", [
+    ["dic_dod", dic],
+    ["c_evid_dd", evidence(p.label)],
+    ["duzp", epoDate(p.taxPoint)],
+    ["kod_pred_pl", "4"],
+    ...amountAttrs(selfAssessedLines(p)),
+  ]);
+
+const b2 = (p: EpoPurchase, dic: string) =>
+  veta("VetaB2", [
+    ["dic_dod", dic],
+    ["c_evid_dd", evidence(p.label)],
+    ["dppd", epoDate(p.taxPoint)],
+    ["pomer", p.proportional ? "A" : "N"],
+    ["zdph_44", "N"],
+    ...amountAttrs(claimedLines(p)),
+  ]);
+
+const missingDic = (
+  row: { readonly label: string; readonly limitGross: BigDecimal.BigDecimal },
+  severity: TaxExportWarning["severity"],
+): TaxExportWarning => ({
+  code: "missing_counterparty_dic",
+  severity,
+  subject: row.label,
+  amount: czk(row.limitGross),
+});
+
+interface WithDic<A> {
+  readonly row: A;
+  readonly dic: string;
+}
+
+/** Rows whose counterparty has a Czech DIČ (`kept`), and the rest (`missing`). */
+const splitByDic = <A>(rows: ReadonlyArray<A>, party: (row: A) => EpoParty) => ({
+  kept: EffectArray.flatMap(rows, (row): ReadonlyArray<WithDic<A>> => {
+    const dic = dicOf(party(row));
+    return dic === null ? [] : [{ row, dic }];
+  }),
+  missing: EffectArray.filter(rows, (row) => dicOf(party(row)) === null),
+});
+
+const rowsOf = <A>(items: ReadonlyArray<WithDic<A>>): ReadonlyArray<A> =>
+  EffectArray.map(items, (w) => w.row);
+
+const domesticOnly = <A>(rows: ReadonlyArray<A>, party: (row: A) => EpoParty) =>
+  EffectArray.filter(rows, (row) => party(row).origin === "domestic");
+
+const buyer = (s: EpoSale) => s.buyer;
+const supplier = (p: EpoPurchase) => p.supplier;
+
+/** Itemised when over the limit with a Czech DIČ; the rest is aggregated. */
+const itemisedOrNot = (row: { readonly limitGross: BigDecimal.BigDecimal }, party: EpoParty) =>
+  overLimit(row) && dicOf(party) !== null;
+
+/** A1 (§92a issued), A4 and A5 with their DIČ warnings. */
+const salesPlan = (sales: ReadonlyArray<EpoSale>) => {
+  const reverseCharge = EffectArray.filter(
+    sales,
+    (s) => !BigDecimal.isZero(s.reverseCharge) && s.buyer.origin === "domestic",
+  );
+  const a1Rows = splitByDic(reverseCharge, buyer);
+  const taxed = EffectArray.filter(sales, hasOutput);
+  const large = splitByDic(EffectArray.filter(taxed, overLimit), buyer);
+  return {
+    a1: a1Rows.kept,
+    a4: large.kept,
+    a5: EffectArray.filter(taxed, (s) => !itemisedOrNot(s, s.buyer)),
+    warnings: [
+      ...EffectArray.map(a1Rows.missing, (s) => missingDic(s, "error")),
+      ...EffectArray.map(domesticOnly(large.missing, buyer), (s) => missingDic(s, "warning")),
+    ],
+  };
+};
+
+const missingNumber = (p: EpoPurchase): ReadonlyArray<TaxExportWarning> =>
+  p.supplierDocumentNumber === null
+    ? [{ code: "missing_supplier_document_number", severity: "warning", subject: p.label }]
+    : [];
+
+/** A2 (received from abroad), B1 (§92a received), B2 and B3 with their warnings. */
+const purchasesPlan = (purchases: ReadonlyArray<EpoPurchase>) => {
+  const selfAssessed = EffectArray.filter(purchases, hasSelfAssessed);
+  const a2Rows = EffectArray.filter(selfAssessed, (p) => p.supplier.origin !== "domestic");
+  const b1Rows = splitByDic(domesticOnly(selfAssessed, supplier), supplier);
+  const claimed = EffectArray.filter(purchases, claimsInput);
+  const large = splitByDic(EffectArray.filter(claimed, overLimit), supplier);
+  const listed = [...a2Rows, ...rowsOf(b1Rows.kept), ...rowsOf(large.kept)];
+  return {
+    a2: a2Rows,
+    b1: b1Rows.kept,
+    b2: large.kept,
+    b3: EffectArray.filter(claimed, (p) => !itemisedOrNot(p, p.supplier)),
+    warnings: [
+      ...EffectArray.flatMap(listed, missingNumber),
+      ...EffectArray.map(b1Rows.missing, (p) => missingDic(p, "error")),
+      // B3 holds only documents up to the limit: a larger claim needs the supplier's DIČ.
+      ...EffectArray.map(large.missing, (p) => missingDic(p, "error")),
+    ],
+  };
+};
+
+type SalesPlan = ReturnType<typeof salesPlan>;
+type PurchasesPlan = ReturnType<typeof purchasesPlan>;
+
+/** VetaC: the control totals of sections A and B. */
+const controlRecord = (sales: SalesPlan, purchases: PurchasesPlan): ReadonlyArray<XmlElement> => {
+  const output = sumLines([...rowsOf(sales.a4), ...sales.a5]);
+  const input = sumLines(EffectArray.map([...rowsOf(purchases.b2), ...purchases.b3], claimedLines));
+  const domesticReverse = sumLines(EffectArray.map(rowsOf(purchases.b1), selfAssessedLines));
+  const rows: ReadonlyArray<readonly [string, BigDecimal.BigDecimal]> = [
+    ["obrat23", output.standard.base],
+    ["obrat5", output.reduced.base],
+    ["pln23", input.standard.base],
+    ["pln5", input.reduced.base],
+    ["pln_rez_pren", total(rowsOf(sales.a1), (s) => s.reverseCharge)],
+    ["rez_pren23", domesticReverse.standard.base],
+    ["rez_pren5", domesticReverse.reduced.base],
+    ["celk_zd_a2", total(purchases.a2, (p) => baseOf(selfAssessedLines(p)))],
+  ];
+  return EffectArray.every(rows, ([, value]) => BigDecimal.isZero(value))
+    ? []
+    : [
+        veta(
+          "VetaC",
+          EffectArray.map(rows, ([name, value]) => [name, nonZero(value, amount2)]),
+        ),
+      ];
+};
+
+const header = (ctx: EpoContext): XmlElement =>
+  veta("VetaD", [
+    ["dokument", "KH1"],
+    ["k_uladis", "DPH"],
+    ["khdph_forma", ctx.query.filingType],
+    ...periodAttrs(ctx.query.period),
+    ["d_poddp", epoDate(ctx.filedOn)],
+  ]);
+
+const records = (sales: SalesPlan, purchases: PurchasesPlan): ReadonlyArray<XmlElement> => [
+  ...EffectArray.map(sales.a1, (w) => a1(w.row, w.dic)),
+  ...EffectArray.map(purchases.a2, a2),
+  ...EffectArray.map(sales.a4, (w) => a4(w.row, w.dic)),
+  ...aggregate("VetaA5", sumLines(sales.a5)),
+  ...EffectArray.map(purchases.b1, (w) => b1(w.row, w.dic)),
+  ...EffectArray.map(purchases.b2, (w) => b2(w.row, w.dic)),
+  ...aggregate("VetaB3", sumLines(EffectArray.map(purchases.b3, claimedLines))),
+  ...controlRecord(sales, purchases),
+];
+
+const summaryOf = (sales: SalesPlan, purchases: PurchasesPlan) => [
+  countLine("kh_a1_rows", sales.a1.length),
+  countLine("kh_a2_rows", purchases.a2.length),
+  countLine("kh_a4_rows", sales.a4.length),
+  amountLine("kh_a5_base", baseOf(sumLines(sales.a5))),
+  countLine("kh_b1_rows", purchases.b1.length),
+  countLine("kh_b2_rows", purchases.b2.length),
+  amountLine("kh_b3_base", baseOf(sumLines(EffectArray.map(purchases.b3, claimedLines)))),
+];
+
+/** One reminder that `kod_pred_pl` was set to 4 (construction work) on every A1/B1 record. */
+const codeAssumed = (
+  sales: SalesPlan,
+  purchases: PurchasesPlan,
+): ReadonlyArray<TaxExportWarning> =>
+  sales.a1.length + purchases.b1.length > 0
+    ? [{ code: "reverse_charge_code_assumed", severity: "warning" }]
+    : [];
+
+export const dphkh1: EpoBuilder = (ctx) => {
+  const sales = salesPlan(EffectArray.sort(ctx.sales, byTaxPoint));
+  const purchases = purchasesPlan(EffectArray.sort(ctx.purchases, byTaxPoint));
+  return {
+    vety: [header(ctx), taxpayerRecord(ctx), ...records(sales, purchases)],
+    summary: summaryOf(sales, purchases),
+    warnings: [...sales.warnings, ...purchases.warnings, ...codeAssumed(sales, purchases)],
+  };
+};
