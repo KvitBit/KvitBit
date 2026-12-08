@@ -3,7 +3,7 @@
  * status is a response; only a request that got no response fails.
  */
 
-import { toUiError, type UiError } from "@kvitbit/ui-port/api";
+import { toUiError, UiError } from "@kvitbit/ui-port/api";
 import type { SiteRequest, SiteResponse } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
@@ -13,6 +13,7 @@ import type * as HttpBody from "effect/http/HttpBody";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 
 /** The origin `site` paths resolve against; the browser's own origin unless provided. */
 export const SiteOrigin = Context.Reference<string>("@kvitbit/web/local/remote/SiteOrigin", {
@@ -47,6 +48,9 @@ const withBody = (
   return Effect.succeed(HttpClientRequest.bodyFormData(request, form));
 };
 
+const isContractPath = (path: string): boolean =>
+  path === "/api/v1" || Str.startsWith("/api/v1/")(path) || Str.startsWith("/api/v1?")(path);
+
 /**
  * Sends the session cookie and refuses redirects on every same-origin request, keeping other fetch
  * options: a redirect must not land a POST on a login page or read a cross-origin target.
@@ -62,6 +66,10 @@ const withCredentials = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 export const makeSite = ({ http, origin }: { http: HttpClient.HttpClient; origin: string }) =>
   Effect.fn("LocalRemote.site")(function* (request: SiteRequest) {
+    // Contract writes go through the typed client and the store's guard; GET downloads may not.
+    if (request.method !== "GET" && isContractPath(request.path)) {
+      return yield* Effect.fail(UiError.unexpected());
+    }
     const url = new URL(request.path, origin);
     const base = HttpClientRequest.make(request.method)(url, {
       headers: request.headers ?? {},

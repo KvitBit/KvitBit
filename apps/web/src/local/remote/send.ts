@@ -92,17 +92,17 @@ const createDraft = Effect.fn("documents.createDraft")(function* (
   return yield* encodeBody(INTENT_SPECS["documents.createDraft"].value)(value);
 });
 
-const editDocument = Effect.fn("documents.edit")(function* (
+const editDraft = Effect.fn("documents.editDraft")(function* (
   api: KvitbitApiClient,
   intent: Intent,
   targetId: string | null,
 ) {
   const workspaceId = yield* workspaceOf(intent);
   const documentId = yield* recordOf(DocumentId, targetId);
-  const payload = yield* payloadOf(INTENT_SPECS["documents.edit"].payload, intent);
+  const payload = yield* payloadOf(INTENT_SPECS["documents.editDraft"].payload, intent);
   const params = { workspaceId, documentId };
   const value = yield* sent(api.documents.edit({ params, headers: ifMatch(intent), payload }));
-  return yield* encodeBody(INTENT_SPECS["documents.edit"].value)(value);
+  return yield* encodeBody(INTENT_SPECS["documents.editDraft"].value)(value);
 });
 
 const discardDraft = Effect.fn("documents.discardDraft")(function* (
@@ -155,7 +155,7 @@ const SENDERS = {
   "contacts.create": createContact,
   "contacts.update": updateContact,
   "documents.createDraft": createDraft,
-  "documents.edit": editDocument,
+  "documents.editDraft": editDraft,
   "documents.discardDraft": discardDraft,
   "workspace.updateSettings": updateSettings,
   "branding.updateBranding": updateBranding,
