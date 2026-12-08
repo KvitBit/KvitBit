@@ -7,8 +7,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { effectUiJsx } from "@kvitbit/effect-ui-jsx/vite";
 import tailwindcss from "@tailwindcss/vite";
+import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type Rolldown } from "vite";
 
 const brandRoot = resolve(import.meta.dirname, "../../assets/brand");
 
@@ -71,30 +72,39 @@ const brandAssets = (): Plugin => ({
  * Preloads every chunk the entry imports in stages (src/entry.ts): they download in parallel with
  * the entry, and each stage still evaluates in a task of its own.
  */
+const stageChunks = (
+  bundle: Rolldown.OutputBundle,
+  entry: Rolldown.OutputChunk,
+): ReadonlyArray<string> => {
+  const files = new Set<string>();
+  const visit = (file: string): void => {
+    const out = bundle[file];
+    if (out?.type !== "chunk" || files.has(file)) return;
+    files.add(file);
+    for (const dep of out.imports) visit(dep);
+  };
+  for (const file of entry.dynamicImports) visit(file);
+  // The entry and its static imports already load from the HTML.
+  for (const file of [entry.fileName, ...entry.imports]) files.delete(file);
+  return Array.from(files);
+};
+
 const preloadStages = (): Plugin => ({
   name: "kvitbit-preload-stages",
   apply: "build",
   transformIndexHtml: {
     order: "post",
-    handler: (html, { bundle, chunk }) => {
-      if (bundle === undefined || chunk === undefined) return html;
-      const files = new Set<string>();
-      const visit = (file: string): void => {
-        const out = bundle[file];
-        if (out?.type !== "chunk" || files.has(file)) return;
-        files.add(file);
-        for (const dep of out.imports) visit(dep);
-      };
-      for (const file of chunk.dynamicImports) visit(file);
-      // The entry and its static imports already load from the HTML.
-      for (const file of [chunk.fileName, ...chunk.imports]) files.delete(file);
-      const tags = Array.from(files, (file) => ({
-        tag: "link",
-        attrs: { rel: "modulepreload", crossorigin: true, href: `/${file}` },
-        injectTo: "head" as const,
-      }));
-      return { html, tags };
-    },
+    handler: (html, { bundle, chunk }) =>
+      bundle === undefined || chunk === undefined
+        ? html
+        : {
+            html,
+            tags: Arr.map(stageChunks(bundle, chunk), (file) => ({
+              tag: "link",
+              attrs: { rel: "modulepreload", crossorigin: true, href: `/${file}` },
+              injectTo: "head" as const,
+            })),
+          },
   },
 });
 

@@ -56,6 +56,55 @@ const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
   });
 });
 
+type BrowserApp = Effect.Success<ReturnType<typeof makeBrowserApp>>;
+type Bootstrap = Option.Option.Value<typeof state>;
+
+/** Adopts the server-rendered DOM, then defines the UI SDK elements it contains. */
+const hydrate = (
+  App: BrowserApp,
+  { flags, state: saved }: Bootstrap,
+  container: HTMLDivElement,
+  pageLoaded: Fiber.Fiber<void>,
+) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* Effect.yieldNow;
+      yield* prepareHydration(flags.prefs);
+      yield* Fiber.join(pageLoaded);
+      yield* Effect.yieldNow;
+      const root = yield* HtmlHydrate.hydrateEffect(App, flags, container, saved);
+      yield* root.adopted;
+      yield* Effect.yieldNow;
+      yield* registerUiSdk;
+    }),
+  );
+
+/** Renders a new tree when the page carries no server state. */
+const mount = Effect.fn("mount")(function* (
+  App: BrowserApp,
+  router: Router.Router,
+  container: HTMLDivElement,
+  pageLoaded: Fiber.Fiber<void>,
+) {
+  yield* registerUiSdk;
+  yield* Fiber.join(pageLoaded);
+  const prefs = yield* loadBrowserPrefs;
+  const lastWorkspace = yield* loadLastWorkspace;
+  const now = yield* Clock.currentTimeMillis;
+  document.documentElement.lang = prefs.locale;
+  return mountFresh(
+    App,
+    {
+      path: router.location().url,
+      today: utcDateAt(now),
+      prefs,
+      session: { _tag: "Unknown" },
+      lastWorkspace,
+    },
+    container,
+  );
+});
+
 const host = (pageLoaded: Fiber.Fiber<void>) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -64,38 +113,9 @@ const host = (pageLoaded: Fiber.Fiber<void>) =>
       const container = document.querySelector<HTMLDivElement>("#root");
       if (container === null) return yield* Effect.die("Missing #root for the application");
       yield* listenForRowActivation(container);
-      if (Option.isSome(state)) {
-        const { flags, state: saved } = state.value;
-        return Layer.effectDiscard(
-          Effect.gen(function* () {
-            yield* Effect.yieldNow;
-            yield* prepareHydration(flags.prefs);
-            yield* Fiber.join(pageLoaded);
-            yield* Effect.yieldNow;
-            const root = yield* HtmlHydrate.hydrateEffect(App, flags, container, saved);
-            yield* root.adopted;
-            yield* Effect.yieldNow;
-            yield* registerUiSdk;
-          }),
-        );
-      }
-      yield* registerUiSdk;
-      yield* Fiber.join(pageLoaded);
-      const prefs = yield* loadBrowserPrefs;
-      const lastWorkspace = yield* loadLastWorkspace;
-      const now = yield* Clock.currentTimeMillis;
-      document.documentElement.lang = prefs.locale;
-      return mountFresh(
-        App,
-        {
-          path: router.location().url,
-          today: utcDateAt(now),
-          prefs,
-          session: { _tag: "Unknown" },
-          lastWorkspace,
-        },
-        container,
-      );
+      return Option.isSome(state)
+        ? hydrate(App, state.value, container, pageLoaded)
+        : yield* mount(App, router, container, pageLoaded);
     }),
   );
 
