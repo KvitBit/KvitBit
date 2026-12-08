@@ -159,6 +159,37 @@ describe("FloatingTabBarView", () => {
     expect(calls).toEqual(["tab:documents"]);
   });
 
+  test("tints the Expenses badge with the error role while an upload is blocked", () => {
+    const badgeColor = (blocked: boolean) => {
+      const tree = hostTree(
+        <FloatingTabBarView
+          tabs={[
+            { route: "expenses", label: "Expenses", icon: Receipt, badge: { count: 1, blocked } },
+          ]}
+          active="expenses"
+          geometry={geometry}
+          actions={[]}
+          menuOpen={false}
+          onPressTab={() => undefined}
+          onToggleMenu={() => undefined}
+          onCloseMenu={() => undefined}
+          onPressAction={() => undefined}
+        />,
+        withProviders(ws()),
+      );
+      return Arr.findFirst(
+        findAll<{ testID?: string; style?: { backgroundColor?: string } }>(tree, "View"),
+        (v) => v.props.testID === "dock-badge",
+      ).pipe(
+        Option.flatMap((v) => Option.fromUndefinedOr(v.props.style?.backgroundColor)),
+        Option.getOrUndefined,
+      );
+    };
+    expect(badgeColor(true)).toBeDefined();
+    expect(badgeColor(false)).toBeDefined();
+    expect(badgeColor(true)).not.toBe(badgeColor(false));
+  });
+
   test("closed: shows the Create button but neither the menu nor the scrim", () => {
     const tree = view(false);
     expect(byId(tree, "create-menu-toggle")?.props.accessibilityLabel).toBe("Create");

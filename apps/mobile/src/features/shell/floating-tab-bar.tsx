@@ -179,6 +179,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
       )}
       <View
         testID="floating-tab-bar"
+        pointerEvents="box-none"
         style={[styles.row, { left: geometry.side, right: geometry.side, bottom: geometry.bottom }]}
       >
         <View
@@ -312,7 +313,7 @@ function CreateMenu({
             accessibilityRole="menuitem"
             onPress={() => onPress(action)}
             className={cn(
-              "min-h-12 flex-row items-center gap-3 px-4 active:bg-surface-container-high",
+              "min-h-12 flex-row items-center gap-3 px-4 py-2 active:bg-surface-container-high",
               index > 0 && "border-t border-outline-variant",
             )}
           >

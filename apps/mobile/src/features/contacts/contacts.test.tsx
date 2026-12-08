@@ -26,6 +26,7 @@ import { View } from "react-native";
 import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { decodeExpenseDetail } from "../expenses/model";
 import { decodeReportView } from "../reports/model";
@@ -56,7 +57,7 @@ const { TestProviders } = await import("../../testing/providers");
 const { ContactDetailScreen, ContactDetailView, ContactEditorView } = await import(
   "./contact-detail-screen"
 );
-const { ContactsListContent } = await import("./contacts-list-screen");
+const { ContactsListContent, ContactsListScreen } = await import("./contacts-list-screen");
 
 const workspace: WorkspaceSummary = {
   id: WorkspaceId.make("01937c7a-0000-7000-8000-000000000001"),
@@ -517,6 +518,37 @@ describe("ContactsListContent", () => {
       Arr.findFirst(pressables, (p) => Str.includes("Load more")(allText(p))),
     )?.props.onPress?.();
     expect(loadedMore).toBe(1);
+  });
+});
+
+describe("ContactsListScreen", () => {
+  const backLabels = (width: number) => {
+    const tree = hostTree(<ContactsListScreen />, (node) => (
+      <TestWindowDimensions.Provider value={{ width, height: 800, scale: 1, fontScale: 1 }}>
+        <TestProviders>
+          <SessionProvider>
+            <ApiProvider token={null}>
+              <WorkspaceProvider
+                workspace={workspace}
+                workspaces={[workspace]}
+                reload={() => undefined}
+              >
+                {node}
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>
+      </TestWindowDimensions.Provider>
+    ));
+    return Arr.filter(
+      findAll<{ accessibilityLabel?: string }>(tree, "Pressable"),
+      (p) => p.props.accessibilityLabel === "Back",
+    );
+  };
+
+  test("phones reach Contacts from More, so it offers Back; the wide rail lists it at top level", () => {
+    expect(backLabels(390)).toHaveLength(1);
+    expect(backLabels(1280)).toHaveLength(0);
   });
 });
 
