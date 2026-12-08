@@ -130,6 +130,8 @@ const tLocal = copy({
     icoInvalid: "Zadejte platné 8místné IČO.",
     aresFound: "Údaje načteny z ARES.",
     staleNotice: "Kontakt byl mezitím upraven. Načtěte aktuální verzi.",
+    pendingBlocksEdit:
+      "Kontakt má změny čekající na synchronizaci. Upravte ho až po jejich odeslání.",
     overrideClear: "Výchozí prostoru",
     daysUnit: "{days} dní",
     remindersDisabled: "Vypnuto",
@@ -178,6 +180,7 @@ const tLocal = copy({
     icoInvalid: "Enter a valid 8-digit Czech IČO.",
     aresFound: "Particulars loaded from ARES.",
     staleNotice: "This contact changed elsewhere. Reload to get the latest version.",
+    pendingBlocksEdit: "This contact has changes waiting to sync. Edit it after they are sent.",
     overrideClear: "Use workspace default",
     daysUnit: "{days} days",
     remindersDisabled: "Disabled",
@@ -246,6 +249,8 @@ const ContactEditor = Schema.Struct({
   emailRemBody: Schema.String,
   reminderMode: Schema.Literals(["inherit", "disabled", "custom"]),
   reminderOffsets: Schema.String,
+  /** One Idempotency-Key per create session, kept across retries of the same editor. */
+  requestKey: Schema.String,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
 });
@@ -296,6 +301,8 @@ export const Model = Schema.Struct({
   editor: Schema.NullOr(ContactEditor),
   /** Queued edits from the last list or detail read (ADR-0014 pending overlay). */
   pending: Schema.Array(PendingEdit),
+  /** Queued draft edits from the related documents read. */
+  relatedDocsPending: Schema.Array(PendingEdit),
   refreshingAres: Schema.Boolean,
   addressBook: AddressBookState,
   confirmArchive: Schema.Boolean,
@@ -327,7 +334,11 @@ export const Message = UiSchema.TaggedEnum({
 
   LoadedDetail: { seq: Schema.Int, contact: ContactRecord, pending: Schema.Array(PendingEdit) },
   FailedDetail: { seq: Schema.Int, failure: Failure },
-  LoadedRelatedDocs: { seq: Schema.Int, docs: Schema.Array(RelatedDocumentRecord) },
+  LoadedRelatedDocs: {
+    seq: Schema.Int,
+    docs: Schema.Array(RelatedDocumentRecord),
+    pending: Schema.Array(PendingEdit),
+  },
   FailedRelatedDocs: { seq: Schema.Int, failure: Failure },
   LoadedRelatedExpenses: { seq: Schema.Int, expenses: Schema.Array(ExpenseSummaryRecord) },
   FailedRelatedExpenses: { seq: Schema.Int, failure: Failure },
@@ -406,6 +417,8 @@ export type Message = typeof Message.Type;
 
 // --- Commands ------------------------------------------------------------------------------------
 
+const textQuery = (text: string) => (text === "" ? undefined : { text });
+
 const loadListCommand = (
   workspaceId: string,
   seq: number,
@@ -419,10 +432,7 @@ const loadListCommand = (
       {
         collection: "contacts",
         workspaceId: WorkspaceId.make(workspaceId),
-        query: {
-          ...(Str.trim(text) === "" ? undefined : { text: Str.trim(text) }),
-          ...(role === null ? undefined : { role }),
-        },
+        query: { ...textQuery(Str.trim(text)), ...(role === null ? undefined : { role }) },
       },
       (pageRes, { pending }): Message =>
         Message.LoadedList({ seq, contacts: Arr.map(pageRes.items, normalizeContact), pending }),
@@ -484,9 +494,10 @@ const loadRelatedDocsCommand = (
         workspaceId: WorkspaceId.make(workspaceId),
         query: { contact: ContactId.make(contactId), limit: 10 },
       },
-      (pageRes): Message =>
+      (pageRes, { pending }): Message =>
         Message.LoadedRelatedDocs({
           seq,
+          pending,
           docs: Arr.map(pageRes.items, (item) => {
             const r = Option.getOrUndefined(decodeRelatedDocument(item));
             return {
@@ -652,7 +663,11 @@ const saveContactCommand = (workspaceId: string, ed: ContactEditor): PageCommand
     Message,
     "ContactsSave",
     ed.id === null
-      ? queuedWrite("contacts.create", { workspaceId: ws, payload }, saveHandlers)
+      ? queuedWrite(
+          "contacts.create",
+          { workspaceId: ws, payload, requestKey: ed.requestKey },
+          saveHandlers,
+        )
       : queuedWrite(
           "contacts.update",
           { workspaceId: ws, contactId: ed.id, expectedRevision: ed.revision ?? 1, payload },
@@ -683,6 +698,7 @@ const archiveContactCommand = (workspaceId: string, contactId: string): PageComm
 const emptyEditor = (): ContactEditor => ({
   id: null,
   revision: null,
+  requestKey: newIdempotencyKey("cnt"),
   icoLookup: "",
   aresBusy: false,
   aresSeq: 0,
@@ -720,6 +736,7 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
   return {
     id: c.id,
     revision: c.revision,
+    requestKey: newIdempotencyKey("cnt"),
     icoLookup: textOrEmpty(c.ico),
     aresBusy: false,
     aresSeq: 0,
@@ -782,6 +799,7 @@ export const init: {
         relatedExpenses: Remote.idle,
         editor: null,
         pending: [],
+        relatedDocsPending: [],
         refreshingAres: false,
         addressBook: initialAddressBook,
         confirmArchive: false,
@@ -805,6 +823,7 @@ export const init: {
         relatedExpenses: Remote.idle,
         editor: emptyEditor(),
         pending: [],
+        relatedDocsPending: [],
         refreshingAres: false,
         addressBook: initialAddressBook,
         confirmArchive: false,
@@ -828,6 +847,7 @@ export const init: {
       relatedExpenses,
       editor: null,
       pending: [],
+      relatedDocsPending: [],
       refreshingAres: false,
       addressBook: initialAddressBook,
       confirmArchive: false,
@@ -846,11 +866,22 @@ export const init: {
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+/** `Remote.succeed` returns the same value when it drops a stale reply; its pending goes too. */
+const answered = <A,>(before: Remote.Remote<A>, after: Remote.Remote<A>): boolean =>
+  after !== before;
+
+/** A contact with queued edits: another full-payload save would overwrite them unchecked. */
+const hasPendingEdits = (model: Model, contactId: string): boolean =>
+  pendingFor(model.pending, contactId).length > 0;
+
 const contactListHandlers = (model: Model, wsId: string | undefined) =>
   ({
-    LoadedList: ({ seq, contacts, pending }) => ({
-      model: { ...model, list: Remote.succeed(model.list, seq, contacts), pending },
-    }),
+    LoadedList: ({ seq, contacts, pending }) => {
+      const list = Remote.succeed(model.list, seq, contacts);
+      return {
+        model: { ...model, list, pending: answered(model.list, list) ? pending : model.pending },
+      };
+    },
 
     FailedList: ({ seq, failure }) => ({
       model: { ...model, list: Remote.fail(model.list, seq, failure) },
@@ -908,7 +939,7 @@ const contactDetailHandlers = (
         model: {
           ...model,
           detail: nextDetail,
-          pending,
+          pending: answered(model.detail, nextDetail) ? pending : model.pending,
           editor: shouldEdit ? editorFromContact(contact) : model.editor,
         },
       };
@@ -918,9 +949,18 @@ const contactDetailHandlers = (
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
 
-    LoadedRelatedDocs: ({ seq, docs }) => ({
-      model: { ...model, relatedDocs: Remote.succeed(model.relatedDocs, seq, docs) },
-    }),
+    LoadedRelatedDocs: ({ seq, docs, pending }) => {
+      const relatedDocs = Remote.succeed(model.relatedDocs, seq, docs);
+      return {
+        model: {
+          ...model,
+          relatedDocs,
+          relatedDocsPending: answered(model.relatedDocs, relatedDocs)
+            ? pending
+            : model.relatedDocsPending,
+        },
+      };
+    },
 
     FailedRelatedDocs: ({ seq, failure }) => ({
       model: { ...model, relatedDocs: Remote.fail(model.relatedDocs, seq, failure) },
@@ -949,6 +989,7 @@ const contactDetailHandlers = (
         contact === undefined ||
         contact.ico === null ||
         wsId === undefined ||
+        hasPendingEdits(model, contact.id) ||
         model.refreshingAres ||
         model.addressBook.busy
       )
@@ -1138,6 +1179,14 @@ const contactSaveHandlers = (
   ({
     SubmittedEditor: () => {
       if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
+      if (model.editor.id !== null && hasPendingEdits(model, model.editor.id)) {
+        return {
+          model: {
+            ...model,
+            editor: { ...model.editor, error: tLocal(ctx.locale, "pendingBlocksEdit") },
+          },
+        };
+      }
       if (Str.trim(model.editor.name) === "") {
         return {
           model: {
@@ -2408,6 +2457,7 @@ const viewContactDocuments = (
   tr: ReturnType<typeof translator>,
   route: Extract<Route, { _tag: "Contact" }>,
   docs: ReadonlyArray<RelatedDocumentRecord>,
+  pending: ReadonlyArray<PendingEdit>,
 ): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.detail.documents")} />
@@ -2422,17 +2472,20 @@ const viewContactDocuments = (
           {
             header: tLocal(ctx.locale, "docNumber"),
             cell: (d) => (
-              <a
-                data-row-primary="true"
-                href={href({
-                  _tag: "Document",
-                  ws: route.ws,
-                  id: DocumentId.make(d.id),
-                  tab: "preview",
-                })}
-              >
-                <Mono value={d.number ?? Str.slice(0, 8)(d.id)} />
-              </a>
+              <div class="flex flex-wrap items-center gap-2">
+                <a
+                  data-row-primary="true"
+                  href={href({
+                    _tag: "Document",
+                    ws: route.ws,
+                    id: DocumentId.make(d.id),
+                    tab: "preview",
+                  })}
+                >
+                  <Mono value={d.number ?? Str.slice(0, 8)(d.id)} />
+                </a>
+                {PendingBadge({ edits: pendingFor(pending, d.id), ...pendingLabels(ctx.locale) })}
+              </div>
             ),
           },
           {
@@ -2606,7 +2659,7 @@ const viewContactDetailHeader = (
               })}
               variant={"primary"}
             />,
-            ...(contact.ico !== null
+            ...(contact.ico !== null && !hasPendingEdits(model, contact.id)
               ? [
                   <Button
                     label={tr.t("contacts.detail.refreshAres")}
@@ -2615,15 +2668,19 @@ const viewContactDetailHeader = (
                   />,
                 ]
               : []),
-            <LinkButton
-              label={tr.t("common.action.edit")}
-              href={href({
-                _tag: "Contact",
-                ws: route.ws,
-                id: ContactId.make(contact.id),
-                mode: "edit",
-              })}
-            />,
+            ...(hasPendingEdits(model, contact.id)
+              ? []
+              : [
+                  <LinkButton
+                    label={tr.t("common.action.edit")}
+                    href={href({
+                      _tag: "Contact",
+                      ws: route.ws,
+                      id: ContactId.make(contact.id),
+                      mode: "edit",
+                    })}
+                  />,
+                ]),
             ...(!contact.archived
               ? [
                   <Button
@@ -2763,7 +2820,7 @@ const viewContactDetail = (
         {viewContactParticulars(ctx, tr, contact)}
         {viewContactBilling(contact, ctx, tr, resolvedBilling, resolvedReminders, sourceBadge)}
       </div>
-      {viewContactDocuments(ctx, tr, route, docs)}
+      {viewContactDocuments(ctx, tr, route, docs, model.relatedDocsPending)}
       {viewContactExpenses(ctx, tr, route, expenses)}
       {model.confirmArchive ? (
         <Dialog
