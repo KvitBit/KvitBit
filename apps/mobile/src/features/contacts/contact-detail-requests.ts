@@ -125,7 +125,8 @@ export function useContactRequests({
     autosave,
     editor: {
       ...save,
-      onLookupAres: () => startRegistryLookup(context, draft, lookup, services),
+      onLookupAres: () =>
+        startRegistryLookup(context, draft, lookup, services, () => autosave.markDirty("discrete")),
       onOpenContactsSearch: () => openDuplicateContact(context, services, draft.form.ico),
     },
     detail: { ...archive, ...registry },
@@ -137,10 +138,11 @@ function startRegistryLookup(
   draft: ContactDraft,
   lookup: RegistryLookup,
   services: RequestServices,
+  onApplied?: () => void,
 ) {
   return context.contactId === null
     ? createFromIco(context, draft, lookup, services)
-    : lookupRegistry(context, draft, lookup, services);
+    : lookupRegistry(context, draft, lookup, services, onApplied);
 }
 
 /** Validates the typed IČO and starts a lookup; `null` when the editor cannot look up now. */
@@ -218,6 +220,7 @@ function lookupRegistry(
   draft: ContactDraft,
   lookup: RegistryLookup,
   { api, i18n }: RequestServices,
+  onApplied?: () => void,
 ) {
   const { lookupSequence, setLookingUpAres, setAresNotice } = lookup;
   const { setForm } = draft;
@@ -232,11 +235,15 @@ function lookupRegistry(
       if (lookupSequence.current !== sequence) return;
       setLookingUpAres(false);
       if (res._tag === "Ok") {
-        setForm((prev) =>
-          Str.toUpperCase(Str.trim(prev.country)) === "CZ" && normalizeIco(prev.ico) === ico
-            ? applyRegistryToForm(prev, res.value)
-            : prev,
-        );
+        let applied = false;
+        setForm((prev) => {
+          if (Str.toUpperCase(Str.trim(prev.country)) === "CZ" && normalizeIco(prev.ico) === ico) {
+            applied = true;
+            return applyRegistryToForm(prev, res.value);
+          }
+          return prev;
+        });
+        if (applied) onApplied?.();
         setAresNotice(registrySuccessNotice(ico, res.value, i18n));
         return;
       }
@@ -297,6 +304,7 @@ function useContactAutosave(
     },
     onConfirmed: (saved) => {
       if (saved === undefined) return;
+      formRef.current = { ...formRef.current, editingRevision: saved.revision };
       context.contactRemote.set(saved);
       draft.setForm((prev) => ({ ...prev, editingRevision: saved.revision }));
     },

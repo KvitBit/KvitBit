@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { Archive, Pencil } from "lucide-react-native";
+import { useEffect } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
 import { EmptyState, IconButton, RemoteView, Screen } from "../../ui";
@@ -80,6 +81,11 @@ function WorkspaceContactDetail({
     contactRemote: data.contactRemote,
   };
   const requests = useContactRequests({ context, draft, lookup });
+  useEffect(() => {
+    if (contactId !== null && draft.restoredRegistryDraft > 0) {
+      requests.autosave.markDirty("discrete");
+    }
+  }, [contactId, draft.restoredRegistryDraft, requests.autosave]);
   const editor = contactEditorProps(data, draft, lookup, requests, contactId !== null);
 
   if (contactId === null) {

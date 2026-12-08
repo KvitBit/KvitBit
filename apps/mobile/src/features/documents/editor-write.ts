@@ -125,6 +125,7 @@ function autosaveDraftWrite(
       }
       const created = result.value;
       context.references.sourceDocRemote.set(created);
+      context.controls.savedDoc.current = created;
       context.controls.savedDraft.current = {
         draft: currentDraft,
         id: created.id,
@@ -208,12 +209,21 @@ const createDocument = Effect.fnUntraced(function* (
   return null;
 });
 
+function liveDocument(context: EditorWriteContext): DocumentView | null {
+  const saved = context.controls.savedDoc.current;
+  const original = context.references.originalDoc;
+  if (saved !== null && (original === null || saved.revision >= original.revision)) {
+    return saved;
+  }
+  return original;
+}
+
 const updateDocument = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
   intent: WriteIntent,
 ) {
-  const { originalDoc } = context.references;
+  const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return null;
   if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
@@ -248,7 +258,7 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
 ) {
-  const { originalDoc } = context.references;
+  const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return { _tag: "Confirmed" as const };
   if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
@@ -336,6 +346,7 @@ const acknowledgeWrite = Effect.fnUntraced(function* (
 ) {
   const { id, revision } = updated;
   context.references.sourceDocRemote.set(updated);
+  context.controls.savedDoc.current = updated;
   context.controls.savedDraft.current = { draft, id, revision };
   return (yield* recordWrite(context, originalId, patch, baseRevision, revision)) ? updated : null;
 });

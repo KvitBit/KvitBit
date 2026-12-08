@@ -59,9 +59,11 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
   const [draft, setDraft] = useState(initialDraft);
   const [revision, setRevision] = useState(1);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
-    if (state._tag !== "Ready") return;
+    if (state._tag !== "Ready" || hydratedRef.current) return;
+    hydratedRef.current = true;
     const parsed = parseWorkspaceView(state.value);
     const { defaults } = parsed;
     setDraft({
@@ -77,10 +79,14 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
     setErrorState(noFormError);
   }, [state]);
 
+  const resetHydration = () => {
+    hydratedRef.current = false;
+  };
+
   const updateDraft = (patch: Partial<DocumentDefaultsDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
   };
-  return { draft, updateDraft, revision, setRevision, errorState, setErrorState };
+  return { draft, updateDraft, revision, setRevision, errorState, setErrorState, resetHydration };
 }
 
 function DocumentDefaultsFields({
@@ -217,7 +223,7 @@ export function DocumentDefaultsSection() {
     ),
   );
 
-  const { draft, updateDraft, revision, setRevision, errorState, setErrorState } =
+  const { draft, updateDraft, revision, setRevision, errorState, setErrorState, resetHydration } =
     useDocumentDefaultsDraft(remote.state);
   const draftRef = useRef(draft);
   draftRef.current = draft;
@@ -250,6 +256,7 @@ export function DocumentDefaultsSection() {
     },
     validate: () => ({ valid: parseDueDays(draftRef.current.dueDays) !== null }),
     onSaved: (value) => {
+      revisionRef.current = value.revision;
       remote.set(value);
       setRevision(value.revision);
     },
@@ -266,6 +273,7 @@ export function DocumentDefaultsSection() {
   };
 
   const handleReload = () => {
+    resetHydration();
     remote.reload();
     autosave.markReloaded();
   };

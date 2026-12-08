@@ -6,7 +6,7 @@ import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { usePreventRemove } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useRemote } from "../../runtime/api-runtime";
@@ -484,8 +484,11 @@ function useAddressBookAutosave(book: AddressBookView | null, onDirty: (dirty: b
   const { workspace } = useWorkspace();
   const api = useApi();
   const payloadRef = useRef<ReturnType<typeof addressBookPayload>>(undefined);
-  const revisionRef = useRef<number>(book?.revision ?? 1);
-  if (book !== null) revisionRef.current = book.revision;
+  const bookRevision = book?.revision;
+  const revisionRef = useRef<number>(bookRevision ?? 1);
+  useEffect(() => {
+    if (bookRevision !== undefined) revisionRef.current = bookRevision;
+  }, [bookRevision]);
 
   const autosave = useAutosave<ReturnType<typeof addressBookPayload>, AddressBookView>({
     adapter: {
@@ -565,7 +568,7 @@ function AddressBookEditor({
         }
         onRemove={mutation.remove}
         removable={actions.removable !== false}
-        onDirty={actions.onDirty}
+        onDirty={book === null ? actions.onDirty : () => undefined}
       />
       {mutation.error.staleRevision && onReload !== undefined && (
         <ReloadDetails

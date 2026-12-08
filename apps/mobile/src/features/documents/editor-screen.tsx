@@ -110,6 +110,14 @@ function useDocumentEditor(props: DocumentEditorProps) {
     autosave.markDirty("text");
   }, [form.draft, isIssued, isLocked, autosave]);
 
+  const handleReload = () => {
+    controls.savedDraft.current = null;
+    controls.savedDoc.current = null;
+    form.setDraft(null);
+    references.sourceDocRemote.reload();
+    autosave.markReloaded();
+  };
+
   return {
     references,
     form,
@@ -119,6 +127,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     lines,
     writes,
     autosave,
+    handleReload,
     workspace,
     t: i18n.t,
   };
@@ -164,7 +173,12 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
       }}
       footer={
         showFooter ? (
-          <EditorFooter isIssued={isIssued} writes={editor.writes} autosave={editor.autosave} />
+          <EditorFooter
+            isIssued={isIssued}
+            writes={editor.writes}
+            autosave={editor.autosave}
+            onReload={editor.handleReload}
+          />
         ) : undefined
       }
     >
@@ -182,10 +196,12 @@ function EditorFooter({
   isIssued,
   writes: { busyMode, submit },
   autosave,
+  onReload,
 }: {
   readonly isIssued: boolean;
   readonly writes: DocumentEditor["writes"];
   readonly autosave: DocumentEditor["autosave"];
+  readonly onReload: () => void;
 }) {
   const { t } = useI18n();
   if (isIssued) {
@@ -203,7 +219,7 @@ function EditorFooter({
   }
   return (
     <>
-      <AutosaveStatus state={autosave.state} onRetry={autosave.retry} />
+      <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       <Button
         kind="filled"
         icon={Send}

@@ -1,4 +1,4 @@
-import type { ContactId, DocumentId, FxRateView } from "@kvitbit/domain/contract";
+import type { ContactId, DocumentId, DocumentView, FxRateView } from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -106,6 +106,7 @@ export function useEditorControls() {
     readonly id: DocumentId;
     readonly revision: number;
   } | null>(null);
+  const savedDoc = useRef<DocumentView | null>(null);
   const submitting = useRef(false);
   const [cnbFx, setCnbFx] = useState<FxRateView | null>(null);
   const [fxLoading, setFxLoading] = useState(false);
@@ -123,6 +124,7 @@ export function useEditorControls() {
 
   return {
     savedDraft,
+    savedDoc,
     submitting,
     cnbFx,
     setCnbFx,

@@ -53,11 +53,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
-import {
-  type AutosaveAdapterResult,
-  autosaveOutcomeFromError,
-  useAutosave,
-} from "../shared/use-autosave";
+import { autosaveOutcomeFromError, useAutosave } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -119,7 +115,7 @@ export function BrandingSection() {
                 text={errorState.banner}
                 tone="error"
                 {...(errorState.staleRevision
-                  ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
+                  ? { action: { label: t("common.action.reload"), onPress: form.onReload } }
                   : {})}
               />
             )}
@@ -140,6 +136,51 @@ export function BrandingSection() {
   );
 }
 
+function writeAccountPreferences(
+  api: ApiRunner,
+  current: {
+    readonly revision: number;
+    readonly theme: {
+      readonly mode: ThemeMode;
+      readonly style: ThemeStyle;
+      readonly contrast: ThemeContrast;
+      readonly dynamicColor: boolean;
+      readonly source: ThemeSource | null;
+    };
+  },
+  next: {
+    readonly locale?: Locale | undefined;
+    readonly mode: ThemeMode;
+    readonly style: ThemeStyle;
+    readonly contrast: ThemeContrast;
+    readonly dynamicColor: boolean;
+  },
+) {
+  return Effect.promise(() =>
+    api.run((client) =>
+      client.me.updatePreferences({
+        headers: ifMatchHeaders(current.revision),
+        payload: {
+          locale: next.locale,
+          theme: {
+            ...current.theme,
+            mode: next.mode,
+            style: next.style,
+            contrast: next.contrast,
+            dynamicColor: next.dynamicColor,
+          },
+        },
+      }),
+    ),
+  ).pipe(
+    Effect.map((result) =>
+      result._tag === "Ok"
+        ? ({ _tag: "Confirmed", value: result.value } as const)
+        : autosaveOutcomeFromError(result.error),
+    ),
+  );
+}
+
 function useSyncAccountPreferences() {
   const api = useApi();
   const { setLocale } = useI18n();
@@ -147,6 +188,9 @@ function useSyncAccountPreferences() {
   const prefsRemote = useRemote(
     useCallback((client: KvitbitApiClient) => client.me.getPreferences({}), []),
   );
+  const prefsRef = useRef(prefsRemote.state._tag === "Ready" ? prefsRemote.state.value : null);
+  syncPrefsRef(prefsRef, prefsRemote.state);
+
   const pendingRef = useRef<{
     readonly locale?: Locale | undefined;
     readonly mode: ThemeMode;
@@ -158,78 +202,75 @@ function useSyncAccountPreferences() {
   const autosave = useAutosave({
     adapter: {
       write: () => {
-        if (prefsRemote.state._tag !== "Ready") return Effect.succeed({ _tag: "Confirmed" });
-        const current = prefsRemote.state.value;
-        const next = pendingRef.current;
-        return Effect.promise(() =>
-          api.run((client) =>
-            client.me.updatePreferences({
-              headers: ifMatchHeaders(current.revision),
-              payload: {
-                locale: next.locale,
-                theme: {
-                  ...current.theme,
-                  mode: next.mode,
-                  style: next.style,
-                  contrast: next.contrast,
-                  dynamicColor: next.dynamicColor,
-                },
-              },
-            }),
-          ),
-        ).pipe(
-          Effect.map(
-            (result): AutosaveAdapterResult<typeof current> =>
-              result._tag === "Ok"
-                ? { _tag: "Confirmed", value: result.value }
-                : autosaveOutcomeFromError(result.error),
-          ),
-        );
+        const current = prefsRef.current;
+        return current === null
+          ? Effect.succeed({ _tag: "Confirmed" as const })
+          : writeAccountPreferences(api, current, pendingRef.current);
       },
     },
     getPayload: () => pendingRef.current,
     onConfirmed: (value) => {
-      if (value !== undefined) prefsRemote.set(value);
+      if (value === undefined) return;
+      prefsRef.current = value;
+      prefsRemote.set(value);
     },
   });
 
-  const syncAccountPreferences = (patch: {
-    readonly locale?: Locale;
-    readonly mode?: ThemeMode;
-    readonly style?: ThemeStyle;
-    readonly contrast?: ThemeContrast;
-    readonly dynamicColor?: boolean;
-  }) => {
-    const nextPref = {
-      ...appTheme.preference,
-      mode: patch.mode ?? appTheme.preference.mode,
-      style: patch.style ?? appTheme.preference.style,
-      contrast: patch.contrast ?? appTheme.preference.contrast,
-      dynamicColor: patch.dynamicColor ?? appTheme.preference.dynamicColor,
-    };
-    if (
-      patch.mode !== undefined ||
-      patch.style !== undefined ||
-      patch.contrast !== undefined ||
-      patch.dynamicColor !== undefined
-    ) {
-      appTheme.setPreference(nextPref);
-    }
-    if (patch.locale !== undefined) {
-      setLocale(patch.locale);
-    }
+  const syncAccountPreferences = (patch: AccountPreferencePatch) => {
+    const nextPref = applyLocalPreferencePatch(appTheme, setLocale, patch);
     pendingRef.current = { ...nextPref, locale: patch.locale ?? pendingRef.current.locale };
-    if (prefsRemote.state._tag === "Ready") {
-      autosave.markDirty("discrete");
-    }
+    if (prefsRef.current !== null) autosave.markDirty("discrete");
   };
 
   const onReload = () => {
+    prefsRef.current = null;
     prefsRemote.reload();
     autosave.markReloaded();
   };
 
   return { syncAccountPreferences, autosave, onReload };
+}
+
+interface AccountPreferencePatch {
+  readonly locale?: Locale;
+  readonly mode?: ThemeMode;
+  readonly style?: ThemeStyle;
+  readonly contrast?: ThemeContrast;
+  readonly dynamicColor?: boolean;
+}
+
+function syncPrefsRef<T extends { readonly revision: number }>(
+  ref: { current: T | null },
+  state: RemoteHandle<T>["state"],
+) {
+  if (state._tag !== "Ready") return;
+  if (ref.current === null || state.value.revision > ref.current.revision) {
+    ref.current = state.value;
+  }
+}
+
+function applyLocalPreferencePatch(
+  appTheme: ReturnType<typeof useAppTheme>,
+  setLocale: (locale: Locale) => void,
+  patch: AccountPreferencePatch,
+) {
+  const nextPref = {
+    ...appTheme.preference,
+    mode: patch.mode ?? appTheme.preference.mode,
+    style: patch.style ?? appTheme.preference.style,
+    contrast: patch.contrast ?? appTheme.preference.contrast,
+    dynamicColor: patch.dynamicColor ?? appTheme.preference.dynamicColor,
+  };
+  if (
+    patch.mode !== undefined ||
+    patch.style !== undefined ||
+    patch.contrast !== undefined ||
+    patch.dynamicColor !== undefined
+  ) {
+    appTheme.setPreference(nextPref);
+  }
+  if (patch.locale !== undefined) setLocale(patch.locale);
+  return nextPref;
 }
 
 function PersonalAppearanceSection() {
@@ -324,9 +365,11 @@ function useBrandingForm(
   const [revision, setRevision] = useState<number>(1);
   const stateRef = useRef({ pdfTemplate, accentColor, footerText, themeSource, revision });
   stateRef.current = { pdfTemplate, accentColor, footerText, themeSource, revision };
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
+    if (remote.state._tag !== "Ready" || hydratedRef.current) return;
+    hydratedRef.current = true;
     const b = remote.state.value;
     setPdfTemplateState(b.pdfTemplate);
     setAccentColorState(b.accentColor);
@@ -380,6 +423,7 @@ function useBrandingForm(
     setCustomSeed,
     autosave,
     onReload: () => {
+      hydratedRef.current = false;
       remote.reload();
       autosave.markReloaded();
     },
@@ -397,7 +441,7 @@ function useBrandingAutosave({
   readonly workspaceId: WorkspaceId;
   readonly editable: boolean;
   readonly stateRef: {
-    readonly current: {
+    current: {
       readonly pdfTemplate: PdfTemplate;
       readonly accentColor: string;
       readonly footerText: string;
@@ -436,6 +480,7 @@ function useBrandingAutosave({
     },
     onConfirmed: (value) => {
       if (value === undefined) return;
+      stateRef.current = { ...stateRef.current, revision: value.revision };
       remote.set(value);
       setRevision(value.revision);
     },

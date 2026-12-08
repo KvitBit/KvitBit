@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
-import { Banner, Button, Card, RemoteView, Section, Text, TextField, useOverlay } from "../../ui";
+import { Banner, Button, Card, RemoteView, Section, Text, TextField } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import {
@@ -49,22 +49,24 @@ export function IssuingEntitySection() {
     ),
   );
 
-  const { draft, setDraft, updateField, updateAddress } = useIssuingEntityDraft();
+  const { draft, draftRef, setDraft, updateField, updateAddress } = useIssuingEntityDraft();
   const [revision, setRevision] = useState<number>(1);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
   const ares = useAresLookup(draft, setDraft);
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
+    if (remote.state._tag !== "Ready" || hydratedRef.current) return;
+    hydratedRef.current = true;
     const parsed = parseWorkspaceView(remote.state.value);
+    draftRef.current = parsed.issuingEntity;
+    revisionRef.current = parsed.revision;
     setDraft(parsed.issuingEntity);
     setRevision(parsed.revision);
     setErrorState(noFormError);
-  }, [remote.state, setDraft]);
+  }, [remote.state, setDraft, draftRef]);
 
   const autosave = useIssuingEntityAutosave({
     workspaceId: workspace.id,
@@ -73,8 +75,9 @@ export function IssuingEntitySection() {
     revisionRef,
     setErrorState,
     onConfirmed: (value) => {
-      remote.set(value);
       const parsed = parseWorkspaceView(value);
+      revisionRef.current = parsed.revision;
+      remote.set(value);
       setRevision(parsed.revision);
       ares.reset();
       reloadWorkspaces();
@@ -92,8 +95,16 @@ export function IssuingEntitySection() {
   };
 
   const handleReload = () => {
+    hydratedRef.current = false;
     remote.reload();
     autosave.markReloaded();
+  };
+
+  const handleApplyAres = () => {
+    const applied = ares.apply();
+    if (applied !== null) draftRef.current = applied;
+    if (editable) autosave.commitNow();
+    return applied;
   };
 
   return (
@@ -104,13 +115,7 @@ export function IssuingEntitySection() {
           editable={editable}
           errorState={errorState}
           autosave={autosave}
-          ares={{
-            ...ares,
-            apply: () => {
-              ares.apply();
-              if (editable) autosave.commitNow();
-            },
-          }}
+          ares={{ ...ares, apply: handleApplyAres }}
           updateField={handleUpdateField}
           updateAddress={handleUpdateAddress}
           onReload={handleReload}
@@ -166,12 +171,26 @@ type UpdateIssuingEntityAddress = (key: keyof IssuingEntityData["address"], valu
 
 function useIssuingEntityDraft() {
   const [draft, setDraft] = useState<IssuingEntityData | null>(null);
+  const draftRef = useRef<IssuingEntityData | null>(null);
+  draftRef.current = draft;
 
   const updateField: UpdateIssuingEntityField = (key, value) => {
+    if (draftRef.current !== null) {
+      draftRef.current = { ...draftRef.current, [key]: value };
+    }
     setDraft((prev) => (prev === null ? prev : { ...prev, [key]: value }));
   };
 
   const updateAddress: UpdateIssuingEntityAddress = (key, value) => {
+    if (draftRef.current !== null) {
+      const pasted = applyAddressInputChange(draftRef.current.address, key, value, {
+        defaultCountry: "CZ",
+      });
+      draftRef.current = {
+        ...draftRef.current,
+        address: pasted ?? { ...draftRef.current.address, [key]: value },
+      };
+    }
     setDraft((prev) => {
       if (prev === null) return prev;
       const pasted = applyAddressInputChange(prev.address, key, value, { defaultCountry: "CZ" });
@@ -182,7 +201,7 @@ function useIssuingEntityDraft() {
     });
   };
 
-  return { draft, setDraft, updateField, updateAddress };
+  return { draft, draftRef, setDraft, updateField, updateAddress };
 }
 
 function IssuingEntityForm({
@@ -231,6 +250,7 @@ function IssuingEntityForm({
         editable={editable}
         errorState={errorState}
         ares={ares}
+        onBlur={autosave.flush}
         onChange={(value) => {
           updateField("ico", value);
           ares.editIco(value);
@@ -245,6 +265,7 @@ function IssuingEntityForm({
             disabled={readOnly}
             error={fieldErrorText(errorState, ["name"], i18n)}
             onChangeText={(value) => updateField("name", value)}
+            onBlur={autosave.flush}
           />
           <TextField
             label={t("common.field.dic")}
@@ -252,6 +273,7 @@ function IssuingEntityForm({
             disabled={readOnly}
             error={fieldErrorText(errorState, ["dic"], i18n)}
             onChangeText={(value) => updateField("dic", value)}
+            onBlur={autosave.flush}
           />
           <TextField
             label={t("settings.issuingEntity.registerEntry")}
@@ -261,6 +283,7 @@ function IssuingEntityForm({
             multiline
             error={fieldErrorText(errorState, ["registerEntry"], i18n)}
             onChangeText={(value) => updateField("registerEntry", value)}
+            onBlur={autosave.flush}
           />
         </Card>
       </Section>
@@ -270,6 +293,7 @@ function IssuingEntityForm({
         readOnly={readOnly}
         errorState={errorState}
         updateAddress={updateAddress}
+        onBlur={autosave.flush}
       />
 
       <Section
@@ -291,6 +315,7 @@ function IssuingEntityForm({
             autoCapitalize="none"
             error={fieldErrorText(errorState, ["email"], i18n)}
             onChangeText={(value) => updateField("email", value)}
+            onBlur={autosave.flush}
           />
           <TextField
             label={t("common.field.phone")}
@@ -299,6 +324,7 @@ function IssuingEntityForm({
             keyboardType="phone-pad"
             error={fieldErrorText(errorState, ["phone"], i18n)}
             onChangeText={(value) => updateField("phone", value)}
+            onBlur={autosave.flush}
           />
           <TextField
             label={t("common.field.website")}
@@ -307,6 +333,7 @@ function IssuingEntityForm({
             autoCapitalize="none"
             error={fieldErrorText(errorState, ["web"], i18n)}
             onChangeText={(value) => updateField("web", value)}
+            onBlur={autosave.flush}
           />
         </Card>
       </Section>
@@ -323,11 +350,13 @@ function IssuingEntityAddressSection({
   readOnly,
   errorState,
   updateAddress,
+  onBlur,
 }: {
   address: IssuingEntityData["address"];
   readOnly: boolean;
   errorState: FormErrorState;
   updateAddress: UpdateIssuingEntityAddress;
+  onBlur: () => void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -340,6 +369,7 @@ function IssuingEntityAddressSection({
           disabled={readOnly}
           error={fieldErrorText(errorState, ["address", "street"], i18n)}
           onChangeText={(value) => updateAddress("street", value)}
+          onBlur={onBlur}
         />
         <TextField
           label={t("common.field.city")}
@@ -347,6 +377,7 @@ function IssuingEntityAddressSection({
           disabled={readOnly}
           error={fieldErrorText(errorState, ["address", "city"], i18n)}
           onChangeText={(value) => updateAddress("city", value)}
+          onBlur={onBlur}
         />
         <TextField
           label={t("common.field.postalCode")}
@@ -354,6 +385,7 @@ function IssuingEntityAddressSection({
           disabled={readOnly}
           error={fieldErrorText(errorState, ["address", "postalCode"], i18n)}
           onChangeText={(value) => updateAddress("postalCode", value)}
+          onBlur={onBlur}
         />
         <TextField
           label={t("common.field.country")}
@@ -362,6 +394,7 @@ function IssuingEntityAddressSection({
           autoCapitalize="characters"
           error={fieldErrorText(errorState, ["address", "country"], i18n)}
           onChangeText={(value) => updateAddress("country", value)}
+          onBlur={onBlur}
         />
       </Card>
     </Section>
@@ -374,12 +407,14 @@ function AresLookupCard({
   errorState,
   ares,
   onChange,
+  onBlur,
 }: {
   ico: string;
   editable: boolean;
   errorState: FormErrorState;
   ares: ReturnType<typeof useAresLookup>;
   onChange: (value: string) => void;
+  onBlur: () => void;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -393,6 +428,7 @@ function AresLookupCard({
           keyboardType="number-pad"
           error={fieldErrorText(errorState, ["ico"], i18n)}
           onChangeText={onChange}
+          onBlur={onBlur}
         />
         {editable && (
           <View className="flex-row flex-wrap items-center gap-2">
@@ -548,8 +584,6 @@ function useAresLookup(
   setDraft: (draft: IssuingEntityData) => void,
 ) {
   const api = useApi();
-  const overlay = useOverlay();
-  const { local } = useI18n();
   const [ares, setAres] = useState<AresLookupState>(aresIdle);
 
   const handleAresLookup = Effect.fn("issuing-entity-section.handleAresLookup")(function* () {
@@ -566,20 +600,12 @@ function useAresLookup(
     });
   });
 
-  const handleApplyAres = () => {
-    if (draft === null || ares._tag !== "Found") return;
-    setDraft(applyAresResult(draft, ares.result));
+  const handleApplyAres = (): IssuingEntityData | null => {
+    if (draft === null || ares._tag !== "Found") return null;
+    const applied = applyAresResult(draft, ares.result);
+    setDraft(applied);
     setAres({ _tag: "Applied", ico: ares.ico });
-    overlay.toast(
-      local({
-        cs: "Údaje z ARES připraveny k uložení.",
-        en: "ARES details applied. Save to persist.",
-        pl: "Dane z ARES są gotowe do zapisania.",
-        sk: "Údaje z ARES sú pripravené na uloženie.",
-        uk: "Дані з ARES готові до збереження.",
-        vi: "Đã điền thông tin từ ARES. Hãy lưu để áp dụng.",
-      }),
-    );
+    return applied;
   };
 
   return {

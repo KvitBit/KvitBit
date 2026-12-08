@@ -26,9 +26,11 @@ function useReminderSchedule(state: Remote<WorkspaceView, UiError>) {
   const [newOffset, setNewOffset] = useState("");
   const [revision, setRevision] = useState(1);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
-    if (state._tag !== "Ready") return;
+    if (state._tag !== "Ready" || hydratedRef.current) return;
+    hydratedRef.current = true;
     const parsed = parseWorkspaceView(state.value);
     setEnabled(parsed.reminderPolicy.enabled);
     setProformas(parsed.reminderPolicy.proformas);
@@ -36,6 +38,10 @@ function useReminderSchedule(state: Remote<WorkspaceView, UiError>) {
     setRevision(parsed.revision);
     setErrorState(noFormError);
   }, [state]);
+
+  const resetHydration = () => {
+    hydratedRef.current = false;
+  };
 
   const addOffset = () => {
     const parsed = Number.parseInt(Str.trim(newOffset), 10);
@@ -61,6 +67,7 @@ function useReminderSchedule(state: Remote<WorkspaceView, UiError>) {
     setRevision,
     errorState,
     setErrorState,
+    resetHydration,
   };
 }
 
@@ -155,6 +162,7 @@ export function RemindersSection() {
         },
       }),
     onSaved: (value) => {
+      stateRef.current = { ...stateRef.current, revision: value.revision };
       remote.set(value);
       setRevision(value.revision);
     },
@@ -186,6 +194,7 @@ export function RemindersSection() {
   };
 
   const handleReload = () => {
+    schedule.resetHydration();
     remote.reload();
     autosave.markReloaded();
   };

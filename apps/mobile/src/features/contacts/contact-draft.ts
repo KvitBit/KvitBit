@@ -68,16 +68,7 @@ export function useContactDraft({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [staleRevision, setStaleRevision] = useState<boolean>(false);
   const [duplicateIco, setDuplicateIco] = useState<boolean>(false);
-
-  // Keep a draft and its base revision until the user explicitly reloads it.
-  useEffect(() => {
-    if (loadedRecord === null) return;
-    setForm((current) =>
-      current.editingRevision === null
-        ? (takeRegistryDraft(loadedRecord) ?? contactFormFromRecord(loadedRecord))
-        : current,
-    );
-  }, [loadedRecord]);
+  const restoredRegistryDraft = useHydrateContactForm(loadedRecord, setForm);
 
   const handleChangeForm = useCallback(
     (updater: (prev: ContactFormState) => ContactFormState) => {
@@ -134,9 +125,38 @@ export function useContactDraft({
     setStaleRevision,
     duplicateIco,
     setDuplicateIco,
+    restoredRegistryDraft,
     handleChangeForm,
     edit,
     cancel,
     reloadLatest,
   };
+}
+
+function useHydrateContactForm(
+  loadedRecord: ContactRecord | null,
+  setForm: (updater: (current: ContactFormState) => ContactFormState) => void,
+): number {
+  const [restoredCount, setRestoredCount] = useState<number>(0);
+  useEffect(() => {
+    if (loadedRecord === null) return;
+    let restored = false;
+    setForm((current) => {
+      const next = hydrateContactForm(current, loadedRecord);
+      if (next.restored) restored = true;
+      return next.form;
+    });
+    if (restored) setRestoredCount((count) => count + 1);
+  }, [loadedRecord, setForm]);
+  return restoredCount;
+}
+
+function hydrateContactForm(
+  current: ContactFormState,
+  record: ContactRecord,
+): { readonly form: ContactFormState; readonly restored: boolean } {
+  if (current.editingRevision !== null) return { form: current, restored: false };
+  const stashed = takeRegistryDraft(record);
+  if (stashed !== null) return { form: stashed, restored: true };
+  return { form: contactFormFromRecord(record), restored: false };
 }

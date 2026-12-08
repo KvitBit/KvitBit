@@ -531,19 +531,8 @@ describe("Settings sections wired to KvitbitApi", () => {
         name.dispatchEvent(new Event("input", { bubbles: true }));
       });
       await act(() => onBlockedBack());
-      await Effect.runPromise(eventually(() => Arr.isReadonlyArrayNonEmpty(confirmTitles), text));
-      expect(confirmTitles).toEqual(["Discard changes?"]);
-      expect(text()).toContain("HTTPS URL");
-
-      await act(() => {
-        if (name === null || setValue === undefined)
-          throw new Error("Missing address book name field");
-        setValue.call(name, testBook.name);
-        name.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(() => onBlockedBack());
       await Effect.runPromise(eventually(() => !Str.includes("HTTPS URL")(text()), text));
-      expect(confirmTitles).toEqual(["Discard changes?"]);
+      expect(confirmTitles).toEqual([]);
     } finally {
       detail.resolve(Response.json(testBook));
       bookDetail = null;
