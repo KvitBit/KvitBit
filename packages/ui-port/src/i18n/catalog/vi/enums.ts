@@ -174,6 +174,10 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Cơ sở tính thuế, đã làm tròn",
   "enum.taxSummary.tax": "Thuế",
   "enum.taxSummary.tax_after_credits": "Thuế sau giảm trừ",
+  "enum.taxSummary.vat_difference": "Chênh lệch so với số thuế đã biết gần nhất (dòng 66)",
+  "enum.taxSummary.sh_storno_rows": "Dòng đã hủy",
+  "enum.taxSummary.tax_difference":
+    "Chênh lệch giữa số thuế đã biết gần nhất và số thuế kê khai mới (dòng 80)",
   "enum.taxWarning.missing_taxpayer_dic":
     "Doanh nghiệp chưa có mã số thuế (DIČ). Hãy thêm trong cài đặt doanh nghiệp.",
   "enum.taxWarning.not_vat_payer":
@@ -201,6 +205,31 @@ export const enums = {
   "enum.taxWarning.flat_rate_cap_applied": "Chi phí khoán đã đạt mức trần theo luật.",
   "enum.taxWarning.incomplete_expenses": "Các khoản chi phí chưa hoàn chỉnh bị loại ra.",
   "enum.taxWarning.no_activity": "Không có gì để kê khai cho kỳ này.",
+  "enum.taxWarning.discovery_date_required": "Hãy nhập ngày phát hiện lý do nộp tờ khai này.",
+  "enum.taxWarning.discovery_date_invalid": "Ngày phát hiện lý do không được sau ngày hôm nay.",
+  "enum.taxWarning.kh_trigger_required":
+    "Hãy nhập ngày phát hiện lý do hoặc số hiệu thông báo yêu cầu của cơ quan thuế, không nhập cả hai.",
+  "enum.taxWarning.previous_filing_required":
+    "Hãy thêm các tờ khai trước mà tờ khai này điều chỉnh.",
+  "enum.taxWarning.previous_filing_invalid":
+    "Một tờ khai trước không phải là tệp EPO XML của mẫu này.",
+  "enum.taxWarning.previous_filing_mismatch":
+    "Một tờ khai trước thuộc kỳ khác hoặc người nộp thuế khác.",
+  "enum.taxWarning.previous_filing_baseline":
+    "Các tờ khai trước phải có đúng một tờ khai lần đầu hoặc điều chỉnh (với bảng kê tổng hợp là đúng một bảng kê lần đầu).",
+  "enum.taxWarning.previous_filing_duplicate": "Cùng một tờ khai trước đã được thêm hai lần.",
+  "enum.taxWarning.previous_filing_order":
+    "Hai bảng kê tổng hợp tiếp theo có cùng ngày nộp. Chúng được áp dụng theo thứ tự bạn đã thêm.",
+  "enum.taxWarning.previous_filing_manual_rows":
+    "Các dòng Kvitbit không tính được giữ nguyên từ các tờ khai trước.",
+  "enum.taxWarning.previous_filing_assessed":
+    "Cơ quan thuế có thể đã ấn định số liệu khác với số đã kê khai. Hãy đối chiếu kết quả với quyết định ấn định thuế.",
+  "enum.taxWarning.no_changes": "Tờ khai này không có thay đổi nào so với các tờ khai trước.",
+  "enum.taxWarning.last_known_tax_required": "Hãy nhập số thuế đã biết gần nhất (dòng 78).",
+  "enum.taxWarning.supplementary_reason_missing":
+    "Tờ khai bổ sung làm giảm hoặc không thay đổi số thuế phải nêu lý do (§ 141 khoản 5 Luật Quản lý thuế Séc).",
+  "enum.taxWarning.dpfo_difference_provisional":
+    "Dòng 79 và 80 sẽ thay đổi khi bạn hoàn tất tờ khai trong EPO.",
   "enum.taxWarningSeverity.error": "Lỗi",
   "enum.taxWarningSeverity.warning": "Cảnh báo",
   "enum.taxWarningSeverity.info": "Thông tin",

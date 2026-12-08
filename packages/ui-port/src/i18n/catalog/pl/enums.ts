@@ -174,6 +174,10 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Podstawa opodatkowania po zaokrągleniu",
   "enum.taxSummary.tax": "Podatek",
   "enum.taxSummary.tax_after_credits": "Podatek po ulgach",
+  "enum.taxSummary.vat_difference": "Różnica względem ostatniego znanego podatku (wiersz 66)",
+  "enum.taxSummary.sh_storno_rows": "Anulowane wiersze",
+  "enum.taxSummary.tax_difference":
+    "Różnica między ostatnim znanym a nowo wykazanym podatkiem (wiersz 80)",
   "enum.taxWarning.missing_taxpayer_dic":
     "Firma nie ma numeru VAT (DIČ). Dodaj go w ustawieniach firmy.",
   "enum.taxWarning.not_vat_payer":
@@ -199,6 +203,34 @@ export const enums = {
   "enum.taxWarning.flat_rate_cap_applied": "Wydatki ryczałtowe osiągnęły ustawowy limit.",
   "enum.taxWarning.incomplete_expenses": "Niekompletne wydatki zostały pominięte.",
   "enum.taxWarning.no_activity": "Za ten okres nie ma nic do wykazania.",
+  "enum.taxWarning.discovery_date_required":
+    "Podaj dzień, w którym stwierdzono przyczyny złożenia tej deklaracji.",
+  "enum.taxWarning.discovery_date_invalid":
+    "Dzień stwierdzenia przyczyn nie może być późniejszy niż dzisiaj.",
+  "enum.taxWarning.kh_trigger_required":
+    "Podaj albo dzień stwierdzenia przyczyn, albo numer wezwania urzędu skarbowego, nie oba naraz.",
+  "enum.taxWarning.previous_filing_required":
+    "Dodaj wcześniejsze deklaracje, które ta deklaracja koryguje.",
+  "enum.taxWarning.previous_filing_invalid":
+    "Jedna z poprzednich deklaracji nie jest plikiem EPO XML tego formularza.",
+  "enum.taxWarning.previous_filing_mismatch":
+    "Jedna z poprzednich deklaracji dotyczy innego okresu lub innego podatnika.",
+  "enum.taxWarning.previous_filing_baseline":
+    "Wśród poprzednich deklaracji musi być dokładnie jedna zwykła lub korygująca (w przypadku informacji podsumowującej – dokładnie jedna zwykła).",
+  "enum.taxWarning.previous_filing_duplicate":
+    "Ta sama poprzednia deklaracja została dodana dwa razy.",
+  "enum.taxWarning.previous_filing_order":
+    "Dwie następcze informacje podsumowujące mają tę samą datę złożenia. Zostaną uwzględnione w kolejności, w jakiej je dodano.",
+  "enum.taxWarning.previous_filing_manual_rows":
+    "Wiersze, których Kvitbit nie oblicza, są przenoszone bez zmian z poprzednich deklaracji.",
+  "enum.taxWarning.previous_filing_assessed":
+    "Urząd skarbowy mógł ustalić inne kwoty niż zadeklarowane. Porównaj wynik z ustaleniem urzędu.",
+  "enum.taxWarning.no_changes": "Ta deklaracja nie wykazuje żadnych zmian względem poprzednich.",
+  "enum.taxWarning.last_known_tax_required": "Podaj ostatni znany podatek (wiersz 78).",
+  "enum.taxWarning.supplementary_reason_missing":
+    "Deklaracja uzupełniająca, która obniża podatek lub go nie zmienia, wymaga podania przyczyn (§ 141 ust. 5 czeskiej ordynacji podatkowej).",
+  "enum.taxWarning.dpfo_difference_provisional":
+    "Wiersze 79 i 80 zmienią się po uzupełnieniu zeznania w EPO.",
   "enum.taxWarningSeverity.error": "Błąd",
   "enum.taxWarningSeverity.warning": "Ostrzeżenie",
   "enum.taxWarningSeverity.info": "Informacja",
