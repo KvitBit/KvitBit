@@ -185,7 +185,7 @@ describe("app.config.ts", () => {
     });
 
     expect(resolved.android?.package).toBe("com.kvitbit.app");
-    expect(resolved.android?.versionCode).toBe(1000);
+    expect(resolved.android?.versionCode).toBe(deriveAndroidVersionCode(appJson.expo.version));
     expect(resolved.updates?.url).toBe("https://preview.kvitbit.cz/api/mobile/updates/manifest");
     expect(resolved.updates?.codeSigningCertificate).toBeUndefined();
   });
@@ -269,7 +269,7 @@ describe("mobile-release CLI", () => {
       Option.some(
         expect.objectContaining({
           version: appJson.expo.version,
-          versionCode: 1000,
+          versionCode: deriveAndroidVersionCode(appJson.expo.version),
           apkName: `kvitbit-${appJson.expo.version}.apk`,
         }),
       ),

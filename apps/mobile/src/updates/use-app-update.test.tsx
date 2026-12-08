@@ -379,6 +379,51 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
+  test("offers the newer APK when the server has no OTA update for this native runtime", async () => {
+    const fixture = nativeFixture(null);
+    fixture.setPermission(() => Promise.resolve(true));
+    try {
+      await root.render(<Probe requirement={{ ...required, reason: "js" }} />);
+      await waitForRender({
+        check: () => appVersion.getUpgradeRequired()?.reason === "native",
+        attempts: 100,
+        label: "native requirement",
+      });
+      expect(appVersion.getUpgradeRequired()).toEqual({
+        ...required,
+        reason: "native",
+        minSupportedVersionCode: release.versionCode,
+      });
+      await waitForState("none:idle");
+      expect(fixture.calls).toEqual([]);
+      await pressUpdate();
+      await waitForRender({
+        check: () => fixture.calls.length > 0,
+        attempts: 100,
+        label: "APK install",
+      });
+      expect(fixture.calls).toEqual([["install", path]]);
+    } finally {
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+
+  test("keeps a required JS update retryable when its check fails", async () => {
+    const fixture = nativeFixture(null);
+    const check = spyOn(Updates, "checkForUpdateAsync").mockRejectedValue(new Error("offline"));
+    try {
+      await root.render(<Probe requirement={{ ...required, reason: "js" }} />);
+      await waitForState("none:error");
+      expect(appVersion.getUpgradeRequired()).toBeUndefined();
+      expect(fixture.calls).toEqual([]);
+    } finally {
+      check.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+
   test("applies the higher floor returned by a manual retry before selecting its APK", async () => {
     const fixture = nativeFixture(null, false);
     fixture.setPermission(() => Promise.resolve(true));

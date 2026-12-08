@@ -1,15 +1,14 @@
-import type { Locale } from "@kvitbit/domain/contract";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Card,
   CurrencySelect,
+  LocaleSelect,
   Section,
   SegmentedChoice,
   SwitchRow,
@@ -268,15 +267,20 @@ function SavedTermsFields({
 }: EditorDraftFields & { readonly hasSavedTerms: boolean; readonly showVat: boolean }) {
   const { t, local } = useI18n();
   const keepSaved = savedValueChoice(local);
+  const keepSavedLanguage = () => {
+    if (!isLocked) setDraft({ ...draft, language: null });
+  };
   return (
     <>
-      <SegmentedChoice
+      <LocaleSelect
         label={t("documents.editor.language")}
-        value={draft.language ?? (hasSavedTerms ? null : "keep")}
-        choices={[...(!hasSavedTerms ? [keepSaved] : []), ...localeChoices(t)]}
-        onChange={(language: Locale | "keep") => {
-          if (!isLocked) setDraft({ ...draft, language: language === "keep" ? null : language });
+        value={draft.language}
+        disabled={isLocked}
+        testID="editor-language"
+        onChange={(language) => {
+          if (!isLocked) setDraft({ ...draft, language });
         }}
+        clear={hasSavedTerms ? undefined : { label: keepSaved.label, onSelect: keepSavedLanguage }}
       />
       {showVat && (
         <VatPricingBasis

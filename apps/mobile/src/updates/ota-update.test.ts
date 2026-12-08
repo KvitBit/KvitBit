@@ -183,20 +183,37 @@ describe("reloadRequiredUpdate", () => {
     expect(reloaded).toBe(true);
   });
 
+  const requiredFailure = (updates: OtaUpdateSource) =>
+    reloadRequiredUpdate(
+      { ...updates, reloadAsync: () => Promise.reject(new Error("Must not reload")) },
+      undefined,
+    ).pipe(Effect.flip, Effect.runPromise);
+
   test("keeps the gate in place if there is no compatible OTA update", async () => {
-    const { updates } = source(
+    const { calls, updates } = source(
       () => Promise.resolve(unavailable),
       () => Promise.resolve(fetchedNothingNew),
     );
-    const exit = await Effect.runPromiseExit(
-      reloadRequiredUpdate(
-        {
-          ...updates,
-          reloadAsync: () => Promise.reject(new Error("Must not reload")),
-        },
-        undefined,
-      ),
-    );
-    expect(exit._tag).toBe("Failure");
+    expect((await requiredFailure(updates))._tag).toBe("RequiredOtaUnavailable");
+    expect(calls).toEqual({ check: 1, fetch: 0 });
   });
+
+  test("does not treat a rollback to the embedded update as the required update", async () => {
+    const { updates } = source(
+      () => Promise.resolve(rollBack),
+      () => Promise.resolve(fetchedRollBack),
+    );
+    expect((await requiredFailure(updates))._tag).toBe("RequiredOtaUnavailable");
+  });
+
+  test.each([
+    ["check", () => Promise.reject(new Error("offline")), () => Promise.resolve(fetchedNew)],
+    ["download", () => Promise.resolve(available), () => Promise.reject(new Error("offline"))],
+  ] as const)(
+    "reports a failed %s as retryable, not as a missing update",
+    async (_, check, fetch) => {
+      const { updates } = source(check, fetch);
+      expect((await requiredFailure(updates))._tag).toBe("MobileBridgeError");
+    },
+  );
 });

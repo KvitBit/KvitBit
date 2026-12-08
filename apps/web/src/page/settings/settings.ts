@@ -929,11 +929,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     | "actionFailure"
   >;
 
-// The Settings model belongs to the viewer's continuous visit to one workspace.
-export const instanceKey = ({ session, workspace, path }: PageContext): string =>
-  session._tag === "SignedIn" && workspace !== null
-    ? `settings:${encodeURIComponent(session.user.id)}:${workspace.id}:${workspace.role}:${workspace.closed}`
-    : path;
+export { instanceKey } from "./instance-key";
 
 export const subscriptions = ({ route }: PageContext) =>
   route._tag === "Settings"

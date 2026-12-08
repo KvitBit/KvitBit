@@ -33,9 +33,17 @@ import {
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
-import { localeChoices } from "../../i18n/locale-choices";
 import { navigate } from "../../navigation/routes";
-import { Badge, Button, Card, ListRow, Section, SegmentedChoice, Text } from "../../ui";
+import {
+  Badge,
+  Button,
+  Card,
+  ListRow,
+  LocaleSelect,
+  Section,
+  SegmentedChoice,
+  Text,
+} from "../../ui";
 import { type DocumentActionFlags, deliveryStatusTone } from "./badges";
 import { type ContactSnapshotView, type LineItemView, parseIssuerSnapshot } from "./codecs";
 import type { DetailActions, DetailDialog } from "./detail-actions";
@@ -253,11 +261,11 @@ function PdfActions({ doc, i18n: { t }, handlers: { handlePdf }, busyAction, pdf
           ]}
           onChange={setPdfTemplate}
         />
-        <SegmentedChoice
+        <LocaleSelect
           label={t("shared.pdfPreview.language")}
           value={pdfLanguage}
-          choices={localeChoices(t)}
           onChange={setPdfLanguage}
+          testID="detail-pdf-language"
         />
         <View className="flex-row flex-wrap gap-2">
           <Button

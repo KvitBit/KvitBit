@@ -709,3 +709,54 @@ describe("ContactDetailView & ContactEditorView", () => {
     expect(reloaded).toBe(1);
   });
 });
+
+describe("contact editor language override", () => {
+  test("the language dropdown sets a locale or clears back to the workspace default", () => {
+    const form = {
+      ...emptyContactForm(),
+      overrides: OverrideForm.set(OverrideForm.init({}), "language", "cs"),
+    };
+    const updates: Array<(prev: typeof form) => typeof form> = [];
+    const tree = hostTree(
+      <ContactEditorView
+        isNew
+        form={form}
+        onChangeForm={(update) => updates.push(update)}
+        clientErrors={{}}
+        serverIssues={[]}
+        bannerError={null}
+        staleRevision={false}
+        duplicateIco={false}
+        onReloadLatest={() => undefined}
+        onOpenContactsSearch={() => undefined}
+        onLookupAres={() => undefined}
+        lookingUpAres={false}
+        aresNotice={null}
+        onSave={() => undefined}
+        onCancel={() => undefined}
+        saving={false}
+      />,
+      within,
+    );
+    type Press = { readonly testID?: string; readonly onPress?: () => void };
+    const isTrigger = (node: ReactElement<Press>) => node.props.testID === "contact-language";
+    const field = Arr.findLast(findAll<Press>(tree, View), (view) =>
+      Arr.some(findAll<Press>(view, "Pressable"), isTrigger),
+    ).pipe(Option.getOrThrow);
+    const trigger = Arr.findFirst(findAll<Press>(field, "Pressable"), isTrigger);
+    expect(Option.map(trigger, allText)).toEqual(Option.some("Čeština"));
+    const press = (label: string) =>
+      Arr.findFirst(findAll<Press>(field, "Pressable"), (row) =>
+        Str.startsWith(label)(allText(row)),
+      )
+        .pipe(Option.getOrThrow)
+        .props.onPress?.();
+
+    press("Polski");
+    press("Workspace default");
+    const [pick, clear] = Arr.map(updates, (update) => update(form).overrides.current.language);
+    expect(pick).toBe("pl");
+    expect(clear).toBeUndefined();
+    expect(updates).toHaveLength(2);
+  });
+});

@@ -1,12 +1,17 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type { ReactElement } from "react";
-import { BackHandler } from "react-native";
+import * as React from "react";
+import { BackHandler, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
 import { clientRoot } from "../testing/client-root";
 import { allText, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
+import { SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
+import { LaunchUpdateScreen } from "./launch-update-screen";
 import { RequiredUpdateScreen } from "./required-update-screen";
+import type { UpdateActivity } from "./update-activity";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 const root = clientRoot();
@@ -88,5 +93,97 @@ describe("RequiredUpdateScreen", () => {
     expect(buttons).toHaveLength(1);
     buttons[0]?.props.onPress();
     expect(onAccept).toHaveBeenCalledTimes(1);
+  });
+});
+
+interface StyledProps {
+  readonly style?: StyleProp<ViewStyle>;
+  readonly children?: React.ReactNode;
+}
+
+const isMarkOffset = Schema.is(
+  Schema.Struct({
+    transform: Schema.Array(Schema.Struct({ translateX: Schema.Literal(SPLASH_LOADER_OFFSET_X) })),
+  }),
+);
+const isSized = Schema.is(Schema.Struct({ height: Schema.Finite }));
+const flatStyle = (style: StyleProp<ViewStyle>): ViewStyle => StyleSheet.flatten(style) ?? {};
+
+/** Flattened styles of the host views from the root down to the loader's offset view. */
+const pathToMark = (node: React.ReactNode): ViewStyle[] | undefined => {
+  if (!React.isValidElement<StyledProps>(node)) return;
+  const style = flatStyle(node.props.style);
+  if (isMarkOffset(style)) return [style];
+  for (const child of React.Children.toArray(node.props.children)) {
+    const rest = pathToMark(child);
+    if (rest !== undefined) return [style, ...rest];
+  }
+};
+
+/** Rendered heights in document order; the first is the loader's Svg, the rest viewBox units. */
+const heights = (node: React.ReactNode): readonly number[] => {
+  if (!React.isValidElement<StyledProps>(node)) return [];
+  const own = isSized(node.props) ? [node.props.height] : [];
+  return [...own, ...Arr.flatMap(React.Children.toArray(node.props.children), heights)];
+};
+
+const layoutOnly = ({ backgroundColor: _, ...layout }: ViewStyle) => layout;
+
+const states: ReadonlyArray<UpdateActivity | undefined> = [
+  undefined,
+  { kind: "idle" },
+  { kind: "working" },
+  { kind: "downloading", fraction: 0.4 },
+  { kind: "permission" },
+  { kind: "error" },
+];
+
+describe("RequiredUpdateScreen layout", () => {
+  test("pins the mark to the splash position LaunchUpdateScreen uses in every state", () => {
+    const splash = pathToMark(hostTree(<LaunchUpdateScreen />, within));
+    expect(splash).toBeDefined();
+    for (const activity of states) {
+      const tree = hostTree(
+        <RequiredUpdateScreen
+          activity={activity}
+          onAccept={() => undefined}
+          onFallback={() => undefined}
+        />,
+        within,
+      );
+      const path = pathToMark(tree) ?? [];
+      // Same chain (full-window fill, centered anchor, loader offset) with no padding,
+      // margin or scroll container that the copy below could shift.
+      expect(Arr.map(path, layoutOnly)).toEqual(Arr.map(splash ?? [], layoutOnly));
+      expect(path[0]).toMatchObject(StyleSheet.absoluteFill);
+      expect(path[1]).toMatchObject({
+        ...StyleSheet.absoluteFill,
+        alignItems: "center",
+        justifyContent: "center",
+      });
+      const offset = Arr.findFirst(findAll<StyledProps>(tree, "View"), (node) =>
+        isMarkOffset(flatStyle(node.props.style)),
+      );
+      expect(offset.pipe(Option.getOrUndefined, heights)[0]).toBe(SPLASH_MARK_HEIGHT);
+    }
+  });
+
+  test("lays copy and actions out below the mark's bottom edge, outside its anchor", () => {
+    const tree = hostTree(
+      <RequiredUpdateScreen activity={{ kind: "error" }} onAccept={() => undefined} />,
+      within,
+    );
+    const scroll = findAll<StyledProps>(tree, "ScrollView");
+    expect(scroll).toHaveLength(1);
+    expect(flatStyle(scroll[0]?.props.style)).toMatchObject({
+      position: "absolute",
+      top: "50%",
+      marginTop: SPLASH_MARK_HEIGHT / 2,
+      left: 0,
+      right: 0,
+      bottom: 0,
+    });
+    expect(pathToMark(scroll[0])).toBeUndefined();
+    expect(allText(scroll[0])).toContain("The update failed. Try again.");
   });
 });

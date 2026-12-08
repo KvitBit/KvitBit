@@ -33,7 +33,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import type { RemoteHandle } from "../../runtime/api-client-runtime";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useAppTheme, useTheme } from "../../theme/theme-provider";
@@ -43,6 +42,7 @@ import {
   Button,
   Card,
   cn,
+  LocaleSelect,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -248,10 +248,10 @@ function PersonalAppearanceSection() {
           onChange={(dynamicColor) => forkFeatureEffect(syncAccountPreferences({ dynamicColor }))}
         />
 
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("account.profile.language")}
           value={locale}
-          choices={localeChoices(t)}
+          testID="branding-language"
           onChange={(nextLocale) =>
             forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
           }
