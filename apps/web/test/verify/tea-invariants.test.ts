@@ -1031,7 +1031,13 @@ const effectFactories = new Set(["sync", "promise", "tryPromise", "gen", "suspen
 
 // ADR-0014 layer 4. Keep in step with the transport allowlist in biome.jsonc. Effect
 // callbacks get no exemption here: deferring a fetch does not move it into the adapter.
-const transportAllowlist = ["src/local/", "src/entry.ts", "src/entry-server.ts", "src/demo/"];
+const transportAllowlist = [
+  "src/local/",
+  "src/entry.ts",
+  "src/start.ts",
+  "src/entry-server.ts",
+  "src/demo/",
+];
 const transportGuarded = (path: string) =>
   Str.startsWith("src/")(path) &&
   !Arr.some(transportAllowlist, (entry) =>
@@ -1419,6 +1425,7 @@ describe("static architecture invariants", () => {
     expect(transportGuarded("src/page/records/contacts.etsx")).toBe(true);
     expect(transportGuarded("src/local/idb/database.ts")).toBe(false);
     expect(transportGuarded("src/entry.ts")).toBe(false);
+    expect(transportGuarded("src/start.ts")).toBe(false);
     expect(transportGuarded("test/local/database.test.ts")).toBe(false);
   });
 
@@ -1453,7 +1460,7 @@ describe("static architecture invariants", () => {
       sorted(transportAllowlist),
     );
     expect(sorted(pluginExclusions("./lint/no-transport-lookup.grit"))).toEqual(
-      sorted(["src/local/", "src/entry.ts", "src/entry-server.ts"]),
+      sorted(["src/local/", "src/entry.ts", "src/start.ts", "src/entry-server.ts"]),
     );
     const guarded = Arr.filter(config.overrides, ({ includes: globs }) =>
       Arr.some(globs ?? [], Str.startsWith("!apps/web/src/")),

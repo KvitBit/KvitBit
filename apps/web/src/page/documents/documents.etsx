@@ -4,19 +4,13 @@ import { Command, Subscription, UiSchema } from "@effect/ui";
  * Kind/status/settlement/overdue/search filters, badges, cursor pagination, zero-CLS loading
  * skeleton, and empty state.
  */
-import {
-  type DocumentKind,
-  DocumentSettlement,
-  DocumentStatus,
-  type WorkspaceId,
-} from "@kvitbit/domain";
+import { DocumentSettlement, DocumentStatus, type WorkspaceId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
@@ -53,6 +47,7 @@ import {
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import { canOpenImport, importHref } from "../import/access";
+import { type QueryPatch, routeWithQuery, withoutText } from "./instance-key";
 import {
   canRole,
   DocumentSummaryData,
@@ -358,26 +353,6 @@ export const init: {
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
 
-type QueryPatch = Partial<{
-  text: string | undefined;
-  status: DocumentStatus | undefined;
-  kind: DocumentKind | undefined;
-  settlement: DocumentSettlement | undefined;
-  overdue: boolean | undefined;
-}>;
-
-const routeWithQuery = (route: Route, patch: QueryPatch): Route => {
-  const filtered = EffectRecord.filter<string, string | boolean | undefined>(
-    { ...route.query, ...patch },
-    (value) => value !== undefined && value !== "" && value !== false,
-  );
-  const query = Option.getOrElse(
-    Schema.decodeOption(Route.fields.query)(filtered),
-    () => route.query,
-  );
-  return { _tag: "Documents", ws: route.ws, query };
-};
-
 const searchText = (input: string): string | undefined => Str.trim(input) || undefined;
 
 // Filters remount the page, so they carry the typed search even before its debounce fires.
@@ -387,14 +362,7 @@ const navigateWithQuery = (model: Model, patch: QueryPatch) =>
     true,
   );
 
-const withoutText = (route: Route): Route => routeWithQuery(route, { text: undefined });
-
-/**
- * Pages are keyed by path, so the search text is left out: a text-only URL change keeps the page,
- * and the search box keeps focus.
- */
-export const instanceKey = ({ route, path }: PageContext): string =>
-  route._tag === "Documents" ? href(withoutText(route)) : path;
+export { instanceKey } from "./instance-key";
 
 // The text arrives here after the page writes it to the URL, and when a link (the All tab) drops it.
 export const subscriptions = ({ route }: PageContext) =>

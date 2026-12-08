@@ -1,226 +1,310 @@
+import { Component } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
-import * as Dashboard from "../page/documents/dashboard.etsx";
-import * as DocumentDetail from "../page/documents/detail.etsx";
-import * as Documents from "../page/documents/documents.etsx";
-import * as DocumentEditor from "../page/documents/editor.etsx";
-import * as Templates from "../page/documents/templates.etsx";
-import { about } from "../page/public/about.etsx";
-import * as Android from "../page/public/android.etsx";
-import * as Auth from "../page/public/auth.etsx";
-import * as CliAuthorize from "../page/public/cliAuthorize.etsx";
-import * as Consent from "../page/public/consent.etsx";
-import { siteContact } from "../page/public/contact.etsx";
-import { docs } from "../page/public/docs.etsx";
-import * as ErrorPage from "../page/public/error.etsx";
-import * as Invitation from "../page/public/invitation.etsx";
-import * as Landing from "../page/public/landing.etsx";
-import * as Legal from "../page/public/legal.etsx";
-import * as Onboarding from "../page/public/onboarding.etsx";
-import * as Share from "../page/public/share.etsx";
-import * as Contacts from "../page/records/contacts.etsx";
-import * as Expenses from "../page/records/expenses.etsx";
-import * as PriceList from "../page/records/price-list.etsx";
-import * as Reports from "../page/records/reports.etsx";
-import * as Account from "../page/settings/account.etsx";
-import * as Settings from "../page/settings/settings";
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
+import type { LocalStore } from "@kvitbit/ui-port/local";
+import { instanceKey as documentsInstanceKey } from "../page/documents/instance-key";
+import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
+import type { Markup } from "../ui/html";
+import { EmptyState } from "../ui/kit.etsx";
+import type { RunApi } from "./commands";
+import { copy } from "./i18n";
 import type { Intent } from "./intent";
-import { definePage, type PageContext } from "./page";
+import { type Route as AppRoute, definePage, type PageContext } from "./page";
+import { RouteSkeleton } from "./route-skeleton.etsx";
 
-const LandingPage = definePage("Landing", {
-  Route: Landing.Route,
-  Model: Landing.Model,
-  Message: Landing.Message,
-  init: Landing.init,
-  update: Landing.update,
-  view: Landing.view,
-  title: Landing.title,
+// Each page loads with its own chunk on first render (SSR waits for it); the client preloads the
+// current route's page before hydrating so the server's nodes are adopted, not replaced.
+// Settings and Account subscribe to their outbox through LocalStore (ADR-0014).
+type PageRequirements = RunApi | LocalStore;
+type RoutePageComponent = Component.Lazy<PageContext, Intent, PageRequirements>;
+
+const LandingPage: RoutePageComponent = Component.lazy("Landing", () =>
+  import("../page/public/landing.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Landing", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const DocsPage: RoutePageComponent = Component.lazy("DeveloperDocs", () =>
+  import("../page/public/docs.etsx").then(({ docs }) => definePage("DeveloperDocs", docs)),
+);
+const AboutPage: RoutePageComponent = Component.lazy("About", () =>
+  import("../page/public/about.etsx").then(({ about }) => definePage("About", about)),
+);
+const SiteContactPage: RoutePageComponent = Component.lazy("SiteContact", () =>
+  import("../page/public/contact.etsx").then(({ siteContact }) =>
+    definePage("SiteContact", siteContact),
+  ),
+);
+const LegalPage: RoutePageComponent = Component.lazy("Legal", () =>
+  import("../page/public/legal.etsx").then(({ Route, Model, Message, init, update, view, title }) =>
+    definePage("Legal", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const AuthPage: RoutePageComponent = Component.lazy("Auth", () =>
+  import("../page/public/auth.etsx").then(({ Route, Model, Message, init, update, view, title }) =>
+    definePage("Auth", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const AndroidPage: RoutePageComponent = Component.lazy("Android", () =>
+  import("../page/public/android.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Android", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const SharePage: RoutePageComponent = Component.lazy("Share", () =>
+  import("../page/public/share.etsx").then(({ Route, Model, Message, init, update, view, title }) =>
+    definePage("Share", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const ConsentPage: RoutePageComponent = Component.lazy("Consent", () =>
+  import("../page/public/consent.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Consent", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const CliAuthorizePage: RoutePageComponent = Component.lazy("CliAuthorize", () =>
+  import("../page/public/cliAuthorize.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("CliAuthorize", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const InvitationPage: RoutePageComponent = Component.lazy("Invitation", () =>
+  import("../page/public/invitation.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Invitation", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const ErrorPagePage: RoutePageComponent = Component.lazy("ErrorPage", () =>
+  import("../page/public/error.etsx").then(({ Route, Model, Message, init, update, view, title }) =>
+    definePage("ErrorPage", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const OnboardingPage: RoutePageComponent = Component.lazy("Onboarding", () =>
+  import("../page/public/onboarding.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Onboarding", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const DashboardPage: RoutePageComponent = Component.lazy("Dashboard", () =>
+  import("../page/documents/dashboard.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Dashboard", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const DocumentsPage: RoutePageComponent = Component.lazy("Documents", () =>
+  import("../page/documents/documents.etsx").then(
+    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
+      definePage("Documents", { Route, Model, Message, init, update, view, title, subscriptions }),
+  ),
+);
+const DocumentEditorPage: RoutePageComponent = Component.lazy("DocumentEditor", () =>
+  import("../page/documents/editor.etsx").then(
+    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
+      definePage("DocumentEditor", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        view,
+        title,
+        subscriptions,
+      }),
+  ),
+);
+const DocumentDetailPage: RoutePageComponent = Component.lazy("DocumentDetail", () =>
+  import("../page/documents/detail.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("DocumentDetail", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const TemplatesPage: RoutePageComponent = Component.lazy("Templates", () =>
+  import("../page/documents/templates.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Templates", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const ContactsPage: RoutePageComponent = Component.lazy("Contacts", () =>
+  import("../page/records/contacts.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Contacts", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const PriceListPage: RoutePageComponent = Component.lazy("PriceList", () =>
+  import("../page/records/price-list.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("PriceList", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const ExpensesPage: RoutePageComponent = Component.lazy("Expenses", () =>
+  import("../page/records/expenses.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Expenses", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const ReportsPage: RoutePageComponent = Component.lazy("Reports", () =>
+  import("../page/records/reports.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Reports", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+const SettingsPage: RoutePageComponent = Component.lazy("Settings", () =>
+  import("../page/settings/settings").then(
+    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
+      definePage("Settings", { Route, Model, Message, init, update, view, title, subscriptions }),
+  ),
+);
+const AccountPage: RoutePageComponent = Component.lazy("Account", () =>
+  import("../page/settings/account.etsx").then(
+    ({ Route, Model, Message, init, update, view, title }) =>
+      definePage("Account", { Route, Model, Message, init, update, view, title }),
+  ),
+);
+
+const pageOf = (route: AppRoute): RoutePageComponent => {
+  switch (route._tag) {
+    case "Landing":
+      return LandingPage;
+    case "DeveloperDocs":
+      return DocsPage;
+    case "About":
+      return AboutPage;
+    case "SiteContact":
+      return SiteContactPage;
+    case "Legal":
+      return LegalPage;
+    case "SignUp":
+    case "SignIn":
+    case "CheckEmail":
+    case "AuthLink":
+    case "ResetPassword":
+      return AuthPage;
+    case "AndroidDownload":
+      return AndroidPage;
+    case "Share":
+      return SharePage;
+    case "McpConsent":
+      return ConsentPage;
+    case "CliAuthorize":
+      return CliAuthorizePage;
+    case "Invitation":
+      return InvitationPage;
+    case "Error":
+      return ErrorPagePage;
+    case "Onboarding":
+      return OnboardingPage;
+    case "Dashboard":
+      return DashboardPage;
+    case "Documents":
+      return DocumentsPage;
+    case "DocumentNew":
+    case "DocumentEdit":
+      return DocumentEditorPage;
+    case "Document":
+      return DocumentDetailPage;
+    case "Templates":
+    case "Template":
+      return TemplatesPage;
+    case "Contacts":
+    case "Contact":
+      return ContactsPage;
+    case "PriceList":
+      return PriceListPage;
+    case "Expenses":
+    case "ExpenseCapture":
+    case "Expense":
+      return ExpensesPage;
+    case "Reports":
+      return ReportsPage;
+    case "Settings":
+    case "More":
+      return SettingsPage;
+    case "Account":
+      return AccountPage;
+  }
+};
+
+/** Loads the page module for `route`; resolves once it is ready to render without a fallback. */
+export const preloadRoutePage = (route: AppRoute): Promise<void> => pageOf(route).preload();
+
+interface RoutePageOptions<Message> {
+  readonly props: PageContext;
+  readonly key: string;
+  readonly onEmit: (intent: Intent) => Message;
+  readonly fallback: (result: Component.Lazy.Result) => Markup;
+}
+
+const local = copy({
+  cs: {
+    failedTitle: "Stránku se nepodařilo načíst",
+    failedBody: "Spojení se možná přerušilo nebo vyšla nová verze Kvitbitu.",
+    reload: "Načíst znovu",
+  },
+  en: {
+    failedTitle: "This page didn't load",
+    failedBody: "The connection may have dropped, or a new version of Kvitbit was released.",
+    reload: "Reload",
+  },
+  pl: {
+    failedTitle: "Nie udało się wczytać tej strony",
+    failedBody:
+      "Połączenie mogło zostać przerwane albo pojawiła się nowa wersja aplikacji Kvitbit.",
+    reload: "Wczytaj ponownie",
+  },
+  sk: {
+    failedTitle: "Stránku sa nepodarilo načítať",
+    failedBody: "Spojenie sa možno prerušilo alebo vyšla nová verzia Kvitbitu.",
+    reload: "Načítať znova",
+  },
+  uk: {
+    failedTitle: "Не вдалося завантажити сторінку",
+    failedBody: "Можливо, з’єднання перервалося або вийшла нова версія Kvitbit.",
+    reload: "Перезавантажити",
+  },
+  vi: {
+    failedTitle: "Không tải được trang này",
+    failedBody: "Có thể kết nối đã bị gián đoạn hoặc Kvitbit vừa phát hành phiên bản mới.",
+    reload: "Tải lại",
+  },
 });
-const DocsPage = definePage("DeveloperDocs", docs);
-const AboutPage = definePage("About", about);
-const SiteContactPage = definePage("SiteContact", siteContact);
-const LegalPage = definePage("Legal", {
-  Route: Legal.Route,
-  Model: Legal.Model,
-  Message: Legal.Message,
-  init: Legal.init,
-  update: Legal.update,
-  view: Legal.view,
-  title: Legal.title,
-});
-const AuthPage = definePage("Auth", {
-  Route: Auth.Route,
-  Model: Auth.Model,
-  Message: Auth.Message,
-  init: Auth.init,
-  update: Auth.update,
-  view: Auth.view,
-  title: Auth.title,
-});
-const AndroidPage = definePage("Android", {
-  Route: Android.Route,
-  Model: Android.Model,
-  Message: Android.Message,
-  init: Android.init,
-  update: Android.update,
-  view: Android.view,
-  title: Android.title,
-});
-const SharePage = definePage("Share", {
-  Route: Share.Route,
-  Model: Share.Model,
-  Message: Share.Message,
-  init: Share.init,
-  update: Share.update,
-  view: Share.view,
-  title: Share.title,
-});
-const ConsentPage = definePage("Consent", {
-  Route: Consent.Route,
-  Model: Consent.Model,
-  Message: Consent.Message,
-  init: Consent.init,
-  update: Consent.update,
-  view: Consent.view,
-  title: Consent.title,
-});
-const CliAuthorizePage = definePage("CliAuthorize", {
-  Route: CliAuthorize.Route,
-  Model: CliAuthorize.Model,
-  Message: CliAuthorize.Message,
-  init: CliAuthorize.init,
-  update: CliAuthorize.update,
-  view: CliAuthorize.view,
-  title: CliAuthorize.title,
-});
-const InvitationPage = definePage("Invitation", {
-  Route: Invitation.Route,
-  Model: Invitation.Model,
-  Message: Invitation.Message,
-  init: Invitation.init,
-  update: Invitation.update,
-  view: Invitation.view,
-  title: Invitation.title,
-});
-const ErrorPagePage = definePage("ErrorPage", {
-  Route: ErrorPage.Route,
-  Model: ErrorPage.Model,
-  Message: ErrorPage.Message,
-  init: ErrorPage.init,
-  update: ErrorPage.update,
-  view: ErrorPage.view,
-  title: ErrorPage.title,
-});
-const OnboardingPage = definePage("Onboarding", {
-  Route: Onboarding.Route,
-  Model: Onboarding.Model,
-  Message: Onboarding.Message,
-  init: Onboarding.init,
-  update: Onboarding.update,
-  view: Onboarding.view,
-  title: Onboarding.title,
-});
-const DashboardPage = definePage("Dashboard", {
-  Route: Dashboard.Route,
-  Model: Dashboard.Model,
-  Message: Dashboard.Message,
-  init: Dashboard.init,
-  update: Dashboard.update,
-  view: Dashboard.view,
-  title: Dashboard.title,
-});
-const DocumentsPage = definePage("Documents", {
-  Route: Documents.Route,
-  Model: Documents.Model,
-  Message: Documents.Message,
-  init: Documents.init,
-  update: Documents.update,
-  view: Documents.view,
-  title: Documents.title,
-  subscriptions: Documents.subscriptions,
-});
-const DocumentEditorPage = definePage("DocumentEditor", {
-  Route: DocumentEditor.Route,
-  Model: DocumentEditor.Model,
-  Message: DocumentEditor.Message,
-  init: DocumentEditor.init,
-  update: DocumentEditor.update,
-  view: DocumentEditor.view,
-  title: DocumentEditor.title,
-  subscriptions: DocumentEditor.subscriptions,
-});
-const DocumentDetailPage = definePage("DocumentDetail", {
-  Route: DocumentDetail.Route,
-  Model: DocumentDetail.Model,
-  Message: DocumentDetail.Message,
-  init: DocumentDetail.init,
-  update: DocumentDetail.update,
-  view: DocumentDetail.view,
-  title: DocumentDetail.title,
-});
-const TemplatesPage = definePage("Templates", {
-  Route: Templates.Route,
-  Model: Templates.Model,
-  Message: Templates.Message,
-  init: Templates.init,
-  update: Templates.update,
-  view: Templates.view,
-  title: Templates.title,
-});
-const ContactsPage = definePage("Contacts", {
-  Route: Contacts.Route,
-  Model: Contacts.Model,
-  Message: Contacts.Message,
-  init: Contacts.init,
-  update: Contacts.update,
-  view: Contacts.view,
-  title: Contacts.title,
-});
-const PriceListPage = definePage("PriceList", {
-  Route: PriceList.Route,
-  Model: PriceList.Model,
-  Message: PriceList.Message,
-  init: PriceList.init,
-  update: PriceList.update,
-  view: PriceList.view,
-  title: PriceList.title,
-});
-const ExpensesPage = definePage("Expenses", {
-  Route: Expenses.Route,
-  Model: Expenses.Model,
-  Message: Expenses.Message,
-  init: Expenses.init,
-  update: Expenses.update,
-  view: Expenses.view,
-  title: Expenses.title,
-});
-const ReportsPage = definePage("Reports", {
-  Route: Reports.Route,
-  Model: Reports.Model,
-  Message: Reports.Message,
-  init: Reports.init,
-  update: Reports.update,
-  view: Reports.view,
-  title: Reports.title,
-});
-const SettingsPage = definePage("Settings", {
-  Route: Settings.Route,
-  Model: Settings.Model,
-  Message: Settings.Message,
-  init: Settings.init,
-  update: Settings.update,
-  view: Settings.view,
-  title: Settings.title,
-  subscriptions: Settings.subscriptions,
-});
-const AccountPage = definePage("Account", {
-  Route: Account.Route,
-  Model: Account.Model,
-  Message: Account.Message,
-  init: Account.init,
-  update: Account.update,
-  view: Account.view,
-  title: Account.title,
-});
+
+// A failed chunk load would otherwise leave the skeleton up for good. The link is a full page
+// load, which also picks up the chunk names of a newer deployment.
+const PageLoadFailed = ({ ctx, path }: { readonly ctx: PageContext; readonly path: string }) => (
+  <EmptyState
+    title={local(ctx.locale, "failedTitle")}
+    body={local(ctx.locale, "failedBody")}
+    action={<a href={path}>{local(ctx.locale, "reload")}</a>}
+  />
+);
+
+// Erases the page's message type to `Action`, as a JSX component call does (effect-ui-jsx
+// `comp`); JSX has no form for a lazy component, so the route switch calls it directly.
+function renderPage<Message>(
+  page: RoutePageComponent,
+  handle: Html.H<Message>,
+  options: RoutePageOptions<Message>,
+): Markup<PageRequirements>;
+function renderPage(
+  page: RoutePageComponent,
+  handle: Html.H<Action>,
+  options: RoutePageOptions<Action>,
+): Markup<PageRequirements> {
+  return page(handle, options);
+}
+
+// Settings and Documents keep their model across some path changes; every other page remounts.
+const keyOf = (ctx: PageContext, path: string): string => {
+  switch (ctx.route._tag) {
+    case "Settings":
+      return settingsInstanceKey(ctx);
+    case "Documents":
+      return documentsInstanceKey(ctx);
+    default:
+      return path;
+  }
+};
+
 export const RoutePage = <Message,>({
   ctx,
   handle,
@@ -231,67 +315,15 @@ export const RoutePage = <Message,>({
   readonly handle: Html.H<Message>;
   readonly path: string;
   readonly onIntent: (intent: Intent) => Message;
-}) => {
-  const options = { ...ctx, key: path, onEmit: onIntent };
-  switch (ctx.route._tag) {
-    case "Landing":
-      return <LandingPage handle={handle} {...options} />;
-    case "DeveloperDocs":
-      return <DocsPage handle={handle} {...options} />;
-    case "About":
-      return <AboutPage handle={handle} {...options} />;
-    case "SiteContact":
-      return <SiteContactPage handle={handle} {...options} />;
-    case "Legal":
-      return <LegalPage handle={handle} {...options} />;
-    case "SignUp":
-    case "SignIn":
-    case "CheckEmail":
-    case "AuthLink":
-    case "ResetPassword":
-      return <AuthPage handle={handle} {...options} />;
-    case "AndroidDownload":
-      return <AndroidPage handle={handle} {...options} />;
-    case "Share":
-      return <SharePage handle={handle} {...options} />;
-    case "McpConsent":
-      return <ConsentPage handle={handle} {...options} />;
-    case "CliAuthorize":
-      return <CliAuthorizePage handle={handle} {...options} />;
-    case "Invitation":
-      return <InvitationPage handle={handle} {...options} />;
-    case "Error":
-      return <ErrorPagePage handle={handle} {...options} />;
-    case "Onboarding":
-      return <OnboardingPage handle={handle} {...options} />;
-    case "Dashboard":
-      return <DashboardPage handle={handle} {...options} />;
-    case "Documents":
-      return <DocumentsPage handle={handle} {...options} key={Documents.instanceKey(ctx)} />;
-    case "DocumentNew":
-    case "DocumentEdit":
-      return <DocumentEditorPage handle={handle} {...options} />;
-    case "Document":
-      return <DocumentDetailPage handle={handle} {...options} />;
-    case "Templates":
-    case "Template":
-      return <TemplatesPage handle={handle} {...options} />;
-    case "Contacts":
-    case "Contact":
-      return <ContactsPage handle={handle} {...options} />;
-    case "PriceList":
-      return <PriceListPage handle={handle} {...options} />;
-    case "Expenses":
-    case "ExpenseCapture":
-    case "Expense":
-      return <ExpensesPage handle={handle} {...options} />;
-    case "Reports":
-      return <ReportsPage handle={handle} {...options} />;
-    case "Settings":
-      return <SettingsPage handle={handle} {...options} key={Settings.instanceKey(ctx)} />;
-    case "More":
-      return <SettingsPage handle={handle} {...options} />;
-    case "Account":
-      return <AccountPage handle={handle} {...options} />;
-  }
-};
+}): Markup<PageRequirements> =>
+  renderPage(pageOf(ctx.route), handle, {
+    props: ctx,
+    key: keyOf(ctx, path),
+    onEmit: onIntent,
+    fallback: (result) =>
+      result._tag === "Failure" ? (
+        <PageLoadFailed ctx={ctx} path={path} />
+      ) : (
+        <RouteSkeleton ctx={ctx} />
+      ),
+  });

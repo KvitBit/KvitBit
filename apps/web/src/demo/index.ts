@@ -13,5 +13,3 @@ export const demoRoutes: ReadonlyArray<DemoRoute> = [
   ...records,
   ...settings,
 ];
-
-export const demoEnabled = (): boolean => import.meta.env.VITE_KVITBIT_DEMO === "1";

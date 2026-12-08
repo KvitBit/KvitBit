@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
@@ -34,18 +34,38 @@ export function LaunchUpdateScreen(props: LaunchUpdateScreenProps) {
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: surface.backgroundColor }]}>
       <StatusBar style={surface.statusBarStyle} />
-      <View style={styles.logoAnchor}>
-        <View style={{ transform: [{ translateX: SPLASH_LOADER_OFFSET_X }] }}>
-          <MarkLoader
-            height={SPLASH_MARK_HEIGHT}
-            master={surface.master}
-            label={message}
-            settling={props.settling}
-            onSettled={props.onSettled}
-          />
-        </View>
-      </View>
+      <SplashMarkAnchor>
+        <MarkLoader
+          height={SPLASH_MARK_HEIGHT}
+          master={surface.master}
+          label={message}
+          settling={props.settling}
+          onSettled={props.onSettled}
+        />
+      </SplashMarkAnchor>
       <LaunchStatusCaption message={message} color={surface.textColor} />
+    </View>
+  );
+}
+
+/**
+ * Pins a `SPLASH_MARK_HEIGHT` loader to the native splash mark's exact position:
+ * centered in the full window and shifted by `SPLASH_LOADER_OFFSET_X`. Every
+ * screen that replaces the splash shows its mark through this anchor.
+ */
+export function SplashMarkAnchor(props: {
+  readonly children: ReactNode;
+  readonly hidden?: boolean | undefined;
+}) {
+  const hidden = props.hidden === true;
+  return (
+    <View
+      style={styles.logoAnchor}
+      pointerEvents="none"
+      importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+      accessibilityElementsHidden={hidden}
+    >
+      <View style={{ transform: [{ translateX: SPLASH_LOADER_OFFSET_X }] }}>{props.children}</View>
     </View>
   );
 }

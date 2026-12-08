@@ -29,6 +29,8 @@ import { mockWire, run } from "./wire";
 const downloadLinkPattern = /<a[^>]*\bdownload(?:="")?[^>]*>/;
 const qrViewBoxPattern = /viewBox="0 0 (\d+) \d+"/;
 const pdfLanguageSelectPattern = /<ui-select[^>]*id="share-pdf-language"[^>]*value="en"/;
+const LOADER_LIGHT_SRC = /src="[^"]*\/kvitbit-loader-light[^"/]*\.svg"/;
+const LOADER_DARK_SRC = /src="[^"]*\/kvitbit-loader-dark[^"/]*\.svg"/;
 
 const failureOf = (tag: string, freshBotProof = false): Failure => ({
   tag,
@@ -391,8 +393,8 @@ describe("Auth page (Screen 02)", () => {
 
   test("SSR renders /auth/verify/:token with both Push-Fuse 2:1 brand loader masters", async () => {
     const verifying = await renderPath("/auth/verify/tok-1", { locale: "en", session: anonymous });
-    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-light.svg");
-    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-dark.svg");
+    expect(verifying.html).toMatch(LOADER_LIGHT_SRC);
+    expect(verifying.html).toMatch(LOADER_DARK_SRC);
     expect(verifying.html).toContain('role="status"');
   });
 

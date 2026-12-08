@@ -6,6 +6,7 @@
 
 import { Api } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -13,12 +14,15 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
+import type * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import type * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import type * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 
 import { annotateFailedResponse, isUiError } from "../errors";
 import { type ObservedResponse, ResponseObserver } from "../observer";
@@ -201,18 +205,78 @@ const configureClient =
     );
   };
 
+type ApiGroup = typeof Api extends HttpApi.HttpApi<string, infer Groups> ? Groups : never;
+
+// A task of about this length stays clear of the 50 ms long-task line on a slow phone.
+const TASK_BUDGET_MS = 8;
+
+/**
+ * An effect that yields to the host once the current task has run for `budgetMs`. Yielding after
+ * every step would cost more where `scheduler.postTask` is missing: browsers clamp repeated
+ * zero-delay timers to 4 ms.
+ */
+const taskBudget = (budgetMs: number) =>
+  Effect.map(
+    Effect.flatMap(Clock.currentTimeMillis, (now) => Ref.make(now)),
+    (since) => {
+      const restart = Effect.flatMap(Clock.currentTimeMillis, (now) => Ref.set(since, now));
+      return Effect.flatMap(Effect.zip(Clock.currentTimeMillis, Ref.get(since)), ([now, start]) =>
+        now - start < budgetMs ? Effect.void : Effect.andThen(Effect.yieldNow, restart),
+      );
+    },
+  );
+
 const make = (
   config: KvitbitApiConfig,
 ): Effect.Effect<KvitbitApiClient, never, HttpClient.HttpClient> =>
-  Effect.map(
-    HttpApiClient.make(Api, {
+  Effect.gen(function* () {
+    const httpClient = yield* HttpClient.HttpClient;
+    const pause = yield* taskBudget(TASK_BUDGET_MS);
+    const options = {
       baseUrl: config.baseUrl,
-      transformClient: configureClient(config),
+      httpClient: configureClient(config)(httpClient),
       transformResponse: decodingResponse,
-    }),
+    };
+    // Reflecting every endpoint at once is one long main-thread task on a phone, so groups are
+    // reflected in tasks of about TASK_BUDGET_MS. The client type requires every contract group.
+    const group = <const Id extends HttpApiGroup.Identifier<ApiGroup>>(id: Id) =>
+      Effect.tap(HttpApiClient.group(Api, { ...options, group: id }), () => pause);
+    const client = yield* Effect.all(
+      {
+        config: group("config"),
+        botProtection: group("botProtection"),
+        publicShare: group("publicShare"),
+        invitations: group("invitations"),
+        cliAuth: group("cliAuth"),
+        me: group("me"),
+        myWorkspaces: group("myWorkspaces"),
+        oauthConsent: group("oauthConsent"),
+        registry: group("registry"),
+        themes: group("themes"),
+        notifications: group("notifications"),
+        workspaceNotifications: group("workspaceNotifications"),
+        workspace: group("workspace"),
+        team: group("team"),
+        branding: group("branding"),
+        apiKeys: group("apiKeys"),
+        connectedApps: group("connectedApps"),
+        contacts: group("contacts"),
+        priceList: group("priceList"),
+        documents: group("documents"),
+        shareLinks: group("shareLinks"),
+        payments: group("payments"),
+        expenses: group("expenses"),
+        templates: group("templates"),
+        reports: group("reports"),
+        imports: group("imports"),
+        addressBooks: group("addressBooks"),
+        sync: group("sync"),
+      },
+      { concurrency: 1 },
+    );
     // same shape, each endpoint call now running in its own exchange
-    withExchanges,
-  );
+    return withExchanges(client);
+  });
 
 /** KvitbitApi over the adapter's `HttpClient` (tests inject a mock transport here). */
 export const layer = (
