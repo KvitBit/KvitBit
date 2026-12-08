@@ -32,6 +32,8 @@ import { SiteDiscoveryRoutesLive } from "../../src/http/site/routes";
 import { StaticRoutesLive } from "../../src/http/static";
 
 const origin = "https://public.example";
+// The old CLI page URL, as a link target or sitemap entry.
+const cliRoot = /https:\/\/public\.example\/cli(?:\.md)?[)<]/;
 const repoRoot = `${import.meta.dir}/../../../..`;
 const ogImageSource = `${repoRoot}/assets/brand/web/og-image.png`;
 const fixture =
@@ -122,7 +124,6 @@ const markdown = [
   ...Arr.map(sitePaths, ([, mirror]) => mirror),
   ...Arr.map(DEVELOPER_DOCS, (page) => page.mirror),
 ];
-const cliRoot = /\/cli(?:\.md)?[)<\s]/;
 const skillPath = "/.well-known/agent-skills/kvitbit-invoicing/SKILL.md";
 const skillDescriptionLine = /^description: ([^\n]+)$/m;
 const endpoints = [
