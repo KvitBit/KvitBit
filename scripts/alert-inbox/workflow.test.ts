@@ -512,7 +512,7 @@ describe.skipIf(!workflowExists)("alert inbox T3 workflows", () => {
       expect([...registry.keys()]).toEqual(["kvitbit-alert-triage", "kvitbit-alert-inbox"]);
       const triage = registration("kvitbit-alert-triage").options;
       expect(triage.version).toBe(1);
-      expect(triage.concurrency).toBe(6);
+      expect(triage.concurrency).toBe(30);
       expect(triage.asks).toEqual({ approval: "Alert needs human decision or approval" });
       expect(triage.triggers).toBeUndefined();
       const inbox = registration("kvitbit-alert-inbox").options;
