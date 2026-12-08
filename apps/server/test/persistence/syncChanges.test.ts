@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { runSqlCore } from "./conformance/sqlCore";
 import { CoreStore, runStore, seedWorkspace } from "./support";
@@ -278,6 +279,78 @@ describe("sync_record_change triggers", () => {
           documents.discardDraft(member, DocumentId.make(draftId), draftRevision),
         );
         expect(discarded.log).toEqual([`documents:${draftId}:delete:${draftRevision}`]);
+
+        // Child rows of other entities: preferred series, attachments, payments, relations.
+        const preferred = yield* logged(
+          ws,
+          sql`insert into contact_preferred_series (workspace_id, contact_id, kind, series_id)
+            select workspace_id, ${customer.id}, 'invoice', id from numbering_series
+            where workspace_id = ${ws} limit 1`.pipe(Effect.orDie),
+        );
+        expect(preferred.log).toEqual([`contacts:${customer.id}:upsert:${customer.revision}`]);
+        const kept = yield* Effect.flatMap(
+          expenses.record(member, {
+            status: "incomplete",
+            issuedOn: IsoDate.make("2026-11-21"),
+            currency: CurrencyCode.make("CZK"),
+            total: "100.00",
+          }),
+          readRef,
+        );
+        const attached = yield* logged(
+          ws,
+          expenses.attach(member, ExpenseId.make(kept.id), {
+            name: "uctenka.pdf",
+            contentType: "application/pdf",
+            bytes: Stream.make(new TextEncoder().encode("%PDF-1.4 test")),
+          }),
+        );
+        const keptRevision = yield* revisionOf("expenses", kept.id);
+        expect(attached.log).toEqual([`expenses:${kept.id}:upsert:${keptRevision}`]);
+        const [from, to] = yield* Effect.all(
+          Arr.makeBy(2, () =>
+            Effect.flatMap(
+              documents.createDraft(member, draftInput(ContactId.make(customer.id))),
+              readRef,
+            ),
+          ),
+          { concurrency: 1 },
+        );
+        const paid = yield* logged(
+          ws,
+          sql`insert into payments (id, workspace_id, document_id, expense_id, amount, currency,
+              paid_on, method)
+            values (${SecureRandom.uuidV7Unsafe()}, ${ws}, ${from?.id ?? null}, null, '10', 'CZK',
+              '2026-11-22', 'cash'),
+              (${SecureRandom.uuidV7Unsafe()}, ${ws}, null, ${kept.id}, '10', 'CZK',
+              '2026-11-22', 'cash')`.pipe(Effect.orDie),
+        );
+        expect(Arr.sort(paid.log, Order.String)).toEqual(
+          Arr.sort(
+            [
+              `documents:${from?.id}:upsert:${from?.revision}`,
+              `expenses:${kept.id}:upsert:${keptRevision}`,
+            ],
+            Order.String,
+          ),
+        );
+        const related = yield* logged(
+          ws,
+          sql`insert into document_relations (workspace_id, from_document_id, to_document_id,
+              relation)
+            values (${ws}, ${from?.id ?? null}, ${to?.id ?? null}, 'final_invoice_for')`.pipe(
+            Effect.orDie,
+          ),
+        );
+        expect(Arr.sort(related.log, Order.String)).toEqual(
+          Arr.sort(
+            [
+              `documents:${from?.id}:upsert:${from?.revision}`,
+              `documents:${to?.id}:upsert:${to?.revision}`,
+            ],
+            Order.String,
+          ),
+        );
       }),
       options: { users: [{ userId: OWNER_ID, name: "Owner", email: "owner@kvitbit.test" }] },
     });
