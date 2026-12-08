@@ -51,7 +51,7 @@ Cross-cutting edge behaviour:
 - TLS terminates at Cloud Run or the self-host reverse proxy. The server trusts `X-Forwarded-For` only from the configured proxy hops, for rate limits and `VisitorHash`.
 - Every response carries `X-Request-Id` (generated, or echoed when the client sent a valid UUID). Logs and traces carry it too.
 - CORS: `/api/v1/*` and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
-- Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB. Larger bodies get 413 before the handler runs.
+- Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB, tax export bodies 8 MB (up to 12 earlier EPO files of 512 KiB). Larger bodies get 413 before the handler runs.
 
 ---
 

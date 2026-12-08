@@ -140,12 +140,23 @@ const THEME_BODY_ENDPOINTS = new Set([
   "me.updatePreferences",
 ]);
 
+/**
+ * Tax export requests carry up to 12 earlier EPO files of 512 KiB each (core rejects more), so
+ * their JSON body may reach 8 MB with escaping (section 1).
+ */
+const TAX_EXPORT_BODY_ENDPOINTS = new Set(["reports.taxExportPreview", "reports.taxExport"]);
+const TAX_EXPORT_BODY_MAX_BYTES = 8 * 1024 * 1024;
+
+const jsonLimitFor = (endpointKey: string): number => {
+  if (THEME_BODY_ENDPOINTS.has(endpointKey)) return THEME_JSON_MAX_BYTES + 4 * 1024;
+  if (TAX_EXPORT_BODY_ENDPOINTS.has(endpointKey)) return TAX_EXPORT_BODY_MAX_BYTES;
+  return JSON_BODY_MAX_BYTES;
+};
+
 const bodyLimitFor = (endpointKey: string, contentType: string | undefined): number =>
   Str.startsWith("multipart/")(Str.toLowerCase(contentType ?? ""))
     ? MULTIPART_BODY_MAX_BYTES
-    : THEME_BODY_ENDPOINTS.has(endpointKey)
-      ? THEME_JSON_MAX_BYTES + 4 * 1024
-      : JSON_BODY_MAX_BYTES;
+    : jsonLimitFor(endpointKey);
 
 const readOrigin = Option.liftThrowable((value: string) => new URL(value).origin);
 const originOf = (value: string | undefined): string | undefined =>

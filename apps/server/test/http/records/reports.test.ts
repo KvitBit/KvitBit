@@ -429,6 +429,16 @@ describe("reports group", () => {
       });
       expect(view.blocked).toBe(true);
 
+      // Earlier files may take the body past the general 1 MB JSON limit.
+      const large = await taxExport("DPHSHV/preview", {
+        year: 2026,
+        month: 11,
+        office: "451",
+        filingType: "N",
+        previousFilings: Array.from({ length: 4 }, () => `<Pisemnost/>${" ".repeat(400 * 1024)}`),
+      });
+      expect(large.status).toBe(200);
+
       const unused = await taxExport("DPHDP3/preview", {
         year: 2026,
         month: 11,
