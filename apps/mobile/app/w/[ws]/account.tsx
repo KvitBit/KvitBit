@@ -7,6 +7,7 @@ export default function WorkspaceAccountRoute() {
   const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
   return (
     <AccountScreen
+      inWorkspace
       tab={parseAccountTab(param(tab))}
       onTabChange={(next) => router.setParams({ tab: next })}
     />

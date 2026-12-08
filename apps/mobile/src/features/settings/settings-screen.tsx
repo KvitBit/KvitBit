@@ -1,7 +1,7 @@
 import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Banner, EmptyState, Screen } from "../../ui";
+import { Banner, EmptyState, Screen, useWindowSizeClass } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
@@ -75,6 +75,7 @@ const renderSection = (section: SettingsSection) => {
 export function SettingsScreen(props: { readonly sectionParam: string | undefined }) {
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const section = parseSettingsSection(props.sectionParam);
 
   if (section === null) {
@@ -102,7 +103,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
   }
 
   return (
-    <Screen title={t(sectionTitleKey(section))} back>
+    <Screen title={t(sectionTitleKey(section))} back={!isWide}>
       {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
       {renderSection(section)}
     </Screen>
