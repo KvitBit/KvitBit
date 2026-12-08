@@ -18,7 +18,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { Failure, request } from "../../app/api";
+import { cachedList, Failure, request } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -163,15 +163,15 @@ const loadItemsCommand = (
   apiCommand(
     Message,
     "PriceList.LoadItems",
-    request(
-      (client) =>
-        client.priceList.list({
-          params: { workspaceId: WorkspaceId.make(workspaceId) },
-          query: {
-            text: Str.trim(text) === "" ? undefined : Str.trim(text),
-            includeArchived: includeArchived || undefined,
-          },
-        }),
+    cachedList(
+      {
+        collection: "priceListItems",
+        workspaceId: WorkspaceId.make(workspaceId),
+        query: {
+          text: Str.trim(text) === "" ? undefined : Str.trim(text),
+          includeArchived: includeArchived || undefined,
+        },
+      },
       (raw): Message => Message.LoadedItems({ seq, items: Arr.map(raw, normalizePriceListItem) }),
       (failure): Message => Message.FailedItems({ seq, failure }),
     ),
