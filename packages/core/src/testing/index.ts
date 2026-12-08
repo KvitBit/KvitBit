@@ -77,6 +77,7 @@ export {
   ShareWorkspacesFake,
   shareLinkKeysTest,
 } from "../modules/sharelinks";
+export { TaxProfilesRepoMemory } from "../modules/taxProfile";
 export {
   BankAccountReferencesFake,
   BrandingPreviewFake,
