@@ -3,7 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, type ReactNode } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
@@ -14,7 +14,7 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import type { Overlay } from "../../ui/overlay";
-import type { AuthClient } from "../auth/auth-port";
+import type { AuthClient, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 import { parseAccountTab } from "./account-tab";
@@ -37,6 +37,7 @@ const realUi = { ...(await import("../../ui")) };
 const { AccountScreen } = await import("./account-screen");
 const { default: AccountRoute } = await import("../../../app/account/[tab]");
 const { default: WorkspaceAccountRoute } = await import("../../../app/w/[ws]/account");
+const { AccountSessions } = await import("./account-sessions");
 
 const fakeAuth: AuthClient = {
   signUpEmail: async () => ({ _tag: "Ok", value: null }),
@@ -179,6 +180,129 @@ describe("AccountScreen", () => {
       expect(Arr.map(signOuts, (el) => el.props.testID)).toEqual(["account-sign-out"]);
       expect(allText(signOuts[0])).toBe("");
     }
+  });
+});
+
+const FIREFOX_MAC =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0";
+
+const sessionView = (overrides: Partial<SessionView> & Pick<SessionView, "id">): SessionView => ({
+  current: false,
+  userAgent: null,
+  ipAddress: null,
+  createdAt: "2026-11-01T08:00:00.000Z",
+  updatedAt: "2026-11-01T08:00:00.000Z",
+  expiresAt: "2026-12-31T08:00:00.000Z",
+  ...overrides,
+});
+
+interface NodeProps {
+  readonly testID?: string;
+  readonly className?: string;
+  readonly disabled?: boolean;
+  readonly accessibilityRole?: string;
+  readonly accessibilityLabel?: string;
+  readonly onPress?: () => void;
+}
+
+const sessionsTree = (
+  sessions: ReadonlyArray<SessionView> | null,
+  onRevoke: (id: string) => void = () => undefined,
+) => hostTree(<AccountSessions sessions={sessions} busy={false} onRevoke={onRevoke} />, within);
+
+const sessionRows = (tree: ReactNode) =>
+  Arr.filter(findAll<NodeProps>(tree, "View"), (el) =>
+    Str.startsWith("session-row-")(el.props.testID ?? ""),
+  );
+
+const pressableIn = (tree: ReactNode, testID: string) =>
+  Option.getOrUndefined(
+    Arr.findFirst(findAll<NodeProps>(tree, "Pressable"), (el) => el.props.testID === testID),
+  );
+
+describe("AccountSessions", () => {
+  test("lists this device first with readable names and an inline Sign out on other rows", () => {
+    const onRevoke = mock((_id: string) => undefined);
+    const tree = sessionsTree(
+      [
+        sessionView({
+          id: "fx",
+          userAgent: FIREFOX_MAC,
+          ipAddress: "203.0.113.7",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        }),
+        sessionView({
+          id: "app",
+          current: true,
+          userAgent: "okhttp/4.9.2",
+          ipAddress: "198.51.100.4",
+          updatedAt: "2026-12-03T09:00:00.000Z",
+        }),
+        sessionView({ id: "blank", userAgent: "", updatedAt: "2026-11-20T10:00:00.000Z" }),
+      ],
+      onRevoke,
+    );
+    const rows = sessionRows(tree);
+    expect(Arr.map(rows, (row) => row.props.testID)).toEqual([
+      "session-row-app",
+      "session-row-fx",
+      "session-row-blank",
+    ]);
+    const [app, firefox, blank] = rows;
+
+    const appText = allText(app);
+    for (const part of ["Kvitbit app", "Android", "198.51.100.4", "This device"]) {
+      expect(appText).toContain(part);
+    }
+    expect(appText).not.toContain("okhttp");
+    expect(pressableIn(app, "session-revoke-app")).toBeUndefined();
+
+    const firefoxText = allText(firefox);
+    for (const part of ["Firefox", "macOS", "203.0.113.7", "Last active 1 Dec 2026"]) {
+      expect(firefoxText).toContain(part);
+    }
+    expect(firefoxText).not.toContain("Mozilla");
+    expect(allText(blank)).toContain("Unknown device");
+
+    // The button sits in the row's trailing action slot, not on a line of its own below it.
+    const actionSlot = Option.getOrUndefined(
+      Arr.findFirst(findAll<NodeProps>(firefox, "View"), (el) => el.props.className === "shrink-0"),
+    );
+    const revoke = pressableIn(actionSlot, "session-revoke-fx");
+    expect(allText(revoke)).toBe("Sign out");
+    expect(revoke?.props.className).toContain("border-outline");
+    expect(revoke?.props.disabled).toBe(false);
+    revoke?.props.onPress?.();
+    expect(onRevoke).toHaveBeenCalledWith("fx");
+
+    expect(Arr.map(rows, (row) => Str.includes("border-b")(row.props.className ?? ""))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(false);
+  });
+
+  test("disables Sign out other sessions when this device is the only session", () => {
+    const tree = sessionsTree([
+      sessionView({ id: "app", current: true, userAgent: "okhttp/4.9.2" }),
+    ]);
+    expect(sessionRows(tree)).toHaveLength(1);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(true);
+  });
+
+  test("shows a list skeleton while sessions load", () => {
+    const tree = sessionsTree(null);
+    expect(sessionRows(tree)).toHaveLength(0);
+    expect(
+      Arr.some(
+        findAll<NodeProps>(tree, "View"),
+        (el) =>
+          el.props.accessibilityRole === "progressbar" &&
+          el.props.accessibilityLabel === "Loading…",
+      ),
+    ).toBe(true);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(true);
   });
 });
 

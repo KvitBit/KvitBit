@@ -34,6 +34,8 @@ export interface SessionView {
   readonly userAgent: string | null;
   readonly ipAddress: string | null;
   readonly createdAt: string;
+  /** Last refresh of the session (Better Auth bumps it as the session is used). */
+  readonly updatedAt: string;
   readonly expiresAt: string;
 }
 

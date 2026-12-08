@@ -264,6 +264,7 @@ export const settings = {
   "account.security.thisDevice": "To urządzenie",
   "account.security.revokeSession": "Wyloguj",
   "account.security.lastActive": "Ostatnia aktywność {date}",
+  "account.security.mobileApp": "Aplikacja Kvitbit",
 
   "account.danger.title": "Usuń konto",
   "account.danger.body":

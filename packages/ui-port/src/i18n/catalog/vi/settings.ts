@@ -243,6 +243,7 @@ export const settings = {
   "account.security.thisDevice": "Thiết bị này",
   "account.security.revokeSession": "Đăng xuất",
   "account.security.lastActive": "Hoạt động lần cuối {date}",
+  "account.security.mobileApp": "Ứng dụng Kvitbit",
 
   "account.danger.title": "Xóa tài khoản",
   "account.danger.body":

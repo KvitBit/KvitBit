@@ -156,6 +156,18 @@ export interface ListSkeletonProps {
   readonly label?: string;
   readonly showLeading?: boolean;
   readonly showTrailing?: boolean;
+  /** Trailing shape: an amount over a badge (`value`, the default) or an inline row button. */
+  readonly trailing?: "value" | "action";
+}
+
+function ListSkeletonTrailing(props: { readonly shape: "value" | "action" }) {
+  if (props.shape === "action") return <Skeleton className="h-10 w-20 rounded-control" />;
+  return (
+    <View className="items-end gap-1.5">
+      <Skeleton className="h-3.5 w-16" />
+      <Skeleton className="h-5 w-14 rounded-badge" />
+    </View>
+  );
 }
 
 /** Zero-CLS skeleton matching a Card of `ListRow` entries (`min-h-16`). */
@@ -181,12 +193,7 @@ export function ListSkeleton(props: ListSkeletonProps) {
               <Skeleton className={cn("h-3.5", TITLE_WIDTHS[index % TITLE_WIDTHS.length])} />
               <Skeleton className={cn("h-3", SUBTITLE_WIDTHS[index % SUBTITLE_WIDTHS.length])} />
             </View>
-            {showTrailing && (
-              <View className="items-end gap-1.5">
-                <Skeleton className="h-3.5 w-16" />
-                <Skeleton className="h-5 w-14 rounded-badge" />
-              </View>
-            )}
+            {showTrailing && <ListSkeletonTrailing shape={props.trailing ?? "value"} />}
           </View>
         ))}
       </Card>
