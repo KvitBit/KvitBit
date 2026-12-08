@@ -565,7 +565,7 @@ const local = copy({
       "Phản hồi chịu giới hạn tần suất có các header RateLimit và RateLimit-Policy. Khi gặp HTTP 429, Retry-After cho biết số giây cần chờ.",
     versionTitle: "Phiên bản và ngừng hỗ trợ",
     versionBody:
-      "Phiên bản chính là một phần của URL (/api/v1). Các thay đổi tương thích ngược, như endpoint mới và trường tùy chọn, có thể được đưa vào trong cùng một phiên bản chính. Thay đổi phá vỡ tương thích được đưa vào phiên bản chính mới. Trước khi ra mắt chính thức, thay đổi phá vỡ tương thích cũng có thể được đưa vào cùng phiên bản chính, kèm một chỉ định ghi đè rõ ràng.",
+      "Phiên bản chính là một phần của URL (/api/v1). Các thay đổi tương thích ngược, như endpoint mới và trường tùy chọn, có thể được đưa vào trong cùng một phiên bản chính. Thay đổi phá vỡ tương thích được đưa vào phiên bản chính mới. Trước khi ra mắt chính thức, thay đổi phá vỡ tương thích cũng có thể được đưa vào cùng phiên bản chính, kèm cơ chế ghi đè rõ ràng.",
     versionNotice:
       'Kvitbit thông báo ít nhất 90 ngày trước khi ngừng hỗ trợ một endpoint hoặc phiên bản chính. Các thao tác sắp ngừng hỗ trợ có header Deprecation và Sunset cùng liên kết rel="sunset" tới hướng dẫn chuyển đổi.',
     versionPolicy: "Chính sách đầy đủ về phiên bản và ngừng hỗ trợ",
