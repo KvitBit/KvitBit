@@ -26,7 +26,34 @@ export const encodeToolError = (error: CoreError) =>
     Effect.orDie,
   );
 
-type ActionLabels = Partial<Record<Action, string>>;
+/** Actions with a Forbidden label; every Locale must name each one. */
+type LabelledAction = Extract<
+  Action,
+  | "workspace.read"
+  | "document.read"
+  | "document.history"
+  | "document.pdf"
+  | "document.draft"
+  | "document.edit"
+  | "document.issue"
+  | "document.send"
+  | "document.lock"
+  | "document.finalInvoice"
+  | "document.correct"
+  | "payment.read"
+  | "payment.write"
+  | "expense.read"
+  | "expense.write"
+  | "expense.attachment.read"
+  | "contact.read"
+  | "contact.write"
+  | "priceList.read"
+  | "template.read"
+  | "share.read"
+  | "report.run"
+>;
+
+type ActionLabels = Readonly<Record<LabelledAction, string>>;
 
 /** Infinitive phrases that complete each locale's Forbidden sentences in `ERROR_COPY`. */
 const ACTION_LABELS: Localized<ActionLabels> = {
@@ -176,8 +203,10 @@ const ACTION_LABELS: Localized<ActionLabels> = {
   },
 };
 
-const actionLabel = (action: Action, locale: Locale): string =>
-  byLocale(locale, ACTION_LABELS)[action] ?? action;
+const actionLabel = (action: Action, locale: Locale): string => {
+  const labels: Partial<Record<Action, string>> = byLocale(locale, ACTION_LABELS);
+  return labels[action] ?? action;
+};
 
 /** One locale's tool error sentences; `suffix` is `""` or ` (<detail>)`. */
 interface ErrorCopy {
@@ -270,7 +299,7 @@ const ERROR_COPY: Localized<ErrorCopy> = {
     idempotencyMismatch: "Rovnaký kľúč idempotencie už bol použitý s inými parametrami.",
     conflict: "Konflikt.",
     unavailable: (dependency) =>
-      `Služba ${dependency} je dočasne nedostupná. Skúste to prosím neskôr.`,
+      `Služba ${dependency} je dočasne nedostupná. Skúste to, prosím, neskôr.`,
   },
   uk: {
     readOnly: (label) =>

@@ -136,7 +136,7 @@ Narzędzia, które nadają numer z serii bez luk lub wysyłają e-mail (\`issue_
 - \`vat.treatment_not_allowed_for_regime\`: \`vatTreatment\` pozycji nie pasuje do statusu VAT przestrzeni roboczej.
 - \`document.no_bank_account_for_currency\`: Ostrzeżenie, że żaden rachunek bankowy nie pasuje do waluty dokumentu.
 - \`mcp.confirmation_required\`: Podano tylko jedno z pól \`confirm\` i \`confirmationToken\`.
-- \`mcp.confirmation_invalid\`: Token jest nieprawidłowy albo należy do innej autoryzacji, użytkownika, przestrzeni roboczej lub narzędzia.
+- \`mcp.confirmation_invalid\`: Token jest nieprawidłowy albo należy do innej autoryzacji, innego użytkownika, innej przestrzeni roboczej lub innego narzędzia.
 - \`mcp.confirmation_mismatch\`: Argumenty zmieniły się po wyświetleniu podglądu.
 - \`mcp.confirmation_expired\`: Token wygasł lub został już użyty — wygeneruj podgląd ponownie.
 `;
@@ -154,7 +154,7 @@ Neodhadujte sadzby DPH — Kvitbit počíta zákonné české sadzby z dátumu d
   - \`standard\`: Česká základná sadzba DPH (21 %).
   - \`reduced\`: Česká znížená sadzba DPH (12 %).
   - \`exempt_intra_eu_goods\`: Oslobodené dodanie tovaru do iného členského štátu EÚ (0 %, vyžaduje IČ DPH odberateľa v EÚ).
-  - \`reverse_charge\`: Tuzemské alebo unijné prenesenie daňovej povinnosti (0 %, DPH priznáva odberateľ).
+  - \`reverse_charge\`: Tuzemské alebo únijné prenesenie daňovej povinnosti (0 %, DPH priznáva odberateľ).
   - \`outside_scope\`: Mimo predmetu DPH (0 %).
 - **identified_person**: Identifikovaná osoba. Tuzemské plnenia sú \`outside_scope\`; cezhraničné služby a tovar v rámci EÚ používajú \`reverse_charge\` alebo \`exempt_intra_eu_goods\`.
 
@@ -224,7 +224,7 @@ const GUIDE_UK = `# Посібник з Kvitbit MCP
 - \`mcp.confirmation_required\`: Передано лише одне з полів \`confirm\` і \`confirmationToken\`.
 - \`mcp.confirmation_invalid\`: Токен недійсний або належить іншому дозволу, користувачеві, робочому простору чи інструменту.
 - \`mcp.confirmation_mismatch\`: Аргументи змінилися після показу попереднього перегляду.
-- \`mcp.confirmation_expired\`: Строк дії токена минув або його вже використано — запросіть попередній перегляд знову.
+- \`mcp.confirmation_expired\`: Термін дії токена минув або його вже використано — запитайте попередній перегляд знову.
 `;
 
 const GUIDE_VI = `# Hướng dẫn Kvitbit MCP
@@ -251,7 +251,7 @@ Mọi yêu cầu đều chạy trong một không gian làm việc duy nhất đ
   1. Phát hành \`proforma\` (không phải chứng từ thuế).
   2. Ghi nhận thanh toán bằng \`settle_proforma\` hoặc \`record_payment\`. Với \`vat_payer\`, Kvitbit tự động phát hành \`payment_tax_document\` (daňový doklad k přijaté platbě).
   3. Phát hành hóa đơn quyết toán bằng \`create_final_invoice\`; hóa đơn này khấu trừ các khoản tạm ứng đã thanh toán theo §37a.
-- **Hóa đơn điều chỉnh**: Phát hành bản điều chỉnh toàn bộ hoặc một phần cho hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành qua \`create_credit_note\`.
+- **Hóa đơn điều chỉnh**: Dùng \`create_credit_note\` để phát hành bản điều chỉnh toàn bộ hoặc một phần cho hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành.
 - **Khóa chứng từ**: \`lock_document\` ngăn mọi chỉnh sửa hoặc hủy về sau.
 
 ## Xem trước và xác nhận hai bước
@@ -265,7 +265,7 @@ Các công cụ cấp số chứng từ từ dãy liên tục hoặc gửi email
 - \`vat.treatment_not_allowed_for_regime\`: \`vatTreatment\` của mục không phù hợp với chế độ thuế của không gian làm việc.
 - \`document.no_bank_account_for_currency\`: Cảnh báo rằng không có tài khoản ngân hàng nào khớp với đơn vị tiền tệ của chứng từ.
 - \`mcp.confirmation_required\`: Chỉ cung cấp một trong hai trường \`confirm\` và \`confirmationToken\`.
-- \`mcp.confirmation_invalid\`: Token không hợp lệ hoặc thuộc về một quyền cấp, người dùng, không gian làm việc hay công cụ khác.
+- \`mcp.confirmation_invalid\`: Token không hợp lệ hoặc thuộc về một lượt cấp quyền, người dùng, không gian làm việc hay công cụ khác.
 - \`mcp.confirmation_mismatch\`: Các đối số đã thay đổi sau khi hiển thị bản xem trước.
 - \`mcp.confirmation_expired\`: Token đã hết hạn hoặc đã được sử dụng — hãy xem trước lại.
 `;

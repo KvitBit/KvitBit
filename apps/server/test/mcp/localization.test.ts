@@ -4,6 +4,7 @@ import {
   Conflict,
   type CoreError,
   Forbidden,
+  Invalid,
   LOCALES,
   type Locale,
   type Localized,
@@ -11,6 +12,7 @@ import {
   NotFound,
   type Role,
   type Scope,
+  Unavailable,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -170,6 +172,36 @@ const cases: ReadonlyArray<Case> = [
       sk: "Záznam sa medzitým zmenil (aktuálna verzia neznáma). Načítajte ho znova.",
       uk: "Запис змінився після вашого останнього читання (поточна версія невідома). Прочитайте його ще раз, перш ніж повторити спробу.",
       vi: "Bản ghi đã thay đổi kể từ lần bạn đọc gần nhất (phiên bản hiện tại không xác định). Hãy đọc lại trước khi thử lại.",
+    },
+  },
+  {
+    name: "Invalid",
+    role: "owner",
+    scopes: "all",
+    error: Invalid.make({
+      issues: [{ path: ["lines", 0, "vat"], code: "vat.not_allowed_for_regime" }],
+    }),
+    expected: {
+      cs: "Neplatný požadavek: lines.0.vat: vat.not_allowed_for_regime.",
+      en: "Invalid request: lines.0.vat: vat.not_allowed_for_regime.",
+      pl: "Nieprawidłowe żądanie: lines.0.vat: vat.not_allowed_for_regime.",
+      sk: "Neplatná požiadavka: lines.0.vat: vat.not_allowed_for_regime.",
+      uk: "Некоректний запит: lines.0.vat: vat.not_allowed_for_regime.",
+      vi: "Yêu cầu không hợp lệ: lines.0.vat: vat.not_allowed_for_regime.",
+    },
+  },
+  {
+    name: "Unavailable",
+    role: "owner",
+    scopes: "all",
+    error: Unavailable.make({ dependency: "exchange_rates" }),
+    expected: {
+      cs: "Služba exchange_rates je dočasně nedostupná. Zkuste to prosím později.",
+      en: "Service exchange_rates is temporarily unavailable. Please try again later.",
+      pl: "Usługa exchange_rates jest chwilowo niedostępna. Spróbuj ponownie później.",
+      sk: "Služba exchange_rates je dočasne nedostupná. Skúste to, prosím, neskôr.",
+      uk: "Сервіс exchange_rates тимчасово недоступний. Спробуйте пізніше.",
+      vi: "Dịch vụ exchange_rates tạm thời không khả dụng. Vui lòng thử lại sau.",
     },
   },
 ];
