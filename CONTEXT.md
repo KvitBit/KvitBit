@@ -141,3 +141,9 @@ _Avoid_: Language code, translation, culture
 **Document Language**:
 The Locale a document prints, shares, and emails in, resolved Document → Contact → Workspace default. It is independent of the issuer's and recipient's UI Locale; statutory wording stays Czech law rendered in that language.
 _Avoid_: PDF language, print locale
+
+### Tax reporting
+
+**Tax Export**:
+An EPO XML file for one Finanční správa form and tax period (DPHDP3 VAT return, DPHKH1 control statement, DPHSHV EC sales list, DPFDP7 personal income tax return), recomputed from issued documents and complete Expenses and uploaded by the user through MOJE daně "Načíst ze souboru". Kvitbit never submits it.
+_Avoid_: filing, submission, podání (the user files; Kvitbit only exports)

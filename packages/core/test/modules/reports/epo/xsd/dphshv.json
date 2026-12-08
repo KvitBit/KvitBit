@@ -1,0 +1,381 @@
+{
+  "name": "Pisemnost",
+  "min": 1,
+  "max": 1,
+  "attrs": {
+    "verzeSW": {
+      "required": false,
+      "type": "xs:string"
+    },
+    "nazevSW": {
+      "required": false,
+      "type": "xs:string"
+    }
+  },
+  "children": [
+    {
+      "name": "DPHSHV",
+      "min": 1,
+      "max": 1,
+      "attrs": {
+        "verzePis": {
+          "required": false,
+          "type": "xs:string"
+        }
+      },
+      "children": [
+        {
+          "name": "VetaD",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "k_uladis": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "DPH"
+            },
+            "dokument": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "SHV"
+            },
+            "ctvrt": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 1,
+              "fractionDigits": 0
+            },
+            "rok": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "shvies_forma": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "d_poddp": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "poc_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "poc_stran": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 3,
+              "fractionDigits": 0
+            },
+            "pln_poc_celk": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 8,
+              "fractionDigits": 0
+            },
+            "suma_pln": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 16,
+              "fractionDigits": 0
+            },
+            "mesic": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 2,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaP",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "c_ufo": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 3,
+              "fractionDigits": 0
+            },
+            "c_pracufo": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "dic": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "typ_ds": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 30
+            },
+            "titul": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "zkrobchjm": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "dodobchjm": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 11
+            },
+            "naz_obce": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 48
+            },
+            "ulice": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 38
+            },
+            "c_pop": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "c_orient": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 4
+            },
+            "psc": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "opr_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "opr_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "opr_postaveni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 40
+            },
+            "sest_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "sest_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "sest_telef": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 14
+            },
+            "zast_kod": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "zast_typ": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zast_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "zast_nazev": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "zast_dat_nar": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zast_ev_cislo": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_ic": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 25
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaR",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "por_c_stran": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "c_rad": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 2,
+              "fractionDigits": 0
+            },
+            "k_storno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "k_stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "c_vat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 12
+            },
+            "k_pln_eu": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 1,
+              "fractionDigits": 0
+            },
+            "pln_pocet": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "pln_hodnota": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaS",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_rad": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "c_vat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 12
+            },
+            "k_stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "c_vat_puv": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 12
+            },
+            "k_cos": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            }
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Kontrola",
+      "min": 0,
+      "max": 1,
+      "attrs": {},
+      "children": []
+    }
+  ]
+}

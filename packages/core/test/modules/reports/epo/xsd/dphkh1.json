@@ -1,0 +1,843 @@
+{
+  "name": "Pisemnost",
+  "min": 1,
+  "max": 1,
+  "attrs": {
+    "verzeSW": {
+      "required": false,
+      "type": "xs:string"
+    },
+    "nazevSW": {
+      "required": false,
+      "type": "xs:string"
+    }
+  },
+  "children": [
+    {
+      "name": "DPHKH1",
+      "min": 1,
+      "max": 1,
+      "attrs": {
+        "verzePis": {
+          "required": false,
+          "type": "xs:string"
+        }
+      },
+      "children": [
+        {
+          "name": "VetaD",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "dokument": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "KH1"
+            },
+            "k_uladis": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "DPH"
+            },
+            "mesic": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 2,
+              "fractionDigits": 0
+            },
+            "rok": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "ctvrt": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 1,
+              "fractionDigits": 0
+            },
+            "zdobd_od": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zdobd_do": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "d_poddp": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "khdph_forma": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "d_zjist": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "c_jed_vyzvy": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 32
+            },
+            "vyzva_odp": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaP",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "c_ufo": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 3,
+              "fractionDigits": 0
+            },
+            "c_pracufo": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "dic": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "typ_ds": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "titul": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 30
+            },
+            "prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zkrobchjm": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "ulice": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 38
+            },
+            "c_orient": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 4
+            },
+            "c_pop": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "naz_obce": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 48
+            },
+            "psc": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 25
+            },
+            "email": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "zast_typ": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zast_kod": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "zast_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "zast_dat_nar": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zast_ev_cislo": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_nazev": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "zast_ic": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "opr_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "opr_postaveni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 40
+            },
+            "opr_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "sest_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "sest_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "sest_telef": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 14
+            },
+            "c_telef": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 14
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaA1",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "dic_odb": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "c_evid_dd": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "duzp": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zakl_dane1": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "kod_pred_pl": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 3
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaA2",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "k_stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "vatid_dod": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 12
+            },
+            "c_evid_dd": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "dppd": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaA3",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "k_stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "vatid_odb": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 12
+            },
+            "jm_prijm_obch": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 57
+            },
+            "d_narozeni": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "m_pobytu_sidlo": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 100
+            },
+            "c_evid_dd": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "dup": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "osv_plneni": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaA4",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 9,
+              "fractionDigits": 0
+            },
+            "dic_odb": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "c_evid_dd": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "dppd": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "kod_rezim_pl": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zdph_44": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaA5",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaB1",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "dic_dod": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "c_evid_dd": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "duzp": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "kod_pred_pl": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 3
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaB2",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "c_radku": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 9,
+              "fractionDigits": 0
+            },
+            "dic_dod": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "c_evid_dd": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 60
+            },
+            "dppd": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "pomer": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zdph_44": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaB3",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "zakl_dane1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan1": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "zakl_dane3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            },
+            "dan3": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 17,
+              "fractionDigits": 2
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaC",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "obrat23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "obrat5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "pln23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "pln5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "pln_rez_pren": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "rez_pren23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "rez_pren5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            },
+            "celk_zd_a2": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 19,
+              "fractionDigits": 2
+            }
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "Kontrola",
+      "min": 0,
+      "max": 1,
+      "attrs": {},
+      "children": []
+    }
+  ]
+}

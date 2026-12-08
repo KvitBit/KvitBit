@@ -1,0 +1,899 @@
+{
+  "name": "Pisemnost",
+  "min": 1,
+  "max": 1,
+  "attrs": {
+    "verzeSW": {
+      "required": false,
+      "type": "xs:string"
+    },
+    "nazevSW": {
+      "required": false,
+      "type": "xs:string"
+    }
+  },
+  "children": [
+    {
+      "name": "DPHDP3",
+      "min": 1,
+      "max": 1,
+      "attrs": {
+        "verzePis": {
+          "required": false,
+          "type": "xs:string"
+        }
+      },
+      "children": [
+        {
+          "name": "VetaD",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "c_okec": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "ctvrt": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 1,
+              "fractionDigits": 0
+            },
+            "d_poddp": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "d_zjist": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "dapdph_forma": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "dokument": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "DP3"
+            },
+            "k_uladis": {
+              "required": true,
+              "base": "fixed",
+              "fixed": "DPH"
+            },
+            "kod_zo": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 3
+            },
+            "mesic": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 2,
+              "fractionDigits": 0
+            },
+            "rok": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "trans": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "typ_platce": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zdobd_do": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zdobd_od": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "d_por_dod": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaP",
+          "min": 1,
+          "max": 1,
+          "attrs": {
+            "c_orient": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 4
+            },
+            "c_pop": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 0
+            },
+            "c_telef": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 14
+            },
+            "c_ufo": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 3,
+              "fractionDigits": 0
+            },
+            "c_pracufo": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 4,
+              "fractionDigits": 0
+            },
+            "dic": {
+              "required": true,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "email": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 30
+            },
+            "naz_obce": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 48
+            },
+            "opr_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "opr_postaveni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 40
+            },
+            "opr_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "psc": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "sest_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "sest_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "sest_telef": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 14
+            },
+            "stat": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 25
+            },
+            "titul": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 10
+            },
+            "typ_ds": {
+              "required": true,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "ulice": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 38
+            },
+            "zast_dat_nar": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "(([1-9])|((0[1-9])|([12][0-9]))|(3[0-1]))\\.((0?[1-9])|(1[0-2]))\\.((19[0-9]{2})|(2[0-9]{3}))"
+            },
+            "zast_ev_cislo": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_ic": {
+              "required": false,
+              "base": "xs:string",
+              "pattern": "[0-9]{1,10}"
+            },
+            "zast_jmeno": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 20
+            },
+            "zast_kod": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 2
+            },
+            "zast_nazev": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            },
+            "zast_prijmeni": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 36
+            },
+            "zast_typ": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            },
+            "zkrobchjm": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 255
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta1",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "dan23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_dzb23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_dzb5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_pdop_nrg": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_psl23_e": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_psl23_z": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_psl5_e": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_psl5_z": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_pzb23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_pzb5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_rpren23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_rpren5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dov_zb23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dov_zb5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "obrat23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "obrat5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_dop_nrg": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_sl23_e": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_sl23_z": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_sl5_e": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_sl5_z": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_zb23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "p_zb5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "rez_pren23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "rez_pren5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "opr_dane_zd": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "opr_dane_dan": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta2",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "dod_dop_nrg": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dod_zb": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_ost": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_rez_pren": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_sluzby": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_vyvoz": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_zaslani": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta3",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "dov_osv": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "opr_dluz": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "opr_verit": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "tri_dozb": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "tri_pozb": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta4",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "dov_cu": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "nar_maj": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "nar_zdp23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "nar_zdp5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "od_maj": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "od_zdp23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "od_zdp5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odkr_maj": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odkr_zdp23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odkr_zdp5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_cu": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_cu_nar": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_rez_nar": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_rezim": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_sum_kr": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_sum_nar": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_tuz23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_tuz23_nar": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_tuz5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_tuz5_nar": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln23": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln5": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "kor_odp_zd": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "kor_odp_plne": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "kor_odp_krac": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta5",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "koef_p20_nov": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 2
+            },
+            "koef_p20_vypor": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 6,
+              "fractionDigits": 2
+            },
+            "odp_uprav_kf": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "pln_nkf": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "plnosv_kf": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "plnosv_nkf": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "vypor_odp": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Veta6",
+          "min": 0,
+          "max": 1,
+          "attrs": {
+            "dan_vrac": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dan_zocelk": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dano": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dano_da": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "dano_no": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "odp_zocelk": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            },
+            "uprav_odp": {
+              "required": false,
+              "base": "xs:decimal",
+              "totalDigits": 14,
+              "fractionDigits": 0
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "VetaR",
+          "min": 0,
+          "max": null,
+          "attrs": {
+            "poradi": {
+              "required": true,
+              "base": "xs:decimal",
+              "totalDigits": 3,
+              "fractionDigits": 0
+            },
+            "t_prilohy": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 72
+            },
+            "kod_sekce": {
+              "required": false,
+              "base": "xs:string",
+              "minLength": 0,
+              "maxLength": 1
+            }
+          },
+          "children": []
+        },
+        {
+          "name": "Prilohy",
+          "min": 0,
+          "max": 1,
+          "attrs": {},
+          "children": [
+            {
+              "name": "ObecnaPriloha",
+              "min": 0,
+              "max": null,
+              "attrs": {
+                "cislo": {
+                  "required": true,
+                  "base": "xs:decimal",
+                  "totalDigits": 4,
+                  "fractionDigits": 0
+                },
+                "nazev": {
+                  "required": false,
+                  "base": "xs:string",
+                  "minLength": 0,
+                  "maxLength": 255
+                },
+                "jm_souboru": {
+                  "required": false,
+                  "base": "xs:string",
+                  "minLength": 0,
+                  "maxLength": 255
+                },
+                "kodovani": {
+                  "required": false,
+                  "base": "xs:string, enum[base64]"
+                }
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Kontrola",
+      "min": 0,
+      "max": 1,
+      "attrs": {},
+      "children": []
+    }
+  ]
+}

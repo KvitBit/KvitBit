@@ -140,6 +140,8 @@ const corePorts = {
   },
   Reports: {
     run: "user",
+    taxExportPreview: "user",
+    taxExportFile: "user",
     export: "user",
     dashboard: "user",
     fxRate: "user",

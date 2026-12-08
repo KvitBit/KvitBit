@@ -12,6 +12,8 @@ import type {
   NotFound,
   ReportQuery,
   RequestOptions,
+  TaxExportQuery,
+  TaxExportView,
   Unavailable,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -57,6 +59,13 @@ import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore, type CoreStoreShape, StoreUnavailable } from "../../store/CoreStore";
 import * as Compute from "./compute";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
+import {
+  buildTaxExport,
+  type EpoQuery,
+  epoContext,
+  resolveTaxQuery,
+  settleSubjectType,
+} from "./epo";
 import {
   type ExportRow,
   ExportsRepo,
@@ -136,6 +145,14 @@ export interface ReportsImpl {
       readonly on: IsoDate;
     },
   ) => Effect.Effect<FxRateView, Invalid | Unavailable | Forbidden>;
+  readonly taxExportPreview: (
+    caller: Caller,
+    q: TaxExportQuery,
+  ) => Effect.Effect<TaxExportView, Invalid | Forbidden | Unavailable>;
+  readonly taxExportFile: (
+    caller: Caller,
+    q: TaxExportQuery,
+  ) => Effect.Effect<FileDownload, Invalid | Forbidden | Unavailable>;
   readonly startExport: (
     caller: Caller,
     opts?: RequestOptions,
@@ -432,6 +449,68 @@ const startExportAttempt = Effect.fnUntraced(function* (
   return toExportJobView(inserted.value);
 });
 
+// Tax exports (EPO XML) -------------------------------------------------------------------------
+
+/** One consistent read: VAT forms by tax point, DPFDP7 (the Profit report's basis) by issue date. */
+const readTaxData = Effect.fnUntraced(function* (
+  source: ReportsData,
+  workspaceId: WorkspaceId,
+  query: EpoQuery,
+) {
+  const yearly = query.form === "DPFDP7";
+  const range = {
+    from: query.period.from,
+    to: query.period.to,
+    field: yearly ? ("issuedOn" as const) : ("taxPoint" as const),
+  };
+  const documents = yield* source.documents(workspaceId, range);
+  const expenses = yield* source.expenses(workspaceId, range);
+  const regimes = yield* source.taxRegimes(workspaceId);
+  const taxpayer = yield* source.taxpayer(workspaceId);
+  const incompleteExpenses = yearly ? yield* source.incompleteExpenses(workspaceId) : 0;
+  const filedOn = yield* today;
+  return { taxpayer, regimes, documents, expenses, incompleteExpenses, filedOn };
+});
+
+const taxExport = Effect.fnUntraced(function* (
+  store: CoreStoreShape,
+  source: ReportsData,
+  caller: Caller,
+  q: TaxExportQuery,
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
+  const query = yield* resolveTaxQuery(q);
+  const data = yield* orUnavailable(store.transaction(readTaxData(source, workspaceId, query)));
+  const settled = yield* settleSubjectType(q, query, data.taxpayer);
+  return buildTaxExport(epoContext(settled, data));
+});
+
+const XML_CONTENT_TYPE = "application/xml; charset=utf-8";
+
+const makeTaxExportPreview = (
+  store: CoreStoreShape,
+  source: ReportsData,
+): ReportsImpl["taxExportPreview"] =>
+  Effect.fn("taxExportPreview")(function* (caller: Caller, q) {
+    const { view } = yield* taxExport(store, source, caller, q);
+    return view;
+  });
+
+const makeTaxExportFile = (
+  store: CoreStoreShape,
+  source: ReportsData,
+): ReportsImpl["taxExportFile"] =>
+  Effect.fn("taxExportFile")(function* (caller: Caller, q) {
+    const { view, xml } = yield* taxExport(store, source, caller, q);
+    // A blocked export (an `error` warning) would be rejected by EPO, so no file is produced.
+    if (view.blocked) return yield* malformed(["form"], "tax_export_blocked");
+    return {
+      filename: view.filename,
+      contentType: XML_CONTENT_TYPE,
+      bytes: Stream.succeed(new TextEncoder().encode(xml)),
+    };
+  });
+
 export const makeReports = Effect.gen(function* () {
   const store = yield* CoreStore;
   const source = yield* ReportsSource;
@@ -447,6 +526,8 @@ export const makeReports = Effect.gen(function* () {
     export: makeExport(store, source, renderer),
     dashboard: makeDashboard(store, source),
     fxRate: makeFxRate(fx),
+    taxExportPreview: makeTaxExportPreview(store, source),
+    taxExportFile: makeTaxExportFile(store, source),
     startExport: makeStartExport(store, repo, workflow, ids),
     getExport: makeGetExport(store, repo),
     exportFile: makeExportFile(store, repo, blobs),
