@@ -204,6 +204,7 @@ export const records = {
   "reports.tax.summaryDifferences": "Údaje sú rozdiely oproti predchádzajúcim podaniam.",
   "reports.tax.discoveredOn": "Dôvody zistené dňa",
   "reports.tax.discoveredOnHint": "Deň, keď ste zistili dôvody na toto podanie.",
+  "reports.tax.discoveredOnInvalid": "Zadajte platný dátum.",
   "reports.tax.khTrigger": "Dôvod podania",
   "reports.tax.khTrigger.discovered": "Zistené dôvody",
   "reports.tax.khTrigger.call": "Výzva správcu dane",
@@ -216,6 +217,7 @@ export const records = {
   "reports.tax.reasonHint": "Najviac 4 000 znakov. Súbor ich rozdelí na riadky po 72 znakoch.",
   "reports.tax.reasonTooLong": "Skráťte dôvody na 4 000 znakov.",
   "reports.tax.previousFilings": "Predchádzajúce podania (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Pridať súbory XML",
   "reports.tax.previousFilingsHint.DPHDP3":
     "Priznanie, z ktorého bola daň vyrubená, a všetky dodatočné priznania podané odvtedy. Priznanie nahradené opravným vynechajte.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -224,11 +226,13 @@ export const records = {
   "reports.tax.previousFilingSubject": "Súbor {number}: {name}",
   "reports.tax.previousFilingsLimit": "Pridajte najviac 12 súborov, každý do 512 KiB.",
   "reports.tax.previousFilingsReadFailed": "Súbor {name} sa nepodarilo načítať. Vyberte ho znova.",
+  "reports.tax.previousFilingTooLarge": "Súbor {name} je väčší ako 512 KiB.",
   "reports.tax.lastKnownTax": "Posledná známa daň (r. 78)",
   "reports.tax.lastKnownTaxHint": "V celých CZK, ako bola naposledy vyrubená.",
   "reports.tax.lastKnownLoss": "Posledná známa daňová strata (r. 81)",
   "reports.tax.lastKnownLossHint": "V celých CZK. Ak žiadna nebola, nechajte pole prázdne.",
   "reports.tax.wholeCzk": "Zadajte celú sumu v CZK, nulu alebo viac.",
+  "reports.tax.wholeCzkSigned": "Zadajte celú sumu v CZK.",
   "reports.tax.invalid.out_of_range": "Zvolené obdobie alebo suma je mimo povoleného rozsahu.",
   "reports.tax.invalid.not_applicable":
     "Niektorý údaj dodatočného alebo následného podania sa na zvolený formulár či typ podania nevzťahuje.",

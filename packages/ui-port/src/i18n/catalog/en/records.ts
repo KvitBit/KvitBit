@@ -197,6 +197,7 @@ export const records = {
   "reports.tax.summaryDifferences": "The figures are differences against the previous filings.",
   "reports.tax.discoveredOn": "Reasons discovered on",
   "reports.tax.discoveredOnHint": "The day you found the reasons for this filing.",
+  "reports.tax.discoveredOnInvalid": "Enter a valid date.",
   "reports.tax.khTrigger": "Filed because of",
   "reports.tax.khTrigger.discovered": "Reasons you found",
   "reports.tax.khTrigger.call": "Tax office call",
@@ -210,6 +211,7 @@ export const records = {
     "Up to 4,000 characters. The file splits them into lines of 72 characters.",
   "reports.tax.reasonTooLong": "Shorten the reasons to 4,000 characters.",
   "reports.tax.previousFilings": "Previous filings (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Add XML files",
   "reports.tax.previousFilingsHint.DPHDP3":
     "The return the tax was assessed from and every supplementary return since. Leave out a return that a corrective one replaced.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -218,11 +220,13 @@ export const records = {
   "reports.tax.previousFilingSubject": "File {number}: {name}",
   "reports.tax.previousFilingsLimit": "Add at most 12 files of up to 512 KiB each.",
   "reports.tax.previousFilingsReadFailed": "{name} couldn't be read. Choose the file again.",
+  "reports.tax.previousFilingTooLarge": "{name} is larger than 512 KiB.",
   "reports.tax.lastKnownTax": "Last known tax (line 78)",
   "reports.tax.lastKnownTaxHint": "Whole CZK, as last assessed.",
   "reports.tax.lastKnownLoss": "Last known tax loss (line 81)",
   "reports.tax.lastKnownLossHint": "Whole CZK. Leave empty if there was none.",
   "reports.tax.wholeCzk": "Enter a whole amount in CZK, zero or more.",
+  "reports.tax.wholeCzkSigned": "Enter a whole amount in CZK.",
   "reports.tax.invalid.out_of_range": "The chosen period or amount is out of range.",
   "reports.tax.invalid.not_applicable":
     "A corrective field doesn't apply to the chosen form or filing type.",

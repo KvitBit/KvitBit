@@ -53,7 +53,9 @@ const VIEW: TaxExportView = {
 };
 const viewJson = Effect.runSync(Schema.encodeEffect(Schema.toCodecJson(TaxExportView))(VIEW));
 
-const read = (name: string, text: string) => ({ name, size: text.length, text });
+const read = (name: string, text: string) => ({ name, text });
+/** `filledIn` changes the form once, which starts file epoch 1. */
+const EPOCH = 1;
 
 /** Every corrective input filled, so each case shows which ones the form actually sends. */
 const filledIn = (form: TaxExport.Model["form"], filingType: TaxExport.Model["filingType"]) => [
@@ -65,7 +67,7 @@ const filledIn = (form: TaxExport.Model["form"], filingType: TaxExport.Model["fi
   M.ChangedCorrective({ field: "reason", value: "  Opravený doklad FV-2026-0042.  " }),
   M.ChangedCorrective({ field: "lastKnownTax", value: "12500" }),
   M.ChangedCorrective({ field: "lastKnownLoss", value: "0" }),
-  M.ReadPreviousFilings({ files: [read("B.xml", "<Pisemnost>B</Pisemnost>")] }),
+  M.ReadPreviousFilings({ epoch: EPOCH, files: [read("B.xml", "<Pisemnost>B</Pisemnost>")] }),
 ];
 
 interface Captured {
@@ -181,6 +183,14 @@ describe("tax export corrective filings", () => {
       lastKnownLoss: 0,
     });
 
+    const overpaid = await previewRequest(
+      run(
+        [M.ChangedCorrective({ field: "lastKnownTax", value: "-1200" })],
+        run(filledIn("DPFDP7", "E")),
+      ),
+    );
+    expect(overpaid.body).toMatchObject({ lastKnownTax: -1200, lastKnownLoss: 0 });
+
     // Leaving a corrective type keeps the inputs but sends none of them.
     const regular = await previewRequest(
       run([M.ChangedFilingType({ filingType: "O" })], run(filledIn("DPFDP7", "D"))),
@@ -203,12 +213,26 @@ describe("tax export corrective filings", () => {
     expect(callSubmit.commands ?? []).toEqual([]);
     expect(await render(callSubmit.model)).toContain("Use the format 123456/24/2001-50523-702846.");
 
-    const tax = run([
+    const amounts = run([
       ...filledIn("DPFDP7", "D"),
       M.ChangedCorrective({ field: "lastKnownTax", value: "12 500,50" }),
+      M.ChangedCorrective({ field: "lastKnownLoss", value: "-5" }),
       M.SubmittedPreview(),
     ]);
-    expect(await render(tax)).toContain("Enter a whole amount in CZK, zero or more.");
+    const amountsHtml = await render(amounts);
+    expect(amountsHtml).toContain("Enter a whole amount in CZK.");
+    expect(amountsHtml).toContain("Enter a whole amount in CZK, zero or more.");
+
+    const date = TaxExport.update(
+      run([
+        ...filledIn("DPHDP3", "D"),
+        M.ChangedCorrective({ field: "discoveredOn", value: "1.12.2026" }),
+      ]),
+      M.SubmittedPreview(),
+      ctx,
+    );
+    expect(date.commands ?? []).toEqual([]);
+    expect(await render(date.model)).toContain("Enter a valid date.");
 
     const reason = run([
       ...filledIn("DPHDP3", "D"),
@@ -216,20 +240,16 @@ describe("tax export corrective filings", () => {
     ]);
     expect(TaxExport.update(reason, M.SubmittedPreview(), ctx).commands ?? []).toEqual([]);
 
-    // A wrong file set shows at once: there is nothing more to type.
+    // Two picks read at once can pass the count check separately; the later one is refused.
     const many = run([
       ...filledIn("DPHSHV", "N"),
       M.ReadPreviousFilings({
+        epoch: EPOCH,
         files: Arr.makeBy(12, (index) => read(`N${index}.xml`, "<Pisemnost/>")),
       }),
     ]);
+    expect(many.previousFilings).toHaveLength(1);
     expect(await render(many)).toContain("Add at most 12 files of up to 512 KiB each.");
-    expect(TaxExport.update(many, M.SubmittedPreview(), ctx).commands ?? []).toEqual([]);
-    const big = run([
-      ...filledIn("DPHSHV", "N"),
-      M.ReadPreviousFilings({ files: [{ name: "big.xml", size: 512 * 1024 + 1, text: "" }] }),
-    ]);
-    expect(await render(big)).toContain("Add at most 12 files of up to 512 KiB each.");
   });
 
   test("chosen XML files are read as text, listed in order, removable, and reset by a form change", async () => {
@@ -250,6 +270,7 @@ describe("tax export corrective filings", () => {
     );
     expect(message).toEqual(
       M.ReadPreviousFilings({
+        epoch: EPOCH,
         files: [
           read("D1.xml", "<Pisemnost>D1</Pisemnost>"),
           read("D2.xml", "<Pisemnost>D2</Pisemnost>"),
@@ -279,7 +300,7 @@ describe("tax export corrective filings", () => {
       M.AddedPreviousFilings({
         files: [
           Object.assign(new File(["x"], "gone.xml"), {
-            text: () => Promise.reject(new Error("gone")),
+            arrayBuffer: () => Promise.reject(new Error("gone")),
           }),
         ],
       }),
@@ -288,16 +309,69 @@ describe("tax export corrective filings", () => {
     const failed = await Effect.runPromise(
       commandEffect(failing.commands).pipe(Effect.provide(RunApi.layer)),
     );
-    expect(failed).toEqual(M.FailedPreviousFilings({ name: "gone.xml" }));
+    expect(failed).toEqual(M.FailedPreviousFilings({ epoch: EPOCH, name: "gone.xml" }));
     expect(await render(run([failed], failing.model))).toContain(
       "gone.xml couldn't be read. Choose the file again.",
     );
   });
 
+  test("file sets are checked before reading, older EPO encodings decode, and stale reads are dropped", async () => {
+    const start = run(filledIn("DPHDP3", "D"));
+    const big = TaxExport.update(
+      start,
+      M.AddedPreviousFilings({ files: [new File([new Uint8Array(512 * 1024 + 1)], "big.xml")] }),
+      ctx,
+    );
+    expect(big.commands).toBeUndefined();
+    const bigHtml = await render(big.model);
+    expect(bigHtml).toContain("big.xml is larger than 512 KiB.");
+    expect(bigHtml).toContain(
+      'aria-describedby="tax-export-previous-hint tax-export-previous-error"',
+    );
+
+    const many = TaxExport.update(
+      start,
+      M.AddedPreviousFilings({
+        files: Arr.makeBy(12, (index) => new File(["<Pisemnost/>"], `N${index}.xml`)),
+      }),
+      ctx,
+    );
+    expect(many.commands).toBeUndefined();
+    expect(await render(many.model)).toContain("Add at most 12 files of up to 512 KiB each.");
+
+    const declaration = '<?xml version="1.0" encoding="windows-1250"?><Pisemnost>';
+    const cp1250 = new File(
+      [new TextEncoder().encode(declaration), new Uint8Array([0xe8]), "</Pisemnost>"],
+      "D.xml",
+    );
+    const added = TaxExport.update(start, M.AddedPreviousFilings({ files: [cp1250] }), ctx);
+    const message = await Effect.runPromise(
+      commandEffect(added.commands).pipe(Effect.provide(RunApi.layer)),
+    );
+    expect(message).toEqual(
+      M.ReadPreviousFilings({
+        epoch: EPOCH,
+        files: [read("D.xml", `${declaration}č</Pisemnost>`)],
+      }),
+    );
+
+    // The form changed while the files were read: they belong to the old form.
+    const switched = run(
+      [M.ChangedForm({ form: "DPHSHV" }), M.ChangedFilingType({ filingType: "N" })],
+      added.model,
+    );
+    const stale = run(
+      [message, M.FailedPreviousFilings({ epoch: EPOCH, name: "D.xml" })],
+      switched,
+    );
+    expect(stale.previousFilings).toEqual([]);
+    expect(stale.filingError).toBeNull();
+  });
+
   test("a previous-filing check names the file and the download POSTs the same body", async () => {
     const loaded = run([
       ...filledIn("DPHDP3", "D"),
-      M.ReadPreviousFilings({ files: [read("D1.xml", "<Pisemnost>D1</Pisemnost>")] }),
+      M.ReadPreviousFilings({ epoch: EPOCH, files: [read("D1.xml", "<Pisemnost>D1</Pisemnost>")] }),
       M.SubmittedPreview(),
       M.LoadedPreview({ seq: 1, result: VIEW }),
     ]);

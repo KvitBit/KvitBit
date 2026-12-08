@@ -40,6 +40,7 @@ import {
   taxExportPrefsKey,
   writeTaxExportPrefs,
 } from "../../app/tax-export-prefs";
+import { readTextFile } from "../../app/text-file";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -54,7 +55,7 @@ import {
   TextArea,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, ui } from "../../ui/styles";
+import { buttonVariants, cn, ui } from "../../ui/styles";
 import { apiCommand, dateText, downloadUrl, enumLabel } from "./shared.etsx";
 
 type Tr = ReturnType<typeof translator>;
@@ -75,7 +76,9 @@ const CORRECTIVE_FIELDS: Readonly<Record<TaxForm, ReadonlyArray<CorrectiveField>
   DPFDP7: ["discoveredOn", "reason", "lastKnown"],
 };
 const CALL_REFERENCE = /^\d{1,8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/u;
-const WHOLE_CZK = /^\d{1,15}$/u;
+/** Whole CZK as the DPFDP7 XSD takes them: up to 14 digits; only the tax may be negative. */
+const WHOLE_CZK = /^\d{1,14}$/u;
+const SIGNED_CZK = /^-?\d{1,14}$/u;
 const REASON_MAX = 4000;
 const PREVIOUS_FILINGS_MAX = 12;
 const PREVIOUS_FILING_BYTES = 512 * 1024;
@@ -128,9 +131,14 @@ const CorrectiveInput = Schema.Literals([
   "lastKnownLoss",
 ]);
 
-const ReadFiling = Schema.Struct({ name: Schema.String, size: Schema.Int, text: Schema.String });
+const ReadFiling = Schema.Struct({ name: Schema.String, text: Schema.String });
 const PreviousFiling = Schema.Struct({ id: Schema.Int, ...ReadFiling.fields });
-type PreviousFiling = typeof PreviousFiling.Type;
+/** A chosen file set the panel refused: unreadable, over the size limit, or too many files. */
+const FilingError = Schema.Struct({
+  reason: Schema.Literals(["unreadable", "too_large", "too_many"]),
+  name: Schema.String,
+});
+type FilingError = typeof FilingError.Type;
 
 export const Model = Schema.Struct({
   form: TaxForm,
@@ -152,7 +160,9 @@ export const Model = Schema.Struct({
   /** The next file id; it also re-keys the file input so the same file can be picked again. */
   nextFilingId: Schema.Int,
   /** The name of a chosen file the browser could not read. */
-  unreadFiling: Schema.NullOr(Schema.String),
+  /** Bumped when the form changes, so a read started for the old form is dropped. */
+  filingEpoch: Schema.Int,
+  filingError: Schema.NullOr(FilingError),
   showErrors: Schema.Boolean,
   preview: Remote.remoteSchema(TaxExportView),
   /** The query the preview answers; a preview for other settings is hidden. */
@@ -176,8 +186,8 @@ export const Message = UiSchema.TaggedEnum({
   ChangedKhTrigger: { trigger: KhTrigger },
   ChangedCorrective: { field: CorrectiveInput, value: Schema.String },
   AddedPreviousFilings: { files: Schema.Array(Schema.instanceOf(File)) },
-  ReadPreviousFilings: { files: Schema.Array(ReadFiling) },
-  FailedPreviousFilings: { name: Schema.String },
+  ReadPreviousFilings: { epoch: Schema.Int, files: Schema.Array(ReadFiling) },
+  FailedPreviousFilings: { epoch: Schema.Int, name: Schema.String },
   RemovedPreviousFiling: { id: Schema.Int },
   SubmittedPreview: {},
   LoadedPreview: { seq: Remote.Seq, result: TaxExportView },
@@ -283,6 +293,8 @@ const correctiveFields = (
   return Arr.filter(fields, (field) => field !== unused);
 };
 
+const decodeIsoDate = Schema.is(IsoDate);
+
 const filled = (value: string): string | undefined => {
   const trimmed = Str.trim(value);
   return trimmed === "" ? undefined : trimmed;
@@ -293,9 +305,14 @@ const callReferenceValid = (value: string): boolean => {
   return reference === undefined || CALL_REFERENCE.test(reference);
 };
 
-const wholeCzkValid = (value: string): boolean => {
+const wholeCzkValid = (value: string, pattern: RegExp): boolean => {
   const amount = filled(value);
-  return amount === undefined || WHOLE_CZK.test(amount);
+  return amount === undefined || pattern.test(amount);
+};
+
+const dateValid = (value: string): boolean => {
+  const date = filled(value);
+  return date === undefined || decodeIsoDate(date);
 };
 
 const wholeCzkOf = (value: string): number | undefined => {
@@ -303,29 +320,23 @@ const wholeCzkOf = (value: string): number | undefined => {
   return amount === undefined ? undefined : Number(amount);
 };
 
-const previousFilingsValid = (files: ReadonlyArray<PreviousFiling>): boolean =>
-  files.length <= PREVIOUS_FILINGS_MAX &&
-  Arr.every(files, (file) => file.size <= PREVIOUS_FILING_BYTES);
-
-type CorrectiveIssue = keyof CorrectiveInputs | "previousFilings";
+type CorrectiveIssue = keyof CorrectiveInputs;
 
 /** The applicable corrective inputs the panel can already tell core would reject. */
 const correctiveIssues = (model: Model): ReadonlyArray<CorrectiveIssue> => {
   const inputs = model.corrective;
   const checks: ReadonlyArray<readonly [CorrectiveIssue, CorrectiveField, boolean]> = [
+    ["discoveredOn", "discoveredOn", dateValid(inputs.discoveredOn)],
     ["callReference", "callReference", callReferenceValid(inputs.callReference)],
     ["reason", "reason", (filled(inputs.reason)?.length ?? 0) <= REASON_MAX],
-    ["lastKnownTax", "lastKnown", wholeCzkValid(inputs.lastKnownTax)],
-    ["lastKnownLoss", "lastKnown", wholeCzkValid(inputs.lastKnownLoss)],
-    ["previousFilings", "previousFilings", previousFilingsValid(model.previousFilings)],
+    ["lastKnownTax", "lastKnown", wholeCzkValid(inputs.lastKnownTax, SIGNED_CZK)],
+    ["lastKnownLoss", "lastKnown", wholeCzkValid(inputs.lastKnownLoss, WHOLE_CZK)],
   ];
   const fields = correctiveFields(model);
   return Arr.flatMap(checks, ([issue, field, valid]) =>
     valid || !Arr.contains(fields, field) ? [] : [issue],
   );
 };
-
-const decodeIsoDate = Schema.is(IsoDate);
 
 /** Only the corrective fields that apply; the rest stay undefined and are never sent. */
 const correctiveOf = (model: Model) => {
@@ -458,21 +469,24 @@ const previewCommand = (input: {
     ),
   );
 
-/** Reads the chosen EPO files as text in the browser; the first unreadable one fails the batch. */
-const readFilingsCommand = (files: ReadonlyArray<File>): PageCommand<Message> =>
+/** Reads the chosen EPO files in their declared encoding; the first unreadable one fails the batch. */
+const readFilingsCommand = (epoch: number, files: ReadonlyArray<File>): PageCommand<Message> =>
   browserCommand(
     "TaxExportReadFilings",
     Effect.forEach(
       files,
       (file) =>
-        Effect.tryPromise({ try: () => file.text(), catch: () => file.name }).pipe(
-          Effect.map((text) => ({ name: file.name, size: file.size, text })),
+        readTextFile(file).pipe(
+          Effect.mapBoth({
+            onSuccess: ({ name, content }) => ({ name, text: content }),
+            onFailure: () => file.name,
+          }),
         ),
       { concurrency: 1 },
     ).pipe(
       Effect.match({
-        onSuccess: (read): Message => Message.ReadPreviousFilings({ files: read }),
-        onFailure: (name): Message => Message.FailedPreviousFilings({ name }),
+        onSuccess: (read): Message => Message.ReadPreviousFilings({ epoch, files: read }),
+        onFailure: (name): Message => Message.FailedPreviousFilings({ epoch, name }),
       }),
     ),
   );
@@ -502,7 +516,8 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       khTrigger: "discovered",
       previousFilings: [],
       nextFilingId: 1,
-      unreadFiling: null,
+      filingEpoch: 0,
+      filingError: null,
       showErrors: false,
       preview: Remote.idle,
       previewKey: null,
@@ -596,7 +611,8 @@ export const update: {
             form,
             filingType: defaultFilingType(form),
             previousFilings: [],
-            unreadFiling: null,
+            filingEpoch: model.filingEpoch + 1,
+            filingError: null,
           }),
           ctx.today,
         ),
@@ -613,9 +629,12 @@ export const update: {
       ChangedCorrective: ({ field, value }) =>
         edit(model, { corrective: { ...model.corrective, [field]: value } }),
       AddedPreviousFilings: ({ files }) => addFilings(model, files),
-      ReadPreviousFilings: ({ files }) => appendFilings(model, files),
-      FailedPreviousFilings: ({ name }) =>
-        edit(model, { unreadFiling: name, nextFilingId: model.nextFilingId + 1 }),
+      ReadPreviousFilings: ({ epoch, files }) =>
+        epoch === model.filingEpoch ? appendFilings(model, files) : { model },
+      FailedPreviousFilings: ({ epoch, name }) =>
+        epoch === model.filingEpoch
+          ? refuseFilings(model, { reason: "unreadable", name })
+          : { model },
       RemovedPreviousFiling: ({ id }) =>
         edit(model, {
           previousFilings: Arr.filter(model.previousFilings, (file) => file.id !== id),
@@ -669,22 +688,43 @@ const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Mo
   // A choice made before storage answered wins over the stored one.
   prefs === null || model.office !== null ? { model } : { model: { ...model, ...prefs } };
 
-const addFilings = (model: Model, files: ReadonlyArray<File>): PageReturn<Model, Message> =>
-  Arr.isReadonlyArrayNonEmpty(files)
-    ? { model: { ...model, unreadFiling: null }, commands: [readFilingsCommand(files)] }
-    : { model };
+/** Shows why a file set was refused and clears the file input for another choice. */
+const refuseFilings = (model: Model, error: FilingError): PageReturn<Model, Message> =>
+  edit(model, { filingError: error, nextFilingId: model.nextFilingId + 1 });
+
+const tooMany = (model: Model, added: number): boolean =>
+  model.previousFilings.length + added > PREVIOUS_FILINGS_MAX;
+
+/** Checks count and size before reading, so an oversized file is never loaded. */
+const addFilings = (model: Model, files: ReadonlyArray<File>): PageReturn<Model, Message> => {
+  if (!Arr.isReadonlyArrayNonEmpty(files)) return { model };
+  if (tooMany(model, files.length)) return refuseFilings(model, { reason: "too_many", name: "" });
+  return Option.match(
+    Arr.findFirst(files, (file) => file.size > PREVIOUS_FILING_BYTES),
+    {
+      onSome: (file) => refuseFilings(model, { reason: "too_large", name: file.name }),
+      onNone: () => ({
+        model: { ...model, filingError: null },
+        commands: [readFilingsCommand(model.filingEpoch, files)],
+      }),
+    },
+  );
+};
 
 const appendFilings = (
   model: Model,
   files: ReadonlyArray<typeof ReadFiling.Type>,
 ): PageReturn<Model, Message> =>
-  edit(model, {
-    previousFilings: [
-      ...model.previousFilings,
-      ...Arr.map(files, (file, index) => ({ ...file, id: model.nextFilingId + index })),
-    ],
-    nextFilingId: model.nextFilingId + files.length,
-  });
+  // Two picks read at once can pass the count check separately.
+  tooMany(model, files.length)
+    ? refuseFilings(model, { reason: "too_many", name: "" })
+    : edit(model, {
+        previousFilings: [
+          ...model.previousFilings,
+          ...Arr.map(files, (file, index) => ({ ...file, id: model.nextFilingId + index })),
+        ],
+        nextFilingId: model.nextFilingId + files.length,
+      });
 
 // --- View -------------------------------------------------------------------------------------
 
@@ -877,43 +917,56 @@ const viewKhTrigger = ({ model, tr, act }: CorrectiveView): Markup => (
   </div>
 );
 
-const previousFilingsError = ({ model, tr, issues }: CorrectiveView): string | undefined => {
-  if (model.unreadFiling !== null) {
-    return tr.t("reports.tax.previousFilingsReadFailed", { name: model.unreadFiling });
+const previousFilingsError = (tr: Tr, error: FilingError): string => {
+  switch (error.reason) {
+    case "unreadable":
+      return tr.t("reports.tax.previousFilingsReadFailed", { name: error.name });
+    case "too_large":
+      return tr.t("reports.tax.previousFilingTooLarge", { name: error.name });
+    case "too_many":
+      return tr.t("reports.tax.previousFilingsLimit");
   }
-  return Arr.contains(issues, "previousFilings")
-    ? tr.t("reports.tax.previousFilingsLimit")
-    : undefined;
 };
 
 const PREVIOUS_FILINGS_ID = "tax-export-previous";
 
 const viewPreviousFilings = (panel: CorrectiveView): Markup => {
   const { model, tr, act } = panel;
-  const error = previousFilingsError(panel);
+  const error =
+    model.filingError === null ? undefined : previousFilingsError(tr, model.filingError);
+  const hintId = `${PREVIOUS_FILINGS_ID}-hint`;
+  const errorId = `${PREVIOUS_FILINGS_ID}-error`;
   return (
     <div data-slot={"field"} class={cn(ui.field, "col-span-full")}>
-      <label class={ui.fieldLabel} for={PREVIOUS_FILINGS_ID}>
+      <span class={ui.fieldLabel} id={`${PREVIOUS_FILINGS_ID}-label`}>
         {tr.t("reports.tax.previousFilings")}
+      </span>
+      {/* The kit's picker look: a button-styled label over a transparent native file input. */}
+      <label class="relative inline-flex w-fit rounded-control focus-within:outline-2 focus-within:outline-primary">
+        <span class={buttonVariants({ size: "small" })}>
+          <Icon name="upload" size={14} />
+          {tr.t("reports.tax.previousFilingsAdd")}
+        </span>
+        <input
+          class="absolute inset-0 size-full cursor-pointer opacity-0"
+          id={PREVIOUS_FILINGS_ID}
+          name={PREVIOUS_FILINGS_ID}
+          type="file"
+          aria-labelledby={`${PREVIOUS_FILINGS_ID}-label`}
+          aria-describedby={error === undefined ? hintId : `${hintId} ${errorId}`}
+          aria-invalid={error === undefined ? undefined : true}
+          use={(builder) =>
+            builder
+              .key(String(model.nextFilingId))
+              .attr("multiple", "")
+              .attr("accept", ".xml,application/xml,text/xml")
+          }
+          onChange={({ files }) =>
+            act(Message.AddedPreviousFilings({ files: Arr.fromIterable(files) }))
+          }
+        />
       </label>
-      <input
-        id={PREVIOUS_FILINGS_ID}
-        name={PREVIOUS_FILINGS_ID}
-        type="file"
-        class={cn(ui.small, "max-w-full")}
-        aria-describedby={`${PREVIOUS_FILINGS_ID}-hint`}
-        aria-invalid={error === undefined ? undefined : true}
-        use={(builder) =>
-          builder
-            .key(String(model.nextFilingId))
-            .attr("multiple", "")
-            .attr("accept", ".xml,application/xml,text/xml")
-        }
-        onChange={({ files }) =>
-          act(Message.AddedPreviousFilings({ files: Arr.fromIterable(files) }))
-        }
-      />
-      <span id={`${PREVIOUS_FILINGS_ID}-hint`} class={ui.fieldHint}>
+      <span id={hintId} class={ui.fieldHint}>
         {tr.t(
           model.form === "DPHSHV"
             ? "reports.tax.previousFilingsHint.DPHSHV"
@@ -921,7 +974,7 @@ const viewPreviousFilings = (panel: CorrectiveView): Markup => {
         )}
       </span>
       {error !== undefined && (
-        <span class={ui.fieldError} role={"alert"}>
+        <span class={ui.fieldError} id={errorId} role={"alert"}>
           {error}
         </span>
       )}
@@ -957,6 +1010,7 @@ const CORRECTIVE_VIEWS: Readonly<
       label={panel.tr.t("reports.tax.discoveredOn")}
       type={"date"}
       hint={panel.tr.t("reports.tax.discoveredOnHint")}
+      error={issueText(panel, "discoveredOn", panel.tr.t("reports.tax.discoveredOnInvalid"))}
       {...correctiveText(panel, "discoveredOn")}
     />,
   ],
@@ -988,9 +1042,8 @@ const CORRECTIVE_VIEWS: Readonly<
       id={"tax-export-last-tax"}
       label={panel.tr.t("reports.tax.lastKnownTax")}
       hint={panel.tr.t("reports.tax.lastKnownTaxHint")}
-      inputMode={"numeric"}
       autocomplete={"off"}
-      error={issueText(panel, "lastKnownTax", panel.tr.t("reports.tax.wholeCzk"))}
+      error={issueText(panel, "lastKnownTax", panel.tr.t("reports.tax.wholeCzkSigned"))}
       {...correctiveText(panel, "lastKnownTax")}
     />,
     <TextField
@@ -1005,13 +1058,10 @@ const CORRECTIVE_VIEWS: Readonly<
   ],
 };
 
-/** Shows the corrective inputs for D, E and N filings; invalid file sets show without a submit. */
+/** Shows the corrective inputs for D, E and N filings. */
 const viewCorrective = (model: Model, tr: Tr, act: Act): Markup => {
   if (!isCorrectiveFiling(model.filingType)) return View.text("");
-  const issues = Arr.filter(
-    correctiveIssues(model),
-    (issue) => model.showErrors || issue === "previousFilings",
-  );
+  const issues = model.showErrors ? correctiveIssues(model) : [];
   const panel: CorrectiveView = { model, tr, act, issues };
   return (
     <fieldset class={"m-0 min-w-0 border-0 p-0"} data-testid={"tax-export-corrective"}>

@@ -205,6 +205,7 @@ export const records = {
   "reports.tax.summaryDifferences": "Суми — це різниця порівняно з попередніми поданнями.",
   "reports.tax.discoveredOn": "Дата виявлення причин",
   "reports.tax.discoveredOnHint": "День, коли ви виявили причини для цього подання.",
+  "reports.tax.discoveredOnInvalid": "Введіть правильну дату.",
   "reports.tax.khTrigger": "Підстава подання",
   "reports.tax.khTrigger.discovered": "Виявлені причини",
   "reports.tax.khTrigger.call": "Вимога податкової інспекції",
@@ -217,6 +218,7 @@ export const records = {
   "reports.tax.reasonHint": "До 4000 символів. Файл розбиває їх на рядки по 72 символи.",
   "reports.tax.reasonTooLong": "Скоротіть причини до 4000 символів.",
   "reports.tax.previousFilings": "Попередні подання (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Додати файли XML",
   "reports.tax.previousFilingsHint.DPHDP3":
     "Декларація, за якою було визначено податок, і всі додаткові декларації, подані відтоді. Декларацію, замінену виправною, не додавайте.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -225,11 +227,13 @@ export const records = {
   "reports.tax.previousFilingSubject": "Файл {number}: {name}",
   "reports.tax.previousFilingsLimit": "Додайте не більше 12 файлів розміром до 512 KiB кожен.",
   "reports.tax.previousFilingsReadFailed": "Не вдалося прочитати {name}. Виберіть файл ще раз.",
+  "reports.tax.previousFilingTooLarge": "Файл {name} більший за 512 KiB.",
   "reports.tax.lastKnownTax": "Останній відомий податок (рядок 78)",
   "reports.tax.lastKnownTaxHint": "Цілими CZK, як визначено востаннє.",
   "reports.tax.lastKnownLoss": "Останній відомий податковий збиток (рядок 81)",
   "reports.tax.lastKnownLossHint": "Цілими CZK. Залиште порожнім, якщо збитку не було.",
   "reports.tax.wholeCzk": "Введіть цілу суму в CZK, нуль або більше.",
+  "reports.tax.wholeCzkSigned": "Введіть цілу суму в CZK.",
   "reports.tax.invalid.out_of_range": "Вибраний період або сума поза допустимим діапазоном.",
   "reports.tax.invalid.not_applicable":
     "Поле додаткового чи подальшого подання не стосується вибраної форми або типу подання.",

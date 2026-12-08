@@ -199,6 +199,7 @@ export const records = {
   "reports.tax.summaryDifferences": "Các số liệu là phần chênh lệch so với các tờ khai trước.",
   "reports.tax.discoveredOn": "Ngày phát hiện lý do",
   "reports.tax.discoveredOnHint": "Ngày bạn phát hiện lý do nộp tờ khai này.",
+  "reports.tax.discoveredOnInvalid": "Hãy nhập ngày hợp lệ.",
   "reports.tax.khTrigger": "Căn cứ nộp",
   "reports.tax.khTrigger.discovered": "Lý do bạn phát hiện",
   "reports.tax.khTrigger.call": "Thông báo yêu cầu của cơ quan thuế",
@@ -211,6 +212,7 @@ export const records = {
   "reports.tax.reasonHint": "Tối đa 4.000 ký tự. Tệp sẽ chia lý do thành các dòng 72 ký tự.",
   "reports.tax.reasonTooLong": "Hãy rút gọn lý do xuống 4.000 ký tự.",
   "reports.tax.previousFilings": "Các tờ khai trước (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Thêm tệp XML",
   "reports.tax.previousFilingsHint.DPHDP3":
     "Tờ khai làm căn cứ ấn định thuế và mọi tờ khai bổ sung đã nộp sau đó. Bỏ qua tờ khai đã được thay thế bằng tờ khai điều chỉnh.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -219,11 +221,13 @@ export const records = {
   "reports.tax.previousFilingSubject": "Tệp {number}: {name}",
   "reports.tax.previousFilingsLimit": "Thêm tối đa 12 tệp, mỗi tệp không quá 512 KiB.",
   "reports.tax.previousFilingsReadFailed": "Không đọc được {name}. Hãy chọn lại tệp.",
+  "reports.tax.previousFilingTooLarge": "Tệp {name} lớn hơn 512 KiB.",
   "reports.tax.lastKnownTax": "Số thuế đã biết gần nhất (dòng 78)",
   "reports.tax.lastKnownTaxHint": "Số CZK chẵn, theo lần ấn định gần nhất.",
   "reports.tax.lastKnownLoss": "Khoản lỗ thuế đã biết gần nhất (dòng 81)",
   "reports.tax.lastKnownLossHint": "Số CZK chẵn. Để trống nếu không có.",
-  "reports.tax.wholeCzk": "Hãy nhập số tiền CZK chẵn, từ 0 trở lên.",
+  "reports.tax.wholeCzk": "Hãy nhập số tiền nguyên bằng CZK, từ 0 trở lên.",
+  "reports.tax.wholeCzkSigned": "Hãy nhập số tiền nguyên bằng CZK.",
   "reports.tax.invalid.out_of_range": "Kỳ hoặc số tiền đã chọn nằm ngoài phạm vi cho phép.",
   "reports.tax.invalid.not_applicable":
     "Một trường của tờ khai bổ sung hoặc tiếp theo không áp dụng cho mẫu hoặc loại tờ khai đã chọn.",

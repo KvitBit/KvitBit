@@ -200,6 +200,7 @@ export const records = {
   "reports.tax.summaryDifferences": "Kwoty to różnice względem poprzednich deklaracji.",
   "reports.tax.discoveredOn": "Przyczyny stwierdzono dnia",
   "reports.tax.discoveredOnHint": "Dzień, w którym stwierdzono przyczyny złożenia tej deklaracji.",
+  "reports.tax.discoveredOnInvalid": "Wpisz prawidłową datę.",
   "reports.tax.khTrigger": "Podstawa złożenia",
   "reports.tax.khTrigger.discovered": "Stwierdzone przyczyny",
   "reports.tax.khTrigger.call": "Wezwanie urzędu skarbowego",
@@ -212,6 +213,7 @@ export const records = {
   "reports.tax.reasonHint": "Do 4000 znaków. Plik dzieli je na wiersze po 72 znaki.",
   "reports.tax.reasonTooLong": "Skróć przyczyny do 4000 znaków.",
   "reports.tax.previousFilings": "Poprzednie deklaracje (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Dodaj pliki XML",
   "reports.tax.previousFilingsHint.DPHDP3":
     "Deklaracja, na podstawie której ustalono podatek, i wszystkie złożone od tego czasu deklaracje uzupełniające. Pomiń deklarację zastąpioną korygującą.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -221,11 +223,13 @@ export const records = {
   "reports.tax.previousFilingsLimit": "Dodaj najwyżej 12 plików, każdy do 512 KiB.",
   "reports.tax.previousFilingsReadFailed":
     "Nie udało się odczytać pliku {name}. Wybierz go ponownie.",
+  "reports.tax.previousFilingTooLarge": "Plik {name} jest większy niż 512 KiB.",
   "reports.tax.lastKnownTax": "Ostatni znany podatek (wiersz 78)",
   "reports.tax.lastKnownTaxHint": "W pełnych CZK, według ostatniego ustalenia.",
   "reports.tax.lastKnownLoss": "Ostatnia znana strata podatkowa (wiersz 81)",
   "reports.tax.lastKnownLossHint": "W pełnych CZK. Zostaw puste, jeśli straty nie było.",
   "reports.tax.wholeCzk": "Wpisz pełną kwotę w CZK, zero lub więcej.",
+  "reports.tax.wholeCzkSigned": "Wpisz pełną kwotę w CZK.",
   "reports.tax.invalid.out_of_range": "Wybrany okres lub kwota jest poza dozwolonym zakresem.",
   "reports.tax.invalid.not_applicable":
     "Któreś z pól deklaracji uzupełniającej lub następczej nie dotyczy wybranego formularza ani rodzaju deklaracji.",

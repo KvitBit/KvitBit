@@ -203,6 +203,7 @@ export const records = {
   "reports.tax.summaryDifferences": "Údaje jsou rozdíly oproti předchozím podáním.",
   "reports.tax.discoveredOn": "Důvody zjištěny dne",
   "reports.tax.discoveredOnHint": "Den, kdy jste zjistili důvody pro toto podání.",
+  "reports.tax.discoveredOnInvalid": "Zadejte platné datum.",
   "reports.tax.khTrigger": "Důvod podání",
   "reports.tax.khTrigger.discovered": "Zjištěné důvody",
   "reports.tax.khTrigger.call": "Výzva správce daně",
@@ -215,6 +216,7 @@ export const records = {
   "reports.tax.reasonHint": "Nejvýše 4 000 znaků. Soubor je rozdělí na řádky po 72 znacích.",
   "reports.tax.reasonTooLong": "Zkraťte důvody na 4 000 znaků.",
   "reports.tax.previousFilings": "Předchozí podání (EPO XML)",
+  "reports.tax.previousFilingsAdd": "Přidat soubory XML",
   "reports.tax.previousFilingsHint.DPHDP3":
     "Přiznání, ze kterého byla daň vyměřena, a všechna dodatečná přiznání podaná od té doby. Přiznání nahrazené opravným vynechte.",
   "reports.tax.previousFilingsHint.DPHSHV":
@@ -223,11 +225,13 @@ export const records = {
   "reports.tax.previousFilingSubject": "Soubor {number}: {name}",
   "reports.tax.previousFilingsLimit": "Přidejte nejvýše 12 souborů, každý do 512 KiB.",
   "reports.tax.previousFilingsReadFailed": "Soubor {name} nejde načíst. Vyberte ho znovu.",
+  "reports.tax.previousFilingTooLarge": "Soubor {name} je větší než 512 KiB.",
   "reports.tax.lastKnownTax": "Poslední známá daň (ř. 78)",
   "reports.tax.lastKnownTaxHint": "V celých Kč, jak byla naposledy stanovena.",
   "reports.tax.lastKnownLoss": "Poslední známá daňová ztráta (ř. 81)",
   "reports.tax.lastKnownLossHint": "V celých Kč. Pokud žádná nebyla, nechte pole prázdné.",
   "reports.tax.wholeCzk": "Zadejte celou částku v Kč, nulu nebo víc.",
+  "reports.tax.wholeCzkSigned": "Zadejte celou částku v Kč.",
   "reports.tax.invalid.out_of_range": "Zvolené období nebo částka je mimo povolený rozsah.",
   "reports.tax.invalid.not_applicable":
     "Některý údaj dodatečného nebo následného podání se na vybraný formulář či typ podání nevztahuje.",
