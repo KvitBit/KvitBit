@@ -1229,15 +1229,18 @@ export const toDomainContactDefaults = (defaults: ContactDefaultsRecord): Contac
 export const downloadUrl = <M1, M2>({
   path,
   filename,
+  body,
   onSuccess,
   onFailure,
 }: {
   readonly path: string;
   readonly filename?: string | undefined;
+  /** A JSON request body: the download is then a POST. */
+  readonly body?: unknown;
   readonly onSuccess: () => M1;
   readonly onFailure: (failure: Failure, missing: boolean) => M2;
 }) =>
-  downloadFile({ path, filename }).pipe(
+  downloadFile({ path, filename, body }).pipe(
     Effect.match({
       onSuccess,
       onFailure: (error) =>
