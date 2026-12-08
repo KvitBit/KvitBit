@@ -13,7 +13,7 @@ import {
   type DocumentKind,
   EMAIL_LANGUAGES,
   type EmailTexts,
-  ImageRef,
+  type ImageRef,
   type InvitationId,
   IsoDate,
   IssuingEntityPatch,
@@ -26,12 +26,11 @@ import {
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
 import { Api, Theme, ViewModels } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -41,15 +40,17 @@ import {
   type Client,
   type Failure,
   failureFromUnknown,
+  type PageServices,
+  queuedWrite,
   request,
-  type WebServices,
 } from "../../app/api";
-import { browserOrigin, fetchBrowserOk, writeClipboard } from "../../app/browser";
+import { writeClipboard } from "../../app/browser";
 import type { PageCommand } from "../../app/commands";
 import { apiCommand as cmd } from "../../app/commands";
 import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
+import { pendingEdits, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
@@ -90,7 +91,11 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
   const section = ctx.route._tag === "Settings" ? ctx.route.section : undefined;
   const reads = section === undefined ? [] : settingsReads(section);
   const commands: Array<PageCommand<Message>> = [];
-  const start = startSettingsLoad(commands, workspaceIdOf(ctx));
+  const wsId = workspaceIdOf(ctx);
+  const start = startSettingsLoad(commands, wsId);
+  if (wsId !== undefined && section !== undefined && PENDING_SECTIONS.has(section)) {
+    commands.push(cmdLoadPending(wsId));
+  }
   return {
     model: {
       ...model,
@@ -252,7 +257,8 @@ const req = <A, E>(
   call: (client: Client) => Effect.Effect<A, E>,
   onSuccess: (a: A) => Message,
   onFailure: (f: Failure) => Message,
-): Effect.Effect<Message, never, WebServices> => request<A, E, Message>(call, onSuccess, onFailure);
+): Effect.Effect<Message, never, PageServices> =>
+  request<A, E, Message>(call, onSuccess, onFailure);
 
 const cmdLoadWorkspace = (workspaceId: WorkspaceId, seq: number) =>
   cmd(
@@ -392,26 +398,53 @@ const cmdUpdateSettings = (
   workspaceId: WorkspaceId,
   revision: number,
   payload: WorkspaceSettingsPatch,
+  form: "defaultsForm" | "remindersForm",
 ) =>
   cmd(
     Message,
     "Settings.UpdateSettings",
-    req(
-      (c) =>
-        c.workspace.updateSettings({
-          params: { workspaceId },
-          headers: Api.ifMatchHeaders(revision),
-          payload,
+    queuedWrite(
+      "workspace.updateSettings",
+      { workspaceId, expectedRevision: revision, payload },
+      {
+        confirmed: (raw): Message =>
+          Option.match(parseWorkspaceDetail(raw), {
+            onSome: (data) => Message.SavedWorkspace({ data }),
+            onNone: () =>
+              Message.FailedAction({
+                failure: failureFromUnknown(new Error("Invalid workspace response")),
+              }),
+          }),
+        queued: (edit): Message => Message.QueuedWorkspace({ edit, form }),
+        failed: (failure): Message => Message.FailedAction({ failure }),
+      },
+    ),
+  );
+
+const PENDING_KINDS: ReadonlyArray<string> = [
+  "workspace.updateSettings",
+  "branding.updateBranding",
+];
+
+// Sections that show queued edits; the outbox is re-read each time one opens, so a fresh
+// visit sees edits queued earlier and a drained edit drops its badge.
+const PENDING_SECTIONS: ReadonlySet<SettingsSection> = new Set([
+  "branding",
+  "documentDefaults",
+  "reminders",
+]);
+
+const cmdLoadPending = (workspaceId: WorkspaceId) =>
+  cmd(
+    Message,
+    "Settings.LoadPending",
+    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Workspace", workspaceId })).pipe(
+      Effect.map((intents) =>
+        Message.GotPending({
+          pending: Arr.filter(pendingEdits(intents), (edit) => PENDING_KINDS.includes(edit.kind)),
         }),
-      (raw) =>
-        Option.match(parseWorkspaceDetail(raw), {
-          onSome: (data) => Message.SavedWorkspace({ data }),
-          onNone: () =>
-            Message.FailedAction({
-              failure: failureFromUnknown(new Error("Invalid workspace response")),
-            }),
-        }),
-      (failure) => Message.FailedAction({ failure }),
+      ),
+      Effect.orElseSucceed(() => Message.GotPending({ pending: [] })),
     ),
   );
 
@@ -484,20 +517,18 @@ const cmdUpdateBranding = (
   cmd(
     Message,
     "Settings.UpdateBranding",
-    req(
-      (c) =>
-        c.branding.updateBranding({
-          params: { workspaceId },
-          headers: Api.ifMatchHeaders(revision),
-          payload,
-        }),
-      (data) => Message.SavedBranding({ data }),
-      (failure) => Message.FailedAction({ failure }),
+    queuedWrite(
+      "branding.updateBranding",
+      { workspaceId, expectedRevision: revision, payload },
+      {
+        confirmed: (data): Message => Message.SavedBranding({ data }),
+        queued: (edit): Message => Message.QueuedBranding({ edit }),
+        failed: (failure): Message => Message.FailedAction({ failure }),
+      },
     ),
   );
 
-const decodeImage = HttpClientResponse.schemaBodyJson(ImageRef);
-
+// putImage is a multipart contract endpoint, so it stays on the typed online client.
 const cmdUploadBrandingImage = (workspaceId: WorkspaceId, kind: "logo" | "stamp", file: File) =>
   cmd(
     Message,
@@ -505,15 +536,10 @@ const cmdUploadBrandingImage = (workspaceId: WorkspaceId, kind: "logo" | "stamp"
     Effect.suspend(() => {
       const form = new FormData();
       form.append("file", file);
-      const url = `${browserOrigin()}/api/v1/workspaces/${workspaceId}/branding/${kind}`;
-      return fetchBrowserOk(
-        HttpClientRequest.put(url).pipe(HttpClientRequest.bodyFormData(form)),
-      ).pipe(
-        Effect.flatMap(decodeImage),
-        Effect.match({
-          onSuccess: (ref) => Message.UploadedBrandingImage({ kind, ref }),
-          onFailure: (error) => Message.FailedAction({ failure: failureFromUnknown(error) }),
-        }),
+      return req(
+        (c) => c.branding.putImage({ params: { workspaceId, image: kind }, payload: form }),
+        (ref) => Message.UploadedBrandingImage({ kind, ref }),
+        (failure) => Message.FailedAction({ failure }),
       );
     }),
   );
@@ -529,8 +555,7 @@ const cmdRemoveBrandingImage = (workspaceId: WorkspaceId, kind: "logo" | "stamp"
     ),
   );
 
-const dataUrl = (contentType: string, bytes: ArrayBuffer): string => {
-  const view = new Uint8Array(bytes);
+const dataUrl = (contentType: string, view: Uint8Array): string => {
   let binary = "";
   for (let i = 0; i < view.length; i += 0x8000) {
     binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
@@ -538,27 +563,27 @@ const dataUrl = (contentType: string, bytes: ArrayBuffer): string => {
   return `data:${contentType};base64,${btoa(binary)}`;
 };
 
-// branding.getImage streams raw bytes, so this reads them through the browser fetch adapter.
-const cmdLoadBrandingImage = (workspaceId: WorkspaceId, kind: BrandingImageKind, sha256: string) =>
+// getImage streams raw bytes without the stored content type, so the ref supplies it.
+const cmdLoadBrandingImage = (
+  workspaceId: WorkspaceId,
+  kind: BrandingImageKind,
+  ref: { readonly sha256: string; readonly contentType: string },
+) =>
   cmd(
     Message,
     "Settings.LoadBrandingImage",
-    Effect.suspend(() =>
-      fetchBrowserOk(
-        HttpClientRequest.get(
-          `${browserOrigin()}/api/v1/workspaces/${workspaceId}/branding/${kind}`,
-        ),
-      ).pipe(
-        Effect.flatMap((response) =>
-          Effect.map(response.arrayBuffer, (bytes) =>
-            dataUrl(response.headers["content-type"] ?? "application/octet-stream", bytes),
-          ),
-        ),
-        Effect.match({
-          onSuccess: (src) => Message.GotBrandingImage({ kind, sha256, src }),
-          onFailure: () => Message.FailedBrandingImage({ kind, sha256 }),
+    req(
+      (c) =>
+        c.branding
+          .getImage({ params: { workspaceId, image: kind } })
+          .pipe(Effect.flatMap(Stream.mkUint8Array)),
+      (bytes) =>
+        Message.GotBrandingImage({
+          kind,
+          sha256: ref.sha256,
+          src: dataUrl(ref.contentType, bytes),
         }),
-      ),
+      () => Message.FailedBrandingImage({ kind, sha256: ref.sha256 }),
     ),
   );
 
@@ -963,6 +988,7 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   connectedApps: Remote.idle,
   overrides: Remote.idle,
   webhooks: Remote.idle,
+  pending: [],
   ...initialSettingsForms(ctx),
 });
 
@@ -1282,6 +1308,15 @@ const issuingEntityHandlers = (
       },
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
+    QueuedWorkspace: ({ edit, form }) => ({
+      model: {
+        ...model,
+        [form]: { ...model[form], saving: false },
+        pending: [...model.pending, edit],
+      },
+      outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+    }),
+    GotPending: ({ pending }) => ({ model: { ...model, pending } }),
   }) satisfies Partial<UpdateHandlers>;
 
 const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
@@ -1538,6 +1573,14 @@ const brandingSaveHandlers = (
       },
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
+    QueuedBranding: ({ edit }) => ({
+      model: {
+        ...model,
+        brandingForm: { ...model.brandingForm, saving: false },
+        pending: [...model.pending, edit],
+      },
+      outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+    }),
     ClickedPreviewPdf: () => {
       if (wsId === undefined) return { model };
       const f = model.brandingForm;
@@ -1601,7 +1644,7 @@ const syncBrandingImages = (
     }
     if (slot._tag !== "Empty" && slot.sha256 === ref.sha256) continue;
     images = { ...images, [kind]: { _tag: "Loading", sha256: ref.sha256 } };
-    commands.push(cmdLoadBrandingImage(wsId, kind, ref.sha256));
+    commands.push(cmdLoadBrandingImage(wsId, kind, ref));
   }
   if (images === result.model.brandingImages) return result;
   return {
@@ -1664,7 +1707,12 @@ const brandingImageHandlers = (
             [kind]: { _tag: "Loading", sha256: slot.sha256 },
           },
         },
-        commands: [cmdLoadBrandingImage(wsId, kind, slot.sha256)],
+        commands: [
+          cmdLoadBrandingImage(wsId, kind, {
+            sha256: slot.sha256,
+            contentType: storedImageRef(model, kind)?.contentType ?? "application/octet-stream",
+          }),
+        ],
       };
     },
     ClickedRemoveBrandingImage: ({ kind }) => {
@@ -1922,18 +1970,23 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
       return {
         model: { ...model, defaultsForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateSettings(wsId, workspaceRevision(model), {
-            emailTexts: { document: model.emailTexts.document ?? {} },
-            defaults: {
-              currency: f.currency,
-              language: f.language,
-              dueDays,
-              paymentMethod: f.paymentMethod,
-              paymentRounding: f.paymentRounding,
-              defaultNote: Str.trim(f.defaultNote) || null,
-              paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
+          cmdUpdateSettings(
+            wsId,
+            workspaceRevision(model),
+            {
+              emailTexts: { document: model.emailTexts.document ?? {} },
+              defaults: {
+                currency: f.currency,
+                language: f.language,
+                dueDays,
+                paymentMethod: f.paymentMethod,
+                paymentRounding: f.paymentRounding,
+                defaultNote: Str.trim(f.defaultNote) || null,
+                paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
+              },
             },
-          }),
+            "defaultsForm",
+          ),
         ],
       };
     },
@@ -1986,17 +2039,22 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
       return {
         model: { ...model, remindersForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateSettings(wsId, workspaceRevision(model), {
-            emailTexts: { reminder: model.emailTexts.reminder ?? {} },
-            reminderPolicy: {
-              enabled: f.enabled,
-              proformas: f.proformas,
-              offsetsDays: [...f.offsetsDays],
+          cmdUpdateSettings(
+            wsId,
+            workspaceRevision(model),
+            {
+              emailTexts: { reminder: model.emailTexts.reminder ?? {} },
+              reminderPolicy: {
+                enabled: f.enabled,
+                proformas: f.proformas,
+                offsetsDays: [...f.offsetsDays],
+              },
+              defaults: {
+                paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
+              },
             },
-            defaults: {
-              paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
-            },
-          }),
+            "remindersForm",
+          ),
         ],
       };
     },

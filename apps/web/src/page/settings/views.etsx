@@ -19,6 +19,7 @@ import * as Str from "effect/String";
 
 import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
+import { type PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -35,6 +36,7 @@ import {
   EmptyState,
   Page,
   PageHeader,
+  PendingBadge,
   Segmented,
   SelectField,
   Separator,
@@ -726,6 +728,19 @@ const viewBankAccounts = (model: Model, ctx: PageContext, send: Send<Message>): 
   );
 };
 
+// Workspace settings and branding edits have no record id, so they are matched by kind.
+const pendingBadge = (
+  ctx: PageContext,
+  pending: ReadonlyArray<PendingEdit>,
+  kind: PendingEdit["kind"],
+): ReadonlyArray<Markup> => {
+  const badge = PendingBadge({
+    edits: Arr.filter(pending, (edit) => edit.kind === kind),
+    ...pendingLabels(ctx.locale),
+  });
+  return badge === null ? [] : [badge];
+};
+
 // --- Section 4: Branding & PDF Preview ----------------------------------------------------------
 
 const viewBrandingTemplate = (
@@ -735,11 +750,13 @@ const viewBrandingTemplate = (
   editable: boolean,
   f: Model["brandingForm"],
   saveDisabled: boolean,
+  pending: ReadonlyArray<PendingEdit>,
 ): Markup => (
   <Card>
     <CardTitle
       title={sCopy(ctx.locale, "branding.templateSection")}
       actions={[
+        ...pendingBadge(ctx, pending, "branding.updateBranding"),
         ...(editable
           ? [
               <Button
@@ -990,7 +1007,15 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
       }
     >
       <div class={ui.stack}>
-        {viewBrandingTemplate(ctx, send, t, editable, f, isAwaitingRevision(model, "branding"))}
+        {viewBrandingTemplate(
+          ctx,
+          send,
+          t,
+          editable,
+          f,
+          isAwaitingRevision(model, "branding"),
+          model.pending,
+        )}
         {viewBrandingImages(model, ctx, send, t, editable, brandingData, ws)}
       </div>
       {viewBrandingPreview(model, ctx, send, t, f, brandingData, ws)}
@@ -1229,6 +1254,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
       <CardTitle
         title={t.t("settings.documentDefaults.title")}
         actions={[
+          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
           ...(editable
             ? [
                 <Button
@@ -1351,6 +1377,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
       <CardTitle
         title={t.t("settings.reminders.title")}
         actions={[
+          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
           ...(editable
             ? [
                 <Button

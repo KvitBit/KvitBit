@@ -35,6 +35,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
+import { PendingEdit } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
@@ -266,6 +267,8 @@ export const Model = Schema.Struct({
   webhooksForm: WebhooksForm,
   dangerForm: DangerForm,
   actionFailure: Schema.NullOr(Failure),
+  /** Queued Workspace settings and branding edits; the confirmed reads stay unmerged. */
+  pending: Schema.Array(PendingEdit),
 });
 export type Model = typeof Model.Type;
 
@@ -388,6 +391,8 @@ export const Message = UiSchema.TaggedEnum({
   GotAresResult: { result: RegistryResult },
   ClickedSaveEntity: {},
   SavedWorkspace: { data: WorkspaceDetail, submitted: Schema.optionalKey(WorkspaceSubmission) },
+  QueuedWorkspace: { edit: PendingEdit, form: Schema.Literals(["defaultsForm", "remindersForm"]) },
+  GotPending: { pending: Schema.Array(PendingEdit) },
 
   // Tax Regime
   ChangedTaxRegime: {
@@ -438,6 +443,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetryBrandingImage: { kind: BrandingImageKind },
   ClickedSaveBranding: {},
   SavedBranding: { data: BrandingView },
+  QueuedBranding: { edit: PendingEdit },
   ClickedPreviewPdf: {},
   FinishedPreviewPdf: {},
 

@@ -23,7 +23,8 @@ import {
   PushDeviceId,
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Api, Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -31,7 +32,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { authFetch, Failure, failureFromUnknown, request } from "../../app/api";
+import { authFetch, Failure, failureFromUnknown, queuedWrite, request } from "../../app/api";
 import { apiCommand as cmd } from "../../app/commands";
 import {
   loadOAuthSignIn,
@@ -49,6 +50,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
 import type { Locale, Prefs, ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
@@ -69,6 +71,7 @@ import {
   Input,
   Page,
   PageHeader,
+  PendingBadge,
   Segmented,
   SelectField,
   SkeletonTable,
@@ -195,6 +198,8 @@ export const Model = Schema.Struct({
   sessions: SessionsState,
   danger: DangerState,
   actionFailure: Schema.NullOr(Failure),
+  /** Queued preference edits; `preferences` stays the confirmed read. */
+  pending: Schema.Array(PendingEdit),
 });
 export type Model = typeof Model.Type;
 
@@ -204,7 +209,9 @@ export const Message = UiSchema.TaggedEnum({
   FailedPreferences: { seq: Remote.Seq, failure: Failure },
   ClickedSaveAppearance: {},
   SavedPreferences: { data: AccountPreferences },
+  QueuedPreferences: { edit: PendingEdit },
   FailedSavePreferences: { failure: Failure },
+  GotPendingPreferences: { pending: Schema.Array(PendingEdit) },
   // Notifications
   GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
   FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
@@ -454,13 +461,35 @@ const cmdSavePreferences = (prefs: Prefs, revision: number) => {
   return cmd(
     Message,
     "Account.SavePreferences",
-    request(
-      (c) => c.me.updatePreferences({ headers: Api.ifMatchHeaders(revision), payload }),
-      (data): Message => Message.SavedPreferences({ data }),
-      (failure): Message => Message.FailedSavePreferences({ failure }),
+    queuedWrite(
+      "account.updatePreferences",
+      { expectedRevision: revision, payload },
+      {
+        confirmed: (data): Message => Message.SavedPreferences({ data }),
+        queued: (edit): Message => Message.QueuedPreferences({ edit }),
+        failed: (failure): Message => Message.FailedSavePreferences({ failure }),
+      },
     ),
   );
 };
+
+// Queued edits outlive the page instance, so a fresh visit reads them back from the outbox.
+const cmdLoadPendingPreferences = () =>
+  cmd(
+    Message,
+    "Account.LoadPendingPreferences",
+    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Account" })).pipe(
+      Effect.map((intents) =>
+        Message.GotPendingPreferences({
+          pending: Arr.filter(
+            pendingEdits(intents),
+            (edit) => edit.kind === "account.updatePreferences",
+          ),
+        }),
+      ),
+      Effect.orElseSucceed(() => Message.GotPendingPreferences({ pending: [] })),
+    ),
+  );
 
 const decodeAccounts = Schema.decodeUnknownOption(
   Schema.Array(Schema.Struct({ providerId: Schema.String, id: Schema.optionalKey(Schema.String) })),
@@ -782,6 +811,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       deleting: false,
     },
     actionFailure: null,
+    pending: [],
   };
 };
 
@@ -808,7 +838,7 @@ export const init: {
     const preferences = Remote.load(model.preferences);
     return {
       model: { ...model, preferences },
-      commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+      commands: [cmdLoadPreferences(Remote.seqOf(preferences)), cmdLoadPendingPreferences()],
     };
   }
   if (route.tab === "notifications") return loadNotificationPrefs(model);
@@ -877,6 +907,14 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
       },
       outMessage: Intent_.toast(sCopy(ctx.locale, "account.appearance.saved")),
     }),
+    QueuedPreferences: ({ edit }) => ({
+      model: {
+        ...model,
+        appearance: { ...model.appearance, saving: false, dirty: false },
+        pending: [...model.pending, edit],
+      },
+      outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+    }),
     FailedSavePreferences: ({ failure }) => ({
       model: {
         ...model,
@@ -884,6 +922,7 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
         actionFailure: failure,
       },
     }),
+    GotPendingPreferences: ({ pending }) => ({ model: { ...model, pending } }),
   }) satisfies Partial<UpdateHandlers>;
 
 /** Replaces loaded preferences in place; a toggle before the first load does nothing. */
@@ -1932,6 +1971,14 @@ const viewThemePreferences = (
   </div>
 );
 
+const pendingBadge = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): ReadonlyArray<Markup> => {
+  const badge = PendingBadge({ edits: pending, ...pendingLabels(locale) });
+  return badge === null ? [] : [badge];
+};
+
 const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const activePreset = ctx.prefs.theme._tag === "Preset" ? ctx.prefs.theme.id : null;
@@ -1946,6 +1993,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
         <CardTitle
           title={t.t("account.appearance.title")}
           actions={[
+            ...pendingBadge(model.pending, ctx.locale),
             <Button
               label={sCopy(ctx.locale, "account.appearance.savePrefs")}
               variant={"primary"}
