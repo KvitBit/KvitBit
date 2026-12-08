@@ -1007,7 +1007,16 @@ export const authOptions = (config: AuthConfig) => {
       ...chatgptOAuthPlugin(config),
       magicLink({ sendMagicLink: (data) => config.sendMagicLink(data) }),
       // No `origin` override: the plugin checks the ceremony origin against `trustedOrigins`.
-      passkey({ rpID: config.rpID, rpName: config.rpName ?? "Kvitbit" }),
+      // Require a discoverable credential so Google Password Manager and iCloud Keychain offer
+      // synced passkeys instead of falling back to cross-platform security keys.
+      passkey({
+        rpID: config.rpID,
+        rpName: config.rpName ?? "Kvitbit",
+        authenticatorSelection: {
+          residentKey: "required",
+          userVerification: "preferred",
+        },
+      }),
       sessionBearer,
       apiKeyPlugin(),
       oauthProvider({

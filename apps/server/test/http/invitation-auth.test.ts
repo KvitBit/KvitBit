@@ -156,6 +156,11 @@ test("invitation signup verifies the invited address and creates a session that 
     challenge: expect.any(String),
     rp: { id: new URL(ORIGIN).hostname },
     user: { name: "Phone", displayName: email },
+    authenticatorSelection: {
+      residentKey: "required",
+      requireResidentKey: true,
+      userVerification: "preferred",
+    },
   });
   expect(
     EffectArray.some(options.headers.getSetCookie(), EffectString.includes("better-auth-passkey")),
