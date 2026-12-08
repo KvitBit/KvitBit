@@ -10,6 +10,7 @@ import { notifications } from "./cs/notifications";
 import { publicScreens } from "./cs/public";
 import { records } from "./cs/records";
 import { settings } from "./cs/settings";
+import { taxProfile } from "./cs/taxProfile";
 import type { EnCatalog } from "./en";
 
 /** Czech catalog: exactly the keys of `en` (checked per section and as a whole). */
@@ -24,5 +25,6 @@ export const cs = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const satisfies LocaleSection<"cs", EnCatalog>;

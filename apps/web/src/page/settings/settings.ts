@@ -57,7 +57,6 @@ import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
-
 import {
   BRANDING_IMAGE_KINDS,
   type BrandingImageKind,
@@ -72,6 +71,7 @@ import {
   settingsReads,
   type WorkspaceSubmission,
 } from "./state";
+import { TaxProfileSection } from "./tax-profile";
 
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
 
@@ -94,6 +94,7 @@ const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message>
     model: {
       ...model,
       ...AddressBooks.startLoads({ start, model, section, ctx }),
+      ...TaxProfileSection.startLoads({ start, model, section, ctx }),
       workspace: start(
         model.workspace,
         reads.includes("workspace"),
@@ -953,6 +954,7 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   contactsBackend: Remote.idle,
   backendSwitch: { busy: false, failure: null },
   addressBookEditor: AddressBooks.initialAddressBookEditor,
+  taxProfile: TaxProfileSection.initial(ctx.today),
   bankAccounts: Remote.idle,
   branding: Remote.idle,
   series: Remote.idle,
@@ -1084,6 +1086,7 @@ const gotBranding = (
 const actionFormBySection = {
   issuingEntity: "entityForm",
   taxRegime: "taxForm",
+  taxProfile: null,
   bankAccounts: "bankForm",
   branding: "brandingForm",
   numbering: "numberingForm",
@@ -2424,6 +2427,7 @@ const dispatch = (
     ...apiKeyHandlers(model, ctx, wsId),
     ...connectedAppsHandlers(model, ctx, wsId),
     ...AddressBooks.handlers(model, ctx, wsId),
+    ...TaxProfileSection.handlers(model, ctx, wsId),
     ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
   } satisfies UpdateHandlers);

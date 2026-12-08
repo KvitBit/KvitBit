@@ -11,6 +11,7 @@ import { notifications } from "./sk/notifications";
 import { publicScreens } from "./sk/public";
 import { records } from "./sk/records";
 import { settings } from "./sk/settings";
+import { taxProfile } from "./sk/taxProfile";
 
 /** Slovak catalog: exactly the keys of `en` (checked per section and as a whole). */
 export const sk = {
@@ -24,5 +25,6 @@ export const sk = {
   ...documents,
   ...records,
   ...settings,
+  ...taxProfile,
   ...notifications,
 } as const satisfies LocaleSection<"sk", EnCatalog>;

@@ -6,6 +6,7 @@ export const settings = {
   "settings.readOnly": "Змінювати ці налаштування можуть лише власники та адміністратори.",
   "settings.nav.issuingEntity": "Реквізити компанії",
   "settings.nav.taxRegime": "Податковий режим",
+  "settings.nav.taxProfile": "Податковий профіль",
   "settings.nav.bankAccounts": "Банківські рахунки",
   "settings.nav.branding": "Брендинг",
   "settings.nav.numbering": "Нумерація",

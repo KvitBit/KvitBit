@@ -6,6 +6,7 @@ export const settings = {
   "settings.readOnly": "Tieto nastavenia môžu meniť iba vlastníci a správcovia.",
   "settings.nav.issuingEntity": "Údaje o firme",
   "settings.nav.taxRegime": "Daňový režim",
+  "settings.nav.taxProfile": "Daňový profil",
   "settings.nav.bankAccounts": "Bankové účty",
   "settings.nav.branding": "Vzhľad dokladov",
   "settings.nav.numbering": "Číslovanie",
