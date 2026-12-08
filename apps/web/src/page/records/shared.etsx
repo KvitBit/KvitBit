@@ -32,7 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Failure, failureFromUnknown } from "../../app/api";
 import { browserOrigin, downloadFile, fetchBrowserOk } from "../../app/browser";
-import type { Translator } from "../../app/i18n";
+import { copy, type Translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import type { BadgeTone } from "../../ui/kit.etsx";
 
@@ -1153,6 +1153,27 @@ export const periodToRange = (period: ViewModels.Period): { from: IsoDate; to: I
   };
 };
 
+const tPeriod = copy({
+  cs: {
+    quarterLabel: "{q}. čtvrtletí {year}",
+  },
+  en: {
+    quarterLabel: "Q{q} {year}",
+  },
+  pl: {
+    quarterLabel: "{q}. kwartał {year}",
+  },
+  sk: {
+    quarterLabel: "{q}. štvrťrok {year}",
+  },
+  uk: {
+    quarterLabel: "{q}-й квартал {year}",
+  },
+  vi: {
+    quarterLabel: "Quý {q}/{year}",
+  },
+});
+
 export const periodOptions: {
   (
     locale: Locale,
@@ -1170,7 +1191,7 @@ export const periodOptions: {
     locale: Locale,
   ): ReadonlyArray<{ readonly value: ViewModels.Period; readonly label: string }> => {
     const year = Str.slice(0, 4)(currentPeriod);
-    const qLabel = (q: number) => (locale === "cs" ? `${q}. čtvrtletí ${year}` : `Q${q} ${year}`);
+    const qLabel = (q: number) => tPeriod(locale, "quarterLabel", { q, year });
     const base: Array<{ readonly value: ViewModels.Period; readonly label: string }> = [
       { value: ViewModels.Period.make(year), label: year },
       { value: ViewModels.Period.make(`${year}-Q4`), label: qLabel(4) },
