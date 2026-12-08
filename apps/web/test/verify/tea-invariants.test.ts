@@ -845,7 +845,7 @@ describe("Shell update & prefs invariants", () => {
     expect(actual).toEqual({ external: "blocked", internal: "navigated", path: "/sign-in" });
   });
 
-  test("workspace switcher toggle, close, shortcut, and navigation reset invariants", () => {
+  test("workspace switcher toggle, close, and navigation reset invariants", () => {
     const wsModel = bootModel(`/w/${WS_MEMBER}`, signedInSession);
     expect(wsModel.switcherOpen).toBe(false);
 
@@ -855,8 +855,12 @@ describe("Shell update & prefs invariants", () => {
     const toggledClosed = update(opened, Message.ToggledSwitcher()).model;
     expect(toggledClosed.switcherOpen).toBe(false);
 
-    const shortcutOpened = update(toggledClosed, Message.PressedSwitcherShortcut()).model;
+    const shortcutOpened = update(toggledClosed, Message.ToggledSwitcher()).model;
     expect(shortcutOpened.switcherOpen).toBe(true);
+    // Ctrl/Cmd+K belongs to the command palette now; it leaves the switcher alone.
+    const palette = update(toggledClosed, Message.PressedPaletteShortcut()).model;
+    expect(palette.switcherOpen).toBe(false);
+    expect(palette.palette.open).toBe(true);
 
     const closed = update(shortcutOpened, Message.ClosedSwitcher()).model;
     expect(closed.switcherOpen).toBe(false);
@@ -871,10 +875,12 @@ describe("Shell update & prefs invariants", () => {
     ).model;
     expect(afterNav.switcherOpen).toBe(false);
 
-    // Shortcut is a no-op on public/account routes
+    // The palette shortcut works site-wide, including public and account routes
     for (const path of ["/legal/terms", "/account/profile"]) {
       const publicModel = bootModel(path, signedInSession);
-      expect(update(publicModel, Message.PressedSwitcherShortcut()).model.switcherOpen).toBe(false);
+      const onPublic = update(publicModel, Message.PressedPaletteShortcut()).model;
+      expect(onPublic.switcherOpen).toBe(false);
+      expect(onPublic.palette.open).toBe(true);
     }
   });
 

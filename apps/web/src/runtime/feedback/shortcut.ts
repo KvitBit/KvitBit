@@ -68,3 +68,6 @@ export const isFeedbackShortcut: {
     document: ShortcutDocument<Element>,
   ): boolean;
 } = Fn.dual(2, isFeedbackShortcutImpl);
+
+/** The window event the command palette dispatches to start the feedback picker. */
+export const FEEDBACK_OPEN_EVENT = "kvitbit:feedback-open";

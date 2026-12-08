@@ -293,6 +293,13 @@ function renderPage(
   return page(handle, options);
 }
 
+// A palette refresh remounts the page, except forms whose unsaved input it would drop.
+const EDITORS: ReadonlySet<AppRoute["_tag"]> = new Set([
+  "DocumentNew",
+  "DocumentEdit",
+  "Onboarding",
+]);
+
 // Settings and Documents keep their model across some path changes; every other page remounts.
 const keyOf = (ctx: PageContext, path: string): string => {
   switch (ctx.route._tag) {
@@ -309,16 +316,22 @@ export const RoutePage = <Message,>({
   ctx,
   handle,
   path,
+  refresh = 0,
   onIntent,
 }: {
   readonly ctx: PageContext;
   readonly handle: Html.H<Message>;
   readonly path: string;
+  /** Bumped by the shell after a palette command changed data: the page remounts and reloads. */
+  readonly refresh?: number;
   readonly onIntent: (intent: Intent) => Message;
 }): Markup<PageRequirements> =>
   renderPage(pageOf(ctx.route), handle, {
     props: ctx,
-    key: keyOf(ctx, path),
+    key:
+      refresh === 0 || EDITORS.has(ctx.route._tag)
+        ? keyOf(ctx, path)
+        : `${keyOf(ctx, path)}#${refresh}`,
     onEmit: onIntent,
     fallback: (result) =>
       result._tag === "Failure" ? (

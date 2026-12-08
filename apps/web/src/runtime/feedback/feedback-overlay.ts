@@ -28,7 +28,7 @@ import {
   MIN_AREA_SIZE,
   normalizeAreaRect,
 } from "./screenshot";
-import { isFeedbackShortcut } from "./shortcut";
+import { FEEDBACK_OPEN_EVENT, isFeedbackShortcut } from "./shortcut";
 import { renderAttachment, renderFeedbackControls, renderPinListItem } from "./view";
 
 const text = copy({
@@ -513,6 +513,8 @@ class FeedbackOverlay {
       signal,
     });
     globalThis.addEventListener("keydown", (event) => this.handleShortcut(event), { signal });
+    // The command palette asks for the picker with this event (help.feedback).
+    globalThis.addEventListener(FEEDBACK_OPEN_EVENT, () => this.openFromPalette(), { signal });
     globalThis.addEventListener("scroll", requestLayout, { capture: true, passive: true, signal });
     globalThis.addEventListener("resize", requestLayout, { signal });
     this.listenToPagePointer();
@@ -1118,6 +1120,11 @@ class FeedbackOverlay {
     if (!(event instanceof KeyboardEvent)) return;
     if (event.key === "Escape") this.handleEscape(event);
     else if ((event.key === "Enter" || event.key === " ") && !event.repeat) this.capture(event);
+  }
+
+  private openFromPalette() {
+    if (location.pathname === this.pagePath && !this.controls.pick.disabled)
+      this.togglePicking(undefined);
   }
 
   private handleShortcut(event: Event) {
