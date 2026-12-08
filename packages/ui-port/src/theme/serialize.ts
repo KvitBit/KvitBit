@@ -1,5 +1,5 @@
 /**
- * Platform adapters' input (spec 4.6): CSS custom properties for Foldkit Web and a plain token
+ * Platform adapters' input (spec 4.6): CSS custom properties for the Effect UI web app and a plain token
  * object for the Expo M3 kit. Both are data; applying them is the app's job.
  */
 
