@@ -1,0 +1,198 @@
+/**
+ * Sending one queued intent (ADR-0014 "Outbox intents"): decode the stored payload with its
+ * kind's schema, call the kind's endpoint (`Idempotency-Key` for creates, `If-Match` for the
+ * rest) and classify the outcome. `send` never fails: every outcome is a `Reply`.
+ */
+
+import { entityTag, IdempotencyKey } from "@kvitbit/api-contract";
+import { ContactId, DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  emptyResponseCell,
+  type ObservedResponse,
+  ResponseObserver,
+  toUiError,
+} from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import {
+  INTENT_SPECS,
+  type Intent,
+  type IntentKind,
+  isCreateKind,
+  type SendResult,
+} from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { failedSend, PayloadUndecodable, type SendFailure, stampOf, UnexpectedBody } from "./reply";
+import { decodeStored, encodeBody } from "./wire";
+
+/** The encoded response body (`null` for 204) of one sent intent. */
+type Sender = (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) => Effect.Effect<Schema.Json, SendFailure>;
+
+const payloadOf = <T, E>(schema: Schema.Codec<T, E>, intent: Intent) =>
+  decodeStored(Schema.toCodecJson(schema))(intent.payload);
+
+const workspaceOf = (intent: Intent) =>
+  intent.scope._tag === "Workspace"
+    ? decodeStored(WorkspaceId)(intent.scope.workspaceId)
+    : Effect.fail(PayloadUndecodable.make());
+
+const idempotency = (intent: Intent) =>
+  Effect.map(decodeStored(IdempotencyKey)(intent.requestKey), (key) => ({
+    "idempotency-key": key,
+  }));
+
+/** No `If-Match` without a revision: the server answers 428, which blocks the intent visibly. */
+const ifMatch = (intent: Intent) =>
+  intent.expectedRevision === null ? {} : { "if-match": entityTag(intent.expectedRevision) };
+
+const recordOf = <T, E>(schema: Schema.Codec<T, E>, targetId: string | null) =>
+  targetId === null ? Effect.fail(PayloadUndecodable.make()) : decodeStored(schema)(targetId);
+
+const sent = <A, E>(call: Effect.Effect<A, E>) => Effect.mapError(call, toUiError);
+
+const createContact = Effect.fn("contacts.create")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const headers = yield* idempotency(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["contacts.create"].payload, intent);
+  const value = yield* sent(api.contacts.create({ params: { workspaceId }, headers, payload }));
+  return yield* encodeBody(INTENT_SPECS["contacts.create"].value)(value);
+});
+
+const updateContact = Effect.fn("contacts.update")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const contactId = yield* recordOf(ContactId, targetId);
+  const payload = yield* payloadOf(INTENT_SPECS["contacts.update"].payload, intent);
+  const params = { workspaceId, contactId };
+  const value = yield* sent(api.contacts.update({ params, headers: ifMatch(intent), payload }));
+  return yield* encodeBody(INTENT_SPECS["contacts.update"].value)(value);
+});
+
+const createDraft = Effect.fn("documents.createDraft")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const headers = yield* idempotency(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["documents.createDraft"].payload, intent);
+  const value = yield* sent(
+    api.documents.createDraft({ params: { workspaceId }, headers, payload }),
+  );
+  return yield* encodeBody(INTENT_SPECS["documents.createDraft"].value)(value);
+});
+
+const editDocument = Effect.fn("documents.edit")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const documentId = yield* recordOf(DocumentId, targetId);
+  const payload = yield* payloadOf(INTENT_SPECS["documents.edit"].payload, intent);
+  const params = { workspaceId, documentId };
+  const value = yield* sent(api.documents.edit({ params, headers: ifMatch(intent), payload }));
+  return yield* encodeBody(INTENT_SPECS["documents.edit"].value)(value);
+});
+
+const discardDraft = Effect.fn("documents.discardDraft")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const documentId = yield* recordOf(DocumentId, targetId);
+  yield* payloadOf(INTENT_SPECS["documents.discardDraft"].payload, intent);
+  const params = { workspaceId, documentId };
+  yield* sent(api.documents.discardDraft({ params, headers: ifMatch(intent) }));
+  return null;
+});
+
+const updateSettings = Effect.fn("workspace.updateSettings")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["workspace.updateSettings"].payload, intent);
+  const value = yield* sent(
+    api.workspace.updateSettings({ params: { workspaceId }, headers: ifMatch(intent), payload }),
+  );
+  return yield* encodeBody(INTENT_SPECS["workspace.updateSettings"].value)(value);
+});
+
+const updateBranding = Effect.fn("branding.updateBranding")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["branding.updateBranding"].payload, intent);
+  const value = yield* sent(
+    api.branding.updateBranding({ params: { workspaceId }, headers: ifMatch(intent), payload }),
+  );
+  return yield* encodeBody(INTENT_SPECS["branding.updateBranding"].value)(value);
+});
+
+const updatePreferences = Effect.fn("account.updatePreferences")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const payload = yield* payloadOf(INTENT_SPECS["account.updatePreferences"].payload, intent);
+  const value = yield* sent(api.me.updatePreferences({ headers: ifMatch(intent), payload }));
+  return yield* encodeBody(INTENT_SPECS["account.updatePreferences"].value)(value);
+});
+
+const SENDERS = {
+  "contacts.create": createContact,
+  "contacts.update": updateContact,
+  "documents.createDraft": createDraft,
+  "documents.edit": editDocument,
+  "documents.discardDraft": discardDraft,
+  "workspace.updateSettings": updateSettings,
+  "branding.updateBranding": updateBranding,
+  "account.updatePreferences": updatePreferences,
+} satisfies { readonly [K in IntentKind]: Sender };
+
+const scopeId = (intent: Intent): string =>
+  intent.scope._tag === "Workspace" ? intent.scope.workspaceId : intent.scope.userId;
+
+/** `Ok`: creates take the new id from the body; the rest name their target or their scope. */
+const succeeded = (
+  intent: Intent,
+  targetId: string | null,
+  body: Schema.Json,
+  response: ObservedResponse | null,
+): SendResult => {
+  const stamp = stampOf(body);
+  const status = response?.status ?? 200;
+  if (!isCreateKind(intent.kind)) {
+    const id = targetId ?? scopeId(intent);
+    const revision = stamp.revision ?? response?.etag ?? null;
+    return { reply: { _tag: "Ok", id, revision, body }, error: null };
+  }
+  if (stamp.id === undefined) return failedSend(status)(UnexpectedBody.make());
+  const revision = stamp.revision ?? response?.etag ?? null;
+  return { reply: { _tag: "Ok", id: stamp.id, revision, body }, error: null };
+};
+
+export const makeSend = (api: KvitbitApiClient) =>
+  Effect.fn("LocalRemote.send")(function* (intent: Intent, targetId: string | null) {
+    // The cell outlives a failure: an unencodable 2xx still reports its own status.
+    const cell = emptyResponseCell();
+    return yield* SENDERS[intent.kind](api, intent, targetId).pipe(
+      Effect.provideService(ResponseObserver, cell),
+      Effect.match({
+        onFailure: (failure) => failedSend(cell.current?.status ?? 200)(failure),
+        onSuccess: (body) => succeeded(intent, targetId, body, cell.current),
+      }),
+    );
+  });
