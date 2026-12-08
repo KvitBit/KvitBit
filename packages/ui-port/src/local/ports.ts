@@ -107,12 +107,24 @@ export interface ScopeStorage {
   readonly wipeCache: Effect.Effect<void, StorageError>;
 }
 
+/** Connection lifecycle the shell surfaces (ADR-0014 invariant 2). */
+export type PersistenceEvent =
+  /** `onblocked`: an upgrade waits for other tabs to close their connections. */
+  | { readonly _tag: "UpdatePending"; readonly pending: boolean }
+  /** `onversionchange` or `VersionError`: this tab closed its connection; reload to continue. */
+  | { readonly _tag: "ReadOnly" }
+  /** `onclose`/`UnknownError` reopen: the scope's cache was wiped as suspect. */
+  | { readonly _tag: "Reopened"; readonly scope: StorageScope };
+
 export interface LocalPersistenceShape {
   readonly open: (scope: StorageScope) => Effect.Effect<ScopeStorage, StorageError>;
   /** Closes the connection (if open) and deletes the scope's database. */
   readonly drop: (scope: StorageScope) => Effect.Effect<void, StorageError>;
   /** Every scope with a database on this origin, for the sign-out and other-user wipes. */
   readonly scopes: Effect.Effect<ReadonlyArray<StorageScope>, StorageError>;
+  readonly events: Stream.Stream<PersistenceEvent>;
+  /** `navigator.storage.persist()` after the first sync; advisory (invariant 4). */
+  readonly persist: Effect.Effect<void>;
 }
 
 /** Where a lock request ended (ADR-0014 invariant 3: fail closed without Web Locks). */
@@ -163,8 +175,8 @@ export type ListReply =
 
 export type GetReply =
   | { readonly _tag: "Found"; readonly revision: number; readonly body: Schema.Json }
-  /** 404: a tombstone follows in the feed (http-mcp-contracts 3.5.5). */
-  | { readonly _tag: "Gone" };
+  /** 404: a tombstone follows in the feed (http-mcp-contracts 3.5.5). `error` is the 404 itself. */
+  | { readonly _tag: "Gone"; readonly error: UiError };
 
 export type ChangesReply =
   | { readonly _tag: "NotModified" }
