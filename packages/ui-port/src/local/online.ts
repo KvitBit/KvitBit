@@ -4,10 +4,13 @@
  * the endpoints the store owns, and refuses a write that touches an aggregate with queued edits.
  */
 
+import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
 import type { CachedCollection } from "./schema";
 import { aggregateKey, type ContractClient } from "./specs";
@@ -20,7 +23,7 @@ export const STORE_ENDPOINTS = {
   contacts: ["search", "get", "create", "update"],
   priceList: ["list"],
   expenses: ["list", "get"],
-  documents: ["list", "get", "createDraft", "edit", "discardDraft"],
+  documents: ["list", "get", "createDraft", "discardDraft"],
   workspace: ["updateSettings"],
   branding: ["updateBranding"],
   me: ["updatePreferences"],
@@ -50,18 +53,6 @@ export const isStoreEndpoint: {
   (group: string, endpoint: string): boolean => OWNED.get(group)?.includes(endpoint) ?? false,
 );
 
-/** Groups whose writes change the Workspace row or what it feeds (numbering, VAT, payments). */
-const WORKSPACE_GROUPS: ReadonlySet<string> = new Set([
-  "workspace",
-  "branding",
-  "team",
-  "apiKeys",
-  "connectedApps",
-  "addressBooks",
-]);
-/** Document actions that issue, number or lock from the Workspace's settings. */
-const ISSUING_GROUPS: ReadonlySet<string> = new Set(["documents", "payments", "shareLinks"]);
-
 export interface OnlineCall {
   readonly group: string;
   readonly endpoint: string;
@@ -70,41 +61,84 @@ export interface OnlineCall {
   readonly request: unknown;
 }
 
-const RequestIds = Schema.Struct({
-  params: Schema.optional(
-    Schema.Struct({
-      documentId: Schema.optional(Schema.String),
-      contactId: Schema.optional(Schema.String),
-    }),
-  ),
-  payload: Schema.optional(Schema.Struct({ documentId: Schema.optional(Schema.String) })),
-});
-const decodeIds = Schema.decodeUnknownOption(RequestIds);
+/** What an online-only write may collide with in the outbox. */
+export interface Touched {
+  /** The Workspace the call names, or `null`: then every Workspace scope counts. */
+  readonly workspaceId: string | null;
+  readonly aggregates: ReadonlyArray<string>;
+}
 
-const idsOf = (call: OnlineCall) =>
-  Option.match(decodeIds(call.request), {
-    onNone: () => ({ documentId: undefined, contactId: undefined }),
-    onSome: (ids) => ({
-      documentId: ids.params?.documentId ?? ids.payload?.documentId,
-      contactId: ids.params?.contactId,
+const NOTHING: Touched = { workspaceId: null, aggregates: [] };
+
+/** Keys whose string values name a record; a scan finds them anywhere in the request. */
+const ID_KEYS: ReadonlyMap<string, (id: string) => string> = new Map([
+  ["documentId", (id: string) => aggregateKey.document({ _tag: "Server", id })],
+  ["document", (id: string) => aggregateKey.document({ _tag: "Server", id })],
+  ["contactId", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
+  ["contact", (id: string) => aggregateKey.contact({ _tag: "Server", id })],
+]);
+const MAX_SCAN_DEPTH = 6;
+
+interface Scan {
+  readonly workspaceIds: Array<string>;
+  readonly aggregates: Array<string>;
+}
+
+const scanEntry = (scan: Scan, key: string, value: Schema.Json, depth: number): void => {
+  if (Predicate.isString(value)) {
+    if (key === "workspaceId") scan.workspaceIds.push(value);
+    const toKey = ID_KEYS.get(key);
+    if (toKey !== undefined) scan.aggregates.push(toKey(value));
+    return;
+  }
+  scanValue(scan, value, depth + 1);
+};
+
+const isJsonArray = Schema.is(Schema.Array(Schema.Json));
+
+const scanValue = (scan: Scan, value: Schema.Json, depth: number): void => {
+  if (depth > MAX_SCAN_DEPTH || value === null) return;
+  if (Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return;
+  if (isJsonArray(value)) {
+    for (const item of value) scanValue(scan, item, depth + 1);
+    return;
+  }
+  for (const [key, entry] of Rec.toEntries(value)) scanEntry(scan, key, entry, depth);
+};
+
+/** The request as JSON; a multipart body (files) is not JSON, so then only its params count. */
+const decodeRequest = Schema.decodeUnknownOption(Schema.Json);
+const decodeParams = Schema.decodeUnknownOption(
+  Schema.Struct({ params: Schema.optional(Schema.Json) }),
+);
+const requestJson = (request: OnlineCall["request"]): Schema.Json =>
+  Option.getOrElse(decodeRequest(request), () =>
+    Option.match(decodeParams(request), {
+      onNone: () => null,
+      onSome: (decoded) => decoded.params ?? null,
     }),
-  });
+  );
+
+/** Read-only POSTs (previews render without writing). */
+const isReadOnly = (call: OnlineCall): boolean =>
+  call.method === "GET" || call.method === "HEAD" || Str.startsWith("preview")(call.endpoint);
 
 /**
  * The aggregates an online-only write touches (ADR-0014: "The client refuses an online-only
- * action while the document or Workspace it touches has undrained intents"). Reads touch none.
+ * action while the document or Workspace it touches has undrained intents"). Fail closed: every
+ * write touches its Workspace aggregate plus each document or contact id found in the request,
+ * so a new endpoint is guarded without a table entry. `me` writes touch the account aggregate.
  */
-export const touchedAggregates = (call: OnlineCall): ReadonlyArray<string> => {
-  if (call.method === "GET" || call.method === "HEAD") return [];
-  if (WORKSPACE_GROUPS.has(call.group)) return [aggregateKey.workspace];
-  if (call.group === "me") return [aggregateKey.account];
-  const { documentId, contactId } = idsOf(call);
-  if (ISSUING_GROUPS.has(call.group)) {
-    const document =
-      documentId === undefined ? [] : [aggregateKey.document({ _tag: "Server", id: documentId })];
-    return [...document, aggregateKey.workspace];
-  }
-  return contactId === undefined ? [] : [aggregateKey.contact({ _tag: "Server", id: contactId })];
+export const touchedAggregates = (call: OnlineCall): Touched => {
+  if (isReadOnly(call)) return NOTHING;
+  if (call.group === "me") return { workspaceId: null, aggregates: [aggregateKey.account] };
+  const scan: Scan = { workspaceIds: [], aggregates: [] };
+  scanValue(scan, requestJson(call.request), 0);
+  const workspaces = Arr.dedupe(scan.workspaceIds);
+  return {
+    workspaceId: workspaces.length === 1 ? (workspaces[0] ?? null) : null,
+    aggregates: Arr.dedupe([aggregateKey.workspace, ...scan.aggregates]),
+  };
 };
 
 /** The cached collection a record id lives in, for invalidation after an online write. */

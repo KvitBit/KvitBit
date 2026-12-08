@@ -6,6 +6,7 @@
 
 import { SYNC_COLLECTIONS } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
 const NonNegativeInt = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
 /** Milliseconds since the epoch, from the injected clock (never read from `Date` here). */
@@ -34,6 +35,16 @@ export const databaseName = (scope: StorageScope): string =>
     : `kvitbit-web:${scope.userId}:account`;
 
 export const DATABASE_PREFIX = "kvitbit-web:";
+
+/** The scope a database name belongs to, or none for another app's database. */
+export const scopeFromDatabase = (name: string): StorageScope | null => {
+  if (!Str.startsWith(DATABASE_PREFIX)(name)) return null;
+  const [userId, rest] = Str.split(":")(Str.slice(DATABASE_PREFIX.length)(name));
+  if (userId === undefined || userId === "" || rest === undefined || rest === "") return null;
+  return rest === "account"
+    ? { _tag: "Account", userId }
+    : { _tag: "Workspace", userId, workspaceId: rest };
+};
 
 /** A server-confirmed record (ADR-0014 "Confirmed state"): the server's body and revision only. */
 export const CachedRecord = Schema.Struct({
@@ -75,7 +86,7 @@ export const INTENT_KINDS = [
   "contacts.create",
   "contacts.update",
   "documents.createDraft",
-  "documents.edit",
+  "documents.editDraft",
   "documents.discardDraft",
   "workspace.updateSettings",
   "branding.updateBranding",
