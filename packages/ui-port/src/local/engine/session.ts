@@ -22,16 +22,22 @@ const { allIntents, openStorage, refreshStatus, storageFailure, userScopes, with
   EngineContext;
 const { noticeSession, originScopes, wipeCaches } = Revoke;
 
-/** Deletes a scope's cache, or the whole database when its outbox is empty. */
+/**
+ * Deletes a scope's cache, or the whole database when its outbox is empty. The admission lock
+ * keeps another tab from queueing into it between the read and the drop.
+ */
 const retire = (engine: Engine, scope: StorageScope) =>
-  openStorage(engine, scope).pipe(
-    Effect.flatMap((storage) =>
-      Effect.flatMap(storage.readOutbox, (rows) =>
-        rows.length === 0 ? engine.persistence.drop(scope) : storage.wipeCache,
+  withAdmission(
+    engine,
+    [scope],
+    openStorage(engine, scope).pipe(
+      Effect.flatMap((storage) =>
+        Effect.flatMap(storage.readOutbox, (rows) =>
+          rows.length === 0 ? engine.persistence.drop(scope) : storage.wipeCache,
+        ),
       ),
     ),
-    Effect.ignore,
-  );
+  ).pipe(Effect.ignore);
 
 /** Drains every scope of the signed-in user that this tab can lock now. */
 const drainAll = Effect.fn("LocalEngine.drainAll")(
@@ -109,11 +115,15 @@ const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
   if (mode === "keepUnsynced" && count > 0) {
     return yield* Effect.fail<UnsyncedIntents>({ _tag: "UnsyncedIntents", count });
   }
-  yield* Ref.set(engine.paused, true);
+  // a failed drop leaves the user signed in: give back the pause it took, not a 401's
+  const before = yield* Ref.getAndSet(engine.paused, true);
   yield* Effect.forEach(scopes, (scope) => engine.persistence.drop(scope), {
     concurrency: 1,
     discard: true,
-  }).pipe(Effect.mapError(storageFailure));
+  }).pipe(
+    Effect.tapError(() => Ref.set(engine.paused, before)),
+    Effect.mapError(storageFailure),
+  );
 });
 
 const signOut = Effect.fn("LocalEngine.signOut")(function* (

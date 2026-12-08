@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -15,6 +16,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 
 import {
+  type CachePlan,
   CachePlanner,
   databaseName,
   emptyCache,
@@ -26,6 +28,7 @@ import {
   type LocalPersistenceShape,
   LocalRemote,
   type Origin,
+  StorageQuota,
 } from "../../src/local";
 import { EngineContext } from "../../src/local/engine/context";
 import { Fake, makeServer, remoteOf, run, type Server, type Tab, USER, WS } from "./support";
@@ -37,6 +40,7 @@ const T0 = 1_700_000_000_000;
 interface Hooks {
   list: Effect.Effect<void> | null;
   send: Effect.Effect<void> | null;
+  get: Effect.Effect<void> | null;
 }
 
 const take = (hooks: Hooks, key: keyof Hooks) =>
@@ -69,6 +73,8 @@ const hookedTab = (
           ),
         send: (intent, targetId) =>
           Effect.tap(remote.send(intent, targetId), () => take(hooks, "send")),
+        get: (workspaceId, collection, id) =>
+          Effect.tap(remote.get(workspaceId, collection, id), () => take(hooks, "get")),
       }),
     );
     const engineScope = yield* Scope.make();
@@ -89,11 +95,22 @@ const twoTabs = (persistence?: (inner: LocalPersistenceShape) => LocalPersistenc
   Effect.gen(function* () {
     const origin = yield* LocalMemory.makeOrigin;
     const server = makeServer();
-    const hooks: Hooks = { list: null, send: null };
+    const hooks: Hooks = { list: null, send: null, get: null };
     const a = yield* hookedTab(origin, server, hooks, persistence);
     const b = yield* hookedTab(origin, server, hooks);
     return { origin, server, hooks, a, b };
   });
+
+/** A database on the origin from the start, as an earlier session left it. */
+const seed = (
+  origin: Origin,
+  at:
+    | typeof scope
+    | { readonly _tag: "Workspace"; readonly userId: string; readonly workspaceId: string },
+) =>
+  Ref.update(origin.databases, (all) =>
+    new Map(all).set(databaseName(at), { cache: emptyCache, outbox: [] }),
+  );
 
 const cacheOf = (origin: Origin) =>
   Effect.map(Ref.get(origin.databases), (all) => all.get(databaseName(scope))?.cache ?? emptyCache);
@@ -190,6 +207,27 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
     expect(result.records.size).toBe(0);
   });
 
+  test("a 412's current record landing after the session was lost writes no cache (fetchCurrent)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { origin, server, hooks, a } = yield* twoTabs();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* a.session.sync(WS);
+        // another device moves c-1 to revision 2: our update expecting 1 gets 412
+        Fake.serverPut(server, "c-1", "Elsewhere");
+        hooks.get = a.session.onSessionLost;
+        const written = yield* a.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: "c-1",
+          expectedRevision: 1,
+          payload: { name: "Mine" },
+        });
+        return { written: written._tag, records: (yield* cacheOf(origin)).records.size };
+      }),
+    );
+    expect(result).toEqual({ written: "Stale", records: 0 });
+  });
+
   test("the session notice wipes what landed after the other tab's wipe (notice_only_pauses)", async () => {
     const result = await run(
       Effect.gen(function* () {
@@ -257,6 +295,93 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
       }),
     );
     expect(result).toEqual({ waited: true, written: "Queued", kept: 1 });
+  });
+
+  test("a commit a pause overtook inside its transaction is wiped again (guardCache)", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { origin, a } = yield* twoTabs();
+        const storage = yield* a.engine.persistence.open(scope);
+        // the session ends while the commit's transaction is open (IndexedDB suspends there)
+        const pausing = {
+          ...storage,
+          commitCache: (plan: CachePlan) =>
+            Ref.set(a.engine.paused, true).pipe(Effect.andThen(storage.commitCache(plan))),
+        };
+        yield* EngineContext.guardCache(a.engine, pausing).commitCache(
+          CachePlanner.planRecord("contacts", "c-1", 1, {}, T0),
+        );
+        return (yield* cacheOf(origin)).records.size;
+      }),
+    );
+    expect(result).toBe(0);
+  });
+
+  test("a sign-out whose drop fails gives back the pause it took, not a 401's", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+          ...inner,
+          drop: () => Effect.fail(StorageQuota.make({})),
+        });
+        const { origin, a } = yield* twoTabs(failing);
+        yield* seed(origin, scope);
+        const fresh = yield* Effect.exit(a.session.signOut("discardUnsynced"));
+        yield* Ref.set(a.engine.paused, true);
+        const after401 = yield* Effect.exit(a.session.signOut("discardUnsynced"));
+        return {
+          failed: Exit.isFailure(fresh) && Exit.isFailure(after401),
+          paused: yield* Ref.get(a.engine.paused),
+        };
+      }),
+    );
+    expect(result).toEqual({ failed: true, paused: true });
+  });
+
+  test("a sign-out whose drop fails leaves an unpaused tab unpaused", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const failing = (inner: LocalPersistenceShape): LocalPersistenceShape => ({
+          ...inner,
+          drop: () => Effect.fail(StorageQuota.make({})),
+        });
+        const { origin, a } = yield* twoTabs(failing);
+        yield* seed(origin, scope);
+        const exit = yield* Effect.exit(a.session.signOut("discardUnsynced"));
+        return { failed: Exit.isFailure(exit), paused: yield* Ref.get(a.engine.paused) };
+      }),
+    );
+    expect(result).toEqual({ failed: true, paused: false });
+  });
+
+  test("activation retires another user's database under its admission lock", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { origin, a } = yield* twoTabs();
+        const other = { _tag: "Workspace", userId: "user-2", workspaceId: WS } as const;
+        yield* seed(origin, other);
+        const release = yield* Deferred.make<void>();
+        const held = yield* Deferred.make<void>();
+        const holder = yield* Effect.forkChild(
+          a.engine.coordination.withLock(
+            EngineContext.admissionLock(other),
+            { wait: true },
+            Deferred.succeed(held, undefined).pipe(Effect.andThen(Deferred.await(release))),
+          ),
+        );
+        yield* Deferred.await(held);
+        const activating = yield* Effect.forkChild(a.session.activate(USER));
+        yield* Effect.yieldNow;
+        const waited = activating.pollUnsafe() === undefined;
+        const kept = (yield* Ref.get(origin.databases)).has(databaseName(other));
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(holder);
+        yield* Fiber.join(activating);
+        const gone = !(yield* Ref.get(origin.databases)).has(databaseName(other));
+        return { waited, kept, gone };
+      }),
+    );
+    expect(result).toEqual({ waited: true, kept: true, gone: true });
   });
 
   test("enqueue waits for the admission lock", async () => {

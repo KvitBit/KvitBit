@@ -98,12 +98,21 @@ const openStorage = (
 /**
  * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), so
  * no reply fetched under the old cookie is kept: reads, sync and the drainer's cache writes.
+ * IndexedDB suspends between the check and the commit; a pause in between may already have
+ * wiped, so the commit wipes again once it sees the pause.
  */
 const guardCache = (engine: Engine, storage: ScopeStorage): ScopeStorage => ({
   ...storage,
   commitCache: (plan) =>
     Effect.flatMap(Ref.get(engine.paused), (paused) =>
-      paused ? Effect.void : storage.commitCache(plan),
+      paused
+        ? Effect.void
+        : storage
+            .commitCache(plan)
+            .pipe(
+              Effect.andThen(Effect.when(storage.wipeCache, Ref.get(engine.paused))),
+              Effect.asVoid,
+            ),
     ),
 });
 
