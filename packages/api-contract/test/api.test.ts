@@ -118,6 +118,8 @@ addressBooks setBackend PUT {ws}/contacts-backend 200 -
 addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
+taxProfile get GET {ws}/tax-profile 200 E
+taxProfile save PUT {ws}/tax-profile 200 ME
 contacts search GET {ws}/contacts 200 -
 contacts get GET {ws}/contacts/:contactId 200 E
 contacts create POST {ws}/contacts 201 IE
@@ -286,10 +288,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 27 groups and 145 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(27);
-    expect(reflected.length).toBe(145);
-    expect(spec.length).toBe(145);
+  test("has exactly the spec's 28 groups and 147 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(28);
+    expect(reflected.length).toBe(147);
+    expect(spec.length).toBe(147);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -576,6 +578,8 @@ addressBooks.setBackend AddressBooks.setBackend Invalid,NotFound,Unavailable,For
 addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden
+taxProfile.get TaxProfiles.get Unavailable,Forbidden
+taxProfile.save TaxProfiles.save Invalid,Conflict,Unavailable,Forbidden
 contacts.search Contacts.search Invalid,Unavailable,Forbidden
 contacts.get Contacts.get NotFound,Unavailable,Forbidden
 contacts.create Contacts.save Invalid,NotFound,Conflict,Unavailable,Forbidden
