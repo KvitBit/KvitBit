@@ -21,13 +21,25 @@ export interface GuardedSave<M> {
   readonly save: Effect.Effect<M, never, PageServices>;
 }
 
-/** Whether an edit of `kind` waits in `pending`. */
-export const hasPendingKind: {
-  (kind: IntentKind): (pending: ReadonlyArray<PendingEdit>) => boolean;
-  (pending: ReadonlyArray<PendingEdit>, kind: IntentKind): boolean;
-} = Fn.dual(2, (pending: ReadonlyArray<PendingEdit>, kind: IntentKind) =>
-  Arr.some(pending, (edit) => edit.kind === kind),
-);
+const hasKind = (pending: ReadonlyArray<PendingEdit>, kind: IntentKind): boolean =>
+  Arr.some(pending, (edit) => edit.kind === kind);
+
+export type BlockedNotice = "pending.saveBlocked" | "pending.saveBlockedAttention";
+
+/**
+ * The notice for a save of `kind`, or `undefined` when no such edit waits. An edit in an
+ * attention state (Stale, Blocked, ...) never syncs by itself, so it gets its own notice.
+ */
+export const blockedNotice: {
+  (kind: IntentKind): (pending: ReadonlyArray<PendingEdit>) => BlockedNotice | undefined;
+  (pending: ReadonlyArray<PendingEdit>, kind: IntentKind): BlockedNotice | undefined;
+} = Fn.dual(2, (pending: ReadonlyArray<PendingEdit>, kind: IntentKind) => {
+  const same = Arr.filter(pending, (edit) => edit.kind === kind);
+  if (same.length === 0) return;
+  return Arr.some(same, (edit) => edit.attention)
+    ? "pending.saveBlockedAttention"
+    : "pending.saveBlocked";
+});
 
 /** Runs `save` only when the outbox holds no edit of the same kind. */
 export const saveUnlessPending = <M>(
@@ -37,6 +49,6 @@ export const saveUnlessPending = <M>(
     Effect.map(pendingEdits),
     Effect.orElseSucceed(() => guard.known),
     Effect.flatMap((pending) =>
-      hasPendingKind(pending, guard.kind) ? Effect.succeed(guard.blocked(pending)) : guard.save,
+      hasKind(pending, guard.kind) ? Effect.succeed(guard.blocked(pending)) : guard.save,
     ),
   );

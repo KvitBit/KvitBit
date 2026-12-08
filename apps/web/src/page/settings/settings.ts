@@ -60,7 +60,7 @@ import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
-import { saveUnlessPending } from "./save-guard";
+import { blockedNotice, saveUnlessPending } from "./save-guard";
 
 import {
   BRANDING_IMAGE_KINDS,
@@ -1094,6 +1094,20 @@ const openSection = (
 
 const workspaceRevision = (model: Model): number => Remote.dataOf(model.workspace)?.revision ?? 1;
 
+// Defaults and Reminders both edit the auto-send flag. Each sends it only when it differs from
+// the confirmed value: the outbox read before a save and the write are not atomic, so a sibling
+// edit queued in between must not be reverted by an untouched flag.
+const autoSendChange = (
+  model: Model,
+  value: boolean,
+): { readonly paymentTaxDocumentAutoSend?: boolean } =>
+  Remote.dataOf(model.workspace)?.defaults.paymentTaxDocumentAutoSend === value
+    ? {}
+    : { paymentTaxDocumentAutoSend: value };
+
+const remindersDefaults = (change: { readonly paymentTaxDocumentAutoSend?: boolean }) =>
+  change.paymentTaxDocumentAutoSend === undefined ? {} : { defaults: change };
+
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
 const failedRead = <A>(remote: Remote.Remote<A>, seq: number, failure: Failure) => {
@@ -1361,17 +1375,32 @@ const issuingEntityHandlers = (
     }),
     GotPending: ({ seq, pending }) =>
       seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
-    // The form keeps its input; the fresh read also drops any older outbox read in flight.
-    SaveBlocked: ({ form, pending }) => ({
-      model: {
-        ...model,
-        [form]: { ...model[form], saving: false },
-        pending,
-        pendingSeq: model.pendingSeq + 1,
-      },
-      outMessage: Intent_.toast(sCopy(ctx.locale, "pending.saveBlocked")),
-    }),
+    SaveBlocked: (blocked) => saveBlocked(model, ctx, blocked),
   }) satisfies Partial<UpdateHandlers>;
+
+const BLOCKED_FORM_KIND = {
+  defaultsForm: "workspace.updateSettings",
+  remindersForm: "workspace.updateSettings",
+  brandingForm: "branding.updateBranding",
+} as const;
+
+// The form keeps its input; the fresh read also drops any older outbox read in flight.
+const saveBlocked = (
+  model: Model,
+  ctx: PageContext,
+  { form, pending }: Extract<Message, { readonly _tag: "SaveBlocked" }>,
+): PageReturn<Model, Message> => {
+  const notice = blockedNotice(pending, BLOCKED_FORM_KIND[form]) ?? "pending.saveBlocked";
+  return {
+    model: {
+      ...model,
+      [form]: { ...model[form], saving: false },
+      pending,
+      pendingSeq: model.pendingSeq + 1,
+    },
+    outMessage: Intent_.toast(sCopy(ctx.locale, notice)),
+  };
+};
 
 const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
@@ -2046,7 +2075,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
                 paymentMethod: f.paymentMethod,
                 paymentRounding: f.paymentRounding,
                 defaultNote: Str.trim(f.defaultNote) || null,
-                paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
+                ...autoSendChange(model, f.paymentTaxDocumentAutoSend),
               },
             },
             "defaultsForm",
@@ -2114,7 +2143,7 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
                 proformas: f.proformas,
                 offsetsDays: [...f.offsetsDays],
               },
-              defaults: { paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend },
+              ...remindersDefaults(autoSendChange(model, f.paymentTaxDocumentAutoSend)),
             },
             "remindersForm",
             model.pending,

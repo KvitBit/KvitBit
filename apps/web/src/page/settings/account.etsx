@@ -89,7 +89,7 @@ import {
   withDigest,
   withToggle,
 } from "./notification-prefs";
-import { hasPendingKind, saveUnlessPending } from "./save-guard";
+import { blockedNotice, saveUnlessPending } from "./save-guard";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -456,7 +456,9 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
 
-const isPreferencesEdit = (edit: PendingEdit): boolean => edit.kind === "account.updatePreferences";
+const PREFERENCES = "account.updatePreferences";
+
+const isPreferencesEdit = (edit: PendingEdit): boolean => edit.kind === PREFERENCES;
 
 const cmdSavePreferences = (prefs: Prefs, revision: number, known: ReadonlyArray<PendingEdit>) => {
   const payload: AccountPreferencesPatch = {
@@ -963,7 +965,9 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
         pending,
         pendingSeq: model.pendingSeq + 1,
       },
-      outMessage: Intent_.toast(sCopy(ctx.locale, "pending.saveBlocked")),
+      outMessage: Intent_.toast(
+        sCopy(ctx.locale, blockedNotice(pending, PREFERENCES) ?? "pending.saveBlocked"),
+      ),
     }),
     FailedSavePreferences: ({ failure }) =>
       reloadStalePreferences(
@@ -1161,6 +1165,12 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
       model: { ...model, profile: { ...model.profile, name: value } },
     }),
     ChangedLocale: ({ locale }) => {
+      // The language applies at once and has no Save of its own, so while an earlier edit waits
+      // it is refused before applying; the re-read lets a retry go through once that edit synced.
+      const notice = blockedNotice(model.pending, PREFERENCES);
+      if (notice !== undefined) {
+        return { ...rereadPending(model), outMessage: Intent_.toast(sCopy(ctx.locale, notice)) };
+      }
       const nextPrefs: Prefs = { ...ctx.prefs, locale };
       const revision = confirmedRevision(model);
       return {
@@ -1842,7 +1852,6 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
             />,
           ]}
         />
-        {saveBlockedNote(model.pending, ctx.locale)}
         <div data-slot="form-grid" class={ui.formGridAuto}>
           <TextField
             id="kb-account-name"
@@ -1854,6 +1863,7 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           <SelectField
             id="kb-account-language"
             label={t.t("account.profile.language")}
+            {...languageHint(model.pending, ctx.locale)}
             value={ctx.prefs.locale}
             options={[
               { value: "cs", label: "Čeština" },
@@ -2036,14 +2046,25 @@ const pendingBadge = (
 const saveBlockedNote = (
   pending: ReadonlyArray<PendingEdit>,
   locale: Locale,
-): ReadonlyArray<Markup> =>
-  hasPendingKind(pending, "account.updatePreferences")
-    ? [
-        <p class={cn(ui.small, ui.muted)} data-save-blocked={"account.updatePreferences"}>
-          {sCopy(locale, "pending.saveBlocked")}
+): ReadonlyArray<Markup> => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined
+    ? []
+    : [
+        <p class={cn(ui.small, ui.muted)} data-save-blocked={PREFERENCES}>
+          {sCopy(locale, notice)}
         </p>,
-      ]
-    : [];
+      ];
+};
+
+/** The language select saves on change, so its blocked notice sits on the field. */
+const languageHint = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): { readonly hint?: string } => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined ? {} : { hint: sCopy(locale, notice) };
+};
 
 const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);

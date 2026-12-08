@@ -63,7 +63,7 @@ import {
   type WorkspaceDetail,
 } from "./models";
 import { BrandingMiniPreview, ScopeMatrixEditor, ScopeSummaryBadges } from "./preview.etsx";
-import { hasPendingKind } from "./save-guard";
+import { blockedNotice } from "./save-guard";
 import {
   type BrandingImageKind,
   type BrandingImageSlot,
@@ -749,14 +749,16 @@ const saveBlockedNote = (
   ctx: PageContext,
   pending: ReadonlyArray<PendingEdit>,
   kind: PendingEdit["kind"],
-): ReadonlyArray<Markup> =>
-  hasPendingKind(pending, kind)
-    ? [
+): ReadonlyArray<Markup> => {
+  const notice = blockedNotice(pending, kind);
+  return notice === undefined
+    ? []
+    : [
         <p class={cn(ui.small, ui.muted)} data-save-blocked={kind}>
-          {sCopy(ctx.locale, "pending.saveBlocked")}
+          {sCopy(ctx.locale, notice)}
         </p>,
-      ]
-    : [];
+      ];
+};
 
 // --- Section 4: Branding & PDF Preview ----------------------------------------------------------
 

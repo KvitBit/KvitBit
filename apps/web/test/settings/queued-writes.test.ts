@@ -347,14 +347,67 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
       {
         kind: "workspace.updateSettings",
         input: expect.objectContaining({
-          payload: expect.objectContaining({
-            defaults: {
-              paymentTaxDocumentAutoSend: workspace.defaults.paymentTaxDocumentAutoSend,
-            },
-          }),
+          // An untouched auto-send flag stays out of the payload (see `autoSendChange`).
+          payload: expect.not.objectContaining({ defaults: expect.anything() }),
         }),
       },
     ]);
+  });
+
+  test("a sibling form's save never reverts a queued auto-send change", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const confirmed = workspace.defaults.paymentTaxDocumentAutoSend;
+    const toggled = Settings.update(
+      model,
+      Settings.Message.ToggledDefaultAutoSendPtd({ checked: !confirmed }),
+      ctx,
+    ).model;
+    const recorded: Array<Recorded> = [];
+    const saving = Settings.update(toggled, Settings.Message.ClickedSaveDefaults(), ctx);
+    const queued = Settings.update(
+      saving.model,
+      await runWithStore(saving.commands ?? [], queuingStore(recorded)),
+      ctx,
+    ).model;
+    const reminders = Settings.update(queued, Settings.Message.ClickedSaveReminders(), ctx);
+    await runWithStore(reminders.commands ?? [], queuingStore(recorded));
+    const unchanged = Settings.update(model, Settings.Message.ClickedSaveDefaults(), ctx);
+    await runWithStore(unchanged.commands ?? [], queuingStore(recorded));
+    expect(Arr.map(recorded, ({ input }) => input)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          defaults: expect.objectContaining({ paymentTaxDocumentAutoSend: !confirmed }),
+        }),
+      }),
+      expect.objectContaining({
+        payload: expect.not.objectContaining({ defaults: expect.anything() }),
+      }),
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          defaults: expect.not.objectContaining({ paymentTaxDocumentAutoSend: expect.anything() }),
+        }),
+      }),
+    ]);
+  });
+
+  test("an edit that needs attention gets its own blocked notice", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const edit = {
+      intentId: "stale",
+      kind: "workspace.updateSettings",
+      targetId: null,
+      attention: true,
+    } as const;
+    const blocked = Settings.update(
+      model,
+      Settings.Message.SaveBlocked({ form: "defaultsForm", pending: [edit] }),
+      ctx,
+    );
+    expect(blocked.outMessage).toMatchObject({
+      _tag: "Toast",
+      text: expect.stringContaining("needs attention"),
+    });
+    expect(await renderSettings(blocked.model, ctx)).toContain("Resolve it in the sync panel");
   });
 
   test("a failed outbox read falls back to the page's pending list", async () => {
@@ -692,6 +745,37 @@ describe("Account queued writes (account.updatePreferences)", () => {
     );
     expect(saved._tag).toBe("QueuedPreferences");
     expect(Arr.map(recorded, ({ kind }) => kind)).toEqual(["account.updatePreferences"]);
+  });
+
+  test("a language change waits while an earlier preferences edit is queued", async () => {
+    const profileRoute: Account.Route = { _tag: "Account", tab: "profile" };
+    const profileCtx = ctxFor({ route: profileRoute, locale: "en", session: signedIn });
+    const profile = Account.update(
+      Account.init(profileRoute, profileCtx).model,
+      Account.Message.GotPreferences({ seq: 1, data: preferences }),
+      profileCtx,
+    ).model;
+    const waiting = Account.update(
+      profile,
+      Account.Message.GotPendingPreferences({
+        seq: profile.pendingSeq,
+        pending: [
+          { intentId: "p", kind: "account.updatePreferences", targetId: null, attention: false },
+        ],
+      }),
+      profileCtx,
+    ).model;
+    expect(await renderAccount(waiting, profileCtx)).toContain("Waiting for your earlier change");
+    const refused = Account.update(
+      waiting,
+      Account.Message.ChangedLocale({ locale: "cs" }),
+      profileCtx,
+    );
+    // Refused before applying: no setPrefs, only the outbox re-read for a later retry.
+    expect(Arr.map(refused.commands ?? [], operationName)).toEqual([
+      "Account.LoadPendingPreferences",
+    ]);
+    expect(refused.outMessage?._tag).toBe("Toast");
   });
 
   test("reads queued preference edits back from the account outbox", async () => {
