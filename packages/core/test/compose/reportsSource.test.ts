@@ -485,6 +485,14 @@ describe("ReportsSourceLive", () => {
     expect(cn.kind).toBe("credit_note");
     expect(cn.correctsKind).toBe("invoice");
     cn.totals.gross.amount.pipe(str, expect).toBe("-2980");
+    // The corrected document travels with it (KH files corrections with their original).
+    expect(cn.corrects?.id).toBe(id(ids.credited));
+    expect(cn.corrects?.number).toBe(ids.credited.number);
+    cn.corrects?.gross.pipe(str, expect).toBe("2980");
+    expect(doc(ids.inv).corrects).toBeNull();
+    // The buyer's tax identity as printed on the document.
+    expect(doc(ids.inv).counterparty).toMatchObject({ country: "CZ" });
+    expect(doc(ids.inv).counterparty).toHaveProperty("dic");
     doc(ids.credited).outstanding.pipe(str, expect).toBe("0");
 
     // Outstanding and open receivables.
@@ -537,6 +545,7 @@ describe("ReportsSourceLive", () => {
       EffectArray.map(r.expenses, (e) => [e.id, e.workspaceId, e.taxPoint, e.currency]),
     ).toEqual([[ids.expense, WORKSPACE_A, IsoDate.make("2026-11-22"), EUR]]);
     expect(rateOf(r.expenses[0]?.fx)).toBe("25.125");
+    expect(r.expenses[0]?.supplier).toHaveProperty("dic");
     expect(r.expensesB).toEqual([]);
     expect(r.incomplete).toBe(1);
     expect(r.incompleteB).toBe(0);
@@ -662,6 +671,8 @@ describe("ReportsSourceLive", () => {
         return {
           mine: yield* read((s) => s.taxRegimes(owner.workspaceId)),
           other: yield* read((s) => s.taxRegimes(WORKSPACE_B)),
+          taxpayer: yield* read((s) => s.taxpayer(owner.workspaceId)),
+          noTaxpayer: yield* read((s) => s.taxpayer(WORKSPACE_B)),
         };
       }).pipe(
         Effect.provide(
@@ -669,7 +680,10 @@ describe("ReportsSourceLive", () => {
         ),
       ),
     );
-    const regimes = exit.pipe(ok);
+    const { taxpayer, noTaxpayer, ...regimes } = exit.pipe(ok);
+    // The Issuing Entity identifies the taxpayer for EPO VetaP.
+    expect(taxpayer).toMatchObject({ name: "Acme s.r.o.", country: "CZ" });
+    expect(noTaxpayer).toBeNull();
     expect(regimes).toEqual({
       mine: [
         { regime: "non_vat_payer", effectiveFrom: IsoDate.make("2026-11-23") },
