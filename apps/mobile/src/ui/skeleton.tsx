@@ -15,7 +15,7 @@ import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
-import { cn } from "./styles";
+import { cn, listRowVariants } from "./styles";
 import { Card } from "./surface";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
@@ -167,12 +167,12 @@ export function ListSkeleton(props: ListSkeletonProps) {
 
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
-      <Card className="gap-0 p-1">
+      <Card density="list">
         {Arr.map(indices, (index) => (
           <View
             key={index}
             className={cn(
-              "min-h-16 flex-row items-center gap-3 px-1 py-2",
+              listRowVariants({ inset: "card" }),
               index < rows - 1 ? "border-b border-outline-variant" : undefined,
             )}
           >

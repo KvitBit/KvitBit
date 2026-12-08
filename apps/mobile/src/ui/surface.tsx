@@ -8,10 +8,20 @@ import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { MetaLine } from "./meta-line";
-import { badgeTextVariants, badgeVariants, bannerVariants, cardVariants, cn } from "./styles";
+import {
+  badgeTextVariants,
+  badgeVariants,
+  bannerVariants,
+  cardVariants,
+  cn,
+  listRowVariants,
+} from "./styles";
 import { Text } from "./text";
 
+export type ListRowInset = "card" | "compact" | "none";
+
 const ListRowDividerContext = createContext(true);
+const ListRowInsetContext = createContext<ListRowInset>("compact");
 
 function renderCardChildren(children: ReactNode): ReactNode {
   const items = React.Children.toArray(children);
@@ -40,8 +50,12 @@ export function Card(props: {
 }) {
   const theme = useTheme();
   const surface = theme.surface === "tonal" ? "tonal" : "outlined";
-  const cardClass = cn(cardVariants({ surface, density: props.density }), props.className);
-  const content = renderCardChildren(props.children);
+  const density = props.density ?? "default";
+  const rowInset: ListRowInset = density === "list" ? "card" : "none";
+  const cardClass = cn(cardVariants({ surface, density }), props.className);
+  const content = (
+    <ListRowInsetContext value={rowInset}>{renderCardChildren(props.children)}</ListRowInsetContext>
+  );
   if (props.onPress === undefined) {
     return (
       <View className={cardClass} style={props.style}>
@@ -103,6 +117,7 @@ export interface ListRowProps {
   /** Makes a pressable row a disclosure toggle: an up/down chevron and the expanded a11y state. */
   readonly expanded?: boolean;
   readonly divider?: boolean;
+  readonly inset?: ListRowInset;
   readonly testID?: string;
 }
 
@@ -114,11 +129,13 @@ function rowChevron(props: ListRowProps): IconComponent | undefined {
 
 export function ListRow(props: ListRowProps) {
   const contextDivider = useContext(ListRowDividerContext);
+  const contextInset = useContext(ListRowInsetContext);
   const showDivider = props.divider ?? contextDivider;
+  const inset = props.inset ?? contextInset;
   const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
   const chevron = rowChevron(props);
   const content = (
-    <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
+    <View className={listRowVariants({ inset })}>
       {props.leading !== undefined && <Icon icon={props.leading} />}
       <View className="flex-1">
         <Text variant="row" numberOfLines={1}>
