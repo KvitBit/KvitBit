@@ -1,5 +1,6 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { inWorkspace, type KvitbitApiClient, Remote as RemoteOps } from "@kvitbit/ui-port/api";
+import { inWorkspace, Remote as RemoteOps } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";

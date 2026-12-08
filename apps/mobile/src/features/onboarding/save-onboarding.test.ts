@@ -7,7 +7,7 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
-import { sessionCookie } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
