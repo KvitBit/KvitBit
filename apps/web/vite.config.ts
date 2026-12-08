@@ -89,12 +89,11 @@ export default defineConfig({
       "/sitemap.xml": "http://localhost:8080",
       "/.well-known": "http://localhost:8080",
       "/index.md": "http://localhost:8080",
-      "^/docs/api(?:\\.md)?(?:\\?|$)": "http://localhost:8080",
-      "/docs/mcp.md": "http://localhost:8080",
-      "/developers.md": "http://localhost:8080",
+      // Doc pages are web SSR routes; only their Markdown mirrors come from the server. The
+      // config loader runs under Node and cannot import the api-contract registry.
+      "^/(?:developers|docs/[a-z]+)\\.md(?:\\?|$)": "http://localhost:8080",
       "/android.md": "http://localhost:8080",
       "/about.md": "http://localhost:8080",
-      "/cli.md": "http://localhost:8080",
       "/contact.md": "http://localhost:8080",
       "/privacy.md": "http://localhost:8080",
       "/legal/privacy.md": "http://localhost:8080",

@@ -7,6 +7,7 @@
  * defined here from screens 09-21 and can move to `@kvitbit/api-contract` unchanged.
  */
 
+import type { DocPageId } from "@kvitbit/api-contract";
 import {
   AttachmentId,
   ContactId,
@@ -103,15 +104,27 @@ export type EditorSource = typeof EditorSource.Type;
 
 // --- Route ---------------------------------------------------------------------------------------
 
+// Exhaustive over DocPageId: a doc page added to the registry fails typecheck here until listed.
+const DOC_PAGE_IDS = {
+  developers: "developers",
+  api: "api",
+  auth: "auth",
+  mcp: "mcp",
+  webhooks: "webhooks",
+  cli: "cli",
+  carddav: "carddav",
+  webmcp: "webmcp",
+} as const satisfies { readonly [Id in DocPageId]: Id };
+const DocPageIdSchema = Schema.Literals(Rec.values(DOC_PAGE_IDS));
+
 const opt = Schema.optionalKey;
 
 export const Route = Schema.Union([
   // Public
   Schema.TaggedStruct("Landing", {}),
-  Schema.TaggedStruct("McpDocs", {}),
-  Schema.TaggedStruct("Developers", {}),
+  // `/developers` (the hub) and `/docs/<page>`, one per `@kvitbit/api-contract` doc page.
+  Schema.TaggedStruct("DeveloperDocs", { page: DocPageIdSchema }),
   Schema.TaggedStruct("About", {}),
-  Schema.TaggedStruct("Cli", {}),
   // `Contact` is the workspace contact record route.
   Schema.TaggedStruct("SiteContact", {}),
   Schema.TaggedStruct("Legal", { page: Schema.Literals(["terms", "privacy"]) }),
@@ -234,14 +247,10 @@ const pathOf = (r: Route): string => {
   switch (r._tag) {
     case "Landing":
       return "/";
-    case "McpDocs":
-      return "/docs/mcp";
-    case "Developers":
-      return "/developers";
+    case "DeveloperDocs":
+      return r.page === "developers" ? "/developers" : `/docs/${r.page}`;
     case "About":
       return "/about";
-    case "Cli":
-      return "/cli";
     case "SiteContact":
       return "/contact";
     case "Legal":
@@ -402,9 +411,8 @@ const rawRoute = (segments: ReadonlyArray<string>, query: Map<string, string>): 
 /** One-segment public pages without parameters. `/privacy` is a short alias of /legal/privacy. */
 const FIXED_PAGES: Readonly<Record<string, Route>> = {
   android: { _tag: "AndroidDownload" },
-  developers: { _tag: "Developers" },
+  developers: { _tag: "DeveloperDocs", page: "developers" },
   about: { _tag: "About" },
-  cli: { _tag: "Cli" },
   contact: { _tag: "SiteContact" },
   privacy: { _tag: "Legal", page: "privacy" },
 };
@@ -435,7 +443,8 @@ const twoSegmentRoute = (
 ): unknown => {
   switch (section) {
     case "docs":
-      return value === "mcp" ? { _tag: "McpDocs" } : undefined;
+      // The hub lives at `/developers`; `/docs/developers` is not a second path for it.
+      return value === "developers" ? undefined : { _tag: "DeveloperDocs", page: value };
     case "legal":
       return { _tag: "Legal", page: value };
     case "i":
@@ -581,10 +590,8 @@ const decodeRoute = Schema.decodeUnknownOption(Route);
 
 const PUBLIC_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
   "Landing",
-  "McpDocs",
-  "Developers",
+  "DeveloperDocs",
   "About",
-  "Cli",
   "SiteContact",
   "Legal",
   "SignUp",
