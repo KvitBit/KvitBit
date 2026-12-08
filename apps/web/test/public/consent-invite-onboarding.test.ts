@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
-import { ConsentResult, ConsentView, SCOPE_AREAS } from "@kvitbit/api-contract";
+import {
+  ALL_SCOPES,
+  CliAuthSessionView,
+  ConsentResult,
+  ConsentView,
+  READ_SCOPES,
+  SCOPE_AREAS,
+} from "@kvitbit/api-contract";
 import { InvitationPeek, RegistryResult, WorkspaceSummary, WorkspaceView } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
@@ -15,6 +22,7 @@ import type { Failure } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
+import * as CliAuthorize from "../../src/page/public/cliAuthorize.etsx";
 import * as Consent from "../../src/page/public/consent.etsx";
 import * as Invitation from "../../src/page/public/invitation.etsx";
 import * as Onboarding from "../../src/page/public/onboarding.etsx";
@@ -159,6 +167,54 @@ describe("MCP OAuth 2.1 Consent page (Screen 05)", () => {
     };
     expect(await render("en")).toContain('<caption class="sr-only">Permissions by area</caption>');
     expect(await render("cs")).toContain("<caption");
+  });
+});
+
+describe("CLI authorize page", () => {
+  test("preselects read-only access and warns before approving a forwarded link", async () => {
+    const route: CliAuthorize.Route = { _tag: "CliAuthorize", token: "cli-secret" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const session = Effect.runSync(
+      Schema.decodeEffect(CliAuthSessionView)({
+        deviceName: "build-box",
+        defaultKeyName: "CLI (build-box)",
+        expiresAt: "2026-12-07T10:10:00.000Z",
+        workspaces: [
+          {
+            id: DEMO_WORKSPACE.id,
+            name: DEMO_WORKSPACE.name,
+            role: "owner",
+            grantableScopes: ALL_SCOPES,
+          },
+        ],
+      }),
+    );
+    const { model } = CliAuthorize.update(
+      CliAuthorize.init(route, ctx).model,
+      CliAuthorize.Message.GotSession({ seq: 1, session }),
+      ctx,
+    );
+    expect(model.accessMode).toBe("read");
+    expect(new Set(model.selectedScopes)).toEqual(new Set(READ_SCOPES));
+    expect(new Set(model.grantableScopes)).toEqual(new Set(ALL_SCOPES));
+
+    const component = Html.component({
+      name: "CliAuthorizeFixture",
+      model: CliAuthorize.Model,
+      message: CliAuthorize.Message,
+    }).make({
+      init: () => model,
+      update: ($) => $.model,
+      view: (h, current) =>
+        renderActions(
+          h,
+          CliAuthorize.view(current, ctx, createSend<CliAuthorize.Message>(Symbol("cli"))),
+        ),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(component, {}));
+    expect(html).toContain("Device name (reported by the CLI): build-box");
+    expect(html).toContain("Link expires:");
+    expect(html).toContain("Never approve a link someone sent you");
   });
 });
 

@@ -2,7 +2,7 @@ import { UiSchema } from "@effect/ui";
 /**
  * CLI Secret-URL Authorization (/cli/authorize?token=...).
  * Lets a signed-in workspace owner/admin review the CLI host, pick a workspace,
- * name the key, narrow scopes via ui-port `ScopePicker`, and approve or deny.
+ * name the key, narrow scopes via ui-port `ScopePicker` (read-only by default), and approve or deny.
  */
 import {
   AccessMode,
@@ -14,7 +14,7 @@ import {
 } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { I18n, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -90,7 +90,10 @@ const local = copy({
   cs: {
     pageTitle: "Přihlášení Kvitbit CLI",
     heading: "Autorizovat Kvitbit CLI",
-    devicePrefix: "Zařízení:",
+    devicePrefix: "Název zařízení (uvádí ho CLI):",
+    expiresPrefix: "Platnost odkazu vyprší:",
+    phishingWarning:
+      "Schvalujte jen tehdy, pokud jste právě spustili `kvitbit login` na vlastním počítači. Nikdy neschvalujte odkaz, který vám někdo poslal: schválením mu dáte API klíč k pracovnímu prostoru.",
     expiredTitle: "Odkaz pro přihlášení CLI vypršel nebo byl již použit",
     expiredBody: "Spusťte v terminálu znovu `kvitbit login` pro vygenerování nového odkazu.",
     keyNameLabel: "Název API klíče",
@@ -112,7 +115,10 @@ const local = copy({
   en: {
     pageTitle: "Sign in to Kvitbit CLI",
     heading: "Authorize Kvitbit CLI",
-    devicePrefix: "Device:",
+    devicePrefix: "Device name (reported by the CLI):",
+    expiresPrefix: "Link expires:",
+    phishingWarning:
+      "Only approve if you just ran `kvitbit login` on your own computer. Never approve a link someone sent you: approving gives them an API key to your workspace.",
     expiredTitle: "This CLI sign-in link has expired or was already used",
     expiredBody: "Run `kvitbit login` in your terminal to generate a fresh link.",
     keyNameLabel: "API key name",
@@ -170,10 +176,8 @@ const applyPicker = (model: Model, picker: ViewModels.ScopePickerState): Model =
 
 const initPickerForWorkspace = (ws: CliAuthWorkspace | undefined): ViewModels.ScopePickerState => {
   if (ws === undefined) return { mode: "custom", selected: new Set(), grantable: new Set() };
-  return ViewModels.ScopePicker.forConsent(
-    { access: "read_write", scopes: ws.grantableScopes },
-    ws.grantableScopes,
-  );
+  // Offer the whole role ceiling but preselect the narrowest grant.
+  return ViewModels.ScopePicker.init(ws.grantableScopes, { access: "read" });
 };
 
 const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
@@ -186,7 +190,7 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
       session,
       selectedWorkspaceId: null,
       keyName: "",
-      accessMode: "read_write",
+      accessMode: "read",
       selectedScopes: [],
       grantableScopes: [],
       submitSeq: 0,
@@ -473,6 +477,13 @@ const workspaceCard = (
   </Card>
 );
 
+// A preset is offered only when its scopes fit the Workspace's grantable ceiling.
+const presetItems = (model: Model) =>
+  Arr.filter(
+    ["read", "read_write", "custom"] as const,
+    (m) => m === "custom" || ViewModels.presetAvailable(pickerFromModel(model), m),
+  );
+
 const permissionsCard = (
   model: Model,
   ctx: PageContext,
@@ -500,7 +511,7 @@ const permissionsCard = (
       <Segmented
         label={t.t("mcp.consent.permissions")}
         selected={model.accessMode}
-        items={Arr.map(["read", "read_write", "custom"] as const, (m) => ({
+        items={Arr.map(presetItems(model), (m) => ({
           id: m,
           label: t.translate(I18n.enumText({ name: "accessMode", value: m })),
         }))}
@@ -585,9 +596,13 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             <p class={cn(ui.small, ui.muted)}>
               {`${local(ctx.locale, "devicePrefix")} ${session.deviceName}`}
             </p>
+            <p class={cn(ui.small, ui.muted)}>
+              {`${local(ctx.locale, "expiresPrefix")} ${Format.formatDateTime({ locale: ctx.locale, instant: session.expiresAt })}`}
+            </p>
           </div>
         </div>
       </Card>
+      <Banner text={local(ctx.locale, "phishingWarning")} tone="info" />
       {model.submitFailure !== null && (
         <Banner text={failureMessage(t, model.submitFailure)} tone="error" />
       )}

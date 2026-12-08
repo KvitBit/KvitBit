@@ -71,7 +71,7 @@ const sensitiveKey = (key: string): boolean => {
 };
 
 const SECURE_PATH =
-  /\/(?:s|i|share|invite|invitation|invitations|accept-invitation|reset-password|password-reset|verify-email|email-verification|magic-link|auth\/magic|consent|consents)(?:\/|[?#]|$)/i;
+  /\/(?:s|i|share|invite|invitation|invitations|accept-invitation|reset-password|password-reset|verify-email|email-verification|magic-link|auth\/magic|consent|consents|cli-auth\/sessions|cli\/authorize)(?:\/|[?#]|$)/i;
 const SENSITIVE_QUERY =
   /[?&#](?:[^=&#]*token|[^=&#]*password|[^=&#]*secret|api[-_]?key|code|state|oauth_query|consent(?:_?id)?|signature|x-goog-signature|callbackurl|redirect_uri)=/i;
 const PRIVATE_SCHEME =

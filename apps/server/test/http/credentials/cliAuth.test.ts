@@ -10,6 +10,8 @@ import {
   READ_SCOPES,
 } from "@kvitbit/api-contract";
 import type { MemberCaller } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -24,6 +26,7 @@ let h: Harness;
 let owner: TestUser;
 let admin: TestUser;
 let member: TestUser;
+let accountant: TestUser;
 let ownerCaller: MemberCaller;
 let analytics: ReturnType<typeof captureAnalytics>;
 
@@ -34,9 +37,11 @@ beforeEach(async () => {
   owner = h.addUser("Olga");
   admin = h.addUser("Adam");
   member = h.addUser("Marie");
+  accountant = h.addUser("Ucetni");
   ownerCaller = await createSeededWorkspace(h, owner, "alfa-sro", "Alfa s.r.o.");
   await joinMember(h, ownerCaller, admin, "admin");
   await joinMember(h, ownerCaller, member, "member");
+  await joinMember(h, ownerCaller, accountant, "accountant");
 }, 20_000);
 
 afterEach(async () => {
@@ -61,6 +66,17 @@ const startLogin = async (deviceName?: string) => {
   if (token === null || token.length === 0) throw new Error("Missing token in authorizeUrl");
   return { ...started, token };
 };
+
+const cliSessionRowCount = () =>
+  h.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const rows = yield* sql<{ n: number }>`
+        select count(*)::int as n from auth.verification where id like 'cli-auth:%'
+      `;
+      return rows[0]?.n ?? 0;
+    }),
+  );
 
 const pollLogin = async (pollToken: string) => {
   const res = await h.fetch("/api/v1/cli-auth/poll", {
@@ -123,6 +139,10 @@ describe("cliAuth group", () => {
       headers: { "content-type": "application/json", ...as.mobile(owner) },
     });
     expect(replayRes.status).toBe(404);
+    // The secret URL token never appears in the error body.
+    const replayBody = await replayRes.text();
+    expect(replayBody).not.toContain(started.token);
+    expect(replayBody).toContain("cli-auth-session");
 
     // Poll delivers the freshly minted API key exactly once.
     const polled = await pollLogin(started.pollToken);
@@ -207,6 +227,9 @@ describe("cliAuth group", () => {
       headers: as.mobile(owner),
     });
     expect(inspectRes.status).toBe(404);
+    const notFoundBody = await inspectRes.text();
+    expect(notFoundBody).not.toContain(started.token);
+    expect(notFoundBody).toContain("cli-auth-session");
     expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
 
     // Session bearer is rejected on /cli-auth/whoami (API key only).
@@ -232,5 +255,60 @@ describe("cliAuth group", () => {
     expect(polled._tag).toBe("Approved");
     if (polled._tag !== "Approved") return;
     expect(polled.scopes).toEqual(READ_SCOPES);
+  });
+
+  test("advertises each workspace's grantable scopes from the same role cap approval enforces", async () => {
+    const started = await startLogin();
+    const adminView = decodeSession(
+      await (
+        await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, { headers: as.mobile(admin) })
+      ).json(),
+    );
+    expect(Arr.map(adminView.workspaces, (ws) => [ws.role, ws.grantableScopes])).toEqual([
+      ["admin", ALL_SCOPES],
+    ]);
+
+    // Accountants cannot manage API keys, so they get no approvable workspace at all.
+    const accountantView = decodeSession(
+      await (
+        await h.fetch(`/api/v1/cli-auth/sessions/${started.token}`, {
+          headers: as.mobile(accountant),
+        })
+      ).json(),
+    );
+    expect(accountantView.workspaces).toEqual([]);
+  });
+
+  test("starting a session purges only expired CLI sessions", async () => {
+    const abandoned = await startLogin("abandoned");
+    await startLogin("also-abandoned");
+    await h.run(TestClock.adjust(Duration.minutes(6)));
+    const survivor = await startLogin("survivor");
+    expect(await cliSessionRowCount()).toBe(3);
+    // An expired row owned by Better Auth, not by the CLI flow.
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const past = DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW));
+        yield* sql`
+          insert into auth.verification (id, identifier, value, expires_at, created_at, updated_at)
+          values ('other-flow', 'other-flow', 'x', ${past}, ${past}, ${past})
+        `;
+      }),
+    );
+
+    await h.run(TestClock.adjust(Duration.minutes(5)));
+    const fresh = await startLogin("fresh");
+    expect(await cliSessionRowCount()).toBe(2);
+    const otherRows = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql`select id from auth.verification where id = 'other-flow'`;
+      }),
+    );
+    expect(otherRows).toHaveLength(1);
+    expect(await pollLogin(abandoned.pollToken)).toEqual({ _tag: "Expired" });
+    expect(await pollLogin(survivor.pollToken)).toEqual({ _tag: "Pending" });
+    expect(await pollLogin(fresh.pollToken)).toEqual({ _tag: "Pending" });
   });
 });
