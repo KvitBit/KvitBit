@@ -155,6 +155,53 @@ describe("LocalStore writes", () => {
   });
 });
 
+describe("write admission", () => {
+  test("a create retried with the same requestKey reuses the queued intent", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const input = { ...create("Keyed"), requestKey: "agent-key-2" };
+        const first = yield* tab.store.write("contacts.create", input);
+        const second = yield* tab.store.write("contacts.create", input);
+        const outbox = yield* tab.store.outbox(workspace);
+        const idOf = (written: typeof first) =>
+          written._tag === "Queued" ? written.intent.id : written._tag;
+        return { first: idOf(first), second: idOf(second), size: outbox.length };
+      }),
+    );
+    expect(result.size).toBe(1);
+    expect(result.second).toBe(result.first);
+    expect(result.first).not.toBe("Confirmed");
+  });
+
+  test("an edit naming a pending create that already left the outbox is Rejected", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const created = yield* tab.store.write("contacts.create", create("Acme"));
+        if (created._tag !== "Queued") return yield* Effect.die("create not queued");
+        yield* goOnline(origin, server);
+        yield* LocalEngine.drainAll(tab.engine);
+        const settled = yield* Ref.get(tab.engine.settled);
+        const late = yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: { pendingIntentId: created.intent.id },
+          expectedRevision: null,
+          payload: { name: "Too late" },
+        });
+        return {
+          late: late._tag,
+          outbox: (yield* tab.store.outbox(workspace)).length,
+          remembered: settled.get(created.intent.id)?.outcome._tag,
+        };
+      }),
+    );
+    expect(result).toEqual({ late: "Rejected", outbox: 0, remembered: "Confirmed" });
+  });
+});
+
 describe("fail closed", () => {
   test("without Web Locks nothing is persisted and an offline write is Rejected", async () => {
     const result = await run(

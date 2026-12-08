@@ -5,7 +5,6 @@
  * read-only mode, nothing is persisted: the write goes straight to the server (fail closed).
  */
 
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -72,7 +71,11 @@ const sendDirect = <K extends IntentKind>(
       seq: 0,
       state: { _tag: "InFlight", since: now },
     };
-    const sent = yield* engine.remote.send(intent, target?._tag === "Server" ? target.id : null);
+    const sent = yield* Drainer.boundedSend(
+      engine,
+      intent,
+      target?._tag === "Server" ? target.id : null,
+    );
     if (sent.reply._tag === "Ok") return yield* decodeConfirmed(ops, id, sent.reply.body);
     const fallback =
       sent.reply._tag === "Network" ? UiError.offline : UiError.unexpected(sent.reply.status);
@@ -85,7 +88,7 @@ const enqueueIntent = <K extends IntentKind>(
   kind: K,
   input: WriteInput<K>,
   scope: StorageScope,
-): Effect.Effect<Intent, UiError> =>
+): Effect.Effect<Intent | null, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
     const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
@@ -102,14 +105,17 @@ const enqueueIntent = <K extends IntentKind>(
       expectedRevision: ops.expectedRevision(input),
       payload,
     };
-    const intent = yield* storage
-      .updateOutbox((rows) => {
+    const admitted = yield* storage
+      .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Intent | null] => {
+        const admission = OutboxReducer.admit(rows, draft);
+        if (admission._tag === "Duplicate") return [rows, admission.intent];
+        if (admission._tag === "Orphan") return [rows, null];
         const enqueued = OutboxReducer.enqueue(rows, draft, now);
-        return [enqueued.outbox, enqueued.intent] as const;
+        return [enqueued.outbox, enqueued.intent];
       })
       .pipe(Effect.mapError(EngineContext.storageFailure));
-    yield* publish(engine, { _tag: "Outbox", scope });
-    return intent;
+    if (admitted !== null) yield* publish(engine, { _tag: "Outbox", scope });
+    return admitted;
   });
 
 /**
@@ -134,17 +140,12 @@ const answer = <K extends IntentKind>(
   return Effect.succeed({ _tag: "Queued", intent: settled });
 };
 
+/** The intent's drain result: from this drain, or from one that ran it first (a reconnect). */
 const drainFor = (engine: Engine, scope: StorageScope, intentId: string) =>
   Drainer.drainScope(engine, scope, { wait: true }).pipe(
     Effect.timeoutOption(INTERACTIVE_WAIT),
-    Effect.map((outcome) =>
-      Option.flatMap(outcome, (lock) =>
-        lock._tag === "Acquired"
-          ? Arr.findFirst(lock.value, (drained) => drained.intentId === intentId)
-          : Option.none(),
-      ),
-    ),
-    Effect.map(Option.getOrNull),
+    Effect.andThen(Ref.get(engine.settled)),
+    Effect.map((settled) => settled.get(intentId) ?? null),
   );
 
 const queued = <K extends IntentKind>(
@@ -156,6 +157,8 @@ const queued = <K extends IntentKind>(
 ): Effect.Effect<Written<K>, UiError> =>
   Effect.gen(function* () {
     const intent = yield* enqueueIntent(engine, storage, kind, input, scope);
+    // the pending create it names already left the outbox: the page re-reads the record
+    if (intent === null) return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
     if (!(yield* engine.coordination.online)) return { _tag: "Queued", intent };
     const drained = yield* drainFor(engine, scope, intent.id);
     return yield* answer(kind, intent, drained);
