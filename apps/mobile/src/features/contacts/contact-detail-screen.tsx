@@ -2,7 +2,7 @@ import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { normalizeIco } from "@kvitbit/ui-port/format";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { Archive, Pencil } from "lucide-react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
@@ -91,7 +91,8 @@ function WorkspaceContactDetail({
           onCancel={() => {
             if (guards.savingRef.current) return;
             lookup.invalidateLookup();
-            navigate({ _tag: "Contacts", ws: workspace.slug, query: {} });
+            if (router.canGoBack()) router.back();
+            else navigate({ _tag: "Contacts", ws: workspace.slug, query: {} }, { replace: true });
           }}
         />
       </Screen>

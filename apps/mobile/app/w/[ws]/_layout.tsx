@@ -117,6 +117,8 @@ export function WorkspaceTabs() {
                   // Expo Router redirects away from routes with href: null.
                   tabBarButton: () => null,
                   tabBarItemStyle: { display: "none" },
+                  // Reset nested stacks (contacts, templates, …) when leaving a hidden tab.
+                  popToTopOnBlur: true,
                 }}
               />
             ))}
