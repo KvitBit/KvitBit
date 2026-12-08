@@ -308,11 +308,23 @@ class AuthResponseError extends Schema.TaggedError<
   json: Schema.Json,
 }) {}
 
+/** Marks a sign-in start from a shared device; the server then keeps no session past the browser. */
+export const SHARED_DEVICE_HEADER = "x-kvitbit-shared-device";
+
 interface AuthRequest {
   readonly method?: "GET" | "POST";
   readonly body?: Schema.Json;
   readonly altchaHeader?: string | undefined;
+  /** Sends `SHARED_DEVICE_HEADER`; only sign-in starts set it. */
+  readonly sharedDevice?: boolean | undefined;
 }
+
+const authHeaders = (init: AuthRequest): Record<string, string> => {
+  const headers: Record<string, string> = {};
+  if (init.altchaHeader !== undefined) headers[ALTCHA_HEADER] = init.altchaHeader;
+  if (init.sharedDevice === true) headers[SHARED_DEVICE_HEADER] = "1";
+  return headers;
+};
 
 interface AuthCall extends AuthRequest {
   readonly path: `/${string}`;
@@ -323,7 +335,7 @@ export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: Aut
   const base: SiteRequest = {
     method: init.method ?? "GET",
     path: `/api/auth${init.path}`,
-    headers: init.altchaHeader === undefined ? {} : { [ALTCHA_HEADER]: init.altchaHeader },
+    headers: authHeaders(init),
   };
   const response = yield* site(
     init.body === undefined ? base : { ...base, body: { _tag: "Json", value: init.body } },

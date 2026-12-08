@@ -233,9 +233,14 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       Invitation.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
       ctx,
     ).model;
-    const ready = Invitation.update(
+    const peeked = Invitation.update(
       enabled,
       Invitation.Message.GotPeek({ seq: 1, peek }),
+      ctx,
+    ).model;
+    const ready = Invitation.update(
+      peeked,
+      Invitation.Message.GotSharedDevice({ sharedDevice: false }),
       ctx,
     ).model;
     const starting = Invitation.update(

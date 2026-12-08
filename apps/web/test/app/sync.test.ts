@@ -127,18 +127,45 @@ describe("session activation", () => {
     expect(activationFor(signedIn, anonymous)).toHaveLength(0);
   });
 
-  test("the activation command activates that user", async () => {
-    const [activation] = activationFor({ _tag: "Unknown" }, signedIn);
+  const activationsOf = async (previous: SessionState, next: SessionState) => {
+    const [activation] = activationFor(previous, next);
     if (activation?._tag !== "Effect") throw new Error("Expected the activation command");
-    const activated: Array<string> = [];
+    const activated: Array<{ readonly id: string; readonly ephemeral: boolean | undefined }> = [];
     await Effect.runPromise(
       activation.effect.pipe(
         Effect.provide(
-          testRunApi({ session: { activate: (id) => Effect.sync(() => activated.push(id)) } }),
+          testRunApi({
+            session: {
+              activate: (id, options) =>
+                Effect.sync(() => activated.push({ id, ephemeral: options?.ephemeral })),
+            },
+          }),
         ),
       ),
     );
-    expect(activated).toEqual([DEMO_USER.id]);
+    return activated;
+  };
+
+  test("the activation command activates that user, kept offline by default", async () => {
+    expect(await activationsOf({ _tag: "Unknown" }, signedIn)).toEqual([
+      { id: DEMO_USER.id, ephemeral: false },
+    ]);
+  });
+
+  test("a shared-device session activates ephemeral; a mode change reactivates", async () => {
+    const as = (sharedDevice: boolean): SessionState => ({
+      _tag: "SignedIn",
+      user: DEMO_USER,
+      workspaces: DEMO_WORKSPACES,
+      sharedDevice,
+    });
+    const shared = as(true);
+    const kept = as(false);
+    expect(await activationsOf(anonymous, shared)).toEqual([{ id: DEMO_USER.id, ephemeral: true }]);
+    expect(await activationsOf(shared, kept)).toEqual([{ id: DEMO_USER.id, ephemeral: false }]);
+    expect(await activationsOf(signedIn, shared)).toEqual([{ id: DEMO_USER.id, ephemeral: true }]);
+    expect(activationFor(signedIn, kept)).toHaveLength(0);
+    expect(activationFor(shared, shared)).toHaveLength(0);
   });
 
   test("the same user signing in again after a 401 reactivates syncing", () => {

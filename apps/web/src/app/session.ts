@@ -27,6 +27,8 @@ export const SessionState = Schema.Union([
   Schema.TaggedStruct("SignedIn", {
     user: SessionUser,
     workspaces: Schema.Array(WorkspaceSummary),
+    /** Signed in as a shared device: nothing is kept offline. Absent means false. */
+    sharedDevice: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.TaggedStruct("Unavailable", { failure: Failure }),
 ]);
@@ -35,6 +37,8 @@ export type SessionState = typeof SessionState.Type;
 const BetterAuthSession = Schema.NullOr(
   Schema.Struct({
     feedbackEnabled: Schema.optionalKey(Schema.Boolean),
+    /** Anything but `true` is a kept-offline session; a malformed flag never signs the user out. */
+    sharedDevice: Schema.optionalKey(Schema.Unknown),
     user: Schema.Struct({
       id: Schema.String,
       email: Schema.String,
@@ -46,15 +50,16 @@ const BetterAuthSession = Schema.NullOr(
 const decodeSession = Schema.decodeUnknownOption(BetterAuthSession);
 
 type Lookup =
-  | { readonly _tag: "User"; readonly user: SessionUser }
+  | { readonly _tag: "User"; readonly user: SessionUser; readonly sharedDevice: boolean }
   | { readonly _tag: "None" }
   | { readonly _tag: "Failed"; readonly failure: Failure };
 
 const toUser = (json: Schema.Json): Lookup =>
   Option.match(decodeSession(json).pipe(Option.flatMap(Option.fromNullishOr)), {
     onNone: (): Lookup => ({ _tag: "None" }),
-    onSome: ({ feedbackEnabled, user: u }): Lookup => ({
+    onSome: ({ feedbackEnabled, sharedDevice, user: u }): Lookup => ({
       _tag: "User",
+      sharedDevice: sharedDevice === true,
       user: {
         id: u.id,
         email: u.email,
@@ -85,7 +90,12 @@ export const fetchSession: Effect.Effect<SessionState, never, PageServices> = au
       case "User":
         return request(
           (client) => client.myWorkspaces.listMine(),
-          (workspaces): SessionState => ({ _tag: "SignedIn", user: lookup.user, workspaces }),
+          (workspaces): SessionState => ({
+            _tag: "SignedIn",
+            user: lookup.user,
+            workspaces,
+            sharedDevice: lookup.sharedDevice,
+          }),
           (failure): SessionState =>
             failure.tag === "Unauthorized"
               ? { _tag: "Anonymous" }

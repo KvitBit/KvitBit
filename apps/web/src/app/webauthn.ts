@@ -192,16 +192,20 @@ const credentialJson = (
 const decodeRequest = Schema.decodeUnknownEffect(RequestOptions);
 const decodeCreation = Schema.decodeUnknownEffect(CreationOptions);
 
-export const performPasskeyAuthentication = Effect.gen(function* () {
+/** Passkey sign-in; `sharedDevice` marks both requests as a shared-device sign-in start. */
+export const performPasskeyAuthentication = Effect.fn("performPasskeyAuthentication")(function* (
+  sharedDevice: boolean,
+) {
   if (
     globalThis.PublicKeyCredential === undefined ||
     globalThis.navigator?.credentials === undefined
   ) {
     return { supported: false } as const;
   }
-  const options = yield* sendAuthRequest({ path: "/passkey/generate-authenticate-options" }).pipe(
-    Effect.flatMap(decodeRequest),
-  );
+  const options = yield* sendAuthRequest({
+    path: "/passkey/generate-authenticate-options",
+    sharedDevice,
+  }).pipe(Effect.flatMap(decodeRequest));
   const credential = yield* Effect.tryPromise({
     try: (signal) => navigator.credentials.get({ publicKey: toRequestOptions(options), signal }),
     catch: () => PasskeyError.make({ operation: "authenticate" }),
@@ -229,6 +233,7 @@ export const performPasskeyAuthentication = Effect.gen(function* () {
     path: "/passkey/verify-authentication",
     method: "POST",
     body: { response },
+    sharedDevice,
   });
   return { supported: true } as const;
 });

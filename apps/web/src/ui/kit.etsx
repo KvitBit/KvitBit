@@ -458,29 +458,45 @@ export const Checkbox = (o: {
   readonly checked: boolean;
   readonly onToggle: (checked: boolean) => Action;
   readonly disabled?: boolean;
-}): Markup => (
-  // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
-  <label class="inline-flex w-fit cursor-pointer items-center gap-2">
-    <UiCheckbox
-      class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
-      id={o.id}
-      checked={o.checked}
-      role="checkbox"
-      aria-checked={o.checked}
-      aria-labelledby={`${o.id}-label`}
-      disabled={o.disabled === true}
-      onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
-        const next = value === true;
-        return next === o.checked ? undefined : o.onToggle(next);
-      }}
-    >
-      <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
-        <Icon name="check" size={12} />
-      </UiCheckboxIndicator>
-    </UiCheckbox>
-    <span id={`${o.id}-label`}>{o.label}</span>
-  </label>
-);
+  /** Persistent helper text under the label, announced as the box's description. */
+  readonly hint?: string | undefined;
+}): Markup => {
+  const hintId = o.hint === undefined ? undefined : `${o.id}-hint`;
+  const box = (
+    // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
+    <label class="inline-flex w-fit cursor-pointer items-center gap-2">
+      <UiCheckbox
+        class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+        id={o.id}
+        checked={o.checked}
+        role="checkbox"
+        aria-checked={o.checked}
+        aria-labelledby={`${o.id}-label`}
+        aria-describedby={hintId}
+        disabled={o.disabled === true}
+        onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
+          const next = value === true;
+          return next === o.checked ? undefined : o.onToggle(next);
+        }}
+      >
+        <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
+          <Icon name="check" size={12} />
+        </UiCheckboxIndicator>
+      </UiCheckbox>
+      <span id={`${o.id}-label`}>{o.label}</span>
+    </label>
+  );
+  return o.hint === undefined ? (
+    box
+  ) : (
+    <div class="flex flex-col gap-0.5">
+      {box}
+      <span class={cn(ui.fieldHint, "pl-6.5")} id={hintId}>
+        {o.hint}
+      </span>
+    </div>
+  );
+};
 
 export type BadgeTone = "neutral" | "paid" | "proforma" | "overdue" | "draft" | "error" | "outline";
 
@@ -805,7 +821,7 @@ export const EmptyState = (o: {
 
 export const Banner = (o: {
   readonly text: string;
-  readonly tone?: "neutral" | "error" | "info";
+  readonly tone?: "neutral" | "error" | "info" | "warning";
   readonly action?: Markup | undefined;
 }): Markup => (
   <div
