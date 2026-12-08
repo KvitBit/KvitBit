@@ -165,6 +165,7 @@ const makeEngine = Effect.gen(function* () {
     changes: yield* PubSub.unbounded<LocalChange>(),
     status: yield* SubscriptionRef.make(initialStatus(coordination.locksAvailable)),
     drainGate: yield* Semaphore.make(1),
+    syncGate: yield* Semaphore.make(1),
     fibers,
   };
   return engine;

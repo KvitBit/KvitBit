@@ -168,7 +168,7 @@ const syncWorkspace = Effect.fn("LocalEngine.syncWorkspace")(
     yield* followFeed(engine, scope, storage);
     yield* persistOnce(engine);
   },
-  (effect) => Effect.ignore(effect),
+  (effect, engine) => effect.pipe(engine.syncGate.withPermits(1), Effect.ignore),
 );
 
 export const Sync = { syncWorkspace } as const;
