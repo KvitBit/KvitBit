@@ -11,6 +11,7 @@ import type {
 import * as Str from "effect/String";
 import { IDBFactory } from "fake-indexeddb";
 
+import type { LockRequester } from "../../src/local/coordination";
 import type { IdbEnvironment } from "../../src/local/idb/persistence";
 
 export const workspace: StorageScope = { _tag: "Workspace", userId: "u1", workspaceId: "w1" };
@@ -90,3 +91,45 @@ export const withoutDatabasesList = (): IDBFactory => {
   Reflect.defineProperty(factory, "databases", { value: undefined });
   return factory;
 };
+
+/** Exclusive Web Locks in one process: grants in request order, honours ifAvailable and signal. */
+const fakeLocks = () => {
+  const held = new Set<string>();
+  const waiting = new Map<string, Array<() => void>>();
+  const requests: Array<{ name: string; options: LockOptions }> = [];
+  const next = (name: string) => {
+    const queue = waiting.get(name) ?? [];
+    const wake = queue.shift();
+    if (wake === undefined) held.delete(name);
+    else wake();
+  };
+  /** Parks a request behind the holder; `next` hands the lock over without releasing it. */
+  const park = (name: string, signal: AbortSignal | undefined) =>
+    // @effect-diagnostics-next-line newPromise:off -- the fake parks a waiter as the browser does.
+    new Promise<void>((resolve, reject) => {
+      const queue = waiting.get(name) ?? [];
+      const wake = () => resolve();
+      queue.push(wake);
+      waiting.set(name, queue);
+      signal?.addEventListener("abort", () => {
+        queue.splice(queue.indexOf(wake), 1);
+        reject(new DOMException("aborted", "AbortError"));
+      });
+    });
+  const locks: LockRequester = {
+    request: (name, options, callback) => {
+      requests.push({ name, options });
+      const busy = held.has(name);
+      if (busy && options.ifAvailable === true) return Promise.resolve(callback(null));
+      const granted = busy ? park(name, options.signal) : Promise.resolve();
+      return granted.then(() => {
+        held.add(name);
+        const lock: Lock = { name, mode: "exclusive" };
+        return Promise.resolve(callback(lock)).finally(() => next(name));
+      });
+    },
+  };
+  return { locks, held, requests };
+};
+
+export const FakeBrowser = { locks: fakeLocks } as const;

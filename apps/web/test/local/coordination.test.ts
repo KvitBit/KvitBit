@@ -14,46 +14,7 @@ import {
   layer,
   NOTICE_CHANNEL,
 } from "../../src/local/coordination";
-
-/** Exclusive Web Locks in one process: grants in request order, honours ifAvailable and signal. */
-const fakeLocks = () => {
-  const held = new Set<string>();
-  const waiting = new Map<string, Array<() => void>>();
-  const requests: Array<{ name: string; options: LockOptions }> = [];
-  const next = (name: string) => {
-    const queue = waiting.get(name) ?? [];
-    const wake = queue.shift();
-    if (wake === undefined) held.delete(name);
-    else wake();
-  };
-  const locks: LockRequester = {
-    request: async (name, options, callback) => {
-      requests.push({ name, options });
-      if (held.has(name)) {
-        if (options.ifAvailable === true) return callback(null);
-        // @effect-diagnostics-next-line newPromise:off -- the fake parks a waiter as the browser does.
-        await new Promise<void>((resolve, reject) => {
-          const queue = waiting.get(name) ?? [];
-          const wake = () => resolve();
-          queue.push(wake);
-          waiting.set(name, queue);
-          options.signal?.addEventListener("abort", () => {
-            queue.splice(queue.indexOf(wake), 1);
-            reject(new DOMException("aborted", "AbortError"));
-          });
-        });
-      }
-      held.add(name);
-      const lock: Lock = { name, mode: "exclusive" };
-      try {
-        return await callback(lock);
-      } finally {
-        next(name);
-      }
-    },
-  };
-  return { locks, held, requests };
-};
+import { FakeBrowser } from "./fixtures";
 
 const environment = (
   overrides: Partial<CoordinationEnvironment> = {},
@@ -78,7 +39,7 @@ const run = <A, E>(
 
 describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
   test("withLock runs the effect under an exclusive lock named after the database", async () => {
-    const { locks, held, requests } = fakeLocks();
+    const { locks, held, requests } = FakeBrowser.locks();
     const result = await run(environment({ locks }), (coordination) =>
       coordination.withLock(
         "kvitbit-web:u1:w1",
@@ -95,7 +56,7 @@ describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
   });
 
   test("wait:false while another tab holds the lock is Busy; wait:true queues", async () => {
-    const { locks } = fakeLocks();
+    const { locks } = FakeBrowser.locks();
     const result = await run(environment({ locks }), (coordination) =>
       Effect.gen(function* () {
         const holder = yield* Effect.forkChild(
@@ -114,7 +75,7 @@ describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
   });
 
   test("the lock is released when the effect fails or is interrupted while waiting", async () => {
-    const { locks, held } = fakeLocks();
+    const { locks, held } = FakeBrowser.locks();
     const result = await run(environment({ locks }), (coordination) =>
       Effect.gen(function* () {
         const failed = yield* Effect.exit(

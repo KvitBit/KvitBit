@@ -1,0 +1,219 @@
+/**
+ * `LocalLive`'s composition end to end: the engine over IndexedDB (fake-indexeddb), Web Locks
+ * (a fake lock manager), connectivity events and the real typed client over a scripted fetch.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { WorkspaceId } from "@kvitbit/domain/contract";
+import { layer as apiLayer, sessionCookie } from "@kvitbit/ui-port/api/transport";
+import { LocalPersistence, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+
+import type { CoordinationEnvironment } from "../../src/local/coordination";
+import * as Persistence from "../../src/local/idb/persistence";
+import { LocalLayers } from "../../src/local/layers";
+import { SiteOrigin, withIfNoneMatch } from "../../src/local/remote";
+import { FakeBrowser, fakeIndexedDb } from "./fixtures";
+import {
+  BASE,
+  CONTACT,
+  contactJson,
+  json,
+  mockFetch,
+  type Recorded,
+  USER,
+  WS,
+} from "./remote/harness";
+
+const OTHER = "0193a000-0000-7000-8000-000000000202";
+const CONTACTS = `/api/v1/workspaces/${WS}/contacts`;
+const CHANGES = `/api/v1/workspaces/${WS}/changes`;
+const workspaceId = WorkspaceId.make(WS);
+const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
+
+interface ServerState {
+  up: boolean;
+  revision: number;
+  head: string;
+  forgetCursor: boolean;
+}
+
+/** A scripted server: one contact, a change feed whose cursor can be forgotten. */
+const makeServer = () => {
+  const state: ServerState = { up: false, revision: 0, head: "h1", forgetCursor: false };
+  const contact = (id: string) => ({ ...contactJson, id, revision: state.revision });
+  const feed = (request: Recorded) => {
+    if (state.forgetCursor && request.url.searchParams.has("cursor")) {
+      state.forgetCursor = false;
+      state.head = "h2";
+      return json(422)({
+        _tag: "Invalid",
+        issues: [{ path: ["cursor"], code: "page.cursor_mismatch" }],
+      });
+    }
+    return json(200)({
+      changes: [],
+      nextCursor: state.head,
+      hasMore: false,
+      tag: `"${state.head}"`,
+    });
+  };
+  const update = (request: Recorded) => {
+    if (request.headers.get("if-match") !== `"${state.revision}"`) {
+      return json(412)({ _tag: "PreconditionFailed", currentRevision: state.revision });
+    }
+    state.revision += 1;
+    return json(200)(contact(CONTACT), { etag: `"${state.revision}"` });
+  };
+  const respond = (request: Recorded): Response | Promise<Response> => {
+    if (!state.up) return Promise.reject(new TypeError("fetch failed"));
+    const path = request.url.pathname;
+    if (path === CHANGES) return feed(request);
+    if (request.method === "POST" && path === CONTACTS) {
+      state.revision = 1;
+      return json(201)(contact(CONTACT), { etag: '"1"' });
+    }
+    if (request.method === "PUT" && path === `${CONTACTS}/${CONTACT}`) return update(request);
+    if (path === CONTACTS) return json(200)({ items: [contact(CONTACT)], nextCursor: null });
+    if (path === `${CONTACTS}/${OTHER}`) return json(200)(contact(OTHER));
+    return json(404)({ _tag: "NotFound", entity: "Contact", id: path });
+  };
+  return { state, respond };
+};
+
+const setup = () => {
+  const server = makeServer();
+  const fetch = mockFetch(server.respond);
+  const idb = fakeIndexedDb();
+  const connectivity = new EventTarget();
+  const browserLocks = FakeBrowser.locks();
+  const coordination: CoordinationEnvironment = {
+    locks: browserLocks.locks,
+    channel: undefined,
+    onLine: () => server.state.up,
+    connectivity,
+  };
+  const transport = apiLayer({
+    baseUrl: BASE,
+    credentials: sessionCookie,
+    acceptLanguage: () => "cs",
+    transformClient: withIfNoneMatch,
+  }).pipe(Layer.provideMerge(FetchHttpClient.layer));
+  const live = LocalLayers.live({ persistence: idb.environment, coordination }).pipe(
+    Layer.provide(transport),
+  );
+  const goOnline = Effect.sync(() => {
+    server.state.up = true;
+    connectivity.dispatchEvent(new Event("online"));
+  });
+  const run = <A, E>(program: Effect.Effect<A, E, LocalStore | LocalSession>) =>
+    Effect.runPromise(
+      program.pipe(
+        Effect.provide(live),
+        Effect.provideService(FetchHttpClient.Fetch, fetch.fetch),
+        Effect.provideService(SiteOrigin, BASE),
+      ),
+    );
+  // The reconnect drain keeps its lock until its next pick finds nothing; a write sent while
+  // it holds the lock is drained by it and answers `Queued` (the engine's "drain busy" case).
+  const lockFree = Effect.sync(() => browserLocks.held.size).pipe(
+    Effect.repeat({ schedule: Schedule.spaced("5 millis"), until: (size) => size === 0 }),
+    Effect.timeout("3 seconds"),
+  );
+  return { server, calls: fetch.calls, idb, goOnline, lockFree, run };
+};
+
+const outboxEmpty = Effect.gen(function* () {
+  const store = yield* LocalStore;
+  return yield* store.outbox({ _tag: "Workspace", workspaceId });
+}).pipe(
+  Effect.repeat({ schedule: Schedule.spaced("10 millis"), until: (rows) => rows.length === 0 }),
+  Effect.timeout("3 seconds"),
+);
+
+describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
+  test("queues offline, drains on reconnect, and answers a 412 with Stale", async () => {
+    const { server, calls, goOnline, lockFree, run } = setup();
+    const result = await run(
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        const store = yield* LocalStore;
+        yield* session.activate(USER);
+        const queued = yield* store.write("contacts.create", {
+          workspaceId,
+          payload: { name: "Acme s.r.o." },
+        });
+        const pending = yield* store.outbox({ _tag: "Workspace", workspaceId });
+        yield* goOnline;
+        const drained = yield* outboxEmpty;
+        yield* lockFree;
+        const stale = yield* store.write("contacts.update", {
+          workspaceId,
+          contactId: CONTACT,
+          expectedRevision: 0,
+          payload: { name: "Mine" },
+        });
+        return { queued, pending, drained, stale };
+      }),
+    );
+    expect(result.queued._tag).toBe("Queued");
+    expect(Arr.map(result.pending, (row) => row.kind)).toEqual(["contacts.create"]);
+    expect(result.drained).toEqual([]);
+    expect(result.stale._tag).toBe("Stale");
+    const create = Arr.findFirst(
+      calls,
+      (call) => call.method === "POST" && call.url.pathname === CONTACTS,
+    );
+    expect(Option.map(create, (call) => call.headers.get("idempotency-key"))).toEqual(
+      Option.some(result.queued._tag === "Queued" ? result.queued.intent.requestKey : ""),
+    );
+    expect(server.state.revision).toBe(1);
+  });
+
+  test("a 422 cursor mismatch drops the cache and rehydrates from the new head", async () => {
+    const { server, calls, idb, run } = setup();
+    server.state.up = true;
+    await run(
+      Effect.gen(function* () {
+        const session = yield* LocalSession;
+        const store = yield* LocalStore;
+        yield* session.activate(USER);
+        yield* store.get({ collection: "contacts", workspaceId, id: OTHER });
+        yield* session.sync(workspaceId);
+        server.state.forgetCursor = true;
+        yield* session.sync(workspaceId);
+      }),
+    );
+    const stored = await Effect.runPromise(
+      Effect.gen(function* () {
+        const persistence = yield* LocalPersistence;
+        const storage = yield* persistence.open(scope);
+        return {
+          other: yield* storage.readRecord("contacts", OTHER),
+          checkpoint: yield* storage.readCheckpoint,
+        };
+      }).pipe(Effect.provide(Persistence.layer(idb.environment))),
+    );
+    expect(stored.other).toEqual(Option.none());
+    expect(Option.map(stored.checkpoint, (checkpoint) => checkpoint.cursor)).toEqual(
+      Option.some("h2"),
+    );
+    // After the refused cursor the feed restarts from the beginning (no cursor).
+    const mismatch = Arr.findFirstIndex(
+      calls,
+      (call) => call.url.searchParams.get("cursor") === "h1",
+    );
+    const restarted = Option.map(mismatch, (index) =>
+      Arr.some(
+        Arr.drop(calls, index + 1),
+        (call) => call.url.pathname === CHANGES && !call.url.searchParams.has("cursor"),
+      ),
+    );
+    expect(restarted).toEqual(Option.some(true));
+  });
+});
