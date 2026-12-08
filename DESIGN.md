@@ -56,7 +56,7 @@ Users choose between two orthogonal style profiles (`style: "elegant" | "cozy"`,
 - **Geometry**: Material Soft (`12px` cards/panels, `8px` buttons/inputs/sheets, `999px` pill status badges, Material 3 tonal surface steps).
 
 ### Script coverage
-The brand faces and the self-hosted `JetBrains Mono` subsets cover Latin, including Czech, Polish, and Slovak diacritics. Ukrainian (Cyrillic) and Vietnamese (stacked diacritics) switch every font role to the system stack (`system-ui`, `Noto Sans`, `ui-monospace`, …) via `:root:lang(uk)` / `:root:lang(vi)` in `apps/web/src/styles/fonts.css`, so a word never mixes brand and system glyphs. Both styles keep their geometry and color in those languages.
+The brand faces and the self-hosted `JetBrains Mono` subsets cover Latin, including Czech, Polish, and Slovak diacritics. Ukrainian (Cyrillic) and Vietnamese (stacked diacritics) switch every font role to the system stack (`system-ui`, `Noto Sans`, `ui-monospace`, …) via `.kb-root:lang(uk)` / `.kb-root:lang(vi)` in `apps/web/src/styles/fonts.css` (the element that holds the theme font variables), so a word never mixes brand and system glyphs. Both styles keep their geometry and color in those languages.
 
 ## Scale, Density, and Platform Grammar
 

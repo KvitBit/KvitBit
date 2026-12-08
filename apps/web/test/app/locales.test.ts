@@ -9,8 +9,10 @@ import { isLocaleFirst, translator } from "../../src/app/i18n";
 import { LOCALE_NAME, localeCodeItems, localeOptions } from "../../src/app/locales";
 import { defaultPrefs, Locale } from "../../src/app/prefs";
 import { CompactPrefs } from "../../src/app/prefs-controls.etsx";
+import { THEME_ROOT, themeCss } from "../../src/app/theme.etsx";
 import { sharedCopy } from "../../src/page/documents/shared.etsx";
 import { sCopy } from "../../src/page/settings/copy";
+import { anonymous, renderPath } from "../support";
 
 const argsOf = function (..._values: Array<unknown>): IArguments {
   // biome-ignore lint/complexity/noArguments: the dual guard receives an IArguments object.
@@ -115,5 +117,37 @@ describe("dual copy helpers", () => {
     expect(distinct(Arr.map(I18n.LOCALES, (l) => sharedCopy(l, "noWorkspace")))).toBe(
       I18n.LOCALES.length,
     );
+  });
+});
+
+const BRAND_FACES = /Recia|Erode|Synonym|Chillax|JetBrains/;
+
+describe("script coverage fonts", () => {
+  const fontsCss = () => Bun.file(new URL("../../src/styles/fonts.css", import.meta.url)).text();
+  const ruleBody = (css: string, selector: string) => {
+    const start = css.indexOf(selector);
+    return start === -1 ? "" : css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+  };
+
+  test("theme font variables live on THEME_ROOT, where the uk/vi override targets them", async () => {
+    const theme = themeCss(defaultPrefs("uk").theme, "elegant");
+    expect(ruleBody(theme, `${THEME_ROOT} {`)).toContain("--kb-font-body:");
+
+    const css = await fontsCss();
+    for (const locale of ["uk", "vi"]) {
+      expect(css).toContain(`${THEME_ROOT}:lang(${locale})`);
+    }
+    const override = ruleBody(css, `${THEME_ROOT}:lang(uk)`);
+    for (const role of ["display", "body", "mono"]) {
+      expect(override).toContain(`--kb-font-${role}:`);
+    }
+    expect(override).not.toMatch(BRAND_FACES);
+  });
+
+  test("the UI lang is on the same element that holds the theme variables", async () => {
+    for (const locale of ["uk", "vi"] as const) {
+      const { html } = await renderPath("/sign-in", { locale, session: anonymous });
+      expect(html).toMatch(new RegExp(`class="kb-root"[^>]*lang="${locale}"`));
+    }
   });
 });
