@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ConfigView, ReleaseInfo, SCOPE_AREAS } from "@kvitbit/api-contract";
-import * as Arr from "effect/Array";
+import { ConfigView, DEVELOPER_DOCS, ReleaseInfo } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -10,7 +9,7 @@ import * as Android from "../../src/page/public/android.etsx";
 import * as ErrorPage from "../../src/page/public/error.etsx";
 import * as Landing from "../../src/page/public/landing.etsx";
 import * as Legal from "../../src/page/public/legal.etsx";
-import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
+import { anonymous, ctxFor, renderPath, signedIn } from "../support";
 
 const sampleFailure = (tag = "Unavailable"): Failure => ({
   tag,
@@ -273,209 +272,36 @@ describe("Error pages (Screen 03)", () => {
   });
 });
 
-describe("MCP documentation", () => {
-  test("renders the public docs in Czech and English without a session", async () => {
-    const cs = await renderPath("/docs/mcp", { locale: "cs", session: anonymous });
-    const en = await renderPath("/docs/mcp", { locale: "en", session: anonymous });
-    expect(cs.title).toContain("Kvitbit MCP");
-    expect(en.title).toContain("Kvitbit MCP documentation");
-    expect(en.html).toContain("<h1>Kvitbit MCP documentation</h1>");
-    expect(cs.html).toContain("<h1>Kvitbit MCP — dokumentace</h1>");
-    expect(en.html).toContain("/.well-known/oauth-protected-resource/mcp");
-    expect(en.html).toContain("create_draft");
-    expect(en.html).toContain("kvitbit://workspace");
-    expect(en.html).toContain("/api/v1/openapi.json");
-    expect(en.html).toContain("/llms.txt");
-  });
-
-  test("points agents to free sign-up and the local sandbox in both locales", async () => {
-    const cs = await renderPath("/docs/mcp", { locale: "cs", session: anonymous });
-    const en = await renderPath("/docs/mcp", { locale: "en", session: anonymous });
-    for (const page of [cs, en]) {
-      expect(page.html).toContain('href="/sign-up"');
-      expect(page.html).toContain('href="/developers#get-started"');
-      expect(page.html).toContain("Authorization: Bearer &lt;");
-    }
-    expect(en.html).toContain("Kvitbit is a free personal project");
-    expect(en.html).toContain("no hosted write sandbox API");
-    expect(cs.html).toContain("Kvitbit je bezplatný osobní projekt");
-    expect(cs.html).toContain("nemá hostované sandboxové API pro zápis");
-  });
-});
-
-describe("Developer portal", () => {
-  const heading = "Kvitbit Developers — API &amp; MCP Documentation";
-
-  test("renders the public portal in Czech and English without a session", async () => {
-    for (const locale of ["cs", "en"] as const) {
-      const page = await renderPath("/developers", { locale, session: anonymous });
-      expect(page.title).toContain(heading);
-      expect(page.html).toContain(`<h1>${heading}</h1>`);
-      expect(Str.split(page.html, "<h1")).toHaveLength(2);
-      for (const link of [
-        'href="/api/v1/docs"',
-        'href="/api/v1/openapi.json"',
-        'href="/docs/mcp"',
-        'href="/.well-known/api-catalog"',
-        'href="/docs/api"',
-        'href="https://github.com/KvitBit"',
-        'href="/sign-in?returnTo=%2F"',
-        'href="/cli"',
-      ]) {
-        expect(page.html).toContain(link);
-      }
-      for (const text of ["/api/v1", "/mcp", "WebMCP", "settings/api-keys", "kvb_"]) {
-        expect(page.html).toContain(text);
+describe("Developer docs", () => {
+  // Block-level content parity lives in docs.parity.test.ts.
+  test("render every registry page in English for any locale and session", async () => {
+    for (const page of DEVELOPER_DOCS) {
+      for (const [locale, session] of [
+        ["cs", anonymous],
+        ["en", anonymous],
+        ["en", signedIn],
+      ] as const) {
+        const { html, title } = await renderPath(page.path, { locale, session });
+        expect(title).toBe(`${page.title} · Kvitbit`);
+        expect(Str.split(html, "<h1")).toHaveLength(2);
+        expect(html).toContain('<nav aria-label="Developer docs"');
       }
     }
   });
 
-  test("explains free self-serve onboarding, key scopes, and the local sandbox", async () => {
-    for (const locale of ["cs", "en"] as const) {
-      const page = await renderPath("/developers", { locale, session: anonymous });
-      for (const text of [
-        'id="get-started"',
-        'href="/sign-up"',
-        'href="#sandbox"',
-        'href="https://github.com/KvitBit/KvitBit"',
-        "/sign-up",
-        "/onboarding",
-        "/w/&lt;workspace-slug&gt;/settings/api-keys",
-        "Authorization: Bearer &lt;",
-        "git clone https://github.com/KvitBit/KvitBit.git",
-        "cat &gt; .env &lt;&lt;EOF",
-        "BETTER_AUTH_SECRET=$(openssl rand -hex 32)",
-        "KVITBIT_ENV=development",
-        "KVITBIT_EMAIL_MODE=smtp",
-        "KVITBIT_SMTP_URL=smtp://mailpit:1025",
-        "docker compose up -d --build",
-        "docker run -d --name mailpit --network kvitbit_default -p 8025:8025 axllent/mailpit",
-        "docker compose logs -f kvitbit",
-        "docker rm -f mailpit",
-        "docker compose down -v",
-        "http://localhost:8025",
-        "docker-compose.yml",
-        "http://localhost:8080/sign-up",
-        ...Arr.map(SCOPE_AREAS, (area) => `<code>${area}</code>`),
-      ]) {
-        expect(page.html).toContain(text);
-      }
-    }
-    const en = await renderPath("/developers", { locale: "en", session: anonymous });
-    for (const text of [
-      "Kvitbit is a free personal project",
-      "no pricing tiers, no sales form, and no paid plan",
-      "read (Read only): the 10 &lt;area&gt;:read scopes.",
-      "read_write (Read and write): all 20 scopes.",
-      "custom (Custom): only the scopes you select.",
-      "no hosted write sandbox API",
-    ]) {
-      expect(en.html).toContain(text);
-    }
-    expect(en.html).not.toContain("no separate sandbox");
-    const cs = await renderPath("/developers", { locale: "cs", session: anonymous });
-    for (const text of [
-      "Kvitbit je bezplatný osobní projekt",
-      "read (Jen čtení): 10 oprávnění &lt;oblast&gt;:read.",
-      "read_write (Čtení i zápis): všech 20 oprávnění.",
-      "nemá hostované sandboxové API pro zápis",
-    ]) {
-      expect(cs.html).toContain(text);
+  test("the retired CLI page and unknown doc pages are not found", async () => {
+    for (const path of ["/cli", "/docs/nope", "/docs/developers"]) {
+      const page = await renderPath(path, { locale: "en", session: anonymous });
+      expect(page.html).toContain("Page not found");
+      expect(page.html).not.toContain('<nav aria-label="Developer docs"');
     }
   });
 
-  test("states the rate limits the server enforces", async () => {
-    const en = await renderPath("/developers", { locale: "en", session: anonymous });
-    for (const limit of [
-      "API key: 600 requests per minute.",
-      "Signed-in user: 1,200 requests per minute.",
-      "MCP access granted through OAuth: 300 requests per minute.",
-      "120 requests per minute per IP",
-      "Before general availability, a breaking change can also ship within a major version",
-    ]) {
-      expect(en.html).toContain(limit);
-    }
-  });
-
-  test("links a signed-in member straight to the API keys settings", async () => {
-    const page = await renderPath("/developers", { locale: "en", session: signedIn });
-    expect(page.html).toContain(`href="/w/${WS}/settings/api-keys"`);
-    expect(page.html).not.toContain('href="/sign-in?returnTo=%2F"');
-  });
-});
-
-describe("CLI page", () => {
-  const sections = ["install", "configuration", "commands", "scripting", "resources"];
-
-  test("renders install, configuration, commands, and exit codes in cs and en", async () => {
-    for (const [locale, subtitle] of [
-      ["cs", "Doklady, kontakty a náklady z příkazové řádky."],
-      ["en", "Documents, contacts, and expenses from your terminal."],
-    ] as const) {
-      const page = await renderPath("/cli", { locale, session: anonymous });
-      expect(page.title).toContain("Kvitbit CLI");
-      expect(page.html).toContain("<h1>Kvitbit CLI</h1>");
-      expect(Str.split(page.html, "<h1")).toHaveLength(2);
-      expect(page.html).toContain(subtitle);
-      expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
-      for (const id of sections) {
-        expect(page.html).toContain(`id="${id}"`);
-        expect(page.html).toContain(`href="#${id}"`);
-      }
-      for (const text of [
-        "npm install -g @kvitbit/cli",
-        "npx @kvitbit/cli",
-        "brew install kvitbit/tap/kvitbit",
-        "~/.config/kvitbit/config.json",
-        "$XDG_CONFIG_HOME/kvitbit/config.json",
-        "0600",
-        "kvb_&lt;id",
-        "kvitbit config set --workspace &lt;uuid&gt;",
-        "KVITBIT_API_KEY",
-        "KVITBIT_WORKSPACE_ID",
-        "KVITBIT_BASE_URL",
-        "https://kvitbit.com",
-        "--api-key &lt;key&gt;",
-        "--workspace &lt;uuid&gt;",
-        "--base-url &lt;url&gt;",
-        "kvitbit config set | show | clear",
-        "kvitbit workspaces get [&lt;id&gt;]",
-        "kvitbit registry lookup &lt;ico&gt;",
-        "kvitbit contacts list | get | create | from-ico | update | archive",
-        "kvitbit documents list | get | create | issue",
-        "kvitbit expenses list | get | create | update | delete",
-        "--api-key-stdin",
-        "http://localhost:8080",
-        'id="commands-reference"',
-        "kvitbit contacts update &lt;id&gt; --if-match &lt;revision&gt;",
-        "kvitbit expenses update &lt;id&gt; --if-match &lt;revision&gt; --input",
-        "kvitbit expenses delete &lt;id&gt; --if-match &lt;revision&gt;",
-        "kvitbit documents issue &lt;draft-id&gt; --if-match &lt;revision&gt;",
-        "kvitbit documents create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
-        "kvitbit expenses create --input &lt;json|@file&gt; [--idempotency-key &lt;key&gt;]",
-        "--idempotency-key",
-        'href="/developers#api-keys"',
-        'href="/developers"',
-        'href="/api/v1/docs"',
-        'href="/cli.md"',
-        'href="https://github.com/KvitBit"',
-      ]) {
-        expect(page.html).toContain(text);
-      }
-    }
-  });
-
-  test("lists the exit codes 0 to 5 with their HTTP mapping", async () => {
-    const page = await renderPath("/cli", { locale: "en", session: anonymous });
-    for (const code of ["0", "1", "2", "3", "4", "5"]) {
-      expect(page.html).toMatch(new RegExp(`<dt><code[^>]*>${code}</code></dt>`));
-    }
-    for (const text of [
-      "HTTP 401 or 403",
-      "HTTP 404, 409, 412, or 428",
-      "HTTP 429, 5xx, or transport",
-    ]) {
-      expect(page.html).toContain(text);
-    }
+  test("the landing page and public footer link to the developer hub", async () => {
+    const { html } = await renderPath("/", { locale: "en", session: anonymous });
+    const [main = "", footer = ""] = Str.split(html, "<footer");
+    expect(main).toContain('href="/developers"');
+    expect(footer).toContain('<a href="/developers">Developers</a>');
+    expect(html).not.toContain('href="/cli"');
   });
 });

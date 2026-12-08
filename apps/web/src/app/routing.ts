@@ -6,6 +6,7 @@ import * as Fn from "effect/Function";
  */
 
 import { Route as UiRoute } from "@effect/ui";
+import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -117,10 +118,9 @@ const resource = { ...workspace, id: Schema.String };
 
 const webRoutes = UiRoute.union({
   Landing: UiRoute.make("/"),
-  McpDocs: UiRoute.make("/docs/mcp"),
   Developers: UiRoute.make("/developers"),
+  Docs: UiRoute.make("/docs/:page", { params: { page: Schema.String } }),
   About: UiRoute.make("/about"),
-  Cli: UiRoute.make("/cli"),
   SiteContact: UiRoute.make("/contact"),
   Legal: UiRoute.make("/legal/:page", { params: { page: Schema.String } }),
   PrivacyAlias: UiRoute.make("/privacy"),
@@ -196,8 +196,7 @@ const webRoutes = UiRoute.union({
 // leaves requests for the other app and the API to the browser.
 const resolveWeb = (path: string) => {
   const pathname = Str.split(path, searchOrFragment)[0];
-  if (reservedBrowserPath.test(pathname) || standaloneDiscoveryPath.test(pathname))
-    return Option.none();
+  if (reservedBrowserPath.test(pathname) || standalonePaths.has(pathname)) return Option.none();
   const match = webRoutes.resolve(path);
   if (
     pdfPath.test(pathname) &&
@@ -218,6 +217,17 @@ export const BrowserRoutes = {
 
 const searchOrFragment = /[?#]/;
 const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
-const standaloneDiscoveryPath =
-  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|about|cli|contact|privacy|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
+// Server-rendered discovery files and Markdown mirrors: the browser loads them as documents.
+const standalonePaths: ReadonlySet<string> = new Set([
+  "/manifest.webmanifest",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/robots.txt",
+  "/sitemap.xml",
+  ...Arr.map(DEVELOPER_DOCS, (page) => page.mirror),
+  ...Arr.map(
+    ["index", "android", "about", "contact", "privacy", "legal/privacy", "legal/terms"],
+    (page) => `/${page}.md`,
+  ),
+]);
 const pdfPath = /\.pdf$/i;

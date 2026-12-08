@@ -263,7 +263,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
             </a>
             <LinkButton
               label={local(ctx.locale, "developersCta")}
-              href={href({ _tag: "Developers" })}
+              href={href({ _tag: "DeveloperDocs", page: "developers" })}
               variant="ghost"
             />
             <LinkButton
