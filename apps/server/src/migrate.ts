@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { PgClient } from "@effect/sql-pg";
 import { clusterStorageMigrationsLayer } from "@kvitbit/adapters/jobs";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,7 +28,8 @@ export const defaultMigrationsFolder = (): string =>
 
 /**
  * Applies all pending Drizzle SQL migrations from `migrationsFolder` through `SqlClient`.
- * Uses the standard `drizzle.__drizzle_migrations` table and `created_at` ordering.
+ * Tracks applied migrations by hash in `drizzle.__drizzle_migrations` so parallel PRs whose
+ * timestamps land out of order are still applied instead of being skipped behind `max(created_at)`.
  */
 export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(function* (
   migrationsFolder = defaultMigrationsFolder(),
@@ -47,17 +49,14 @@ export const applyDrizzleMigrations = Effect.fn("applyDrizzleMigrations")(functi
       )
     `);
 
-  const appliedRows = yield* sql.unsafe<{ readonly created_at: string | number | null }>(
-    `SELECT created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`,
+  const appliedRows = yield* sql.unsafe<{ readonly hash: string }>(
+    `SELECT hash FROM "drizzle"."__drizzle_migrations"`,
   );
-  const lastCreatedAt =
-    appliedRows[0]?.created_at !== undefined && appliedRows[0]?.created_at !== null
-      ? Number(appliedRows[0].created_at)
-      : -1;
+  const appliedHashes = new Set(Arr.map(appliedRows, (row) => row.hash));
 
   let applied = 0;
   for (const migration of migrations) {
-    if (migration.folderMillis <= lastCreatedAt) continue;
+    if (appliedHashes.has(migration.hash)) continue;
     yield* sql.withTransaction(
       Effect.gen(function* () {
         for (const stmt of migration.sql) {
