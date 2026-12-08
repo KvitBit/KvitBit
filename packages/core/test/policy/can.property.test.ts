@@ -69,7 +69,7 @@ const WRITERS: ReadonlyArray<Role> = ["owner", "admin", "member"];
 
 const SPEC: ReadonlyArray<SpecRow> = [
   {
-    line: 274,
+    line: 272,
     actions: [
       "workspace.read",
       "member.read",
@@ -90,7 +90,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
     system: "all",
   },
   {
-    line: 275,
+    line: 273,
     actions: [
       "contact.write",
       "priceList.write",
@@ -102,7 +102,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
     system: "none",
   },
   {
-    line: 276,
+    line: 274,
     actions: [
       "document.draft",
       "document.issue",
@@ -119,50 +119,56 @@ const SPEC: ReadonlyArray<SpecRow> = [
     system: ["document.issue", "document.send"],
   },
   {
-    line: 277,
+    line: 275,
     actions: ["document.unlock", "document.overrideNumber"],
     roles: MANAGERS,
     system: "none",
   },
-  { line: 278, actions: ["workspace.settings", "webhook.manage"], roles: MANAGERS, system: "none" },
+  { line: 276, actions: ["workspace.settings", "webhook.manage"], roles: MANAGERS, system: "none" },
   {
-    line: 279,
+    line: 277,
     actions: ["member.invite", "member.setRole", "invitation.read"],
     roles: MANAGERS,
     system: "none",
   },
   {
-    line: 280,
+    line: 278,
     actions: ["member.manageAdmins", "contact.setBackend"],
     roles: ["owner"],
     system: "none",
   },
   {
-    line: 281,
+    line: 279,
     actions: ["member.leave"],
     roles: ["admin", "member", "accountant"],
     system: "none",
   },
   {
-    line: 282,
+    line: 280,
     actions: ["apiKey.manage", "grant.read.all", "grant.revoke.all"],
     roles: MANAGERS,
     system: "none",
   },
   {
-    line: 283,
+    line: 281,
     actions: ["grant.create", "grant.read.own", "grant.revoke.own"],
     roles: ROLES,
     system: "none",
   },
   {
-    line: 284,
+    line: 282,
     actions: ["workspace.transferOwnership", "workspace.close"],
     roles: ["owner"],
     system: "none",
   },
   {
-    line: 285,
+    line: 283,
+    actions: ["taxProfile.export"],
+    roles: ["owner", "admin", "accountant"],
+    system: "none",
+  },
+  {
+    line: 284,
     actions: [
       "workspace.create",
       "workspace.listMine",
@@ -175,14 +181,14 @@ const SPEC: ReadonlyArray<SpecRow> = [
     holder: "Account",
   },
   {
-    line: 286,
+    line: 285,
     actions: ["share.open", "share.pdf", "share.logo"],
     roles: [],
     system: "none",
     holder: "ShareLinkVisitor",
   },
   {
-    line: 287,
+    line: 286,
     actions: ["invitation.peek"],
     roles: [],
     system: "none",
@@ -190,7 +196,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
   },
 ];
 
-/** R1d (core-ports.md:295): `apiKey.*` and `grant.*` are session only. */
+/** R1d (core-ports.md:294): `apiKey.*` and `grant.*` are session only. */
 const isSessionOnly = (action: Action): boolean =>
   EffectString.startsWith("apiKey.")(action) ||
   EffectString.startsWith("grant.")(action) ||
@@ -199,7 +205,7 @@ const isSessionOnly = (action: Action): boolean =>
   action === "workspace.transferOwnership";
 
 /**
- * The scope an action needs (R1, core-ports.md:291). Stated in the MCP tool table
+ * The scope an action needs (R1, core-ports.md:290). Stated in the MCP tool table
  * (http-mcp-contracts.md:1319-1346) for the actions it lists; for the rest the area is the one
  * R1 names for the action's noun and the level follows the table row (row 274 and `*.read` are
  * reads, every other Workspace row writes).
@@ -217,6 +223,8 @@ const AREA_OF_NOUN: Readonly<Record<string, ScopeArea>> = {
   template: "templates",
   schedule: "templates",
   report: "reports",
+  // R1 (core-ports.md:290) names `workspace` for the Tax Profile.
+  taxProfile: "workspace",
   share: "share",
 };
 const READS = new Set<Action>([...(SPEC[0]?.actions ?? []), "invitation.read"]);
@@ -375,7 +383,7 @@ const CALLER_TAGS = {
 
 describe("can: exhaustive against core-ports 2.3", () => {
   test("the domain has the expected size and covers every real Role, System job and Caller kind", () => {
-    expect(ACTIONS.length).toBe(56);
+    expect(ACTIONS.length).toBe(57);
     expect([...ROLES]).toEqual([...RoleSchema.literals]);
     const jobTags = EffectArray.map(SystemJobSchema.members, (m) => m.fields._tag.schema.literal);
     expect(EffectArray.map(JOBS, (job) => job._tag)).toEqual(jobTags);
@@ -675,7 +683,7 @@ describe("checkMembershipChange: exhaustive against R1c and R3", () => {
       const isOwner = caller._tag === "Member" && caller.role === "owner";
       for (const change of CHANGES) {
         const got = outcomeOf(checkMembershipChange(caller, change));
-        // Allowed and acceptable denials, from R1c (core-ports.md:294) and R3 (:298).
+        // Allowed and acceptable denials, from R1c (core-ports.md:293) and R3 (:297).
         let allowed: boolean;
         let denials: Array<string>;
         const manage = holds("member.manageAdmins");

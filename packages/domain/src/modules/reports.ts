@@ -233,6 +233,7 @@ export const TaxExportWarningCode = Schema.Literals([
   "last_known_tax_required", // DPFDP7 D/E need ř.78, the last known tax (blocks)
   "supplementary_reason_missing", // a dodatečné filing lowering or keeping the tax needs reasons (§141(5))
   "dpfo_difference_provisional", // ř.79/80 change once the return is completed in EPO
+  "dpfo_profile_withheld", // the caller may not export the Tax Profile, so the return leaves it out
 ]);
 export type TaxExportWarningCode = typeof TaxExportWarningCode.Type;
 

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
@@ -136,6 +137,8 @@ export const exports = pgTable(
     requestedBy: text("requested_by").references(() => user.id, { onDelete: "set null" }),
     blobKey: text("blob_key"),
     sizeBytes: bigint("size_bytes", { mode: "number" }),
+    // The Tax Profile goes into the archive only when its starter held `taxProfile.export`.
+    includesTaxProfile: boolean("includes_tax_profile").notNull().default(false),
     failure: text("failure"),
     workflowStartedAt: instant("workflow_started_at"),
     readyAt: instant("ready_at"),

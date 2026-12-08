@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Caller, TaxExportQuery } from "@kvitbit/domain/contract";
+import type { Caller, TaxExportQuery, TaxProfile } from "@kvitbit/domain/contract";
 import { Forbidden, Invalid, IsoDate, Reports } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -251,5 +251,114 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
       ),
     );
     expect(Exit.isSuccess(exit) && exit.value.blocked).toBe(true);
+  });
+});
+
+// The Tax Profile holds names, rodná čísla and health facts: `taxProfile.export`, not
+// `report.export`, decides whether a DPFDP7 export carries it.
+describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
+  const PERSONAL: TaxProfile = {
+    firstName: "Jan",
+    lastName: "Novák",
+    birthNumber: "8001011234",
+    workplaceCode: "3001",
+    defaultExpenseMode: "actual",
+    disability: "degree_3",
+    spouse: { firstName: "Eva", lastName: "Nováková", birthDate: IsoDate.make("1985-04-02") },
+    children: [
+      { id: "a", order: 1, firstName: "Petr", lastName: "Novák", birthNumber: "1506011239" },
+    ],
+    years: {
+      "2025": {
+        spouseMonths: 12,
+        spouseZtppMonths: 4,
+        disabilityMonths: 12,
+        ztppMonths: 12,
+        children: { a: { months: 12, ztppMonths: 6 } },
+      },
+    },
+  };
+  const DPFO: TaxExportQuery = { form: "DPFDP7", year: 2025, office: "451" };
+
+  const dpfo = (caller: Caller, profile: TaxProfile | null) =>
+    run(
+      caller,
+      Effect.gen(function* () {
+        const fake = yield* ReportsSourceFake;
+        yield* fake.seed({
+          taxProfiles: profile === null ? [] : [{ workspaceId: WORKSPACE_A, profile }],
+        });
+        yield* seed(true);
+        const reports = yield* Reports;
+        const view = yield* reports.taxExportPreview(caller, DPFO);
+        const download = yield* reports.taxExportFile(caller, DPFO);
+        const chunks = yield* Stream.runCollect(download.bytes);
+        const xml = new TextDecoder().decode(
+          Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
+        );
+        return { view, xml };
+      }),
+    );
+  const codes = (view: { readonly warnings: ReadonlyArray<{ readonly code: string }> }) =>
+    EffectArray.map(view.warnings, (w) => w.code);
+  const PERSONAL_DATA = ["8001011234", "1506011239", "Nováková", "Eva", "Petr"];
+
+  test("an owner or admin session, an accountant session and a workspace:write token get it", async () => {
+    const exits = await Promise.all(
+      EffectArray.map(
+        [
+          member("owner"),
+          member("admin"),
+          member("accountant"),
+          member("owner", { scopes: ["reports:read", "workspace:write"] }),
+        ],
+        (caller) => dpfo(caller, PERSONAL),
+      ),
+    );
+    for (const exit of exits) {
+      if (!Exit.isSuccess(exit)) throw Cause.squash(exit.cause);
+      const { view, xml } = exit.value;
+      expect(view.taxProfile).toMatchObject({ applied: true, workplaceCode: "3001" });
+      expect(codes(view)).toContain("dpfo_profile_applied");
+      expect(codes(view)).not.toContain("dpfo_profile_withheld");
+      for (const value of PERSONAL_DATA) expect(xml).toContain(value);
+    }
+  });
+
+  test("a member session and a reports:read token get the return without it, and a warning", async () => {
+    const without = await dpfo(member("owner"), null);
+    if (!Exit.isSuccess(without)) throw Cause.squash(without.cause);
+    const exits = await Promise.all(
+      EffectArray.map(
+        [
+          member("member"),
+          member("owner", { scopes: ["reports:read"] }),
+          member("admin", { scopes: ["reports:read", "workspace:read"] }),
+        ],
+        (caller) => dpfo(caller, PERSONAL),
+      ),
+    );
+    for (const exit of exits) {
+      if (!Exit.isSuccess(exit)) throw Cause.squash(exit.cause);
+      const { view, xml } = exit.value;
+      // Built exactly as without a profile: no defaults, rows or relief from it.
+      expect(xml).toBe(without.value.xml);
+      expect(view).toEqual({
+        ...without.value.view,
+        warnings: [
+          ...without.value.view.warnings,
+          { code: "dpfo_profile_withheld", severity: "warning" },
+        ],
+      });
+      expect(view.taxProfile).toEqual({ applied: false });
+      for (const value of PERSONAL_DATA) expect(xml).not.toContain(value);
+    }
+  });
+
+  test("without a profile nothing is withheld", async () => {
+    const exit = await dpfo(member("member"), null);
+    if (!Exit.isSuccess(exit)) throw Cause.squash(exit.cause);
+    expect(codes(exit.value.view)).not.toContain("dpfo_profile_withheld");
+    expect(exit.value.view.taxProfile).toEqual({ applied: false });
   });
 });

@@ -252,6 +252,8 @@ export const enums = {
     "Deklaracja uzupełniająca, która obniża podatek lub go nie zmienia, wymaga podania przyczyn (§ 141 ust. 5 czeskiej ordynacji podatkowej).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Wiersze 79 i 80 zmienią się po uzupełnieniu zeznania w EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Twój dostęp nie obejmuje profilu podatkowego, więc rodzina, odliczenia, ulgi i zaliczki zostały pominięte. Uzupełnij je w EPO albo poproś właściciela lub administratora o eksport zeznania.",
   "enum.taxWarningSeverity.error": "Błąd",
   "enum.taxWarningSeverity.warning": "Ostrzeżenie",
   "enum.taxWarningSeverity.info": "Informacja",

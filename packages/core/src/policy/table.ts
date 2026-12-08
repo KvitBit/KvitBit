@@ -92,6 +92,9 @@ export const POLICY = {
   "contact.setBackend": write("contacts", OWNER),
   "workspace.transferOwnership": { ...write("workspace", OWNER), sessionOnly: true },
   "workspace.close": { ...write("workspace", OWNER), sessionOnly: true },
+  // The Tax Profile (personal and health data) in a DPFDP7 export or the full data export. An
+  // owner or admin token needs the scope editing the profile needs; accountant grants are read-only.
+  "taxProfile.export": write("workspace", ["owner", "admin", "accountant"]),
   // Everyone but the owner (R3: the owner cannot leave).
   "member.leave": write("members", ["admin", "member", "accountant"]),
   // Any Member role, session only (R1d). The edge caps an accountant's grant to read-only.

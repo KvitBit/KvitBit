@@ -252,6 +252,8 @@ export const enums = {
     "Tờ khai bổ sung làm giảm hoặc không thay đổi số thuế phải nêu lý do (§ 141 khoản 5 Luật Quản lý thuế Séc).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Dòng 79 và 80 sẽ thay đổi khi bạn hoàn tất tờ khai trong EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Quyền truy cập của bạn không bao gồm hồ sơ thuế, nên gia đình, khoản giảm trừ, giảm thuế và tạm nộp bị bỏ qua. Hãy bổ sung chúng trong EPO hoặc nhờ chủ sở hữu hay quản trị viên xuất tờ khai.",
   "enum.taxWarningSeverity.error": "Lỗi",
   "enum.taxWarningSeverity.warning": "Cảnh báo",
   "enum.taxWarningSeverity.info": "Thông tin",
