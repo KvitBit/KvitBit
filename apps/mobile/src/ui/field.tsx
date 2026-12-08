@@ -14,52 +14,15 @@ export interface TextFieldProps
   readonly error?: string | null;
   readonly supporting?: string | undefined;
   readonly disabled?: boolean;
+  /** Inside the input box, after the text (a clear or reveal icon). */
   readonly trailing?: ReactNode;
+  /** Beside the label (a small link-style action). */
   readonly labelAction?: ReactNode;
   /**
-   * Controls beside the input box (e.g. an Add button). They stretch to the box height
-   * and sit above the error and supporting text, so a message never shifts them.
+   * Controls beside the input box (e.g. an Add or Look up button). They stretch to the box height,
+   * sit above the error and supporting text, and wrap under the box on narrow screens.
    */
   readonly action?: ReactNode;
-}
-
-function FieldLabel(props: {
-  readonly label: string;
-  readonly hasError: boolean;
-  readonly labelAction: ReactNode;
-}) {
-  const text = (
-    <Text variant="labelMedium" color={props.hasError ? "error" : "onSurfaceVariant"}>
-      {props.label}
-    </Text>
-  );
-  if (props.labelAction === undefined) return text;
-  return (
-    <View className="flex-row items-center justify-between gap-2">
-      {text}
-      {props.labelAction}
-    </View>
-  );
-}
-
-function FieldMessage(props: {
-  readonly error: string | null | undefined;
-  readonly supporting: string | undefined;
-  readonly hasError: boolean;
-}) {
-  if (props.hasError) {
-    return (
-      <Text variant="bodySmall" color="error" accessibilityLiveRegion="polite">
-        {props.error}
-      </Text>
-    );
-  }
-  if (props.supporting === undefined) return null;
-  return (
-    <Text variant="bodySmall" color="onSurfaceVariant">
-      {props.supporting}
-    </Text>
-  );
 }
 
 /** M3 outlined text field: label above, error below with an accessible live region. */
@@ -79,12 +42,14 @@ export function TextField({
   const keyboardFocus = useKeyboardFocus(containerRef);
   const c = theme.colors;
   const hasError: boolean = (error ?? "").length > 0;
+  const hasAction: boolean = action !== undefined && action !== null && action !== false;
   const state = hasError ? "error" : focused === true ? "focused" : "idle";
+  // Basis, not flex-1: Yoga breaks wrap lines on flex-basis, so a zero basis would never wrap the action.
   const box = (
     <View
       className={cn(
         fieldBoxVariants({ state, disabled: disabled === true }),
-        action !== undefined && "flex-1",
+        hasAction ? "shrink grow basis-40" : undefined,
       )}
     >
       <TextInput
@@ -102,7 +67,7 @@ export function TextField({
           input.onBlur?.(e);
         }}
         placeholderTextColor={c.onSurfaceVariant}
-        className="flex-1 px-4 py-3 text-on-surface"
+        className="min-w-0 flex-1 px-4 py-3 text-on-surface"
         style={textStyle(theme.fonts.bodyLarge)}
       />
       {trailing}
@@ -111,15 +76,61 @@ export function TextField({
   return (
     <View ref={containerRef} className="gap-1">
       <FieldLabel label={label} hasError={hasError} labelAction={labelAction} />
-      {action === undefined ? (
-        box
-      ) : (
-        <View className="flex-row items-stretch gap-2">
+      {hasAction ? (
+        <View className="flex-row flex-wrap items-stretch gap-2">
           {box}
           {action}
         </View>
+      ) : (
+        box
       )}
-      <FieldMessage error={error} supporting={supporting} hasError={hasError} />
+      <FieldMessage error={hasError ? error : null} supporting={supporting} />
     </View>
+  );
+}
+
+function FieldLabel({
+  label,
+  hasError,
+  labelAction,
+}: {
+  readonly label: string;
+  readonly hasError: boolean;
+  readonly labelAction: ReactNode;
+}) {
+  const text = (
+    <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
+      {label}
+    </Text>
+  );
+  return labelAction === undefined ? (
+    text
+  ) : (
+    <View className="flex-row items-center justify-between gap-2">
+      {text}
+      {labelAction}
+    </View>
+  );
+}
+
+/** Below the control row at full width, so an action stays aligned with the input box. */
+function FieldMessage({
+  error,
+  supporting,
+}: {
+  readonly error: string | null | undefined;
+  readonly supporting: string | undefined;
+}) {
+  if (error !== null && error !== undefined) {
+    return (
+      <Text variant="bodySmall" color="error" accessibilityLiveRegion="polite">
+        {error}
+      </Text>
+    );
+  }
+  return supporting === undefined ? null : (
+    <Text variant="bodySmall" color="onSurfaceVariant">
+      {supporting}
+    </Text>
   );
 }

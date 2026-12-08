@@ -219,11 +219,13 @@ function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly b
         onChangeText={setQuery}
         onSubmitEditing={() => search(Str.trim(query))}
         returnKeyType="search"
-      />
-      <Button
-        kind="outlined"
-        label={t("common.field.search")}
-        onPress={() => search(Str.trim(query))}
+        action={
+          <Button
+            kind="outlined"
+            label={t("common.field.search")}
+            onPress={() => search(Str.trim(query))}
+          />
+        }
       />
       {Option.isSome(paged.error) && <ProviderError error={paged.error.value} retry={retry} />}
       {paged.status === "loading" && (

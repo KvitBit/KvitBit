@@ -178,14 +178,16 @@ function AccountProfile({
             autoCapitalize="none"
             disabled={busy}
             testID="account-new-email"
-          />
-          <Button
-            kind="tonal"
-            label={t("account.profile.changeEmail")}
-            onPress={handleChangeEmail}
-            disabled={Str.trim(newEmail).length === 0}
-            busy={busy}
-            testID="account-change-email"
+            action={
+              <Button
+                kind="tonal"
+                label={t("account.profile.changeEmail")}
+                onPress={handleChangeEmail}
+                disabled={Str.trim(newEmail).length === 0}
+                busy={busy}
+                testID="account-change-email"
+              />
+            }
           />
         </Card>
       </Section>

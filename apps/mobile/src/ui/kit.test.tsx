@@ -238,7 +238,7 @@ describe("ui kit", () => {
       expect(row?.props.className).toContain("items-stretch");
       const [box, action] = childElements(row);
       expect(box?.props.className).toContain("min-h-14");
-      expect(box?.props.className).toContain("flex-1");
+      expect(box?.props.className).toContain("shrink grow basis-40");
       expect(findAll(box, "TextInput")).toHaveLength(1);
       expect(action?.type).toBe("Pressable");
       expect(action?.props.testID).toBe("field-action");
@@ -277,7 +277,7 @@ describe("ui kit", () => {
     );
     const [, box, messageText] = childElements(find<ClassProps>(tree, "View"));
     expect(box?.props.className).toContain("min-h-14");
-    expect(box?.props.className).not.toContain("flex-1");
+    expect(box?.props.className).not.toContain("basis-40");
     const stretchRows = Arr.filter(findAll<ClassProps>(tree, "View"), (v) =>
       Str.includes("items-stretch")(v.props.className ?? ""),
     );

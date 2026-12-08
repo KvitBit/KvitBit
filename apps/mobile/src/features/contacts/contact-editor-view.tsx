@@ -319,17 +319,19 @@ function ContactRegistryFields(
         placeholder="27074358"
         error={fieldError(["ico"])}
         testID="contact-ico-input"
+        action={
+          czech ? (
+            <Button
+              kind="tonal"
+              icon={Search}
+              label={t("contacts.editor.lookup")}
+              busy={props.lookingUpAres}
+              onPress={props.onLookupAres}
+              testID="contact-ares-lookup"
+            />
+          ) : undefined
+        }
       />
-      {czech && (
-        <Button
-          kind="tonal"
-          icon={Search}
-          label={t("contacts.editor.lookup")}
-          busy={props.lookingUpAres}
-          onPress={props.onLookupAres}
-          testID="contact-ares-lookup"
-        />
-      )}
       {czech && props.aresNotice !== null && (
         <Banner tone={props.aresNotice.tone} text={props.aresNotice.text} />
       )}
@@ -536,12 +538,14 @@ function ContactBillingEmails(props: ContactFieldsProps & Pick<ContactEditorView
           autoCapitalize="none"
           placeholder="billing@example.com"
           error={emailError}
-        />
-        <Button
-          kind="outlined"
-          icon={Plus}
-          label={t("contacts.editor.addEmail")}
-          onPress={addEmail}
+          action={
+            <Button
+              kind="outlined"
+              icon={Plus}
+              label={t("contacts.editor.addEmail")}
+              onPress={addEmail}
+            />
+          }
         />
       </Card>
     </Section>
