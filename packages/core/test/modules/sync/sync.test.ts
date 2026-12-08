@@ -17,13 +17,16 @@ import type {
   Unavailable,
 } from "@kvitbit/domain/contract";
 import {
+  AttachmentId,
   ContactId,
   Contacts,
+  CurrencyCode,
   Documents,
   ExpenseId,
   Expenses,
   Invalid,
   IsoDate,
+  PaymentId,
   Payments,
   PriceList,
   PriceListItemInput,
@@ -37,6 +40,10 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import { AttachmentsTable } from "../../../src/modules/expenses/repo";
+import { type PaymentRecord, PaymentsTable } from "../../../src/modules/payments/record";
+import { CoreStore } from "../../../src/store/CoreStore";
+import { MemoryTables } from "../../../src/store/tables";
 import { account, asCaller, member, runCore, system } from "../../helpers";
 import { failureOf, successOf } from "../contacts/harness";
 
@@ -406,5 +413,81 @@ describe("Sync.collectionTag", () => {
       afterDraft: { contacts: "1", priceListItems: "0", documents: "2.20261123" },
       nextDay: "2.20261124",
     });
+  });
+});
+
+describe("Sync.changes over child tables", () => {
+  test("a payment or attachment row alone records the document or expense it belongs to", async () => {
+    const exit = await runCore(
+      account(),
+      Effect.gen(function* () {
+        const owner = yield* openWorkspace("Alfa s.r.o.");
+        return yield* asCaller(
+          owner,
+          Effect.gen(function* () {
+            const contact = yield* saveContact(owner, "Acme s.r.o.");
+            const draft = yield* Effect.flatMap(Documents, (d) =>
+              d.createDraft(owner, invoiceInput(contactIdOf(contact))),
+            );
+            const expense = yield* Effect.flatMap(Expenses, (e) =>
+              e.record(owner, expenseInput(contactIdOf(contact))),
+            );
+            const expenseId = ExpenseId.make(idOf(expense));
+            const head = yield* feed(owner, { limit: 0 });
+            const store = yield* CoreStore;
+            const tables = yield* MemoryTables;
+            const payments = tables.collection(PaymentsTable);
+            const payment = (id: string, target: Pick<PaymentRecord, "documentId" | "expenseId">) =>
+              store.transaction(
+                payments.insert({
+                  id: PaymentId.make(id),
+                  workspaceId: owner.workspaceId,
+                  revision: 0,
+                  ...target,
+                  amount: dec("100"),
+                  currency: CurrencyCode.make("CZK"),
+                  paidOn: IsoDate.make("2026-11-23"),
+                  method: "bank_transfer",
+                  note: null,
+                  taxDocumentId: null,
+                  removedAt: null,
+                  createdAt: "2026-11-23T09:00:00.000Z",
+                  updatedAt: "2026-11-23T09:00:00.000Z",
+                }),
+              );
+            yield* payment("01900000-0000-7000-8000-0000000f0001", {
+              documentId: draft.id,
+              expenseId: null,
+            });
+            yield* payment("01900000-0000-7000-8000-0000000f0002", {
+              documentId: null,
+              expenseId,
+            });
+            yield* store.transaction(
+              tables.collection(AttachmentsTable).insert({
+                id: AttachmentId.make("01900000-0000-7000-8000-0000000f0003"),
+                workspaceId: owner.workspaceId,
+                revision: 0,
+                expenseId,
+                blobKey: "blob",
+                name: "receipt.pdf",
+                contentType: "application/pdf",
+                bytes: 1,
+                sha256: "00",
+                createdAt: "2026-11-23T09:00:00.000Z",
+              }),
+            );
+            const page = yield* feed(owner, { cursor: head.nextCursor });
+            return { draft: draft.id, expenseId, page };
+          }),
+        );
+      }),
+    );
+    const { draft, expenseId, page } = successOf(exit);
+    expect(EffectArray.map(page.changes, (e) => [e.collection, e.id, e.op])).toEqual([
+      ["documents", draft, "upsert"],
+      ["expenses", expenseId, "upsert"],
+      ["expenses", expenseId, "upsert"],
+    ]);
   });
 });

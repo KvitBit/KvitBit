@@ -41,7 +41,10 @@ type ChangeLog = Map<WorkspaceId, Array<ChangeEntry>>;
 const touchKey = (workspaceId: WorkspaceId, collection: SyncCollection, id: string) =>
   `${workspaceId}\u0000${collection}\u0000${id}`;
 
-/** Registers `definition` as the entity table of the collections whose `sync` names no parent. */
+/**
+ * Registers `definition` as the entity table of the collections whose `sync` names no parent.
+ * Registering the same table again is a no-op; a second table for one collection is a defect.
+ */
 const registerEntityTables = <A extends Row>(
   tables: EntityTables,
   definition: CollectionDef<A>,
@@ -49,6 +52,16 @@ const registerEntityTables = <A extends Row>(
 ): void => {
   for (const spec of definition.sync ?? []) {
     if (spec.entityId !== undefined) continue;
+    const claimed = tables.get(spec.collection)?.name ?? definition.name;
+    if (claimed !== definition.name) {
+      Option.getOrThrowWith(
+        Option.none(),
+        () =>
+          new Error(
+            `CoreStore: ${definition.name} and ${claimed} both claim the ${spec.collection} entity table`,
+          ),
+      );
+    }
     const removed = spec.removed;
     tables.set(spec.collection, {
       name: definition.name,
@@ -118,20 +131,26 @@ const entryAtCommit = (
   return { collection, id, op: "delete", revision: touch.deletedRevision };
 };
 
-/** Appends one entry per touched entity, each Workspace's `seq` increasing by one per entry. */
+/**
+ * Appends one entry per touched entity, each Workspace's `seq` increasing by one per entry. Every
+ * entry is resolved before the first append, so a defect leaves the log unchanged.
+ */
 const flushTouches = (
   log: ChangeLog,
   buffer: TouchBuffer,
   entityTables: EntityTables,
   table: (name: string) => ReadonlyMap<string, Row> | undefined,
 ): void => {
-  for (const touch of buffer.values()) {
-    const entry = entryAtCommit(touch, entityTables, table);
+  const resolved = EffectArray.map([...buffer.values()], (touch) => ({
+    workspaceId: touch.workspaceId,
+    entry: entryAtCommit(touch, entityTables, table),
+  }));
+  for (const { workspaceId, entry } of resolved) {
     if (entry === undefined) continue;
-    let entries = log.get(touch.workspaceId);
+    let entries = log.get(workspaceId);
     if (entries === undefined) {
       entries = [];
-      log.set(touch.workspaceId, entries);
+      log.set(workspaceId, entries);
     }
     entries.push({ seq: entries.length + 1, ...entry });
   }

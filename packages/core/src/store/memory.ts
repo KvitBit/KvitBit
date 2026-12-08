@@ -456,7 +456,7 @@ const updateRow = <A extends Row>(
 ): Effect.Effect<A, NotFoundError | Conflict | UniqueViolation> => {
   const found = locate(collection, rows, next.workspaceId, next.id, expectedRevision);
   if (isLocateError(found)) return Effect.fail(found);
-  return putRow(collection, rows, frame, { ...next, revision: expectedRevision + 1 });
+  return putRow(collection, rows, frame, { ...next, revision: expectedRevision + 1 }, found);
 };
 
 const overwriteRow = <A extends Row>(
@@ -467,7 +467,7 @@ const overwriteRow = <A extends Row>(
 ): Effect.Effect<A, NotFoundError | UniqueViolation> => {
   const found = lookup(collection, rows, next.workspaceId, next.id);
   if (found === undefined) return Effect.fail(notFound(collection, next.id));
-  return putRow(collection, rows, frame, { ...next, revision: found.revision });
+  return putRow(collection, rows, frame, { ...next, revision: found.revision }, found);
 };
 
 const putRow = <A extends Row>(
@@ -475,10 +475,13 @@ const putRow = <A extends Row>(
   rows: Map<string, Row>,
   frame: Frame,
   stored: A,
+  prior?: A,
 ): Effect.Effect<A, UniqueViolation> => {
   const broken = violation(collection, rows, stored);
   if (broken !== undefined) return Effect.fail(broken);
   rows.set(stored.id, stored);
+  // A child row moved to another entity changes its old entity too (rule S8).
+  if (prior !== undefined) collection.touch(frame, prior, null);
   collection.touch(frame, stored, null);
   return Effect.succeed(stored);
 };

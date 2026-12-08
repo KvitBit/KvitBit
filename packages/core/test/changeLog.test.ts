@@ -394,3 +394,112 @@ describe("in-memory change log: reads (rule S8)", () => {
     });
   });
 });
+
+describe("in-memory change log: edge cases (rule S8)", () => {
+  test("a child moved to another entity records both entities", async () => {
+    const exit = await run(({ store, parents, children }) =>
+      Effect.gen(function* () {
+        yield* store.transaction(
+          Effect.all(
+            [
+              parents.insert(parent("p1")),
+              parents.insert(parent("p2")),
+              children.insert(child("c1", { parentId: "p1" })),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        const c = yield* store.transaction(children.getForUpdate(WORKSPACE_A, "c1", 1));
+        yield* store.transaction(children.update({ ...c, parentId: "p2" }, c.revision));
+        return yield* log(store);
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toEqual([
+      entry(1, "p1", "upsert", 1),
+      entry(2, "p2", "upsert", 1),
+      entry(3, "p1", "upsert", 1),
+      entry(4, "p2", "upsert", 1),
+    ]);
+  });
+
+  test("a parent's delete survives a later child-only savepoint", async () => {
+    const exit = await run(({ store, parents, children }) =>
+      Effect.gen(function* () {
+        yield* store.transaction(parents.insert(parent("p1")));
+        yield* store.transaction(
+          Effect.andThen(
+            parents.remove(WORKSPACE_A, "p1", 1),
+            store.transaction(children.insert(child("c1", { parentId: "p1" }))),
+          ),
+        );
+        return yield* log(store);
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toEqual([entry(1, "p1", "upsert", 1), entry(2, "p1", "delete", 1)]);
+  });
+
+  test("a rolled-back savepoint's delete leaves the parent's earlier write", async () => {
+    const exit = await run(({ store, parents }) =>
+      Effect.gen(function* () {
+        yield* store.transaction(parents.insert(parent("p1")));
+        yield* store.transaction(
+          Effect.gen(function* () {
+            const p = yield* parents.getForUpdate(WORKSPACE_A, "p1", 1);
+            yield* parents.update({ ...p, title: "edited" }, 1);
+            yield* Effect.exit(
+              store.transaction(Effect.andThen(parents.remove(WORKSPACE_A, "p1", 2), boom)),
+            );
+          }),
+        );
+        return yield* log(store);
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toEqual([entry(1, "p1", "upsert", 1), entry(2, "p1", "upsert", 2)]);
+  });
+
+  test("a caught UniqueViolation or Conflict in a committing transaction records nothing", async () => {
+    const exit = await run(({ store, parents }) =>
+      Effect.gen(function* () {
+        yield* store.transaction(parents.insert(parent("p1")));
+        const failures = yield* store.transaction(
+          Effect.all(
+            [
+              Effect.exit(parents.insert(parent("p1", { title: "duplicate" }))),
+              Effect.exit(parents.update(parent("p1", { title: "stale" }), 7)),
+            ],
+            { concurrency: 1 },
+          ),
+        );
+        expect(EffectArray.every(failures, Exit.isFailure)).toBe(true);
+        return yield* log(store);
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toEqual([entry(1, "p1", "upsert", 1)]);
+  });
+
+  test("a second entity table for one collection is a defect; the same table again is not", async () => {
+    const Rival = defineCollection<Parent>({
+      name: "sync_rivals",
+      entity: "Contact",
+      schema: Parent,
+      sync: [{ collection: "contacts" }],
+    });
+    const exit = await runTest(
+      member("owner"),
+      Effect.gen(function* () {
+        const tables = yield* MemoryTables;
+        const again = yield* Effect.exit(
+          Effect.sync(() => [tables.collection(Parents), tables.collection(Parents)]),
+        );
+        const rival = yield* Effect.exit(Effect.sync(() => tables.collection(Rival)));
+        return { again: Exit.isSuccess(again), rivalDies: Exit.hasDies(rival) };
+      }),
+    );
+    const result = successOf(exit);
+    expect(result).toEqual({ again: true, rivalDies: true });
+  });
+});
