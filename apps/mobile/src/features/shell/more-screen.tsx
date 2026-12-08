@@ -317,7 +317,7 @@ export function MoreScreen() {
       <View className="pt-1">
         <Button
           testID="more-sign-out"
-          kind="outlined"
+          kind="danger"
           icon={LogOut}
           label={t("common.action.signOut")}
           busy={signingOut}

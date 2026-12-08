@@ -110,6 +110,30 @@ describe("AccountScreen", () => {
     );
     expect(delBtn?.props.disabled).toBe(true);
   });
+
+  test("renders Sign out as a danger button on the profile and sessions tabs", () => {
+    const signOutOn = (tab: "profile" | "sessions", testID: string) =>
+      Option.getOrUndefined(
+        Arr.findFirst(
+          findAll<{ testID?: string; className?: string }>(
+            hostTree(
+              <AccountScreen onTabChange={() => undefined} tab={tab} authClient={fakeAuth} />,
+              within,
+            ),
+            "Pressable",
+          ),
+          (el) => el.props.testID === testID,
+        ),
+      );
+    for (const button of [
+      signOutOn("profile", "account-sign-out"),
+      signOutOn("sessions", "sessions-sign-out"),
+    ]) {
+      expect(allText(button)).toBe("Sign out");
+      expect(button?.props.className).toContain("bg-error");
+      expect(button?.props.className).not.toContain("border-outline");
+    }
+  });
 });
 
 describe("AccountScreen profile draft", () => {
