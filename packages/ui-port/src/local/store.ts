@@ -20,7 +20,7 @@ import type {
   ListQuery,
   ListValue,
   RecordValue,
-  WriteRequest,
+  WriteInput,
   WriteValue,
 } from "./specs";
 
@@ -85,7 +85,8 @@ export interface LocalStoreShape {
   ) => Effect.Effect<Got<C>, UiError>;
   /** Queues an offline-safe write (ADR-0014 table) and drains it when online. */
   readonly write: <K extends IntentKind>(
-    request: WriteRequest<K>,
+    kind: K,
+    input: WriteInput<K>,
   ) => Effect.Effect<Written<K>, UiError>;
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
