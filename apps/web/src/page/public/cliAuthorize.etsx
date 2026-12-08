@@ -135,6 +135,109 @@ const local = copy({
     deniedTitle: "CLI sign-in denied",
     deniedBody: "No API key was created. You can close this tab.",
   },
+  pl: {
+    pageTitle: "Logowanie do Kvitbit CLI",
+    heading: "Autoryzuj Kvitbit CLI",
+    devicePrefix: "Nazwa urządzenia (podana przez CLI):",
+    expiresPrefix: "Link wygasa:",
+    phishingWarning:
+      "Zatwierdzaj tylko wtedy, gdy polecenie `kvitbit login` zostało przed chwilą uruchomione na Twoim własnym komputerze. Nigdy nie zatwierdzaj linku, który ktoś Ci przesłał: zatwierdzenie da tej osobie klucz API do Twojej przestrzeni roboczej.",
+    expiredTitle: "Ten link logowania do CLI wygasł lub został już użyty",
+    expiredBody: "Uruchom `kvitbit login` w terminalu, aby wygenerować nowy link.",
+    keyNameLabel: "Nazwa klucza API",
+    keyNameHint:
+      "Wyświetlana w Ustawieniach przestrzeni roboczej → Klucze API, gdzie możesz w każdej chwili unieważnić ten klucz.",
+    noWorkspace:
+      "Aby autoryzować CLI, potrzebujesz roli właściciela lub administratora w co najmniej jednej przestrzeni roboczej.",
+    createWorkspace: "Utwórz przestrzeń roboczą",
+    scopeCaption: "Uprawnienia według obszaru",
+    areaColumn: "Obszar",
+    readColumn: "Odczyt",
+    writeColumn: "Zapis",
+    revokeHint:
+      "Ten klucz możesz w każdej chwili unieważnić w Ustawieniach przestrzeni roboczej → Klucze API.",
+    approvedTitle: "Zalogowano w CLI",
+    approvedBody: "Możesz zamknąć tę kartę i wrócić do terminala.",
+    deniedTitle: "Odmówiono logowania do CLI",
+    deniedBody: "Nie utworzono żadnego klucza API. Możesz zamknąć tę kartę.",
+  },
+  sk: {
+    pageTitle: "Prihlásenie do Kvitbit CLI",
+    heading: "Autorizovať Kvitbit CLI",
+    devicePrefix: "Názov zariadenia (uvádza ho CLI):",
+    expiresPrefix: "Platnosť odkazu vyprší:",
+    phishingWarning:
+      "Schvaľujte len vtedy, ak ste práve spustili `kvitbit login` na vlastnom počítači. Nikdy neschvaľujte odkaz, ktorý vám niekto poslal: schválením mu dáte API kľúč k pracovnému priestoru.",
+    expiredTitle: "Odkaz na prihlásenie CLI vypršal alebo už bol použitý",
+    expiredBody: "Spustite v termináli znova `kvitbit login` a vygenerujte nový odkaz.",
+    keyNameLabel: "Názov API kľúča",
+    keyNameHint:
+      "Zobrazí sa v Nastaveniach pracovného priestoru → API kľúče, kde ho môžete kedykoľvek zrušiť.",
+    noWorkspace:
+      "Na autorizáciu CLI potrebujete rolu vlastníka alebo správcu aspoň v jednom pracovnom priestore.",
+    createWorkspace: "Vytvoriť pracovný priestor",
+    scopeCaption: "Oprávnenia podľa oblasti",
+    areaColumn: "Oblasť",
+    readColumn: "Čítanie",
+    writeColumn: "Zápis",
+    revokeHint: "Kľúč môžete kedykoľvek zrušiť v Nastaveniach pracovného priestoru → API kľúče.",
+    approvedTitle: "CLI je prihlásené",
+    approvedBody: "Túto kartu môžete zavrieť a vrátiť sa do terminálu.",
+    deniedTitle: "Prihlásenie CLI bolo zamietnuté",
+    deniedBody: "Nebol vytvorený žiadny API kľúč. Túto kartu môžete zavrieť.",
+  },
+  uk: {
+    pageTitle: "Вхід у Kvitbit CLI",
+    heading: "Авторизувати Kvitbit CLI",
+    devicePrefix: "Назва пристрою (повідомлена CLI):",
+    expiresPrefix: "Термін дії посилання спливає:",
+    phishingWarning:
+      "Підтверджуйте лише тоді, коли ви щойно запустили `kvitbit login` на власному комп’ютері. Ніколи не підтверджуйте посилання, яке вам хтось надіслав: підтвердивши його, ви надасте цій особі ключ API до вашого робочого простору.",
+    expiredTitle: "Термін дії цього посилання для входу в CLI сплив або його вже використано",
+    expiredBody: "Запустіть `kvitbit login` у терміналі, щоб отримати нове посилання.",
+    keyNameLabel: "Назва ключа API",
+    keyNameHint:
+      "Відображається в Налаштуваннях робочого простору → Ключі API, де ви будь-коли можете його відкликати.",
+    noWorkspace:
+      "Щоб авторизувати CLI, потрібна роль власника або адміністратора принаймні в одному робочому просторі.",
+    createWorkspace: "Створити робочий простір",
+    scopeCaption: "Дозволи за областями",
+    areaColumn: "Область",
+    readColumn: "Читання",
+    writeColumn: "Запис",
+    revokeHint:
+      "Ви можете будь-коли відкликати цей ключ у Налаштуваннях робочого простору → Ключі API.",
+    approvedTitle: "Вхід у CLI виконано",
+    approvedBody: "Можете закрити цю вкладку й повернутися до термінала.",
+    deniedTitle: "Вхід у CLI відхилено",
+    deniedBody: "Ключ API не створено. Можете закрити цю вкладку.",
+  },
+  vi: {
+    pageTitle: "Đăng nhập Kvitbit CLI",
+    heading: "Cấp quyền cho Kvitbit CLI",
+    devicePrefix: "Tên thiết bị (do CLI cung cấp):",
+    expiresPrefix: "Liên kết hết hạn:",
+    phishingWarning:
+      "Chỉ chấp thuận nếu bạn vừa chạy `kvitbit login` trên máy tính của chính mình. Đừng bao giờ chấp thuận liên kết do người khác gửi cho bạn: chấp thuận sẽ cấp cho họ một khóa API vào không gian làm việc của bạn.",
+    expiredTitle: "Liên kết đăng nhập CLI này đã hết hạn hoặc đã được sử dụng",
+    expiredBody: "Chạy `kvitbit login` trong terminal để tạo liên kết mới.",
+    keyNameLabel: "Tên khóa API",
+    keyNameHint:
+      "Hiển thị trong Cài đặt không gian làm việc → Khóa API, nơi bạn có thể thu hồi khóa bất cứ lúc nào.",
+    noWorkspace:
+      "Bạn cần vai trò chủ sở hữu hoặc quản trị viên trong ít nhất một không gian làm việc để cấp quyền cho CLI.",
+    createWorkspace: "Tạo không gian làm việc",
+    scopeCaption: "Quyền theo từng khu vực",
+    areaColumn: "Khu vực",
+    readColumn: "Đọc",
+    writeColumn: "Ghi",
+    revokeHint:
+      "Bạn có thể thu hồi khóa này bất cứ lúc nào trong Cài đặt không gian làm việc → Khóa API.",
+    approvedTitle: "CLI đã đăng nhập",
+    approvedBody: "Bạn có thể đóng thẻ này và quay lại terminal.",
+    deniedTitle: "Đã từ chối đăng nhập CLI",
+    deniedBody: "Không có khóa API nào được tạo. Bạn có thể đóng thẻ này.",
+  },
 });
 
 const FetchSession = defineApiCommand({
