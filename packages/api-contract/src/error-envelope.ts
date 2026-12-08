@@ -113,11 +113,10 @@ export const makeApiErrorBody: {
   return resolution === undefined ? error : { ...error, hint: resolution };
 });
 
-const errorFields = decodeObject(Schema.toJsonSchemaDocument(Schema.Struct(fields)).schema);
-
 const componentPrefix = "#/components/schemas/";
 
 const envelopeFor = (components: JsonObject, errorComponents: Record<string, Schema.Json>) => {
+  const errorFields = decodeObject(Schema.toJsonSchemaDocument(Schema.Struct(fields)).schema);
   const envelope = (schema: Schema.Json | undefined): Schema.Json => {
     const shape = object(schema);
     const ref = shape["$ref"];
@@ -169,9 +168,14 @@ const transportError = (description: string, schema: Schema.Top) => ({
   },
 });
 
-const unsupportedMediaType = transportError("Unsupported media type", UnsupportedMediaType);
-const upgradeRequired = transportError("Upgrade required", UpgradeRequired);
-const internalError = transportError("Internal server error", InternalErrorEnvelope);
+// Derived per call, not at module load: browsers import the contract for the typed client and
+// never describe the API, so they skip deriving these JSON Schemas.
+const transportErrors = () => ({
+  unsupportedMediaType: transportError("Unsupported media type", UnsupportedMediaType),
+  upgradeRequired: transportError("Upgrade required", UpgradeRequired),
+  internalError: transportError("Internal server error", InternalErrorEnvelope),
+});
+type TransportErrors = ReturnType<typeof transportErrors>;
 
 const operationErrors = (
   responses: JsonObject,
@@ -193,14 +197,15 @@ const operationErrors = (
 const describeOperation = (
   value: Schema.Json,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
+  transport: TransportErrors,
   versionGated: boolean,
 ) => {
   const operation = object(value);
   if (operation["responses"] === undefined) return value;
   const responses = operationErrors(object(operation["responses"]), envelope);
-  if (operation["requestBody"] !== undefined) responses[415] ??= unsupportedMediaType;
-  if (versionGated) responses[426] ??= upgradeRequired;
-  responses[500] ??= internalError;
+  if (operation["requestBody"] !== undefined) responses[415] ??= transport.unsupportedMediaType;
+  if (versionGated) responses[426] ??= transport.upgradeRequired;
+  responses[500] ??= transport.internalError;
   return { ...operation, responses };
 };
 
@@ -210,14 +215,15 @@ export const describeApiErrors: Context.Service.Shape<typeof OpenApi.Transform> 
   const schemas = object(components["schemas"]);
   const errorComponents: Record<string, Schema.Json> = {};
   const envelope = envelopeFor(schemas, errorComponents);
+  const transport = transportErrors();
   const paths = Rec.map(decodeObject(spec["paths"]), (item, path) => {
     const versionGated = path !== "/api/v1/config";
     return Rec.map(object(item), (value, key) =>
       key === "x-oai-additionalOperations"
         ? Rec.map(object(value), (operation) =>
-            describeOperation(operation, envelope, versionGated),
+            describeOperation(operation, envelope, transport, versionGated),
           )
-        : describeOperation(value, envelope, versionGated),
+        : describeOperation(value, envelope, transport, versionGated),
     );
   });
   return {
