@@ -10,6 +10,7 @@ import { useOverlayObstruction } from "./overlay-obstruction";
 import { cn } from "./styles";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
+import { space } from "./tokens";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
 
@@ -76,9 +77,9 @@ export function AppBar(props: {
   );
 }
 
-// Base bottom padding: the footer's p-3, and the scroll content's pb-8 or p-4 per alignment.
-const FOOTER_PAD = 12;
-const CONTENT_PAD = { top: 32, center: 16, fill: 16 } as const;
+// Base bottom padding; keep in step with the footer's p-3 and SCROLL_CONTENT_CLASS's pb-8 / p-4.
+const FOOTER_PAD = space.md;
+const CONTENT_PAD = { top: space.xxl, center: space.lg, fill: space.lg } as const;
 
 /**
  * Docked, the dock's clearance already covers the system bar. Undocked (wide layout, keyboard up,
