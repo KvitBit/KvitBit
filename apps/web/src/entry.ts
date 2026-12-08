@@ -1,30 +1,33 @@
 import "./styles/index.css";
 import { Router } from "@effect/ui";
 import { BrowserRouter, HtmlHydrate } from "@effect/ui/html";
-import type { Api } from "@kvitbit/ui-port";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { StartupConfig, WebServicesLive } from "./app/api";
+import { StartupConfig } from "./app/api";
 import { RunApi } from "./app/commands";
 import { loadLastWorkspace } from "./app/last-workspace";
 import { loadBrowserPrefs } from "./app/prefs";
 import { BrowserRoutes } from "./app/routing";
+import { RunShell } from "./app/shell-commands";
 import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
+import { LocalDemo, LocalLive, ShellTransportLive } from "./local";
 import { browserAnalytics, makeApp, Navigate } from "./main.etsx";
 import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
 
-if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
+const demo = demoEnabled();
+if (demo) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
 
 const state = readBootstrap(document);
 
 const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
-  const services = yield* Effect.context<Api.KvitbitApi>();
+  const services = yield* Effect.context<LocalStore>();
   const fork = Effect.runForkWith(services);
   return makeApp({
     run: Effect.runPromiseWith(services),
@@ -82,9 +85,12 @@ const host = Layer.unwrap(
 );
 
 const routerLayer = BrowserRouter.layer({ routes: BrowserRoutes });
-const webServices = StartupConfig.layer.pipe(Layer.provideMerge(WebServicesLive));
+// Demo mode keeps its cache and outbox in memory; its fetch is the demo router.
+const local = (demo ? LocalDemo : LocalLive).pipe(Layer.provide(ShellTransportLive));
+const webServices = StartupConfig.layer.pipe(Layer.provideMerge(local));
 const layers = Layer.mergeAll(
   RunApi.fromClient,
+  RunShell.fromServices,
   Navigate.layer,
   browserAnalytics(location.origin),
 ).pipe(Layer.provideMerge(webServices), Layer.provideMerge(routerLayer));
