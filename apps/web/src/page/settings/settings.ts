@@ -43,6 +43,7 @@ import {
   type PageServices,
   queuedWrite,
   request,
+  settle,
 } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import type { PageCommand } from "../../app/commands";
@@ -793,15 +794,13 @@ const cmdStartExport = (workspaceId: WorkspaceId, ctx: PageContext) =>
   cmd(
     Message,
     "Settings.StartExport",
-    req(
-      (client) =>
-        startReportExport({
-          client,
-          workspaceId,
-          key: reportExportKey({ session: ctx.session, workspaceId }),
-        }),
-      () => Message.StartedExport(),
-      (failure) => Message.FailedAction({ failure }),
+    settle(
+      startReportExport({
+        workspaceId,
+        key: reportExportKey({ session: ctx.session, workspaceId }),
+      }),
+      (): Message => Message.StartedExport(),
+      (failure): Message => Message.FailedAction({ failure }),
     ),
   );
 

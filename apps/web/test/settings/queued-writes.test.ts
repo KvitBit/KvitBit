@@ -1,7 +1,7 @@
 import { describe, expect, it as test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { AccountPreferences } from "@kvitbit/api-contract";
-import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import type { Intent, IntentKind, LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -13,7 +13,6 @@ import { match } from "../../src/demo/router";
 import * as Account from "../../src/page/settings/account.etsx";
 import { WorkspaceDetail } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
-import type { Markup } from "../../src/ui/html";
 import { runCommand } from "../documents/fixtures";
 import { ctxFor, DEMO_WORKSPACE, signedIn, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -41,14 +40,28 @@ const runWithStore = <M>(
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
 };
 
-const renderText = async <M>(
-  message: Schema.Codec<M>,
-  view: (send: Send<M>) => Markup,
-): Promise<string> => {
-  const fixture = Html.component({ name: "QueuedWriteFixture", model: Schema.Null, message }).make({
+const renderSettings = async (model: Settings.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const fixture = Html.component({
+    name: "SettingsFixture",
+    model: Schema.Null,
+    message: Settings.Message,
+  }).make({
     init: () => null,
     update: () => null,
-    view: (h) => renderActions(h, view(createSend(Symbol("test")))),
+    view: (h) => renderActions(h, Settings.view(model, ctx, createSend(Symbol("test")))),
+  });
+  return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
+};
+
+const renderAccount = async (model: Account.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const fixture = Html.component({
+    name: "AccountFixture",
+    model: Schema.Null,
+    message: Account.Message,
+  }).make({
+    init: () => null,
+    update: () => null,
+    view: (h) => renderActions(h, Account.view(model, ctx, createSend(Symbol("test")))),
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
 };
@@ -119,7 +132,7 @@ const sections = [
   },
 ] as const;
 
-const loadedSettings = (section: Settings.Route["section"] & string) => {
+const loadedSettings = (section: Extract<Settings.Route, { _tag: "Settings" }>["section"]) => {
   const route: Settings.Route = { _tag: "Settings", ws: WS, section };
   const ctx = ctxFor({ route, locale: "en", session: signedIn });
   const started = Settings.init(route, ctx);
@@ -182,9 +195,7 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
       // The queued payload is never merged into the confirmed workspace.
       expect(queued.model.workspace).toEqual(saving.model.workspace);
       expect(queued.outMessage).toBeDefined();
-      const html = await renderText(Settings.Message, (send) =>
-        Settings.view(queued.model, ctx, send),
-      );
+      const html = await renderSettings(queued.model, ctx);
       expect(html).toContain("data-pending");
       expect(html).toContain("Waiting to sync");
     },
@@ -246,9 +257,7 @@ describe("Settings queued writes (branding.updateBranding)", () => {
     expect(queued.model.brandingForm.saving).toBe(false);
     expect(queued.model.pending).toHaveLength(1);
     expect(queued.model.branding).toEqual(saving.model.branding);
-    const html = await renderText(Settings.Message, (send) =>
-      Settings.view(queued.model, ctx, send),
-    );
+    const html = await renderSettings(queued.model, ctx);
     expect(html).toContain("data-pending");
 
     const rejected = await runCommand({ commands: saving.commands, fetch: rejecting });
@@ -359,7 +368,7 @@ describe("Account queued writes (account.updatePreferences)", () => {
     expect(queued.model.appearance.saving).toBe(false);
     expect(queued.model.pending).toHaveLength(1);
     expect(queued.model.preferences).toEqual(saving.model.preferences);
-    const html = await renderText(Account.Message, (send) => Account.view(queued.model, ctx, send));
+    const html = await renderAccount(queued.model, ctx);
     expect(html).toContain("data-pending");
   });
 
