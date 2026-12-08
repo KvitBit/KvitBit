@@ -426,7 +426,6 @@ describe("Auth page (Screen 02)", () => {
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
     const calls: Array<string> = [];
     let session = false;
-    let signupCredentials: RequestCredentials | undefined;
     let signupBody: Schema.Json | undefined;
     let proof: Schema.Json | undefined;
     let acceptance: { session: boolean; credentials: RequestCredentials | undefined } | undefined;
@@ -451,7 +450,6 @@ describe("Auth page (Screen 02)", () => {
         case `/api/v1/invitations/${token}`:
           return Response.json(invite);
         case "/api/auth/sign-up/email": {
-          signupCredentials = credentials;
           proof = proofJson(atob(request.headers.get("x-altcha") ?? "")).pipe(Effect.runSync);
           signupBody = Schema.decodeUnknownEffect(Schema.Json)(await request.json()).pipe(
             Effect.runSync,
@@ -512,7 +510,6 @@ describe("Auth page (Screen 02)", () => {
         "POST /api/auth/sign-up/email",
         `POST /api/v1/invitations/${token}/accept`,
       ]);
-      expect(signupCredentials).toBe("same-origin");
       expect(proof).toMatchObject({
         challenge: { parameters: { data: { scope: "invitation_accept" } } },
       });

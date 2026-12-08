@@ -25,10 +25,15 @@ import {
   WorkspaceSummary,
   WorkspaceView,
 } from "@kvitbit/domain";
-import { Api } from "@kvitbit/ui-port";
+import {
+  type CachedCollection,
+  type GettableCollection,
+  type ListQuery,
+  LocalStore,
+  type OnlineClient,
+} from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { Client } from "../app/api";
 import { href } from "../app/routing";
 import type { ModelContext, RunTool, ToolNavigation } from "./context";
 import { registerTool } from "./register";
@@ -66,7 +71,7 @@ const workspaceTools = (
     description: string,
     input: Schema.Codec<Input, unknown, never, never>,
     output: Schema.Codec<Value, unknown, never, never>,
-    request: (client: Client, args: Input) => Effect.Effect<Value, Failure>,
+    request: (args: Input) => Effect.Effect<Value, Failure, LocalStore>,
     inputSchema?: ReturnType<typeof toolJsonSchema>,
   ) =>
     tool({
@@ -75,7 +80,7 @@ const workspaceTools = (
       input,
       inputSchema,
       annotations: content,
-      execute: (args) => call((client) => request(client, args)).pipe(wire(output)),
+      execute: (args) => request(args).pipe(wire(output)),
     });
   return [
     read(
@@ -83,45 +88,45 @@ const workspaceTools = (
       "List workspaces available to the signed-in user.",
       NoArgs,
       Schema.Array(WorkspaceSummary),
-      (client) => client.myWorkspaces.listMine(),
+      () => online((client) => client.myWorkspaces.listMine()),
     ),
-    read("kvitbit_get_workspace", "Get the active workspace.", NoArgs, WorkspaceView, (client) =>
-      client.workspace.current({ params }),
+    read("kvitbit_get_workspace", "Get the active workspace.", NoArgs, WorkspaceView, () =>
+      online((client) => client.workspace.current({ params })),
     ),
     read(
       "kvitbit_list_documents",
       "List documents in the active workspace.",
       ListDocumentsArgs,
       Page(DocumentSummary),
-      (client, query) => client.documents.list({ params, query }),
+      (query) => cachedList(workspaceId, "documents", query),
     ),
     read(
       "kvitbit_get_document",
       "Get a document in the active workspace.",
       DocumentIdArgs,
       DocumentView,
-      (client, { documentId }) => client.documents.get({ params: { ...params, documentId } }),
+      ({ documentId }) => cachedGet(workspaceId, "documents", documentId),
     ),
     read(
       "kvitbit_list_contacts",
       "Search contacts in the active workspace.",
       ListContactsArgs,
       Page(ContactView),
-      (client, query) => client.contacts.search({ params, query }),
+      (query) => cachedList(workspaceId, "contacts", query),
     ),
     read(
       "kvitbit_lookup_ares",
       "Look up a Czech business by its IČO.",
       LookupAresArgs,
       RegistryResult,
-      (client, { ico }) => client.registry.lookupCompany({ params: { ico } }),
+      ({ ico }) => online((client) => client.registry.lookupCompany({ params: { ico } })),
     ),
     read(
       "kvitbit_list_expenses",
       "List expenses in the active workspace.",
       ListExpensesArgs,
       Page(ExpenseSummary),
-      (client, query) => client.expenses.list({ params, query }),
+      (query) => cachedList(workspaceId, "expenses", query),
       // The decoder checks unknown filters explicitly. Advertise the contract’s closed shape.
       toolJsonSchema(ListExpensesArgs),
     ),
@@ -130,8 +135,10 @@ const workspaceTools = (
       "Run a report for a date range in the active workspace.",
       GetReportArgs,
       ReportView,
-      (client, { report, ...query }) =>
-        client.reports.run({ params: { ...params, report: reportKindFromMcp(report) }, query }),
+      ({ report, ...query }) =>
+        online((client) =>
+          client.reports.run({ params: { ...params, report: reportKindFromMcp(report) }, query }),
+        ),
     ),
     ...(canDraft ? [invoiceDraftTool(tool, workspaceId, ws, navigation)] : []),
   ];
@@ -151,8 +158,13 @@ const invoiceDraftTool = (
     execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigation }),
   });
 
+/**
+ * Saves the draft through the outbox. Online the result is the saved draft and its editor opens;
+ * offline the draft is queued (no number, ADR-0014) and the result names the queued intent.
+ * `idempotencyKey` is accepted but the store mints the request key for the queued intent.
+ */
 const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
-  args: { idempotencyKey, ...input },
+  args: { idempotencyKey: _idempotencyKey, ...input },
   workspaceId,
   ws,
   navigation,
@@ -163,12 +175,16 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
   readonly navigation: ToolNavigation;
 }) {
   const expectedSequence = yield* Effect.sync(navigation.sequence);
-  const client = yield* Api.KvitbitApi;
-  const draft = yield* client.documents.createDraft({
-    params: { workspaceId },
-    headers: idempotencyKey === undefined ? {} : Api.idempotencyHeaders(idempotencyKey),
+  const store = yield* LocalStore;
+  const written = yield* store.write("documents.createDraft", {
+    workspaceId,
     payload: { ...input, kind: "invoice" },
   });
+  if (written._tag === "Rejected") return yield* Effect.fail(written.error);
+  if (written._tag === "Queued") {
+    return { queued: true, intentId: written.intent.id, kind: "invoice" } as const;
+  }
+  const draft = written.value;
   const result = yield* Schema.encodeEffect(Schema.toCodecJson(DocumentView))(draft);
   yield* Effect.sync(() =>
     navigation.open(href({ _tag: "DocumentEdit", ws, id: draft.id }), expectedSequence),
@@ -243,8 +259,28 @@ export const mountTools = ({
   );
 };
 
-const call = <Result, Failure>(request: (client: Client) => Effect.Effect<Result, Failure>) =>
-  Effect.flatMap(Api.KvitbitApi, request);
+const online = <Result, Failure>(
+  request: (client: OnlineClient) => Effect.Effect<Result, Failure>,
+) => Effect.flatMap(LocalStore, (store) => store.online(request));
+
+/** Cached reads: served by the server, else the local cache (ADR-0014). */
+const cachedList = <C extends CachedCollection>(
+  workspaceId: WorkspaceId,
+  collection: C,
+  query: ListQuery<C>,
+) =>
+  Effect.flatMap(LocalStore, (store) => store.list({ collection, workspaceId, query })).pipe(
+    Effect.map((listed) => listed.value),
+  );
+
+const cachedGet = <C extends GettableCollection>(
+  workspaceId: WorkspaceId,
+  collection: C,
+  id: string,
+) =>
+  Effect.flatMap(LocalStore, (store) => store.get({ collection, workspaceId, id })).pipe(
+    Effect.map((got) => got.value),
+  );
 
 const registrar =
   (context: ModelContext, run: RunTool) =>
