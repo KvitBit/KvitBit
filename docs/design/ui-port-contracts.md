@@ -2,7 +2,7 @@
 
 Issue #20. Status: proposed design, ready for review. Owner of this file: envoy `ui-port-contracts`.
 
-This spec defines `packages/ui-port`: the typed API client, theme and style tokens, formatting, i18n, route codec, view-model helpers and form state that both UI adapters share. `apps/web` (Effect UI, ADR 0006) keeps its screen state and transitions in the adapter (`apps/web/src/main.etsx`, `apps/web/src/app/page.ts`) and renders them with the Kvitbit component kit over `@ui-sdk/web` elements and `@ui-sdk/core` behaviours. `apps/mobile` (Expo, React Native, expo-router) renders the same programs with Material 3 components, and the same Expo build ships as the Android APK and the `/app/` PWA. Mobile has full feature parity (user decision 16 in `user-flows.md` section 6).
+This spec defines `packages/ui-port`: the typed API client, theme and style tokens, formatting, i18n, route codec, view-model helpers and form state that both UI adapters share. `apps/web` (Effect UI, ADR 0006) keeps its screen state and transitions in the adapter (`apps/web/src/main.etsx`, `apps/web/src/app/page.ts`) and renders them with the Kvitbit component kit over `@ui-sdk/web` elements and `@ui-sdk/core` behaviours. `apps/mobile` (Expo, React Native, expo-router) uses the same shared contracts with Material 3 components, and the same Expo build ships as the Android APK and the `/app/` PWA. Mobile has full feature parity (user decision 16 in `user-flows.md` section 6).
 
 Inputs, and what each one fixes:
 
@@ -276,7 +276,7 @@ export interface Confirmation {
 
 The Shell answers a confirmation by sending the owning screen `Confirmed { id, input }` or `ConfirmDismissed { id }`. Because the reply is a Message, the screen's `update` stays the only place that decides what happens next.
 
-Rendering: web shows confirmations as `Dialog` and `AlertDialog` from `apps/web/src/ui/kit.etsx`. Toasts go in a `ui-toast-region` that shows up to three at once (`apps/web/src/app/shell.etsx`); the Model keeps the last three and does not drop duplicates (`apps/web/src/main.etsx`). Mobile shows M3 dialogs (full-screen dialog on compact for `TypeToConfirm`) and an M3 snackbar above the navigation bar. Only one mobile snackbar is visible; the Shell queues the rest and drops duplicates with the same `id`.
+Rendering: web shows confirmations with `Dialog` from `apps/web/src/ui/kit.etsx`, which has an alert-dialog variant. Toasts go in a `ui-toast-region` that shows up to three at once (`apps/web/src/app/shell.etsx`); the Model keeps the last three and does not drop duplicates (`apps/web/src/main.etsx`). Mobile shows M3 dialogs (full-screen dialog on compact for `TypeToConfirm`) and an M3 snackbar above the navigation bar. Only one mobile snackbar is visible; the Shell queues the rest and drops duplicates with the same `id`.
 
 ### 2.6 UiError and the one error mapping
 
@@ -974,7 +974,7 @@ host.pipe(Layer.provide(layers), Layer.launch, Effect.runFork)  // layers includ
 | `Navigate` intent | `navigate(path, replace)` builds a Command that calls `router.navigate` after a same-origin check. Paths come from `href(route)` in `apps/web/src/app/routing.ts`. |
 | `Command<Msg>` | Effect UI `Command`. API calls use `apiCommand` and `defineApiCommand` over `RunApi` (`apps/web/src/app/commands.ts`); browser-only work uses `browserCommand`. |
 | `key` supersession | `RunApi` groups Commands by `name` in the default concurrent mode. A Command that must supersede uses `mode: "switch"` (for example `delayCommand` in `apps/web/src/page/documents/shared.etsx`). `Command.interrupt(RunApi, { name })` stops one explicitly. A page's key includes its path, so leaving the page closes its command scope. |
-| `Subscription<Msg>` | `Subscription.make(name, deps, builder)`, for example the Workspace switcher shortcut in `main.etsx` and `notifications-poll` in `apps/web/src/app/notifications.ts`. Pages declare theirs in `PageDefinition.subscriptions`. |
+| `Subscription<Msg>` | `Subscription.make`, for example the Workspace switcher shortcut in `main.etsx` and `notifications-poll` in `apps/web/src/app/notifications.ts`. Pages declare theirs in `PageDefinition.subscriptions`. |
 | `present(model)` | No `present` function. `view(model, ctx, send)` reads the Model and calls the pure ui-port helpers. |
 | SSR | `HtmlServer.renderToHtml(App, flags)` in `entry-server.ts` renders the page and its `{ flags, state }` payload as `#kb-state`. The server splices the HTML, `<html data-style>` and `#kb-state` into `index.html` (`apps/server/src/http/site/ssr.ts`) and falls back to the plain template after a 2 s timeout or a render error. The browser hydrates when `#kb-state` decodes. |
 
@@ -1659,7 +1659,7 @@ Core gaps found while mapping screens to `core-ports.md`. None changes the ui-po
 These do not change the design; confirm each during implementation.
 
 - Effect UI (`@effect/ui`, pinned snapshot, ADR 0006): `Html.component`, `Command` and `Command.Service`, `Subscription.make`, `Router` with `BrowserRouter.layer` and `Router.subscription`, `HtmlServer.renderToHtml`, `HtmlHydrate.hydrateEffect` and `BrowserHost.mount`. The API is experimental, so the snapshot is pinned. When upstream publishes a compatible release, update the pin and lockfile together and rerun the web checks (ADR 0006). The adapter files are `apps/web/src/entry.ts`, `entry-server.ts`, `main.etsx`, `app/page.ts`, `app/commands.ts`, `app/routing.ts` and `runtime/boot.ts`.
-- `effect@4.1.4`: `Schema.toStandardSchemaV1` (Standard Schema V1 export), `Schema.Codec` as the two-sided Schema type, `HttpApiClient.make` import path, `Effect.catch` for catching all expected errors, `Stream` interop in subscriptions.
+- `effect@4.2.0`: `Schema.toStandardSchemaV1` (Standard Schema V1 export), `Schema.Codec` as the two-sided Schema type, `HttpApiClient.make` import path, `Effect.catch` for catching all expected errors, `Stream` interop in subscriptions.
 - `@ui-sdk/core` behaviours for combobox, listbox, menu, dialog and date grid exist with state that can be held externally (TEA-owned). If a behaviour keeps state internally only, the adapter wraps it and reports events as Messages.
 - Expo libraries: `@pchmn/expo-material3-theme` (dynamic colour), `react-native-passkey` (Credential Manager), `react-native-altcha` plus `react-native-quick-crypto` (ADR 0002), `expo-share-intent` (share sheet), `expo-background-task`, `react-native-pdf`, `react-native-paper` v5 MD3. Each is a candidate; the port interfaces stay the same if a different library is chosen.
 - Hermes `Intl.NumberFormat` and `Intl.DateTimeFormat` with `cs-CZ` locale data on Android (enable full ICU in the Expo build if the default is trimmed).
@@ -1679,4 +1679,4 @@ These do not change the design; confirm each during implementation.
 | Theme | parser accepts real Theme Builder exports (fixtures), rejects oversized and malformed files with the server's codes; default theme snapshot equals the resolver output; WCAG contrast for every preset | `theme/*.test.ts` |
 | Capture queue | crash at every step boundary gives exactly one Expense and one attachment per file hash (Q5); `NeedsSignIn` and `Blocked` transitions | `shell/captureQueue.test.ts` |
 | Purity | dependency rule check (section 1) and a `tsconfig` without DOM types; a test that imports every presenter in a plain Node environment with no globals beyond ES2023 | CI |
-| Adapters | Effect UI web: `apps/web/test/ssr.smoke.test.ts` checks that `#kb-state` decodes for every major route group, the condition the browser entry hydrates on; Expo: `useProgram` interrupts commands on unmount; `LocalThemeEngine` equals the server resolver for a table of primaries | `apps/web`, `apps/mobile` |
+| Adapters | Effect UI web: `apps/web/test/ssr.smoke.test.ts` checks that `#kb-state` decodes for every major route group, the condition the browser entry hydrates on; Expo: commands are interrupted on unmount (section 7.2 sketches this as `useProgram`, which `apps/mobile` does not define); `LocalThemeEngine` equals the server resolver for a table of primaries | `apps/web`, `apps/mobile` |

@@ -936,8 +936,11 @@ Rules for the edge-owned administration endpoints:
 | `documents` | `unlock` | `POST {ws}/documents/{documentId}/unlock` | `Documents.unlock` | | `DocumentView` (ETag) | `Conflict`, `Invalid` |
 | `documents` | `cancel` | `POST {ws}/documents/{documentId}/cancel` | `Documents.cancel` | Idem | `CancelResult` | core errors |
 | `documents` | `correct` | `POST {ws}/documents/{documentId}/credit-notes` | `Documents.correct` | Idem | 201 `DocumentView` (the Credit Note) | core errors |
+| `documents` | `previewCorrection` | `POST {ws}/documents/{documentId}/credit-notes/preview` | `Documents.previewCorrection` | | `DocumentView` (the Credit Note, not saved) | core errors |
 | `documents` | `issueFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice` | `Documents.issueFinalInvoice` | Idem | 201 `DocumentView` | core errors |
+| `documents` | `previewFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice/preview` | `Documents.previewFinalInvoice` | | `DocumentView` (not saved) | core errors |
 | `documents` | `send` | `POST {ws}/documents/{documentId}/deliveries` | `Documents.send` (G11 for `purpose`) | Idem | 202 `{ deliveryId, status: "queued" }` | `Conflict`, `Invalid` |
+| `documents` | `previewSend` | `POST {ws}/documents/{documentId}/deliveries/preview` | `Documents.previewSend` | | `{ purpose, to, language, subject, body?, attachments, armsReminders }` | core errors |
 | `documents` | `pdf` | `GET {ws}/documents/{documentId}/pdf?template&language&disposition` | `Documents.pdf` | | PDF bytes | `Unavailable` |
 | `documents` | `history` | `GET {ws}/documents/{documentId}/history` | `Documents.history` | | `AuditEntry[]` | |
 | `shareLinks` | `create` | `PUT {ws}/documents/{documentId}/share-link` | `PublicShareLinks.create` | | `{ url }` | `Conflict{illegal_transition}` |
@@ -972,6 +975,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+| `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
+| `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 
 The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 
@@ -1210,7 +1215,7 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 | `Workspaces` (15) | `create`, `listMine`, `enter`, `acceptInvitation`, `current`, `updateIssuingEntity`, `updateSettings`, `saveBankAccount`, `configureSeries`, `listSeries`, `invite`, `revokeInvitation`, `setRole`, `transferOwnership`, `close` | `myWorkspaces.create`, `myWorkspaces.listMine`, middleware, `invitations.accept`, `workspace.current` (+ `listBankAccounts`, `branding.getBranding`), `workspace.updateIssuingEntity`, `workspace.updateSettings` (+ `branding.updateBranding`), `workspace.createBankAccount` / `updateBankAccount`, `workspace.createSeries` / `updateSeries`, `workspace.listSeries`, `team.invite`, `team.revokeInvitation`, `team.setRole` / `removeMember`, `team.transferOwnership`, `workspace.close` |
 | `Contacts` (5) | `fromIco`, `save`, `archive`, `get`, `search` | `contacts.fromIco`, `contacts.create` / `update`, `contacts.archive`, `contacts.get`, `contacts.search` |
 | `PriceList` (3) | `save`, `archive`, `list` | `priceList.create` / `update`, `priceList.archive`, `priceList.list` |
-| `Documents` (15) | `preview`, `createDraft`, `discardDraft`, `issue`, `edit`, `lock`, `unlock`, `cancel`, `correct`, `issueFinalInvoice`, `send`, `pdf`, `get`, `list`, `history` | `documents.*` (16 endpoints: `issue` has two) |
+| `Documents` (18) | `preview`, `createDraft`, `discardDraft`, `issue`, `edit`, `lock`, `unlock`, `cancel`, `correct`, `issueFinalInvoice`, `send`, `previewSend`, `previewFinalInvoice`, `previewCorrection`, `pdf`, `get`, `list`, `history` | `documents.*` (19 endpoints: `issue` has two) |
 | `Payments` (3) | `record`, `remove`, `listFor` | `payments.record`, `payments.remove`, `payments.listForDocument` / `listForExpense` |
 | `PublicShareLinks` (4) | `create`, `revoke`, `open`, `pdf` | `shareLinks.create`, `shareLinks.revoke`, `publicShare.open`, `publicShare.pdf` |
 | `Expenses` (8) | `record`, `edit`, `remove`, `attach`, `detach`, `attachment`, `get`, `list` | `expenses.*` (8 endpoints) |

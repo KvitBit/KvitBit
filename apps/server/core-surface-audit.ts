@@ -1,5 +1,5 @@
 // Prints the core user-port surface audit as TSV (docs/design/core-surface-audit.tsv).
-// Run it from a checkout of the audited revision; it reads that tree's capability maps.
+// It reads this tree's capability maps; test/mcp/core-surface-audit.parity.test.ts keeps the file current.
 import { httpEndpointPolicies, httpMcpToolName } from "@kvitbit/api-contract";
 import { userOperationPort } from "@kvitbit/core";
 import * as Arr from "effect/Array";
@@ -52,6 +52,7 @@ const row = (operation: string) => {
   );
 };
 
-Effect.runSync(
-  Console.log(Arr.join([Arr.join(columns, "\t"), ...Arr.map(userOperationPort, row)], "\n")),
-);
+export const renderCoreSurfaceAudit = (): string =>
+  Arr.join([Arr.join(columns, "\t"), ...Arr.map(userOperationPort, row)], "\n");
+
+if (import.meta.main) Effect.runSync(Console.log(renderCoreSurfaceAudit()));

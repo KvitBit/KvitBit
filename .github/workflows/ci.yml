@@ -65,8 +65,9 @@ jobs:
   dependency-policy:
     uses: ./.github/workflows/dependency-policy.yml
 
-  # Doc and contract parity tests (files with "parity" in their path). No path filter, so
-  # docs-only changes that skip `check` still have to match the contracts they describe.
+  # Doc and contract parity tests: `bun test parity` in every package that defines
+  # `test:docs-parity`, plus formal digests (some docs are covered files). No path filter,
+  # so docs-only changes that skip `check` still have to match what they describe.
   docs-parity:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
@@ -85,6 +86,7 @@ jobs:
             ${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
       - run: bun run test:docs-parity
+      - run: bun run formal:digests
 
   check:
     needs: [changes, dependency-policy]
