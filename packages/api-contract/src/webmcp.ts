@@ -141,7 +141,7 @@ export const WEBMCP_TOOLS = {
     readOnly: false,
     input: WebMcpDraftArgs,
   },
-} as const satisfies Readonly<Record.ReadonlyRecord<string, WebMcpTool>>;
+} as const satisfies Record.ReadonlyRecord<string, WebMcpTool>;
 
 /** {@link WEBMCP_TOOLS} as a list in registration order, for docs and `llms.txt`. */
 export const webMcpTools: ReadonlyArray<WebMcpTool> = Record.values(WEBMCP_TOOLS);

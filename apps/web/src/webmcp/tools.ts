@@ -1,6 +1,7 @@
 import {
   DEVELOPER_DOCS,
   DOC_PAGES,
+  MCP_PATH,
   MCP_RESOURCES,
   mcpToolDiscovery,
   reportKindFromMcp,
@@ -171,7 +172,7 @@ export const mountTools = ({
             description:
               "Invoicing and expense management for Czech freelancers and small companies.",
             documentation: DOC_PAGES.developers.path,
-            mcp: "/mcp",
+            mcp: MCP_PATH,
             llms: "/llms.txt",
             openApi: "/api/v1/openapi.json",
           }),

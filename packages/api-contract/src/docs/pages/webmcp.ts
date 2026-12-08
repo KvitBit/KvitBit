@@ -19,8 +19,7 @@ const inputFields = (tool: WebMcpTool): string => {
   return Arr.isArrayNonEmpty(names) ? Arr.join(Arr.map(names, c), ", ") : "None";
 };
 
-/** Tool rows for one visibility; a parity test compares them with the descriptors. */
-export const webMcpToolRows = (visibility: WebMcpVisibility) =>
+const webMcpToolRows = (visibility: WebMcpVisibility) =>
   Arr.map(
     Arr.filter(webMcpTools, (tool) => tool.visibility === visibility),
     (tool) => [c(tool.name), tool.description, inputFields(tool), tool.readOnly ? "Yes" : "No"],
@@ -55,13 +54,13 @@ export const webmcpDoc: DocPage = {
     ]),
     section("Workspace tools", [
       p(
-        "Sign in and open a workspace to add these tools. They call the [REST API](/docs/api) for the active workspace with your session, so your workspace role limits what they return. Their results carry the untrusted-content hint, because documents and contacts hold text other people wrote.",
+        `Sign in and open a workspace to add these tools. They call the [REST API](/docs/api) with your session. ${c(WEBMCP_TOOLS.kvitbit_list_workspaces.name)} lists every workspace you belong to and ${c(WEBMCP_TOOLS.kvitbit_lookup_ares.name)} queries the public ARES registry; the other tools act on the active workspace. Every member role can use the read tools; only ${c(WEBMCP_TOOLS.kvitbit_create_invoice_draft.name)} depends on your role. Their results carry the untrusted-content hint, because documents and contacts hold text other people wrote.`,
       ),
       table(toolColumns, webMcpToolRows("workspace")),
     ]),
     section("Navigation targets", [
       p(
-        `${c(WEBMCP_TOOLS.kvitbit_navigate.name)} opens only public pages: every page of these developer docs (the sidebar lists them) and the pages below. Any other path fails input validation.`,
+        `${c(WEBMCP_TOOLS.kvitbit_navigate.name)} opens only public pages: every page of the [developer docs](/developers) and the pages below. Any other path fails input validation.`,
       ),
       table(
         ["Page", "Path"],
@@ -78,7 +77,7 @@ export const webmcpDoc: DocPage = {
         `Pass the same ${c("idempotencyKey")} to retry a call without saving a second draft.`,
       ]),
       note(
-        "If you navigate away while the draft saves, the draft stays saved and the editor does not open.",
+        `If you leave the page while the draft saves, the editor does not open, and the call may be cancelled before the draft reaches the server. Retry with the same ${c("idempotencyKey")} to get one draft either way.`,
       ),
     ]),
     section("WebMCP and Remote MCP", [

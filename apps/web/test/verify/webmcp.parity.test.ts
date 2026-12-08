@@ -106,14 +106,17 @@ test("workspace pages register every descriptor with its contract name, text, hi
         title: tool?.title,
         description: tool?.description,
         readOnly: tool?.annotations?.readOnlyHint,
+        untrusted: tool?.annotations?.untrustedContentHint,
       };
     });
     expect(registered).toEqual(
-      Arr.map(webMcpTools, ({ name, title, description, readOnly }) => ({
+      Arr.map(webMcpTools, ({ name, title, description, readOnly, visibility }) => ({
         name,
         title,
         description,
         readOnly,
+        // Workspace results hold text other people wrote; the guide promises this hint.
+        untrusted: visibility === "workspace" ? true : undefined,
       })),
     );
     const typed = Arr.filter(webMcpTools, (tool) => tool.input !== undefined);
@@ -139,6 +142,8 @@ test("kvitbit_navigate opens every developer doc and site page, and nothing else
     await Promise.all(Arr.map(paths, (path) => navigate.execute({ path })));
     expect(sorted(navigations)).toEqual(sorted(paths));
     expect(propertyNames(navigate.inputSchema)).toEqual(["path"]);
+    const properties = Reflect.get(navigate.inputSchema ?? {}, "properties");
+    expect(sorted(Reflect.get(Reflect.get(properties, "path"), "enum"))).toEqual(sorted(paths));
     await expect(navigate.execute({ path: "/cli" })).rejects.toBeDefined();
   } finally {
     await stop();

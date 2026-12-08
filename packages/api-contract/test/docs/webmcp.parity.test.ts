@@ -5,6 +5,7 @@ import {
   type DocBlock,
   pageSections,
   WEBMCP_SITE_PAGES,
+  WEBMCP_TOOLS,
   type WebMcpVisibility,
   webMcpTools,
 } from "../../src";
@@ -37,6 +38,15 @@ test.each([
       tool.readOnly ? "Yes" : "No",
     ]),
   );
+});
+
+test("only kvitbit_navigate leaves its input to the web app", () => {
+  expect(
+    Arr.map(
+      Arr.filter(webMcpTools, (tool) => tool.input === undefined),
+      (tool) => tool.name,
+    ),
+  ).toEqual([WEBMCP_TOOLS.kvitbit_navigate.name]);
 });
 
 test("navigation targets table lists every site page the navigate tool accepts", () => {
