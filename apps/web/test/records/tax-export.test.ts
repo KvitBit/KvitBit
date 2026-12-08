@@ -298,6 +298,30 @@ describe("tax export panel", () => {
     expect(changedHtml).toContain("The settings changed. Show a new preview.");
   });
 
+  test("a second preview hides the first result until it settles", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const first = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.SubmittedPreview(),
+      TaxExport.Message.LoadedPreview({ seq: 1, result: VIEW }),
+    ]);
+    const second = run(
+      ctx,
+      [TaxExport.Message.ChangedForm({ form: "DPHKH1" }), TaxExport.Message.SubmittedPreview()],
+      first,
+    );
+    expect(second.preview._tag).toBe("Refreshing");
+    expect(step(second, TaxExport.Message.RequestedDownload(), ctx).commands ?? []).toEqual([]);
+    expect(await render(second, ctx)).not.toContain("DPHDP3-2026-11.xml");
+
+    const kh = { ...VIEW, form: "DPHKH1", filename: "DPHKH1-2026-11.xml" } as const;
+    const settled = step(second, TaxExport.Message.LoadedPreview({ seq: 2, result: kh }), ctx);
+    expect(await render(settled.model, ctx)).toContain("DPHKH1-2026-11.xml");
+    expect(step(settled.model, TaxExport.Message.RequestedDownload(), ctx).commands?.length).toBe(
+      1,
+    );
+  });
+
   test("the Reports page embeds the panel and routes its messages", async () => {
     const ctx = ctxAt("2026-12-08");
     const page = Reports.init(route, ctx);
