@@ -194,7 +194,7 @@ export const INTENT_SPECS = {
     value: NoValue,
     collection: "documents",
     scope: "Workspace",
-    payloadOf: () => ({}),
+    payloadOf: (_input: DocumentsDiscardDraft) => ({}),
     target: (input: DocumentsDiscardDraft) => targetOf(input.documentId),
     aggregate: (input: DocumentsDiscardDraft) => aggregateKey.document(targetOf(input.documentId)),
     expectedRevision: (input: DocumentsDiscardDraft) => input.expectedRevision,
