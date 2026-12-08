@@ -995,8 +995,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
-| `reports` | `taxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` | `Invalid` (period, workplace, filing type) |
-| `reports` | `taxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
+| `reports` | `taxExportPreview` | `POST {ws}/tax-exports/{form}/preview` | `Reports.taxExportPreview` | `TaxExportQuery` without `form` (JSON body: corrective filings carry earlier EPO files) | `TaxExportView` | `Invalid` (period, workplace, filing type, corrective field not applicable or malformed) |
+| `reports` | `taxExport` | `POST {ws}/tax-exports/{form}` | `Reports.taxExportFile` | same body | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 
@@ -1617,7 +1617,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
 | `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
 | `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
-| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked |
+| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked. The transfer link carries the body, so a corrective request whose earlier files exceed the link size limit gets `Invalid`; use HTTP for large lists |
 | `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
 | `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
 

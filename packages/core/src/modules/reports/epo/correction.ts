@@ -1,0 +1,303 @@
+/**
+ * What corrective filings share: which request fields each form and filing type uses, the
+ * `d_zjist` / `c_jed_vyzvy` trigger, the reasons attachment (`VetaR` kod_sekce D) and the
+ * earlier EPO files a DPHDP3 D/E or DPHSHV N filing is computed against.
+ */
+import type {
+  TaxExportQuery,
+  TaxExportWarning,
+  TaxFilingType,
+  TaxForm,
+} from "@kvitbit/domain/contract";
+import { isCorrectiveFiling, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
+import * as Fn from "effect/Function";
+import * as EffectString from "effect/String";
+import type { EpoContext, EpoCorrection } from "./model";
+import { taxpayerDic } from "./party";
+import type { EpoPeriod } from "./period";
+import { type FiledForm, type FiledVeta, readFiledForm, vetyNamed } from "./previous";
+import { epoDate, veta, type XmlAttr, type XmlElement } from "./xml";
+
+type CorrectionField = keyof EpoCorrection;
+
+const FIELDS: ReadonlyArray<CorrectionField> = [
+  "discoveredOn",
+  "callReference",
+  "reason",
+  "previousFilings",
+  "lastKnownTax",
+  "lastKnownLoss",
+];
+
+/** The fields a corrective filing of each form takes; řádné/opravné filings take none. */
+const USES: Readonly<Record<TaxForm, ReadonlyArray<CorrectionField>>> = {
+  DPHDP3: ["discoveredOn", "reason", "previousFilings"],
+  DPHKH1: ["discoveredOn", "callReference"],
+  DPHSHV: ["previousFilings"],
+  DPFDP7: ["discoveredOn", "reason", "lastKnownTax", "lastKnownLoss"],
+};
+
+const SPACES = /\s+/u;
+const LINE_BREAK = /\r?\n/u;
+const CALL_REFERENCE = /^\d{1,8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/u;
+const REASON_MAX = 4000;
+/** `poradi` has three digits. */
+const REASON_LINES_MAX = 999;
+const LINE = 72;
+const FILES_MAX = 12;
+const FILE_MAX = 512 * 1024;
+/** Amount attributes have 14 digits. */
+const AMOUNT_MAX = 99_999_999_999_999;
+
+interface QueryIssue {
+  readonly path: string;
+  readonly reason: string;
+}
+
+const chunks = (word: string): ReadonlyArray<string> =>
+  // biome-ignore lint/nursery/noMisusedSpread: XSD maxLength counts code points, not graphemes.
+  EffectArray.map(EffectArray.chunksOf([...word], LINE), EffectArray.join(""));
+
+const words = (paragraph: string): ReadonlyArray<string> => {
+  const parts: ReadonlyArray<string> = EffectString.split(SPACES)(paragraph);
+  return EffectArray.flatMap(EffectArray.filter(parts, EffectString.isNonEmpty), chunks);
+};
+
+const NO_LINES: ReadonlyArray<string> = [];
+
+const fill = (lines: ReadonlyArray<string>, word: string): ReadonlyArray<string> => {
+  const last = lines.at(-1);
+  if (last === undefined || last.length + 1 + word.length > LINE) return [...lines, word];
+  return [...lines.slice(0, -1), `${last} ${word}`];
+};
+
+/** The reasons as lines of at most 72 characters: paragraphs kept, words wrapped. */
+export const reasonLines = (reason: string | undefined): ReadonlyArray<string> =>
+  EffectArray.flatMap(EffectString.split(LINE_BREAK)(reason ?? ""), (paragraph) =>
+    EffectArray.reduce(words(paragraph), NO_LINES, fill),
+  );
+
+/** `VetaR` records, kod_sekce D: "důvody pro podání dodatečného" přiznání. */
+export const reasonRecords = (reason: string | undefined): ReadonlyArray<XmlElement> =>
+  EffectArray.map(reasonLines(reason), (line, i) =>
+    veta("VetaR", [
+      ["kod_sekce", "D"],
+      ["poradi", String(i + 1)],
+      ["t_prilohy", line],
+    ]),
+  );
+
+const outOfRange = (value: number | undefined, min: number) =>
+  value !== undefined && (value < min || value > AMOUNT_MAX);
+
+const valueIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
+  const issues: Array<QueryIssue> = [];
+  if (q.callReference !== undefined && !CALL_REFERENCE.test(q.callReference)) {
+    issues.push({ path: "callReference", reason: "call_reference_format" });
+  }
+  const reason = q.reason ?? "";
+  if (reason.length > REASON_MAX || reasonLines(reason).length > REASON_LINES_MAX) {
+    issues.push({ path: "reason", reason: "too_long" });
+  }
+  const files = q.previousFilings ?? [];
+  if (files.length > FILES_MAX || EffectArray.some(files, (f) => f.length > FILE_MAX)) {
+    issues.push({ path: "previousFilings", reason: "too_long" });
+  }
+  if (outOfRange(q.lastKnownTax, -AMOUNT_MAX)) {
+    issues.push({ path: "lastKnownTax", reason: "out_of_range" });
+  }
+  if (outOfRange(q.lastKnownLoss, 0))
+    issues.push({ path: "lastKnownLoss", reason: "out_of_range" });
+  return issues;
+};
+
+/** A corrective field the form and filing type do not use is rejected, not ignored. */
+export const correctionIssues: {
+  (filingType: TaxFilingType): (q: TaxExportQuery) => ReadonlyArray<QueryIssue>;
+  (q: TaxExportQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue>;
+} = Fn.dual(2, (q: TaxExportQuery, filingType: TaxFilingType): ReadonlyArray<QueryIssue> => {
+  const uses = isCorrectiveFiling(filingType) ? USES[q.form] : [];
+  const unused = EffectArray.filter(
+    FIELDS,
+    (field) => q[field] !== undefined && !uses.includes(field),
+  );
+  return [
+    ...EffectArray.map(unused, (path) => ({ path, reason: "not_applicable" })),
+    ...valueIssues(q),
+  ];
+});
+
+export const NO_CORRECTION: EpoCorrection = {
+  discoveredOn: undefined,
+  callReference: undefined,
+  reason: undefined,
+  previousFilings: [],
+  lastKnownTax: undefined,
+  lastKnownLoss: 0,
+};
+
+export const correctionOf = (q: TaxExportQuery): EpoCorrection => ({
+  discoveredOn: q.discoveredOn,
+  callReference: q.callReference,
+  reason: q.reason,
+  previousFilings: q.previousFilings ?? [],
+  lastKnownTax: q.lastKnownTax,
+  lastKnownLoss: q.lastKnownLoss ?? 0,
+});
+
+export const isCorrective = (ctx: EpoContext): boolean => isCorrectiveFiling(ctx.query.filingType);
+
+/** DPHDP3 D/E and DPHSHV N report only changes against the earlier filings. */
+export const isDeltaFiling = (ctx: EpoContext): boolean =>
+  isCorrective(ctx) && (ctx.query.form === "DPHDP3" || ctx.query.form === "DPHSHV");
+
+/** `d_zjist` (and DPHKH1 `c_jed_vyzvy`) for a corrective filing's VetaD. */
+export const triggerAttrs = (ctx: EpoContext): ReadonlyArray<XmlAttr> => {
+  if (!isCorrective(ctx)) return [];
+  const { discoveredOn, callReference } = ctx.query.correction;
+  return [
+    ["d_zjist", discoveredOn === undefined ? undefined : epoDate(discoveredOn)],
+    ["c_jed_vyzvy", callReference],
+  ];
+};
+
+// DPHKH1 N/E: "buď d_zjist anebo č.j. výzvy" (DPHKH1.txt, d_zjist); Kvitbit asks for exactly one.
+const triggerMissing = (ctx: EpoContext): TaxExportWarning | null => {
+  const { discoveredOn, callReference } = ctx.query.correction;
+  if (ctx.query.form === "DPHKH1") {
+    return (discoveredOn === undefined) === (callReference === undefined)
+      ? { code: "kh_trigger_required", severity: "error" }
+      : null;
+  }
+  return discoveredOn === undefined ? { code: "discovery_date_required", severity: "error" } : null;
+};
+
+/** The trigger checks of a corrective filing; DPHSHV N has no `d_zjist`. */
+export const triggerWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning> => {
+  if (!isCorrective(ctx) || ctx.query.form === "DPHSHV") return [];
+  const missing = triggerMissing(ctx);
+  const { discoveredOn } = ctx.query.correction;
+  const future = discoveredOn !== undefined && discoveredOn > ctx.filedOn;
+  return [
+    ...(missing === null ? [] : [missing]),
+    ...(future ? [{ code: "discovery_date_invalid" as const, severity: "error" as const }] : []),
+  ];
+};
+
+/** One earlier filing that passed the checks; `number` is its 1-based place in the request. */
+export interface PreviousFiling {
+  readonly number: number;
+  readonly filed: FiledForm;
+  readonly type: string;
+  /** `d_poddp` as YYYYMMDD, 0 when missing. */
+  readonly filedOn: number;
+}
+
+export interface PreviousSet {
+  readonly baseline: PreviousFiling | null;
+  /** Dodatečné/následné filings after the baseline, in request order. */
+  readonly deltas: ReadonlyArray<PreviousFiling>;
+  readonly warnings: ReadonlyArray<TaxExportWarning>;
+  /** False when a blocking check failed: the figures read are then incomplete. */
+  readonly complete: boolean;
+}
+
+const firstVeta = (filed: FiledForm, name: string): FiledVeta | undefined =>
+  vetyNamed(filed, name)[0];
+
+const sameNumber = (text: string | undefined, value: number | null) =>
+  value === null ? text === undefined : Number(text) === value;
+
+const samePeriod = (vetaD: FiledVeta, period: EpoPeriod) =>
+  Number(vetaD.attrs.get("rok")) === period.year &&
+  sameNumber(vetaD.attrs.get("mesic"), period.month) &&
+  sameNumber(vetaD.attrs.get("ctvrt"), period.quarter);
+
+const sameTaxpayer = (filed: FiledForm, ctx: EpoContext) => {
+  const filedDic = firstVeta(filed, "VetaP")?.attrs.get("dic");
+  const dic = taxpayerDic(ctx.taxpayer);
+  return filedDic === undefined || dic === null || filedDic === dic;
+};
+
+/** `D.M.YYYY` → YYYYMMDD for ordering. */
+const epoDay = (text: string | undefined): number => {
+  const [day = "0", month = "0", year = "0"] = EffectString.split(".")(text ?? "");
+  return Number(year) * 10_000 + Number(month) * 100 + Number(day) || 0;
+};
+
+const problem = (code: TaxExportWarning["code"], number: number): TaxExportWarning => ({
+  code,
+  severity: "error",
+  subject: String(number),
+});
+
+type Checked = PreviousFiling | TaxExportWarning;
+
+const isFiling = (c: Checked): c is PreviousFiling => "filed" in c;
+const isProblem = (c: Checked): c is TaxExportWarning => !("filed" in c);
+
+const checkFiled = (ctx: EpoContext, filed: FiledForm, typeAttr: string, number: number) => {
+  const vetaD = firstVeta(filed, "VetaD");
+  const type = vetaD?.attrs.get(typeAttr);
+  const known = TAX_FILING_TYPES[ctx.query.form];
+  if (vetaD === undefined || !EffectArray.some(known, (t) => t === type)) {
+    return problem("previous_filing_invalid", number);
+  }
+  if (!(samePeriod(vetaD, ctx.query.period) && sameTaxpayer(filed, ctx))) {
+    return problem("previous_filing_mismatch", number);
+  }
+  return { number, filed, type: type ?? "", filedOn: epoDay(vetaD.attrs.get("d_poddp")) };
+};
+
+const checkText = (ctx: EpoContext, typeAttr: string, text: string, number: number): Checked => {
+  const read = readFiledForm(text);
+  if (read._tag === "None") return problem("previous_filing_invalid", number);
+  if (read.value.form !== ctx.query.form) return problem("previous_filing_mismatch", number);
+  return checkFiled(ctx, read.value, typeAttr, number);
+};
+
+const duplicates = (texts: ReadonlyArray<string>): ReadonlyArray<TaxExportWarning> =>
+  EffectArray.flatMap(texts, (text, i) =>
+    EffectArray.some(
+      texts.slice(0, i),
+      (earlier) => EffectString.trim(earlier) === EffectString.trim(text),
+    )
+      ? [problem("previous_filing_duplicate", i + 1)]
+      : [],
+  );
+
+/**
+ * The earlier filings of a DPHDP3 D/E or DPHSHV N filing: exactly one baseline (DPHDP3 B/O,
+ * DPHSHV R) and any dodatečné/následné filings since. The caller leaves out a filing an
+ * opravné one replaced.
+ */
+export const previousSet: {
+  (typeAttr: string, baselineTypes: ReadonlyArray<string>): (ctx: EpoContext) => PreviousSet;
+  (ctx: EpoContext, typeAttr: string, baselineTypes: ReadonlyArray<string>): PreviousSet;
+} = Fn.dual(
+  3,
+  (ctx: EpoContext, typeAttr: string, baselineTypes: ReadonlyArray<string>): PreviousSet => {
+    const texts = ctx.query.correction.previousFilings;
+    if (texts.length === 0) {
+      const required: TaxExportWarning = { code: "previous_filing_required", severity: "error" };
+      return { baseline: null, deltas: [], warnings: [required], complete: false };
+    }
+    const checked = EffectArray.map(texts, (text, i) => checkText(ctx, typeAttr, text, i + 1));
+    const filings = EffectArray.filter(checked, isFiling);
+    const baselines = EffectArray.filter(filings, (f) => baselineTypes.includes(f.type));
+    const baselineIssue: ReadonlyArray<TaxExportWarning> =
+      baselines.length === 1 ? [] : [{ code: "previous_filing_baseline", severity: "error" }];
+    const warnings = [
+      ...EffectArray.filter(checked, isProblem),
+      ...duplicates(texts),
+      ...baselineIssue,
+    ];
+    return {
+      baseline: baselines[0] ?? null,
+      deltas: EffectArray.filter(filings, (f) => !baselineTypes.includes(f.type)),
+      warnings,
+      complete: warnings.length === 0,
+    };
+  },
+);

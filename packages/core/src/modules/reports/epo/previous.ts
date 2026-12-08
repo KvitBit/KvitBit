@@ -6,6 +6,7 @@
 import type { TaxForm } from "@kvitbit/domain/contract";
 import { TaxForm as TaxFormSchema } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -96,3 +97,9 @@ export const vetyNamed: {
 } = Fn.dual(2, (filed: FiledForm, name: string) =>
   EffectArray.filter(filed.vety, (v) => v.name === name),
 );
+
+const ZERO = BigDecimal.fromBigInt(0n);
+
+/** A filed amount attribute; missing or unreadable counts as zero. */
+export const filedAmount = (text: string | undefined): BigDecimal.BigDecimal =>
+  text === undefined ? ZERO : Option.getOrElse(BigDecimal.fromString(text), () => ZERO);

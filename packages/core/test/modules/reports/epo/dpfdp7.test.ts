@@ -6,6 +6,7 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
 import { buildTaxExport, type EpoContext, epoContext } from "../../../../src/modules/reports/epo";
+import { NO_CORRECTION } from "../../../../src/modules/reports/epo/correction";
 import { periodOf } from "../../../../src/modules/reports/epo/period";
 import type { ReportTaxpayer } from "../../../../src/modules/reports/source";
 import { bucket, d, document, expense, s } from "../fixtures";
@@ -32,6 +33,7 @@ const query = (year: number, expenseMode: IncomeExpenseMode): EpoContext["query"
   subjectType: "F",
   filingType: "B",
   expenseMode,
+  correction: NO_CORRECTION,
 });
 
 interface Income {
