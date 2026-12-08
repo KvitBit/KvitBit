@@ -93,7 +93,7 @@ import {
   type ShareLinkKeys,
   type ShareLinksRepo,
 } from "../modules/sharelinks";
-import type { TaxProfilesRepo } from "../modules/taxProfile";
+import { TaxProfilesLive, type TaxProfilesRepo } from "../modules/taxProfile";
 import {
   type BrandingPreview,
   type InvitationDelivery,
@@ -206,6 +206,7 @@ const identity = Layer.mergeAll(
   PaymentExpensePayablesLive,
   ContactsLive,
   PriceListLive,
+  TaxProfilesLive,
   AddressBooksLive.pipe(
     Layer.provideMerge(Layer.mergeAll(AddressBookHealthRepoLive, AddressBookAnchorsLive)),
   ),
