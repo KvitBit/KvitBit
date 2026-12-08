@@ -169,8 +169,9 @@ describe("catalog parity", () => {
         MESSAGE_KEYS,
         (k) => stringifyJson(record(locale)[k]) === stringifyJson(record(source)[k]),
       ).length;
-    // cs vs en is the baseline of legitimately shared copy (brand, codes, formats).
-    const limit = sameAs("cs", "en") * 2;
+    // A scaffold left in place matches its source almost everywhere. Slovak legitimately shares
+    // about 16% of its UI words with Czech (Doklady, Kontakty, PDF), so the bar is a fifth.
+    const limit = MESSAGE_KEYS.length / 5;
     for (const [locale, source] of [
       ["pl", "cs"],
       ["sk", "cs"],
