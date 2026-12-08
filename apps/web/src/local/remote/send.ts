@@ -23,7 +23,14 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { failedSend, PayloadUndecodable, type SendFailure, stampOf, UnexpectedBody } from "./reply";
+import {
+  failedSend,
+  PayloadUndecodable,
+  RevisionMissing,
+  type SendFailure,
+  stampOf,
+  UnexpectedBody,
+} from "./reply";
 import { decodeStored, encodeBody } from "./wire";
 
 /** The encoded response body (`null` for 204) of one sent intent. */
@@ -46,9 +53,14 @@ const idempotency = (intent: Intent) =>
     "idempotency-key": key,
   }));
 
-/** No `If-Match` without a revision: the server answers 428, which blocks the intent visibly. */
+/** An update needs the revision it was made against; without one it is never sent. */
 const ifMatch = (intent: Intent) =>
-  intent.expectedRevision === null ? {} : { "if-match": entityTag(intent.expectedRevision) };
+  intent.expectedRevision === null
+    ? Effect.fail(RevisionMissing.make())
+    : Effect.succeed({ "if-match": entityTag(intent.expectedRevision) });
+
+const accountOf = (intent: Intent) =>
+  intent.scope._tag === "Account" ? Effect.void : Effect.fail(PayloadUndecodable.make());
 
 const recordOf = <T, E>(schema: Schema.Codec<T, E>, targetId: string | null) =>
   targetId === null ? Effect.fail(PayloadUndecodable.make()) : decodeStored(schema)(targetId);
@@ -71,11 +83,12 @@ const updateContact = Effect.fn("contacts.update")(function* (
   intent: Intent,
   targetId: string | null,
 ) {
+  const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const contactId = yield* recordOf(ContactId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["contacts.update"].payload, intent);
   const params = { workspaceId, contactId };
-  const value = yield* sent(api.contacts.update({ params, headers: ifMatch(intent), payload }));
+  const value = yield* sent(api.contacts.update({ params, headers, payload }));
   return yield* encodeBody(INTENT_SPECS["contacts.update"].value)(value);
 });
 
@@ -97,11 +110,12 @@ const editDraft = Effect.fn("documents.editDraft")(function* (
   intent: Intent,
   targetId: string | null,
 ) {
+  const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const documentId = yield* recordOf(DocumentId, targetId);
   const payload = yield* payloadOf(INTENT_SPECS["documents.editDraft"].payload, intent);
   const params = { workspaceId, documentId };
-  const value = yield* sent(api.documents.edit({ params, headers: ifMatch(intent), payload }));
+  const value = yield* sent(api.documents.edit({ params, headers, payload }));
   return yield* encodeBody(INTENT_SPECS["documents.editDraft"].value)(value);
 });
 
@@ -110,11 +124,12 @@ const discardDraft = Effect.fn("documents.discardDraft")(function* (
   intent: Intent,
   targetId: string | null,
 ) {
+  const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const documentId = yield* recordOf(DocumentId, targetId);
   yield* payloadOf(INTENT_SPECS["documents.discardDraft"].payload, intent);
   const params = { workspaceId, documentId };
-  yield* sent(api.documents.discardDraft({ params, headers: ifMatch(intent) }));
+  yield* sent(api.documents.discardDraft({ params, headers }));
   return null;
 });
 
@@ -122,10 +137,11 @@ const updateSettings = Effect.fn("workspace.updateSettings")(function* (
   api: KvitbitApiClient,
   intent: Intent,
 ) {
+  const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const payload = yield* payloadOf(INTENT_SPECS["workspace.updateSettings"].payload, intent);
   const value = yield* sent(
-    api.workspace.updateSettings({ params: { workspaceId }, headers: ifMatch(intent), payload }),
+    api.workspace.updateSettings({ params: { workspaceId }, headers, payload }),
   );
   return yield* encodeBody(INTENT_SPECS["workspace.updateSettings"].value)(value);
 });
@@ -134,10 +150,11 @@ const updateBranding = Effect.fn("branding.updateBranding")(function* (
   api: KvitbitApiClient,
   intent: Intent,
 ) {
+  const headers = yield* ifMatch(intent);
   const workspaceId = yield* workspaceOf(intent);
   const payload = yield* payloadOf(INTENT_SPECS["branding.updateBranding"].payload, intent);
   const value = yield* sent(
-    api.branding.updateBranding({ params: { workspaceId }, headers: ifMatch(intent), payload }),
+    api.branding.updateBranding({ params: { workspaceId }, headers, payload }),
   );
   return yield* encodeBody(INTENT_SPECS["branding.updateBranding"].value)(value);
 });
@@ -146,8 +163,10 @@ const updatePreferences = Effect.fn("account.updatePreferences")(function* (
   api: KvitbitApiClient,
   intent: Intent,
 ) {
+  yield* accountOf(intent);
+  const headers = yield* ifMatch(intent);
   const payload = yield* payloadOf(INTENT_SPECS["account.updatePreferences"].payload, intent);
-  const value = yield* sent(api.me.updatePreferences({ headers: ifMatch(intent), payload }));
+  const value = yield* sent(api.me.updatePreferences({ headers, payload }));
   return yield* encodeBody(INTENT_SPECS["account.updatePreferences"].value)(value);
 });
 

@@ -51,13 +51,28 @@ const withBody = (
 const parseUrl = Option.liftThrowable((path: string, base: string) => new URL(path, base));
 const decodePath = Option.liftThrowable(decodeURIComponent);
 
+/**
+ * A path as the server's router matches it: case-insensitive, repeated slashes collapsed, `;`
+ * ending the path, dot segments resolved. `None` when it does not parse.
+ */
+const routed = (path: string): Option.Option<string> => {
+  const [beforeParams = ""] = Str.split(";")(Str.toLowerCase(path));
+  return Option.map(parseUrl(Str.replaceAll(/\/+/g, "/")(beforeParams), "http://site"), (url) =>
+    Str.replaceAll(/\/+/g, "/")(url.pathname),
+  );
+};
+
 const isContractPathname = (pathname: string): boolean =>
   pathname === "/api/v1" || Str.startsWith("/api/v1/")(pathname);
 
-/** Percent-encoding cannot hide a contract path: an undecodable one counts as contract too. */
+/** Neither encoding, case nor slashes can hide a contract path; an unparsable one counts as one. */
 const isContractPath = (url: URL): boolean =>
-  isContractPathname(url.pathname) ||
-  Option.match(decodePath(url.pathname), { onNone: () => true, onSome: isContractPathname });
+  Arr.some([Option.some(url.pathname), decodePath(url.pathname)], (candidate) =>
+    Option.match(Option.flatMap(candidate, routed), {
+      onNone: () => true,
+      onSome: isContractPathname,
+    }),
+  );
 
 /**
  * The request's URL once resolved and normalised (`//host`, dot segments), when it stays on

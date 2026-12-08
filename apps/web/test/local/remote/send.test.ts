@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { UiError } from "@kvitbit/ui-port/api";
 import type { Intent, Reply } from "@kvitbit/ui-port/local";
 import type * as Schema from "effect/Schema";
-
+import { replyOf } from "../../../src/local/remote/reply";
 import {
   CONTACT,
   contactJson,
@@ -139,14 +140,29 @@ describe("LocalRemote.send routes each kind to its endpoint", () => {
     expect(result.reply).toMatchObject({ _tag: "Ok", id: USER, revision: 8 });
   });
 
-  test("an update without a revision is sent without If-Match (the server answers 428)", async () => {
+  test("an update without a revision is refused locally as a 428", async () => {
     const result = await send(
-      () => json(428)({ _tag: "PreconditionRequired" }),
+      () => json(200)(contactJson),
       update({ expectedRevision: null }),
       CONTACT,
     );
-    expect(result.calls[0]?.headers.get("if-match")).toBeNull();
-    expect(result.reply).toEqual({ _tag: "Http", status: 428, code: null, lostWorkspace: false });
+    expect(result.calls).toHaveLength(0);
+    expect(result.reply).toEqual({
+      _tag: "Http",
+      status: 428,
+      code: "local.revision_missing",
+      lostWorkspace: false,
+    });
+    expect(result.error?._tag).toBe("PreconditionRequired");
+  });
+
+  test("an Account kind outside the Account scope is undecodable", async () => {
+    const result = await send(
+      () => json(200)({}),
+      intent("account.updatePreferences")({ payload: { locale: "en" } }),
+    );
+    expect(result.reply).toMatchObject({ code: "local.payload_undecodable" });
+    expect(result.calls).toHaveLength(0);
   });
 
   test("the revision falls back to the ETag when the body has none", async () => {
@@ -286,5 +302,18 @@ describe("LocalRemote.send classifies every reply", () => {
     );
     expect(wrongScope.reply).toMatchObject({ code: "local.payload_undecodable" });
     expect(wrongScope.calls).toHaveLength(0);
+  });
+});
+
+describe("replyOf", () => {
+  test("no response is Network; a request the client could not build blocks", () => {
+    expect(replyOf(UiError.offline)).toEqual({ _tag: "Network" });
+    expect(replyOf(UiError.timeout)).toEqual({ _tag: "Network" });
+    expect(replyOf(UiError.unexpected())).toEqual({
+      _tag: "Http",
+      status: 422,
+      code: "local.request_unsendable",
+      lostWorkspace: false,
+    });
   });
 });
