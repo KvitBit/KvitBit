@@ -2459,7 +2459,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "35bb1510e6f4c77e313500a0efd098fa6e8ecfc4aecd05719ab5f3f5fdb7f1e7"
+          "sha256": "8c633fab031907b650e0232458a0b3d6f58e33758a9c18820fa97239b1b13e37"
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
@@ -2587,7 +2587,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "35bb1510e6f4c77e313500a0efd098fa6e8ecfc4aecd05719ab5f3f5fdb7f1e7"
+          "sha256": "8c633fab031907b650e0232458a0b3d6f58e33758a9c18820fa97239b1b13e37"
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",

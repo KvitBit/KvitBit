@@ -298,6 +298,62 @@
   mask-size: contain;
 }
 
+/* Command palette: a native modal <dialog> in the top layer; tokens only, so every theme works. */
+.kb-palette {
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 96px));
+  margin: max(64px, 12vh) auto auto;
+  padding: 0;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--kb-shape-panel);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: 0 24px 48px -16px color-mix(in srgb, var(--md-sys-color-shadow) 45%, transparent);
+  overflow: hidden;
+}
+
+.kb-palette:modal {
+  display: flex;
+  flex-direction: column;
+  /* Scroll gestures inside the palette never chain to the page behind it. */
+  overscroll-behavior: contain;
+}
+
+.kb-palette::backdrop {
+  background: color-mix(in srgb, var(--md-sys-color-scrim) 45%, transparent);
+  /* ::backdrop is no scroll container, so it needs overflow for overscroll-behavior to apply. */
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.kb-palette mark {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .kb-palette {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    margin-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kb-palette:modal {
+    animation: kb-palette-in 140ms ease-out;
+  }
+
+  @keyframes kb-palette-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px) scale(0.98);
+    }
+  }
+}
+
 @layer utilities {
   :where(tr, [data-entity-row]):has([data-row-primary]) {
     cursor: pointer;

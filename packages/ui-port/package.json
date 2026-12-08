@@ -10,6 +10,7 @@
     "./i18n": "./src/i18n/index.ts",
     "./format": "./src/format/index.ts",
     "./api": "./src/api/index.ts",
+    "./commands": "./src/commands/index.ts",
     "./api/transport": "./src/api/transport/index.ts",
     "./local": "./src/local/index.ts",
     "./view-models": "./src/view-models/index.ts"
@@ -20,6 +21,7 @@
     "test": "bun test --pass-with-no-tests",
     "test:suite": ":",
     "test:api": "bun test test/api",
+    "test:commands": "bun test test/commands",
     "test:i18n": "bun test test/format test/i18n",
     "test:style": "bun test test/style",
     "test:theme": "bun test test/theme",
@@ -34,6 +36,7 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "effect": "4.2.0",
+    "fuzzysort": "4.0.2",
     "simple-icons": "16.38.1",
     "tailwind-merge": "3.7.1"
   }

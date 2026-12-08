@@ -147,6 +147,15 @@ const pickWorkspace = async (page: Page, name: string, slug: string) => {
   await switcherOn(page, name);
 };
 
+const pickWorkspaceFromPalette = async (page: Page, name: string, slug: string) => {
+  const dialog = page.getByRole("dialog", { name: "Command palette" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("option", { name: `Switch to ${name}` }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL((url) => url.pathname === `/w/${slug}`);
+  await switcherOn(page, name);
+};
+
 const teamTable = (page: Page, caption: string) => page.getByRole("table", { name: caption });
 
 const rowFor = (table: Locator, email: string) => table.getByRole("row").filter({ hasText: email });
@@ -282,12 +291,11 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
         await switcher.click();
         await pickWorkspace(ownerPage, ws1Name, ws1);
 
-        await expect(ownerPage.locator("ui-menu:defined")).toBeAttached();
         await ownerPage.keyboard.press("ControlOrMeta+k");
-        await pickWorkspace(ownerPage, ws2Name, ws2);
+        await pickWorkspaceFromPalette(ownerPage, ws2Name, ws2);
 
         await ownerPage.keyboard.press("ControlOrMeta+k");
-        await pickWorkspace(ownerPage, ws1Name, ws1);
+        await pickWorkspaceFromPalette(ownerPage, ws1Name, ws1);
       });
 
       let adminInvite: Invite | undefined;

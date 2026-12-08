@@ -16,8 +16,6 @@ import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
 import { ActionButton, Button, LinkButton } from "../ui/kit.etsx";
 import {
-  ariaKeyshortcuts,
-  formatShortcut,
   SyncToasts,
   UiButton,
   UiMenu,
@@ -35,6 +33,7 @@ import type { Intent } from "./intent";
 import { NotificationBell, SystemNoticeBar } from "./notifications.etsx";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
+import { PaletteDialog, PaletteTrigger } from "./palette/view.etsx";
 import { CompactPrefs } from "./prefs-controls.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
@@ -287,7 +286,6 @@ const Switcher = ({ model, ctx, send }: ChromeProps): ShellMarkup => {
           look="menuTrigger"
           aria-expanded={String(model.switcherOpen)}
           aria-haspopup="menu"
-          aria-keyshortcuts={ariaKeyshortcuts("mod+k")}
           data-testid="workspace-switcher"
         >
           <span class="flex flex-col gap-0">
@@ -296,8 +294,7 @@ const Switcher = ({ model, ctx, send }: ChromeProps): ShellMarkup => {
             </span>
             <strong>{current?.name ?? "…"}</strong>
           </span>
-          <span class="inline-flex flex-none items-center gap-1.5 text-on-surface-variant">
-            <kbd class={ui.kbd}>{formatShortcut("mod+k")}</kbd>
+          <span class="inline-flex flex-none items-center text-on-surface-variant">
             <Icon name="chevron" />
           </span>
         </ActionButton>
@@ -385,11 +382,28 @@ const PageOrSplash = ({
       handle={handle}
       ctx={ctx}
       path={model.path}
+      refresh={model.pageRefresh}
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
   ) : (
     <RouteSkeleton ctx={ctx} />
   );
+
+/** Share links take the shortcut only; signed-in pages get the labelled trigger. */
+const publicTrigger = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+): ReadonlyArray<ShellMarkup> =>
+  ctx.route._tag === "Share"
+    ? []
+    : [
+        <PaletteTrigger
+          locale={ctx.locale}
+          send={send}
+          look={model.session._tag === "SignedIn" ? "compact" : "subtle"}
+        />,
+      ];
 
 const PublicChrome = ({
   model,
@@ -415,6 +429,7 @@ const PublicChrome = ({
         </a>
         <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
           {[
+            ...publicTrigger(model, ctx, send),
             <CompactPrefs
               t={tr(ctx)}
               prefs={ctx.prefs}
@@ -551,6 +566,7 @@ const WorkspaceChrome = ({
           <Breadcrumbs ctx={ctx} />
         </span>
         <span class="flex items-center gap-1.5">
+          <PaletteTrigger locale={ctx.locale} send={send} look="compact" />
           <SyncIndicator model={model} ctx={ctx} send={send} />
           <NotificationBell model={model} ctx={ctx} send={send} />
           <CompactPrefs
@@ -604,6 +620,7 @@ export const Shell = ({
       {model.session._tag === "SignedIn" && <SystemNoticeBar model={model} ctx={ctx} send={send} />}
       <SignOutConsent model={model} ctx={ctx} send={send} />
       {chrome}
+      <PaletteDialog model={model} send={send} />
       <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>
   );

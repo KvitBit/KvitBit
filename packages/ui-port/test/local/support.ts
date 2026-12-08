@@ -83,6 +83,13 @@ const serverPut = (server: Server, id: string, name: string) => {
   record(server, id, "upsert", revision);
 };
 
+/** A server-side delete: the feed carries a tombstone. */
+const serverDelete = (server: Server, id: string) => {
+  const revision = (server.contacts.get(id)?.revision ?? 0) + 1;
+  server.contacts.delete(id);
+  record(server, id, "delete", revision);
+};
+
 const http = (status: number, code: string | null = null): Reply => ({
   _tag: "Http",
   status,
@@ -249,4 +256,4 @@ export const setup = (options: { readonly locksAvailable: boolean } = { locksAva
 
 export const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
-export const Fake = { contactBody, serverPut, openTab } as const;
+export const Fake = { contactBody, serverPut, serverDelete, openTab } as const;

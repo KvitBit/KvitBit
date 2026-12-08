@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 import { Failure } from "./api";
 import { InitialPageData } from "./initial-data";
 import { Intent, PendingNavigation } from "./intent";
+import { PALETTE_MESSAGE_FIELDS, PaletteState } from "./palette/schema";
 import { Prefs } from "./prefs";
 import * as Remote from "./remote";
 import { SessionState } from "./session";
@@ -98,6 +99,9 @@ export const Model = Schema.Struct({
   nextToastId: Schema.Int,
   notifications: NotificationsState,
   sync: SyncState,
+  palette: PaletteState,
+  /** Bumped after a palette command changes data, so the mounted page remounts and reloads. */
+  pageRefresh: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -127,7 +131,6 @@ export const Message = UiSchema.TaggedEnum({
   ChangedDate: { today: Schema.String },
   ToggledSwitcher: {},
   ClosedSwitcher: {},
-  PressedSwitcherShortcut: {},
   ClickedSignOut: {},
   CompletedSignOut: {},
   DismissedToast: { id: Schema.Int },
@@ -157,5 +160,6 @@ export const Message = UiSchema.TaggedEnum({
   BlockedSignOut: { count: Schema.Int },
   ConfirmedDiscardSignOut: {},
   CancelledSignOut: {},
+  ...PALETTE_MESSAGE_FIELDS,
 });
 export type Message = typeof Message.Type;
