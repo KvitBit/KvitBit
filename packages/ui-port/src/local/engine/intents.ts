@@ -121,7 +121,9 @@ const collides = (
 const guard = Effect.fn("LocalEngine.guard")(function* (engine: Engine, call: OnlineCall) {
   const touched = touchedAggregates(call);
   if (touched.aggregates.length === 0) return;
-  const scopes = yield* EngineContext.userScopes(engine);
+  const scopes = yield* EngineContext.userScopes(engine).pipe(
+    Effect.mapError(() => UiError.pendingSync),
+  );
   for (const scope of scopes) {
     const rows = yield* openStorage(engine, scope).pipe(
       Effect.flatMap((storage) => storage.readOutbox),

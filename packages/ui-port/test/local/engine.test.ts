@@ -274,6 +274,31 @@ describe("fail closed", () => {
     expect(Exit.isSuccess(result.read)).toBe(true);
   });
 
+  test("an unreadable outbox refuses sign-out and the online guard instead of reading as empty", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* Ref.set(origin.available, false);
+        const signedOut = yield* Effect.exit(tab.session.signOut("keepUnsynced"));
+        const guarded = yield* Effect.exit(
+          LocalEngine.guard(tab.engine, {
+            group: "contacts",
+            endpoint: "archive",
+            method: "POST",
+            request: { params: { workspaceId: WS, contactId: "c-1" } },
+          }),
+        );
+        const databases = yield* Ref.get(origin.databases);
+        return { signedOut, guarded, databases: databases.size };
+      }),
+    );
+    expect(Exit.isFailure(result.signedOut)).toBe(true);
+    expect(Exit.isFailure(result.guarded)).toBe(true);
+    expect(result.databases).toBe(1);
+  });
+
   test("site refuses contract writes and allows contract downloads", async () => {
     const result = await run(
       Effect.gen(function* () {

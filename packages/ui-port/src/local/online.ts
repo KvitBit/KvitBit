@@ -6,10 +6,8 @@
 
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import type { CachedCollection } from "./schema";
@@ -84,40 +82,37 @@ interface Scan {
   readonly aggregates: Array<string>;
 }
 
-const scanEntry = (scan: Scan, key: string, value: Schema.Json, depth: number): void => {
-  if (Predicate.isString(value)) {
-    if (key === "workspaceId") scan.workspaceIds.push(value);
-    const toKey = ID_KEYS.get(key);
-    if (toKey !== undefined) scan.aggregates.push(toKey(value));
-    return;
-  }
-  scanValue(scan, value, depth + 1);
+/** What a refinement narrows to. */
+type Guarded<G> = G extends Predicate.Refinement<infer _A, infer T> ? T : never;
+/** A non-array object of the request: a payload struct, params, or a decoded domain value. */
+type Node = Guarded<typeof Predicate.isReadonlyObject>;
+
+const record = (scan: Scan, key: string, value: string): void => {
+  if (key === "workspaceId") scan.workspaceIds.push(value);
+  const toKey = ID_KEYS.get(key);
+  if (toKey !== undefined) scan.aggregates.push(toKey(value));
 };
 
-const isJsonArray = Schema.is(Schema.Array(Schema.Json));
-
-const scanValue = (scan: Scan, value: Schema.Json, depth: number): void => {
-  if (depth > MAX_SCAN_DEPTH || value === null) return;
-  if (Predicate.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return;
-  if (isJsonArray(value)) {
-    for (const item of value) scanValue(scan, item, depth + 1);
-    return;
-  }
-  for (const [key, entry] of Rec.toEntries(value)) scanEntry(scan, key, entry, depth);
+/** The objects directly inside an entry: itself, or the objects of an array (one level). */
+const childNodes = (entry: Node[string]): ReadonlyArray<Node> => {
+  if (Predicate.isReadonlyObject(entry)) return [entry];
+  return Arr.isArray(entry) ? Arr.filter(entry, Predicate.isReadonlyObject) : [];
 };
 
-/** The request as JSON; a multipart body (files) is not JSON, so then only its params count. */
-const decodeRequest = Schema.decodeUnknownOption(Schema.Json);
-const decodeParams = Schema.decodeUnknownOption(
-  Schema.Struct({ params: Schema.optional(Schema.Json) }),
-);
-const requestJson = (request: OnlineCall["request"]): Schema.Json =>
-  Option.getOrElse(decodeRequest(request), () =>
-    Option.match(decodeParams(request), {
-      onNone: () => null,
-      onSome: (decoded) => decoded.params ?? null,
-    }),
-  );
+/**
+ * Walks the request as the page passed it (decoded values such as `BigDecimal` included, so a
+ * JSON decode cannot drop a branch), collecting string ids under the known keys.
+ */
+const scanNode = (scan: Scan, node: Node, depth: number): void => {
+  if (depth > MAX_SCAN_DEPTH) return;
+  for (const [key, entry] of Rec.toEntries(node)) {
+    if (Predicate.isString(entry)) record(scan, key, entry);
+    for (const child of childNodes(entry)) scanNode(scan, child, depth + 1);
+  }
+};
+
+const requestNode = (request: OnlineCall["request"]): Node =>
+  Predicate.isReadonlyObject(request) ? request : {};
 
 /** Read-only POSTs (previews render without writing). */
 const isReadOnly = (call: OnlineCall): boolean =>
@@ -133,7 +128,7 @@ export const touchedAggregates = (call: OnlineCall): Touched => {
   if (isReadOnly(call)) return NOTHING;
   if (call.group === "me") return { workspaceId: null, aggregates: [aggregateKey.account] };
   const scan: Scan = { workspaceIds: [], aggregates: [] };
-  scanValue(scan, requestJson(call.request), 0);
+  scanNode(scan, requestNode(call.request), 0);
   const workspaces = Arr.dedupe(scan.workspaceIds);
   return {
     workspaceId: workspaces.length === 1 ? (workspaces[0] ?? null) : null,

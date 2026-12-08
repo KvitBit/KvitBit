@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 
 import {
@@ -193,6 +194,21 @@ describe("touchedAggregates (fail closed)", () => {
     expect(
       touchedAggregates({ group: "me", endpoint: "update", method: "PATCH", request: {} }),
     ).toEqual({ workspaceId: null, aggregates: ["account"] });
+  });
+
+  test("decoded domain values in the payload do not hide its ids", () => {
+    const touched = touchedAggregates({
+      group: "documents",
+      endpoint: "issueFromInput",
+      method: "POST",
+      request: {
+        params: { workspaceId: WS },
+        payload: {
+          input: { contact: "c-7", lines: [{ amount: BigDecimal.fromNumberUnsafe(1.5) }] },
+        },
+      },
+    });
+    expect(touched.aggregates).toEqual(["workspace", "contact:c-7"]);
   });
 
   test("a multipart body still guards the ids in its params", () => {

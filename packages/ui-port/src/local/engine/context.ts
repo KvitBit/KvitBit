@@ -26,7 +26,7 @@ import type {
   StorageError,
   StoreNotice,
 } from "../ports";
-import { databaseName, type Intent, type StorageScope } from "../schema";
+import { databaseName, type StorageScope } from "../schema";
 import type { LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
 
@@ -118,23 +118,18 @@ const publish = Effect.fn("LocalEngine.publish")(function* (engine: Engine, chan
 
 const userScopes = Effect.fn("LocalEngine.userScopes")(function* (engine: Engine) {
   const user = yield* Ref.get(engine.user);
-  if (Option.isNone(user)) return [];
-  const scopes = yield* engine.persistence.scopes.pipe(
-    Effect.orElseSucceed((): ReadonlyArray<StorageScope> => []),
-  );
+  if (Option.isNone(user)) return Arr.empty<StorageScope>();
+  // fail closed: a listing error must not read as "no scopes" (sign-out, the online guard)
+  const scopes = yield* engine.persistence.scopes;
   return Arr.filter(scopes, (scope) => scope.userId === user.value);
 });
 
-/** Every intent of the signed-in user, across scopes; unreadable scopes count as empty. */
+/** Every intent of the signed-in user, across scopes; an unreadable scope fails the whole read. */
 const allIntents = Effect.fn("LocalEngine.allIntents")(function* (engine: Engine) {
   const scopes = yield* userScopes(engine);
   const rows = yield* Effect.forEach(
     scopes,
-    (scope) =>
-      openStorage(engine, scope).pipe(
-        Effect.flatMap((storage) => storage.readOutbox),
-        Effect.orElseSucceed((): ReadonlyArray<Intent> => []),
-      ),
+    (scope) => openStorage(engine, scope).pipe(Effect.flatMap((storage) => storage.readOutbox)),
     { concurrency: 4 },
   );
   return Arr.flatten(rows);
@@ -146,8 +141,11 @@ const syncMode = (engine: Engine) =>
     return engine.coordination.locksAvailable ? "queueing" : "readThrough";
   });
 
+/** Recomputes the shell status; an unreadable outbox keeps the last counts. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
-  const intents = yield* allIntents(engine);
+  const read = yield* Effect.option(allIntents(engine));
+  if (Option.isNone(read)) return;
+  const intents = read.value;
   const status: SyncStatus = {
     mode: yield* syncMode(engine),
     unsynced: intents.length,

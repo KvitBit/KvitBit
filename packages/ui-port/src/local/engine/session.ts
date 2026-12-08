@@ -64,13 +64,20 @@ const activate = Effect.fn("LocalEngine.activate")(function* (engine: Engine, us
     concurrency: 1,
     discard: true,
   });
-  const own = yield* userScopes(engine);
+  const own = yield* userScopes(engine).pipe(
+    Effect.orElseSucceed((): ReadonlyArray<StorageScope> => []),
+  );
   yield* Effect.forEach(own, (scope) => resume(engine, scope), { concurrency: 1, discard: true });
   yield* refreshStatus(engine);
   yield* Effect.forkIn(drainAll(engine), engine.fibers);
 });
 
-const unsynced = (engine: Engine) => Effect.map(allIntents(engine), (rows) => rows.length);
+/** Fails when any outbox is unreadable: sign-out must not take that for "nothing unsynced". */
+const unsynced = (engine: Engine) =>
+  Effect.mapBoth(allIntents(engine), {
+    onSuccess: (rows) => rows.length,
+    onFailure: storageFailure,
+  });
 
 /** Tells other tabs the session ended; the notice names the account database only. */
 const noticeSession = (engine: Engine, userId: string) =>
@@ -93,7 +100,7 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
     return yield* Effect.fail<UnsyncedIntents>({ _tag: "UnsyncedIntents", count });
   }
   const user = yield* Ref.get(engine.user);
-  const scopes = yield* userScopes(engine);
+  const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
   yield* Effect.forEach(scopes, (scope) => engine.persistence.drop(scope), {
     concurrency: 1,
     discard: true,
@@ -136,7 +143,7 @@ const toJson = Schema.decodeUnknownEffect(Schema.Json);
 
 /** Every intent, encoded, so the user can keep a copy before discarding (ADR-0014 "Sign-out"). */
 const exportIntents = (engine: Engine) =>
-  Effect.flatMap(allIntents(engine), (rows) =>
+  Effect.flatMap(Effect.mapError(allIntents(engine), storageFailure), (rows) =>
     Effect.forEach(rows, (intent) => Effect.flatMap(encodeIntent(intent), toJson), {
       concurrency: 1,
     }).pipe(Effect.mapError(() => UiError.unexpected())),
