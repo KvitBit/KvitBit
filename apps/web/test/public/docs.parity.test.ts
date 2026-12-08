@@ -13,6 +13,7 @@ import {
   parseInline,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { href, routeFromPath } from "../../src/app/routing";
 import { anonymous, renderPath } from "../support";
@@ -49,7 +50,7 @@ const sectionIds = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<string> =>
     block._tag === "Section" ? [block.id, ...sectionIds(block.blocks)] : [],
   );
 
-const mainOpen = /<main\b[^>]*>/;
+const articleOpen = /<article\b[^>]*>/;
 const anyTag = /<[^>]*>/g;
 const whitespace = /\s+/g;
 // `&amp;` last, so an escaped entity such as `&amp;lt;` decodes once.
@@ -64,11 +65,11 @@ const entities: ReadonlyArray<readonly [string, string]> = [
 
 const squash = (text: string): string => Str.trim(Str.replace(whitespace, " ")(text));
 
-/** Visible text of `<main>`: tags dropped, entities decoded, whitespace collapsed. */
-const mainText = (html: string): string => {
-  const [, afterOpen = ""] = Str.split(html, mainOpen);
-  const [main = ""] = Str.split(afterOpen, "</main>");
-  const text = Str.replace(anyTag, "")(main);
+/** Visible text of the doc `<article>` (no sidebar): tags dropped, entities decoded. */
+const articleText = (html: string): string => {
+  const [, afterOpen = ""] = Str.split(html, articleOpen);
+  const [article = ""] = Str.split(afterOpen, "</article>");
+  const text = Str.replace(anyTag, "")(article);
   return squash(
     Arr.reduce(entities, text, (decoded, [entity, char]) => Str.replaceAll(entity, char)(decoded)),
   );
@@ -93,11 +94,15 @@ describe("developer docs parity", () => {
   for (const page of DEVELOPER_DOCS) {
     test(`${page.path} renders every block text, anchor and link of the page`, async () => {
       const { html, title } = await render(page);
-      const text = mainText(html);
+      const text = articleText(html);
       expect(title).toContain(page.title);
       expect(html).toContain(`>${Bun.escapeHTML(page.title)}</h1>`);
+      // Source order: a dropped block cannot hide behind the same text elsewhere on the page.
+      let from = 0;
       for (const source of [page.description, ...blockTexts(page.blocks)]) {
-        expect(text).toContain(squash(plain(source)));
+        const at = Str.indexOf(squash(plain(source)))(Str.slice(from)(text));
+        expect({ source, found: Option.isSome(at) }).toEqual({ source, found: true });
+        from += Option.getOrElse(at, () => 0);
         for (const target of links(source)) {
           expect(html).toContain(`href="${Bun.escapeHTML(target)}"`);
         }

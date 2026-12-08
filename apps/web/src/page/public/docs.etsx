@@ -47,15 +47,15 @@ const SectionLinks = ({
   </ul>
 );
 
-// Narrow screens get one scrollable row of pages above the content; wide screens a sticky column.
-const pageItem = `${ui.navItem} whitespace-nowrap @[900px]:whitespace-normal`;
+// Narrow screens get the pages as wrapping links above the content; wide screens a sticky column.
+const pageItem = ui.navItem;
 
 const PageLink = ({ page, current }: { readonly page: DocPage; readonly current: DocPage }) => (
-  <li class="shrink-0">
+  <li>
     <a class={pageItem} href={page.path} aria-current={page.id === current.id ? "page" : undefined}>
       {page.navTitle}
     </a>
-    {page.id === current.id && (
+    {page.id === current.id && pageSections(page).length > 0 && (
       <SectionLinks
         sections={pageSections(page)}
         class="mt-1 hidden space-y-0.5 border-l border-outline-variant pl-2 @[900px]:block"
@@ -67,13 +67,13 @@ const PageLink = ({ page, current }: { readonly page: DocPage; readonly current:
 const Sidebar = ({ current }: { readonly current: DocPage }): Markup => (
   <nav
     aria-label="Developer docs"
-    class="min-w-0 @[900px]:sticky @[900px]:top-4 @[900px]:max-h-[calc(100dvh-2rem)] @[900px]:self-start @[900px]:overflow-y-auto"
+    class="min-w-0 @[900px]:-mx-1 @[900px]:px-1 @[900px]:sticky @[900px]:top-4 @[900px]:max-h-[calc(100dvh-2rem)] @[900px]:self-start @[900px]:overflow-y-auto"
   >
-    <ul class="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 @[900px]:mx-0 @[900px]:flex-col @[900px]:overflow-visible @[900px]:px-0">
+    <ul class="flex flex-wrap gap-1 @[900px]:flex-col @[900px]:flex-nowrap">
       {Arr.map(DEVELOPER_DOCS, (page) => (
         <PageLink page={page} current={current} />
       ))}
-      <li class="shrink-0 @[900px]:mt-2 @[900px]:border-t @[900px]:border-outline-variant @[900px]:pt-2">
+      <li class="border-l border-outline-variant pl-1 @[900px]:mt-2 @[900px]:border-t @[900px]:border-l-0 @[900px]:pt-2 @[900px]:pl-0">
         <a class={pageItem} href={API_REFERENCE_PATH}>
           API reference
         </a>
@@ -93,7 +93,8 @@ const view = (model: typeof Model.Type, _ctx: PageContext): Markup => {
   const page = DOC_PAGES[model.page];
   const sections = pageSections(page);
   return (
-    <div class="@container mx-auto w-full max-w-6xl px-4 py-8 @[768px]:px-8">
+    // Doc content is English in every locale.
+    <div class="@container mx-auto w-full max-w-6xl px-4 py-8 @[768px]:px-8" lang="en">
       <div class="grid gap-6 @[900px]:grid-cols-[13rem_minmax(0,1fr)] @[900px]:gap-10">
         <Sidebar current={page} />
         <article class="min-w-0 max-w-3xl space-y-6 leading-relaxed">

@@ -272,6 +272,8 @@ describe("Error pages (Screen 03)", () => {
   });
 });
 
+const englishWrapper = /<div [^>]*lang="en"[^>]*>/;
+
 describe("Developer docs", () => {
   // Block-level content parity lives in docs.parity.test.ts.
   test("render every registry page in English for any locale and session", async () => {
@@ -285,6 +287,7 @@ describe("Developer docs", () => {
         expect(title).toBe(`${page.title} · Kvitbit`);
         expect(Str.split(html, "<h1")).toHaveLength(2);
         expect(html).toContain('<nav aria-label="Developer docs"');
+        expect(html).toMatch(englishWrapper);
       }
     }
   });

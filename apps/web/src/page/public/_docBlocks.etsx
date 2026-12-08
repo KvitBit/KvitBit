@@ -12,7 +12,7 @@ import { CodeBlock } from "./_shared.etsx";
 
 const inlineCode = cn(ui.mono, "rounded-badge bg-surface-container px-1");
 /** Prose links stay distinguishable without color: the base style removes underlines. */
-export const docLink = "underline decoration-outline hover:decoration-on-surface";
+export const docLink = "underline decoration-current";
 
 const inlinePart = (part: DocInline): Markup | string => {
   switch (part._tag) {
@@ -122,12 +122,12 @@ const TableBlock = ({
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
   readonly label: string;
 }): Markup => (
-  <section
+  <div
     class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest"
-    aria-label={label}
     {...{ tabindex: "0" }}
   >
     <table class="w-full border-collapse text-sm">
+      <caption class="sr-only">{label}</caption>
       <thead>
         <tr>
           {Arr.map(columns, (column) => (
@@ -153,7 +153,7 @@ const TableBlock = ({
         ))}
       </tbody>
     </table>
-  </section>
+  </div>
 );
 
 const Callout = ({
@@ -163,10 +163,13 @@ const Callout = ({
   readonly tone: "note" | "warning";
   readonly text: string;
 }): Markup => (
-  <aside class={cn(bannerVariants({ tone: tone === "note" ? "info" : "error" }), "block")}>
+  <div
+    class={cn(bannerVariants({ tone: tone === "note" ? "info" : "error" }), "block")}
+    role="note"
+  >
     <strong>{tone === "note" ? "Note: " : "Warning: "}</strong>
     {docText(text)}
-  </aside>
+  </div>
 );
 
 const Block = ({
