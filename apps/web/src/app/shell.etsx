@@ -422,7 +422,7 @@ const PublicChrome = ({
       : "/";
   return (
     <div class="@container flex min-h-dvh flex-col" data-slot="public">
-      <header class="@container flex items-center justify-between gap-2 border-b border-outline-variant [--kb-gutter:0.75rem] pt-[calc(0.75rem+var(--kb-inset-top))] pr-[calc(var(--kb-gutter)+var(--kb-inset-right))] pb-3 pl-[calc(var(--kb-gutter)+var(--kb-inset-left))] @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
+      <header class="@container relative flex items-center justify-between gap-2 border-b border-outline-variant [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
         <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
           <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
             <Mark size={22} />
@@ -494,7 +494,7 @@ const PublicChrome = ({
       </main>
       <footer
         class={
-          "flex flex-wrap justify-between gap-4 border-t border-outline-variant [--kb-gutter:1rem] pt-3 pr-[calc(var(--kb-gutter)+var(--kb-inset-right))] pb-[calc(0.75rem+var(--kb-inset-bottom))] pl-[calc(var(--kb-gutter)+var(--kb-inset-left))] text-xs text-on-surface-variant @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-5 @[768px]:pb-[calc(1.25rem+var(--kb-inset-bottom))] [&_a]:text-inherit"
+          "flex flex-wrap justify-between gap-4 border-t border-outline-variant [--kb-gutter:1rem] px-safe pt-3 pb-[calc(0.75rem+var(--kb-inset-bottom))] text-xs text-on-surface-variant @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-5 @[768px]:pb-[calc(1.25rem+var(--kb-inset-bottom))] [&_a]:text-inherit"
         }
       >
         <span class={ui.row}>
@@ -566,7 +566,7 @@ const WorkspaceChrome = ({
     </aside>
     {/* From 901px the sidebar owns the left edge, so this column drops the left inset. */}
     <div class="@container flex min-w-0 flex-col [--kb-column-inset-left:var(--kb-inset-left)] min-[901px]:[--kb-column-inset-left:0px]">
-      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:1rem] pt-[calc(0.625rem+var(--kb-inset-top))] pr-[calc(var(--kb-gutter)+var(--kb-inset-right))] pb-2.5 pl-[calc(var(--kb-gutter)+var(--kb-column-inset-left))] backdrop-blur-sm @[768px]:[--kb-gutter:1.75rem]">
+      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:1rem] px-safe pt-[calc(0.625rem+var(--kb-inset-top))] pb-2.5 backdrop-blur-sm @[768px]:[--kb-gutter:1.75rem]">
         <span class="flex min-w-0 items-center gap-2.5">
           <span class="inline-flex flex-none min-[901px]:hidden">
             <Mark size={22} />

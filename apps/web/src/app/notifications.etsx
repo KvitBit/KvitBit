@@ -44,7 +44,7 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
             key={key}
             class={cn(
               // The bar renders above the chrome at the document top, so its first notice clears the top inset.
-              "flex items-center justify-between gap-3 [--kb-gutter:1rem] py-2 pr-[calc(var(--kb-gutter)+var(--kb-inset-right))] pl-[calc(var(--kb-gutter)+var(--kb-inset-left))] text-sm first:pt-[calc(0.5rem+var(--kb-inset-top))] @[768px]:[--kb-gutter:1.75rem]",
+              "flex items-center justify-between gap-3 [--kb-gutter:1rem] px-safe py-2 text-sm first:pt-[calc(0.5rem+var(--kb-inset-top))] @[768px]:[--kb-gutter:1.75rem]",
               NOTICE_TONE[notice.severity],
             )}
             role={notice.severity === "critical" ? "alert" : "status"}
@@ -186,6 +186,7 @@ export const NotificationBell = ({ model, ctx, send }: Props): Markup => {
   const count = model.notifications.unread;
   const badge = ViewModels.unreadBadge(count);
   return (
+    // Below 640px the inbox anchors to the positioned header and spans its padded width.
     <div class="relative max-sm:static" data-slot="notification-bell">
       <UiButton onAction={send(Message.ToggledInbox())}>
         <ActionButton

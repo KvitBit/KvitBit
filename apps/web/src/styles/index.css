@@ -96,6 +96,15 @@
   --font-mono: var(--kb-font-mono);
 }
 
+/*
+ * Side padding for full-bleed chrome: --kb-gutter plus the side insets. Inside the workspace
+ * content column the left inset is --kb-column-inset-left (0px once the sidebar shows).
+ */
+@utility px-safe {
+  padding-right: calc(var(--kb-gutter, 0px) + var(--kb-inset-right));
+  padding-left: calc(var(--kb-gutter, 0px) + var(--kb-column-inset-left, var(--kb-inset-left)));
+}
+
 @layer base {
   /* index.html sets viewport-fit=cover, so chrome and overlays must pad by these insets. */
   :root {

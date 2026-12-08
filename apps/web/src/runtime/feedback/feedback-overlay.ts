@@ -335,16 +335,32 @@ const layoutHighlight = (
   highlightTag.textContent = hovered.localName;
 };
 
+interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** The 30px pin marker centres on its attachment's top-right corner, clamped inside `safe`. */
+export const markerOrigin = ({
+  box,
+  safe,
+}: {
+  readonly box: Pick<Edges, "right" | "top">;
+  readonly safe: Edges;
+}) => ({
+  x: clamp(box.right - 15, safe.left, safe.right - 30),
+  y: clamp(box.top - 15, safe.top, safe.bottom - 30),
+});
+
 const layoutMarker = ({ attachments, marker }: Draft, safe: DOMRect) => {
   const first = attachments[0];
   const box = first === undefined ? undefined : anchorRect(first);
   marker.hidden = box === undefined;
   if (box !== undefined) {
-    place(
-      marker,
-      clamp(box.right - 15, safe.left, safe.right - 30),
-      clamp(box.top - 15, safe.top, safe.bottom - 30),
-    );
+    const { x, y } = markerOrigin({ box, safe });
+    place(marker, x, y);
   }
 };
 
@@ -359,13 +375,6 @@ const layoutAreaSelection = (
   areaSelection.style.height = px(rect.height);
   areaSize.textContent = `${rect.width} × ${rect.height}`;
 };
-
-interface Edges {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
 
 /** Below the anchor when it fits, else above it; clamped inside `safe`, top-left winning. */
 export const composerOrigin = ({

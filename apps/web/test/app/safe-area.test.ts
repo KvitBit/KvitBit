@@ -15,7 +15,7 @@ import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.e
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
 import { init } from "../../src/main.etsx";
-import { composerOrigin } from "../../src/runtime/feedback/feedback-overlay";
+import { composerOrigin, markerOrigin } from "../../src/runtime/feedback/feedback-overlay";
 import type { Markup } from "../../src/ui/html";
 import { Dialog } from "../../src/ui/kit.etsx";
 import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
@@ -37,7 +37,6 @@ const positioned = /(?:^|[\s:])(?:fixed|sticky)(?=\s|$)/;
 const quoted = /"([^"\n]*)"/g;
 const insetAware = /--kb-inset-|--kb-below-header/;
 
-/** Class tokens of the first rendered tag containing `marker`. */
 /** The first rendered opening tag containing `marker`, or "". */
 const tagOf = (html: string, marker: string) =>
   Option.getOrElse(
@@ -45,6 +44,7 @@ const tagOf = (html: string, marker: string) =>
     () => "",
   );
 
+/** Class tokens of the first rendered tag containing `marker`. */
 const classOf = (html: string, marker: string): ReadonlyArray<string> => {
   const value = classAttribute.exec(tagOf(html, marker))?.[1];
   return value === undefined ? [] : Str.split(value, whitespace);
@@ -69,6 +69,17 @@ describe("safe-area tokens and rules", () => {
     expect(css).toContain("--kb-below-header: calc(3.75rem + var(--kb-inset-top));");
     expect(css).toContain("scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);");
     expect(css).toContain("scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));");
+  });
+
+  test("px-safe adds the side insets to the gutter, using the column inset on the left", async () => {
+    const [utility = ""] = blocks(
+      withoutComments(await read("styles/index.css")),
+      /@utility px-safe \{([^}]*)\}/g,
+    );
+    expect(utility).toContain("padding-right: calc(var(--kb-gutter, 0px) + var(--kb-inset-right))");
+    expect(utility).toContain(
+      "padding-left: calc(var(--kb-gutter, 0px) + var(--kb-column-inset-left, var(--kb-inset-left)))",
+    );
   });
 
   test("the command palette sits inside the insets at every width", async () => {
@@ -108,6 +119,28 @@ describe("safe-area tokens and rules", () => {
     const [composer = ""] = blocks(css, /\.composer \{([^}]*)\}/g);
     expect(composer).toContain("calc(100vw - var(--safe-left) - var(--safe-right))");
     expect(composer).toContain("calc(100dvh - var(--safe-top) - var(--safe-bottom))");
+  });
+});
+
+describe("markerOrigin", () => {
+  test("keeps the 30px pin inside a landscape notch safe box for every box corner on the grid", () => {
+    const safe = { left: 59, top: 12, right: 844 - 59, bottom: 390 - 21 };
+    for (const right of Arr.makeBy(41, (i) => -100 + i * 25)) {
+      for (const top of Arr.makeBy(25, (i) => -100 + i * 25)) {
+        const { x, y } = markerOrigin({ box: { right, top }, safe });
+        expect(x).toBeGreaterThanOrEqual(safe.left);
+        expect(x + 30).toBeLessThanOrEqual(safe.right);
+        expect(y).toBeGreaterThanOrEqual(safe.top);
+        expect(y + 30).toBeLessThanOrEqual(safe.bottom);
+      }
+    }
+  });
+
+  test("centres on the corner when it fits and pins to the safe edge when it does not", () => {
+    const safe = { left: 59, top: 47, right: 331, bottom: 810 };
+    expect(markerOrigin({ box: { right: 200, top: 300 }, safe })).toEqual({ x: 185, y: 285 });
+    expect(markerOrigin({ box: { right: 390, top: 0 }, safe })).toEqual({ x: 301, y: 47 });
+    expect(markerOrigin({ box: { right: 0, top: 900 }, safe })).toEqual({ x: 59, y: 780 });
   });
 });
 
@@ -236,8 +269,7 @@ describe("rendered chrome pads by the insets", () => {
     expect(
       missingTokens(html, "sticky top-0 z-20", [
         "pt-[calc(0.625rem+var(--kb-inset-top))]",
-        "pr-[calc(var(--kb-gutter)+var(--kb-inset-right))]",
-        "pl-[calc(var(--kb-gutter)+var(--kb-column-inset-left))]",
+        "px-safe",
       ]),
     ).toEqual([]);
     expect(
@@ -269,20 +301,16 @@ describe("rendered chrome pads by the insets", () => {
     const { html } = await renderPath("/legal/terms", { locale: "en", session: anonymous });
     expect(
       missingTokens(html, "<header", [
+        "relative",
         "pt-[calc(0.75rem+var(--kb-inset-top))]",
-        "pr-[calc(var(--kb-gutter)+var(--kb-inset-right))]",
-        "pl-[calc(var(--kb-gutter)+var(--kb-inset-left))]",
+        "px-safe",
       ]),
     ).toEqual([]);
     expect(
       missingTokens(html, 'id="main"', ["pr-[var(--kb-inset-right)]", "pl-[var(--kb-inset-left)]"]),
     ).toEqual([]);
     expect(
-      missingTokens(html, "<footer", [
-        "pr-[calc(var(--kb-gutter)+var(--kb-inset-right))]",
-        "pb-[calc(0.75rem+var(--kb-inset-bottom))]",
-        "pl-[calc(var(--kb-gutter)+var(--kb-inset-left))]",
-      ]),
+      missingTokens(html, "<footer", ["px-safe", "pb-[calc(0.75rem+var(--kb-inset-bottom))]"]),
     ).toEqual([]);
     expect(
       missingTokens(html, "z-[60]", [
@@ -292,6 +320,18 @@ describe("rendered chrome pads by the insets", () => {
     ).toEqual([]);
     // No bottom nav outside the workspace, so toasts keep the plain bottom offset.
     expect(tagOf(html, "z-[60]")).toContain('data-above-nav="false"');
+  });
+
+  test("a signed-in public header anchors the notification inbox", async () => {
+    // Below 640px the bell wrapper is static, so the inbox's containing block is the header.
+    const { html } = await renderPath("/account", { locale: "en", session: signedIn });
+    const header = Str.indexOf("<header")(html);
+    const bell = Str.indexOf('data-slot="notification-bell"')(html);
+    const end = Str.indexOf("</header>")(html);
+    expect(Option.isSome(bell) && Option.isSome(header) && Option.isSome(end)).toBe(true);
+    expect(Option.getOrElse(header, () => -1)).toBeLessThan(Option.getOrElse(bell, () => -1));
+    expect(Option.getOrElse(bell, () => -1)).toBeLessThan(Option.getOrElse(end, () => -1));
+    expect(missingTokens(html, "<header", ["relative"])).toEqual([]);
   });
 
   test("the public docs table of contents sticks below the top inset", async () => {
@@ -325,11 +365,7 @@ describe("rendered chrome pads by the insets", () => {
     const ctx = ctxFor({ route: model.route, locale: "en" });
     const html = await renderShellPart((send) => SystemNoticeBar({ model, ctx, send }));
     expect(
-      missingTokens(html, "<section", [
-        "first:pt-[calc(0.5rem+var(--kb-inset-top))]",
-        "pr-[calc(var(--kb-gutter)+var(--kb-inset-right))]",
-        "pl-[calc(var(--kb-gutter)+var(--kb-inset-left))]",
-      ]),
+      missingTokens(html, "<section", ["first:pt-[calc(0.5rem+var(--kb-inset-top))]", "px-safe"]),
     ).toEqual([]);
   });
 
