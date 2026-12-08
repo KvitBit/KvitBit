@@ -38,6 +38,9 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<SettingsNavItem> = [
   { section: "dangerZone", labelKey: "settings.nav.dangerZone", ownerOnly: true },
 ];
 
+/** Sections with no mobile screen yet (capability gaps in capabilities.ts); kept out of the list. */
+export const WEB_ONLY_SETTINGS: ReadonlyArray<SettingsSection> = ["taxProfile"];
+
 const currentYearPeriod = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): Period =>
   Period.make(String(now.getFullYear()));
 

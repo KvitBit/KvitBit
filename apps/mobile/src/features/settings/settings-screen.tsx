@@ -19,12 +19,31 @@ import { TaxRegimeSection } from "./tax-regime-section";
 import { TeamSection } from "./team-section";
 import { parseSettingsSection, sectionTitleKey } from "./workspace-data";
 
+/** A deep link to a section that has no mobile screen yet (`WEB_ONLY_SETTINGS`). */
+function WebOnlySection() {
+  const { local } = useI18n();
+  return (
+    <EmptyState
+      title={local({
+        cs: "Tuto sekci zatím upravíte jen na webu",
+        en: "This section can only be edited on the web for now",
+        pl: "Tę sekcję można na razie edytować tylko w przeglądarce",
+        sk: "Túto sekciu zatiaľ upravíte len na webe",
+        uk: "Цей розділ поки що можна редагувати лише у вебверсії",
+        vi: "Hiện mục này chỉ có thể chỉnh sửa trên web",
+      })}
+    />
+  );
+}
+
 const renderSection = (section: SettingsSection) => {
   switch (section) {
     case "issuingEntity":
       return <IssuingEntitySection />;
     case "taxRegime":
       return <TaxRegimeSection />;
+    case "taxProfile":
+      return <WebOnlySection />;
     case "bankAccounts":
       return <BankAccountsSection />;
     case "branding":

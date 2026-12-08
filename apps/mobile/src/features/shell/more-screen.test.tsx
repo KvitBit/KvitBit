@@ -13,7 +13,12 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { filterWorkspaces, hiddenTabItems, SETTINGS_NAV_ITEMS } from "./more-model";
+import {
+  filterWorkspaces,
+  hiddenTabItems,
+  SETTINGS_NAV_ITEMS,
+  WEB_ONLY_SETTINGS,
+} from "./more-model";
 
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
@@ -41,10 +46,10 @@ const ws = (overrides: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({
 });
 
 describe("more-model", () => {
-  test("covers every SettingsSection in SETTINGS_NAV_ITEMS", () => {
+  test("lists every SettingsSection in SETTINGS_NAV_ITEMS except the web-only ones", () => {
     const listed = new Set(Arr.map(SETTINGS_NAV_ITEMS, (i) => i.section));
     for (const literal of SettingsSection.literals) {
-      expect(listed.has(literal)).toBe(true);
+      expect(listed.has(literal)).toBe(!WEB_ONLY_SETTINGS.includes(literal));
     }
   });
 
