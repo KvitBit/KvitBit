@@ -90,24 +90,34 @@ export const persistPrefs = Effect.fn("persistPrefs")(function* (prefs: Prefs) {
   writeCookie({ name: PREFS_COOKIE, value: json });
 });
 
+/** Stored prefs, else the cookie's, else defaults in the first supported browser language. */
+export const prefsFrom = (input: {
+  readonly stored: string | undefined;
+  readonly cookie: string | undefined;
+  readonly languages: ReadonlyArray<string> | undefined;
+}): Prefs =>
+  parsePrefs(input.stored).pipe(
+    Option.orElse(() => parsePrefs(input.cookie)),
+    Option.getOrElse(() =>
+      defaultPrefs(
+        input.languages === undefined ? I18n.DEFAULT_LOCALE : I18n.negotiateLocale(input.languages),
+      ),
+    ),
+  );
+
+const browserLanguages = (): ReadonlyArray<string> | undefined =>
+  globalThis.navigator === undefined ? undefined : (navigator.languages ?? [navigator.language]);
+
 /** Browser-only: stored prefs, else the cookie, else the browser language, else Czech. */
 export const loadBrowserPrefs = Effect.flatMap(LocalStore, (store) =>
   store.keyValue.get("local", PREFS_STORAGE_KEY),
 ).pipe(
-  Effect.map((stored) => {
-    const fromCookie =
-      globalThis.document === undefined ? undefined : readCookie(document.cookie, PREFS_COOKIE);
-    return stored.pipe(
-      Option.getOrUndefined,
-      parsePrefs,
-      Option.orElse(() => parsePrefs(fromCookie)),
-      Option.getOrElse(() =>
-        defaultPrefs(
-          globalThis.navigator === undefined
-            ? I18n.DEFAULT_LOCALE
-            : I18n.negotiateLocale(navigator.languages ?? [navigator.language]),
-        ),
-      ),
-    );
-  }),
+  Effect.map((stored) =>
+    prefsFrom({
+      stored: Option.getOrUndefined(stored),
+      cookie:
+        globalThis.document === undefined ? undefined : readCookie(document.cookie, PREFS_COOKIE),
+      languages: browserLanguages(),
+    }),
+  ),
 );
