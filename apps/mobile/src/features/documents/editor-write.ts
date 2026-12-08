@@ -179,6 +179,10 @@ const updateDocument = Effect.fnUntraced(function* (
       context.i18n.local({
         cs: "Doklad se během úprav změnil. Otevřete jej znovu a načtěte aktuální verzi.",
         en: "This document changed while you were editing it. Reopen it to load the current revision.",
+        pl: "Dokument zmienił się podczas edycji. Otwórz go ponownie, aby wczytać aktualną wersję.",
+        sk: "Doklad sa počas úprav zmenil. Otvorte ho znova a načítajte aktuálnu verziu.",
+        uk: "Документ змінився, поки ви його редагували. Відкрийте його знову, щоб завантажити актуальну версію.",
+        vi: "Chứng từ đã thay đổi trong lúc bạn chỉnh sửa. Hãy mở lại để tải phiên bản hiện tại.",
       }),
     );
     return null;

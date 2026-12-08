@@ -105,19 +105,45 @@ export function useEditorCalculation({
       draft === null
         ? null
         : validateEditorDraft(draft, {
-            contactRequired: local({ cs: "Vyberte odběratele.", en: "Select a customer." }),
-            invalidDate: local({ cs: "Použijte formát RRRR-MM-DD.", en: "Use YYYY-MM-DD format." }),
+            contactRequired: local({
+              cs: "Vyberte odběratele.",
+              en: "Select a customer.",
+              pl: "Wybierz nabywcę.",
+              sk: "Vyberte odberateľa.",
+              uk: "Виберіть клієнта.",
+              vi: "Chọn khách hàng.",
+            }),
+            invalidDate: local({
+              cs: "Použijte formát RRRR-MM-DD.",
+              en: "Use YYYY-MM-DD format.",
+              pl: "Użyj formatu RRRR-MM-DD.",
+              sk: "Použite formát RRRR-MM-DD.",
+              uk: "Використовуйте формат РРРР-ММ-ДД.",
+              vi: "Dùng định dạng YYYY-MM-DD.",
+            }),
             dueBeforeIssue: local({
               cs: "Splatnost nesmí být před datem vystavení.",
               en: "Due date cannot be before issue date.",
+              pl: "Termin płatności nie może być wcześniejszy niż data wystawienia.",
+              sk: "Dátum splatnosti nemôže byť skôr ako dátum vystavenia.",
+              uk: "Термін оплати не може бути раніше дати виставлення.",
+              vi: "Hạn thanh toán không được trước ngày phát hành.",
             }),
             invalidLine: local({
               cs: "Vyplňte popis, kladné množství a jednotkovou cenu.",
               en: "Enter description, positive quantity and unit price.",
+              pl: "Wpisz opis, dodatnią ilość i cenę jednostkową.",
+              sk: "Vyplňte popis, kladné množstvo a cenu za jednotku.",
+              uk: "Введіть опис, додатну кількість і ціну за одиницю.",
+              vi: "Nhập mô tả, số lượng dương và đơn giá.",
             }),
             invalidFx: local({
               cs: "Zadejte kladný kurz a počet jednotek.",
               en: "Enter a positive rate and unit quantity.",
+              pl: "Wpisz dodatni kurs i liczbę jednostek.",
+              sk: "Zadajte kladný kurz a počet jednotiek.",
+              uk: "Введіть додатні курс і кількість одиниць.",
+              vi: "Nhập tỷ giá và số đơn vị là số dương.",
             }),
           }),
     [draft, local],

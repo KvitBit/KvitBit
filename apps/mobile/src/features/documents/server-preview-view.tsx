@@ -8,7 +8,14 @@ import { Banner, Card, Skeleton, Text } from "../../ui";
 import { requestErrorText } from "./request-mutation";
 import type { ServerPreview } from "./server-preview";
 
-const previewTitle = { cs: "Náhled ze serveru", en: "Server preview" };
+const previewTitle = {
+  cs: "Náhled ze serveru",
+  en: "Server preview",
+  pl: "Podgląd z serwera",
+  sk: "Náhľad zo servera",
+  uk: "Попередній перегляд із сервера",
+  vi: "Bản xem trước từ máy chủ",
+};
 
 /** Card that keeps its row layout while loading, so the result resolves in place. */
 export function ServerPreviewCard<A>({

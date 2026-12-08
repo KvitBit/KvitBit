@@ -217,7 +217,14 @@ function DocumentCreateActions({
       <Button
         kind="outlined"
         icon={FilePlus2}
-        label={local({ cs: "Nový dobropis", en: "New credit note" })}
+        label={local({
+          cs: "Nový dobropis",
+          en: "New credit note",
+          pl: "Nowa faktura korygująca",
+          sk: "Nový opravný daňový doklad",
+          uk: "Новий коригувальний податковий документ",
+          vi: "Hóa đơn điều chỉnh mới",
+        })}
         testID="documents-create-credit-note"
         onPress={() => openNew("credit_note")}
       />
