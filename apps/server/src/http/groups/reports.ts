@@ -17,23 +17,27 @@ import { Analytics } from "../../runtime/analytics";
 import { compact, fileDownload, requestOptions } from "../conventions";
 import { jsonizeReport } from "./records/json";
 
-interface TaxExportRequest {
-  readonly params: { readonly workspaceId: WorkspaceId; readonly form: TaxForm };
-  readonly payload: Omit<TaxExportQuery, "form">;
+interface TaxExportParams {
+  readonly workspaceId: WorkspaceId;
+  readonly form: TaxForm;
 }
+type TaxExportInput = Omit<TaxExportQuery, "form">;
 
-/** `taxExportPreview` and `taxExport` (XML download, captured for Member callers). */
+/**
+ * `taxExportPreview` and `taxExport` (XML download, captured for Member callers), shared by
+ * the POST endpoints and their deprecated GET query-string aliases.
+ */
 const taxExportHandlers = (
   reports: Context.Service.Shape<typeof Reports>,
   analytics: Context.Service.Shape<typeof Analytics>,
 ) => ({
-  preview: ({ params, payload }: TaxExportRequest) =>
+  preview: (params: TaxExportParams, input: TaxExportInput) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportPreview(caller, { ...payload, form: params.form }),
+      reports.taxExportPreview(caller, { ...input, form: params.form }),
     ),
-  file: ({ params, payload }: TaxExportRequest) =>
+  file: (params: TaxExportParams, input: TaxExportInput) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportFile(caller, { ...payload, form: params.form }).pipe(
+      reports.taxExportFile(caller, { ...input, form: params.form }).pipe(
         Effect.tap(
           Effect.fn("Analytics.captureTaxExport")(function* () {
             if (caller._tag === "Member") {
@@ -108,8 +112,10 @@ export const ReportsGroupLive = HttpApiBuilder.group(
           ),
         ),
       )
-      .handle("taxExportPreview", tax.preview)
-      .handle("taxExport", tax.file)
+      .handle("taxExportPreview", ({ params, payload }) => tax.preview(params, payload))
+      .handle("taxExport", ({ params, payload }) => tax.file(params, payload))
+      .handle("legacyTaxExportPreview", ({ params, query }) => tax.preview(params, query))
+      .handle("legacyTaxExport", ({ params, query }) => tax.file(params, query))
       .handle("fxRate", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           reports.fxRate(caller, { currency: params.currency, on: query.on }),

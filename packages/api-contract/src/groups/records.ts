@@ -50,6 +50,8 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+import { deprecateEndpoint } from "../deprecation";
 import { PayloadTooLarge, RateLimited, RevisionedEdgeErrors } from "../edge-errors";
 import {
   Accepted,
@@ -523,8 +525,18 @@ export type ExportFormat = typeof ExportFormat.Type;
  * Tax export request body: the `TaxExportQuery` fields except `form`, which is a path param.
  * A body, not a query string, because corrective filings carry the earlier EPO files.
  */
-const { form: _form, ...TaxExportQueryFields } = TaxExportQuery.fields;
-const TaxExportInput = Schema.Struct(TaxExportQueryFields);
+const { form: _form, ...TaxExportFields } = TaxExportQuery.fields;
+const TaxExportInput = Schema.Struct(TaxExportFields);
+/** The pre-corrective query string of the GET aliases; corrective filings need the POST body. */
+const LegacyTaxExportQuery = Struct.omit(TaxExportFields, [
+  "discoveredOn",
+  "callReference",
+  "reason",
+  "previousFilings",
+  "lastKnownTax",
+  "lastKnownLoss",
+]);
+const LEGACY_TAX_EXPORT = deprecateEndpoint({ deprecatedAt: "2026-12-08T00:00:00Z" });
 
 export class ReportsGroup extends HttpApiGroup.make("reports")
   .add(
@@ -566,6 +578,26 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       success: TaxExportXmlBytes,
       error: [Invalid.schema, Unavailable.schema],
     }).annotate(OpenApi.Summary, "Download an EPO tax export as XML"),
+  )
+  .add(
+    HttpApiEndpoint.get("legacyTaxExportPreview", "/tax-exports/:form/preview", {
+      params: { ...WorkspaceParams, form: TaxForm },
+      query: LegacyTaxExportQuery,
+      success: TaxExportView,
+      error: [Invalid.schema, Unavailable.schema],
+    })
+      .annotate(OpenApi.Summary, "Preview an EPO tax export from a query string")
+      .annotateMerge(LEGACY_TAX_EXPORT),
+  )
+  .add(
+    HttpApiEndpoint.get("legacyTaxExport", "/tax-exports/:form", {
+      params: { ...WorkspaceParams, form: TaxForm },
+      query: LegacyTaxExportQuery,
+      success: TaxExportXmlBytes,
+      error: [Invalid.schema, Unavailable.schema],
+    })
+      .annotate(OpenApi.Summary, "Download an EPO tax export as XML from a query string")
+      .annotateMerge(LEGACY_TAX_EXPORT),
   )
   .add(
     HttpApiEndpoint.get("fxRate", "/fx-rates/:currency", {

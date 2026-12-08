@@ -455,5 +455,30 @@ describe("reports group", () => {
         params: { reason: "not_applicable" },
       });
     });
+
+    test("the deprecated GET aliases serve the same export from a query string", async () => {
+      expect(await setTaxpayerDic()).toBe(200);
+      const get = (path: string) =>
+        h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
+      const query = "year=2026&quarter=3&office=452&workplace=2001";
+      const preview = await get(`DPHKH1/preview?${query}`);
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("deprecation")).toStartWith("@");
+      const posted = await taxExport("DPHKH1/preview", {
+        year: 2026,
+        quarter: 3,
+        office: "452",
+        workplace: "2001",
+      });
+      expect(await preview.json()).toEqual(await posted.json());
+
+      const file = await get(`DPHKH1?${query}`);
+      expect(file.status).toBe(200);
+      expect(file.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+      expect(await file.text()).toStartWith("<?xml");
+
+      const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
+      expect(bad.status).toBe(422);
+    });
   });
 });
