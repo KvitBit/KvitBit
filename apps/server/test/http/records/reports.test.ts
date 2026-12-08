@@ -338,7 +338,10 @@ describe("reports group", () => {
         filename: "DPHDP3-2026-11.xml",
         blocked: true,
       });
-      const view = Schema.decodeUnknownEffect(TaxExportView)(body).pipe(Effect.runSync);
+      // The wire carries Money amounts as strings: decode with the JSON codec.
+      const view = Schema.decodeUnknownEffect(Schema.toCodecJson(TaxExportView))(body).pipe(
+        Effect.runSync,
+      );
       expect(view.summary).toBeArray();
       expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
     });
