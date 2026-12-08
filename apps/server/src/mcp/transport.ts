@@ -14,6 +14,7 @@ import {
   MCP_PROTOCOL_VERSION,
   MCP_SERVER_NAME,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  RATE_LIMITS,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
@@ -24,7 +25,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { PrincipalResolver } from "../auth/PrincipalResolver";
-import { RATE_LIMITS, RateLimiter } from "../http/edge/RateLimiter";
+import { RateLimiter } from "../http/edge/RateLimiter";
 import { requestIdFor } from "../http/edge/requestId";
 import {
   type AuthenticatedMcpCaller,

@@ -4,13 +4,13 @@ import {
   MCP_RESOURCES,
   mcpToolDiscovery,
   OAUTH_SCOPES_SUPPORTED,
+  RATE_LIMITS,
   READ_SCOPES,
   REST_API_POLICY_PATH,
   REST_API_POLICY_TITLE,
   SCOPE_AREAS,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
-import { RATE_LIMITS } from "../edge/RateLimiter";
 
 export const githubOrgUrl = "https://github.com/KvitBit";
 

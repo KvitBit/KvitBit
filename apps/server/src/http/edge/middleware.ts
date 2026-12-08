@@ -1,4 +1,4 @@
-import { RequestCaller } from "@kvitbit/api-contract";
+import { RATE_LIMITS, RequestCaller } from "@kvitbit/api-contract";
 /**
  * The HttpApi middleware of `@kvitbit/api-contract` security.ts (http-mcp-contracts 2.3):
  * Authentication, EdgeGuard, SessionOnly, WorkspaceMember and ShareLinkVisitor. SchemaErrors
@@ -49,7 +49,7 @@ import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
 import { internalApiCaller } from "./internalCaller";
-import { RATE_LIMITS, RateLimiter, type RateLimiterShape } from "./RateLimiter";
+import { RateLimiter, type RateLimiterShape } from "./RateLimiter";
 import {
   type CheckedRatePolicy,
   consumeRestRateLimit,

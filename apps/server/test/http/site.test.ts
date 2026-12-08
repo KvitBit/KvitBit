@@ -3,6 +3,7 @@ import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import {
   ALL_SCOPES,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  RATE_LIMITS,
   READ_SCOPES,
   SCOPE_AREAS,
 } from "@kvitbit/api-contract";
@@ -19,7 +20,6 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { validateServerRuntimeEnv } from "../../src/config-contract";
 import { HttpConfigTest } from "../../src/http/config";
-import { RATE_LIMITS } from "../../src/http/edge/RateLimiter";
 import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
 import { MobileStorageLocal } from "../../src/http/mobile/storage";
 import { injectHead } from "../../src/http/site/head";

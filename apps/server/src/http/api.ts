@@ -1,5 +1,5 @@
 /** The `Api` HttpApi at `/api/v1` with every group, its middleware and `openapi.json`. */
-import { API_PREFIX, Api } from "@kvitbit/api-contract";
+import { API_PREFIX, Api, RATE_LIMITS } from "@kvitbit/api-contract";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -13,7 +13,7 @@ import { apiDocsRoute, openApiRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
-import { RATE_LIMITS, RateLimiter } from "./edge/RateLimiter";
+import { RateLimiter } from "./edge/RateLimiter";
 import { consumeRestRateLimit } from "./edge/rateLimitHeaders";
 import { clientIp } from "./edge/request";
 import { SchemaErrorsLive } from "./edge/response";

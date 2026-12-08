@@ -2,7 +2,9 @@
  * Read-only CardDAV server at /dav (design section 7): discovery, one address book per Workspace,
  * multiget and conditional GET. Writes answer 405 until the write track lands.
  */
+
 import { serializeVCard3 } from "@kvitbit/adapters/vcard";
+import { RATE_LIMITS } from "@kvitbit/api-contract";
 import {
   type ContactId,
   type Unavailable,
@@ -23,7 +25,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
-import { RATE_LIMITS, RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
+import { RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { authenticateDav, DAV_REALM, type DavAccess, type DavKey, enterDavWorkspace } from "./auth";
 import {

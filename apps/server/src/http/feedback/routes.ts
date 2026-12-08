@@ -1,6 +1,7 @@
 import {
   decodeFeedbackScreenshotBytes,
   FeedbackSubmission,
+  RATE_LIMITS,
   STRICT_REQUEST,
   sanitizeFeedbackPageUrl,
 } from "@kvitbit/api-contract";
@@ -23,7 +24,7 @@ import { bindAuthLogging } from "../../auth/logging";
 import { Analytics } from "../../runtime/analytics";
 import { feedbackRoute } from "../apiPaths";
 import { HttpConfig } from "../config";
-import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
+import { RateLimiter } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { canSubmitFeedback, feedbackSessionCookie } from "./access";
 import { createFeedbackIssue, type FeedbackScreenshotUpload } from "./issue";
