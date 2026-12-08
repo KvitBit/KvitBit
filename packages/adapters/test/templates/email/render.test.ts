@@ -9,7 +9,7 @@ import {
   NBSP,
   renderEmail,
 } from "@kvitbit/adapters/templates/email";
-import { CurrencyCode, IsoDate, type Locale, MoneyMath } from "@kvitbit/domain/contract";
+import { CurrencyCode, IsoDate, LOCALES, type Locale, MoneyMath } from "@kvitbit/domain/contract";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import * as Rec from "effect/Record";
@@ -145,6 +145,26 @@ const expected = {
       "Verify your email address — Kvitbit",
       ["Confirm your email", nb("expires in 1_day."), "Verify email address:"],
     ],
+    pl: [
+      "Potwierdzenie adresu e-mail — Kvitbit",
+      [
+        "Dzień dobry, dziękujemy za rejestrację w Kvitbit.",
+        nb("Link jest ważny przez 1_dzień."),
+        "Potwierdź adres e-mail:",
+      ],
+    ],
+    sk: [
+      "Potvrďte svoju e-mailovú adresu — Kvitbit",
+      ["Dobrý deň, ďakujeme za registráciu v Kvitbite.", nb("Odkaz platí 1_deň.")],
+    ],
+    uk: [
+      "Підтвердьте свою електронну адресу — Kvitbit",
+      ["Добрий день, дякуємо за реєстрацію в Kvitbit.", nb("Посилання дійсне 1_день.")],
+    ],
+    vi: [
+      "Xác nhận địa chỉ email — Kvitbit",
+      ["Xin chào, cảm ơn Quý khách đã đăng ký Kvitbit.", nb("có hiệu lực trong 1_ngày.")],
+    ],
   },
   "E01 already_registered": {
     cs: [
@@ -152,6 +172,22 @@ const expected = {
       ["Účet s tímto e-mailem už existuje", "https://kvitbit.app/login"],
     ],
     en: ["Sign-up attempt on Kvitbit", ["An account already exists", "Sign in to your account:"]],
+    pl: [
+      "Próba rejestracji w Kvitbit",
+      ["Konto z tym adresem e-mail już istnieje", "Zaloguj się do konta:"],
+    ],
+    sk: [
+      "Pokus o registráciu v Kvitbite",
+      ["Účet s týmto e-mailom už existuje", "https://kvitbit.app/login"],
+    ],
+    uk: [
+      "Спроба реєстрації в Kvitbit",
+      ["Обліковий запис із цією адресою вже існує", "Увійти в обліковий запис:"],
+    ],
+    vi: [
+      "Có yêu cầu đăng ký Kvitbit bằng email của Quý khách",
+      ["Tài khoản với email này đã tồn tại", "Đăng nhập vào tài khoản:"],
+    ],
   },
   E02: {
     cs: [
@@ -166,6 +202,26 @@ const expected = {
       "Your one-time sign-in link for Kvitbit",
       [nb("valid for 15_minutes."), "Sign in to Kvitbit:"],
     ],
+    pl: [
+      "Jednorazowy link do logowania w Kvitbit",
+      [
+        nb("ważny przez 15_minut."),
+        "Miejsce żądania: Praha, CZ (Chrome · Linux).",
+        "filip@atelierkalny.cz",
+      ],
+    ],
+    sk: [
+      "Jednorazový odkaz na prihlásenie do Kvitbitu",
+      [nb("platí 15_minút."), "Miesto požiadavky: Praha, CZ (Chrome · Linux)."],
+    ],
+    uk: [
+      "Одноразове посилання для входу в Kvitbit",
+      [nb("дійсне 15_хвилин."), "Місце запиту: Praha, CZ (Chrome · Linux)."],
+    ],
+    vi: [
+      "Liên kết đăng nhập một lần vào Kvitbit",
+      [nb("có hiệu lực trong 15_phút."), "Nơi yêu cầu: Praha, CZ (Chrome · Linux)."],
+    ],
   },
   E03: {
     cs: [
@@ -175,6 +231,26 @@ const expected = {
     en: [
       "Reset your Kvitbit password",
       [nb("Expires in 1_hour."), "Or sign in with a one-time link:"],
+    ],
+    pl: [
+      "Resetowanie hasła do konta Kvitbit",
+      [
+        nb("Link jest ważny przez 1_godzinę."),
+        "Ustaw nowe hasło:",
+        "Lub zaloguj się jednorazowym linkiem:",
+      ],
+    ],
+    sk: [
+      "Obnovenie hesla k účtu Kvitbit",
+      [nb("Odkaz platí 1_hodinu."), "Alebo sa prihláste jednorazovým odkazom:"],
+    ],
+    uk: [
+      "Скидання пароля до облікового запису Kvitbit",
+      [nb("Посилання дійсне 1_годину."), "Встановити новий пароль:"],
+    ],
+    vi: [
+      "Đặt lại mật khẩu tài khoản Kvitbit",
+      [nb("có hiệu lực trong 1_giờ."), "Đặt mật khẩu mới:"],
     ],
   },
   E04: {
@@ -188,6 +264,31 @@ const expected = {
     en: [
       "Filip Kalný invited you to Ateliér Kalný s.r.o.",
       ["as a Member (issue documents", nb("expires in 7_days (30_Nov_2026)")],
+    ],
+    pl: [
+      "Filip Kalný zaprasza Państwa do przestrzeni Ateliér Kalný s.r.o.",
+      [
+        "w roli Członek (wystawianie dokumentów, wydatki, kontakty)",
+        nb("jest ważne przez 7_dni (do 30.11.2026)"),
+      ],
+    ],
+    sk: [
+      "Filip Kalný vás pozýva do priestoru Ateliér Kalný s.r.o.",
+      [
+        "s rolou Člen (vystavovanie dokladov, náklady, kontakty)",
+        nb("platí 7_dní (do 30._11._2026)"),
+      ],
+    ],
+    uk: [
+      "Filip Kalný запрошує Вас до простору Ateliér Kalný s.r.o.",
+      [
+        "з роллю Учасник (виставлення документів, витрати, контакти)",
+        nb("дійсне 7_днів (до 30.11.2026)"),
+      ],
+    ],
+    vi: [
+      "Filip Kalný mời Quý khách tham gia Ateliér Kalný s.r.o.",
+      ["với vai trò Thành viên (lập chứng từ", nb("có hiệu lực trong 7_ngày (đến 30/11/2026)")],
     ],
   },
   E05: {
@@ -213,6 +314,52 @@ const expected = {
         "ID 09482711",
       ],
     ],
+    pl: [
+      nb("Faktura 2026-0042 — Ateliér Kalný s.r.o. (58_100,00_CZK)"),
+      [
+        "Przesyłamy fakturę nr 2026-0042",
+        "w załączniku przesyłamy fakturę 2026-0042.",
+        nb("Kwota do zapłaty: 58_100,00_CZK"),
+        "Termin płatności: 16.11.2026",
+        "Symbol zmienny: 20260042",
+        "Rachunek bankowy: 2101482910/2010",
+        nb("PDF: faktura-2026-0042.pdf (64_KB)"),
+        "Wyświetl fakturę i kod QR:\nhttps://kvitbit.app/i/tok",
+        "IČO 09482711",
+      ],
+    ],
+    sk: [
+      nb("Faktúra 2026-0042 — Ateliér Kalný s.r.o. (58_100,00_CZK)"),
+      [
+        "Zasielame faktúru č. 2026-0042",
+        nb("Suma na úhradu: 58_100,00_CZK"),
+        nb("Dátum splatnosti: 16._11._2026"),
+        "Variabilný symbol: 20260042",
+        "Bankový účet: 2101482910/2010",
+        "Zobraziť faktúru a QR kód:",
+      ],
+    ],
+    uk: [
+      nb("Рахунок-фактура 2026-0042 — Ateliér Kalný s.r.o. (58_100,00_CZK)"),
+      [
+        "Надсилаємо рахунок № 2026-0042",
+        "У додатку надсилаємо рахунок 2026-0042.",
+        nb("Сума до сплати: 58_100,00_CZK"),
+        "Строк оплати: 16.11.2026",
+        "Варіабельний символ: 20260042",
+        "Переглянути рахунок і QR-код:",
+      ],
+    ],
+    vi: [
+      nb("Hóa đơn 2026-0042 — Ateliér Kalný s.r.o. (58.100,00_CZK)"),
+      [
+        "Hóa đơn số 2026-0042",
+        nb("Số tiền cần thanh toán: 58.100,00_CZK"),
+        "Hạn thanh toán: 16/11/2026",
+        "Ký hiệu biến số: 20260042",
+        "Xem hóa đơn và mã QR:",
+      ],
+    ],
   },
   E06: {
     cs: [
@@ -227,6 +374,38 @@ const expected = {
       nb("Reminder: Invoice 2026-0042 is 10_days overdue"),
       [nb("[10_days overdue]"), nb("(due 16_Nov_2026)"), nb("Amount overdue: CZK_58,100.00")],
     ],
+    pl: [
+      nb("Przypomnienie o płatności faktury 2026-0042 (10_dni po terminie)"),
+      [
+        nb("[10_dni po terminie]"),
+        "z terminem płatności 16.11.2026",
+        nb("Pozostało do zapłaty: 58_100,00_CZK"),
+      ],
+    ],
+    sk: [
+      nb("Pripomienka splatnosti faktúry 2026-0042 (10_dní po splatnosti)"),
+      [
+        nb("[10_dní po splatnosti]"),
+        nb("so splatnosťou 16._11._2026"),
+        nb("Zostáva uhradiť: 58_100,00_CZK"),
+      ],
+    ],
+    uk: [
+      nb("Нагадування про оплату рахунку 2026-0042 (10_днів прострочення)"),
+      [
+        nb("[10_днів прострочення]"),
+        "зі строком оплати до 16.11.2026",
+        nb("Залишилося сплатити: 58_100,00_CZK"),
+      ],
+    ],
+    vi: [
+      nb("Nhắc thanh toán hóa đơn 2026-0042 (quá hạn 10_ngày)"),
+      [
+        nb("[quá hạn 10_ngày]"),
+        "(hạn thanh toán 16/11/2026)",
+        nb("Số tiền còn phải thanh toán: 58.100,00_CZK"),
+      ],
+    ],
   },
   "E07 confirm_new": {
     cs: [
@@ -236,6 +415,25 @@ const expected = {
     en: [
       "Confirm your new email address — Kvitbit",
       ["Confirm new email:", nb("expires in 1_hour.")],
+    ],
+    pl: [
+      "Potwierdzenie nowego adresu e-mail — Kvitbit",
+      [
+        "z filip@atelierkalny.cz na filip.novy@atelierkalny.cz",
+        nb("Link jest ważny przez 1_godzinę."),
+      ],
+    ],
+    sk: [
+      "Potvrďte novú e-mailovú adresu — Kvitbit",
+      ["z filip@atelierkalny.cz na filip.novy@atelierkalny.cz", nb("Odkaz platí 1_hodinu.")],
+    ],
+    uk: [
+      "Підтвердьте нову електронну адресу — Kvitbit",
+      ["з filip@atelierkalny.cz на filip.novy@atelierkalny.cz", nb("Посилання дійсне 1_годину.")],
+    ],
+    vi: [
+      "Xác nhận địa chỉ email mới — Kvitbit",
+      ["từ filip@atelierkalny.cz sang filip.novy@atelierkalny.cz", nb("có hiệu lực trong 1_giờ.")],
     ],
   },
   "E07 notice_old": {
@@ -247,6 +445,22 @@ const expected = {
       "Security alert: email change requested",
       ["[Security alert]", "Review account security:"],
     ],
+    pl: [
+      "Alert bezpieczeństwa: prośba o zmianę adresu e-mail",
+      ["[Alert bezpieczeństwa]", "Sprawdź zabezpieczenia konta:"],
+    ],
+    sk: [
+      "Bezpečnostné upozornenie: žiadosť o zmenu e-mailu",
+      ["[Bezpečnostné upozornenie]", "filip.novy@atelierkalny.cz"],
+    ],
+    uk: [
+      "Сповіщення безпеки: запит на зміну електронної адреси",
+      ["[Сповіщення безпеки]", "Перевірити безпеку облікового запису:"],
+    ],
+    vi: [
+      "Cảnh báo bảo mật: yêu cầu thay đổi email",
+      ["[Cảnh báo bảo mật]", "Kiểm tra bảo mật tài khoản:"],
+    ],
   },
   E08: {
     cs: [
@@ -256,6 +470,22 @@ const expected = {
     en: [
       "Action needed: recurring document run failed (Ateliér Kalný s.r.o.)",
       ["[Needs attention]", nb("for 1_Nov_2026"), "Reason:"],
+    ],
+    pl: [
+      "Wymaga uwagi: cykliczne wystawienie dokumentu nie powiodło się (Ateliér Kalný s.r.o.)",
+      ["[Wymaga uwagi]", "z datą 01.11.2026", "Przyczyna błędu:\nKontakt nemá e-mail"],
+    ],
+    sk: [
+      "Vyžaduje pozornosť: pravidelné vystavenie dokladu zlyhalo (Ateliér Kalný s.r.o.)",
+      ["[Vyžaduje pozornosť]", nb("k dátumu 1._11._2026"), "Dôvod chyby:"],
+    ],
+    uk: [
+      "Потрібна увага: не вдалося автоматично виставити документ (Ateliér Kalný s.r.o.)",
+      ["[Потрібна увага]", "на 01.11.2026", "Причина помилки:"],
+    ],
+    vi: [
+      "Cần xử lý: lập chứng từ định kỳ không thành công (Ateliér Kalný s.r.o.)",
+      ["[Cần xử lý]", "cho ngày 01/11/2026", "Lý do lỗi:"],
     ],
   },
   "E09 password_changed": {
@@ -267,6 +497,22 @@ const expected = {
       "Your Kvitbit password was changed",
       ["The password for filip@atelierkalny.cz was just changed.", "Review account security:"],
     ],
+    pl: [
+      "Hasło do konta Kvitbit zostało zmienione",
+      ["[Alert bezpieczeństwa]", "Hasło do konta filip@atelierkalny.cz zostało właśnie zmienione."],
+    ],
+    sk: [
+      "Heslo k účtu Kvitbit bolo zmenené",
+      ["Heslo k účtu filip@atelierkalny.cz bolo práve zmenené."],
+    ],
+    uk: [
+      "Пароль до облікового запису Kvitbit змінено",
+      ["Пароль до облікового запису filip@atelierkalny.cz щойно змінено."],
+    ],
+    vi: [
+      "Mật khẩu tài khoản Kvitbit đã được thay đổi",
+      ["Mật khẩu của tài khoản filip@atelierkalny.cz vừa được thay đổi."],
+    ],
   },
   "E09 passkey_added": {
     cs: [
@@ -277,12 +523,35 @@ const expected = {
       "A passkey was added to your Kvitbit account",
       ["A new passkey was added to filip@atelierkalny.cz.", "remove the passkey"],
     ],
+    pl: [
+      "Do konta Kvitbit dodano klucz dostępu",
+      ["Do konta filip@atelierkalny.cz właśnie dodano nowy klucz dostępu."],
+    ],
+    sk: [
+      "K účtu Kvitbit bol pridaný prístupový kľúč",
+      ["K účtu filip@atelierkalny.cz bol práve pridaný nový prístupový kľúč."],
+    ],
+    uk: [
+      "До облікового запису Kvitbit додано ключ доступу",
+      ["До облікового запису filip@atelierkalny.cz щойно додано новий ключ доступу."],
+    ],
+    vi: [
+      "Khóa truy cập mới đã được thêm vào tài khoản Kvitbit",
+      ["Một khóa truy cập mới vừa được thêm vào tài khoản filip@atelierkalny.cz."],
+    ],
   },
   "E09 account_deleted": {
     cs: ["Účet Kvitbit byl smazán", ["Účet filip@atelierkalny.cz byl smazán"]],
     en: [
       "Your Kvitbit account was deleted",
       ["The account filip@atelierkalny.cz and its sign-in credentials were deleted."],
+    ],
+    pl: ["Konto Kvitbit zostało usunięte", ["Konto filip@atelierkalny.cz zostało usunięte"]],
+    sk: ["Účet Kvitbit bol vymazaný", ["Účet filip@atelierkalny.cz bol vymazaný"]],
+    uk: ["Обліковий запис Kvitbit видалено", ["Обліковий запис filip@atelierkalny.cz видалено"]],
+    vi: [
+      "Tài khoản Kvitbit đã bị xóa",
+      ["Tài khoản filip@atelierkalny.cz cùng toàn bộ thông tin đăng nhập đã bị xóa."],
     ],
   },
 } satisfies Record<keyof typeof fixtures, Record<Locale, readonly [string, ReadonlyArray<string>]>>;
@@ -299,9 +568,9 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 const WRAPPED_EMAIL = /word-break:break-all;">a{60}@example\.com/;
 const INVOICE_WORDING = /faktur|invoice/i;
 
-describe("renderEmail: every template in cs and en", () => {
+describe("renderEmail: every template in every Locale", () => {
   for (const [name, template] of Rec.toEntries(fixtures)) {
-    for (const locale of ["cs", "en"] as const) {
+    for (const locale of LOCALES) {
       test(`${name} ${locale}`, () => {
         const out = renderEmail(template, locale);
         const [subject, fragments] = expected[name][locale];
@@ -368,7 +637,7 @@ describe("renderEmail: every template in cs and en", () => {
 });
 
 test("E09 account_deleted has no account link", () => {
-  for (const locale of ["cs", "en"] as const) {
+  for (const locale of LOCALES) {
     const out = renderEmail(fixtures["E09 account_deleted"], locale);
     expect(out.html).not.toContain("https://kvitbit.app");
   }
@@ -471,6 +740,67 @@ describe("formatting", () => {
     expect(formatFileSize(1_572_864, "en")).toBe(nb("1.5_MB"));
   });
 
+  test("money in pl, sk, uk: NBSP groups, decimal comma, ISO code after the amount", () => {
+    for (const locale of ["pl", "sk", "uk"] as const) {
+      expect(formatMoney(money("12345"), locale)).toBe(nb("12_345,00_CZK"));
+      expect(formatMoney(money("-1234.5", "EUR"), locale)).toBe(nb("-1_234,50_EUR"));
+      expect(formatMoney(money("1500", "JPY"), locale)).toBe(nb("1_500_JPY"));
+    }
+  });
+
+  test("money in vi: dot groups, decimal comma, ISO code after the amount", () => {
+    expect(formatMoney(money("1234567.891"), "vi")).toBe(nb("1.234.567,89_CZK"));
+    expect(formatMoney(money("-1234.5", "EUR"), "vi")).toBe(nb("-1.234,50_EUR"));
+    expect(formatMoney(money("0"), "vi")).toBe(nb("0,00_CZK"));
+  });
+
+  test.each([
+    ["pl", 1, "1_minutę"],
+    ["pl", 2, "2_minuty"],
+    ["pl", 5, "5_minut"],
+    ["pl", 12, "12_minut"],
+    ["pl", 22, "22_minuty"],
+    ["pl", 25, "25_minut"],
+    ["sk", 1, "1_minútu"],
+    ["sk", 2, "2_minúty"],
+    ["sk", 5, "5_minút"],
+    ["sk", 22, "22_minút"],
+    ["uk", 1, "1_хвилину"],
+    ["uk", 2, "2_хвилини"],
+    ["uk", 5, "5_хвилин"],
+    ["uk", 11, "11_хвилин"],
+    ["uk", 12, "12_хвилин"],
+    ["uk", 21, "21_хвилину"],
+    ["uk", 22, "22_хвилини"],
+    ["vi", 1, "1_phút"],
+    ["vi", 5, "5_phút"],
+    ["en", 1, "1_minute"],
+    ["en", 22, "22_minutes"],
+    ["cs", 22, "22_minut"],
+  ] as const)("duration %s %d minutes", (locale, minutes, text) => {
+    expect(formatDuration(minutes, locale)).toBe(nb(text));
+  });
+
+  test("durations in whole hours and days use each locale's unit", () => {
+    expect(formatDuration(60, "pl")).toBe(nb("1_godzinę"));
+    expect(formatDuration(60 * 24 * 2, "pl")).toBe(nb("2_dni"));
+    expect(formatDuration(60, "sk")).toBe(nb("1_hodinu"));
+    expect(formatDuration(60 * 5, "sk")).toBe(nb("5_hodín"));
+    expect(formatDuration(1440, "sk")).toBe(nb("1_deň"));
+    expect(formatDuration(60 * 2, "uk")).toBe(nb("2_години"));
+    expect(formatDuration(1440 * 21, "uk")).toBe(nb("21_день"));
+    expect(formatDuration(1440 * 5, "uk")).toBe(nb("5_днів"));
+    expect(formatDuration(60 * 3, "vi")).toBe(nb("3_giờ"));
+    expect(formatDuration(1440 * 7, "vi")).toBe(nb("7_ngày"));
+  });
+
+  test("file sizes use the locale's decimal mark", () => {
+    for (const locale of ["pl", "sk", "uk", "vi"] as const) {
+      expect(formatFileSize(1_572_864, locale)).toBe(nb("1,5_MB"));
+      expect(formatFileSize(65_000, locale)).toBe(nb("64_KB"));
+    }
+  });
+
   test("HTML writes NBSP as &nbsp;; text keeps U+00A0", () => {
     const out = renderEmail(fixtures.E05, "cs");
     expect(out.html).toContain("58&nbsp;100,00&nbsp;Kč");
@@ -485,6 +815,19 @@ describe("document kinds in E05", () => {
     ["payment_tax_document", "cs", "Daňový doklad k přijaté platbě 2026-0042", "Přijatá platba"],
     ["credit_note", "cs", "Opravný daňový doklad 2026-0042", "Zobrazit opravný daňový doklad:"],
     ["credit_note", "en", "Credit note 2026-0042", "Credit amount"],
+    ["proforma", "pl", "Faktura proforma 2026-0042", "Wyświetl fakturę proforma i kod QR"],
+    ["credit_note", "pl", "Faktura korygująca 2026-0042", "Wyświetl fakturę korygującą:"],
+    ["proforma", "sk", "Zálohová faktúra 2026-0042", "Zobraziť zálohovú faktúru a QR kód"],
+    ["payment_tax_document", "sk", "Daňový doklad k prijatej platbe 2026-0042", "Prijatá platba"],
+    ["proforma", "uk", "Рахунок-проформа 2026-0042", "Переглянути рахунок-проформу і QR-код"],
+    ["credit_note", "uk", "Коригувальний податковий документ 2026-0042", "Сума коригування"],
+    [
+      "payment_tax_document",
+      "vi",
+      "Chứng từ thuế cho khoản thanh toán đã nhận 2026-0042",
+      "Số tiền đã nhận",
+    ],
+    ["credit_note", "vi", "Hóa đơn điều chỉnh 2026-0042", "Xem hóa đơn điều chỉnh:"],
   ] as const)("%s %s", (kind, locale, subjectStart, textFragment) => {
     const qr = kind === "proforma" ? { paymentQr: "spayd" as const } : {};
     const out = renderEmail({ ...base, ...qr, documentKind: kind }, locale);
@@ -500,8 +843,8 @@ describe("payment QR wording follows the document's actual QR", () => {
   const { paymentQr: _a, ...e05NoQr } = e05;
   const { paymentQr: _b, ...e06NoQr } = e06;
 
-  test("no QR: no QR promise in E05 or E06, cs and en", () => {
-    for (const locale of ["cs", "en"] as const)
+  test("no QR: no QR promise in E05 or E06, in every Locale", () => {
+    for (const locale of LOCALES)
       for (const out of [
         renderEmail(e05NoQr, locale),
         renderEmail({ ...e05NoQr, amount: money("10", "USD") }, locale),
@@ -595,7 +938,7 @@ describe("review round 1 regressions", () => {
   });
 
   test("E08 wording does not assume an Invoice", () => {
-    for (const locale of ["cs", "en"] as const) {
+    for (const locale of LOCALES) {
       const out = renderEmail(fixtures.E08, locale);
       expect(out.subject + out.text).not.toMatch(INVOICE_WORDING);
     }
