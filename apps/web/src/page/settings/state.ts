@@ -396,6 +396,11 @@ export const Message = UiSchema.TaggedEnum({
   QueuedWorkspace: { edit: PendingEdit, form: Schema.Literals(["defaultsForm", "remindersForm"]) },
   /** `pending` is `null` when the outbox read failed; the last good list stays. */
   GotPending: { seq: Schema.Int, pending: PendingEdit.pipe(Schema.Array, Schema.NullOr) },
+  /** A whole-section save found an edit of its kind still queued (see `save-guard.ts`). */
+  SaveBlocked: {
+    form: Schema.Literals(["defaultsForm", "remindersForm", "brandingForm"]),
+    pending: Schema.Array(PendingEdit),
+  },
 
   // Tax Regime
   ChangedTaxRegime: {
