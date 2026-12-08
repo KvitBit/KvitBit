@@ -52,7 +52,26 @@ interface Point {
   readonly clientY: number;
 }
 
-const outside = (event: Point, dialog: HTMLElement): boolean => {
+interface Box {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+interface DismissTarget {
+  readonly getBoundingClientRect: () => Box;
+  readonly addEventListener: (
+    type: "pointerdown" | "pointerup",
+    listener: (event: Point) => void,
+  ) => void;
+  readonly removeEventListener: (
+    type: "pointerdown" | "pointerup",
+    listener: (event: Point) => void,
+  ) => void;
+}
+
+const outside = (event: Point, dialog: DismissTarget): boolean => {
   const r = dialog.getBoundingClientRect();
   return (
     event.clientX < r.left ||
@@ -65,35 +84,38 @@ const outside = (event: Point, dialog: HTMLElement): boolean => {
 const supportsClosedBy = (): boolean =>
   globalThis.HTMLDialogElement !== undefined && "closedBy" in HTMLDialogElement.prototype;
 
+const observeOutsidePointer = (node: DismissTarget): Stream.Stream<void> =>
+  Stream.callback<void>(
+    Effect.fn("PaletteDismissOutside.observe")(function* (queue) {
+      let pressedOutside = false;
+      const down = (event: Point) => {
+        pressedOutside = outside(event, node);
+      };
+      const up = (event: Point) => {
+        if (pressedOutside && outside(event, node)) Queue.offerUnsafe(queue, undefined);
+        pressedOutside = false;
+      };
+      node.addEventListener("pointerdown", down);
+      node.addEventListener("pointerup", up);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          node.removeEventListener("pointerdown", down);
+          node.removeEventListener("pointerup", up);
+        }),
+      );
+    }),
+  );
+
 /**
  * Emits when a press both starts and ends outside the dialog's box, in browsers without
  * `closedby`. The pointer position decides, not the target: the dialog is also the target of
  * its own padding. Requiring both ends outside keeps a text-selection drag from dismissing.
  */
+export const observeDismissOutside = (node: DismissTarget): Stream.Stream<void> =>
+  supportsClosedBy() ? Stream.empty : observeOutsidePointer(node);
+
 export const DismissOutside = Mount.makeStream(
   "PaletteDismissOutside",
   { args: {} },
-  (node: HTMLElement) =>
-    supportsClosedBy()
-      ? Stream.empty
-      : Stream.callback<void>(
-          Effect.fn("PaletteDismissOutside.observe")(function* (queue) {
-            let pressedOutside = false;
-            const down = (event: PointerEvent) => {
-              pressedOutside = outside(event, node);
-            };
-            const up = (event: PointerEvent) => {
-              if (pressedOutside && outside(event, node)) Queue.offerUnsafe(queue, undefined);
-              pressedOutside = false;
-            };
-            node.addEventListener("pointerdown", down);
-            node.addEventListener("pointerup", up);
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                node.removeEventListener("pointerdown", down);
-                node.removeEventListener("pointerup", up);
-              }),
-            );
-          }),
-        ),
+  (node: HTMLElement) => observeDismissOutside(node),
 );
