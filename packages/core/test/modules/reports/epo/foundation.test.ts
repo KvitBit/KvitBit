@@ -1,6 +1,5 @@
 import { describe, expect, it as test } from "bun:test";
-import { IsoDate } from "@kvitbit/domain/contract";
-import { Epo } from "../../../../src/modules/reports";
+import { IsoDate, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import {
   amount2,
   epoDate,
@@ -49,6 +48,6 @@ describe("EPO XML writer", () => {
   });
 
   test("lists the filing types each form codes", () => {
-    expect(Epo.FILING_TYPES.DPHSHV).toEqual(["R"]);
+    expect(TAX_FILING_TYPES.DPHSHV).toEqual(["R", "N"]);
   });
 });

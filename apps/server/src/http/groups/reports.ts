@@ -19,7 +19,7 @@ import { jsonizeReport } from "./records/json";
 
 interface TaxExportRequest {
   readonly params: { readonly workspaceId: WorkspaceId; readonly form: TaxForm };
-  readonly query: Omit<TaxExportQuery, "form">;
+  readonly payload: Omit<TaxExportQuery, "form">;
 }
 
 /** `taxExportPreview` and `taxExport` (XML download, captured for Member callers). */
@@ -27,13 +27,13 @@ const taxExportHandlers = (
   reports: Context.Service.Shape<typeof Reports>,
   analytics: Context.Service.Shape<typeof Analytics>,
 ) => ({
-  preview: ({ params, query }: TaxExportRequest) =>
+  preview: ({ params, payload }: TaxExportRequest) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportPreview(caller, { ...query, form: params.form }),
+      reports.taxExportPreview(caller, { ...payload, form: params.form }),
     ),
-  file: ({ params, query }: TaxExportRequest) =>
+  file: ({ params, payload }: TaxExportRequest) =>
     Effect.flatMap(RequestCaller, (caller) =>
-      reports.taxExportFile(caller, { ...query, form: params.form }).pipe(
+      reports.taxExportFile(caller, { ...payload, form: params.form }).pipe(
         Effect.tap(
           Effect.fn("Analytics.captureTaxExport")(function* () {
             if (caller._tag === "Member") {

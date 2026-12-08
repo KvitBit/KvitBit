@@ -9,11 +9,10 @@ import type {
   TaxExportQuery,
   TaxExportView,
   TaxExportWarning,
-  TaxFilingType,
   TaxForm,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
-import { Invalid } from "@kvitbit/domain/contract";
+import { Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -37,18 +36,6 @@ const BUILDERS: Readonly<Record<TaxForm, EpoBuilder>> = {
   DPHKH1: dphkh1,
   DPHSHV: dphshv,
   DPFDP7: dpfdp7,
-};
-
-/**
- * Filing types each form supports; the first is the default (řádné). Only full-period filings:
- * dodatečné (D, E) and následné (N) filings carry differences against an earlier filing and
- * `d_zjist`, which Tax Exports do not compute.
- */
-export const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
-  DPHDP3: ["B", "O"],
-  DPHKH1: ["B", "O"],
-  DPHSHV: ["R"],
-  DPFDP7: ["B", "O"],
 };
 
 const WORKPLACE = /^[0-9]{4}$/u;
@@ -80,7 +67,7 @@ const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   if (q.workplace !== undefined && !WORKPLACE.test(q.workplace)) {
     issues.push({ path: "workplace", reason: "four_digits" });
   }
-  if (q.filingType !== undefined && !FILING_TYPES[q.form].includes(q.filingType)) {
+  if (q.filingType !== undefined && !TAX_FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
   }
   if (q.form === "DPFDP7" && q.subjectType === "P") {
@@ -119,7 +106,7 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
     office: q.office,
     workplace: q.workplace,
     subjectType: q.subjectType ?? "F",
-    filingType: q.filingType ?? FILING_TYPES[q.form][0] ?? "B",
+    filingType: q.filingType ?? TAX_FILING_TYPES[q.form][0] ?? "B",
     expenseMode: q.expenseMode ?? "flat_60",
   };
   return query;

@@ -519,8 +519,12 @@ const ReportRange = {
 export const ExportFormat = Schema.Literals(["csv", "pdf"]);
 export type ExportFormat = typeof ExportFormat.Type;
 
-/** Tax export query string: the `TaxExportQuery` fields except `form`, which is a path param. */
+/**
+ * Tax export request body: the `TaxExportQuery` fields except `form`, which is a path param.
+ * A body, not a query string, because corrective filings carry the earlier EPO files.
+ */
 const { form: _form, ...TaxExportQueryFields } = TaxExportQuery.fields;
+const TaxExportInput = Schema.Struct(TaxExportQueryFields);
 
 export class ReportsGroup extends HttpApiGroup.make("reports")
   .add(
@@ -548,17 +552,17 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
     }).annotate(OpenApi.Summary, "Export a report"),
   )
   .add(
-    HttpApiEndpoint.get("taxExportPreview", "/tax-exports/:form/preview", {
+    HttpApiEndpoint.post("taxExportPreview", "/tax-exports/:form/preview", {
       params: { ...WorkspaceParams, form: TaxForm },
-      query: TaxExportQueryFields,
+      payload: TaxExportInput,
       success: TaxExportView,
       error: [Invalid.schema, Unavailable.schema],
     }).annotate(OpenApi.Summary, "Preview an EPO tax export"),
   )
   .add(
-    HttpApiEndpoint.get("taxExport", "/tax-exports/:form", {
+    HttpApiEndpoint.post("taxExport", "/tax-exports/:form", {
       params: { ...WorkspaceParams, form: TaxForm },
-      query: TaxExportQueryFields,
+      payload: TaxExportInput,
       success: TaxExportXmlBytes,
       error: [Invalid.schema, Unavailable.schema],
     }).annotate(OpenApi.Summary, "Download an EPO tax export as XML"),

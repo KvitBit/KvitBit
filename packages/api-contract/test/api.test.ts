@@ -179,8 +179,8 @@ reports fxRate GET {ws}/fx-rates/:currency 200 -
 reports startExport POST {ws}/exports 202 I
 reports getExport GET {ws}/exports/:exportId 200 -
 reports exportFile GET {ws}/exports/:exportId/file bin -
-reports taxExportPreview GET {ws}/tax-exports/:form/preview 200 -
-reports taxExport GET {ws}/tax-exports/:form bin -
+reports taxExportPreview POST {ws}/tax-exports/:form/preview 200 -
+reports taxExport POST {ws}/tax-exports/:form bin -
 imports inspect POST {ws}/imports/inspect 200 -
 imports execute POST {ws}/imports/execute 200 -
 `;
