@@ -189,7 +189,16 @@ export const records = {
   "reports.tax.subjectType": "Taxpayer type",
   "reports.tax.filingType": "Filing type",
   "reports.tax.filingKh.O": "Regular corrective",
-  "reports.tax.filingKh.E": "Subsequent corrective",
+  "reports.tax.khMonthly": "Legal entities file the control statement monthly.",
+  "reports.tax.invalid.out_of_range": "The chosen period is out of range.",
+  "reports.tax.invalid.month_or_quarter": "Choose either a month or a quarter.",
+  "reports.tax.invalid.yearly_form": "The income tax return covers a whole year.",
+  "reports.tax.invalid.four_digits": "The territorial office code has four digits.",
+  "reports.tax.invalid.not_supported": "This filing type isn't available for the chosen form.",
+  "reports.tax.invalid.monthly_for_legal_person":
+    "Legal entities file the control statement monthly. Choose a month.",
+  "reports.tax.invalid.tax_export_blocked":
+    "Fix the errors under Checks before you download the file.",
   "reports.tax.expenseMode": "Expenses",
   "reports.tax.preview": "Show preview",
   "reports.tax.previewStale": "The settings changed. Show a new preview.",

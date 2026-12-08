@@ -177,8 +177,12 @@ export const enums = {
     "Kód předmětu plnění v režimu přenesení daňové povinnosti byl doplněn odhadem. Zkontrolujte ho v EPO.",
   "enum.taxWarning.missing_supplier_document_number": "Náklad nemá číslo dokladu dodavatele.",
   "enum.taxWarning.missing_eu_vat_id": "Odběratel z EU nemá DIČ pro DPH, plnění v hlášení chybí.",
+  "enum.taxWarning.invalid_eu_vat_id":
+    "DIČ odběratele z EU nejde do souhrnného hlášení uvést (české, příliš dlouhé nebo XI u služeb), plnění v hlášení chybí.",
+  "enum.taxWarning.dpfo_complete_in_epo":
+    "Před odesláním doplňte v EPO kód CZ-NACE, počet měsíců činnosti, zálohy a odpočty.",
   "enum.taxWarning.dpfo_year_unsupported":
-    "Pro tento rok přiznání k dani z příjmů zatím nepřipravíme.",
+    "EPO tento rok formuláře DPFDP7 nepřijímá. Zvolte jiné zdaňovací období.",
   "enum.taxWarning.dpfo_accrual_basis":
     "Příjmy jsou započteny podle data vystavení dokladu, ne podle data úhrady.",
   "enum.taxWarning.flat_rate_cap_applied": "Paušální výdaje dosáhly zákonného limitu.",

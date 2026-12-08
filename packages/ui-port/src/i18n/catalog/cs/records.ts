@@ -195,7 +195,16 @@ export const records = {
   "reports.tax.subjectType": "Typ subjektu",
   "reports.tax.filingType": "Typ podání",
   "reports.tax.filingKh.O": "Řádné opravné",
-  "reports.tax.filingKh.E": "Následné opravné",
+  "reports.tax.khMonthly": "Právnické osoby podávají kontrolní hlášení měsíčně.",
+  "reports.tax.invalid.out_of_range": "Zvolené období je mimo povolený rozsah.",
+  "reports.tax.invalid.month_or_quarter": "Vyberte buď měsíc, nebo čtvrtletí.",
+  "reports.tax.invalid.yearly_form": "Přiznání k dani z příjmů se podává za celý rok.",
+  "reports.tax.invalid.four_digits": "Kód územního pracoviště má čtyři číslice.",
+  "reports.tax.invalid.not_supported": "Tento typ podání pro zvolený formulář nepřipravíme.",
+  "reports.tax.invalid.monthly_for_legal_person":
+    "Právnické osoby podávají kontrolní hlášení měsíčně. Zvolte měsíc.",
+  "reports.tax.invalid.tax_export_blocked":
+    "Soubor nejde stáhnout, dokud neopravíte chyby v kontrolách.",
   "reports.tax.expenseMode": "Výdaje",
   "reports.tax.preview": "Zobrazit náhled",
   "reports.tax.previewStale": "Nastavení se změnilo. Zobrazte nový náhled.",

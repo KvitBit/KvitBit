@@ -20,6 +20,7 @@ import { Format } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -53,14 +54,29 @@ import { apiCommand, dateText, downloadUrl, enumLabel } from "./shared.etsx";
 
 type Tr = ReturnType<typeof translator>;
 
-/** The filing types EPO offers per form, first one the default; core rejects any other. */
+/** The full-period filing types core exports per form, first one the default; core rejects others. */
 const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
-  DPHDP3: ["B", "O", "D", "E"],
-  DPHKH1: ["B", "O", "N", "E"],
-  DPHSHV: ["R", "N"],
-  DPFDP7: ["B", "O", "D", "E"],
+  DPHDP3: ["B", "O"],
+  DPHKH1: ["B", "O"],
+  DPHSHV: ["R"],
+  DPFDP7: ["B", "O"],
 };
 const defaultFilingType = (form: TaxForm): TaxFilingType => FILING_TYPES[form][0] ?? "B";
+
+/** Legal persons file the control statement monthly (core: monthly_for_legal_person). */
+const monthlyOnly = (model: Pick<Model, "form" | "subjectType">): boolean =>
+  model.form === "DPHKH1" && model.subjectType === "P";
+
+/** The Invalid reasons core reports for a tax export query, each with its own copy. */
+const INVALID_REASONS = [
+  "out_of_range",
+  "month_or_quarter",
+  "yearly_form",
+  "four_digits",
+  "not_supported",
+  "monthly_for_legal_person",
+  "tax_export_blocked",
+] as const;
 
 const MOJE_DANE_URL = "https://mojedane.gov.cz";
 const WORKPLACE = /^[0-9]{4}$/u;
@@ -299,6 +315,30 @@ const edit = (model: Model, patch: Partial<Model>): PageReturn<Model, Message> =
   model: { ...model, ...patch, downloadError: null },
 });
 
+const reasonOf = (issue: Failure["issues"][number]) => {
+  const reason = issue.text.params?.["reason"];
+  return Arr.findFirst(INVALID_REASONS, (known) => known === reason);
+};
+
+/** Core's Invalid reason in the panel's own words, else the generic failure copy. */
+const failureText = (tr: Tr, failure: Failure): string =>
+  Option.match(Arr.findFirst(failure.issues, reasonOf), {
+    onNone: () => textOf(tr, failure.text),
+    onSome: (reason) => tr.t(`reports.tax.invalid.${reason}`),
+  });
+
+/** Switches a quarterly control statement of a legal person to the default month. */
+const fitCadence = (
+  result: PageReturn<Model, Message>,
+  today: string,
+): PageReturn<Model, Message> =>
+  monthlyOnly(result.model) && result.model.cadence === "quarter"
+    ? {
+        ...result,
+        model: { ...result.model, cadence: "month", vatPeriod: defaultVatPeriod(today, "month") },
+      }
+    : result;
+
 const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const workspaceId = ctx.workspace?.id;
   const query = queryOf(model);
@@ -367,15 +407,16 @@ export const update: {
   3,
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
     Message.match(message, {
-      RestoredPrefs: ({ prefs }) => restorePrefs(model, prefs),
-      ChangedForm: ({ form }) => edit(model, { form, filingType: defaultFilingType(form) }),
+      RestoredPrefs: ({ prefs }) => fitCadence(restorePrefs(model, prefs), ctx.today),
+      ChangedForm: ({ form }) =>
+        fitCadence(edit(model, { form, filingType: defaultFilingType(form) }), ctx.today),
       ChangedCadence: ({ cadence }) =>
         edit(model, { cadence, vatPeriod: defaultVatPeriod(ctx.today, cadence) }),
       ChangedVatPeriod: ({ period }) => edit(model, { vatPeriod: period }),
       ChangedIncomeYear: ({ year }) => edit(model, { incomeYear: year }),
       ChangedOffice: ({ office }) => edit(model, { office }),
       ChangedWorkplace: ({ workplace }) => edit(model, { workplace: Str.trim(workplace) }),
-      ChangedSubjectType: ({ subjectType }) => edit(model, { subjectType }),
+      ChangedSubjectType: ({ subjectType }) => fitCadence(edit(model, { subjectType }), ctx.today),
       ChangedFilingType: ({ filingType }) => edit(model, { filingType }),
       ChangedExpenseMode: ({ expenseMode }) => edit(model, { expenseMode }),
       SubmittedPreview: () => submitPreview(model, ctx),
@@ -394,7 +435,7 @@ export const update: {
         model: {
           ...model,
           downloading: false,
-          downloadError: textOf(translator(ctx.locale), failure.text),
+          downloadError: failureText(translator(ctx.locale), failure),
         },
       }),
     } satisfies MessageHandlers<Message, PageReturn<Model, Message>>),
@@ -411,11 +452,27 @@ const decodeFilingType = Schema.is(TaxFilingType);
 const decodeExpenseMode = Schema.is(IncomeExpenseMode);
 const decodeCadence = Schema.is(Cadence);
 
-const filingLabel = (tr: Tr, form: TaxForm, filingType: TaxFilingType): string => {
-  if (form === "DPHKH1" && filingType === "O") return tr.t("reports.tax.filingKh.O");
-  if (form === "DPHKH1" && filingType === "E") return tr.t("reports.tax.filingKh.E");
-  return enumLabel(tr, "taxFilingType", filingType);
-};
+const filingLabel = (tr: Tr, form: TaxForm, filingType: TaxFilingType): string =>
+  form === "DPHKH1" && filingType === "O"
+    ? tr.t("reports.tax.filingKh.O")
+    : enumLabel(tr, "taxFilingType", filingType);
+
+const viewCadence = (model: Model, tr: Tr, act: Act): Markup =>
+  monthlyOnly(model) ? (
+    <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.khMonthly")}</p>
+  ) : (
+    <Segmented
+      label={tr.t("reports.tax.cadence")}
+      selected={model.cadence}
+      items={[
+        { id: "month", label: tr.t("reports.tax.cadence.month") },
+        { id: "quarter", label: tr.t("reports.tax.cadence.quarter") },
+      ]}
+      onSelect={(id) =>
+        decodeCadence(id) ? act(Message.ChangedCadence({ cadence: id })) : undefined
+      }
+    />
+  );
 
 const viewPeriodFields = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup =>
   model.form === "DPFDP7" ? (
@@ -430,17 +487,7 @@ const viewPeriodFields = (model: Model, ctx: PageContext, tr: Tr, act: Act): Mar
     <div data-slot={"field"} class={ui.field}>
       <span class={ui.fieldLabel}>{tr.t("reports.tax.cadence")}</span>
       <div class={"flex flex-col gap-2"}>
-        <Segmented
-          label={tr.t("reports.tax.cadence")}
-          selected={model.cadence}
-          items={[
-            { id: "month", label: tr.t("reports.tax.cadence.month") },
-            { id: "quarter", label: tr.t("reports.tax.cadence.quarter") },
-          ]}
-          onSelect={(id) =>
-            decodeCadence(id) ? act(Message.ChangedCadence({ cadence: id })) : undefined
-          }
-        />
+        {viewCadence(model, tr, act)}
         <SelectField
           id={"tax-export-period"}
           label={tr.t(model.cadence === "month" ? "reports.tax.month" : "reports.tax.quarter")}
@@ -524,18 +571,24 @@ const viewFilingFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Markup>
           />
         </div>,
       ]),
-  <SelectField
-    id={"tax-export-filing"}
-    label={tr.t("reports.tax.filingType")}
-    value={model.filingType}
-    options={Arr.map(FILING_TYPES[model.form], (type) => ({
-      value: type,
-      label: filingLabel(tr, model.form, type),
-    }))}
-    onChange={(type) =>
-      decodeFilingType(type) ? act(Message.ChangedFilingType({ filingType: type })) : undefined
-    }
-  />,
+  ...(FILING_TYPES[model.form].length < 2
+    ? []
+    : [
+        <SelectField
+          id={"tax-export-filing"}
+          label={tr.t("reports.tax.filingType")}
+          value={model.filingType}
+          options={Arr.map(FILING_TYPES[model.form], (type) => ({
+            value: type,
+            label: filingLabel(tr, model.form, type),
+          }))}
+          onChange={(type) =>
+            decodeFilingType(type)
+              ? act(Message.ChangedFilingType({ filingType: type }))
+              : undefined
+          }
+        />,
+      ]),
 ];
 
 const summaryValue = (ctx: PageContext, line: TaxSummaryLine): string => {
@@ -637,7 +690,7 @@ const viewPreview = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup =
     );
   }
   if (model.preview._tag === "Failed") {
-    return <Banner text={textOf(tr, model.preview.failure.text)} tone={"error"} />;
+    return <Banner text={failureText(tr, model.preview.failure)} tone={"error"} />;
   }
   const stale = model.previewKey !== null && !Remote.isPending(model.preview);
   return stale ? (

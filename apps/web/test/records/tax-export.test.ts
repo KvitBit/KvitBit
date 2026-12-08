@@ -147,10 +147,10 @@ describe("tax export panel", () => {
       ...withOffice,
       TaxExport.Message.ChangedForm({ form: "DPHKH1" }),
       TaxExport.Message.ChangedCadence({ cadence: "quarter" }),
-      TaxExport.Message.ChangedFilingType({ filingType: "N" }),
+      TaxExport.Message.ChangedFilingType({ filingType: "O" }),
       TaxExport.Message.SubmittedPreview(),
     ]);
-    expect(kh.previewKey).toBe("DPHKH1?year=2026&quarter=3&office=451&subjectType=F&filingType=N");
+    expect(kh.previewKey).toBe("DPHKH1?year=2026&quarter=3&office=451&subjectType=F&filingType=O");
 
     const sh = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHSHV" })], kh);
     expect(sh.filingType).toBe("R");
@@ -162,6 +162,77 @@ describe("tax export panel", () => {
       TaxExport.Message.SubmittedPreview(),
     ]);
     expect(dpfo.previewKey).toBe("DPFDP7?year=2025&office=451&filingType=B&expenseMode=actual");
+  });
+
+  test("a legal person's control statement is monthly and EC sales lists have one filing type", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const quarterlyKh = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.ChangedForm({ form: "DPHKH1" }),
+      TaxExport.Message.ChangedCadence({ cadence: "quarter" }),
+    ]);
+    const legal = step(
+      quarterlyKh,
+      TaxExport.Message.ChangedSubjectType({ subjectType: "P" }),
+      ctx,
+    ).model;
+    expect(legal).toMatchObject({ cadence: "month", vatPeriod: "2026-11" });
+    const legalHtml = await render(legal, ctx);
+    expect(legalHtml).toContain("Legal entities file the control statement monthly.");
+    expect(legalHtml).not.toContain(">Quarter<");
+
+    const restored = step(
+      run(ctx, [
+        TaxExport.Message.ChangedForm({ form: "DPHKH1" }),
+        TaxExport.Message.ChangedCadence({ cadence: "quarter" }),
+      ]),
+      TaxExport.Message.RestoredPrefs({
+        prefs: { office: "452", workplace: "", subjectType: "P" },
+      }),
+      ctx,
+    ).model;
+    expect(restored.cadence).toBe("month");
+
+    const vatReturn = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHDP3" })], legal);
+    expect(vatReturn.cadence).toBe("month");
+    expect(await render(vatReturn, ctx)).toContain("Quarter");
+
+    const sh = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHSHV" })], legal);
+    expect(await render(sh, ctx)).not.toContain("tax-export-filing");
+    expect(await render(legal, ctx)).toContain("tax-export-filing");
+  });
+
+  test("core's Invalid reasons read as panel copy", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const submitted = run(ctx, [...withOffice, TaxExport.Message.SubmittedPreview()]);
+    const failed = step(
+      submitted,
+      TaxExport.Message.FailedPreview({
+        seq: 1,
+        failure: {
+          tag: "Invalid",
+          surface: "fields",
+          text: { key: "error.invalid" },
+          issues: [
+            {
+              path: "quarter",
+              text: {
+                key: "issue.request.malformed",
+                params: { reason: "monthly_for_legal_person" },
+              },
+            },
+          ],
+          retryable: false,
+          staleRevision: false,
+          freshBotProof: false,
+          requestId: null,
+        },
+      }),
+      ctx,
+    ).model;
+    expect(await render(failed, ctx)).toContain(
+      "Legal entities file the control statement monthly. Choose a month.",
+    );
   });
 
   test("a blocked preview explains why and never downloads", async () => {

@@ -179,8 +179,12 @@ export const enums = {
     "The reverse charge supply code was assumed. Check it in EPO.",
   "enum.taxWarning.missing_supplier_document_number": "An expense has no supplier document number.",
   "enum.taxWarning.missing_eu_vat_id": "An EU buyer has no VAT ID, so the supply is left out.",
+  "enum.taxWarning.invalid_eu_vat_id":
+    "The EU buyer's VAT ID can't go into the EC sales list (Czech, too long, or XI for services), so the supply is left out.",
+  "enum.taxWarning.dpfo_complete_in_epo":
+    "Before you submit, fill in the CZ-NACE code, months of activity, advances and deductions in EPO.",
   "enum.taxWarning.dpfo_year_unsupported":
-    "This tax year is not supported for the income tax return yet.",
+    "EPO doesn't accept this tax year for DPFDP7. Choose another tax year.",
   "enum.taxWarning.dpfo_accrual_basis":
     "Income is counted by document issue date, not by payment date.",
   "enum.taxWarning.flat_rate_cap_applied": "Flat-rate expenses reached the statutory cap.",
