@@ -7,7 +7,13 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
 import { contractionSourceRefs, discoverMigrationFiles } from "../src/release/migration-contracts";
-import { isSourceAncestor, migrationTimestamp, resolveSourceSha } from "../src/release/migrations";
+import {
+  isSourceAncestor,
+  migrationHash,
+  migrationTimestamp,
+  pendingDrizzleFiles,
+  resolveSourceSha,
+} from "../src/release/migrations";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
 
 const manifest = (releaseId: string): ReleaseManifest => ({
@@ -551,6 +557,17 @@ test("release discovery follows bare Drizzle timestamps and same-line contracts"
   expect(migrationTimestamp("/db/drizzle/20260101000000/migration.sql")).toBe(
     Date.parse("2026-01-01T00:00:00Z"),
   );
+  const laterSql = `CREATE TABLE "later" ("id" int);\n`;
+  const earlierSql = `CREATE TABLE "earlier" ("id" int);\n`;
+  expect(
+    pendingDrizzleFiles({
+      migrations: [
+        { file: "/db/drizzle/20261208010000_earlier/migration.sql", sql: earlierSql },
+        { file: "/db/drizzle/20261208100000_later/migration.sql", sql: laterSql },
+      ],
+      appliedHashes: new Set([migrationHash(laterSql)]),
+    }),
+  ).toEqual(["/db/drizzle/20261208010000_earlier/migration.sql"]);
   expect(
     contractionSourceRefs(`SELECT 1; -- kvitbit:contract-after=${prerequisiteSha} reason=no readers
     DROP TABLE legacy_table;`),

@@ -1,4 +1,4 @@
-import { SQL } from "bun";
+import { CryptoHasher, SQL } from "bun";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -24,6 +24,38 @@ export const migrationTimestamp = (file: string) => {
     component(12, 14),
   );
 };
+
+export const migrationHash = (sql: string) => new CryptoHasher("sha256").update(sql).digest("hex");
+
+export const pendingDrizzleFiles = ({
+  migrations,
+  appliedHashes,
+}: {
+  readonly migrations: ReadonlyArray<{ readonly file: string; readonly sql: string }>;
+  readonly appliedHashes: ReadonlySet<string>;
+}) =>
+  Arr.map(
+    Arr.filter(migrations, (entry) => !appliedHashes.has(migrationHash(entry.sql))),
+    (entry) => entry.file,
+  );
+
+const appliedDrizzleHashes = Effect.fn(function* (sql: SQL) {
+  const operation = { catch: () => failure("Could not read the database migration journal") };
+  const rows = yield* Effect.tryPromise({
+    ...operation,
+    try: () =>
+      sql<
+        { initialized: boolean }[]
+      >`SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS initialized`,
+  });
+  if (rows[0]?.initialized !== true) return new Set<string>();
+
+  const applied = yield* Effect.tryPromise({
+    ...operation,
+    try: () => sql<{ hash: string }[]>`SELECT hash FROM drizzle.__drizzle_migrations`,
+  });
+  return new Set(Arr.map(applied, (row) => row.hash));
+});
 
 const journalPosition = Effect.fn(function* (sql: SQL, journal: string, field: string) {
   const operation = { catch: () => failure("Could not read the database migration journal") };
@@ -56,11 +88,11 @@ const connect = config(Config.Redacted("DATABASE_URL_UNPOOLED")).pipe(
 const database = Effect.acquireUseRelease(
   connect,
   Effect.fn(function* (sql) {
-    const drizzle = yield* journalPosition(sql, "drizzle.__drizzle_migrations", "created_at");
+    const appliedHashes = yield* appliedDrizzleHashes(sql);
     const messages = yield* journalPosition(sql, "public.cluster_migrations", "migration_id");
     const runners = yield* journalPosition(sql, "public.cluster_runner_migrations", "migration_id");
     // Match the migration heads shipped by Effect 4.2.0.
-    return { drizzle, clusterPending: messages < 6 || runners < 1 };
+    return { appliedHashes, clusterPending: messages < 6 || runners < 1 };
   }),
   (sql) => Effect.promise(() => sql.close()),
 );
@@ -72,12 +104,20 @@ const pendingMigrations = Effect.fn(function* (fs: FileSystem.FileSystem) {
   );
   if (files.links.length > 0)
     return yield* failure("Linked release migration paths are unsupported");
-  const { drizzle, clusterPending } = yield* database;
-  // Match applyDrizzleMigrations, including a migration with an invalid journal position.
-  const pendingFiles = Arr.filter(
+  const { appliedHashes, clusterPending } = yield* database;
+  const loaded = yield* Effect.forEach(
     files.candidates,
-    (file) => !(migrationTimestamp(file) <= drizzle),
+    (file) =>
+      fs.readFileString(file).pipe(
+        Effect.mapBoth({
+          onSuccess: (sql) => ({ file, sql }),
+          onFailure: () => failure(`Could not read migration ${file}`),
+        }),
+      ),
+    { concurrency: 1 },
   );
+  // Match applyDrizzleMigrations by hash so out-of-order timestamps are never skipped.
+  const pendingFiles = pendingDrizzleFiles({ migrations: loaded, appliedHashes });
   return { pendingFiles, pending: pendingFiles.length + Number(clusterPending) };
 });
 
