@@ -1,4 +1,4 @@
-import { IssuingEntityPatch, type WorkspaceId } from "@kvitbit/domain/contract";
+import { IssuingEntityPatch, type WorkspaceId, type WorkspaceView } from "@kvitbit/domain/contract";
 import { describeError, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
@@ -6,12 +6,18 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { RefreshCw } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { Banner, Button, Card, RemoteView, Section, Text, TextField, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AutosaveStatus } from "../shared/autosave-status";
+import {
+  autosaveOutcomeFromError,
+  type UseAutosaveResult,
+  useAutosave,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import {
   type AresFieldDiff,
@@ -34,10 +40,6 @@ import { type IssuingEntityData, parseWorkspaceView } from "./workspace-data";
 /** Settings -> Business details (flow 10.1): Issuing Entity form + ARES refresh with diff preview. */
 export function IssuingEntitySection() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
-  const api = useApi();
-  const i18n = useI18n();
-  const { t } = i18n;
-  const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
@@ -49,9 +51,12 @@ export function IssuingEntitySection() {
 
   const { draft, setDraft, updateField, updateAddress } = useIssuingEntityDraft();
   const [revision, setRevision] = useState<number>(1);
-  const [saving, setSaving] = useState(false);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
   const ares = useAresLookup(draft, setDraft);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
 
   useEffect(() => {
     if (remote.state._tag !== "Ready") return;
@@ -61,24 +66,35 @@ export function IssuingEntitySection() {
     setErrorState(noFormError);
   }, [remote.state, setDraft]);
 
-  const handleSave = Effect.fn("issuing-entity-section.handleSave")(function* () {
-    if (!editable || draft === null) return;
-    setSaving(true);
-    setErrorState(noFormError);
-    const result = yield* saveIssuingEntity(api, workspace.id, revision, draft);
-    setSaving(false);
-    if (result._tag === "Ok") {
-      remote.set(result.value);
-      const parsed = parseWorkspaceView(result.value);
-      setDraft(parsed.issuingEntity);
+  const autosave = useIssuingEntityAutosave({
+    workspaceId: workspace.id,
+    editable,
+    draftRef,
+    revisionRef,
+    setErrorState,
+    onConfirmed: (value) => {
+      remote.set(value);
+      const parsed = parseWorkspaceView(value);
       setRevision(parsed.revision);
       ares.reset();
       reloadWorkspaces();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+    },
   });
+
+  const handleUpdateField: UpdateIssuingEntityField = (key, value) => {
+    updateField(key, value);
+    if (editable) autosave.markDirty("text");
+  };
+
+  const handleUpdateAddress: UpdateIssuingEntityAddress = (key, value) => {
+    updateAddress(key, value);
+    if (editable) autosave.markDirty("text");
+  };
+
+  const handleReload = () => {
+    remote.reload();
+    autosave.markReloaded();
+  };
 
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
@@ -87,16 +103,58 @@ export function IssuingEntitySection() {
           draft={draft}
           editable={editable}
           errorState={errorState}
-          saving={saving}
-          ares={ares}
-          updateField={updateField}
-          updateAddress={updateAddress}
-          onReload={remote.reload}
-          onSave={() => forkFeatureEffect(handleSave())}
+          autosave={autosave}
+          ares={{
+            ...ares,
+            apply: () => {
+              ares.apply();
+              if (editable) autosave.commitNow();
+            },
+          }}
+          updateField={handleUpdateField}
+          updateAddress={handleUpdateAddress}
+          onReload={handleReload}
         />
       )}
     </RemoteView>
   );
+}
+
+function useIssuingEntityAutosave({
+  workspaceId,
+  editable,
+  draftRef,
+  revisionRef,
+  setErrorState,
+  onConfirmed,
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly editable: boolean;
+  readonly draftRef: { readonly current: IssuingEntityData | null };
+  readonly revisionRef: { readonly current: number };
+  readonly setErrorState: (error: FormErrorState) => void;
+  readonly onConfirmed: (value: WorkspaceView) => void;
+}) {
+  const api = useApi();
+  const i18n = useI18n();
+  return useAutosave<IssuingEntityData | null, WorkspaceView>({
+    mode: "blurOnly",
+    adapter: {
+      write: Effect.fnUntraced(function* () {
+        const current = draftRef.current;
+        if (!editable || current === null) return { _tag: "Confirmed" as const };
+        setErrorState(noFormError);
+        const result = yield* saveIssuingEntity(api, workspaceId, revisionRef.current, current);
+        if (result._tag === "Ok") return { _tag: "Confirmed" as const, value: result.value };
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
+    },
+    getPayload: () => draftRef.current,
+    onConfirmed: (value) => {
+      if (value !== undefined) onConfirmed(value);
+    },
+  });
 }
 
 type UpdateIssuingEntityField = <K extends keyof IssuingEntityData>(
@@ -131,22 +189,20 @@ function IssuingEntityForm({
   draft,
   editable,
   errorState,
-  saving,
+  autosave,
   ares,
   updateField,
   updateAddress,
   onReload,
-  onSave,
 }: {
   draft: IssuingEntityData | null;
   editable: boolean;
   errorState: FormErrorState;
-  saving: boolean;
+  autosave: UseAutosaveResult;
   ares: ReturnType<typeof useAresLookup>;
   updateField: UpdateIssuingEntityField;
   updateAddress: UpdateIssuingEntityAddress;
   onReload: () => void;
-  onSave: () => void;
 }) {
   const i18n = useI18n();
   const { t, local } = i18n;
@@ -256,13 +312,7 @@ function IssuingEntityForm({
       </Section>
 
       {editable && (
-        <Button
-          testID="issuing-entity-save"
-          kind="filled"
-          label={t("common.action.saveChanges")}
-          busy={saving}
-          onPress={onSave}
-        />
+        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       )}
     </View>
   );

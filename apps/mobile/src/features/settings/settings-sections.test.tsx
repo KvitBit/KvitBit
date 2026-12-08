@@ -133,7 +133,6 @@ describe("SettingsScreen & static guards", () => {
         removable
         onSave={() => undefined}
         onRemove={() => undefined}
-        onCancel={() => undefined}
         onDirty={() => undefined}
       />,
       wrap("owner"),
@@ -210,7 +209,9 @@ describe("Settings sections wired to KvitbitApi", () => {
           path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books/${testBook.id}` &&
           bookDetail !== null
         ) {
-          return bookDetail;
+          return req.method === "GET"
+            ? bookDetail
+            : Response.json({ ...testBook, revision: testBook.revision + 1 });
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
           return Response.json({
@@ -518,7 +519,7 @@ describe("Settings sections wired to KvitbitApi", () => {
       await Effect.runPromise(eventually(() => Str.includes("HTTPS URL")(text()), text));
       expect(text()).toMatch(BACK_BEFORE_BOOK_FIELDS);
       expect(text()).toContain("Clear saved credentials");
-      expect(text()).toContain("Save");
+      expect(text()).not.toContain("Save");
       expect(text()).not.toContain("Remove address book");
       expect(root.container().querySelector('[aria-checked="true"]')?.textContent).toBe("VCF");
       const name = root.container().querySelector<HTMLInputElement>("input");
@@ -643,15 +644,20 @@ describe("Settings sections wired to KvitbitApi", () => {
       await press("Connect address book");
       await fill(0, "Team address book");
       await fill(1, testBook.url);
-      await press("Save");
+      await press("Add");
       await press("Team address book");
       await waitForRender({
-        check: () => button("Save") !== null,
+        check: () => Str.includes("HTTPS URL")(root.container().textContent),
         attempts: 200,
         label: "book editor",
       });
       await fill(0, "Renamed address book");
-      await press("Save");
+      await press("Back to address books");
+      await waitForRender({
+        check: () => mutations.length >= 2,
+        attempts: 500,
+        label: "autosaved rename",
+      });
       await press("Renamed address book");
       await press("Remove address book");
       await waitForRender({
@@ -779,15 +785,12 @@ describe("Settings sections wired to KvitbitApi", () => {
     );
 
     await Effect.runPromise(
-      eventually(() => {
-        const content = root.container().textContent ?? "";
-        return Str.includes("Refresh from ARES")(content) && Str.includes("Save changes")(content);
-      }),
+      eventually(() => Str.includes("Refresh from ARES")(root.container().textContent ?? "")),
     );
     {
       const content = root.container().textContent ?? "";
       expect(content).toContain("Refresh from ARES");
-      expect(content).toContain("Save changes");
+      expect(content).not.toContain("Save changes");
     }
     await act(() => {
       root.container().querySelector<HTMLElement>('[data-testid="ares-refresh-button"]')?.click();

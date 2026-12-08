@@ -1,10 +1,13 @@
 import type { AddressBookView } from "@kvitbit/api-contract";
+import type { UiError } from "@kvitbit/ui-port/api";
+import type { Autosave, AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Text, TextField } from "../../ui";
 import { chipVariants, cn } from "../../ui/styles";
+import { AutosaveStatus } from "../shared/autosave-status";
 import {
   addressBookDraftChanged,
   addressBookPayload,
@@ -16,16 +19,36 @@ export function AddressBookForm(props: {
   readonly reloading?: boolean;
   readonly busy: "save" | "remove" | null;
   readonly onSave: (payload: NonNullable<ReturnType<typeof addressBookPayload>>) => void;
+  readonly onAutosaveChange?:
+    | ((payload: ReturnType<typeof addressBookPayload>, input: AutosaveInput) => void)
+    | undefined;
+  readonly autosave?:
+    | {
+        readonly state: Autosave<UiError>;
+        readonly onRetry: () => void;
+        readonly onReload?: (() => void) | undefined;
+      }
+    | undefined;
   readonly onRemove: () => void;
   readonly removable: boolean;
   readonly onDirty: (dirty: boolean) => void;
-  readonly onCancel: () => void;
 }) {
-  const { book, busy, onDirty } = props;
-  const { local, t } = useI18n();
+  const { book, busy, onDirty, onAutosaveChange } = props;
+  const { local } = useI18n();
   const [draft, setDraft] = useAddressBookDraft(book, onDirty);
   const payload = addressBookPayload(draft);
   const disabled = props.reloading === true || busy !== null;
+
+  const updateDraft = (
+    updater: (current: typeof draft) => typeof draft,
+    input: AutosaveInput = "text",
+  ) => {
+    const next = updater(draft);
+    setDraft(next);
+    if (book !== null && onAutosaveChange !== undefined) {
+      onAutosaveChange(addressBookPayload(next), input);
+    }
+  };
 
   const credentialsHint =
     book?.hasCredentials === true
@@ -53,12 +76,12 @@ export function AddressBookForm(props: {
           })}
           value={draft.name}
           disabled={disabled}
-          onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
+          onChangeText={(name) => updateDraft((current) => ({ ...current, name }))}
         />
         <AddressBookKindChoice
           kind={draft.kind}
           disabled={disabled}
-          onChange={(kind) => setDraft((current) => ({ ...current, kind }))}
+          onChange={(kind) => updateDraft((current) => ({ ...current, kind }), "discrete")}
         />
         <TextField
           label="HTTPS URL"
@@ -66,7 +89,7 @@ export function AddressBookForm(props: {
           disabled={disabled}
           keyboardType="url"
           autoCapitalize="none"
-          onChangeText={(url) => setDraft((current) => ({ ...current, url }))}
+          onChangeText={(url) => updateDraft((current) => ({ ...current, url }))}
         />
         <TextField
           label={local({
@@ -81,7 +104,7 @@ export function AddressBookForm(props: {
           {...(credentialsHint === undefined ? {} : { supporting: credentialsHint })}
           disabled={disabled || draft.clearCredentials}
           autoCapitalize="none"
-          onChangeText={(username) => setDraft((current) => ({ ...current, username }))}
+          onChangeText={(username) => updateDraft((current) => ({ ...current, username }))}
         />
         <TextField
           label={local({
@@ -95,7 +118,7 @@ export function AddressBookForm(props: {
           value={draft.password}
           disabled={disabled || draft.clearCredentials}
           secureTextEntry
-          onChangeText={(password) => setDraft((current) => ({ ...current, password }))}
+          onChangeText={(password) => updateDraft((current) => ({ ...current, password }))}
         />
         {book?.hasCredentials === true && (
           <Button
@@ -121,44 +144,81 @@ export function AddressBookForm(props: {
                   })
             }
             onPress={() =>
-              setDraft((current) => ({ ...current, clearCredentials: !current.clearCredentials }))
+              updateDraft(
+                (current) => ({ ...current, clearCredentials: !current.clearCredentials }),
+                "discrete",
+              )
             }
           />
         )}
+        <AddressBookFormFooter
+          book={book}
+          busy={busy}
+          disabled={disabled}
+          payload={payload}
+          removable={props.removable}
+          autosave={props.autosave}
+          onSave={props.onSave}
+          onRemove={props.onRemove}
+        />
+      </View>
+    </Card>
+  );
+}
+
+function AddressBookFormFooter(props: {
+  readonly book: AddressBookView | null;
+  readonly busy: "save" | "remove" | null;
+  readonly disabled: boolean;
+  readonly payload: ReturnType<typeof addressBookPayload>;
+  readonly removable: boolean;
+  readonly autosave?:
+    | {
+        readonly state: Autosave<UiError>;
+        readonly onRetry: () => void;
+        readonly onReload?: (() => void) | undefined;
+      }
+    | undefined;
+  readonly onSave: (payload: NonNullable<ReturnType<typeof addressBookPayload>>) => void;
+  readonly onRemove: () => void;
+}) {
+  const { local, t } = useI18n();
+  const { book, busy, disabled, payload } = props;
+  return (
+    <>
+      {book === null ? (
         <Button
-          label={t("common.action.save")}
+          label={t("common.action.add")}
           busy={busy === "save"}
           disabled={disabled || payload === undefined}
           onPress={() => {
             if (payload !== undefined) props.onSave(payload);
           }}
         />
-        {book === null && (
-          <Button
-            kind="text"
-            label={t("common.action.cancel")}
-            disabled={disabled}
-            onPress={props.onCancel}
-          />
-        )}
-        {book !== null && props.removable && (
-          <Button
-            kind="danger"
-            label={local({
-              cs: "Odebrat adresář",
-              en: "Remove address book",
-              pl: "Usuń książkę adresową",
-              sk: "Odobrať adresár",
-              uk: "Прибрати адресну книгу",
-              vi: "Gỡ sổ địa chỉ",
-            })}
-            busy={busy === "remove"}
-            disabled={disabled}
-            onPress={props.onRemove}
-          />
-        )}
-      </View>
-    </Card>
+      ) : props.autosave !== undefined ? (
+        <AutosaveStatus
+          state={props.autosave.state}
+          onRetry={props.autosave.onRetry}
+          onReload={props.autosave.onReload}
+        />
+      ) : null}
+      {book !== null && props.removable && (
+        <Button
+          kind="danger"
+          label={local({
+            cs: "Odebrat adresář",
+            en: "Remove address book",
+            pl: "Usuń książkę adresową",
+            sk: "Odobrať adresár",
+            uk: "Прибрати адресну книгу",
+            vi: "Gỡ sổ địa chỉ",
+          })}
+          busy={busy === "remove"}
+          disabled={disabled}
+          onPress={props.onRemove}
+        />
+      )}
+    </>
   );
 }
 

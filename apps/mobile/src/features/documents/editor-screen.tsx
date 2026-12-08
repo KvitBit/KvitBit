@@ -1,11 +1,14 @@
 import { router } from "expo-router";
 import { Save, Send } from "lucide-react-native";
+import { useEffect, useRef } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, Button, Loading, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AutosaveStatus } from "../shared/autosave-status";
+import { useAutosave } from "../shared/use-autosave";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
 import { EditorLinesSection } from "./editor-lines";
 import type { EditorDraft } from "./editor-model";
@@ -80,6 +83,33 @@ function useDocumentEditor(props: DocumentEditorProps) {
     validation: calculation.validation,
   });
 
+  const isIssued = references.originalDoc?.status === "issued";
+  const isLocked = references.originalDoc?.locked === true;
+  const draftRef = useRef(form.draft);
+  draftRef.current = form.draft;
+  const validationRef = useRef(calculation.validation);
+  validationRef.current = calculation.validation;
+  const writesRef = useRef(writes);
+  writesRef.current = writes;
+
+  const autosave = useAutosave({
+    adapter: {
+      write: (currentDraft) => writesRef.current.autosaveWrite(currentDraft),
+    },
+    getPayload: () => draftRef.current,
+    validate: () => ({
+      valid: draftRef.current !== null && validationRef.current?.hasErrors === false,
+    }),
+  });
+
+  const prevDraftRef = useRef(form.draft);
+  useEffect(() => {
+    const prev = prevDraftRef.current;
+    prevDraftRef.current = form.draft;
+    if (isIssued || isLocked || form.draft === null || prev === null || prev === form.draft) return;
+    autosave.markDirty("text");
+  }, [form.draft, isIssued, isLocked, autosave]);
+
   return {
     references,
     form,
@@ -88,6 +118,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     serverPreview,
     lines,
     writes,
+    autosave,
     workspace,
     t: i18n.t,
   };
@@ -123,12 +154,19 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   return (
     <Screen
       title={editorTitle(props, originalDoc, editor.t)}
-      back={() =>
-        router.canGoBack()
-          ? router.back()
-          : navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true })
+      back={() => {
+        if (!(isIssued || isLocked)) editor.autosave.flush();
+        if (router.canGoBack()) {
+          router.back();
+        } else {
+          navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true });
+        }
+      }}
+      footer={
+        showFooter ? (
+          <EditorFooter isIssued={isIssued} writes={editor.writes} autosave={editor.autosave} />
+        ) : undefined
       }
-      footer={showFooter ? <EditorFooter isIssued={isIssued} writes={editor.writes} /> : undefined}
     >
       <EditorContent
         editor={editor}
@@ -143,33 +181,38 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
 function EditorFooter({
   isIssued,
   writes: { busyMode, submit },
+  autosave,
 }: {
   readonly isIssued: boolean;
   readonly writes: DocumentEditor["writes"];
+  readonly autosave: DocumentEditor["autosave"];
 }) {
   const { t } = useI18n();
-  return (
-    <>
+  if (isIssued) {
+    return (
       <Button
         kind="outlined"
         icon={Save}
-        label={isIssued ? t("common.action.saveChanges") : t("documents.editor.saveDraft")}
+        label={t("common.action.saveChanges")}
         busy={busyMode === "save"}
         disabled={busyMode !== null}
         testID="editor-save-button"
         onPress={() => submit("save")}
       />
-      {!isIssued && (
-        <Button
-          kind="filled"
-          icon={Send}
-          label={t("documents.editor.issue")}
-          busy={busyMode === "issue"}
-          disabled={busyMode !== null}
-          testID="editor-issue-button"
-          onPress={() => submit("issue")}
-        />
-      )}
+    );
+  }
+  return (
+    <>
+      <AutosaveStatus state={autosave.state} onRetry={autosave.retry} />
+      <Button
+        kind="filled"
+        icon={Send}
+        label={t("documents.editor.issue")}
+        busy={busyMode === "issue"}
+        disabled={busyMode !== null}
+        testID="editor-issue-button"
+        onPress={() => submit("issue")}
+      />
     </>
   );
 }

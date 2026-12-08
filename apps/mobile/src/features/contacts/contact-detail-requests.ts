@@ -28,6 +28,11 @@ import {
 import { useSession } from "../../session/session-provider";
 import { useOverlay } from "../../ui";
 import { requestOwner } from "../request-owner";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import type { useContactDetailData } from "./contact-detail-data";
 import { registryDraftForm, stashRegistryDraft, type useContactDraft } from "./contact-draft";
@@ -36,6 +41,7 @@ import {
   applyRegistryToForm,
   buildContactInput,
   type ContactFormState,
+  type ContactRecord,
   contactFormFromRecord,
   diffContactWithRegistry,
   findActiveContactByIco,
@@ -111,10 +117,12 @@ export function useContactRequests({
 }) {
   const services = { api: useApi(), overlay: useOverlay(), i18n: useI18n() };
   const save = useSaveContact(context, draft, lookup.invalidateLookup, services);
+  const autosave = useContactAutosave(context, draft, services);
   const archive = useArchiveContact(context, services);
   const registry = useContactRegistryChanges(context, draft, services);
 
   return {
+    autosave,
     editor: {
       ...save,
       onLookupAres: () => startRegistryLookup(context, draft, lookup, services),
@@ -271,6 +279,58 @@ function registryFailureNotice(
     return { ico, tone: "warning", text: t("onboarding.wizard.entity.aresDown") };
   }
   return { ico, tone: "error", text: text(describeError(error).text) };
+}
+
+function useContactAutosave(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  services: RequestServices,
+) {
+  const formRef = useRef(draft.form);
+  formRef.current = draft.form;
+  return useAutosave<ContactFormState, ContactRecord>({
+    adapter: { write: (form) => writeExistingContact(context, draft, form, services) },
+    getPayload: () => formRef.current,
+    validate: () => {
+      const errors = validateContactForm(formRef.current);
+      return { valid: Rec.keys(errors).length === 0 };
+    },
+    onConfirmed: (saved) => {
+      if (saved === undefined) return;
+      context.contactRemote.set(saved);
+      draft.setForm((prev) => ({ ...prev, editingRevision: saved.revision }));
+    },
+  });
+}
+
+function writeExistingContact(
+  { contactId, workspace, editable }: ContactRequestContext,
+  draft: ContactDraft,
+  form: ContactFormState,
+  { api, i18n }: RequestServices,
+): Effect.Effect<AutosaveAdapterResult<ContactRecord>> {
+  if (contactId === null || !editable || form.editingRevision === null) {
+    return Effect.succeed({ _tag: "Confirmed" });
+  }
+  const revision = form.editingRevision;
+  return Effect.promise(() =>
+    api.run((client) =>
+      client.contacts.update({
+        params: inWorkspace(workspace.id, { contactId }),
+        headers: ifMatchHeaders(revision),
+        payload: buildContactInput(form),
+      }),
+    ),
+  ).pipe(
+    Effect.map((result): AutosaveAdapterResult<ContactRecord> => {
+      if (result._tag === "Ok") {
+        const saved = parseContactView(result.value);
+        return { _tag: "Confirmed", value: saved ?? undefined };
+      }
+      contactSaveFailed(draft, i18n, result.error);
+      return autosaveOutcomeFromError(result.error);
+    }),
+  );
 }
 
 function useSaveContact(

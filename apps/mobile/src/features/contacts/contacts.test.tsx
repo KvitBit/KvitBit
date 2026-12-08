@@ -706,7 +706,6 @@ describe("ContactDetailView & ContactEditorView", () => {
         lookingUpAres={false}
         aresNotice={null}
         onSave={() => undefined}
-        onCancel={() => undefined}
         saving={false}
       />,
       within,
@@ -794,7 +793,6 @@ describe("contact editor language override", () => {
         lookingUpAres={false}
         aresNotice={null}
         onSave={() => undefined}
-        onCancel={() => undefined}
         saving={false}
       />,
       within,

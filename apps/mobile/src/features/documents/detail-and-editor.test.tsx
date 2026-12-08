@@ -860,17 +860,11 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
     expect(previewRequest.body).toMatchObject({ lines: [{ description: "Audit work" }] });
 
-    const saveBtn = root.container().querySelector('[data-testid="editor-save-button"]');
-    await act(() => {
-      reactEventHandler(saveBtn, "onClick")();
-    });
+    expect(root.container().querySelector('[data-testid="editor-save-button"]')).toBeNull();
     await waitFor(
-      () =>
-        Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)) &&
-        Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
-      "draft saved and navigated",
+      () => Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+      "draft autosaved",
     );
-    expect(Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href))).toBe(true);
   });
 
   test("retries a committed issue-from-input with the same key after the response is lost", async () => {
@@ -1120,7 +1114,6 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       ),
     ).toHaveLength(1);
     await change("editor-line-desc-0", "Edited development sprint");
-    await click("editor-save-button");
     await waitFor(() => Arr.some(calls, (call) => call.method === "PATCH"), "template draft saved");
     expect(
       Option.getOrUndefined(Arr.findFirst(calls, (call) => call.method === "PATCH"))?.body,
@@ -1267,7 +1260,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await root.render(null);
     await show(<DocumentEditRoute />);
     await waitFor(
-      () => root.container().querySelector('[data-testid="editor-save-button"]') !== null,
+      () =>
+        root.container().querySelector('[data-testid="editor-issue-button"]') !== null ||
+        root.container().querySelector('[data-testid="editor-save-button"]') !== null,
       "editor open",
     );
   };
@@ -1275,12 +1270,11 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     const before = Arr.filter(calls, (call) => call.method === "PATCH").length;
     replaced.length = 0;
     await change("editor-line-desc-0", description);
-    await click("editor-save-button");
-    await waitFor(() => replaced.length === 1, "saved");
+    await waitFor(
+      () => Arr.filter(calls, (call) => call.method === "PATCH").length === before + 1,
+      "saved",
+    );
     const writes = Arr.filter(calls, (call) => call.method === "PATCH");
-    if (writes.length !== before + 1) {
-      throw new Error(`Expected one document write, got ${writes.length - before}`);
-    }
     return writes.at(-1);
   };
 
@@ -1329,7 +1323,6 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await setItem(key, value);
     });
     try {
-      await click("editor-save-button");
       await waitFor(
         () => Str.includes("The document was saved, but")(root.container().textContent ?? ""),
         "local checkpoint failure shown",
@@ -1375,10 +1368,8 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       await show(<DocumentEditRoute />, "refreshed");
       await waitFor(() => reads() > before, "document reloaded");
       await settle();
-      await click("editor-save-button");
-      await waitFor(() =>
-        Str.includes("changed while you were editing")(root.container().textContent ?? ""),
-      );
+      await change("editor-line-desc-0", "Edit after refresh");
+      await waitFor(() => Str.includes("Updated elsewhere")(root.container().textContent ?? ""));
       expect(Arr.filter(calls, (call) => call.method === "PATCH")).toHaveLength(0);
     } finally {
       fxResponse.resolve();

@@ -2,21 +2,20 @@ import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/cont
 import { inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { Plus, X } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Button, Card, RemoteView, Section, SwitchRow, Text, TextField } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { AutosaveStatus } from "../shared/autosave-status";
 import { canEditWorkspaceSettings } from "./permissions";
 import { type FormErrorState, fieldErrorText, noFormError } from "./settings-feedback";
 import { parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
-import { useWorkspaceSettingsSave } from "./workspace-settings-save";
+import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
 
 const DIGITS = /^\d+$/;
 
@@ -140,8 +139,21 @@ export function RemindersSection() {
   const schedule = useReminderSchedule(remote.state);
   const { enabled, setEnabled, proformas, setProformas, offsets, revision, setRevision } = schedule;
   const { errorState, setErrorState } = schedule;
-  const { saving, save } = useWorkspaceSettingsSave({
+  const stateRef = useRef({ enabled, proformas, offsets, revision });
+  stateRef.current = { enabled, proformas, offsets, revision };
+
+  const autosave = useWorkspaceSettingsAutosave({
     workspaceId: workspace.id,
+    editable,
+    getRevision: () => stateRef.current.revision,
+    makePatch: () =>
+      WorkspaceSettingsPatch.make({
+        reminderPolicy: {
+          enabled: stateRef.current.enabled,
+          proformas: stateRef.current.proformas,
+          offsetsDays: [...stateRef.current.offsets],
+        },
+      }),
     onSaved: (value) => {
       remote.set(value);
       setRevision(value.revision);
@@ -149,18 +161,34 @@ export function RemindersSection() {
     setErrorState,
   });
 
-  const handleSave = Effect.fn("reminders-section.handleSave")(function* () {
-    if (!editable) return;
-    yield* save(revision, () =>
-      WorkspaceSettingsPatch.make({
-        reminderPolicy: {
-          enabled,
-          proformas,
-          offsetsDays: [...offsets],
-        },
-      }),
-    );
-  });
+  const handleToggleEnabled = (next: boolean) => {
+    stateRef.current = { ...stateRef.current, enabled: next };
+    setEnabled(next);
+    if (editable) autosave.markDirty("discrete");
+  };
+
+  const handleToggleProformas = (next: boolean) => {
+    stateRef.current = { ...stateRef.current, proformas: next };
+    setProformas(next);
+    if (editable) autosave.markDirty("discrete");
+  };
+
+  const offsetEditor = {
+    ...schedule.offsetEditor,
+    addOffset: () => {
+      schedule.offsetEditor.addOffset();
+      if (editable) autosave.markDirty("discrete");
+    },
+    removeOffset: (days: number) => {
+      schedule.offsetEditor.removeOffset(days);
+      if (editable) autosave.markDirty("discrete");
+    },
+  };
+
+  const handleReload = () => {
+    remote.reload();
+    autosave.markReloaded();
+  };
 
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
@@ -169,7 +197,7 @@ export function RemindersSection() {
           <WorkspaceSettingsFeedback
             editable={editable}
             error={errorState}
-            onReload={remote.reload}
+            onReload={handleReload}
           />
 
           <Section title={t("settings.reminders.title")}>
@@ -178,7 +206,7 @@ export function RemindersSection() {
                 label={t("settings.reminders.enable")}
                 value={enabled}
                 disabled={!editable}
-                onChange={setEnabled}
+                onChange={handleToggleEnabled}
               />
               <SwitchRow
                 label={local({
@@ -191,25 +219,23 @@ export function RemindersSection() {
                 })}
                 value={proformas}
                 disabled={!editable || enabled !== true}
-                onChange={setProformas}
+                onChange={handleToggleProformas}
               />
             </Card>
           </Section>
 
           <ReminderOffsets
             offsets={offsets}
-            offsetEditor={schedule.offsetEditor}
+            offsetEditor={offsetEditor}
             editable={editable}
             errorState={errorState}
           />
 
           {editable && (
-            <Button
-              testID="reminders-save"
-              kind="filled"
-              label={t("common.action.saveChanges")}
-              busy={saving}
-              onPress={() => forkFeatureEffect(handleSave())}
+            <AutosaveStatus
+              state={autosave.state}
+              onRetry={autosave.retry}
+              onReload={handleReload}
             />
           )}
         </View>

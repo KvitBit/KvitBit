@@ -2,6 +2,7 @@ import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contr
 import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { usePreventRemove } from "expo-router";
@@ -25,6 +26,11 @@ import {
 import { ListSkeleton, Skeleton } from "../../ui/skeleton";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import type { addressBookPayload } from "./address-book-draft";
 import { AddressBookForm } from "./address-book-form";
@@ -126,8 +132,12 @@ function AddressBookManager({
       [workspace.id],
     ),
   );
-  const { dismiss, discardThen, setDirty, setSaving } = useAddressBookBack(selection !== null, () =>
-    select(null),
+  const { dismiss, discardThen, setDirty, setSaving } = useAddressBookBack(
+    selection !== null,
+    () => {
+      select(null);
+      books.reload();
+    },
   );
   const complete = () => {
     select(null);
@@ -470,6 +480,52 @@ function AddressBookDetailSkeleton({
   );
 }
 
+function useAddressBookAutosave(book: AddressBookView | null, onDirty: (dirty: boolean) => void) {
+  const { workspace } = useWorkspace();
+  const api = useApi();
+  const payloadRef = useRef<ReturnType<typeof addressBookPayload>>(undefined);
+  const revisionRef = useRef<number>(book?.revision ?? 1);
+  if (book !== null) revisionRef.current = book.revision;
+
+  const autosave = useAutosave<ReturnType<typeof addressBookPayload>, AddressBookView>({
+    adapter: {
+      write: (payload) => {
+        if (book === null || payload === undefined) return Effect.succeed({ _tag: "Confirmed" });
+        return Effect.promise(() =>
+          api.run((client) =>
+            client.addressBooks.update({
+              params: inWorkspace(workspace.id, { bookId: book.id }),
+              headers: ifMatchHeaders(revisionRef.current),
+              payload,
+            }),
+          ),
+        ).pipe(
+          Effect.map(
+            (result): AutosaveAdapterResult<AddressBookView> =>
+              result._tag === "Ok"
+                ? { _tag: "Confirmed", value: result.value }
+                : autosaveOutcomeFromError(result.error),
+          ),
+        );
+      },
+    },
+    getPayload: () => payloadRef.current,
+    validate: () => ({ valid: payloadRef.current !== undefined }),
+    onConfirmed: (updated) => {
+      if (updated === undefined) return;
+      revisionRef.current = updated.revision;
+      onDirty(false);
+    },
+  });
+
+  const handleChange = (next: ReturnType<typeof addressBookPayload>, input: AutosaveInput) => {
+    payloadRef.current = next;
+    autosave.markDirty(input);
+  };
+
+  return { autosave, handleChange };
+}
+
 function AddressBookEditor({
   book,
   onReload,
@@ -482,6 +538,13 @@ function AddressBookEditor({
   readonly removable?: boolean;
 }) {
   const mutation = useAddressBookMutation(book, actions.onComplete, actions.onSaving);
+  const { autosave, handleChange } = useAddressBookAutosave(book, actions.onDirty);
+
+  const handleReload = () => {
+    onReload?.();
+    autosave.markReloaded();
+  };
+
   return (
     <View className="gap-3">
       {mutation.error.banner !== null && <Banner text={mutation.error.banner} tone="error" />}
@@ -490,14 +553,23 @@ function AddressBookEditor({
         busy={mutation.busy}
         reloading={reloading}
         onSave={mutation.save}
+        onAutosaveChange={book !== null ? handleChange : undefined}
+        autosave={
+          book !== null
+            ? {
+                state: autosave.state,
+                onRetry: autosave.retry,
+                onReload: onReload !== undefined ? handleReload : undefined,
+              }
+            : undefined
+        }
         onRemove={mutation.remove}
         removable={actions.removable !== false}
         onDirty={actions.onDirty}
-        onCancel={actions.onCancel}
       />
       {mutation.error.staleRevision && onReload !== undefined && (
         <ReloadDetails
-          onReload={onReload}
+          onReload={handleReload}
           disabled={reloading === true || mutation.busy !== null}
         />
       )}

@@ -29,7 +29,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { Check, Trash2, Upload } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -52,6 +52,12 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AutosaveStatus } from "../shared/autosave-status";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -141,65 +147,95 @@ function useSyncAccountPreferences() {
   const prefsRemote = useRemote(
     useCallback((client: KvitbitApiClient) => client.me.getPreferences({}), []),
   );
+  const pendingRef = useRef<{
+    readonly locale?: Locale | undefined;
+    readonly mode: ThemeMode;
+    readonly style: ThemeStyle;
+    readonly contrast: ThemeContrast;
+    readonly dynamicColor: boolean;
+  }>({ ...appTheme.preference });
 
-  const syncAccountPreferences = Effect.fn("branding-section.syncAccountPreferences")(
-    function* (patch: {
-      readonly locale?: Locale;
-      readonly mode?: ThemeMode;
-      readonly style?: ThemeStyle;
-      readonly contrast?: ThemeContrast;
-      readonly dynamicColor?: boolean;
-    }) {
-      const nextPref = {
-        ...appTheme.preference,
-        mode: patch.mode ?? appTheme.preference.mode,
-        style: patch.style ?? appTheme.preference.style,
-        contrast: patch.contrast ?? appTheme.preference.contrast,
-        dynamicColor: patch.dynamicColor ?? appTheme.preference.dynamicColor,
-      };
-      if (
-        patch.mode !== undefined ||
-        patch.style !== undefined ||
-        patch.contrast !== undefined ||
-        patch.dynamicColor !== undefined
-      ) {
-        appTheme.setPreference(nextPref);
-      }
-      if (patch.locale !== undefined) {
-        setLocale(patch.locale);
-      }
-      if (prefsRemote.state._tag !== "Ready") return;
-      const current = prefsRemote.state.value;
-      const result = yield* Effect.promise(() =>
-        api.run((client) =>
-          client.me.updatePreferences({
-            headers: ifMatchHeaders(current.revision),
-            payload: {
-              locale: patch.locale,
-              theme: {
-                ...current.theme,
-                mode: nextPref.mode,
-                style: nextPref.style,
-                contrast: nextPref.contrast,
-                dynamicColor: nextPref.dynamicColor,
+  const autosave = useAutosave({
+    adapter: {
+      write: () => {
+        if (prefsRemote.state._tag !== "Ready") return Effect.succeed({ _tag: "Confirmed" });
+        const current = prefsRemote.state.value;
+        const next = pendingRef.current;
+        return Effect.promise(() =>
+          api.run((client) =>
+            client.me.updatePreferences({
+              headers: ifMatchHeaders(current.revision),
+              payload: {
+                locale: next.locale,
+                theme: {
+                  ...current.theme,
+                  mode: next.mode,
+                  style: next.style,
+                  contrast: next.contrast,
+                  dynamicColor: next.dynamicColor,
+                },
               },
-            },
-          }),
-        ),
-      );
-      if (result._tag === "Ok") {
-        prefsRemote.set(result.value);
-      }
+            }),
+          ),
+        ).pipe(
+          Effect.map(
+            (result): AutosaveAdapterResult<typeof current> =>
+              result._tag === "Ok"
+                ? { _tag: "Confirmed", value: result.value }
+                : autosaveOutcomeFromError(result.error),
+          ),
+        );
+      },
     },
-  );
+    getPayload: () => pendingRef.current,
+    onConfirmed: (value) => {
+      if (value !== undefined) prefsRemote.set(value);
+    },
+  });
 
-  return syncAccountPreferences;
+  const syncAccountPreferences = (patch: {
+    readonly locale?: Locale;
+    readonly mode?: ThemeMode;
+    readonly style?: ThemeStyle;
+    readonly contrast?: ThemeContrast;
+    readonly dynamicColor?: boolean;
+  }) => {
+    const nextPref = {
+      ...appTheme.preference,
+      mode: patch.mode ?? appTheme.preference.mode,
+      style: patch.style ?? appTheme.preference.style,
+      contrast: patch.contrast ?? appTheme.preference.contrast,
+      dynamicColor: patch.dynamicColor ?? appTheme.preference.dynamicColor,
+    };
+    if (
+      patch.mode !== undefined ||
+      patch.style !== undefined ||
+      patch.contrast !== undefined ||
+      patch.dynamicColor !== undefined
+    ) {
+      appTheme.setPreference(nextPref);
+    }
+    if (patch.locale !== undefined) {
+      setLocale(patch.locale);
+    }
+    pendingRef.current = { ...nextPref, locale: patch.locale ?? pendingRef.current.locale };
+    if (prefsRemote.state._tag === "Ready") {
+      autosave.markDirty("discrete");
+    }
+  };
+
+  const onReload = () => {
+    prefsRemote.reload();
+    autosave.markReloaded();
+  };
+
+  return { syncAccountPreferences, autosave, onReload };
 }
 
 function PersonalAppearanceSection() {
   const { t, text, locale, local } = useI18n();
   const appTheme = useAppTheme();
-  const syncAccountPreferences = useSyncAccountPreferences();
+  const { syncAccountPreferences, autosave, onReload } = useSyncAccountPreferences();
   return (
     <Section title={t("account.appearance.title")}>
       <Card>
@@ -210,7 +246,7 @@ function PersonalAppearanceSection() {
             value: s,
             label: text(styleNameText(s)),
           }))}
-          onChange={(style) => forkFeatureEffect(syncAccountPreferences({ style }))}
+          onChange={(style) => syncAccountPreferences({ style })}
         />
         <Text variant="meta" color="onSurfaceVariant">
           {t(`enum.themeStyleHint.${appTheme.preference.style}`)}
@@ -223,7 +259,7 @@ function PersonalAppearanceSection() {
             value: m,
             label: text(modeNameText(m)),
           }))}
-          onChange={(mode) => forkFeatureEffect(syncAccountPreferences({ mode }))}
+          onChange={(mode) => syncAccountPreferences({ mode })}
         />
 
         <SegmentedChoice<ThemeContrast>
@@ -233,7 +269,7 @@ function PersonalAppearanceSection() {
             value: c,
             label: text(contrastNameText(c)),
           }))}
-          onChange={(contrast) => forkFeatureEffect(syncAccountPreferences({ contrast }))}
+          onChange={(contrast) => syncAccountPreferences({ contrast })}
         />
 
         <SwitchRow
@@ -245,17 +281,16 @@ function PersonalAppearanceSection() {
           }
           value={appTheme.preference.dynamicColor}
           disabled={!appTheme.dynamicAvailable}
-          onChange={(dynamicColor) => forkFeatureEffect(syncAccountPreferences({ dynamicColor }))}
+          onChange={(dynamicColor) => syncAccountPreferences({ dynamicColor })}
         />
 
         <LocaleSelect
           label={t("account.profile.language")}
           value={locale}
           testID="branding-language"
-          onChange={(nextLocale) =>
-            forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
-          }
+          onChange={(nextLocale) => syncAccountPreferences({ locale: nextLocale })}
         />
+        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       </Card>
 
       <Card>
@@ -281,49 +316,56 @@ function useBrandingForm(
   remote: RemoteHandle<BrandingView>,
   setErrorState: (error: FormErrorState) => void,
 ) {
-  const api = useApi();
-  const i18n = useI18n();
-  const { t } = i18n;
-  const overlay = useOverlay();
-  const [pdfTemplate, setPdfTemplate] = useState<PdfTemplate>("classic");
-  const [accentColor, setAccentColor] = useState("#1F5FAF");
-  const [footerText, setFooterText] = useState("");
-  const [themeSource, setThemeSource] = useState<ThemeSource | null>(null);
+  const [pdfTemplate, setPdfTemplateState] = useState<PdfTemplate>("classic");
+  const [accentColor, setAccentColorState] = useState("#1F5FAF");
+  const [footerText, setFooterTextState] = useState("");
+  const [themeSource, setThemeSourceState] = useState<ThemeSource | null>(null);
   const [customSeed, setCustomSeed] = useState("");
   const [revision, setRevision] = useState<number>(1);
-  const [saving, setSaving] = useState(false);
+  const stateRef = useRef({ pdfTemplate, accentColor, footerText, themeSource, revision });
+  stateRef.current = { pdfTemplate, accentColor, footerText, themeSource, revision };
+
   useEffect(() => {
     if (remote.state._tag !== "Ready") return;
     const b = remote.state.value;
-    setPdfTemplate(b.pdfTemplate);
-    setAccentColor(b.accentColor);
-    setFooterText(b.footerText ?? "");
-    setThemeSource(b.theme);
+    setPdfTemplateState(b.pdfTemplate);
+    setAccentColorState(b.accentColor);
+    setFooterTextState(b.footerText ?? "");
+    setThemeSourceState(b.theme);
     setCustomSeed(b.theme?._tag === "Seed" ? b.theme.seed : "");
     setRevision(b.revision);
     setErrorState(noFormError);
   }, [remote.state, setErrorState]);
 
-  const handleSaveBranding = Effect.fn("branding-section.handleSaveBranding")(function* () {
-    if (!editable) return;
-    setSaving(true);
-    setErrorState(noFormError);
-    const payload = {
-      pdfTemplate,
-      accentColor: parseHex(Str.trim(accentColor)),
-      footerText: Str.trim(footerText) || null,
-      theme: themeSource,
-    };
-    const result = yield* updateBranding(api, workspaceId, revision, payload);
-    setSaving(false);
-    if (result._tag === "Ok") {
-      remote.set(result.value);
-      setRevision(result.value.revision);
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+  const autosave = useBrandingAutosave({
+    workspaceId,
+    editable,
+    stateRef,
+    remote,
+    setRevision,
+    setErrorState,
   });
+
+  const setPdfTemplate = (next: PdfTemplate) => {
+    stateRef.current = { ...stateRef.current, pdfTemplate: next };
+    setPdfTemplateState(next);
+    if (editable) autosave.markDirty("discrete");
+  };
+  const setAccentColor = (next: string) => {
+    stateRef.current = { ...stateRef.current, accentColor: next };
+    setAccentColorState(next);
+    if (editable) autosave.markDirty("text");
+  };
+  const setFooterText = (next: string) => {
+    stateRef.current = { ...stateRef.current, footerText: next };
+    setFooterTextState(next);
+    if (editable) autosave.markDirty("text");
+  };
+  const setThemeSource = (next: ThemeSource | null) => {
+    stateRef.current = { ...stateRef.current, themeSource: next };
+    setThemeSourceState(next);
+    if (editable) autosave.markDirty("discrete");
+  };
 
   return {
     pdfTemplate,
@@ -336,9 +378,68 @@ function useBrandingForm(
     setThemeSource,
     customSeed,
     setCustomSeed,
-    saving,
-    handleSaveBranding,
+    autosave,
+    onReload: () => {
+      remote.reload();
+      autosave.markReloaded();
+    },
   };
+}
+
+function useBrandingAutosave({
+  workspaceId,
+  editable,
+  stateRef,
+  remote,
+  setRevision,
+  setErrorState,
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly editable: boolean;
+  readonly stateRef: {
+    readonly current: {
+      readonly pdfTemplate: PdfTemplate;
+      readonly accentColor: string;
+      readonly footerText: string;
+      readonly themeSource: ThemeSource | null;
+      readonly revision: number;
+    };
+  };
+  readonly remote: RemoteHandle<BrandingView>;
+  readonly setRevision: (revision: number) => void;
+  readonly setErrorState: (error: FormErrorState) => void;
+}) {
+  const api = useApi();
+  const i18n = useI18n();
+  return useAutosave<typeof stateRef.current, BrandingView>({
+    adapter: {
+      write: Effect.fnUntraced(function* () {
+        if (!editable) return { _tag: "Confirmed" as const };
+        setErrorState(noFormError);
+        const cur = stateRef.current;
+        const payload: BrandingPatch = {
+          pdfTemplate: cur.pdfTemplate,
+          accentColor: parseHex(Str.trim(cur.accentColor)),
+          footerText: Str.trim(cur.footerText) || null,
+          theme: cur.themeSource,
+        };
+        const result = yield* updateBranding(api, workspaceId, cur.revision, payload);
+        if (result._tag === "Ok") return { _tag: "Confirmed" as const, value: result.value };
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
+    },
+    getPayload: () => stateRef.current,
+    validate: () => {
+      const trimmed = Str.trim(stateRef.current.accentColor);
+      return { valid: trimmed === "" || HEX_RE.test(trimmed) };
+    },
+    onConfirmed: (value) => {
+      if (value === undefined) return;
+      remote.set(value);
+      setRevision(value.revision);
+    },
+  });
 }
 
 function updateBranding(
@@ -518,8 +619,8 @@ function BrandingForm({
     setAccentColor,
     footerText,
     setFooterText,
-    saving,
-    handleSaveBranding,
+    autosave,
+    onReload,
   } = form;
   const trimmedAccent = Str.trim(accentColor);
   const invalidAccent = trimmedAccent !== "" && !HEX_RE.test(trimmedAccent);
@@ -586,14 +687,7 @@ function BrandingForm({
       </Section>
 
       {editable && (
-        <Button
-          testID="branding-save"
-          kind="filled"
-          label={t("common.action.saveChanges")}
-          busy={saving}
-          disabled={invalidAccent}
-          onPress={() => forkFeatureEffect(handleSaveBranding())}
-        />
+        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={onReload} />
       )}
 
       <BrandingPdfPreview workspaceId={workspaceId} branding={branding} />
