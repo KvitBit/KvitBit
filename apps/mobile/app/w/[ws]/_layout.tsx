@@ -1,4 +1,4 @@
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { MOBILE_NAV, type NavSection, navLabelKey } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

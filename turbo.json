@@ -216,6 +216,7 @@
         "packages/cli/src/settings.ts",
         "packages/cli/src/commands/config.ts",
         "packages/cli/src/commands/login.ts",
+        "packages/ui-port/src/local/**",
         "packages/db/drizzle/20261123175822_init/migration.sql",
         "apps/server/src/**",
         "apps/server/test/http/harness.ts",
@@ -305,6 +306,28 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-cache": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:tlc:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -387,6 +410,36 @@
       ],
       "outputs": []
     },
+    "//#formal:replay:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox_witness.cfg",
+        "formal/local-outbox/localOutbox.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
+        "packages/ui-port/src/**",
+        "packages/ui-port/test/local/support.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:local-cache": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache_witness.cfg",
+        "formal/local-outbox/localCache.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
+        "packages/ui-port/src/**",
+        "packages/ui-port/test/local/support.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -462,6 +515,8 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:tlc:numbering",
         "//#formal:tlc:idempotency",
+        "//#formal:tlc:local-outbox",
+        "//#formal:tlc:local-cache",
         "//#formal:tlc:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -469,6 +524,8 @@
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
         "//#formal:replay:idempotency",
+        "//#formal:replay:local-outbox",
+        "//#formal:replay:local-cache",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:tlc:cli-auth",
         "//#formal:replay:cli-auth"
@@ -519,6 +576,28 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalOutbox.tla",
+        "formal/local-outbox/LocalOutbox*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:local-cache": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalCache.tla",
+        "formal/local-outbox/LocalCache*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -554,6 +633,8 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:wide:numbering",
         "//#formal:wide:idempotency",
+        "//#formal:wide:local-outbox",
+        "//#formal:wide:local-cache",
         "//#formal:wide:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -561,6 +642,8 @@
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
         "//#formal:replay:idempotency",
+        "//#formal:replay:local-outbox",
+        "//#formal:replay:local-cache",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:wide:cli-auth",
         "//#formal:replay:cli-auth"

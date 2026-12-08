@@ -20,6 +20,7 @@ import * as Str from "effect/String";
 import { textOf, translator } from "../../app/i18n";
 import { localeOptions } from "../../app/locales";
 import type { PageContext } from "../../app/page";
+import { type PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -36,6 +37,7 @@ import {
   EmptyState,
   Page,
   PageHeader,
+  PendingBadge,
   Select,
   SelectField,
   Separator,
@@ -62,6 +64,7 @@ import {
   type WorkspaceDetail,
 } from "./models";
 import { BrandingMiniPreview, ScopeMatrixEditor, ScopeSummaryBadges } from "./preview.etsx";
+import { blockedNotice } from "./save-guard";
 import {
   type BrandingImageKind,
   type BrandingImageSlot,
@@ -728,6 +731,37 @@ const viewBankAccounts = (model: Model, ctx: PageContext, send: Send<Message>): 
   );
 };
 
+// Workspace settings and branding edits have no record id, so they are matched by kind. Defaults
+// and Reminders both send workspace.updateSettings, so a queued edit badges both sections.
+const pendingBadge = (
+  ctx: PageContext,
+  pending: ReadonlyArray<PendingEdit>,
+  kind: PendingEdit["kind"],
+): ReadonlyArray<Markup> => {
+  const badge = PendingBadge({
+    edits: Arr.filter(pending, (edit) => edit.kind === kind),
+    ...pendingLabels(ctx.locale),
+  });
+  return badge === null ? [] : [badge];
+};
+
+// Save stays enabled: the save re-reads the outbox, so an edit that drained meanwhile never
+// leaves the section stuck on a stale pending list.
+const saveBlockedNote = (
+  ctx: PageContext,
+  pending: ReadonlyArray<PendingEdit>,
+  kind: PendingEdit["kind"],
+): ReadonlyArray<Markup> => {
+  const notice = blockedNotice(pending, kind);
+  return notice === undefined
+    ? []
+    : [
+        <p class={cn(ui.small, ui.muted)} data-save-blocked={kind}>
+          {sCopy(ctx.locale, notice)}
+        </p>,
+      ];
+};
+
 // --- Section 4: Branding & PDF Preview ----------------------------------------------------------
 
 const viewBrandingTemplate = (
@@ -737,11 +771,13 @@ const viewBrandingTemplate = (
   editable: boolean,
   f: Model["brandingForm"],
   saveDisabled: boolean,
+  pending: ReadonlyArray<PendingEdit>,
 ): Markup => (
   <Card>
     <CardTitle
       title={sCopy(ctx.locale, "branding.templateSection")}
       actions={[
+        ...pendingBadge(ctx, pending, "branding.updateBranding"),
         ...(editable
           ? [
               <Button
@@ -755,6 +791,7 @@ const viewBrandingTemplate = (
           : []),
       ]}
     />
+    {saveBlockedNote(ctx, pending, "branding.updateBranding")}
     <div class={"grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3"}>
       {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
         <ActionButton
@@ -989,7 +1026,15 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
       }
     >
       <div class={ui.stack}>
-        {viewBrandingTemplate(ctx, send, t, editable, f, isAwaitingRevision(model, "branding"))}
+        {viewBrandingTemplate(
+          ctx,
+          send,
+          t,
+          editable,
+          f,
+          isAwaitingRevision(model, "branding"),
+          model.pending,
+        )}
         {viewBrandingImages(model, ctx, send, t, editable, brandingData, ws)}
       </div>
       {viewBrandingPreview(model, ctx, send, t, f, brandingData, ws)}
@@ -1228,6 +1273,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
       <CardTitle
         title={t.t("settings.documentDefaults.title")}
         actions={[
+          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
           ...(editable
             ? [
                 <Button
@@ -1241,6 +1287,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
             : []),
         ]}
       />
+      {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
       <p class={ui.muted}>{t.t("settings.documentDefaults.intro")}</p>
       <div data-slot="form-grid" class={ui.formGridAuto}>
         <SelectField
@@ -1347,6 +1394,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
       <CardTitle
         title={t.t("settings.reminders.title")}
         actions={[
+          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
           ...(editable
             ? [
                 <Button
@@ -1360,6 +1408,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
             : []),
         ]}
       />
+      {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
       <div class="flex flex-col gap-2">
         <Checkbox
           id="kb-reminders-enabled"

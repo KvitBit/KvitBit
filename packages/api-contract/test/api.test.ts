@@ -17,6 +17,7 @@ import {
   EdgeGuard,
   FreshSession,
   InvalidBotProof,
+  NotModified,
   OriginRejected,
   PayloadTooLarge,
   PreconditionFailed,
@@ -118,6 +119,7 @@ addressBooks setBackend PUT {ws}/contacts-backend 200 -
 addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
+sync changes GET {ws}/changes 200 -
 taxProfile get GET {ws}/tax-profile 200 E
 taxProfile save PUT {ws}/tax-profile 200 ME
 contacts search GET {ws}/contacts 200 -
@@ -290,10 +292,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 28 groups and 149 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(28);
-    expect(reflected.length).toBe(149);
-    expect(spec.length).toBe(149);
+  test("has exactly the spec's 29 groups and 150 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(29);
+    expect(reflected.length).toBe(150);
+    expect(spec.length).toBe(150);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -580,6 +582,7 @@ addressBooks.setBackend AddressBooks.setBackend Invalid,NotFound,Unavailable,For
 addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden
+sync.changes Sync.changes Invalid,Unavailable,Forbidden
 taxProfile.get TaxProfiles.get Unavailable,Forbidden
 taxProfile.save TaxProfiles.save Invalid,Conflict,Unavailable,Forbidden
 contacts.search Contacts.search Invalid,Unavailable,Forbidden
@@ -701,5 +704,21 @@ describe("request codecs on endpoints", () => {
     for (const tag of ['W/"7"', "*", "7", '"07"']) {
       expect(() => decodeHeaders({ "if-match": tag })).toThrow();
     }
+  });
+});
+
+describe("conditional GET declarations", () => {
+  test.each([
+    ["contacts", "search"],
+    ["priceList", "list"],
+    ["expenses", "list"],
+    ["documents", "list"],
+    ["sync", "changes"],
+  ] as const)("%s.%s declares NotModified as its 304", (group, name) => {
+    const r = find(group, name);
+    const notModified = NotModified.make();
+    expect(Arr.some(r.errors.get(304) ?? [], (schema) => Schema.is(schema)(notModified))).toBe(
+      true,
+    );
   });
 });

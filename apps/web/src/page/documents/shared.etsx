@@ -31,6 +31,14 @@ import {
 } from "@kvitbit/domain";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, type ViewModels } from "@kvitbit/ui-port";
+import type {
+  CachedCollection,
+  GetRequest,
+  GettableCollection,
+  ListRequest,
+  ListValue,
+  RecordValue,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
@@ -40,10 +48,18 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type Client, type Failure, request } from "../../app/api";
+import {
+  type Client,
+  cachedGet,
+  cachedList,
+  type Failure,
+  type PageServices,
+  request,
+} from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import { browserCommand, type PageCommand, apiCommand as runApi } from "../../app/commands";
 import { type Copy, copy, isLocaleFirst, textOf, translator } from "../../app/i18n";
+import type { PendingEdit } from "../../app/pending";
 import type { Locale as AppLocale } from "../../app/prefs";
 import type { Markup } from "../../ui/html";
 import { Badge, type BadgeTone } from "../../ui/kit.etsx";
@@ -512,6 +528,48 @@ export const sourceBadge: {
   (source: ViewModels.SettingSource): (locale: AppLocale) => Markup;
   (locale: AppLocale, source: ViewModels.SettingSource): Markup;
 } = Fn.dual(2, sourceBadgeImpl);
+
+// --- Composable store reads ----------------------------------------------------------------------
+
+/** A cached read's confirmed value and the queued edits shown over it. */
+export interface CachedRead<A> {
+  readonly value: A;
+  readonly pending: ReadonlyArray<PendingEdit>;
+}
+
+type Strict<A> = Effect.Effect<A, Failure>;
+
+/** `cachedList` failing with its `Failure`, so several reads settle under one handler. */
+export const listStrict = <C extends CachedCollection>(
+  read: ListRequest<C>,
+): Effect.Effect<CachedRead<ListValue<C>>, Failure, PageServices> =>
+  cachedList(
+    read,
+    (value, meta): Strict<CachedRead<ListValue<C>>> =>
+      Effect.succeed({ value, pending: meta.pending }),
+    (failure): Strict<CachedRead<ListValue<C>>> => Effect.fail(failure),
+  ).pipe(Effect.flatten);
+
+/** `cachedGet` failing with its `Failure`. */
+export const getStrict = <C extends GettableCollection>(
+  read: GetRequest<C>,
+): Effect.Effect<CachedRead<RecordValue<C>>, Failure, PageServices> =>
+  cachedGet(
+    read,
+    (value, meta): Strict<CachedRead<RecordValue<C>>> =>
+      Effect.succeed({ value, pending: meta.pending }),
+    (failure): Strict<CachedRead<RecordValue<C>>> => Effect.fail(failure),
+  ).pipe(Effect.flatten);
+
+/** `request` failing with its `Failure`. */
+export const requestStrict = <A, E>(
+  call: (client: Client) => Effect.Effect<A, E>,
+): Effect.Effect<A, Failure, PageServices> =>
+  request(
+    call,
+    (a): Strict<A> => Effect.succeed(a),
+    (failure): Strict<A> => Effect.fail(failure),
+  ).pipe(Effect.flatten);
 
 // --- Commands for browser-only side effects & idempotent writes ----------------------------------
 

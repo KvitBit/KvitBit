@@ -79,6 +79,18 @@ const ruleCases: readonly RuleCase[] = [
     valid: 'export const value = Config.string("NODE_ENV");',
   },
   {
+    rule: "no-raw-transport",
+    directory: "apps/web/src/page",
+    invalid: "export const storage = () => window.localStorage;",
+    valid: "export const storage = (window: { localStorage: string }) => window.localStorage;",
+  },
+  {
+    rule: "no-transport-lookup",
+    directory: "apps/web/src/page",
+    invalid: `${aliasedEffectImport}\nexport const client = Fx.serviceOption(Api.KvitbitApi);`,
+    valid: `${effectImport}\nexport const store = Effect.serviceOption(LocalStore);`,
+  },
+  {
     rule: "no-known-value-widening",
     invalid: "export const data: object = { count: 1 };",
     valid: "export const data = { count: 1 } satisfies { count: number };",
@@ -692,6 +704,255 @@ const scopeCases = [
   },
 ];
 
+// ADR-0014 guarding layer 3: the transport allowlist in biome.jsonc.
+const localFirstGuardCases = [
+  {
+    file: "apps/web/src/page/transport-import-invalid.ts",
+    source: 'export { KvitbitApi } from "@kvitbit/ui-port/api/transport";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/core-runtime-import-invalid.ts",
+    source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/ui/http-import-invalid.ts",
+    source: 'export { layer } from "effect/http/FetchHttpClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/webmcp/http-api-import-invalid.ts",
+    source: 'export { make } from "effect/http-api/HttpApiClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/idb-import-invalid.ts",
+    source: 'export { open } from "../local/idb/database";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/local-root-import-invalid.ts",
+    source: 'export { LocalLive } from "../local";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/local-coordination-import-invalid.ts",
+    source: 'export { lockName } from "../local/coordination";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/webmcp/local-nested-import-invalid.ts",
+    source: 'export { keyValue } from "../../local/key-value";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/ui/local-dot-import-invalid.ts",
+    source: 'export { remote } from "./local/remote";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/app/local-import-invalid.ts",
+    source: 'export { remote } from "../local/remote";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/local-prefix-valid.ts",
+    source: 'export { notes } from "../localization";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/ui-port-local-valid.ts",
+    source:
+      'export { KeyValue, LocalClock, LocalRemote } from "@kvitbit/ui-port/local";\nexport { memory } from "@kvitbit/ui-port/local/memory";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/index-local-valid.ts",
+    source: 'export { LocalLive } from "../local/idb/persistence";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/shell-commands-import-invalid.ts",
+    source: 'export { RunShell } from "../../app/shell-commands";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/app/shell-commands-import-valid.ts",
+    source: 'export { RunShell } from "./shell-commands";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/transport-import-valid.ts",
+    source:
+      'export { KvitbitApi } from "@kvitbit/ui-port/api/transport";\nexport { layer } from "effect/http/FetchHttpClient";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/rpc-import-invalid.ts",
+    source: 'export { make } from "effect/rpc/RpcClient";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/local/core-runtime-import-invalid.ts",
+    source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/api/socket-import-invalid.ts",
+    source: 'export { makeWebSocket } from "effect/socket";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/local/transport-relative-invalid.ts",
+    source: 'export { layer } from "../api/transport";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "packages/ui-port/src/local/http-api-type-valid.ts",
+    source:
+      'import type * as HttpApiClient from "effect/http-api/HttpApiClient";\nexport type Client = HttpApiClient.Client<never, never, never>;',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/fetch-global-invalid.ts",
+    source: 'export const load = () => fetch("/api");',
+    rules: ["noRestrictedGlobals"],
+  },
+  {
+    file: "apps/web/src/app/storage-global-invalid.ts",
+    source: 'export const read = () => localStorage.getItem("key");',
+    rules: ["noRestrictedGlobals"],
+  },
+  {
+    file: "apps/web/src/page/shadowed-global-valid.ts",
+    source: "export const call = (fetch: () => number) => fetch();",
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/fetch-global-valid.ts",
+    source:
+      'export const load = () => [fetch("/api"), window.fetch, globalThis.navigator.locks, indexedDB];',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/entry-server.ts",
+    source: 'export const load = () => globalThis.fetch("/api");',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/ui/navigator-locks-invalid.ts",
+    source: "export const locks = () => globalThis.navigator.locks;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/ui/navigator-beacon-invalid.ts",
+    source: 'export const beacon = () => navigator.sendBeacon("/api/v1/x", "");',
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/ui/navigator-alias-invalid.ts",
+    source: "const { storage } = navigator;\nexport const quota = () => storage;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/ui/navigator-valid.ts",
+    source: "export const language = () => navigator.language;",
+    rules: [],
+  },
+  {
+    file: "packages/ui-port/src/local/raw-transport-invalid.ts",
+    source: "export const database = () => self.indexedDB;",
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/webmcp/lookup-yield-invalid.ts",
+    source: `${effectImport}\nexport const client = Effect.gen(function* () {\n  return yield* Api.KvitbitApi;\n});`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/page/lookup-import-invalid.ts",
+    source:
+      'import { context } from "effect/Effect";\nexport const services = context<HttpClient.HttpClient>();',
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/ui/raw-transport-branches-invalid.ts",
+    source: Arr.join(
+      [
+        "export const chained = window.window.fetch;",
+        "export const keyed = globalThis[`indexedDB`];",
+        "const picked = ready ? window : fallback;",
+        "export const defaulted = (scope = globalThis) => scope;",
+        "const { ...everything } = self;",
+        "let assigned;",
+        "assigned = navigator;",
+        "export { picked, everything, assigned };",
+      ],
+      "\n",
+    ),
+    rules: Arr.replicate("no-raw-transport", 6),
+  },
+  {
+    file: "apps/web/src/ui/raw-transport-branches-valid.ts",
+    source:
+      "const { clipboard: storage } = navigator;\nexport const top = (window = { fetch: 1 }) => window.fetch;\nexport { storage };",
+    rules: [],
+  },
+  {
+    file: "apps/web/src/ui/raw-transport-jsx-invalid.tsx",
+    source:
+      'export const view = () => <img alt="" src={window.localStorage.getItem("k") ?? ""} />;',
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/app/lookup-branches-invalid.ts",
+    source: Arr.join(
+      [
+        'import * as Ctx from "effect/Context";',
+        effectImport,
+        "export const read = (ctx: Context) => Ctx.get(ctx, Api.KvitbitApi);",
+        "export const wrapped = Effect.gen(function* () {",
+        "  return yield* (Ports.LocalRemote as never);",
+        "});",
+        "export const option = Effect.serviceOption(LocalPersistence);",
+      ],
+      "\n",
+    ),
+    rules: Arr.replicate("no-transport-lookup", 3),
+  },
+  {
+    file: "apps/web/src/page/key-value-lookup-invalid.ts",
+    source: `${effectImport}\nexport const store = Effect.gen(function* () {\n  return yield* KeyValue;\n});`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/ui/local-clock-lookup-invalid.ts",
+    source: `${effectImport}\nexport const clock = Effect.serviceOption(LocalClock);`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/app/session-lookup-valid.ts",
+    source: `${effectImport}\nexport const session = Effect.serviceOption(LocalSession);`,
+    rules: [],
+  },
+  {
+    file: "packages/ui-port/src/local/port-lookup-valid.ts",
+    source: `${effectImport}\nexport const remote = Effect.gen(function* () {\n  return yield* LocalRemote;\n});`,
+    rules: [],
+  },
+  {
+    file: "packages/ui-port/src/local/key-value-lookup-valid.ts",
+    source: `${effectImport}\nexport const store = Effect.gen(function* () {\n  return yield* KeyValue;\n});`,
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/lookup-valid.ts",
+    source: `${effectImport}\nexport const client = Effect.serviceOption(Api.KvitbitApi);`,
+    rules: [],
+  },
+];
+
 const report = Schema.decodeEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -764,6 +1025,7 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
         rules: [],
       },
+      ...localFirstGuardCases,
     ];
     for (const {
       rule,
@@ -795,6 +1057,7 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
           "lint",
           "--only=plugin",
           "--only=style/noRestrictedImports",
+          "--only=style/noRestrictedGlobals",
           "--reporter=json",
           "--max-diagnostics=none",
           "--vcs-enabled=false",
@@ -814,10 +1077,16 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     expect(stdout, stderr).not.toBe("");
     expect(Number(exitCode)).toBe(1);
     const { diagnostics } = yield* report(stdout);
-    const actual = Arr.map(diagnostics, ({ category, severity, message, location }) => {
+    // The preset's own noRestrictedGlobals defaults (`error`, `event`) warn elsewhere in the repo.
+    const guarded = Arr.filter(
+      diagnostics,
+      ({ category, severity }) =>
+        category !== "lint/style/noRestrictedGlobals" || severity === "error",
+    );
+    const actual = Arr.map(guarded, ({ category, severity, message, location }) => {
       expect(severity).toBe("error");
-      if (category === "lint/style/noRestrictedImports") {
-        return `${location.path} noRestrictedImports`;
+      if (Str.startsWith("lint/style/noRestricted")(category)) {
+        return `${location.path} ${Str.slice("lint/style/".length)(category)}`;
       }
       expect(category).toBe("plugin");
       const rule = ruleLabel.exec(message)?.[1];

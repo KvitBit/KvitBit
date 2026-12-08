@@ -1,5 +1,5 @@
 import { CurrencyCode, IsoDate, type WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import { useEffect, useMemo } from "react";
 import type { useI18n } from "../../i18n/i18n-provider";

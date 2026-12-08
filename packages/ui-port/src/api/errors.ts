@@ -43,6 +43,13 @@ interface Offline {
 interface Timeout {
   readonly _tag: "Timeout";
 }
+/**
+ * An online-only action on a record or Workspace that still has queued edits (ADR-0014): the
+ * server must never act on a state that lacks them, so the client refuses until they drain.
+ */
+interface PendingSync {
+  readonly _tag: "PendingSync";
+}
 interface Cancelled {
   readonly _tag: "Cancelled";
 }
@@ -86,9 +93,17 @@ export interface AuthInvalid {
   readonly issues: readonly [AuthIssue, ...Array<AuthIssue>];
 }
 
-export type UiError = WireError | AuthInvalid | Offline | Timeout | Cancelled | Unexpected;
+export type UiError =
+  | WireError
+  | AuthInvalid
+  | Offline
+  | PendingSync
+  | Timeout
+  | Cancelled
+  | Unexpected;
 
 const offline: Offline = { _tag: "Offline" };
+const pendingSync: PendingSync = { _tag: "PendingSync" };
 const timeout: Timeout = { _tag: "Timeout" };
 const cancelled: Cancelled = { _tag: "Cancelled" };
 const unexpected = (status: number | null = null, requestId: string | null = null): Unexpected => ({
@@ -112,12 +127,12 @@ const WIRE_ERRORS = [
   OriginRejected,
 ] as const;
 
-export const UiError = { offline, timeout, cancelled, unexpected } as const;
+export const UiError = { offline, pendingSync, timeout, cancelled, unexpected } as const;
 
 const isWireError: Predicate.Refinement<unknown, WireError> = (u): u is WireError =>
   Arr.some(WIRE_ERRORS, (ErrorClass) => Schema.is(ErrorClass)(u));
 
-const LOCAL_TAGS = new Set(["Offline", "Timeout", "Cancelled", "Unexpected"]);
+const LOCAL_TAGS = new Set(["Offline", "PendingSync", "Timeout", "Cancelled", "Unexpected"]);
 
 /**
  * An `Invalid` built outside the HttpApi decoder: the AuthClient port reports Better Auth issues
@@ -393,6 +408,8 @@ export const describeError = (error: UiError): UiErrorView => {
       return view(error, "banner", text("error.originRejected"));
     case "Offline":
       return view(error, "inline", text("error.offline"));
+    case "PendingSync":
+      return view(error, "banner", text("error.pendingSync"));
     case "Timeout":
       return view(error, "banner", text("error.timeout"));
     case "Cancelled":

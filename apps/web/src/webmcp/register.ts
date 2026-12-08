@@ -1,4 +1,4 @@
-import type { Api } from "@kvitbit/ui-port";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -28,7 +28,7 @@ export const registerTool = <Input, Failure>({
     readonly input: Schema.Codec<Input, unknown, never, never>;
     readonly inputSchema?: ModelContextTool["inputSchema"];
     readonly annotations: NonNullable<ModelContextTool["annotations"]>;
-    readonly execute: (input: Input) => Effect.Effect<unknown, Failure, Api.KvitbitApi>;
+    readonly execute: (input: Input) => Effect.Effect<unknown, Failure, LocalStore>;
   };
 }) =>
   lockFor(definition.name).withPermit(

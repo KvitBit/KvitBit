@@ -137,11 +137,13 @@ const downloadSharedPdf = async (lane: Lane) => {
 /** 8.6: the issuer's Share link tab lists the recipient's view and download; History lists creation. */
 const expectTrackedActivity = async (lane: Lane) => {
   const page = lane.issuerPage;
+  // The tab shell is server-rendered; its activity arrives with the client's document reads about a
+  // second later, so each reload waits long enough for that load before reading the rows.
   await expect(async () => {
     await openShareTab(lane);
-    await expect(page.getByText(viewedRowPattern).first()).toBeVisible({ timeout: 1_000 });
-    await expect(page.getByText(downloadedRowPattern).first()).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
+    await expect(page.getByText(viewedRowPattern).first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText(downloadedRowPattern).first()).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByText("No views or downloads yet.")).toBeHidden();
 
   await page.goto(sharePanelUrl(lane, "history"), { waitUntil: "domcontentloaded" });

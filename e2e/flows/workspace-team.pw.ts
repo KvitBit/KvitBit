@@ -10,6 +10,7 @@ import { type E2EEnvironment, loadE2EEnvironment, syntheticEmail } from "../env"
 import { bootstrapVerifiedUser, openSignedInContext } from "../helpers/bootstrap";
 import { expireWorkspaceInvitation } from "../helpers/db-expiry";
 import { findEmailLink, MailpitClient } from "../helpers/mailpit";
+import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
 const lane = "workspace-team";
@@ -51,19 +52,9 @@ interface Invite {
 const openGuestContext = (browser: Browser, e2e: E2EEnvironment): Promise<BrowserContext> =>
   browser.newContext({ baseURL: e2e.baseUrl, locale: "en-US" });
 
-// Server-rendered controls are inert until hydration; registerUiSdk then defines each element
-// from its own chunk (apps/web/src/ui/sdk.ts), so wait for every element the flow drives.
-const drivenElements = ["ui-button", "ui-checkbox", "ui-menu", "ui-select"];
-
-const waitForHydration = async (page: Page) => {
-  await page.evaluate(async (names) => {
-    await Promise.all(names.map((name) => customElements.whenDefined(name)));
-  }, drivenElements);
-};
-
 const gotoAndHydrate = async (page: Page, path: string) => {
   await page.goto(path, { waitUntil: "domcontentloaded" });
-  await waitForHydration(page);
+  await waitForUiSdk(page);
 };
 
 /** The web select is a custom `ui-select`: open its trigger, then pick the item. */
@@ -136,7 +127,7 @@ const finishWizard = async (page: Page, regime: TaxRegime): Promise<string> => {
 /** Drives all five onboarding steps and returns the new Workspace's slug. */
 const completeOnboarding = async (page: Page, input: WizardInput): Promise<string> => {
   await expect(page).toHaveURL((url) => url.pathname === "/onboarding");
-  await waitForHydration(page);
+  await waitForUiSdk(page);
   await fillBusinessStep(page, input);
   await fillTaxStep(page, input.regime);
   await fillBankStep(page, input.withBankAccount);
@@ -415,7 +406,7 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
 
         await ownerPage.goto("/", { waitUntil: "domcontentloaded" });
         await expect(ownerPage).toHaveURL((url) => url.pathname === `/w/${ws2}`);
-        await waitForHydration(ownerPage);
+        await waitForUiSdk(ownerPage);
         const switcher = await switcherOn(ownerPage, ws2Name);
         await switcher.click();
         await expect(ownerPage.getByRole("menu")).toBeVisible();

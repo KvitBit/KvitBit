@@ -1,13 +1,14 @@
 /** `contacts` group handlers (http-mcp-contracts 3.5.4): one Contacts method per endpoint. */
 
 import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
-import { Contacts, type WorkspaceId } from "@kvitbit/domain/contract";
+import { Contacts, Sync, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
+  conditionalList,
   requestOptions,
   requestWasReplayed,
   setLocation,
@@ -19,6 +20,7 @@ export const ContactsGroupLive = HttpApiBuilder.group(
   "contacts",
   Effect.fnUntraced(function* (handlers) {
     const contacts = yield* Contacts;
+    const sync = yield* Sync;
     const analytics = yield* Analytics;
     const captureContactSaved = Effect.fn("captureContactSaved")(function* (
       workspaceId: WorkspaceId,
@@ -36,7 +38,12 @@ export const ContactsGroupLive = HttpApiBuilder.group(
     });
     return handlers
       .handle("search", ({ query }) =>
-        Effect.flatMap(RequestCaller, (caller) => contacts.search(caller, compact(query))),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.andThen(
+            conditionalList(sync, caller, "contacts"),
+            contacts.search(caller, compact(query)),
+          ),
+        ),
       )
       .handle("get", ({ params }) =>
         Effect.flatMap(RequestCaller, (caller) => contacts.get(caller, params.contactId)),

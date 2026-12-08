@@ -1,6 +1,7 @@
 import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contract";
-import type { ApiResult, KvitbitApiClient, UiError } from "@kvitbit/ui-port/api";
+import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { usePreventRemove } from "expo-router";

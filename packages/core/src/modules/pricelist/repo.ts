@@ -19,6 +19,7 @@ export const PriceListItemsTable = defineCollection<PriceListItemRow>({
   name: "price_list_items",
   entity: "PriceListItem",
   schema: PriceListItemRowSchema,
+  sync: [{ collection: "priceListItems" }],
 });
 
 export interface PriceListFilter {

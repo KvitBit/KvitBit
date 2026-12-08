@@ -16,6 +16,9 @@
  * - The `number_reservations_document_fk` foreign key: `reservations.tryReserve` of a free
  *   number for a document with no row, and removing a document a reservation references, are
  *   defects, as Postgres aborts the transaction.
+ * - The change log (rule S8): a write to a table with `CollectionDef.sync` touches its entity on
+ *   the frame; touches move to the parent when a savepoint commits and are dropped on rollback,
+ *   and the outermost commit appends one entry per touched entity (store/changeLog.ts).
  * Rows are treated as immutable values; never mutate a row after storing it. Audit entries are
  * stored as JSON, as the SQL table stores them.
  */
@@ -41,6 +44,8 @@ import type {
   Reservation,
 } from "./CoreStore";
 import { CoreStore, UniqueViolation } from "./CoreStore";
+import type { MemoryChangeLog, TouchBuffer } from "./changeLog";
+import { makeChangeLog } from "./changeLog";
 import { runQuery } from "./query";
 import type { Collection, CollectionDef, Row, Scalar, UniqueConstraint } from "./tables";
 import { MemoryTables } from "./tables";
@@ -59,6 +64,7 @@ export const makeMemoryStore: Effect.Effect<MemoryStore> = Effect.sync(() => {
       ...makeMemoryNumbering(access),
       requestLog: makeMemoryRequestLog(access),
       audit: makeMemoryAudit(access),
+      changes: access.changes,
     },
     tables: { collection: (definition) => makeMemoryCollection(access, definition) },
   };
@@ -82,6 +88,8 @@ interface Frame {
   readonly afterCommit: Array<Effect.Effect<void>>;
   /** Locks are promoted to the parent when a savepoint commits. */
   readonly lockedCounters: Set<string>;
+  /** Synced entities written in this frame (rule S8), promoted like `lockedCounters`. */
+  readonly touched: TouchBuffer;
 }
 
 interface FrameResult<A> {
@@ -93,9 +101,11 @@ interface MemoryTransactions {
   state: MemoryState;
   readonly lock: Semaphore.Semaphore;
   readonly currentFrame: Context.Reference<Frame | null>;
+  /** Appended only by an outermost commit, so it is outside the state a rollback restores. */
+  readonly changeLog: MemoryChangeLog;
 }
 
-interface MemoryAccess extends Pick<CoreStoreShape, "transaction" | "afterCommit"> {
+interface MemoryAccess extends Pick<CoreStoreShape, "transaction" | "afterCommit" | "changes"> {
   readonly read: <A, E>(
     operation: (state: MemoryState) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E>;
@@ -103,6 +113,7 @@ interface MemoryAccess extends Pick<CoreStoreShape, "transaction" | "afterCommit
     name: string,
     operation: (state: MemoryState, frame: Frame) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E>;
+  readonly changeLog: MemoryChangeLog;
 }
 
 let instances = 0;
@@ -114,6 +125,7 @@ const makeMemoryAccess = (): MemoryAccess => {
     currentFrame: Context.Reference<Frame | null>(`kvitbit/core/MemoryStore/frame/${++instances}`, {
       defaultValue: () => null,
     }),
+    changeLog: makeChangeLog(),
   };
   const write: MemoryAccess["write"] = (name, operation) =>
     writeState(transactions, name, operation);
@@ -126,6 +138,17 @@ const makeMemoryAccess = (): MemoryAccess => {
         frame.afterCommit.push(hook);
         return Effect.void;
       }),
+    changes: {
+      watermark: (workspaceId, collections) =>
+        readState(transactions, () =>
+          Effect.succeed(transactions.changeLog.watermark(workspaceId, collections)),
+        ),
+      read: (workspaceId, range) =>
+        readState(transactions, () =>
+          Effect.succeed(transactions.changeLog.read(workspaceId, range)),
+        ),
+    },
+    changeLog: transactions.changeLog,
   };
 };
 
@@ -210,6 +233,7 @@ const openFrame = (parent: Frame | null): Frame => {
     savepoints: Semaphore.makeUnsafe(1),
     afterCommit: [],
     lockedCounters: new Set(),
+    touched: new Map(),
   };
   if (parent !== null) parent.children += 1;
   return frame;
@@ -241,20 +265,27 @@ const closeFrame = <A, E>(
     transactions.state = snapshot;
     return Effect.failCause(exit.cause);
   }
-  commitFrame(transactions.state, frame, parent);
+  commitFrame(transactions, frame, parent);
   return Effect.succeed({ value: exit.value, frame });
 };
 
-const commitFrame = (state: MemoryState, frame: Frame, parent: Frame | null): void => {
+const commitFrame = (
+  transactions: MemoryTransactions,
+  frame: Frame,
+  parent: Frame | null,
+): void => {
   if (parent !== null) {
     parent.afterCommit.push(...frame.afterCommit);
     for (const key of frame.lockedCounters) parent.lockedCounters.add(key);
+    transactions.changeLog.promote(frame.touched, parent.touched);
     return;
   }
+  const { state } = transactions;
   // A claim that was never completed is not committed.
   for (const [key, entry] of state.requestLog) {
     if (isPending(entry)) state.requestLog.delete(key);
   }
+  transactions.changeLog.flush(frame.touched, (name) => state.tables.get(name));
 };
 
 const drainAfterCommit = (frame: Frame) =>
@@ -275,6 +306,8 @@ const drainAfterCommit = (frame: Frame) =>
 interface MemoryCollection<A extends Row> {
   readonly definition: CollectionDef<A>;
   readonly checkedRow: (row: Row) => A;
+  /** Records the write of `row` for the change log (rule S8). */
+  readonly touch: (frame: Frame, row: A, deletedRevision: number | null) => void;
 }
 
 class CollectionRowMismatch extends Schema.TaggedError<
@@ -286,10 +319,16 @@ const isNotFound = Schema.is(NotFound);
 const isConflict = Schema.is(Conflict);
 
 const makeMemoryCollection = <A extends Row>(
-  { read, write }: MemoryAccess,
+  { read, write, changeLog }: MemoryAccess,
   definition: CollectionDef<A>,
 ): Collection<A> => {
-  const collection: MemoryCollection<A> = { definition, checkedRow: checkRows(definition) };
+  const collection: MemoryCollection<A> = {
+    definition,
+    checkedRow: checkRows(definition),
+    touch: (frame, row, deletedRevision) =>
+      changeLog.touch(frame.touched, definition, row, deletedRevision),
+  };
+  changeLog.register(definition, collection.checkedRow);
   const rows = (state: MemoryState) => memoryTable(state, definition.name);
   return {
     get: (workspaceId, id) => read((state) => fetch(collection, rows(state), workspaceId, id)),
@@ -303,12 +342,16 @@ const makeMemoryCollection = <A extends Row>(
       ),
     lock: (workspaceId, id) =>
       write("lock", (state) => fetch(collection, rows(state), workspaceId, id)),
-    insert: (row) => write("insert", (state) => insertRow(collection, rows(state), row)),
+    insert: (row) =>
+      write("insert", (state, frame) => insertRow(collection, rows(state), frame, row)),
     update: (next, revision) =>
-      write("update", (state) => updateRow(collection, rows(state), next, revision)),
-    overwrite: (next) => write("overwrite", (state) => overwriteRow(collection, rows(state), next)),
+      write("update", (state, frame) => updateRow(collection, rows(state), frame, next, revision)),
+    overwrite: (next) =>
+      write("overwrite", (state, frame) => overwriteRow(collection, rows(state), frame, next)),
     remove: (workspaceId, id, revision) =>
-      write("remove", (state) => removeRow(collection, state, workspaceId, id, revision)),
+      write("remove", (state, frame) =>
+        removeRow(collection, state, frame, { workspaceId, id }, revision),
+      ),
     list: (workspaceId, query) =>
       read((state) =>
         Effect.succeed(runQuery(workspaceRows(collection, rows(state), workspaceId), query)),
@@ -393,6 +436,7 @@ const locatedRow = <A extends Row>(
 const insertRow = <A extends Row>(
   collection: MemoryCollection<A>,
   rows: Map<string, Row>,
+  frame: Frame,
   row: A,
 ): Effect.Effect<A, UniqueViolation> => {
   if (rows.has(row.id)) {
@@ -400,48 +444,53 @@ const insertRow = <A extends Row>(
       UniqueViolation.make({ collection: collection.definition.name, constraint: "primary" }),
     );
   }
-  return putRow(collection, rows, row, 1);
+  return putRow(collection, rows, frame, { ...row, revision: 1 });
 };
 
 const updateRow = <A extends Row>(
   collection: MemoryCollection<A>,
   rows: Map<string, Row>,
+  frame: Frame,
   next: A,
   expectedRevision: number,
 ): Effect.Effect<A, NotFoundError | Conflict | UniqueViolation> => {
   const found = locate(collection, rows, next.workspaceId, next.id, expectedRevision);
   if (isLocateError(found)) return Effect.fail(found);
-  return putRow(collection, rows, next, expectedRevision + 1);
+  return putRow(collection, rows, frame, { ...next, revision: expectedRevision + 1 }, found);
 };
 
 const overwriteRow = <A extends Row>(
   collection: MemoryCollection<A>,
   rows: Map<string, Row>,
+  frame: Frame,
   next: A,
 ): Effect.Effect<A, NotFoundError | UniqueViolation> => {
   const found = lookup(collection, rows, next.workspaceId, next.id);
   if (found === undefined) return Effect.fail(notFound(collection, next.id));
-  return putRow(collection, rows, next, found.revision);
+  return putRow(collection, rows, frame, { ...next, revision: found.revision }, found);
 };
 
 const putRow = <A extends Row>(
   collection: MemoryCollection<A>,
   rows: Map<string, Row>,
-  row: A,
-  revision: number,
+  frame: Frame,
+  stored: A,
+  prior?: A,
 ): Effect.Effect<A, UniqueViolation> => {
-  const stored: A = { ...row, revision };
   const broken = violation(collection, rows, stored);
   if (broken !== undefined) return Effect.fail(broken);
-  rows.set(row.id, stored);
+  rows.set(stored.id, stored);
+  // A child row moved to another entity changes its old entity too (rule S8).
+  if (prior !== undefined) collection.touch(frame, prior, null);
+  collection.touch(frame, stored, null);
   return Effect.succeed(stored);
 };
 
 const removeRow = <A extends Row>(
   collection: MemoryCollection<A>,
   state: MemoryState,
-  workspaceId: WorkspaceId,
-  id: string,
+  frame: Frame,
+  { workspaceId, id }: { readonly workspaceId: WorkspaceId; readonly id: string },
   expectedRevision: number | undefined,
 ): Effect.Effect<void, NotFoundError | Conflict> => {
   const rows = memoryTable(state, collection.definition.name);
@@ -452,6 +501,7 @@ const removeRow = <A extends Row>(
     return memoryDefect(`number_reservations_document_fk: document ${id} has a reserved number`);
   }
   rows.delete(id);
+  collection.touch(frame, found, found.revision);
   return Effect.void;
 };
 

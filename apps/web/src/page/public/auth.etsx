@@ -343,6 +343,9 @@ const AuthAction = Schema.Literals([
   "reset_confirm",
 ]);
 
+/** A Better Auth route below `/api/auth`. */
+const AuthPath = Schema.TemplateLiteral(["/", Schema.String]);
+
 const isAuthenticatedResponse = Schema.is(
   Schema.Struct({
     token: Schema.NonEmptyString,
@@ -355,7 +358,7 @@ const AuthPostCmd = defineApiCommand({
   args: {
     seq: Remote.Seq,
     action: AuthAction,
-    path: Schema.String,
+    path: AuthPath,
     body: Schema.JsonObject,
     altchaHeader: Schema.NullOr(Schema.String),
   },
@@ -376,7 +379,7 @@ const AuthPostCmd = defineApiCommand({
 const AuthGetCmd = defineApiCommand({
   message: Message,
   name: "AuthGet",
-  args: { seq: Remote.Seq, action: AuthAction, path: Schema.String },
+  args: { seq: Remote.Seq, action: AuthAction, path: AuthPath },
   execute: ({ seq, action, path }) =>
     authFetch<ReturnType<typeof Message.CompletedSubmit> | ReturnType<typeof Message.FailedSubmit>>(
       path,
@@ -450,7 +453,7 @@ const initAuthLink = (
       outMessage: Intent_.navigate(href({ _tag: "ResetPassword", token: route.token }), true),
     };
   }
-  const verifyPath =
+  const verifyPath: typeof AuthPath.Type =
     route.kind === "verify"
       ? `/verify-email?token=${encodeURIComponent(route.token)}`
       : `/magic-link/verify?token=${encodeURIComponent(route.token)}`;

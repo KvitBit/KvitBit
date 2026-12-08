@@ -3,21 +3,19 @@ import {
   type FeedbackAttachment,
   type FeedbackElement,
   FeedbackIssue,
-  type FeedbackSubmission,
+  FeedbackSubmission,
   sanitizeFeedbackPageUrl,
 } from "@kvitbit/api-contract";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import type * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { fetchBrowser } from "../../app/browser";
+import { responseText, siteOk } from "../../app/api";
 import { copy } from "../../app/i18n";
 import type { Locale, Prefs } from "../../app/prefs";
 import { bindPersistentLayer } from "../../ui/sdk";
@@ -248,7 +246,7 @@ class FeedbackError extends Schema.TaggedError<FeedbackError, { readonly brand: 
 ) {}
 
 const issuePath = /^\/[\w.-]+\/[\w.-]+\/issues\/[1-9]\d*$/;
-const issueBody = HttpClientResponse.schemaBodyJson(FeedbackIssue);
+const issueBody = Schema.decodeEffect(Schema.fromJsonString(FeedbackIssue));
 const githubIssue = Effect.fn("githubIssue")(function* ({
   issueNumber,
   issueUrl,
@@ -272,20 +270,22 @@ const githubIssue = Effect.fn("githubIssue")(function* ({
   return { number: issueNumber, url: url.href, title };
 });
 
-const sendFeedback = Effect.fn("sendFeedback")(function* (submission: FeedbackSubmission) {
-  const request = HttpClientRequest.post(new URL("/api/feedback", globalThis.location.origin));
-  return yield* HttpClientRequest.bodyJson(request, submission).pipe(
-    Effect.flatMap((prepared) =>
-      fetchBrowser({ request: prepared, options: { redirect: "error" } }),
-    ),
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap(issueBody),
-    Effect.flatMap(githubIssue),
-  );
+const encodeSubmission = Schema.encodeEffect(Schema.toCodecJson(FeedbackSubmission));
+
+/** Posts the report over `LocalStore.site` (redirects fail there) and checks the issue URL. */
+export const sendFeedback = Effect.fn("sendFeedback")(function* (submission: FeedbackSubmission) {
+  const value = yield* encodeSubmission(submission);
+  const response = yield* siteOk({
+    method: "POST",
+    path: "/api/feedback",
+    body: { _tag: "Json", value },
+  });
+  const issue = yield* issueBody(responseText(response));
+  return yield* githubIssue(issue);
 });
 
 type FeedbackControls = ReturnType<typeof renderFeedbackControls>;
-type EnqueueSubmission = (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void;
+type EnqueueSubmission = (effect: Effect.Effect<void, never, LocalStore>) => void;
 
 const growToMinimum = (start: number, size: number, limit: number) => {
   if (size >= MIN_AREA_SIZE) return { start, size };
@@ -1151,22 +1151,20 @@ export const mountFeedback = ({
   readonly locale: Locale;
   readonly mode: Prefs["mode"];
 }) =>
-  Stream.callback<Effect.Effect<void, never, HttpClient.HttpClient>, FeedbackError>(
-    (submissions) => {
-      const controller = new AbortController();
-      return Effect.acquireRelease(
-        Effect.try({
-          try: () =>
-            installFeedback(locale, mode, controller.signal, (effect) => {
-              Queue.offerUnsafe(submissions, effect);
-            }),
-          catch: () => FeedbackError.make({ operation: "mount controls" }),
-        }).pipe(Effect.tapError(() => Effect.sync(() => controller.abort()))),
-        (dispose) =>
-          Effect.sync(() => {
-            controller.abort();
-            dispose();
+  Stream.callback<Effect.Effect<void, never, LocalStore>, FeedbackError>((submissions) => {
+    const controller = new AbortController();
+    return Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          installFeedback(locale, mode, controller.signal, (effect) => {
+            Queue.offerUnsafe(submissions, effect);
           }),
-      );
-    },
-  ).pipe(Stream.runForEach((submission) => submission));
+        catch: () => FeedbackError.make({ operation: "mount controls" }),
+      }).pipe(Effect.tapError(() => Effect.sync(() => controller.abort()))),
+      (dispose) =>
+        Effect.sync(() => {
+          controller.abort();
+          dispose();
+        }),
+    );
+  }).pipe(Stream.runForEach((submission) => submission));

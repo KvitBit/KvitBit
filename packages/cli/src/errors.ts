@@ -33,6 +33,7 @@ export const usageError = usageFailure("usage");
 
 /** Declared API error tags and the HTTP status the server sends them with. */
 export const API_ERROR_STATUS: Readonly<Record<string, number>> = {
+  NotModified: 304,
   Unauthorized: 401,
   Forbidden: 403,
   OriginRejected: 403,

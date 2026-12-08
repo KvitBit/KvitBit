@@ -1,5 +1,5 @@
 import { InvitationToken } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";

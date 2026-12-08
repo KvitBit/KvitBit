@@ -22,7 +22,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import { Failure, request } from "../../app/api";
+import { Failure, request, settle } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -478,8 +478,8 @@ const startArchive = (workspaceId: WorkspaceId, key: string) =>
   apiCommand(
     Message,
     "ReportsStartArchive",
-    request(
-      (client) => startReportExport({ client, workspaceId, key }),
+    settle(
+      startReportExport({ workspaceId, key }),
       (job): Message => Message.ReceivedArchive({ job }),
       (failure): Message => Message.FailedArchive({ failure }),
     ),
@@ -548,7 +548,7 @@ const downloadArchive = (model: Model, ctx: PageContext): PageReturn<Model, Mess
   const job = model.archiveJob;
   if (wsId === undefined || job?.status !== "ready" || model.archiveBusy) return { model };
   const key = reportExportKey({ session: ctx.session, workspaceId: wsId });
-  const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
+  const path: `/${string}` = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
   return {
     model: { ...model, archiveBusy: true, archiveError: null },
     commands: [
@@ -719,7 +719,7 @@ export const update: {
       if (route.report === "revenue" || route.report === "expenses") {
         query.set("groupBy", model.groupBy);
       }
-      const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/reports/${encodeURIComponent(route.report)}/export?${query.toString()}`;
+      const path: `/${string}` = `/api/v1/workspaces/${encodeURIComponent(wsId)}/reports/${encodeURIComponent(route.report)}/export?${query.toString()}`;
       const filename = `kvitbit-${route.report}-${route.period}.${model.exportFormat}`;
       return {
         model: { ...model, exporting: true, exportError: null },

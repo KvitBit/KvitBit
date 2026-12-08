@@ -374,13 +374,17 @@ describe("Settings sections wired to KvitbitApi", () => {
       </TestProviders>,
     );
 
+    // The backend label and the book list come from separate requests that settle in either order.
+    const text = () => root.container().textContent ?? "";
     await Effect.runPromise(
       eventually(
-        () => Str.includes("No address books yet")(root.container().textContent ?? ""),
-        () => root.container().textContent ?? "",
+        () =>
+          Str.includes("No address books yet")(text()) &&
+          Str.includes("Contact source: built-in address book")(text()),
+        text,
       ),
     );
-    const content = root.container().textContent ?? "";
+    const content = text();
     expect(content).toContain("Contact source: built-in address book");
     expect(content).toContain("Connect address book");
   });

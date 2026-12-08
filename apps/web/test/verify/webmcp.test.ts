@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { MCP_RESOURCES } from "@kvitbit/api-contract";
-import { Api } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -12,7 +11,14 @@ import { demoId } from "../../src/demo/shell";
 import { detectModelContext, type ModelContextTool, type RunTool } from "../../src/webmcp/context";
 import { webMcpSubscriptions } from "../../src/webmcp/subscription";
 import { mountTools } from "../../src/webmcp/tools";
-import { anonymous, ctxFor, DEMO_WORKSPACE, DEMO_WORKSPACES, signedIn } from "../support";
+import {
+  anonymous,
+  ctxFor,
+  DEMO_WORKSPACE,
+  DEMO_WORKSPACES,
+  signedIn,
+  testLocalStore,
+} from "../support";
 
 const registry = () => {
   const active = new Map<string, ModelContextTool>();
@@ -33,16 +39,7 @@ const publicPage = {
   canDraft: false,
 };
 const run: RunTool = (effect, options) =>
-  effect.pipe(
-    Effect.provide(
-      Api.layerFetch({
-        baseUrl: "http://test.invalid",
-        credentials: Api.sessionCookie,
-        acceptLanguage: () => "cs",
-      }),
-    ),
-    (program) => Effect.runPromise(program, options),
-  );
+  effect.pipe(Effect.provide(testLocalStore()), (program) => Effect.runPromise(program, options));
 
 const ready = async (
   active: ReadonlyMap<string, ModelContextTool>,
@@ -195,11 +192,8 @@ test("calls the typed workspace API and only saves an invoice draft before openi
   const workspaceSlug = DEMO_WORKSPACE.slug;
   const navigations: string[] = [];
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
-  const api = Api.layerFetch({
-    baseUrl: "http://test.invalid",
-    credentials: Api.sessionCookie,
-    acceptLanguage: () => "cs",
-  });
+  // Pages and WebMCP reach the server only through LocalStore (ADR-0014); the double sends over fetch.
+  const api = testLocalStore();
   const fetchFixture = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);

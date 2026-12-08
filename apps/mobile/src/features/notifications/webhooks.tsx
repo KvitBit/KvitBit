@@ -1,6 +1,7 @@
 /** Workspace webhooks (ADR-0011); the panel renders only for owners and admins. */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import { describeError, inWorkspace, type KvitbitApiClient } from "@kvitbit/ui-port/api";
+import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import {
   NOTIFICATION_TOPICS,
   toggleDraftTopic,

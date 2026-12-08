@@ -7,7 +7,8 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { Remote as RemoteOps, sessionCookie } from "@kvitbit/ui-port/api";
+import { Remote as RemoteOps } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";

@@ -14,6 +14,7 @@ import * as Account from "../../src/page/settings/account.etsx";
 import type { Markup } from "../../src/ui/html";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*disabled/;
 // Match the attribute, not the `disabled:` utility classes on the button.
@@ -53,7 +54,7 @@ const runCommand = (
     Arr.findFirst(commands ?? [], (candidate) => operationName(candidate) === `Account.${name}`),
   );
   if (command?._tag !== "Effect") throw new Error(`Missing Account.${name} command`);
-  return Effect.runPromise(command.effect.pipe(Effect.provide(RunApi.layer)));
+  return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi())));
 };
 
 const mockFetch = (handle: (...args: Parameters<typeof fetch>) => Response | Promise<Response>) =>
@@ -144,7 +145,7 @@ describe("Account & Security page (Screen 22)", () => {
       () => new Response(null, { headers: { "content-type": "application/json" } }),
     );
     try {
-      const reply = await command.effect.pipe(Effect.provide(RunApi.layer), Effect.runPromise);
+      const reply = await command.effect.pipe(Effect.provide(testRunApi()), Effect.runPromise);
       expect(reply._tag).toBe("FailedAction");
       expect(Account.update(saving.model, reply, ctx).model.profile.savingProfile).toBe(false);
     } finally {

@@ -24,7 +24,7 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
-import { NoContent, PageQueryFields } from "../http";
+import { IfNoneMatchHeaders, NoContent, PageQueryFields } from "../http";
 import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
 import { WorkspaceParams } from "./shared";
 
@@ -44,11 +44,8 @@ export const NotificationPage = Page(NotificationView);
 
 export const UnreadCountView = Schema.Struct({ count: Schema.Int });
 
-/** `If-None-Match` of the unread-count poll; a match answers 304 with no body. */
-export const IfNoneMatchHeaders = Schema.Struct({
-  "if-none-match": Schema.optional(Schema.String),
-});
-export const NotModified = HttpApiSchema.Empty(304);
+/** The unread-count poll's 304 (no body) when its `If-None-Match` matches. */
+const UnreadCountNotModified = HttpApiSchema.Empty(304);
 
 export const MarkAllReadResult = Schema.Struct({ updated: Schema.Int });
 
@@ -224,7 +221,7 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
   .add(
     HttpApiEndpoint.get("unreadCount", "/notifications/unread-count", {
       headers: IfNoneMatchHeaders,
-      success: [UnreadCountView, NotModified],
+      success: [UnreadCountView, UnreadCountNotModified],
       error: Errors,
     }).annotate(OpenApi.Summary, "Count my unread notifications"),
   )

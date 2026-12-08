@@ -1,0 +1,310 @@
+/**
+ * The adapter seams under `LocalStore` (ADR-0014 placement). The web binds them to IndexedDB,
+ * Web Locks, BroadcastChannel and the typed client in `apps/web/src/local/`; `./memory` binds
+ * them in memory for tests, demo mode and trace replay. No DOM type appears here.
+ */
+
+import * as Context from "effect/Context";
+import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import type * as Stream from "effect/Stream";
+
+import type { UiError } from "../api/errors";
+import type { OnlineCall, OnlineClient } from "./online";
+import type {
+  CachedCollection,
+  CachedList,
+  CachedRecord,
+  Checkpoint,
+  Intent,
+  Reply,
+  StorageScope,
+} from "./schema";
+import type { GettableCollection, ListQuery } from "./specs";
+
+/** Storage cannot be opened (no IndexedDB, private mode, blocked open, lost connection). */
+export class StorageUnavailable extends Schema.TaggedError<
+  StorageUnavailable,
+  { readonly brand: unique symbol }
+>()("StorageUnavailable", { reason: Schema.String }) {}
+
+/** The origin is over quota (`QuotaExceededError`). The cache rehydrates; the outbox refuses. */
+export class StorageQuota extends Schema.TaggedError<
+  StorageQuota,
+  { readonly brand: unique symbol }
+>()("StorageQuota", {}) {}
+
+/**
+ * Another bundle upgraded or is upgrading the database (`versionchange`, `VersionError`). The
+ * tab closes its connection and turns read-only until reload.
+ */
+export class StorageVersionChanged extends Schema.TaggedError<
+  StorageVersionChanged,
+  { readonly brand: unique symbol }
+>()("StorageVersionChanged", { readOnly: Schema.Boolean }) {}
+
+/** A transaction aborted (constraint, compare-before-write refusal, or an undecodable row). */
+export class StorageAborted extends Schema.TaggedError<
+  StorageAborted,
+  { readonly brand: unique symbol }
+>()("StorageAborted", {
+  reason: Schema.String,
+}) {}
+
+export type StorageError =
+  | StorageUnavailable
+  | StorageQuota
+  | StorageVersionChanged
+  | StorageAborted;
+
+/**
+ * One atomic cache write. Record puts never lower a cached revision (compare before write, in the
+ * same transaction); `checkpoint` commits with the page it belongs to (read-sync contract item 2).
+ */
+export interface CachePlan {
+  readonly putRecords: ReadonlyArray<CachedRecord>;
+  readonly deleteRecords: ReadonlyArray<{
+    readonly collection: CachedCollection;
+    readonly id: string;
+  }>;
+  /** Marks cached records stale (a feed upsert newer than the cached copy). */
+  readonly staleRecords: ReadonlyArray<{
+    readonly collection: CachedCollection;
+    readonly id: string;
+  }>;
+  readonly putLists: ReadonlyArray<CachedList>;
+  /** Drops cached lists of a collection that contain any of these ids (tombstones). */
+  readonly dropListsWith: ReadonlyArray<{
+    readonly collection: CachedCollection;
+    readonly id: string;
+  }>;
+  readonly checkpoint: Option.Option<Checkpoint>;
+  /**
+   * The checkpoint cursor (`null`: none yet) when the read behind `putRecords`/`putLists` began.
+   * If the stored cursor differs at commit, a feed page landed in between: records are stored
+   * stale and lists are not stored. `none`: the plan comes from the feed itself.
+   */
+  readonly readAtCursor: Option.Option<string | null>;
+  /**
+   * Compare-and-set for `checkpoint`: the stored cursor (`null`: none) the feed page was read
+   * after. If the stored cursor differs at commit (a reopen wiped the cache meanwhile), the
+   * checkpoint is dropped and the rest of the plan applies, so the next sync rehydrates.
+   */
+  readonly checkpointAfter: Option.Option<string | null>;
+}
+
+/**
+ * One scope's database. Every method is one transaction; `updateOutbox` runs `f` synchronously
+ * inside its read-write transaction, so the pure reducer sees and replaces the current rows with
+ * no other writer in between (ADR-0014 invariant 1: no yield inside a transaction).
+ */
+export interface ScopeStorage {
+  readonly readRecord: (
+    collection: CachedCollection,
+    id: string,
+  ) => Effect.Effect<Option.Option<CachedRecord>, StorageError>;
+  readonly readList: (
+    collection: CachedCollection,
+    key: string,
+  ) => Effect.Effect<Option.Option<CachedList>, StorageError>;
+  readonly readCheckpoint: Effect.Effect<Option.Option<Checkpoint>, StorageError>;
+  readonly commitCache: (plan: CachePlan) => Effect.Effect<void, StorageError>;
+  readonly readOutbox: Effect.Effect<ReadonlyArray<Intent>, StorageError>;
+  /** Strict durability. `f` returns the next rows and a result; it must not throw or yield. */
+  readonly updateOutbox: <A>(
+    f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
+  ) => Effect.Effect<A, StorageError>;
+  /** Deletes every cached record, list and the checkpoint; the outbox stays. */
+  readonly wipeCache: Effect.Effect<void, StorageError>;
+}
+
+/** Connection lifecycle the shell surfaces (ADR-0014 invariant 2). */
+export type PersistenceEvent =
+  /** `onblocked`: an upgrade waits for other tabs to close their connections. */
+  | { readonly _tag: "UpdatePending"; readonly pending: boolean }
+  /** `onversionchange` or `VersionError`: this tab closed its connection; reload to continue. */
+  | { readonly _tag: "ReadOnly" }
+  /** `onclose`/`UnknownError` reopen: the scope's cache was wiped as suspect. */
+  | { readonly _tag: "Reopened"; readonly scope: StorageScope };
+
+export interface LocalPersistenceShape {
+  readonly open: (scope: StorageScope) => Effect.Effect<ScopeStorage, StorageError>;
+  /** Closes the connection (if open) and deletes the scope's database. */
+  readonly drop: (scope: StorageScope) => Effect.Effect<void, StorageError>;
+  /** Every scope with a database on this origin, for the sign-out and other-user wipes. */
+  readonly scopes: Effect.Effect<ReadonlyArray<StorageScope>, StorageError>;
+  readonly events: Stream.Stream<PersistenceEvent>;
+  /** `navigator.storage.persist()` after the first sync; advisory (invariant 4). */
+  readonly persist: Effect.Effect<void>;
+}
+
+/** Where a lock request ended (ADR-0014 invariant 3: fail closed without Web Locks). */
+export type LockOutcome<A> =
+  | { readonly _tag: "Acquired"; readonly value: A }
+  | { readonly _tag: "Busy" }
+  | { readonly _tag: "Unsupported" };
+
+/** A post-commit notice from another tab: the store name and a generation, never data. */
+export interface StoreNotice {
+  readonly database: string;
+  /**
+   * `session`: a tab lost or ended the session; others pause. `activated`: a tab signed the
+   * database's user in; tabs holding another user pause, tabs holding that user resume.
+   */
+  readonly store: "cache" | "outbox" | "session" | "activated";
+  readonly generation: number;
+}
+
+export interface LocalCoordinationShape {
+  /** `false` when Web Locks is missing: no intent may be persisted (fail closed). */
+  readonly locksAvailable: boolean;
+  /**
+   * Runs `effect` holding the exclusive lock named after the database. `wait: false` returns
+   * `Busy` when another tab holds it.
+   */
+  readonly withLock: <A, E, R>(
+    database: string,
+    options: { readonly wait: boolean },
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<LockOutcome<A>, E, R>;
+  /** Posts a notice after a commit. */
+  readonly notify: (notice: StoreNotice) => Effect.Effect<void>;
+  /** Notices from other tabs. */
+  readonly notices: Stream.Stream<StoreNotice>;
+  /** Whether the platform reports a connection; the drainer also learns from replies. */
+  readonly online: Effect.Effect<boolean>;
+  /** Fires when connectivity returns, to start a drain. */
+  readonly reconnects: Stream.Stream<void>;
+}
+
+/** A list read: the server body and tag, or 304 for the tag sent. */
+export type ListReply =
+  | { readonly _tag: "NotModified" }
+  | {
+      readonly _tag: "Fresh";
+      readonly body: Schema.Json;
+      readonly ids: ReadonlyArray<string>;
+      readonly revisions: ReadonlyArray<number>;
+      readonly tag: string | null;
+    };
+
+export type GetReply =
+  | { readonly _tag: "Found"; readonly revision: number; readonly body: Schema.Json }
+  /**
+   * 404 for the record: a tombstone follows in the feed (http-mcp-contracts 3.5.5). `error` is
+   * the 404 itself. A 404 for the Workspace (`NotFound{Workspace}`) is a failure, not `Gone`.
+   */
+  | { readonly _tag: "Gone"; readonly error: UiError };
+
+export type ChangesReply =
+  | { readonly _tag: "NotModified" }
+  | {
+      readonly _tag: "Page";
+      readonly changes: ReadonlyArray<{
+        readonly seq: number;
+        readonly collection: CachedCollection;
+        readonly id: string;
+        readonly op: "upsert" | "delete";
+        readonly revision: number;
+      }>;
+      readonly nextCursor: string;
+      readonly hasMore: boolean;
+      readonly tag: string;
+    }
+  /** 422 `page.cursor_mismatch`: drop the cache and rehydrate. */
+  | { readonly _tag: "CursorMismatch" };
+
+/** The outcome of sending one intent: the persisted classification and, live, the error. */
+export interface SendResult {
+  readonly reply: Reply;
+  /** The decoded failure, for an interactive caller to render; never persisted. */
+  readonly error: UiError | null;
+}
+
+/** A same-origin request outside the typed contract (Better Auth, release manifest, uploads). */
+export interface SiteRequest {
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** Same-origin absolute path, e.g. `/api/auth/get-session`. */
+  readonly path: `/${string}`;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly body?:
+    | { readonly _tag: "Json"; readonly value: Schema.Json }
+    | {
+        readonly _tag: "Multipart";
+        readonly parts: ReadonlyArray<
+          | { readonly name: string; readonly value: string }
+          | {
+              readonly name: string;
+              readonly bytes: Uint8Array;
+              readonly fileName: string;
+              readonly contentType: string;
+            }
+        >;
+      };
+}
+
+export interface SiteResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Uint8Array;
+}
+
+/** The server, as the store sees it: every reply classified, every body encoded JSON. */
+export interface LocalRemoteShape {
+  readonly send: (intent: Intent, targetId: string | null) => Effect.Effect<SendResult>;
+  readonly list: <C extends CachedCollection>(
+    workspaceId: string,
+    collection: C,
+    query: ListQuery<C>,
+    ifNoneMatch: string | null,
+  ) => Effect.Effect<ListReply, UiError>;
+  readonly get: (
+    workspaceId: string,
+    collection: GettableCollection,
+    id: string,
+  ) => Effect.Effect<GetReply, UiError>;
+  readonly changes: (
+    workspaceId: string,
+    cursor: string | null,
+    limit: number,
+    ifNoneMatch: string | null,
+  ) => Effect.Effect<ChangesReply, UiError>;
+  /** The typed client minus store-owned endpoints; `guard` runs before every call. */
+  readonly online: (guard: (call: OnlineCall) => Effect.Effect<void, UiError>) => OnlineClient;
+  readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
+}
+
+/** Browser key-value storage for preferences and small keys (ui-port-contracts 5.4, `KeyValue`). */
+export interface KeyValueShape {
+  readonly get: (area: "local" | "session", key: string) => Effect.Effect<Option.Option<string>>;
+  readonly set: (area: "local" | "session", key: string, value: string) => Effect.Effect<void>;
+  readonly remove: (area: "local" | "session", key: string) => Effect.Effect<void>;
+}
+
+/** The current clock and id source, injected so the reducer and its replay stay deterministic. */
+export interface LocalClockShape {
+  readonly now: Effect.Effect<number>;
+  /** A UUIDv7, for intent ids and request keys. */
+  readonly uuid: Effect.Effect<string>;
+}
+
+export class LocalPersistence extends Context.Service<LocalPersistence, LocalPersistenceShape>()(
+  "@kvitbit/ui-port/local/ports/LocalPersistence",
+) {}
+
+export class LocalCoordination extends Context.Service<LocalCoordination, LocalCoordinationShape>()(
+  "@kvitbit/ui-port/local/ports/LocalCoordination",
+) {}
+
+export class LocalRemote extends Context.Service<LocalRemote, LocalRemoteShape>()(
+  "@kvitbit/ui-port/local/ports/LocalRemote",
+) {}
+
+export class KeyValue extends Context.Service<KeyValue, KeyValueShape>()(
+  "@kvitbit/ui-port/local/ports/KeyValue",
+) {}
+
+export class LocalClock extends Context.Service<LocalClock, LocalClockShape>()(
+  "@kvitbit/ui-port/local/ports/LocalClock",
+) {}

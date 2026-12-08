@@ -1,4 +1,4 @@
-import type { Api } from "@kvitbit/ui-port";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import type * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
@@ -40,7 +40,7 @@ export const detectModelContext = (
 };
 
 export type RunTool = <Value, Failure>(
-  effect: Effect.Effect<Value, Failure, Api.KvitbitApi>,
+  effect: Effect.Effect<Value, Failure, LocalStore>,
   options: { readonly signal: AbortSignal },
 ) => Promise<Value>;
 

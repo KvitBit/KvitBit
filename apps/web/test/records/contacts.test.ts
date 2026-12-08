@@ -6,12 +6,12 @@ import { ContactId } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import { failureFromUnknown } from "../../src/app/api";
-import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
 import { type ContactRecord, normalizeContact } from "../../src/page/records/shared.etsx";
 import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const SAMPLE_CONTACT: ContactRecord = {
   id: "0193a000-0000-7000-8000-000000000201",
@@ -67,7 +67,7 @@ describe("Contacts page TEA", () => {
     // Stale seq 1 response dropped
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedList({ seq: 1, contacts: [] }),
+      Contacts.Message.LoadedList({ seq: 1, contacts: [], pending: [] }),
       ctx,
     ).model;
     expect(model.list._tag).toBe("Loading");
@@ -75,7 +75,7 @@ describe("Contacts page TEA", () => {
     // Current seq 2 response applied
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedList({ seq: 2, contacts: [SAMPLE_CONTACT] }),
+      Contacts.Message.LoadedList({ seq: 2, contacts: [SAMPLE_CONTACT], pending: [] }),
       ctx,
     ).model;
     expect(model.list._tag).toBe("Loaded");
@@ -121,7 +121,7 @@ describe("Contacts page TEA", () => {
       init: () => ({ model }),
     });
     const { html } = await Effect.runPromise(
-      HtmlServer.renderToHtml(fixture, ctx).pipe(Effect.provide(RunApi.layer)),
+      HtmlServer.renderToHtml(fixture, ctx).pipe(Effect.provide(testRunApi())),
     );
     expect(html).toContain("All contacts loaded");
 
@@ -168,7 +168,7 @@ describe("Contacts page TEA", () => {
     });
     const { html } = await Effect.runPromise(
       HtmlServer.renderToHtml(page, ctxFor({ route, locale: "cs" })).pipe(
-        Effect.provide(RunApi.layer),
+        Effect.provide(testRunApi()),
       ),
     );
     expect(html).toContain("Adresář neobsahuje žádné kontakty");
@@ -185,7 +185,11 @@ describe("Contacts page TEA", () => {
     const ctx = ctxFor({ route });
     const contact = { ...SAMPLE_CONTACT, sourceBookId: "book" };
     const { model } = Contacts.init(route, ctx);
-    const loaded = Contacts.update(model, Contacts.Message.LoadedDetail({ seq: 1, contact }), ctx);
+    const loaded = Contacts.update(
+      model,
+      Contacts.Message.LoadedDetail({ seq: 1, contact, pending: [] }),
+      ctx,
+    );
     const refresh = Contacts.Message.RequestedSourceRefresh();
     if (ctx.workspace === null) throw new Error("Missing test workspace");
     const accountant = { ...ctx, workspace: { ...ctx.workspace, role: "accountant" as const } };
@@ -273,7 +277,7 @@ describe("Contacts page TEA", () => {
     let { model } = Contacts.init(route, ctx);
     model = Contacts.update(
       model,
-      Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT }),
+      Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT, pending: [] }),
       ctx,
     ).model;
     expect(model.editor?.currencyOverride).toBe("EUR");
@@ -370,8 +374,8 @@ describe("Contacts page TEA", () => {
         const { model } = Contacts.init(route, ctx);
         const message =
           route._tag === "Contacts"
-            ? Contacts.Message.LoadedList({ seq: 1, contacts: [contact] })
-            : Contacts.Message.LoadedDetail({ seq: 1, contact });
+            ? Contacts.Message.LoadedList({ seq: 1, contacts: [contact], pending: [] })
+            : Contacts.Message.LoadedDetail({ seq: 1, contact, pending: [] });
         return { model: Contacts.update(model, message, ctx).model };
       },
     });
@@ -382,7 +386,7 @@ describe("Contacts page TEA", () => {
       ctxFor({ route: { ...detailRoute, mode: "edit" }, locale: "en" }),
     );
     const rendered = await Effect.runPromise(
-      Effect.all([list, detail, edit], { concurrency: 2 }).pipe(Effect.provide(RunApi.layer)),
+      Effect.all([list, detail, edit], { concurrency: 2 }).pipe(Effect.provide(testRunApi())),
     );
     expect(rendered[0]?.html).toContain("Limited liability company (s.r.o.)");
     expect(rendered[1]?.html).toContain("Společnost s ručením omezeným");

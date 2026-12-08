@@ -19,6 +19,7 @@ import { CoreStore, type StoreUnavailable } from "@kvitbit/core/ports";
 import {
   AuditEntry,
   AuditEntryId,
+  ChangeEntry,
   CurrencyCode,
   DocumentId,
   DocumentKind,
@@ -278,6 +279,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
       },
     },
     requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
+    changes: changeLogSql(sql),
     audit: {
       append: (workspaceId, entry) =>
         Effect.andThen(
@@ -320,3 +322,51 @@ export const CoreStoreSql: Layer.Layer<CoreStore, never, SqlClient.SqlClient> = 
   CoreStore,
   makeCoreStoreSql,
 );
+
+const decodeChangeEntry = decodeStored(ChangeEntry);
+
+const toChangeEntry = (row: DbRow): ChangeEntry =>
+  decodeChangeEntry({
+    seq: Number(row["seq_text"]),
+    collection: row["collection"],
+    id: row["entity_id"],
+    op: row["op"],
+    revision: Number(row["revision"]),
+  });
+
+/**
+ * Reads of `sync_changes`, written only by the `sync_record_change` triggers at COMMIT (rule
+ * S8). The watermark takes the newest entry per collection through its index.
+ */
+const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreShape["changes"] => ({
+  watermark: Effect.fn("CoreStoreSql.changes.watermark")(function* (workspaceId, collections) {
+    if (collections.length === 0) {
+      return 0;
+    }
+    const rows = yield* unavailable(
+      sql<DbRow>`select coalesce(max(newest.seq), 0)::text as seq
+        from unnest(${[...collections]}::text[]) as wanted(collection)
+        cross join lateral (
+          select seq from sync_changes
+          where workspace_id = ${workspaceId} and collection = wanted.collection
+          order by seq desc limit 1
+        ) newest`,
+    );
+    return Number(rows[0]?.["seq"] ?? 0);
+  }),
+  read: Effect.fn("CoreStoreSql.changes.read")(function* (workspaceId, range) {
+    if (range.collections.length === 0 || range.limit <= 0 || range.upTo <= range.after) {
+      return [];
+    }
+    const rows = yield* unavailable(
+      sql<DbRow>`select c.seq::text as seq_text, c.collection, c.entity_id::text as entity_id,
+          c.op, c.revision
+        from sync_changes c
+        where c.workspace_id = ${workspaceId} and c.seq > ${range.after}
+          and c.seq <= ${range.upTo} and c.collection = any(${[...range.collections]}::text[])
+        order by c.seq
+        limit ${range.limit}`,
+    );
+    return Arr.map(rows, toChangeEntry);
+  }),
+});

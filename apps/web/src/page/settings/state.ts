@@ -35,6 +35,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
+import { PendingEdit } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
@@ -269,6 +270,10 @@ export const Model = Schema.Struct({
   webhooksForm: WebhooksForm,
   dangerForm: DangerForm,
   actionFailure: Schema.NullOr(Failure),
+  /** Queued Workspace settings and branding edits; the confirmed reads stay unmerged. */
+  pending: Schema.Array(PendingEdit),
+  /** The latest outbox read; a `GotPending` for an older read is dropped. */
+  pendingSeq: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -393,6 +398,14 @@ export const Message = UiSchema.TaggedEnum({
   GotAresResult: { result: RegistryResult },
   ClickedSaveEntity: {},
   SavedWorkspace: { data: WorkspaceDetail, submitted: Schema.optionalKey(WorkspaceSubmission) },
+  QueuedWorkspace: { edit: PendingEdit, form: Schema.Literals(["defaultsForm", "remindersForm"]) },
+  /** `pending` is `null` when the outbox read failed; the last good list stays. */
+  GotPending: { seq: Schema.Int, pending: PendingEdit.pipe(Schema.Array, Schema.NullOr) },
+  /** A whole-section save found an edit of its kind still queued (see `save-guard.ts`). */
+  SaveBlocked: {
+    form: Schema.Literals(["defaultsForm", "remindersForm", "brandingForm"]),
+    pending: Schema.Array(PendingEdit),
+  },
 
   // Tax Regime
   ChangedTaxRegime: {
@@ -443,6 +456,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetryBrandingImage: { kind: BrandingImageKind },
   ClickedSaveBranding: {},
   SavedBranding: { data: BrandingView },
+  QueuedBranding: { edit: PendingEdit },
   ClickedPreviewPdf: {},
   FinishedPreviewPdf: {},
 

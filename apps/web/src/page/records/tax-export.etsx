@@ -4,6 +4,7 @@
  * Core computes every figure and check; this panel only collects the query and renders the view.
  */
 import { UiSchema, View } from "@effect/ui";
+import { TaxExportXmlBytes } from "@kvitbit/api-contract";
 import {
   IncomeExpenseMode,
   IsoDate,
@@ -21,15 +22,18 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
-import { Failure, request } from "../../app/api";
+import { Failure, request, settle } from "../../app/api";
+import { saveBytes } from "../../app/browser";
 import { browserCommand, type PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -63,7 +67,7 @@ import {
   TextField,
 } from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
-import { apiCommand, dateText, downloadUrl, enumLabel } from "./shared.etsx";
+import { apiCommand, dateText, enumLabel } from "./shared.etsx";
 
 type Tr = ReturnType<typeof translator>;
 
@@ -470,9 +474,6 @@ const keyOf = (model: Model, query: TaxQuery): string => {
   return `${model.form}?${searchOf(query)}${files}`;
 };
 
-const filePath = (workspaceId: WorkspaceId, form: TaxForm): string =>
-  `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tax-exports/${form}`;
-
 // --- Commands ---------------------------------------------------------------------------------
 
 const restorePrefsCommand = (key: string): PageCommand<Message> =>
@@ -711,6 +712,43 @@ export const update: {
     } satisfies MessageHandlers<Message, PageReturn<Model, Message>>),
 );
 
+/**
+ * POSTs the settings through the typed client (the earlier EPO files ride in the body, so the
+ * store's same-origin `site` refuses it) and saves the XML under the name the preview reported.
+ */
+const downloadCommand = (input: {
+  readonly workspaceId: WorkspaceId;
+  readonly form: TaxForm;
+  readonly query: TaxQuery;
+  readonly filename: string;
+}): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "TaxExportDownload",
+    settle(
+      Effect.flatMap(LocalStore, (store) =>
+        store.online((client) =>
+          client.reports
+            .taxExport({
+              params: { workspaceId: input.workspaceId, form: input.form },
+              payload: input.query,
+            })
+            .pipe(Effect.flatMap(Stream.mkUint8Array)),
+        ),
+      ).pipe(
+        Effect.flatMap((bytes) =>
+          saveBytes({
+            bytes,
+            filename: input.filename,
+            contentType: TaxExportXmlBytes.contentType,
+          }),
+        ),
+      ),
+      (): Message => Message.CompletedDownload(),
+      (failure): Message => Message.FailedDownload({ failure }),
+    ),
+  );
+
 const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const workspaceId = ctx.workspace?.id;
   const query = queryOf(model);
@@ -720,16 +758,7 @@ const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Mess
   return {
     model: { ...model, downloading: true, downloadError: null },
     commands: [
-      apiCommand(
-        Message,
-        "TaxExportDownload",
-        downloadUrl({
-          path: filePath(workspaceId, model.form),
-          body: query,
-          onSuccess: (): Message => Message.CompletedDownload(),
-          onFailure: (failure): Message => Message.FailedDownload({ failure }),
-        }),
-      ),
+      downloadCommand({ workspaceId, form: model.form, query, filename: result.filename }),
     ],
   };
 };

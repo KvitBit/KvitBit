@@ -3,7 +3,9 @@
  * query fields, status helpers and the binary body schemas of section 3.4.
  */
 
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
+import * as Fn from "effect/Function";
 import * as Multipart from "effect/http/Multipart";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as Schema from "effect/Schema";
@@ -17,6 +19,52 @@ export const EntityTag = Schema.String.pipe(Schema.check(Schema.isPattern(/^"(0|
 export type EntityTag = typeof EntityTag.Type;
 export const parseEntityTag = (tag: EntityTag): number => Number(Str.slice(1, -1)(tag));
 export const entityTag = (revision: number): EntityTag => `"${revision}"`;
+
+/**
+ * Conditional GET (http-mcp-contracts section 3.2). `If-None-Match` on a list or the change
+ * feed: when it matches the current tag the server answers 304 with no body, typed as the
+ * `NotModified` failure so existing success types stay unchanged. Collection tags are opaque
+ * strong tags (`"42"`, `"42.20261208"`); compare them only for equality.
+ */
+export const IfNoneMatchHeaders = Schema.Struct({
+  "if-none-match": Schema.optional(Schema.String),
+});
+
+declare const notModifiedBrand: unique symbol;
+interface NotModifiedBrand {
+  readonly [notModifiedBrand]: true;
+}
+
+/** 304 Not Modified: the client's cached response (its `If-None-Match` tag) is current. */
+export class NotModified extends Schema.TaggedError<NotModified, NotModifiedBrand>()(
+  "NotModified",
+  {},
+) {
+  static readonly schema = this.pipe(
+    HttpApiSchema.status(304),
+    HttpApiSchema.asNoContent({ decode: () => NotModified.make() }),
+  );
+}
+
+/** A strong entity tag header value for an opaque tag value (`42` → `"42"`). */
+export const strongTag = (value: string): string => `"${value}"`;
+
+/**
+ * Whether an `If-None-Match` header matches `tag` (RFC 9110 13.1.2: weak comparison, `*`
+ * matches any current representation, comma-separated lists).
+ */
+export const ifNoneMatchHits: {
+  (tag: string): (header: string | undefined) => boolean;
+  (header: string | undefined, tag: string): boolean;
+} = Fn.dual(2, (header: string | undefined, tag: string): boolean => {
+  if (header === undefined) return false;
+  return Arr.some(Str.split(",")(header), (raw) => {
+    const candidate = Str.trim(raw);
+    if (candidate === "*") return true;
+    const opaque = Str.startsWith("W/")(candidate) ? Str.slice(2)(candidate) : candidate;
+    return opaque === tag;
+  });
+});
 
 /** Client-chosen retry key. UUIDv7 recommended. Maps to RequestOptions.requestKey. */
 export const IdempotencyKey = Schema.String.pipe(

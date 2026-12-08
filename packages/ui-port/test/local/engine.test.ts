@@ -1,0 +1,567 @@
+import { describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as TestClock from "effect/testing/TestClock";
+
+import { LocalEngine, type Origin, OutboxReducer, REPLAY_WINDOW_MS } from "../../src/local";
+import { Fake, run, type Server, setup, USER, WS, WS2 } from "./support";
+
+const workspace = { _tag: "Workspace", workspaceId: WS } as const;
+const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
+
+const create = (name: string) => ({ workspaceId: WS, payload: { name } });
+
+const goOffline = (origin: Origin, server: Server) =>
+  Effect.sync(() => {
+    server.up = false;
+  }).pipe(Effect.andThen(Ref.set(origin.online, false)));
+
+const goOnline = (origin: Origin, server: Server) =>
+  Effect.sync(() => {
+    server.up = true;
+  }).pipe(Effect.andThen(Ref.set(origin.online, true)));
+
+/** A record's `name` (open structs keep it behind an index signature). */
+const nameOf = Fn.flow(
+  Schema.decodeUnknownOption(Schema.Struct({ name: Schema.String })),
+  Option.map((named) => named.name),
+  Option.getOrNull,
+);
+
+const kinds = (rows: ReadonlyArray<{ readonly kind: string }>) => Arr.map(rows, (row) => row.kind);
+
+describe("LocalStore writes", () => {
+  test("an online write drains at once and answers Confirmed", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        const written = yield* tab.store.write("contacts.create", create("Acme"));
+        const outbox = yield* tab.store.outbox(workspace);
+        return { written, outbox, sent: server.sent.length };
+      }),
+    );
+    expect(result.written._tag).toBe("Confirmed");
+    expect(result.outbox).toEqual([]);
+    expect(result.sent).toBe(1);
+  });
+
+  test("offline writes queue; the drain sends them in order with the create's id and revision", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const created = yield* tab.store.write("contacts.create", create("Acme"));
+        if (created._tag !== "Queued") return yield* Effect.die("create not queued");
+        const updated = yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: { pendingIntentId: created.intent.id },
+          expectedRevision: null,
+          payload: { name: "Acme Ltd" },
+        });
+        const pending = yield* tab.store.outbox(workspace);
+        const queued = kinds(pending);
+        yield* goOnline(origin, server);
+        yield* LocalEngine.drainAll(tab.engine);
+        const after = yield* tab.store.outbox(workspace);
+        const contact = server.contacts.get("c-1");
+        return { updated: updated._tag, queued, after, contact };
+      }),
+    );
+    expect(result.updated).toBe("Queued");
+    expect(result.queued).toEqual(["contacts.create", "contacts.update"]);
+    expect(result.after).toEqual([]);
+    expect(result.contact?.revision).toBe(2);
+    expect(nameOf(result.contact?.body)).toBe("Acme Ltd");
+  });
+
+  test("a 412 answers Stale and keeps the intent; the user resolves it with the new revision", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-9", "Old");
+        Fake.serverPut(server, "c-9", "Changed elsewhere");
+        const written = yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: "c-9",
+          expectedRevision: 1,
+          payload: { name: "Mine" },
+        });
+        const stale = yield* tab.store.outbox(workspace);
+        const id = stale[0]?.id ?? "";
+        yield* tab.store.resolve(workspace, id, 2);
+        yield* LocalEngine.drainAll(tab.engine);
+        const after = yield* tab.store.outbox(workspace);
+        return { written: written._tag, stale: stale[0]?.state._tag, after, server };
+      }),
+    );
+    expect(result.written).toBe("Stale");
+    expect(result.stale).toBe("Stale");
+    expect(result.after).toEqual([]);
+    expect(nameOf(result.server.contacts.get("c-9")?.body)).toBe("Mine");
+  });
+
+  test("a refused write answers Rejected and stays Blocked until discarded", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        server.next.push({ _tag: "Http", status: 422, code: "invalid", lostWorkspace: false });
+        const written = yield* tab.store.write("contacts.create", create("Bad"));
+        const blocked = yield* tab.store.outbox(workspace);
+        if (written._tag !== "Rejected" || written.intent === null) {
+          return yield* Effect.die("expected a Rejected intent");
+        }
+        yield* tab.store.discard(workspace, written.intent.id);
+        const after = yield* tab.store.outbox(workspace);
+        return { state: blocked[0]?.state._tag, after };
+      }),
+    );
+    expect(result.state).toBe("Blocked");
+    expect(result.after).toEqual([]);
+  });
+
+  test("an update of a server record without an expected revision fails before queueing", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        return yield* Effect.exit(
+          tab.store.write("contacts.update", {
+            workspaceId: WS,
+            contactId: "c-1",
+            expectedRevision: null,
+            payload: { name: "x" },
+          }),
+        );
+      }),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+
+  test("a caller's requestKey becomes the intent's Idempotency-Key", async () => {
+    const key = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        yield* tab.store.write("contacts.create", {
+          ...create("Keyed"),
+          requestKey: "agent-key-1",
+        });
+        return server.sent[0]?.requestKey;
+      }),
+    );
+    expect(key).toBe("agent-key-1");
+  });
+});
+
+describe("interactive wait", () => {
+  test("a slow send outlives the caller's wait: the write answers Queued and still confirms", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        server.sendDelay = "15 seconds";
+        const writing = yield* Effect.forkChild(tab.store.write("contacts.create", create("Acme")));
+        yield* TestClock.adjust("11 seconds");
+        const written = yield* Fiber.join(writing);
+        yield* TestClock.adjust("5 seconds");
+        const outbox = yield* tab.store.outbox(workspace);
+        return { written: written._tag, outbox: outbox.length, contacts: server.contacts.size };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(result).toEqual({ written: "Queued", outbox: 0, contacts: 1 });
+  });
+});
+
+describe("recovery", () => {
+  test("a create left in flight past the replay window shows as needing attention", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin, clock } = yield* setup();
+        yield* goOffline(origin, server);
+        const created = yield* tab.store.write("contacts.create", create("Acme"));
+        if (created._tag !== "Queued") return yield* Effect.die("create not queued");
+        const storage = yield* tab.engine.persistence.open(scope);
+        const sentAt = yield* clock.now;
+        // a tab died mid-send: the row stays in flight with its first send recorded
+        yield* storage.updateOutbox(
+          (rows) => [OutboxReducer.begin(rows, created.intent.id, sentAt), undefined] as const,
+        );
+        yield* clock.advance(REPLAY_WINDOW_MS);
+        yield* goOnline(origin, server);
+        server.sent.length = 0;
+        yield* LocalEngine.drainAll(tab.engine);
+        const status = yield* SubscriptionRef.get(tab.engine.status);
+        return { attention: status.attention, sent: server.sent.length };
+      }),
+    );
+    expect(result).toEqual({ attention: 1, sent: 0 });
+  });
+});
+
+describe("write admission", () => {
+  test("a create retried with the same requestKey reuses the queued intent", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const input = { ...create("Keyed"), requestKey: "agent-key-2" };
+        const first = yield* tab.store.write("contacts.create", input);
+        const second = yield* tab.store.write("contacts.create", input);
+        const outbox = yield* tab.store.outbox(workspace);
+        const idOf = (written: typeof first) =>
+          written._tag === "Queued" ? written.intent.id : written._tag;
+        return { first: idOf(first), second: idOf(second), size: outbox.length };
+      }),
+    );
+    expect(result.size).toBe(1);
+    expect(result.second).toBe(result.first);
+    expect(result.first).not.toBe("Confirmed");
+  });
+
+  test("an edit naming a pending create that already left the outbox is Rejected", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        const created = yield* tab.store.write("contacts.create", create("Acme"));
+        if (created._tag !== "Queued") return yield* Effect.die("create not queued");
+        yield* goOnline(origin, server);
+        yield* LocalEngine.drainAll(tab.engine);
+        const settled = yield* Ref.get(tab.engine.settled);
+        const late = yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: { pendingIntentId: created.intent.id },
+          expectedRevision: null,
+          payload: { name: "Too late" },
+        });
+        return {
+          late: late._tag,
+          outbox: (yield* tab.store.outbox(workspace)).length,
+          remembered: settled.get(created.intent.id)?.outcome._tag,
+        };
+      }),
+    );
+    expect(result).toEqual({ late: "Rejected", outbox: 0, remembered: "Confirmed" });
+  });
+});
+
+describe("fail closed", () => {
+  test("without Web Locks nothing is persisted and an offline write is Rejected", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup({ locksAvailable: false });
+        yield* goOffline(origin, server);
+        const written = yield* tab.store.write("contacts.create", create("Acme"));
+        const databases = yield* Ref.get(origin.databases);
+        return { written, databases: databases.size };
+      }),
+    );
+    expect(result.written._tag).toBe("Rejected");
+    expect(result.written._tag === "Rejected" && result.written.intent).toBe(null);
+    expect(result.databases).toBe(0);
+  });
+
+  test("a second tab finds the drain lock busy while the first holds it", async () => {
+    const outcome = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin, clock } = yield* setup();
+        const other = yield* Fake.openTab(origin, server, clock);
+        const name = `kvitbit-web:${USER}:${WS}`;
+        return yield* tab.engine.coordination.withLock(
+          name,
+          { wait: true },
+          other.engine.coordination.withLock(name, { wait: false }, Effect.void),
+        );
+      }),
+    );
+    expect(outcome).toEqual({ _tag: "Acquired", value: { _tag: "Busy" } });
+  });
+
+  test("an online-only write touching a queued aggregate fails PendingSync", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-9", "Old");
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: "c-9",
+          expectedRevision: 1,
+          payload: { name: "Queued" },
+        });
+        const guard = (workspaceId: string, contactId: string) =>
+          Effect.exit(
+            LocalEngine.guard(tab.engine, {
+              group: "contacts",
+              endpoint: "archive",
+              method: "POST",
+              request: { params: { workspaceId, contactId } },
+            }),
+          );
+        return {
+          same: yield* guard(WS, "c-9"),
+          otherWorkspace: yield* guard(WS2, "c-1"),
+          read: yield* Effect.exit(
+            LocalEngine.guard(tab.engine, {
+              group: "contacts",
+              endpoint: "get",
+              method: "GET",
+              request: { params: { workspaceId: WS, contactId: "c-9" } },
+            }),
+          ),
+        };
+      }),
+    );
+    expect(Exit.isFailure(result.same)).toBe(true);
+    expect(Exit.isSuccess(result.otherWorkspace)).toBe(true);
+    expect(Exit.isSuccess(result.read)).toBe(true);
+  });
+
+  test("an unreadable outbox refuses sign-out and the online guard instead of reading as empty", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* Ref.set(origin.available, false);
+        const signedOut = yield* Effect.exit(tab.session.signOut("keepUnsynced"));
+        const guarded = yield* Effect.exit(
+          LocalEngine.guard(tab.engine, {
+            group: "contacts",
+            endpoint: "archive",
+            method: "POST",
+            request: { params: { workspaceId: WS, contactId: "c-1" } },
+          }),
+        );
+        const databases = yield* Ref.get(origin.databases);
+        return { signedOut, guarded, databases: databases.size };
+      }),
+    );
+    expect(Exit.isFailure(result.signedOut)).toBe(true);
+    expect(Exit.isFailure(result.guarded)).toBe(true);
+    expect(result.databases).toBe(1);
+  });
+
+  test("site refuses contract writes and allows contract downloads", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        return {
+          post: yield* Effect.exit(tab.store.site({ method: "POST", path: "/api/v1/workspaces" })),
+          get: yield* Effect.exit(tab.store.site({ method: "GET", path: "/api/v1/x/file" })),
+          auth: yield* Effect.exit(tab.store.site({ method: "POST", path: "/api/auth/sign-out" })),
+        };
+      }),
+    );
+    expect(Exit.isFailure(result.post)).toBe(true);
+    expect(Exit.isSuccess(result.get)).toBe(true);
+    expect(Exit.isSuccess(result.auth)).toBe(true);
+  });
+});
+
+describe("reads and sync", () => {
+  test("a read falls back to the cache when the server is unreachable", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        const online = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* goOffline(origin, server);
+        const offline = yield* tab.store.get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "c-1",
+        });
+        return { online: online.source, offline: offline.source, name: nameOf(offline.value) };
+      }),
+    );
+    expect(result).toEqual({ online: "server", offline: "cache", name: "Acme" });
+  });
+
+  test("a list answers NotModified from the cache for a matching tag", async () => {
+    const sources = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        // a read anchored to a checkpoint stores its list (an unanchored one lands stale)
+        yield* tab.session.sync(WS);
+        const request = { collection: "contacts", workspaceId: WS, query: {} } as const;
+        const first = yield* tab.store.list(request);
+        const second = yield* tab.store.list(request);
+        return [first.source, second.source, second.value.items.length];
+      }),
+    );
+    expect(sources).toEqual(["server", "notModified", 1]);
+  });
+
+  test("sync follows the feed and marks changed records stale, then refetches them", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.session.sync(WS);
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        Fake.serverPut(server, "c-1", "Renamed");
+        yield* tab.session.sync(WS);
+        yield* goOffline(origin, server);
+        const cached = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        return nameOf(cached.value);
+      }),
+    );
+    expect(result).toBe("Renamed");
+  });
+
+  test("422 cursor mismatch drops the cache and rehydrates from the head", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.session.sync(WS);
+        Fake.serverPut(server, "c-2", "Beta");
+        server.forgottenBefore = server.feed.length + 1;
+        yield* tab.session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const checkpoint = yield* storage.readCheckpoint;
+        yield* goOffline(origin, server);
+        // rehydration reads the default first page (`limit: 100`) and stores each record
+        const list = yield* tab.store.list({
+          collection: "contacts",
+          workspaceId: WS,
+          query: { limit: 100 },
+        });
+        const record = yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-2" });
+        return {
+          cursor: Option.map(checkpoint, (c) => c.cursor),
+          names: Arr.map(list.value.items, (item) => nameOf(item)),
+          source: record.source,
+        };
+      }),
+    );
+    expect(result.cursor).toEqual(Option.some("2"));
+    expect(result.names).toEqual(["Acme", "Beta"]);
+    expect(result.source).toBe("cache");
+  });
+});
+
+describe("session", () => {
+  test("sign-out keeping unsynced work refuses; discarding deletes every database", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.create", create("Acme"));
+        const kept = yield* Effect.exit(tab.session.signOut("keepUnsynced"));
+        yield* tab.session.signOut("discardUnsynced");
+        const databases = yield* Ref.get(origin.databases);
+        return { kept, databases: databases.size };
+      }),
+    );
+    expect(Exit.isFailure(result.kept)).toBe(true);
+    expect(result.databases).toBe(0);
+  });
+
+  test("a lost session wipes caches, keeps the outbox and stops the drainer", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.create", create("Queued"));
+        yield* tab.session.onSessionLost;
+        yield* goOnline(origin, server);
+        server.sent.length = 0;
+        yield* LocalEngine.drainAll(tab.engine);
+        const storage = yield* tab.engine.persistence.open(scope);
+        return {
+          record: yield* storage.readRecord("contacts", "c-1"),
+          outbox: (yield* storage.readOutbox).length,
+          sent: server.sent.length,
+          paused: yield* Ref.get(tab.engine.paused),
+        };
+      }),
+    );
+    expect(Option.isNone(result.record)).toBe(true);
+    expect(result.outbox).toBe(1);
+    expect(result.sent).toBe(0);
+    expect(result.paused).toBe(true);
+  });
+
+  test("another tab signing in a different user pauses this tab; the same user resumes it", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin, clock } = yield* setup();
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.create", create("Queued"));
+        const other = yield* Fake.openTab(origin, server, clock);
+        yield* Effect.forkChild(
+          Stream.runForEach(tab.engine.coordination.notices, (notice) =>
+            LocalEngine.onNotice(tab.engine, notice),
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* goOnline(origin, server);
+        yield* other.session.activate("user-2");
+        yield* Effect.yieldNow;
+        server.sent.length = 0;
+        yield* LocalEngine.tick(tab.engine);
+        const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
+        yield* other.session.activate(USER);
+        yield* Effect.yieldNow;
+        return { whileOther, resumed: !(yield* Ref.get(tab.engine.paused)) };
+      }),
+    );
+    expect(result).toEqual({ whileOther: { paused: true, sent: 0 }, resumed: true });
+  });
+
+  test("a 401 from the drainer wipes the caches like a lost session and stops caching reads", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        server.next.push({ _tag: "Http", status: 401, code: null, lostWorkspace: false });
+        const written = yield* tab.store.write("contacts.create", create("Beta"));
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        const storage = yield* tab.engine.persistence.open(scope);
+        const record = yield* storage.readRecord("contacts", "c-1");
+        return {
+          written: written._tag,
+          record: Option.isSome(record),
+          outbox: (yield* storage.readOutbox).length,
+          paused: yield* Ref.get(tab.engine.paused),
+        };
+      }),
+    );
+    expect(result).toEqual({ written: "Queued", record: false, outbox: 1, paused: true });
+  });
+
+  test("activating another user drops the old user's cache but keeps an unsynced outbox", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS2, id: "c-1" });
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.create", create("Queued"));
+        yield* tab.session.activate("user-2");
+        const databases = yield* Ref.get(origin.databases);
+        const kept = databases.get(`kvitbit-web:${USER}:${WS}`);
+        return {
+          names: [...databases.keys()],
+          keptRecords: kept?.cache.records.size,
+          keptOutbox: kept?.outbox.length,
+        };
+      }),
+    );
+    expect(result.names).toEqual([`kvitbit-web:${USER}:${WS}`]);
+    expect(result.keptRecords).toBe(0);
+    expect(result.keptOutbox).toBe(1);
+  });
+});

@@ -33,6 +33,7 @@ import {
   IdempotencyHeaders,
   IfMatchHeaders,
   NoContent,
+  NotModified,
   PageQueryFields,
   PdfBytes,
   Revisioned,
@@ -110,7 +111,7 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       params: WorkspaceParams,
       query: { ...DocumentQuery.fields, ...PageQueryFields },
       success: Page(DocumentSummary),
-      error: [Invalid.schema, Unavailable.schema],
+      error: [Invalid.schema, Unavailable.schema, NotModified.schema],
     }).annotate(OpenApi.Summary, "List documents"),
   )
   .add(

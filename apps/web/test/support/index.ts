@@ -3,19 +3,20 @@ import { HtmlServer } from "@effect/ui/html";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 
-import { RunApi } from "../../src/app/commands";
 import type { PageContext, Route } from "../../src/app/page";
 import { defaultPrefs, type Locale } from "../../src/app/prefs";
 import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES } from "../../src/demo/shell";
 import { type Flags, makeApp, Navigate } from "../../src/main.etsx";
+import { testRunApi } from "./local-store";
+
+export { testLocalSession, testLocalStore, testRunApi } from "./local-store";
 
 const App = makeApp();
 
@@ -80,11 +81,7 @@ export const renderPath: {
       session: opts.session ?? signedIn,
     };
     const router = Router.static({ routes: BrowserRoutes, url: path });
-    const layers = Layer.mergeAll(
-      RunApi.layer,
-      Navigate.layer.pipe(Layer.provideMerge(router)),
-      FetchHttpClient.layer,
-    );
+    const layers = Layer.mergeAll(testRunApi(), Navigate.layer.pipe(Layer.provideMerge(router)));
     return HtmlServer.renderToHtml(App, flags).pipe(
       Effect.provide(layers),
       Effect.map((rendered) => ({

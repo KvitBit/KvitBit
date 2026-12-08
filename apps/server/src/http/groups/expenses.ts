@@ -4,13 +4,14 @@
  */
 
 import { API_PREFIX, Api, ATTACHMENT_MAX_BYTES, RequestCaller } from "@kvitbit/api-contract";
-import { Expenses } from "@kvitbit/domain/contract";
+import { Expenses, Sync } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
+  conditionalList,
   downloadResponse,
   requestOptions,
   setLocation,
@@ -54,9 +55,15 @@ export const ExpensesGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const expenses = yield* Expenses;
     const analytics = yield* Analytics;
+    const sync = yield* Sync;
     return handlers
       .handle("list", ({ query }) =>
-        Effect.flatMap(RequestCaller, (caller) => expenses.list(caller, compact(query))),
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.andThen(
+            conditionalList(sync, caller, "expenses"),
+            expenses.list(caller, compact(query)),
+          ),
+        ),
       )
       .handle("record", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>

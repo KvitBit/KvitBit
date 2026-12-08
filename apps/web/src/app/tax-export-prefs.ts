@@ -1,9 +1,10 @@
 /**
  * Per-workspace tax export choices (tax office, territorial office, taxpayer type) kept in this
- * browser's localStorage, so the Reports panel starts from the last filing's values.
+ * browser's local `KeyValue` area, so the Reports panel starts from the last filing's values.
  */
 
 import { TaxOfficeCode, TaxSubjectType, type WorkspaceId } from "@kvitbit/domain/contract";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -21,7 +22,6 @@ export type TaxExportPrefs = typeof TaxExportPrefs.Type;
 const PrefsJson = Schema.fromJsonString(TaxExportPrefs);
 const decodePrefs = Schema.decodeUnknownOption(PrefsJson);
 const encodePrefs = Schema.encodeOption(PrefsJson);
-const storageUnavailable = () => "storage-unavailable" as const;
 
 export const taxExportPrefsKey = ({
   session,
@@ -36,15 +36,11 @@ export const taxExportPrefsKey = ({
 
 /** The stored choices, or null when absent, malformed or storage is blocked. */
 export const readTaxExportPrefs = (key: string) =>
-  Effect.try({
-    try: () => globalThis.localStorage.getItem(key),
-    catch: storageUnavailable,
-  }).pipe(
-    Effect.map((raw) => (raw === null ? null : Option.getOrNull(decodePrefs(raw)))),
-    Effect.orElseSucceed(() => null),
+  Effect.flatMap(LocalStore, (store) => store.keyValue.get("local", key)).pipe(
+    Effect.map((raw) => Option.getOrNull(Option.flatMap(raw, decodePrefs))),
   );
 
-/** Never fails: blocked storage only loses the convenience. */
+/** Never fails: blocked storage only loses the convenience (`KeyValue` ignores it). */
 export const writeTaxExportPrefs = ({
   key,
   prefs,
@@ -54,9 +50,5 @@ export const writeTaxExportPrefs = ({
 }) =>
   Option.match(encodePrefs(prefs), {
     onNone: () => Effect.void,
-    onSome: (json) =>
-      Effect.try({
-        try: () => globalThis.localStorage.setItem(key, json),
-        catch: storageUnavailable,
-      }).pipe(Effect.ignore),
+    onSome: (json) => Effect.flatMap(LocalStore, (store) => store.keyValue.set("local", key, json)),
   });

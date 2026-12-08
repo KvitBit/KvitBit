@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { PayloadTooLarge, Unauthorized } from "@kvitbit/api-contract";
 import { Invalid, NotFound } from "@kvitbit/domain/contract";
 import { dispositionFileName } from "@kvitbit/ui-port";
-import { bearer, describeError, sessionCookie } from "@kvitbit/ui-port/api";
+import { describeError } from "@kvitbit/ui-port/api";
+import { bearer, sessionCookie } from "@kvitbit/ui-port/api/transport";
 import * as Redacted from "effect/Redacted";
 import {
   apiUrl,

@@ -42,6 +42,7 @@ import { PublicShareGroupLive } from "./groups/publicShare";
 import { RegistryGroupLive } from "./groups/registry";
 import { ReportsGroupLive } from "./groups/reports";
 import { ShareLinksGroupLive } from "./groups/shareLinks";
+import { SyncGroupLive } from "./groups/sync";
 import { TaxProfileGroupLive } from "./groups/taxProfile";
 import { TeamGroupLive } from "./groups/team";
 import { TemplatesGroupLive } from "./groups/templates";
@@ -68,6 +69,7 @@ const ApiGroupsLive = Layer.mergeAll(
   ConnectedAppsGroupLive,
   ContactsGroupLive,
   PriceListGroupLive,
+  SyncGroupLive,
   DocumentsGroupLive,
   ShareLinksGroupLive,
   PaymentsGroupLive,

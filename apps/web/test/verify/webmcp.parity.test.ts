@@ -7,7 +7,6 @@ import {
   type WebMcpVisibility,
   webMcpTools,
 } from "@kvitbit/api-contract";
-import { Api } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -18,21 +17,11 @@ import { href, routeFromPath } from "../../src/app/routing";
 import type { ModelContextTool, RunTool } from "../../src/webmcp/context";
 import { mountTools } from "../../src/webmcp/tools";
 import { DEMO_WORKSPACE } from "../support";
+import { testLocalStore } from "../support/local-store";
 
 // Only kvitbit_navigate runs here, and it makes no request.
 const run: RunTool = (effect, options) =>
-  Effect.runPromise(
-    effect.pipe(
-      Effect.provide(
-        Api.layerFetch({
-          baseUrl: "http://test.invalid",
-          credentials: Api.sessionCookie,
-          acceptLanguage: () => "en",
-        }),
-      ),
-    ),
-    options,
-  );
+  effect.pipe(Effect.provide(testLocalStore()), (program) => Effect.runPromise(program, options));
 
 const mounted = async (workspace: boolean) => {
   const active = new Map<string, ModelContextTool>();

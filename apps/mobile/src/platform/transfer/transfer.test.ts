@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import { bearer } from "@kvitbit/ui-port/api";
+import { bearer } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
 import { NativeModules } from "react-native";

@@ -21,6 +21,8 @@ Effect.gen(function* () {
   yield* evaluate(() => import("effect/http-api/HttpApiClient"));
   yield* evaluate(() => import("./app/contract"));
   yield* evaluate(() => import("./app/api"));
+  // The local-first store (ADR-0014) wires the typed client into IndexedDB and the outbox.
+  yield* evaluate(() => import("./local"));
   yield* evaluate(() => import("./ui/sdk"));
   yield* evaluate(() => import("./app/i18n"));
   yield* evaluate(() => import("./main.etsx"));

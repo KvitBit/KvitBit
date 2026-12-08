@@ -68,6 +68,7 @@ describe("DocumentsListScreen", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let requests: string[] = [];
+  let queryMark = 0;
   let listItems: Array<{
     id: string;
     contact: { id: string; name: string };
@@ -152,6 +153,7 @@ describe("DocumentsListScreen", () => {
     replaced.length = 0;
     overlay.toasts.length = 0;
     requests = [];
+    queryMark = 0;
     handleList = undefined;
     mockParams = {};
     listItems = [
@@ -228,17 +230,23 @@ describe("DocumentsListScreen", () => {
     );
   const pressed = (id: string) => byTestId(id)?.getAttribute("aria-pressed");
   const tap = (id: string) => act(async () => reactEventHandler(byTestId(id) ?? null, "onClick")());
-  const lastQuery = () =>
-    EffectRecord.fromEntries(new URL(Str.slice(4)(requests.at(-1) ?? ""), server.url).searchParams);
+  const queryOf = (request: string) =>
+    EffectRecord.fromEntries(new URL(Str.slice(4)(request), server.url).searchParams);
+  const lastQuery = () => queryOf(requests.at(-1) ?? "");
+  const isQuery = (expected: Record<string, string>) => (request: string) => {
+    const actual = queryOf(request);
+    const keys = EffectRecord.keys(expected);
+    return (
+      EffectRecord.keys(actual).length === keys.length + 1 &&
+      Arr.every(keys, (key) => actual[key] === expected[key])
+    );
+  };
+  // A filter change does not cancel the previous fetch, so overlapping requests can reach the
+  // server out of order. Match any request since the last satisfied wait, not the last arrival.
   const waitForQuery = (expected: Record<string, string>, label: string) =>
-    waitFor(() => {
-      const actual = lastQuery();
-      const keys = EffectRecord.keys(expected);
-      return (
-        EffectRecord.keys(actual).length === keys.length + 1 &&
-        Arr.every(keys, (key) => actual[key] === expected[key])
-      );
-    }, label);
+    waitFor(() => Arr.some(requests.slice(queryMark), isQuery(expected)), label).then(() => {
+      queryMark = requests.length;
+    });
 
   test("renders documents with formatted amounts, badges and quick create actions", async () => {
     await renderScreen();

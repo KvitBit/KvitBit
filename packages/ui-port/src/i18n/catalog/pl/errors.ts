@@ -5,6 +5,7 @@ export const errors = {
   "error.network":
     "Nie można połączyć się z serwerem Kvitbit. Sprawdź połączenie i spróbuj ponownie.",
   "error.offline": "Jesteś offline.",
+  "error.pendingSync": "Poczekaj, aż oczekujące zmiany zostaną wysłane, i spróbuj ponownie.",
   "error.timeout": "Serwer nie odpowiedział na czas. Spróbuj ponownie.",
   "error.cancelled": "Żądanie zostało anulowane.",
   "error.unknown": "Coś poszło nie tak po naszej stronie. Spróbuj ponownie.",

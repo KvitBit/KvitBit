@@ -1,19 +1,22 @@
 import { Router } from "@effect/ui";
 import { BrowserRouter, HtmlHydrate } from "@effect/ui/html";
-import { type Api, Format } from "@kvitbit/ui-port";
+import { Format } from "@kvitbit/ui-port";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { StartupConfig, WebServicesLive } from "./app/api";
+import { StartupConfig } from "./app/api";
 import { RunApi } from "./app/commands";
 import { loadLastWorkspace } from "./app/last-workspace";
 import { preloadRoutePage } from "./app/pages.etsx";
 import { loadBrowserPrefs, type Prefs } from "./app/prefs";
 import { BrowserRoutes, routeFromPath } from "./app/routing";
+import { RunShell } from "./app/shell-commands";
 import { adoptThemeCss } from "./app/theme.etsx";
 import { utcDateAt } from "./app/utc-date";
+import { LocalDemo, LocalLive, ShellTransportLive } from "./local";
 import { browserAnalytics, init, makeApp, Navigate } from "./main.etsx";
 import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
@@ -35,7 +38,7 @@ const prepareHydration = Effect.fn("prepareHydration")(function* (prefs: Prefs) 
 });
 
 const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
-  const services = yield* Effect.context<Api.KvitbitApi>();
+  const services = yield* Effect.context<LocalStore>();
   const fork = Effect.runForkWith(services);
   return makeApp({
     run: Effect.runPromiseWith(services),
@@ -134,11 +137,16 @@ const demoFetch =
 const routerLayer = BrowserRouter.layer({ routes: BrowserRoutes });
 // Reflecting every API endpoint into the typed client is the heaviest boot step, so it starts a
 // task of its own instead of extending the one that evaluated the modules.
+// Demo mode keeps its cache and outbox in memory; its fetch is the demo router.
+const local = (import.meta.env.VITE_KVITBIT_DEMO === "1" ? LocalDemo : LocalLive).pipe(
+  Layer.provide(ShellTransportLive),
+);
 const webServices = Layer.unwrap(
-  Effect.as(Effect.yieldNow, StartupConfig.layer.pipe(Layer.provideMerge(WebServicesLive))),
+  Effect.as(Effect.yieldNow, StartupConfig.layer.pipe(Layer.provideMerge(local))),
 );
 const layers = Layer.mergeAll(
   RunApi.fromClient,
+  RunShell.fromServices,
   Navigate.layer,
   browserAnalytics(location.origin),
 ).pipe(

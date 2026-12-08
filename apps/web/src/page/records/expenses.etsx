@@ -31,7 +31,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-import { Failure, request } from "../../app/api";
+import { cachedGet, cachedList, Failure, request } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -659,12 +659,12 @@ const loadListCommand = (
   apiCommand(
     Message,
     "ExpensesList",
-    request(
-      (client) =>
-        client.expenses.list({
-          params: { workspaceId: WorkspaceId.make(workspaceId) },
-          query: incompleteOnly ? { incomplete: true } : {},
-        }),
+    cachedList(
+      {
+        collection: "expenses",
+        workspaceId: WorkspaceId.make(workspaceId),
+        query: incompleteOnly ? { incomplete: true } : {},
+      },
       (pageRes): Message =>
         Message.LoadedList({ seq, items: Arr.map(pageRes.items, normalizeExpenseSummary) }),
       (failure): Message => Message.FailedList({ seq, failure }),
@@ -679,14 +679,8 @@ const loadDetailCommand = (
   apiCommand(
     Message,
     "ExpensesGet",
-    request(
-      (client) =>
-        client.expenses.get({
-          params: {
-            workspaceId: WorkspaceId.make(workspaceId),
-            expenseId: ExpenseId.make(expenseId),
-          },
-        }),
+    cachedGet(
+      { collection: "expenses", workspaceId: WorkspaceId.make(workspaceId), id: expenseId },
       (raw): Message => Message.LoadedDetail({ seq, expense: normalizeExpenseView(raw) }),
       (failure): Message => Message.FailedDetail({ seq, failure }),
     ),
@@ -1733,7 +1727,7 @@ const expenseAttachmentHandlers = (
 
     ClickedDownloadAttachment: ({ attachment }) => {
       if (wsId === undefined) return { model };
-      const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/expenses/${encodeURIComponent(attachment.expenseId)}/attachments/${encodeURIComponent(attachment.id)}?disposition=attachment`;
+      const path: `/${string}` = `/api/v1/workspaces/${encodeURIComponent(wsId)}/expenses/${encodeURIComponent(attachment.expenseId)}/attachments/${encodeURIComponent(attachment.id)}?disposition=attachment`;
       return {
         model,
         commands: [

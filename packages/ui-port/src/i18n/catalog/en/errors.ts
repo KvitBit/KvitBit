@@ -4,6 +4,7 @@ import type { EnSection } from "../../types";
 export const errors = {
   "error.network": "Cannot reach Kvitbit. Check your connection and try again.",
   "error.offline": "You are offline.",
+  "error.pendingSync": "Wait until your pending changes are sent, then try again.",
   "error.timeout": "The server took too long to answer. Please try again.",
   "error.cancelled": "The request was cancelled.",
   "error.unknown": "Something went wrong on our side. Please try again.",

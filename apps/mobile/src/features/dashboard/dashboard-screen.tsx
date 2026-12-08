@@ -4,12 +4,8 @@ import type {
   WorkspaceSlug,
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import {
-  inWorkspace,
-  type KvitbitApiClient,
-  type Remote,
-  Remote as RemoteOps,
-} from "@kvitbit/ui-port/api";
+import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

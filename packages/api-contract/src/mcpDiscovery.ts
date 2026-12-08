@@ -292,6 +292,11 @@ const endpointPolicies: EndpointPolicies = {
     adopt: write("contact.write", true),
     refresh: write("contact.write", true),
   },
+  sync: {
+    changes: channel(
+      "The change feed keeps HTTP client caches current; agents read entities through their own tools.",
+    ),
+  },
   taxProfile: {
     get: read("workspace.settings"),
     save: confirm("workspace.settings"),

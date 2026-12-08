@@ -5,12 +5,10 @@
  */
 
 import { Api } from "@kvitbit/api-contract";
-import type { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
@@ -26,14 +24,15 @@ import * as Rec from "effect/Record";
 import type * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 
-import { annotateFailedResponse, isUiError } from "./errors";
+import { annotateFailedResponse, isUiError } from "../errors";
+import { type ObservedResponse, ResponseObserver } from "../observer";
 
 const STRONG_ETAG = /^"(0|[1-9]\d{0,9})"$/;
 
 export type KvitbitApiClient = HttpApiClient.ForApi<typeof Api>;
 
 export class KvitbitApi extends Context.Service<KvitbitApi, KvitbitApiClient>()(
-  "@kvitbit/ui-port/api/client/KvitbitApi",
+  "@kvitbit/ui-port/api/transport/client/KvitbitApi",
 ) {}
 
 /**
@@ -64,39 +63,13 @@ export interface KvitbitApiConfig {
   readonly transformClient?: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
 }
 
-/** What the last response of a call said, beyond its decoded body (ui-port-contracts 2.3). */
-interface ObservedResponse {
-  readonly status: number;
-  readonly requestId: string | null;
-  /** Parsed from a strong `ETag: "<revision>"`. */
-  readonly etag: number | null;
-  /** `Idempotent-Replayed: true`: the server returned the stored result of this key. */
-  readonly replayed: boolean;
-}
-
-/**
- * Cell `attempt` provides per command: the response of the latest endpoint call that succeeded
- * (decoded, or returned raw in `response-only` mode), for success metadata. Failures never read
- * it; a decode failure is annotated with its own response (`annotateFailedResponse`), so sibling
- * calls cannot misattribute one.
- */
-export interface ResponseCell {
-  current: ObservedResponse | null;
-}
-
-export class ResponseObserver extends Context.Service<ResponseObserver, ResponseCell>()(
-  "@kvitbit/ui-port/api/client/ResponseObserver",
-) {}
-
-export const emptyResponseCell = (): ResponseCell => ({ current: null });
-
 /** The response of one endpoint call, provided fresh around each call. */
 interface ExchangeCell {
   response: ObservedResponse | null;
 }
 
 class Exchange extends Context.Service<Exchange, ExchangeCell>()(
-  "@kvitbit/ui-port/api/client/Exchange",
+  "@kvitbit/ui-port/api/transport/client/Exchange",
 ) {}
 
 const parseEtag = (value: string | undefined): number | null => {
@@ -108,6 +81,7 @@ const observeResponse = (response: HttpClientResponse.HttpClientResponse): Obser
   status: response.status,
   requestId: response.headers["x-request-id"] ?? null,
   etag: parseEtag(response.headers["etag"]),
+  tag: response.headers["etag"] ?? null,
   replayed: response.headers["idempotent-replayed"] === "true",
 });
 
@@ -297,6 +271,7 @@ const make = (
         taxProfile: group("taxProfile"),
         imports: group("imports"),
         addressBooks: group("addressBooks"),
+        sync: group("sync"),
       },
       { concurrency: 1 },
     );
@@ -312,39 +287,3 @@ export const layer = (
 /** KvitbitApi over the platform `fetch` (`FetchHttpClient.Fetch` stays overridable per request). */
 export const layerFetch = (config: KvitbitApiConfig): Layer.Layer<KvitbitApi> =>
   layer(config).pipe(Layer.provide(FetchHttpClient.layer));
-
-/**
- * Workspace binding. Every Workspace endpoint takes `workspaceId` as a path parameter (the contract
- * declares no Workspace header); API calls always use the id, never the slug.
- */
-interface WorkspaceParams {
-  readonly workspaceId: WorkspaceId;
-}
-
-function workspaceParams(workspaceId: WorkspaceId): WorkspaceParams;
-function workspaceParams<P extends object>(
-  workspaceId: WorkspaceId,
-  params: P,
-): P & WorkspaceParams;
-function workspaceParams<P extends object>(
-  workspaceId: WorkspaceId,
-  params: P | undefined,
-): Partial<P> & WorkspaceParams;
-function workspaceParams<P extends object>(
-  workspaceId: WorkspaceId,
-  params?: P,
-): Partial<P> & WorkspaceParams {
-  const extra: Partial<P> = params ?? {};
-  return { ...extra, workspaceId };
-}
-
-export const inWorkspace: {
-  (params?: undefined): (workspaceId: WorkspaceId) => WorkspaceParams;
-  (workspaceId: WorkspaceId, params?: undefined): WorkspaceParams;
-  <P extends object>(params: P): (workspaceId: WorkspaceId) => P & WorkspaceParams;
-  <P extends object>(workspaceId: WorkspaceId, params: P): P & WorkspaceParams;
-  <P extends object>(
-    params: P | undefined,
-  ): (workspaceId: WorkspaceId) => Partial<P> & WorkspaceParams;
-  <P extends object>(workspaceId: WorkspaceId, params: P | undefined): Partial<P> & WorkspaceParams;
-} = Fn.dual((args) => Predicate.isString(args[0]), workspaceParams);

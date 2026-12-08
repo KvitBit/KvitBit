@@ -4,10 +4,12 @@ import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 
 import type { PageContext, PageReturn } from "../../src/app/page";
 import * as Remote from "../../src/app/remote";
@@ -35,8 +37,10 @@ const items = Effect.runSync(
   ]),
 );
 
+const pendingBadgePattern = /data-pending/g;
+
 const loadedMessage = (seq: Remote.Seq) =>
-  Documents.Message.Loaded({ seq, data: { items, nextCursor: "c1" }, append: false });
+  Documents.Message.Loaded({ seq, data: { items, nextCursor: "c1", pending: [] }, append: false });
 
 const loadedFrom = (route: Documents.Route, ctx: PageContext): Documents.Model => {
   const { model } = Documents.init(route, ctx);
@@ -106,7 +110,7 @@ describe("Documents list page (Screen 09)", () => {
       model,
       Documents.Message.Loaded({
         seq: 42,
-        data: { items, nextCursor: "c1" },
+        data: { items, nextCursor: "c1", pending: [] },
         append: false,
       }),
       ctx,
@@ -117,7 +121,7 @@ describe("Documents list page (Screen 09)", () => {
       stale.model,
       Documents.Message.Loaded({
         seq: 1,
-        data: { items, nextCursor: "c1" },
+        data: { items, nextCursor: "c1", pending: [] },
         append: false,
       }),
       ctx,
@@ -132,7 +136,7 @@ describe("Documents list page (Screen 09)", () => {
       more.model,
       Documents.Message.Loaded({
         seq: 2,
-        data: { items, nextCursor: null },
+        data: { items, nextCursor: null, pending: [] },
         append: true,
       }),
       ctx,
@@ -349,7 +353,11 @@ describe("Documents list page (Screen 09)", () => {
     const { model } = Documents.init(route, ctx);
     const loaded = Documents.update(
       model,
-      Documents.Message.Loaded({ seq: 1, data: { items: [], nextCursor: null }, append: false }),
+      Documents.Message.Loaded({
+        seq: 1,
+        data: { items: [], nextCursor: null, pending: [] },
+        append: false,
+      }),
       ctx,
     );
     const fixture = Html.component({
@@ -364,6 +372,90 @@ describe("Documents list page (Screen 09)", () => {
     const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
     expect(html).toContain("New invoice");
     expect(html).toContain(`href="/w/${WS}/settings/import-data"`);
+  });
+
+  test("marks rows with queued edits and counts queued creates, keeping confirmed values", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const row = items[0];
+    if (row === undefined) throw new Error("Expected a sample row");
+    const pending = [
+      {
+        intentId: "intent-1",
+        kind: "documents.editDraft" as const,
+        targetId: row.id,
+        attention: false,
+      },
+      {
+        intentId: "intent-2",
+        kind: "documents.createDraft" as const,
+        targetId: null,
+        attention: true,
+      },
+    ];
+    const { model } = Documents.init(route, ctx);
+    const loaded = Documents.update(
+      model,
+      Documents.Message.Loaded({
+        seq: 1,
+        data: { items, nextCursor: null, pending },
+        append: false,
+      }),
+      ctx,
+    );
+    const fixture = Html.component({
+      name: "PendingDocumentsFixture",
+      model: Schema.Null,
+      message: Documents.Message,
+    }).make({
+      init: () => null,
+      update: () => null,
+      view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    expect(
+      Fn.pipe(
+        html,
+        Str.match(pendingBadgePattern),
+        Option.map((m) => m.length),
+      ),
+    ).toEqual(Option.some(2));
+    expect(html).toContain("Waiting to sync");
+    expect(html).toContain("Needs attention");
+    expect(Remote.dataOf(loaded.model.list)?.items).toEqual(items);
+  });
+
+  test("an empty list still shows queued draft creates", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const pending = [
+      {
+        intentId: "intent-9",
+        kind: "documents.createDraft" as const,
+        targetId: null,
+        attention: false,
+      },
+    ];
+    const { model } = Documents.init(route, ctx);
+    const loaded = Documents.update(
+      model,
+      Documents.Message.Loaded({
+        seq: 1,
+        data: { items: [], nextCursor: null, pending },
+        append: false,
+      }),
+      ctx,
+    );
+    const fixture = Html.component({
+      name: "EmptyPendingFixture",
+      model: Schema.Null,
+      message: Documents.Message,
+    }).make({
+      init: () => null,
+      update: () => null,
+      view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    expect(html).toContain("Waiting to sync");
+    expect(html).toContain("New invoice");
   });
 
   test("renders cs and en via SSR with zero-CLS skeleton table", async () => {

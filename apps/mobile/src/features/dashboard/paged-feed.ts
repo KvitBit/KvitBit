@@ -2,11 +2,11 @@ import type { Page } from "@kvitbit/domain/contract";
 import {
   DEFAULT_TIMEOUT,
   fromCause,
-  type KvitbitApiClient,
   type Remote,
   Remote as RemoteOps,
   UiError,
 } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { useEffect, useState } from "react";

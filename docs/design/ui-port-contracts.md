@@ -27,7 +27,7 @@ Effect spellings follow `effect@4.2.0`, the version the workspace pins (`Context
 4. **Server is the authority, engines give instant feedback.** Editors run `VatMath`, `Numbering`, `PaymentQr` and `StatutoryText` locally on each change and replace the local result with the server `preview` when it arrives.
 5. **Pessimistic for money and numbers, optimistic for reversible flags.** Issue, send, cancel, correct, Final Invoice, Payments and Expense saves wait for the server. Lock, archive, share-link create and revoke, and list filter changes update at once and roll back on failure.
 6. **Platform reach goes through ports.** Passkeys, ALTCHA solving, camera, files, uploads, share sheet, clipboard, connectivity, storage, deep links and dynamic colour are `Context.Service` ports in ui-port. Adapters provide Layers. ui-port never imports DOM, React or React Native.
-7. **Offline is a mobile capture queue only** (decision Q9). Expense photo and PDF captures are queued on the device with a pinned Workspace, a stable Idempotency-Key and content-hashed attachments, and replay exactly once. Every other write needs connectivity.
+7. **Local-first reads, queued intents for revisioned records** ([ADR-0014](../adr/0014-local-first-indexeddb-state.md), superseding decision Q9). Web and the mobile PWA keep a read-through IndexedDB cache of server-confirmed records and a durable outbox of intents with a pinned Workspace, a stable Idempotency-Key and `If-Match`. Draft and Contact edits, settings that feed no number, tax or payment rule, and Expense captures may be queued offline. Issuing, numbering, lifecycle transitions, Payments, the issuing entity, Tax Regime, series, bank accounts and membership still need connectivity.
 8. **Theme is portable state.** `ThemeState` resolves an effective Material 3 scheme from Android dynamic colour, the account theme, the workspace theme, or the Kvitbit default, in that order (agreement AG-HTTP-THEME). ui-port parses Material Theme Builder JSON with a Schema and resolves seeds through a `ThemeEngine` port, so it bundles no colour library.
 
 ---
@@ -875,7 +875,7 @@ HEIC photos are uploaded as captured; the server accepts HEIC (AG-UI-1). The And
 
 ## 6. Offline Expense capture queue (Android and PWA)
 
-Decision Q9: only Expense photo and PDF captures work offline. The queue is a portable program (`CaptureQueue`) inside the Shell, so its behaviour is the same on the APK and the PWA and is tested once.
+Expense photo and PDF captures work offline. Decision Q9 limited offline work to this queue; [ADR-0014](../adr/0014-local-first-indexeddb-state.md) supersedes that limit. On the PWA, captures become one intent kind of the local outbox, with the job semantics below unchanged. The queue is a portable program (`CaptureQueue`) inside the Shell, so its behaviour is the same on the APK and the PWA and is tested once.
 
 ### 6.1 Job model
 

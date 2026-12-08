@@ -27,8 +27,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { type Client, Failure } from "../../app/api";
+import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -72,10 +72,12 @@ import {
   decimalToInput,
   fmtDate,
   fmtDateTime,
+  getStrict,
   idempotencyHeaders,
   ifMatch,
   isIsoDateString,
   kindBadge,
+  listStrict,
   mintRequestKeyCommand,
   parseDecimalText,
   preserveRequestKey,
@@ -84,6 +86,7 @@ import {
   readLines,
   readTemplate,
   readTemplates,
+  requestStrict,
   type ScheduleViewData,
   sharedCopy,
   TemplateViewData,
@@ -725,43 +728,55 @@ const loadCommand = (
   route: Route,
   seq: Remote.Seq,
 ): PageCommand<Message> =>
-  apiCommand(
+  storeCommand(
     Message,
     "LoadTemplates",
-    (c) =>
-      Effect.all(
-        {
-          templates: c.templates.list({ params: { workspaceId } }),
-          contacts: c.contacts.search({ params: { workspaceId }, query: { limit: 100 } }),
-          activeTemplate:
-            route._tag === "Template" && route.id !== "new"
-              ? c.templates.get({ params: { workspaceId, templateId: route.id } })
-              : Effect.succeed(null),
-          sourceDoc: Fn.pipe(
-            sourceDocumentId(route),
-            Option.match({
-              onNone: () => Effect.succeed(null),
-              onSome: (documentId) =>
-                c.documents
-                  .get({ params: { workspaceId, documentId } })
-                  .pipe(Effect.orElseSucceed(() => null)),
-            }),
+    Effect.all(
+      {
+        online: requestStrict((c: Client) =>
+          Effect.all(
+            {
+              templates: c.templates.list({ params: { workspaceId } }),
+              activeTemplate:
+                route._tag === "Template" && route.id !== "new"
+                  ? c.templates.get({ params: { workspaceId, templateId: route.id } })
+                  : Effect.succeed(null),
+            },
+            { concurrency: 1 },
           ),
-        },
-        { concurrency: 1 },
-      ),
-    (res): Message =>
-      Message.Loaded({
-        seq,
-        data: {
-          templates: readTemplates(res.templates),
-          contacts: readContacts(res.contacts.items),
-          activeTemplate:
-            res.activeTemplate === null ? null : (readTemplate(res.activeTemplate) ?? null),
-          sourceDoc: res.sourceDoc,
-        },
+        ),
+        contacts: listStrict({ collection: "contacts", workspaceId, query: { limit: 100 } }),
+        sourceDoc: Fn.pipe(
+          sourceDocumentId(route),
+          Option.match({
+            onNone: () => Effect.succeed(null),
+            onSome: (id) =>
+              getStrict({ collection: "documents", workspaceId, id }).pipe(
+                Effect.map((read) => read.value),
+                Effect.orElseSucceed(() => null),
+              ),
+          }),
+        ),
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ online, contacts, sourceDoc }): Message =>
+          Message.Loaded({
+            seq,
+            data: {
+              templates: readTemplates(online.templates),
+              contacts: readContacts(contacts.value.items),
+              activeTemplate:
+                online.activeTemplate === null
+                  ? null
+                  : (readTemplate(online.activeTemplate) ?? null),
+              sourceDoc,
+            },
+          }),
+        onFailure: (failure): Message => Message.Failed({ seq, failure }),
       }),
-    (failure): Message => Message.Failed({ seq, failure }),
+    ),
   );
 
 const RUNS_PAGE_SIZE = 25;

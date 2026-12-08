@@ -24,6 +24,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
+import { type KeyValueShape, LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -33,8 +34,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Client, Failure } from "../../app/api";
-import { readSessionStorage, writeSessionStorage } from "../../app/browser";
-import { browserCommand, defineApiCommand } from "../../app/commands";
+import { apiCommand, browserCommand, defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import { localeOptions } from "../../app/locales";
@@ -214,20 +214,21 @@ const decodeDraft = Schema.decodeUnknownOption(DraftJson);
 const encodeDraft = Schema.encodeEffect(DraftJson);
 
 const readDraft = (key: string) =>
-  browserCommand(
+  apiCommand(
+    Message,
     "OnboardingReadDraft",
-    readSessionStorage(key).pipe(
-      Effect.map((stored) => Option.getOrNull(decodeDraft(stored))),
-      Effect.orElseSucceed(() => null),
+    Effect.flatMap(LocalStore, (store) => store.keyValue.get("session", key)).pipe(
+      Effect.map((stored) => Option.getOrNull(Option.flatMap(stored, decodeDraft))),
       Effect.map((draft) => Message.RestoredDraft({ draft })),
     ),
   );
 
+/** Takes the key-value store directly: it also runs inside an online call, which has no services. */
 const storeDraft = Effect.fn("storeOnboardingDraft")(
-  function* (key: string | null, model: Model) {
+  function* (keyValue: KeyValueShape, key: string | null, model: Model) {
     if (key === null) return;
     if (model.setupDone.series) {
-      yield* writeSessionStorage({ key, value: null });
+      yield* keyValue.remove("session", key);
       return;
     }
     const json = yield* encodeDraft({
@@ -236,7 +237,7 @@ const storeDraft = Effect.fn("storeOnboardingDraft")(
       stepError: null,
       submitFailure: null,
     });
-    yield* writeSessionStorage({ key, value: json });
+    yield* keyValue.set("session", key, json);
   },
   (write) => Effect.ignore(write),
 );
@@ -483,7 +484,8 @@ const CreateWorkspaceCmd = defineApiCommand({
   }: typeof CreateWorkspaceArgs.Type) {
     const details = { name, taxRegime, defaults: { currency, language } };
     const payload = slug === undefined ? details : { ...details, slug };
-    yield* storeDraft(currentDraftKey, draft);
+    const store = yield* LocalStore;
+    yield* storeDraft(store.keyValue, currentDraftKey, draft);
     return yield* callApi(
       (client) =>
         client.myWorkspaces.create({
@@ -686,11 +688,12 @@ const ApplyOnboardingSetupCmd = defineApiCommand({
   message: Message,
   name: "OnboardingApplySetup",
   args: ApplySetupArgs.fields,
-  execute: (args) => {
+  execute: Effect.fn("apply onboarding setup")(function* (args) {
     const progress = { ...args.setupDone };
-    return callApi(
+    const { keyValue } = yield* LocalStore;
+    return yield* callApi(
       Effect.fn("apply workspace setup")(function* (client: Client) {
-        yield* storeDraft(args.draftKey, args.draft);
+        yield* storeDraft(keyValue, args.draftKey, args.draft);
         const workspaceId = yield* Schema.decodeUnknownEffect(WorkspaceId)(args.workspace["id"]);
         if (!progress.issuingEntity) {
           yield* saveOnboardingIssuer(client, workspaceId, args);
@@ -707,13 +710,13 @@ const ApplyOnboardingSetupCmd = defineApiCommand({
           progress.series = true;
         }
 
-        yield* storeDraft(args.draftKey, { ...args.draft, setupDone: progress });
+        yield* storeDraft(keyValue, args.draftKey, { ...args.draft, setupDone: progress });
         return args.workspace.slug;
       }),
       (slug) => Message.CompletedSetup({ seq: args.seq, slug }),
       (failure) => Message.FailedSetup({ seq: args.seq, setupDone: { ...progress }, failure }),
     );
-  },
+  }),
 });
 
 const buildSetupCmd = (
@@ -1332,9 +1335,12 @@ const updateImpl = (
     ...result,
     commands: [
       ...(result.commands ?? []),
-      browserCommand(
+      apiCommand(
+        Message,
         "OnboardingSaveDraft",
-        Effect.as(storeDraft(key, result.model), Message.SavedDraft()),
+        Effect.flatMap(LocalStore, (store) =>
+          Effect.as(storeDraft(store.keyValue, key, result.model), Message.SavedDraft()),
+        ),
       ),
     ],
   };

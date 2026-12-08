@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { IsoDate, TaxExportView } from "@kvitbit/domain/contract";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
@@ -6,10 +6,9 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { RunApi } from "../../src/app/commands";
 import type * as Reports from "../../src/page/records/reports.etsx";
 import * as TaxExport from "../../src/page/records/tax-export.etsx";
-import { commandEffect, runCommand } from "../documents/fixtures";
+import { runCommand } from "../documents/fixtures";
 import { ctxFor, WS } from "../support";
 
 const route: Reports.Route = { _tag: "Reports", ws: WS, report: "vat_summary", period: "2026" };
@@ -92,11 +91,6 @@ const previewRequest = async (model: TaxExport.Model): Promise<Captured> => {
   }
   return request;
 };
-
-const realFetch = globalThis.fetch;
-afterEach(() => {
-  globalThis.fetch = realFetch;
-});
 
 describe("tax export corrective filings", () => {
   test("corrective inputs show only for D, E and N filings and only where the form takes them", async () => {
@@ -265,9 +259,7 @@ describe("tax export corrective filings", () => {
       ctx,
     );
     expect(added.commands?.length).toBe(1);
-    const message = await Effect.runPromise(
-      commandEffect(added.commands).pipe(Effect.provide(RunApi.layer)),
-    );
+    const message = await runCommand({ commands: added.commands });
     expect(message).toEqual(
       M.ReadPreviousFilings({
         epoch: EPOCH,
@@ -306,9 +298,7 @@ describe("tax export corrective filings", () => {
       }),
       ctx,
     );
-    const failed = await Effect.runPromise(
-      commandEffect(failing.commands).pipe(Effect.provide(RunApi.layer)),
-    );
+    const failed = await runCommand({ commands: failing.commands });
     expect(failed).toEqual(M.FailedPreviousFilings({ epoch: EPOCH, name: "gone.xml" }));
     expect(await render(run([failed], failing.model))).toContain(
       "gone.xml couldn't be read. Choose the file again.",
@@ -345,9 +335,7 @@ describe("tax export corrective filings", () => {
       "D.xml",
     );
     const added = TaxExport.update(start, M.AddedPreviousFilings({ files: [cp1250] }), ctx);
-    const message = await Effect.runPromise(
-      commandEffect(added.commands).pipe(Effect.provide(RunApi.layer)),
-    );
+    const message = await runCommand({ commands: added.commands });
     expect(message).toEqual(
       M.ReadPreviousFilings({
         epoch: EPOCH,
@@ -381,22 +369,15 @@ describe("tax export corrective filings", () => {
 
     const download = TaxExport.update(loaded, M.RequestedDownload(), ctx);
     const captured: Array<Captured> = [];
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        captured.push({ method: request.method, url: request.url, body: await request.json() });
+    const done = await runCommand({
+      commands: download.commands,
+      fetch: async (incoming) => {
+        captured.push({ method: incoming.method, url: incoming.url, body: await incoming.json() });
         return new Response("<Pisemnost/>", {
-          headers: {
-            "content-type": "application/xml; charset=utf-8",
-            "content-disposition": 'attachment; filename="DPHDP3-2026-11-D.xml"',
-          },
+          headers: { "content-type": "application/xml; charset=utf-8" },
         });
       },
-      { preconnect: () => undefined },
-    );
-    const done = await Effect.runPromise(
-      commandEffect(download.commands).pipe(Effect.provide(RunApi.layer)),
-    );
+    });
     expect(done).toEqual(M.CompletedDownload());
     expect(captured).toHaveLength(1);
     const [request] = captured;
@@ -413,5 +394,23 @@ describe("tax export corrective filings", () => {
       reason: "Opravený doklad FV-2026-0042.",
       previousFilings: ["<Pisemnost>B</Pisemnost>", "<Pisemnost>D1</Pisemnost>"],
     });
+  });
+
+  test("a refused download reports the failure and keeps the panel usable", async () => {
+    const loaded = run([
+      ...filledIn("DPHDP3", "D"),
+      M.SubmittedPreview(),
+      M.LoadedPreview({ seq: 1, result: VIEW }),
+    ]);
+    const download = TaxExport.update(loaded, M.RequestedDownload(), ctx);
+    expect(download.model.downloading).toBe(true);
+    const failed = await runCommand({
+      commands: download.commands,
+      fetch: () => new Response("boom", { status: 500 }),
+    });
+    expect(failed._tag).toBe("FailedDownload");
+    const after = run([failed], download.model);
+    expect(after.downloading).toBe(false);
+    expect(after.downloadError).not.toBeNull();
   });
 });

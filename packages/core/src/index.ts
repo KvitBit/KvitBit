@@ -160,6 +160,8 @@ export {
   ShareLinksRepo,
   ShareVisitorDevice,
 } from "./modules/sharelinks";
+export * as SyncModule from "./modules/sync";
+export { SyncLive } from "./modules/sync";
 export * as TaxProfileModule from "./modules/taxProfile";
 export { TaxProfilesLive, TaxProfilesRepo } from "./modules/taxProfile";
 export * as WorkspacesModule from "./modules/workspaces";

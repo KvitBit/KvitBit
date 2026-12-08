@@ -143,6 +143,10 @@ const TABLE = {
     "preview.qr": "QR Platba",
     "preview.stamp": "Razítko",
     "preview.logo": "LOGO",
+    "pending.saveBlocked":
+      "Čekáme na synchronizaci vaší předchozí změny. Uložte znovu, až se dokončí.",
+    "pending.saveBlockedAttention":
+      "Vaše předchozí změna vyžaduje pozornost, než se může synchronizovat. Vyřešte ji v panelu synchronizace a uložte znovu.",
   },
   en: {
     "more.title": "More",
@@ -280,8 +284,15 @@ const TABLE = {
     "preview.qr": "QR Payment",
     "preview.stamp": "Stamp",
     "preview.logo": "LOGO",
+    "pending.saveBlocked": "Waiting for your earlier change to sync; save again once it has.",
+    "pending.saveBlockedAttention":
+      "Your earlier change needs attention before it can sync. Resolve it in the sync panel, then save again.",
   },
   pl: {
+    "pending.saveBlocked":
+      "Czekamy na synchronizację Twojej wcześniejszej zmiany. Zapisz ponownie, gdy się zakończy.",
+    "pending.saveBlockedAttention":
+      "Twoja wcześniejsza zmiana wymaga uwagi przed synchronizacją. Rozwiąż ją w panelu synchronizacji i zapisz ponownie.",
     "more.title": "Więcej",
     "more.subtitle": "Sekcje przestrzeni roboczej i ustawienia konta",
     "more.workspace": "Przestrzeń robocza",
@@ -421,6 +432,10 @@ const TABLE = {
     "preview.logo": "LOGO",
   },
   sk: {
+    "pending.saveBlocked":
+      "Čakáme na synchronizáciu vašej predchádzajúcej zmeny. Uložte znova, keď sa dokončí.",
+    "pending.saveBlockedAttention":
+      "Vaša predchádzajúca zmena vyžaduje pozornosť, kým sa môže synchronizovať. Vyriešte ju v paneli synchronizácie a uložte znova.",
     "more.title": "Viac",
     "more.subtitle": "Sekcie pracovného priestoru a nastavenia účtu",
     "more.workspace": "Pracovný priestor",
@@ -561,6 +576,10 @@ const TABLE = {
     "preview.logo": "LOGO",
   },
   uk: {
+    "pending.saveBlocked":
+      "Очікуємо на синхронізацію вашої попередньої зміни. Збережіть ще раз, коли вона завершиться.",
+    "pending.saveBlockedAttention":
+      "Ваша попередня зміна потребує уваги, перш ніж її можна буде синхронізувати. Розв’яжіть її на панелі синхронізації та збережіть ще раз.",
     "more.title": "Більше",
     "more.subtitle": "Розділи робочого простору й налаштування облікового запису",
     "more.workspace": "Робочий простір",
@@ -700,6 +719,10 @@ const TABLE = {
     "preview.logo": "LOGO",
   },
   vi: {
+    "pending.saveBlocked":
+      "Đang chờ thay đổi trước đó của bạn được đồng bộ. Hãy lưu lại khi hoàn tất.",
+    "pending.saveBlockedAttention":
+      "Thay đổi trước đó của bạn cần được chú ý trước khi có thể đồng bộ. Hãy xử lý trong bảng đồng bộ rồi lưu lại.",
     "more.title": "Thêm",
     "more.subtitle": "Các mục của không gian làm việc và cài đặt tài khoản",
     "more.workspace": "Không gian làm việc",

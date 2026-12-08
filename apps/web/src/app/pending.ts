@@ -1,0 +1,66 @@
+/**
+ * Queued edits as pages show them (ADR-0014 "Confirmed state and the pending overlay"). A page
+ * keeps the server's confirmed value and marks the records with undrained intents; it never
+ * merges a queued payload into the confirmed value.
+ */
+
+import { type Intent, IntentKind } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import { copy } from "./i18n";
+import type { Locale } from "./prefs";
+
+/** Intent states that wait on the user (Stale, Blocked, Unconfirmed, NeedsSignIn). */
+const ATTENTION = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);
+
+export const PendingEdit = Schema.Struct({
+  intentId: Schema.String,
+  kind: IntentKind,
+  /** The confirmed record it edits; `null` for a queued create or a Workspace/account edit. */
+  targetId: Schema.NullOr(Schema.String),
+  /** The intent waits on the user (see the shell's sync panel), not on the network. */
+  attention: Schema.Boolean,
+});
+export type PendingEdit = typeof PendingEdit.Type;
+
+export const pendingEdit = (intent: Intent): PendingEdit => ({
+  intentId: intent.id,
+  kind: intent.kind,
+  targetId: intent.target?._tag === "Server" ? intent.target.id : null,
+  attention: ATTENTION.has(intent.state._tag),
+});
+
+export const pendingEdits = (intents: ReadonlyArray<Intent>): ReadonlyArray<PendingEdit> =>
+  Arr.map(intents, pendingEdit);
+
+/** The queued edits of one confirmed record. */
+export const pendingFor: {
+  (id: string): (edits: ReadonlyArray<PendingEdit>) => ReadonlyArray<PendingEdit>;
+  (edits: ReadonlyArray<PendingEdit>, id: string): ReadonlyArray<PendingEdit>;
+} = Fn.dual(2, (edits: ReadonlyArray<PendingEdit>, id: string) =>
+  Arr.filter(edits, (edit) => edit.targetId === id),
+);
+
+/** Queued creates of a kind (they have no confirmed row yet). */
+export const pendingCreates: {
+  (kind: IntentKind): (edits: ReadonlyArray<PendingEdit>) => ReadonlyArray<PendingEdit>;
+  (edits: ReadonlyArray<PendingEdit>, kind: IntentKind): ReadonlyArray<PendingEdit>;
+} = Fn.dual(2, (edits: ReadonlyArray<PendingEdit>, kind: IntentKind) =>
+  Arr.filter(edits, (edit) => edit.kind === kind && edit.targetId === null),
+);
+
+const labels = copy({
+  cs: { pending: "Čeká na synchronizaci", attention: "Vyžaduje pozornost" },
+  en: { pending: "Waiting to sync", attention: "Needs attention" },
+  pl: { pending: "Oczekuje na synchronizację", attention: "Wymaga uwagi" },
+  sk: { pending: "Čaká na synchronizáciu", attention: "Vyžaduje pozornosť" },
+  uk: { pending: "Очікує на синхронізацію", attention: "Потребує уваги" },
+  vi: { pending: "Đang chờ đồng bộ", attention: "Cần chú ý" },
+});
+
+/** `PendingBadge` labels in the viewer's locale. */
+export const pendingLabels = (locale: Locale) => ({
+  label: labels(locale, "pending"),
+  attentionLabel: labels(locale, "attention"),
+});

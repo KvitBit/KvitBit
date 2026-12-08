@@ -23,7 +23,8 @@ import {
   PushDeviceId,
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Api, Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -31,7 +32,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { authFetch, Failure, failureFromUnknown, request } from "../../app/api";
+import { authFetch, Failure, failureFromUnknown, queuedWrite, request } from "../../app/api";
 import { apiCommand as cmd } from "../../app/commands";
 import {
   loadOAuthSignIn,
@@ -50,6 +51,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { PendingEdit, pendingEdits, pendingLabels } from "../../app/pending";
 import { Locale, type Prefs, type ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
@@ -70,6 +72,7 @@ import {
   Input,
   Page,
   PageHeader,
+  PendingBadge,
   Segmented,
   SelectField,
   SkeletonTable,
@@ -87,6 +90,7 @@ import {
   withDigest,
   withToggle,
 } from "./notification-prefs";
+import { blockedNotice, saveUnlessPending } from "./save-guard";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -196,6 +200,10 @@ export const Model = Schema.Struct({
   sessions: SessionsState,
   danger: DangerState,
   actionFailure: Schema.NullOr(Failure),
+  /** Queued preference edits; `preferences` stays the confirmed read. */
+  pending: Schema.Array(PendingEdit),
+  /** The latest outbox read; a `GotPendingPreferences` for an older read is dropped. */
+  pendingSeq: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -205,7 +213,15 @@ export const Message = UiSchema.TaggedEnum({
   FailedPreferences: { seq: Remote.Seq, failure: Failure },
   ClickedSaveAppearance: {},
   SavedPreferences: { data: AccountPreferences },
+  QueuedPreferences: { edit: PendingEdit },
+  /** A preferences save found an earlier one still queued (see `save-guard.ts`). */
+  BlockedPreferences: { pending: Schema.Array(PendingEdit) },
   FailedSavePreferences: { failure: Failure },
+  /** `pending` is `null` when the outbox read failed; the last good list stays. */
+  GotPendingPreferences: {
+    seq: Schema.Int,
+    pending: PendingEdit.pipe(Schema.Array, Schema.NullOr),
+  },
   // Notifications
   GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
   FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
@@ -441,7 +457,11 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
 
-const cmdSavePreferences = (prefs: Prefs, revision: number) => {
+const PREFERENCES = "account.updatePreferences";
+
+const isPreferencesEdit = (edit: PendingEdit): boolean => edit.kind === PREFERENCES;
+
+const cmdSavePreferences = (prefs: Prefs, revision: number, known: ReadonlyArray<PendingEdit>) => {
   const payload: AccountPreferencesPatch = {
     locale: prefs.locale,
     theme: {
@@ -455,13 +475,40 @@ const cmdSavePreferences = (prefs: Prefs, revision: number) => {
   return cmd(
     Message,
     "Account.SavePreferences",
-    request(
-      (c) => c.me.updatePreferences({ headers: Api.ifMatchHeaders(revision), payload }),
-      (data): Message => Message.SavedPreferences({ data }),
-      (failure): Message => Message.FailedSavePreferences({ failure }),
-    ),
+    saveUnlessPending({
+      scope: { _tag: "Account" },
+      kind: "account.updatePreferences",
+      known,
+      blocked: (pending): Message =>
+        Message.BlockedPreferences({ pending: Arr.filter(pending, isPreferencesEdit) }),
+      save: queuedWrite(
+        "account.updatePreferences",
+        { expectedRevision: revision, payload },
+        {
+          confirmed: (data): Message => Message.SavedPreferences({ data }),
+          queued: (edit): Message => Message.QueuedPreferences({ edit }),
+          failed: (failure): Message => Message.FailedSavePreferences({ failure }),
+        },
+      ),
+    }),
   );
 };
+
+// Queued edits outlive the page instance, so a fresh visit reads them back from the outbox.
+const cmdLoadPendingPreferences = (seq: number) =>
+  cmd(
+    Message,
+    "Account.LoadPendingPreferences",
+    Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Account" })).pipe(
+      Effect.map((intents) =>
+        Message.GotPendingPreferences({
+          seq,
+          pending: Arr.filter(pendingEdits(intents), isPreferencesEdit),
+        }),
+      ),
+      Effect.orElseSucceed(() => Message.GotPendingPreferences({ seq, pending: null })),
+    ),
+  );
 
 const decodeAccounts = Schema.decodeUnknownOption(
   Schema.Array(Schema.Struct({ providerId: Schema.String, id: Schema.optionalKey(Schema.String) })),
@@ -783,6 +830,8 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       deleting: false,
     },
     actionFailure: null,
+    pending: [],
+    pendingSeq: 0,
   };
 };
 
@@ -808,8 +857,8 @@ export const init: {
   if (route.tab === "profile" || route.tab === "appearance") {
     const preferences = Remote.load(model.preferences);
     return {
-      model: { ...model, preferences },
-      commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+      model: { ...model, preferences, pendingSeq: 1 },
+      commands: [cmdLoadPreferences(Remote.seqOf(preferences)), cmdLoadPendingPreferences(1)],
     };
   }
   if (route.tab === "notifications") return loadNotificationPrefs(model);
@@ -850,7 +899,26 @@ const canRemovePasskey = (security: Model["security"], id: string): boolean =>
     ) ||
     security.passkeys.data.length > 1);
 
-const currentRevision = (model: Model): number => Remote.dataOf(model.preferences)?.revision ?? 1;
+// A save before the first read would guess the revision, and a queued intent would then go
+// Stale on drain; the save waits for confirmed preferences instead.
+const confirmedRevision = (model: Model): number | undefined =>
+  Remote.dataOf(model.preferences)?.revision;
+
+/** Re-reads the queued edits after a save settles; older reads in flight are then dropped. */
+const rereadPending = (model: Model): PageReturn<Model, Message> => ({
+  model: { ...model, pendingSeq: model.pendingSeq + 1 },
+  commands: [cmdLoadPendingPreferences(model.pendingSeq + 1)],
+});
+
+// A 412 means another device changed the preferences: reload them so the next save can win.
+const reloadStalePreferences = (model: Model, failure: Failure): PageReturn<Model, Message> => {
+  if (!failure.staleRevision) return { model };
+  const preferences = Remote.load(model.preferences);
+  return {
+    model: { ...model, preferences },
+    commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+  };
+};
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
@@ -862,29 +930,53 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
     FailedPreferences: ({ seq, failure }) => ({
       model: { ...model, preferences: Remote.fail(model.preferences, seq, failure) },
     }),
-    ClickedSaveAppearance: () => ({
-      model: {
-        ...model,
-        appearance: { ...model.appearance, saving: true },
-        actionFailure: null,
-      },
-      commands: [cmdSavePreferences(ctx.prefs, currentRevision(model))],
-    }),
+    ClickedSaveAppearance: () => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      return {
+        model: {
+          ...model,
+          appearance: { ...model.appearance, saving: true },
+          actionFailure: null,
+        },
+        commands: [cmdSavePreferences(ctx.prefs, revision, model.pending)],
+      };
+    },
     SavedPreferences: ({ data }) => ({
-      model: {
+      ...rereadPending({
         ...model,
         preferences: { _tag: "Loaded", seq: Remote.seqOf(model.preferences) + 1, data },
         appearance: { ...model.appearance, saving: false, dirty: false },
-      },
+      }),
       outMessage: Intent_.toast(sCopy(ctx.locale, "account.appearance.saved")),
     }),
-    FailedSavePreferences: ({ failure }) => ({
+    QueuedPreferences: ({ edit }) => ({
+      ...rereadPending({
+        ...model,
+        appearance: { ...model.appearance, saving: false, dirty: false },
+        pending: [...model.pending, edit],
+      }),
+      outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
+    }),
+    // The applied prefs stay as the user set them and stay marked unsaved for the next Save.
+    BlockedPreferences: ({ pending }) => ({
       model: {
         ...model,
-        appearance: { ...model.appearance, saving: false },
-        actionFailure: failure,
+        appearance: { ...model.appearance, saving: false, dirty: true },
+        pending,
+        pendingSeq: model.pendingSeq + 1,
       },
+      outMessage: Intent_.toast(
+        sCopy(ctx.locale, blockedNotice(pending, PREFERENCES) ?? "pending.saveBlocked"),
+      ),
     }),
+    FailedSavePreferences: ({ failure }) =>
+      reloadStalePreferences(
+        { ...model, appearance: { ...model.appearance, saving: false }, actionFailure: failure },
+        failure,
+      ),
+    GotPendingPreferences: ({ seq, pending }) =>
+      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
   }) satisfies Partial<UpdateHandlers>;
 
 /** Replaces loaded preferences in place; a toggle before the first load does nothing. */
@@ -1074,10 +1166,18 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
       model: { ...model, profile: { ...model.profile, name: value } },
     }),
     ChangedLocale: ({ locale }) => {
+      // The language applies at once and has no Save of its own, so while an earlier edit waits
+      // it is refused before applying; the re-read lets a retry go through once that edit synced.
+      const notice = blockedNotice(model.pending, PREFERENCES);
+      if (notice !== undefined) {
+        return { ...rereadPending(model), outMessage: Intent_.toast(sCopy(ctx.locale, notice)) };
+      }
       const nextPrefs: Prefs = { ...ctx.prefs, locale };
+      const revision = confirmedRevision(model);
       return {
         model,
-        commands: [cmdSavePreferences(nextPrefs, currentRevision(model))],
+        commands:
+          revision === undefined ? [] : [cmdSavePreferences(nextPrefs, revision, model.pending)],
         outMessage: Intent_.setPrefs(nextPrefs),
       };
     },
@@ -1744,6 +1844,7 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
         <CardTitle
           title={t.t("account.profile.title")}
           actions={[
+            ...pendingBadge(model.pending, ctx.locale),
             <Button
               label={sCopy(ctx.locale, "account.profile.save")}
               variant="primary"
@@ -1763,6 +1864,7 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           <SelectField
             id="kb-account-language"
             label={t.t("account.profile.language")}
+            {...languageHint(model.pending, ctx.locale)}
             value={ctx.prefs.locale}
             options={localeOptions}
             onChange={(value) =>
@@ -1928,6 +2030,38 @@ const viewThemePreferences = (
   </div>
 );
 
+const pendingBadge = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): ReadonlyArray<Markup> => {
+  const badge = PendingBadge({ edits: pending, ...pendingLabels(locale) });
+  return badge === null ? [] : [badge];
+};
+
+// Save stays enabled: the save re-reads the outbox, so a drained edit never strands it.
+const saveBlockedNote = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): ReadonlyArray<Markup> => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined
+    ? []
+    : [
+        <p class={cn(ui.small, ui.muted)} data-save-blocked={PREFERENCES}>
+          {sCopy(locale, notice)}
+        </p>,
+      ];
+};
+
+/** The language select saves on change, so its blocked notice sits on the field. */
+const languageHint = (
+  pending: ReadonlyArray<PendingEdit>,
+  locale: Locale,
+): { readonly hint?: string } => {
+  const notice = blockedNotice(pending, PREFERENCES);
+  return notice === undefined ? {} : { hint: sCopy(locale, notice) };
+};
+
 const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const activePreset = ctx.prefs.theme._tag === "Preset" ? ctx.prefs.theme.id : null;
@@ -1942,6 +2076,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
         <CardTitle
           title={t.t("account.appearance.title")}
           actions={[
+            ...pendingBadge(model.pending, ctx.locale),
             <Button
               label={sCopy(ctx.locale, "account.appearance.savePrefs")}
               variant={"primary"}
@@ -1950,6 +2085,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
             />,
           ]}
         />
+        {saveBlockedNote(model.pending, ctx.locale)}
         <div class="contents">
           {model.appearance.dirty && (
             <Banner tone={"info"} text={t.t("account.appearance.unsaved")} />

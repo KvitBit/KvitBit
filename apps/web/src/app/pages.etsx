@@ -1,6 +1,7 @@
 import { Component } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
+import type { LocalStore } from "@kvitbit/ui-port/local";
 import { instanceKey as documentsInstanceKey } from "../page/documents/instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
@@ -13,7 +14,9 @@ import { RouteSkeleton } from "./route-skeleton.etsx";
 
 // Each page loads with its own chunk on first render (SSR waits for it); the client preloads the
 // current route's page before hydrating so the server's nodes are adopted, not replaced.
-type RoutePageComponent = Component.Lazy<PageContext, Intent, RunApi>;
+// Settings and Account subscribe to their outbox through LocalStore (ADR-0014).
+type PageRequirements = RunApi | LocalStore;
+type RoutePageComponent = Component.Lazy<PageContext, Intent, PageRequirements>;
 
 const LandingPage: RoutePageComponent = Component.lazy("Landing", () =>
   import("../page/public/landing.etsx").then(
@@ -96,8 +99,17 @@ const DocumentsPage: RoutePageComponent = Component.lazy("Documents", () =>
 );
 const DocumentEditorPage: RoutePageComponent = Component.lazy("DocumentEditor", () =>
   import("../page/documents/editor.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("DocumentEditor", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, view, title, subscriptions }) =>
+      definePage("DocumentEditor", {
+        Route,
+        Model,
+        Message,
+        init,
+        update,
+        view,
+        title,
+        subscriptions,
+      }),
   ),
 );
 const DocumentDetailPage: RoutePageComponent = Component.lazy("DocumentDetail", () =>
@@ -272,12 +284,12 @@ function renderPage<Message>(
   page: RoutePageComponent,
   handle: Html.H<Message>,
   options: RoutePageOptions<Message>,
-): Markup<RunApi>;
+): Markup<PageRequirements>;
 function renderPage(
   page: RoutePageComponent,
   handle: Html.H<Action>,
   options: RoutePageOptions<Action>,
-): Markup<RunApi> {
+): Markup<PageRequirements> {
   return page(handle, options);
 }
 
@@ -303,7 +315,7 @@ export const RoutePage = <Message,>({
   readonly handle: Html.H<Message>;
   readonly path: string;
   readonly onIntent: (intent: Intent) => Message;
-}): Markup<RunApi> =>
+}): Markup<PageRequirements> =>
   renderPage(pageOf(ctx.route), handle, {
     props: ctx,
     key: keyOf(ctx, path),

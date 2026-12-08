@@ -11,6 +11,10 @@ import {
   NoArgs,
 } from "./mcp";
 
+/** Cached reads answer from the browser's local store when offline (ADR-0014). */
+const OFFLINE_CACHE_NOTE =
+  "Offline, the answer comes from this browser's cache as { servedFrom: 'offline-cache', data }.";
+
 /** `public` tools register on every page; `workspace` tools after sign-in with a workspace selected. */
 export type WebMcpVisibility = "public" | "workspace";
 
@@ -88,7 +92,7 @@ export const WEBMCP_TOOLS = {
   kvitbit_list_documents: {
     name: "kvitbit_list_documents",
     title: "List documents",
-    description: "List documents in the active workspace.",
+    description: `List documents in the active workspace. ${OFFLINE_CACHE_NOTE}`,
     visibility: "workspace",
     readOnly: true,
     input: ListDocumentsArgs,
@@ -96,7 +100,7 @@ export const WEBMCP_TOOLS = {
   kvitbit_get_document: {
     name: "kvitbit_get_document",
     title: "Get document",
-    description: "Get a document in the active workspace.",
+    description: `Get a document in the active workspace. ${OFFLINE_CACHE_NOTE}`,
     visibility: "workspace",
     readOnly: true,
     input: DocumentIdArgs,
@@ -104,7 +108,7 @@ export const WEBMCP_TOOLS = {
   kvitbit_list_contacts: {
     name: "kvitbit_list_contacts",
     title: "Search contacts",
-    description: "Search contacts in the active workspace.",
+    description: `Search contacts in the active workspace. ${OFFLINE_CACHE_NOTE}`,
     visibility: "workspace",
     readOnly: true,
     input: ListContactsArgs,
@@ -120,7 +124,7 @@ export const WEBMCP_TOOLS = {
   kvitbit_list_expenses: {
     name: "kvitbit_list_expenses",
     title: "List expenses",
-    description: "List expenses in the active workspace.",
+    description: `List expenses in the active workspace. ${OFFLINE_CACHE_NOTE}`,
     visibility: "workspace",
     readOnly: true,
     input: ListExpensesArgs,
@@ -136,7 +140,10 @@ export const WEBMCP_TOOLS = {
   kvitbit_create_invoice_draft: {
     name: "kvitbit_create_invoice_draft",
     title: "Create invoice draft",
-    description: "Save an unissued invoice draft and open its editor for review.",
+    description:
+      "Save an unissued invoice draft and open its editor for review. Offline, the draft is " +
+      "queued instead: the result is { queued: true, intentId, kind, editorOpened: false } and " +
+      "the draft is saved once the browser is back online.",
     visibility: "workspace",
     readOnly: false,
     input: WebMcpDraftArgs,

@@ -2,7 +2,6 @@ import { Router } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
 import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -20,6 +19,8 @@ import {
 import { BootstrapJson } from "./app/root";
 import { BrowserRoutes } from "./app/routing";
 import type { SessionState } from "./app/session";
+import { RunShell } from "./app/shell-commands";
+import { LocalServer, ShellTransportLive } from "./local";
 import { type Flags, makeApp, Navigate } from "./main.etsx";
 
 const App = makeApp();
@@ -74,11 +75,13 @@ export const renderSsrEffect = Effect.fn("renderSsr")(function* (input: SsrRende
     initialData: input.initialData ?? null,
   };
   const router = Router.static({ routes: BrowserRoutes, url: input.path });
+  // SSR reads through: no IndexedDB, no outbox, no Web Locks.
+  const local = LocalServer.pipe(Layer.provide(ShellTransportLive));
   const layers = Layer.mergeAll(
-    RunApi.layer,
+    RunApi.fromClient,
+    RunShell.fromServices,
     Navigate.layer.pipe(Layer.provideMerge(router)),
-    FetchHttpClient.layer,
-  );
+  ).pipe(Layer.provideMerge(local));
   // @effect-diagnostics-next-line strictEffectProvide:off -- SSR application entry point
   const rendered = yield* HtmlServer.renderToHtml(App, flags).pipe(Effect.provide(layers));
   const hydration = yield* Effect.orDie(encodeBootstrap({ flags, state: rendered.state }));

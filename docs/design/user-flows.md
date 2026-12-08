@@ -602,7 +602,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
   3. User fills fields as in 5.1 while looking at the file.
   4. Save.
 - Branches:
-  - Upload fails or the phone is offline: the file stays queued on the device with "Retry". The Expense cannot save until the upload finishes. See open question Q9.
+  - Upload fails or the phone is offline: the file stays queued on the device with "Retry". The Expense cannot save until the upload finishes. See Q9 and [ADR-0014](../adr/0014-local-first-indexeddb-state.md).
   - File over the size limit or an unsupported type: inline error listing allowed types (PDF, JPEG, PNG, HEIC) and the limit.
   - User saves the file without filling fields: the Expense saves as "Incomplete" and shows in a filter for later.
   - Android share sheet: sharing a PDF to Kvitbit opens this flow with the file attached.
@@ -1141,7 +1141,7 @@ All 15 flow questions are settled as of 2026-11-22:
 6. **Q6. Price List Item currency differs from document currency**: Fill unconverted with a clear warning.
 7. **Q7. Workspace and account deletion vs 10-year tax retention**: Soft-delete immediately (hidden from active use, exportable during the 10-year retention window, purged after retention expires).
 8. **Q8. MCP issue and send safety**: Two-step preview then confirm for MCP `issue` and `send`; reads, drafts, lookups, and payments stay single-call.
-9. **Q9. Offline on mobile**: Queue Expense photo/PDF captures offline; other actions require connectivity.
+9. **Q9. Offline writes**: Settled by [ADR-0014](../adr/0014-local-first-indexeddb-state.md). Expense photo/PDF captures on mobile, drafts, Contacts and revisioned settings queue offline; issuing, payments and other actions that feed numbering, VAT, payments or policy require connectivity.
 10. **Q10. VIES and Czech VAT register (RWS)**: Deferred to v2; v1 uses ARES and stores DIČ as entered.
 11. **Q11. VAT registration threshold hint for non-VAT payers**: Show as informational guidance on the VAT tab.
 12. **Q12. Workspace ownership**: Exactly one owner per Workspace, transferable.

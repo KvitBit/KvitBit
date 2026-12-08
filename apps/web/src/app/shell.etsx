@@ -28,6 +28,7 @@ import {
   UiToastRegion,
 } from "../ui/sdk";
 import { buttonVariants, cn, ui } from "../ui/styles";
+import type { PageServices } from "./api";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
 import type { Intent } from "./intent";
@@ -38,7 +39,11 @@ import { CompactPrefs } from "./prefs-controls.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
 import { defaultReportRoute, href, signedInHome } from "./routing";
+import { SignOutConsent, SyncIndicator } from "./sync.etsx";
 import { ThemeStyle } from "./theme.etsx";
+
+/** Route pages subscribe to the store (e.g. while edits are queued), so the shell needs it too. */
+type ShellMarkup = Markup<RunApi | PageServices>;
 
 const text = copy({
   cs: {
@@ -262,7 +267,7 @@ const workspaceMenuItem = (
   </UiMenuItem>
 );
 
-const Switcher = ({ model, ctx, send }: ChromeProps): Markup<RunApi> => {
+const Switcher = ({ model, ctx, send }: ChromeProps): ShellMarkup => {
   const current = ctx.workspace ?? undefined;
   const workspaces = model.session._tag === "SignedIn" ? model.session.workspaces : [];
   const workspaceItems = Arr.map(workspaces, (workspace) =>
@@ -338,7 +343,7 @@ const ToastRegion = ({
   readonly model: Model;
   readonly locale: PageContext["locale"];
   readonly send: Send<Message>;
-}): Markup<RunApi> => (
+}): ShellMarkup => (
   <UiToastRegion
     use={(builder) =>
       builder
@@ -364,7 +369,7 @@ const PageOrSplash = ({
   ctx,
   send,
   handle,
-}: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> =>
+}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup =>
   !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
     <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
       <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
@@ -391,7 +396,7 @@ const PublicChrome = ({
   ctx,
   main,
   send,
-}: ChromeProps & { readonly main: Markup<RunApi> }): Markup<RunApi> => {
+}: ChromeProps & { readonly main: ShellMarkup }): ShellMarkup => {
   const signedIn = model.session._tag === "SignedIn";
   const home =
     model.session._tag === "SignedIn"
@@ -417,6 +422,7 @@ const PublicChrome = ({
             />,
             ...(signedIn
               ? [
+                  <SyncIndicator model={model} ctx={ctx} send={send} />,
                   <NotificationBell model={model} ctx={ctx} send={send} />,
                   <UiButton>
                     <a
@@ -501,7 +507,7 @@ const WorkspaceChrome = ({
   ws,
   main,
   send,
-}: ChromeProps & { readonly ws: string; readonly main: Markup<RunApi> }): Markup<RunApi> => (
+}: ChromeProps & { readonly ws: string; readonly main: ShellMarkup }): ShellMarkup => (
   <div
     class="grid min-h-dvh grid-cols-[minmax(0,1fr)] min-[901px]:grid-cols-[248px_minmax(0,1fr)]"
     data-slot="app"
@@ -545,6 +551,7 @@ const WorkspaceChrome = ({
           <Breadcrumbs ctx={ctx} />
         </span>
         <span class="flex items-center gap-1.5">
+          <SyncIndicator model={model} ctx={ctx} send={send} />
           <NotificationBell model={model} ctx={ctx} send={send} />
           <CompactPrefs
             t={tr(ctx)}
@@ -574,7 +581,7 @@ export const Shell = ({
   ctx,
   send,
   handle,
-}: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> => {
+}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup => {
   const main = <PageOrSplash handle={handle} send={send} model={model} ctx={ctx} />;
   const chrome =
     "ws" in ctx.route ? (
@@ -595,6 +602,7 @@ export const Shell = ({
         {tr(ctx).t("shell.skipToContent")}
       </a>
       {model.session._tag === "SignedIn" && <SystemNoticeBar model={model} ctx={ctx} send={send} />}
+      <SignOutConsent model={model} ctx={ctx} send={send} />
       {chrome}
       <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>

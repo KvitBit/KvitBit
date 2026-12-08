@@ -66,6 +66,7 @@ import {
   IdempotencyHeaders,
   IfMatchHeaders,
   NoContent,
+  NotModified,
   PageQueryFields,
   ReportExportBytes,
   Revisioned,
@@ -97,7 +98,7 @@ export class ContactsGroup extends HttpApiGroup.make("contacts")
         ...PageQueryFields,
       },
       success: Page(ContactView),
-      error: [Invalid.schema, Unavailable.schema],
+      error: [Invalid.schema, Unavailable.schema, NotModified.schema],
     }).annotate(OpenApi.Summary, "Search contacts"),
   )
   .add(
@@ -172,7 +173,7 @@ export class PriceListGroup extends HttpApiGroup.make("priceList")
         includeArchived: Schema.optional(Schema.Boolean),
       },
       success: Schema.Array(PriceListItemView),
-      error: Unavailable.schema,
+      error: [Unavailable.schema, NotModified.schema],
     }).annotate(OpenApi.Summary, "List price list items"),
   )
   .add(
@@ -301,7 +302,7 @@ export class ExpensesGroup extends HttpApiGroup.make("expenses")
       params: WorkspaceParams,
       query: ExpenseListQuery,
       success: Page(ExpenseSummary),
-      error: [Invalid.schema, Unavailable.schema],
+      error: [Invalid.schema, Unavailable.schema, NotModified.schema],
     }).annotate(OpenApi.Summary, "List expenses"),
   )
   .add(

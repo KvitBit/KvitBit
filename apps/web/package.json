@@ -15,9 +15,10 @@
     "test:docs-parity": "bun test parity",
     "test:altcha": "bun test test/public/altcha.test.ts",
     "test:feedback": "bun test test/feedback",
+    "test:local": "bun test test/local",
     "test:runtime": "bun test test/runtime",
     "test:verify": "bun test test/verify test/ssr.smoke.test.ts test/analytics.test.ts",
-    "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts test/public/docs.parity.test.ts",
+    "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/local-store-requests.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts test/public/docs.parity.test.ts",
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/web"
   },
   "dependencies": {
@@ -37,6 +38,7 @@
     "@kvitbit/adapters": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "altcha-lib": "2.10.0",
+    "fake-indexeddb": "6.2.8",
     "fast-check": "4.11.0",
     "happy-dom": "21.0.4",
     "jsqr": "^1.4.0",

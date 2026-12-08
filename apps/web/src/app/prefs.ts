@@ -13,6 +13,7 @@ import {
   ThemeStyle,
 } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -80,38 +81,43 @@ export const writeCookie = (input: { readonly name: string; readonly value: stri
   }
 };
 
-/** Browser-only: persists prefs to localStorage and the cookie. Never fails. */
-export const persistPrefs = (prefs: Prefs): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    const json = serializePrefs(prefs);
-    // Storage may be blocked while cookies still work.
-    yield* Effect.ignore(
-      Effect.try({
-        try: () => globalThis.localStorage?.setItem(PREFS_STORAGE_KEY, json),
-        catch: () => "storage-unavailable" as const,
-      }),
-    );
-    writeCookie({ name: PREFS_COOKIE, value: json });
-  });
+/** Browser-only: persists prefs to local storage and the cookie (SSR reads it). Never fails. */
+export const persistPrefs = Effect.fn("persistPrefs")(function* (prefs: Prefs) {
+  const json = serializePrefs(prefs);
+  // Storage may be blocked while cookies still work; `KeyValue` ignores that failure.
+  const store = yield* LocalStore;
+  yield* store.keyValue.set("local", PREFS_STORAGE_KEY, json);
+  writeCookie({ name: PREFS_COOKIE, value: json });
+});
 
-/** Browser-only: stored prefs, else the browser language, else Czech. */
-export const loadBrowserPrefs = Effect.try({
-  try: () => globalThis.localStorage?.getItem(PREFS_STORAGE_KEY),
-  catch: () => "storage-unavailable" as const,
-}).pipe(
-  Effect.orElseSucceed(() => undefined),
-  Effect.map((stored) => {
-    const fromCookie =
-      globalThis.document === undefined ? undefined : readCookie(document.cookie, PREFS_COOKIE);
-    return parsePrefs(stored).pipe(
-      Option.orElse(() => parsePrefs(fromCookie)),
-      Option.getOrElse(() =>
-        defaultPrefs(
-          globalThis.navigator === undefined
-            ? I18n.DEFAULT_LOCALE
-            : I18n.negotiateLocale(navigator.languages ?? [navigator.language]),
-        ),
+/** Stored prefs, else the cookie's, else defaults in the first supported browser language. */
+export const prefsFrom = (input: {
+  readonly stored: string | undefined;
+  readonly cookie: string | undefined;
+  readonly languages: ReadonlyArray<string> | undefined;
+}): Prefs =>
+  parsePrefs(input.stored).pipe(
+    Option.orElse(() => parsePrefs(input.cookie)),
+    Option.getOrElse(() =>
+      defaultPrefs(
+        input.languages === undefined ? I18n.DEFAULT_LOCALE : I18n.negotiateLocale(input.languages),
       ),
-    );
-  }),
+    ),
+  );
+
+const browserLanguages = (): ReadonlyArray<string> | undefined =>
+  globalThis.navigator === undefined ? undefined : (navigator.languages ?? [navigator.language]);
+
+/** Browser-only: stored prefs, else the cookie, else the browser language, else Czech. */
+export const loadBrowserPrefs = Effect.flatMap(LocalStore, (store) =>
+  store.keyValue.get("local", PREFS_STORAGE_KEY),
+).pipe(
+  Effect.map((stored) =>
+    prefsFrom({
+      stored: Option.getOrUndefined(stored),
+      cookie:
+        globalThis.document === undefined ? undefined : readCookie(document.cookie, PREFS_COOKIE),
+      languages: browserLanguages(),
+    }),
+  ),
 );

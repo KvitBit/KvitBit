@@ -16,10 +16,12 @@
  */
 import type {
   AuditEntry,
+  ChangeEntry,
   DocumentId,
   DocumentKind,
   NumberingSeriesId,
   RequestKey,
+  SyncCollection,
   UserId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -99,6 +101,17 @@ export type Claim =
   /** A committed live entry holds the key. */
   | { readonly _tag: "Existing"; readonly entry: RequestLogEntry };
 
+// Change log (S8) --------------------------------------------------------------------------
+
+export interface ChangeRange {
+  /** Exclusive lower bound. */
+  readonly after: number;
+  /** Inclusive upper bound: a `watermark` read earlier, so every entry up to it is committed. */
+  readonly upTo: number;
+  readonly collections: ReadonlyArray<SyncCollection>;
+  readonly limit: number;
+}
+
 // The port ----------------------------------------------------------------------------------
 
 export interface CoreStoreShape {
@@ -146,6 +159,26 @@ export interface CoreStoreShape {
     ) => Effect.Effect<Claim, StoreUnavailable>;
     /** Stores the result for a key this transaction claimed. */
     readonly complete: (entry: RequestLogEntry) => Effect.Effect<void, StoreUnavailable>;
+  };
+  /**
+   * The Workspace change log (rule S8). Entries are recorded by the store itself when a
+   * transaction that wrote a synced collection commits (SQL: triggers; memory: the
+   * `CollectionDef.sync` flag), never by modules. Reads need no transaction.
+   */
+  readonly changes: {
+    /**
+     * The highest committed `seq` among `collections` in the Workspace, 0 when none. Every
+     * entry at or below it is committed (commit order equals `seq` order per Workspace).
+     */
+    readonly watermark: (
+      workspaceId: WorkspaceId,
+      collections: ReadonlyArray<SyncCollection>,
+    ) => Effect.Effect<number, StoreUnavailable>;
+    /** Entries in `range`, ascending by `seq`, at most `range.limit`. */
+    readonly read: (
+      workspaceId: WorkspaceId,
+      range: ChangeRange,
+    ) => Effect.Effect<ReadonlyArray<ChangeEntry>, StoreUnavailable>;
   };
   readonly audit: {
     /** Append-only (rule C5). */

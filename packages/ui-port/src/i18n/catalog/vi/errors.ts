@@ -5,6 +5,7 @@ import type { errors as en } from "../en/errors";
 export const errors = {
   "error.network": "Không thể kết nối tới Kvitbit. Kiểm tra kết nối mạng rồi thử lại.",
   "error.offline": "Bạn đang ngoại tuyến.",
+  "error.pendingSync": "Hãy đợi đến khi các thay đổi đang chờ được gửi đi rồi thử lại.",
   "error.timeout": "Máy chủ phản hồi quá lâu. Vui lòng thử lại.",
   "error.cancelled": "Yêu cầu đã bị hủy.",
   "error.unknown": "Đã xảy ra lỗi từ phía chúng tôi. Vui lòng thử lại.",

@@ -2,8 +2,9 @@
 name: verify-web-tea
 description: >-
   Run the Tier 2 checks for Kvitbit's Effect UI web adapter. Use before merging
-  changes to apps/web/src, the web entry or build configuration, or
-  packages/ui-port/src/theme.
+  changes to apps/web/src, the web entry or build configuration,
+  packages/ui-port/src/theme, packages/ui-port/src/local, or the ADR-0014
+  transport guards in biome.jsonc and lint/.
 metadata:
   sync_commit: "c603068c79569b1ebd3a7557a80d499431cf16c8"
   bun: "1.4.4"
@@ -38,9 +39,33 @@ The TypeScript syntax scan inspects web code and tests for forbidden
 dependencies and the page modules for imperative DOM access. It checks
 static and dynamic imports, property access, and string-keyed access. It
 is limited to the syntax in each file. Page side effects run in Commands
-through Effect services. The Send leak test checks that exports and function
-returns keep `Send` local to rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
+through Effect services. DOM reads inside Effect constructors are allowed. The
+Send leak test checks that exports and function returns keep `Send` local to
+rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
 for the lint and runtime guards.
+
+The same scan covers every module under `apps/web/src` outside the
+[ADR-0014](../../../docs/adr/0014-local-first-indexeddb-state.md) transport
+allowlist (`transportAllowlist` in `tea-invariants.test.ts`; a parity test fails
+when it differs from the `biome.jsonc` guards). It rejects transport and storage
+globals (`fetch`, `XMLHttpRequest`, `indexedDB`, `caches`, `localStorage`,
+`sessionStorage`, `BroadcastChannel`, `WebSocket`, `EventSource`), the same
+names through `globalThis`, `window`, `self`, `top`, `parent` or `frames` and
+chains of them, aliases and destructuring of those objects, `navigator.locks`,
+`navigator.storage`, `navigator.sendBeacon`, and `HttpClientRequest` builders. Effect constructors give
+no exemption for these. Names bound in an enclosing scope, declaration names and
+type positions are not references to the globals.
+
+`import-reachability.test.ts` walks runtime imports through relative paths,
+workspace `exports`, barrels and `import()`, skipping `import type` and
+`export type` and treating assets as leaves. An import it cannot resolve fails
+the walk. It fails when a module under `apps/web/src/{page,ui,webmcp}` or
+`packages/ui-port/src/local` reaches `packages/ui-port/src/api/transport` or any
+module under `apps/web/src/local` (the whole directory is the sink, not only
+`idb`; and, for the web sources, `app/shell-commands`), and
+prints the import chain. `apps/mobile/src/features` is exempt until mobile
+moves to `LocalStore`; a companion test fails once the exemption is no longer
+needed. Fixtures prove a barrel re-export is caught.
 
 `HtmlServer` smoke tests under `apps/web/test` render route groups in cs and
 en.
@@ -88,6 +113,19 @@ that record in a verification commit after the product changes.
 [ADR-0005](../../../docs/adr/0005-formal-verification.md)
 
 ## Verification record
+
+At `a69c3e4ef70f894e674e2619c4c1f911cfe0ddb5`, the ADR-0014 local store
+(the `LocalStore` port and engine in `packages/ui-port/src/local`, the
+IndexedDB, Web Locks and `BroadcastChannel` adapters in `apps/web/src/local`,
+pages wired through `LocalStore`, and the four guard layers) passed
+`bun run check:changed`, `bun test apps/web` (606 tests),
+`bun test packages/ui-port` (516 tests), `bun run test:lint-rules`, and
+`bun run verify:formal --check-digests`. The client and SSR builds produced
+`dist/index.html`, `dist/assets/brand`, `dist/fonts`, and
+`dist-ssr/entry-server.js`. Coverage and CRAP checks used Bun 1.4.2 and found
+no new or regressed violations. The other checks ran on Bun 1.4.4 and
+Node 24.18.0, with Effect 4.2.0 and Biome 2.6.9. No browser flows ran locally;
+the `Kvitbit E2E` dispatch covers them.
 
 At `a251bafc` (#413), visual feedback screenshots render the cloned page in
 a window-sized SVG and crop with `drawImage`'s source rect, and lay out the

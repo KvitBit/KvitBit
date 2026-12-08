@@ -6,6 +6,7 @@ import {
   ContactDefaults,
   type ContactView,
   EmailTexts,
+  ExpenseId,
   type ExpenseSummary,
   type ExpenseView,
   IsoDate,
@@ -16,6 +17,7 @@ import {
   type ReportKind,
   type ReportView,
   type VatTreatment,
+  WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -24,14 +26,12 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as HttpClientError from "effect/http/HttpClientError";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type Failure, failureFromUnknown } from "../../app/api";
-import { browserOrigin, downloadFile, fetchBrowserOk } from "../../app/browser";
+import { type Failure, failureFromUnknown, request } from "../../app/api";
+import { downloadFile } from "../../app/browser";
 import { copy, type Translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import type { BadgeTone } from "../../ui/kit.etsx";
@@ -1225,31 +1225,25 @@ export const toDomainContactDefaults = (defaults: ContactDefaultsRecord): Contac
 
 // --- Browser side-effect Commands (zero DOM access in update/view) -------------------------------
 
+/** `siteOk` fails a 404 as `Unexpected` carrying the status. */
+const isNotFound = Schema.is(Schema.TaggedStruct("Unexpected", { status: Schema.Literal(404) }));
+
 /** Downloads a same-origin report or expense attachment. */
 export const downloadUrl = <M1, M2>({
   path,
   filename,
-  body,
   onSuccess,
   onFailure,
 }: {
-  readonly path: string;
+  readonly path: `/${string}`;
   readonly filename?: string | undefined;
-  /** A JSON request body: the download is then a POST. */
-  readonly body?: unknown;
   readonly onSuccess: () => M1;
   readonly onFailure: (failure: Failure, missing: boolean) => M2;
 }) =>
-  downloadFile({ path, filename, body }).pipe(
+  downloadFile({ path, filename }).pipe(
     Effect.match({
       onSuccess,
-      onFailure: (error) =>
-        onFailure(
-          failureFromUnknown(error),
-          HttpClientError.isHttpClientError(error) &&
-            error.reason._tag === "StatusCodeError" &&
-            error.reason.response.status === 404,
-        ),
+      onFailure: (error) => onFailure(failureFromUnknown(error), isNotFound(error)),
     }),
   );
 
@@ -1267,19 +1261,21 @@ export const uploadAttachment = <M1, M2>({
   readonly onSuccess: (attachment: ExpenseAttachmentRecord) => M1;
   readonly onFailure: (failure: Failure) => M2;
 }) =>
-  Effect.suspend(() => {
-    const form = new FormData();
-    form.append("file", file, file.name);
-    const path = `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/expenses/${encodeURIComponent(expenseId)}/attachments`;
-    const request = HttpClientRequest.post(`${browserOrigin()}${path}`).pipe(
-      HttpClientRequest.bodyFormData(form),
-    );
-    return fetchBrowserOk(request).pipe(
-      Effect.flatMap((response) => response.json),
-      Effect.map(normalizeAttachment),
-      Effect.match({ onSuccess, onFailure: (error) => onFailure(failureFromUnknown(error)) }),
-    );
-  });
+  request(
+    (client) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return client.expenses.attach({
+        params: {
+          workspaceId: WorkspaceId.make(workspaceId),
+          expenseId: ExpenseId.make(expenseId),
+        },
+        payload: form,
+      });
+    },
+    (view): M1 | M2 => Fn.pipe(view, normalizeAttachment, onSuccess),
+    (failure): M1 | M2 => onFailure(failure),
+  );
 
 /** Read an optional number from a string input for `Option.fromNullishOr`. */
 export const optInt = (raw: string): Option.Option<number> => {
