@@ -268,7 +268,7 @@ const expected = {
     pl: [
       "Filip Kalný zaprasza Państwa do przestrzeni Ateliér Kalný s.r.o.",
       [
-        "w roli Członek (wystawianie dokumentów, wydatki, kontakty)",
+        "z rolą Członek (wystawianie dokumentów, wydatki, kontakty)",
         nb("jest ważne przez 7_dni (do 30.11.2026)"),
       ],
     ],
@@ -345,7 +345,7 @@ const expected = {
         "Надсилаємо рахунок № 2026-0042",
         "У додатку надсилаємо рахунок 2026-0042.",
         nb("Сума до сплати: 58_100,00_CZK"),
-        "Строк оплати: 16.11.2026",
+        "Термін оплати: 16.11.2026",
         "Варіабельний символ: 20260042",
         "Переглянути рахунок і QR-код:",
       ],
@@ -401,7 +401,7 @@ const expected = {
     vi: [
       nb("Nhắc thanh toán hóa đơn 2026-0042 (quá hạn 10_ngày)"),
       [
-        nb("[quá hạn 10_ngày]"),
+        nb("[Quá hạn 10_ngày]"),
         "(hạn thanh toán 16/11/2026)",
         nb("Số tiền còn phải thanh toán: 58.100,00_CZK"),
       ],
@@ -566,7 +566,7 @@ const CUSTOM_MESSAGE_HTML = /Line one [^<]*<br>Line two<\/p><p[^>]*>Second parag
 const HEADER_LINE_BREAK = /[\r\n]/;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const WRAPPED_EMAIL = /word-break:break-all;">a{60}@example\.com/;
-const INVOICE_WORDING = /faktur|invoice/i;
+const INVOICE_WORDING = /fakt[uú]r|invoice|рахун|hóa đơn/i;
 
 describe("renderEmail: every template in every Locale", () => {
   for (const [name, template] of Rec.toEntries(fixtures)) {

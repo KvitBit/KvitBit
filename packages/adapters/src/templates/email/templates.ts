@@ -313,7 +313,7 @@ const COMMON: Localized<CommonCopy> = {
     reviewSecurity: "Перевірити безпеку облікового запису",
     ifNotYouSecure: "Якщо це були не Ви, захистіть свій обліковий запис.",
     companyId: "IČO",
-    dueDate: "Строк оплати",
+    dueDate: "Термін оплати",
     variableSymbol: "Варіабельний символ",
     bankAccount: "Банківський рахунок",
   },
@@ -1002,7 +1002,7 @@ const INVITATION: Localized<InvitationCopy> = {
       strong(i),
       " zaprasza Państwa do przestrzeni ",
       strong(ws),
-      " w roli ",
+      " z rolą ",
       ...roleParts(ROLE_COPY.pl[role]),
     ],
     button: "Przyjmij zaproszenie",
@@ -1187,8 +1187,10 @@ const deliverySummary = (
 };
 
 interface ReminderCopy {
-  /** Days past due, used as the pill and in the subject: "3 dny po splatnosti". */
+  /** Days past due in the subject: "3 dny po splatnosti". */
   readonly overdue: (days: string) => string;
+  /** The same phrase as a standalone label; differs only where it starts with a word (vi). */
+  readonly pill: (days: string) => string;
   readonly subject: (kind: KindCopy, number: string, overdue: string) => string;
   readonly preheader: (amount: string) => string;
   readonly heading: (kind: KindCopy, number: string) => string;
@@ -1200,6 +1202,7 @@ interface ReminderCopy {
 const REMINDER: Localized<ReminderCopy> = {
   cs: {
     overdue: (d) => `${d} po splatnosti`,
+    pill: (d) => `${d} po splatnosti`,
     subject: (k, n, o) => `Připomínka splatnosti ${k.of} ${n} (${o})`,
     preheader: (a) => `Zbývá uhradit ${a}.`,
     heading: (k, n) => `Připomínka úhrady ${k.of} ${n}`,
@@ -1210,6 +1213,7 @@ const REMINDER: Localized<ReminderCopy> = {
   },
   en: {
     overdue: (d) => `${d} overdue`,
+    pill: (d) => `${d} overdue`,
     subject: (k, n, o) => `Reminder: ${k.name} ${n} is ${o}`,
     preheader: (a) => `Amount overdue: ${a}.`,
     heading: (_, n) => `Payment reminder for ${n}`,
@@ -1218,6 +1222,7 @@ const REMINDER: Localized<ReminderCopy> = {
   },
   pl: {
     overdue: (d) => `${d} po terminie`,
+    pill: (d) => `${d} po terminie`,
     subject: (k, n, o) => `Przypomnienie o płatności ${k.of} ${n} (${o})`,
     preheader: (a) => `Pozostało do zapłaty: ${a}.`,
     heading: (k, n) => `Przypomnienie o zapłacie ${k.of} ${n}`,
@@ -1226,6 +1231,7 @@ const REMINDER: Localized<ReminderCopy> = {
   },
   sk: {
     overdue: (d) => `${d} po splatnosti`,
+    pill: (d) => `${d} po splatnosti`,
     subject: (k, n, o) => `Pripomienka splatnosti ${k.of} ${n} (${o})`,
     preheader: (a) => `Zostáva uhradiť ${a}.`,
     heading: (k, n) => `Pripomienka úhrady ${k.of} ${n}`,
@@ -1234,6 +1240,7 @@ const REMINDER: Localized<ReminderCopy> = {
   },
   uk: {
     overdue: (d) => `${d} прострочення`,
+    pill: (d) => `${d} прострочення`,
     subject: (k, n, o) => `Нагадування про оплату ${k.of} ${n} (${o})`,
     preheader: (a) => `Залишилося сплатити ${a}.`,
     heading: (k, n) => `Нагадування про оплату ${k.of} ${n}`,
@@ -1242,6 +1249,7 @@ const REMINDER: Localized<ReminderCopy> = {
   },
   vi: {
     overdue: (d) => `quá hạn ${d}`,
+    pill: (d) => `Quá hạn ${d}`,
     subject: (k, n, o) => `Nhắc thanh toán ${k.of} ${n} (${o})`,
     preheader: (a) => `Số tiền còn phải thanh toán: ${a}.`,
     heading: (k, n) => `Nhắc thanh toán ${k.of} ${n}`,
@@ -1254,7 +1262,8 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
   const kind = KIND_COPY[locale][t.documentKind];
   const copy = REMINDER[locale];
   const amount = formatMoney(t.amountDue, locale);
-  const overdue = copy.overdue(formatDays(locale)(t.daysOverdue));
+  const days = formatDays(locale)(t.daysOverdue);
+  const overdue = copy.overdue(days);
   const due = formatDate(t.dueDate, locale);
   const { beforeNumber, afterNumber } = defaultReminderEmailMessage(locale)({ of: kind.of, due });
   const defaultMessage = p(
@@ -1270,7 +1279,7 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
     subject: nonBlank(t.subject) ?? copy.subject(kind, t.documentNumber, overdue),
     preheader: copy.preheader(amount),
     blocks: [
-      { _tag: "Pill", tone: "warn", text: overdue },
+      { _tag: "Pill", tone: "warn", text: copy.pill(days) },
       h(copy.heading(kind, t.documentNumber)),
       ...(nonBlank(t.message) === undefined ? [defaultMessage] : messageBlocks(t.message ?? "")),
       {
@@ -1545,7 +1554,7 @@ const NEEDS_ATTENTION: Localized<NeedsAttentionCopy> = {
     ],
     reason: "Причина помилки",
     button: "Виправити в Kvitbit",
-    footer: (ws) => `Надіслано Kvitbit власникам і адміністраторам простору ${ws}`,
+    footer: (ws) => `Надіслано через Kvitbit власникам і адміністраторам простору ${ws}`,
   },
   vi: {
     subject: (ws) => `Cần xử lý: lập chứng từ định kỳ không thành công (${ws})`,
