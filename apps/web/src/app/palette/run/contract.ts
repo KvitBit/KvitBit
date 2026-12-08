@@ -42,6 +42,7 @@ export interface RunRequest {
   /** Parameter-step values by `ParamSpec.name`, trimmed; an optional one left blank is `""`. */
   readonly params: Readonly<Record<string, string>>;
   readonly workspace: RunWorkspace | null;
+  /** The signed-in user; `null` signed out. */
   readonly userId: UserId | null;
   /** The page the palette opened on (a share link's token, a CLI code). */
   readonly route: ViewModels.Route;

@@ -20,8 +20,9 @@ import {
   searchRemote,
 } from "../../src/app/palette/commands";
 import { paletteRows, subjectTitle } from "../../src/app/palette/rows";
-import { done, failed, type RunOutcome } from "../../src/app/palette/run/contract";
+import { done, failed, type RunOutcome, SHELL_COMMANDS } from "../../src/app/palette/run/contract";
 import type { PaletteKey, PaletteSnapshot } from "../../src/app/palette/schema";
+import { shellRun } from "../../src/app/palette/update";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
 import { BrowserRoutes, href } from "../../src/app/routing";
@@ -529,6 +530,17 @@ describe("execution", () => {
     const result = press("Enter")(asking);
     expect(result.model.palette.open).toBe(false);
     expect(Arr.some(navigations(result.commands), Str.startsWith("/w/jana-osvc"))).toBe(true);
+  });
+
+  test("every shell command is handled by the shell, never by a runner", () => {
+    const model = opened(WS_PATH);
+    const unhandled = Arr.filter(
+      Arr.fromIterable(SHELL_COMMANDS),
+      (id) => id !== "workspace.switch" && shellRun({ model, id }) === null,
+    );
+    expect(unhandled).toEqual([]);
+    // The Workspace switch is a parameter step that navigates (see the switching test).
+    expect(SHELL_COMMANDS.has("workspace.switch")).toBe(true);
   });
 
   test("feedback is refused in the palette when the account has it turned off", () => {

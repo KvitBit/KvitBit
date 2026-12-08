@@ -259,7 +259,14 @@ const feedback = (model: Model): PaletteReturn => {
   return { ...closed, commands: [...(closed.commands ?? []), openFeedback] };
 };
 
-const shellRun = (model: Model, id: CommandId): PaletteReturn | null => {
+/** What the shell does for `id` itself; `null` for a runner's command. */
+export const shellRun = ({
+  model,
+  id,
+}: {
+  readonly model: Model;
+  readonly id: CommandId;
+}): PaletteReturn | null => {
   if (id === "account.signOut") return closeWith(model, [Message.ClickedSignOut()]);
   if (id === "help.feedback") return feedback(model);
   if (id === "notifications.open")
@@ -274,7 +281,7 @@ const execute = (
   subject: Subject | null,
   values: Readonly<Record<string, string>>,
 ): PaletteReturn => {
-  const handled = shellRun(model, id);
+  const handled = shellRun({ model, id });
   const runSeq = model.palette.runSeq + 1;
   const result: PaletteReturn = handled ?? {
     model: withPalette(model, {
