@@ -426,7 +426,7 @@ const text = copy({
     payAmount: "Số tiền",
     payNote: "Ghi chú",
     payTaxDoc: "Chứng từ thuế",
-    templatesSub: "Hóa đơn dùng lại và lịch phát hành định kỳ tự động",
+    templatesSub: "Hóa đơn mẫu tái sử dụng và lịch phát hành định kỳ tự động",
     tplTabTemplate: "Mẫu",
     tplTabSchedule: "Lịch định kỳ",
     tplTabRuns: "Lịch sử",
