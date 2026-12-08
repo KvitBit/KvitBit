@@ -343,20 +343,20 @@ function AresLookupCard({
           keyboardType="number-pad"
           error={fieldErrorText(errorState, ["ico"], i18n)}
           onChangeText={onChange}
+          action={
+            editable ? (
+              <Button
+                testID="ares-refresh-button"
+                kind="tonal"
+                icon={RefreshCw}
+                label={t("settings.issuingEntity.refreshAres")}
+                busy={ares.state._tag === "LookingUp"}
+                disabled={Str.trim(ico) === ""}
+                onPress={ares.lookup}
+              />
+            ) : undefined
+          }
         />
-        {editable && (
-          <View className="flex-row flex-wrap items-center gap-2">
-            <Button
-              testID="ares-refresh-button"
-              kind="tonal"
-              icon={RefreshCw}
-              label={t("settings.issuingEntity.refreshAres")}
-              busy={ares.state._tag === "LookingUp"}
-              disabled={Str.trim(ico) === ""}
-              onPress={ares.lookup}
-            />
-          </View>
-        )}
 
         <AresLookupFeedback ares={ares.state} onApply={ares.apply} onCancel={ares.reset} />
       </Card>

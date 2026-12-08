@@ -206,6 +206,7 @@ function TextField(props: {
   readonly supporting?: string;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
+  readonly action?: ReactNode;
   readonly testID?: string;
   readonly placeholder?: string;
 }) {
@@ -220,6 +221,7 @@ function TextField(props: {
         onChange={(e) => props.onChangeText(e.target.value)}
       />
       {props.trailing}
+      {props.action}
       {(props.error ?? "") !== "" && <span>{props.error}</span>}
       {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
     </div>
