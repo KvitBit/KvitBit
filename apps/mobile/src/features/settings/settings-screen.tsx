@@ -65,7 +65,14 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
         back={() => navigate({ _tag: "More", ws: workspace.slug }, { replace: true })}
       >
         <EmptyState
-          title={local({ cs: "Sekce nastavení nenalezena", en: "Settings section not found" })}
+          title={local({
+            cs: "Sekce nastavení nenalezena",
+            en: "Settings section not found",
+            pl: "Nie znaleziono sekcji ustawień",
+            sk: "Sekcia nastavení sa nenašla",
+            uk: "Розділ налаштувань не знайдено",
+            vi: "Không tìm thấy mục cài đặt",
+          })}
           action={{
             label: t("common.action.back"),
             onPress: () => navigate({ _tag: "More", ws: workspace.slug }, { replace: true }),

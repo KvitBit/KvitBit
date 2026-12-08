@@ -114,6 +114,10 @@ function SignUpFormBody({
             {local({
               cs: "Po potvrzení e-mailu si vytvoříte přístupový klíč.",
               en: "Confirm your email to set up a passkey.",
+              pl: "Po potwierdzeniu adresu e-mail utworzysz klucz dostępu.",
+              sk: "Po potvrdení e-mailu si vytvoríte prístupový kľúč.",
+              uk: "Після підтвердження email-адреси ви створите ключ доступу.",
+              vi: "Xác nhận email để thiết lập khóa truy cập.",
             })}
           </Text>
         )}

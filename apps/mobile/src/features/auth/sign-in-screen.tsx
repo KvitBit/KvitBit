@@ -232,6 +232,10 @@ function useSignInForm(props: SignInScreenProps) {
 const SIGN_IN_SUBTITLE = {
   en: "Invoicing, VAT recaps, and accounting exports in one workspace.",
   cs: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
+  pl: "Fakturowanie, zestawienia VAT i eksporty księgowe w jednym miejscu.",
+  sk: "Fakturácia, prehľady DPH a účtovné exporty na jednom mieste.",
+  uk: "Рахунки, звіти з ПДВ і бухгалтерські експорти в одному місці.",
+  vi: "Lập hóa đơn, báo cáo thuế GTGT và xuất dữ liệu kế toán ở cùng một nơi.",
 } as const;
 
 function buildSignInMethods({

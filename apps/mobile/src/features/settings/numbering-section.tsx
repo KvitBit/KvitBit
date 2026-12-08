@@ -276,6 +276,10 @@ function NumberingSeriesEditor({
               ? local({
                   cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
                   en: "Pattern must include at least one N token for the counter.",
+                  pl: "Wzorzec musi zawierać co najmniej jeden znak N dla licznika.",
+                  sk: "Formát musí obsahovať aspoň jeden znak N pre počítadlo.",
+                  uk: "Шаблон номера має містити принаймні один символ N для лічильника.",
+                  vi: "Mẫu số phải chứa ít nhất một ký tự N cho bộ đếm.",
                 })
               : fieldErrorText(errorState, ["pattern"], i18n)
           }
@@ -297,7 +301,14 @@ function NumberingSeriesEditor({
           ))}
         </View>
         <TextField
-          label={local({ cs: "Další číslo", en: "Next number" })}
+          label={local({
+            cs: "Další číslo",
+            en: "Next number",
+            pl: "Następny numer",
+            sk: "Ďalšie číslo",
+            uk: "Наступний номер",
+            vi: "Số tiếp theo",
+          })}
           value={draft.nextNumber}
           keyboardType="number-pad"
           error={fieldErrorText(errorState, ["nextNumber"], i18n)}
