@@ -1419,7 +1419,7 @@ describe("static architecture invariants", () => {
     const includes = Schema.String.pipe(Schema.Array, Schema.optional);
     const BiomeGuards = Schema.Struct({
       plugins: Schema.Array(Schema.Unknown),
-      overrides: Schema.Array(Schema.Struct({ includes })),
+      overrides: Schema.Array(Schema.Struct({ includes, linter: Schema.optional(Schema.Unknown) })),
     });
     const config = await Effect.runPromise(
       Schema.decodeUnknownEffect(BiomeGuards)(
@@ -1452,6 +1452,42 @@ describe("static architecture invariants", () => {
       Arr.some(globs ?? [], Str.startsWith("!apps/web/src/")),
     );
     expect(guarded.length).toBe(1);
+    // Biome replaces rule options per override, so each apps/web override repeats the core bans.
+    const ImportBans = Schema.Struct({
+      rules: Schema.Struct({
+        style: Schema.Struct({
+          noRestrictedImports: Schema.Struct({
+            options: Schema.Struct({
+              paths: Schema.Record(Schema.String, Schema.String),
+              patterns: Schema.Array(Schema.Struct({ group: Schema.Array(Schema.String) })),
+            }),
+          }),
+        }),
+      }),
+    });
+    const decodeBans = Schema.decodeUnknownOption(ImportBans);
+    const bans = (globs: ReadonlyArray<string>) =>
+      Arr.getSomes(
+        Arr.map(
+          Arr.filter(config.overrides, ({ includes: own }) =>
+            Arr.some(own ?? [], (glob) => Arr.contains(globs, glob)),
+          ),
+          ({ linter }) => decodeBans(linter),
+        ),
+      );
+    const coreGroup = Arr.head(bans(["apps/**"])).pipe(
+      Option.flatMap(({ rules }) => Arr.head(rules.style.noRestrictedImports.options.patterns)),
+      Option.map(({ group }) => group),
+      Option.getOrElse((): ReadonlyArray<string> => []),
+    );
+    const webBans = bans(["apps/web/src/**", "apps/web/src/{page,ui,webmcp}/**"]);
+    expect(coreGroup.length).toBeGreaterThan(0);
+    expect(webBans.length).toBe(3);
+    for (const { rules } of webBans) {
+      const { paths, patterns } = rules.style.noRestrictedImports.options;
+      expect(paths["@kvitbit/core/runtime"]).toBeDefined();
+      expect(Arr.map(patterns, ({ group }) => group)).toContainEqual(coreGroup);
+    }
     expect(sorted(Arr.flatMap(guarded, ({ includes: globs }) => exclusions(globs)))).toEqual(
       sorted(transportAllowlist),
     );
