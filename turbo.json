@@ -286,6 +286,17 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/*.tla",
+        "formal/local-outbox/*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:imports": {
       "inputs": [
         "formal/run-formal.ts",
@@ -346,6 +357,18 @@
       ],
       "outputs": []
     },
+    "//#formal:replay:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/**",
+        "packages/ui-port/src/**",
+        "packages/ui-port/test/local/support.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:tlc:release": {
       "inputs": [
         "formal/manifest.json",
@@ -397,12 +420,14 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:tlc:numbering",
         "//#formal:tlc:idempotency",
+        "//#formal:tlc:local-outbox",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
-        "//#formal:replay:idempotency"
+        "//#formal:replay:idempotency",
+        "//#formal:replay:local-outbox"
       ],
       "cache": false
     },
@@ -450,6 +475,17 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:local-outbox": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/*.tla",
+        "formal/local-outbox/*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide": {
       "dependsOn": [
         "//#formal:selftest",
@@ -463,12 +499,14 @@
         "//#formal:tlc:outbox-alerts-quiet",
         "//#formal:wide:numbering",
         "//#formal:wide:idempotency",
+        "//#formal:wide:local-outbox",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
         "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
-        "//#formal:replay:idempotency"
+        "//#formal:replay:idempotency",
+        "//#formal:replay:local-outbox"
       ],
       "cache": false
     },

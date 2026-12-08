@@ -8,16 +8,20 @@
  * model values, tuples, sets and records (functions over strings print as records too).
  */
 
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 
-import { CACHE_DIR, ensureToolchain, ToolchainServicesLive } from "../toolchain/toolchain";
+import { CACHE_DIR, ensureToolchain } from "../toolchain/toolchain";
 
 export type TlaValue =
   | { readonly _tag: "Int"; readonly value: number }
@@ -76,7 +80,7 @@ const parseRecord = (c: Cursor): TlaValue => {
   while (peek(c) !== "]" && peek(c) !== "") {
     const raw = take(c);
     take(c); // |->
-    fields.set(raw.startsWith('"') ? raw.slice(1, -1) : raw, parseValue(c));
+    fields.set(Str.startsWith('"')(raw) ? Str.slice(1, -1)(raw) : raw, parseValue(c));
     if (peek(c) === ",") take(c);
   }
   take(c);
@@ -85,7 +89,7 @@ const parseRecord = (c: Cursor): TlaValue => {
 
 const parseAtom = (token: string): TlaValue => {
   if (token === "TRUE" || token === "FALSE") return { _tag: "Bool", value: token === "TRUE" };
-  if (token.startsWith('"')) return { _tag: "Str", value: token.slice(1, -1) };
+  if (Str.startsWith('"')(token)) return { _tag: "Str", value: Str.slice(1, -1)(token) };
   if (INTEGER.test(token)) return { _tag: "Int", value: Number(token) };
   return { _tag: "Model", value: token };
 };
@@ -106,21 +110,21 @@ export const parseTla = (source: string): TlaValue =>
 const entries = (lines: ReadonlyArray<string>): ReadonlyMap<string, TlaValue> => {
   const joined: Array<string> = [];
   for (const line of lines) {
-    if (line.startsWith("/\\ ")) joined.push(line.slice(3));
-    else if (joined.length > 0) joined[joined.length - 1] += ` ${line.trim()}`;
+    if (Str.startsWith("/\\ ")(line)) joined.push(Str.slice(3)(line));
+    else if (joined.length > 0) joined[joined.length - 1] += ` ${Str.trim(line)}`;
   }
   const vars = new Map<string, TlaValue>();
   for (const entry of joined) {
-    const eq = entry.indexOf(" = ");
-    vars.set(entry.slice(0, eq).trim(), parseTla(entry.slice(eq + 3)));
+    const eq = Option.getOrElse(Str.indexOf(" = ")(entry), () => entry.length);
+    vars.set(Str.trim(Str.slice(0, eq)(entry)), parseTla(Str.slice(eq + 3)(entry)));
   }
   return vars;
 };
 
 /** Splits TLC's "The behavior up to this point is" block into states. */
 export const parseTrace = (output: string): ReadonlyArray<TraceState> => {
-  const start = output.indexOf(TRACE_START);
-  if (start < 0) return [];
+  const start = Str.indexOf(TRACE_START)(output);
+  if (Option.isNone(start)) return [];
   const states: Array<TraceState> = [];
   let label: string | null = null;
   let lines: Array<string> = [];
@@ -129,12 +133,12 @@ export const parseTrace = (output: string): ReadonlyArray<TraceState> => {
     label = null;
     lines = [];
   };
-  for (const line of output.slice(start + TRACE_START.length).split("\n")) {
+  for (const line of Str.split("\n")(Str.slice(start.value + TRACE_START.length)(output))) {
     const header = STATE_HEADER.exec(line);
     if (header?.[1] !== undefined) {
       flush();
       label = header[1];
-    } else if (line.trim() === "") flush();
+    } else if (Str.trim(line) === "") flush();
     else lines.push(line);
   }
   flush();
@@ -157,66 +161,78 @@ const runTlc = Effect.fn("Formal.witnessTlc")(function* (
  * Runs TLC on `spec` with `config` plus the invariant `invariant` (a negated witness), and
  * returns the trace to the first state that violates it. Fails when TLC finds no such state.
  */
-export const witnessTrace = Effect.fn("Formal.witnessTrace")(
-  function* (spec: string, config: string, invariant: string) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const tools = yield* ensureToolchain();
-    const name = path.basename(spec);
-    const key = `${path.basename(spec, ".tla")}-${invariant}.${process.pid}`;
-    // TLC 1.7.4 reads -config relative to the spec's directory, so both go into one work dir,
-    // apart from the metadir whose parent -cleanup empties.
-    const dirs = {
-      work: path.join(CACHE_DIR, "witness", key),
-      meta: path.join(CACHE_DIR, "tlc", key),
-      tmp: path.join(CACHE_DIR, "tmp", key),
-    };
-    const clear = Effect.forEach(Object.values(dirs), (dir) =>
-      fs.remove(dir, { recursive: true, force: true }),
-    );
-    yield* clear;
-    yield* fs.makeDirectory(dirs.work, { recursive: true });
-    yield* fs.makeDirectory(dirs.tmp, { recursive: true });
-    yield* fs.copyFile(spec, path.join(dirs.work, name));
-    const base = yield* fs.readFileString(config);
-    yield* fs.writeFileString(
-      path.join(dirs.work, "witness.cfg"),
-      `${base}\nINVARIANT ${invariant}\n`,
-    );
-    const output = yield* runTlc(
-      tools.java,
-      [
-        "-XX:+UseParallelGC",
-        `-Djava.io.tmpdir=${dirs.tmp}`,
-        "-cp",
-        tools.jar,
-        "tlc2.TLC",
-        "-workers",
-        "1",
-        "-fp",
-        "0",
-        "-cleanup",
-        "-metadir",
-        dirs.meta,
-        "-config",
-        "witness.cfg",
-        name,
-      ],
-      dirs.work,
-    );
-    yield* clear;
-    if (!output.includes(`Error: Invariant ${invariant} is violated`))
-      return yield* TraceError.make({
-        message: `TLC reached no witness for ${invariant}:\n${output.slice(-1500)}`,
-      });
-    return parseTrace(output);
-  },
-  (effect) => Effect.provide(effect, ToolchainServicesLive),
-);
+export const witnessTrace = Effect.fn("Formal.witnessTrace")(function* (
+  spec: string,
+  config: string,
+  invariant: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const tools = yield* ensureToolchain();
+  const name = path.basename(spec);
+  const key = `${path.basename(spec, ".tla")}-${invariant}.${process.pid}`;
+  // TLC 1.7.4 reads -config relative to the spec's directory, so both go into one work dir,
+  // apart from the metadir whose parent -cleanup empties.
+  const dirs = {
+    work: path.join(CACHE_DIR, "witness", key),
+    meta: path.join(CACHE_DIR, "tlc", key),
+    tmp: path.join(CACHE_DIR, "tmp", key),
+  };
+  const clear = Effect.forEach(
+    [dirs.work, dirs.meta, dirs.tmp],
+    (dir) => fs.remove(dir, { recursive: true, force: true }),
+    { concurrency: 1, discard: true },
+  );
+  yield* clear;
+  yield* fs.makeDirectory(dirs.work, { recursive: true });
+  yield* fs.makeDirectory(dirs.tmp, { recursive: true });
+  yield* fs.copyFile(spec, path.join(dirs.work, name));
+  // Symmetry reduction may print a permuted successor, so a witness trace runs without it.
+  const source = yield* fs.readFileString(config);
+  const base = Arr.join(
+    Arr.filter(Str.split(source, "\n"), (line) => !Str.startsWith("SYMMETRY")(line)),
+    "\n",
+  );
+  yield* fs.writeFileString(
+    path.join(dirs.work, "witness.cfg"),
+    `${base}\nINVARIANT ${invariant}\n`,
+  );
+  const output = yield* runTlc(
+    tools.java,
+    [
+      "-XX:+UseParallelGC",
+      `-Djava.io.tmpdir=${dirs.tmp}`,
+      "-cp",
+      tools.jar,
+      "tlc2.TLC",
+      "-workers",
+      "1",
+      "-fp",
+      "0",
+      "-cleanup",
+      "-metadir",
+      dirs.meta,
+      "-config",
+      "witness.cfg",
+      name,
+    ],
+    dirs.work,
+  );
+  yield* clear;
+  if (!Str.includes(`Error: Invariant ${invariant} is violated`)(output))
+    return yield* TraceError.make({
+      message: `TLC reached no witness for ${invariant}:\n${Str.slice(-1500)(output)}`,
+    });
+  return parseTrace(output);
+});
 
 /** A record field, or `undefined` when `value` is no record or lacks it (the replay then fails). */
-export const field = (value: TlaValue | undefined, name: string): TlaValue | undefined =>
-  value?._tag === "Rec" ? value.fields.get(name) : undefined;
+export const field: {
+  (name: string): (value: TlaValue | undefined) => TlaValue | undefined;
+  (value: TlaValue | undefined, name: string): TlaValue | undefined;
+} = Fn.dual(2, (value: TlaValue | undefined, name: string): TlaValue | undefined =>
+  value?._tag === "Rec" ? value.fields.get(name) : undefined,
+);
 
 /** An integer's value, or `undefined`. */
 export const int = (value: TlaValue | undefined): number | undefined =>

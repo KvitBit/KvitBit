@@ -2007,6 +2007,279 @@
       }
     },
     {
+      "id": "local-outbox.model",
+      "skill": "verify-local-outbox",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "ffa92321f",
+      "spec": "formal/local-outbox/LocalOutbox.tla",
+      "config": "formal/local-outbox/LocalOutbox.cfg",
+      "wideConfig": "formal/local-outbox/LocalOutbox_wide.cfg",
+      "mutants": [
+        {
+          "name": "heads-ignore-aggregate",
+          "config": "formal/local-outbox/LocalOutbox_mutant_heads_ignore_aggregate.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "FifoPerAggregate"
+          },
+          "description": "`heads` lets any due intent drain, so after a crash an intent leaves while an older one on its aggregate is undrained"
+        },
+        {
+          "name": "no-create-gate",
+          "config": "formal/local-outbox/LocalOutbox_mutant_no_create_gate.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "CreateBeforeEdit"
+          },
+          "description": "An edit of a pending create gets its own aggregate and `sendable` skips the target and revision checks, so the edit leaves before its create"
+        },
+        {
+          "name": "invent-chained-revision",
+          "config": "formal/local-outbox/LocalOutbox_mutant_invent_chained_revision.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoInventedRevision"
+          },
+          "description": "A chained update predicts its If-Match (cached revision + 1) instead of waiting for the confirmed reply"
+        },
+        {
+          "name": "fresh-key-on-retry",
+          "config": "formal/local-outbox/LocalOutbox_mutant_fresh_key_on_retry.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "CreateAtMostOnce"
+          },
+          "description": "`begin` mints a new request key on every retry, so a create whose reply was lost is created twice"
+        },
+        {
+          "name": "no-replay-cutoff",
+          "config": "formal/local-outbox/LocalOutbox_mutant_no_replay_cutoff.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoResendPastWindow"
+          },
+          "description": "`expire` and `sendable` ignore the 22 h window, so a create is resent after the server may have forgotten its key"
+        },
+        {
+          "name": "auto-rebase-on-412",
+          "config": "formal/local-outbox/LocalOutbox_mutant_auto_rebase_on_412.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "UpdateAtMostOnce"
+          },
+          "description": "A 412 requeues the update at the server's current revision instead of Stale, so a lost-reply retry applies twice"
+        },
+        {
+          "name": "guard-queued-only",
+          "config": "formal/local-outbox/LocalOutbox_mutant_guard_queued_only.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PendingSyncGuard"
+          },
+          "description": "The online-only guard counts only queued and in-flight intents, so a call runs past a Stale or Blocked edit"
+        },
+        {
+          "name": "drain-without-lock",
+          "config": "formal/local-outbox/LocalOutbox_mutant_drain_without_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "MutualExclusion"
+          },
+          "description": "Draining does not take the scope's Web Lock, so two tabs drain one outbox"
+        },
+        {
+          "name": "queue-without-locks",
+          "config": "formal/local-outbox/LocalOutbox_mutant_queue_without_locks.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoQueueWithoutLocks"
+          },
+          "description": "Writes are persisted even without Web Locks, where no drainer can ever send them"
+        },
+        {
+          "name": "resolve-requeues-orphans",
+          "config": "formal/local-outbox/LocalOutbox_mutant_resolve_requeues_orphans.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "OrphanEditsNeedUser"
+          },
+          "description": "`resolve` requeues an edit of a discarded create, which then sits Queued for a target it can never get (fixed in ffa92321f)"
+        }
+      ],
+      "timeoutSeconds": 240,
+      "wideTimeoutSeconds": 1800,
+      "coveredFiles": [
+        {
+          "path": "packages/ui-port/src/local/outbox.ts",
+          "sha256": "cf99cadb12cacea2004e4635f503180aecb8cc41fec29c1fcb045b878858ae86"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/drain.ts",
+          "sha256": "d23cdf3274e0ef89b3a6746da58fe5485f06b33b13a8d196b3b05c300a098e9a"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/writes.ts",
+          "sha256": "e7052baa4c5401b4e7bcb482eac6c8cfad03e4d3ff98c92d739e42b1604191b9"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/intents.ts",
+          "sha256": "ed8b44b7fc71f032b18f91fbeb390ff00c1f2b15a61a3ddfe63d3aa614a11507"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox.tla",
+          "sha256": "30cae89ac3c976f44c2b68122c1aaead9a18b2095e0c871ac0962dbf735b0e1e"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox.cfg",
+          "sha256": "0abb37dab65f60ea9e78b83414aecc5b9b525ef4a7f744ab5cc27c7d8d4abdba"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_wide.cfg",
+          "sha256": "4ec8063521db1bb6805ba6de79e807d591a1400cf61d7034e1933a8381c3b3d2"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_heads_ignore_aggregate.cfg",
+          "sha256": "46197ef426695422fd13b713142fe07d83c7363927e782839e632d882a2d4c81"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_no_create_gate.cfg",
+          "sha256": "52a6394821eb07baededad194b0814d670946bac3e9d6916030d3654b8e66193"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_invent_chained_revision.cfg",
+          "sha256": "737632ea938726375828e953c899f31c2b1e9e5030066a95bcab799f9131e981"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_fresh_key_on_retry.cfg",
+          "sha256": "79ee5b554473751e36337da41b09dae29535395d76c6ec99dbbb56bb89f5f5ca"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_no_replay_cutoff.cfg",
+          "sha256": "b5f2f09f015b923a749707358d456ef81d4752fac1c62a4c8581955db011ff1f"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_auto_rebase_on_412.cfg",
+          "sha256": "e91a9a4ac63b27ff0e1756a3de5b547258ab2085c8a38ab37bb8fe1def7f1d1b"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_guard_queued_only.cfg",
+          "sha256": "74d5092a54c246966abd91110bf513490867f8194ef3b2f42e0d7dabc94ed078"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_drain_without_lock.cfg",
+          "sha256": "032f6e14f66adb701c0b71dc7b39d6d47ffa65203e6e3f56379e5c9bebfc96d3"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_queue_without_locks.cfg",
+          "sha256": "89790f4b3c20a1c87ff5ccc56af664d105964294f2d61cd9ad1456f6764ad84c"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox_mutant_resolve_requeues_orphans.cfg",
+          "sha256": "642500ee976a402c656c04725d8f881a3b8eeff51f06a6ad15b6e8b328a4f5be"
+        }
+      ],
+      "guardedSymbols": [
+        "OutboxReducer (admit, enqueue, heads, begin, expire, recover, settle, discard, resolve)",
+        "REPLAY_WINDOW_MS",
+        "Drainer.drainScope (drainHeld, step, runEffect, fetchCurrent)",
+        "Writes.write (enqueueIntent, sendDirect)",
+        "Intents.guard",
+        "Intents.resolve",
+        "Intents.discard"
+      ],
+      "bounds": "Tabs {a, b} under symmetry; 4 scripted intents (create of Contact n, an edit of n behind it, two chained edits of Contact e from revision 1); Web Locks present or absent; ticks 0..2 of 11 h; at most 1 fault (lost reply, 422, foreign edit, clock set back), 1 crash, 1 user step (discard, resolve, online-only call). 356,608 distinct states, depth 33. Wide: ticks 0..3, 2 user steps, 3,943,673 distinct states, depth 38",
+      "assumptions": [
+        "One user and one Workspace scope, two tabs of one origin sharing one IndexedDB outbox and one Web Lock name; the online-only call stands for every `online: true` endpoint",
+        "Each outbox transaction (enqueue, recover+expire, pick+begin, settle, discard, resolve) is one atomic step, as IndexedDB readwrite transactions are; the memory adapter's read-modify-write updateOutbox is not modelled as interleavable",
+        "The PendingSync guard's outbox read and the online call's server effect are one step; the 412 settle and its fetch-current re-read are one step",
+        "Time moves in 11 h ticks and only with nothing on the wire (the 30 s send timeout); the 22 h window is 2 ticks and the server keeps request keys 24 h",
+        "Session loss (401, NeedsSignIn), the change feed and cache resync are out of this model; the LocalCache model covers them"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "local-outbox.replay",
+      "skill": "verify-local-outbox",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "ffa92321f",
+      "replay": ["formal/local-outbox/localOutbox.replay.test.ts"],
+      "timeoutSeconds": 300,
+      "coveredFiles": [
+        {
+          "path": "packages/ui-port/src/local/outbox.ts",
+          "sha256": "cf99cadb12cacea2004e4635f503180aecb8cc41fec29c1fcb045b878858ae86"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/drain.ts",
+          "sha256": "d23cdf3274e0ef89b3a6746da58fe5485f06b33b13a8d196b3b05c300a098e9a"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/writes.ts",
+          "sha256": "e7052baa4c5401b4e7bcb482eac6c8cfad03e4d3ff98c92d739e42b1604191b9"
+        },
+        {
+          "path": "packages/ui-port/src/local/engine/intents.ts",
+          "sha256": "ed8b44b7fc71f032b18f91fbeb390ff00c1f2b15a61a3ddfe63d3aa614a11507"
+        },
+        {
+          "path": "packages/ui-port/src/local/memory.ts",
+          "sha256": "f5c7ce1ef9b5c793d5e224ee996357febdd14d8ccd114dbc52cc59bc0cde9524"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox.tla",
+          "sha256": "30cae89ac3c976f44c2b68122c1aaead9a18b2095e0c871ac0962dbf735b0e1e"
+        },
+        {
+          "path": "formal/local-outbox/LocalOutbox.cfg",
+          "sha256": "0abb37dab65f60ea9e78b83414aecc5b9b525ef4a7f744ab5cc27c7d8d4abdba"
+        },
+        {
+          "path": "formal/local-outbox/localOutbox.replay.test.ts",
+          "sha256": "2d7f9c00b04933d756ecc1092fdcda09647f5c7b05883f1666207a8afc052ca5"
+        },
+        {
+          "path": "formal/local-outbox/tlcTrace.testkit.ts",
+          "sha256": "4be70cedbf64dc1bdfd6d998a64ccbdd8c368d3b11717b4791a30c44e886e82c"
+        }
+      ],
+      "guardedSymbols": [
+        "OutboxReducer (admit, enqueue, heads, begin, expire, recover, settle, discard, resolve)",
+        "REPLAY_WINDOW_MS",
+        "Drainer.drainScope (drainHeld, step, runEffect, fetchCurrent)",
+        "Writes.write (enqueueIntent, sendDirect)",
+        "Intents.guard",
+        "Intents.resolve",
+        "Intents.discard",
+        "LocalMemory (origin, tab, clock)"
+      ],
+      "bounds": "11 TLC-generated witness traces (shortest path to each W_* predicate under the base cfg) played step by step on the real LocalEngine with two in-memory tabs, comparing outbox rows, server revisions, cache revisions, per-intent create/apply counts, lock holders and the wire after every step: ChainedCreate, LostUpdateStale, CrashResend, Unconfirmed, UnconfirmedResent, GuardRefused, GuardStale, FollowerStale, BlockedCreateWindow, ForeignStale, NoLocks",
+      "assumptions": [
+        "One user and one Workspace scope, two tabs of one origin sharing one IndexedDB outbox and one Web Lock name; the online-only call stands for every `online: true` endpoint",
+        "Interleavings come from gating the scope's drain lock grant, every outbox transaction inside a drain and every send; a crash closes the tab's Effect scope, which interrupts its drain mid-send",
+        "The fake server implements rule C3 (24 h key claims) and rule C2 (If-Match) for Contacts only"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2",
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
       "id": "auth-policy.can",
       "skill": "verify-auth-policy",
       "tier": 1,
