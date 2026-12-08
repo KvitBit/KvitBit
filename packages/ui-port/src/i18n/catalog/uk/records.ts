@@ -15,7 +15,7 @@ export const records = {
   "templates.editor.dueInDays": "Термін оплати (днів)",
   "templates.schedule.title": "Розклад повторення",
   "templates.schedule.enable": "Повторювати автоматично",
-  "templates.schedule.every": "Повторювати кожні",
+  "templates.schedule.every": "Інтервал повторення",
   "templates.schedule.start": "Дата першого виставлення",
   "templates.schedule.end": "Дата завершення (необов’язково)",
   "templates.schedule.issueAs": "Виставляти як",
