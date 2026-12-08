@@ -1356,6 +1356,9 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       "Reset your password for Neon",
       "Your PostHog sign-in code: 123456",
       "One-time passcode for login",
+      "Verify your PostHog login",
+      "Confirm your GitHub sign-in",
+      "Login verification",
     ];
     const otherTransactionalSubjects = [
       "Welcome to Resend",
@@ -1368,6 +1371,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       "Payment failed for your KvitBit subscription",
       "[GitHub] Your organization spending limit is 90% reached",
       "Domain kvitbit.com expires in 14 days",
+      "Suspicious login spike detected",
     ];
 
     const verifySubject = async (
