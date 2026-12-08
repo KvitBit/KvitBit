@@ -2,11 +2,12 @@ import * as Arr from "effect/Array";
 import { Check, Search, X } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
+import { EDGE_TO_EDGE_MODAL, insetPadding } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -122,6 +123,15 @@ export function FilterChip(props: {
   );
 }
 
+/**
+ * A bottom sheet runs to the bottom edge and pads that inset inside itself; a dialog keeps 16dp
+ * inside every inset. Side insets narrow the backdrop, so a centred max-width sheet gets no extra.
+ */
+const backdropPadding = (insets: EdgeInsets, bottom: boolean) =>
+  bottom
+    ? insetPadding({ insets, base: 0, edges: ["top", "left", "right"] })
+    : insetPadding({ insets, base: 16 });
+
 /** Modal filter surface: a bottom sheet on phones, a centred dialog for wide pickers. */
 export function FilterSheet(props: {
   readonly visible: boolean;
@@ -144,10 +154,14 @@ export function FilterSheet(props: {
       visible={props.visible}
       animationType={bottom ? "slide" : "fade"}
       onRequestClose={props.onClose}
+      {...EDGE_TO_EDGE_MODAL}
     >
       <View
-        className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center p-4")}
-        style={{ backgroundColor: `${theme.colors.scrim}66` }}
+        className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center")}
+        style={{
+          backgroundColor: `${theme.colors.scrim}66`,
+          ...backdropPadding(insets, bottom),
+        }}
       >
         <Pressable
           accessible={false}

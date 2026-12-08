@@ -6,11 +6,13 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { act } from "react";
+import { act, type ReactElement } from "react";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clientRoot } from "../testing/client-root";
+import { find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { LocaleSelect } from "./locale-select";
-import { SearchableSelect } from "./searchable-select";
+import { SearchableSelect, SearchableSelectView } from "./searchable-select";
 
 const root = clientRoot();
 
@@ -74,6 +76,25 @@ const languageSelect = (value: Locale | null, log: string[], disabled = false) =
     />
   </TestProviders>
 );
+
+// Landscape iPhone with the Dynamic Island on one side; every edge differs to catch swaps.
+const INSETS = { top: 47, right: 59, bottom: 34, left: 44 };
+
+const withInsets = (node: ReactElement) => (
+  <TestProviders>
+    <SafeAreaInsetsContext.Provider value={INSETS}>{node}</SafeAreaInsetsContext.Provider>
+  </TestProviders>
+);
+
+interface ModalProps {
+  readonly statusBarTranslucent?: boolean;
+  readonly navigationBarTranslucent?: boolean;
+}
+
+interface ViewProps {
+  readonly testID?: string;
+  readonly style?: object;
+}
 
 describe("SearchableSelect interaction", () => {
   test("opens a Modal, filters, picks, and resets the filter on close", async () => {
@@ -145,5 +166,35 @@ describe("LocaleSelect interaction", () => {
     await root.render(languageSelect("cs", [], true));
     expect(hostProp(query('[testid="language"]'), "disabled")).toBe(true);
     await root.render(null);
+  });
+});
+
+describe("SearchableSelect safe area", () => {
+  test("the options dialog draws edge to edge and keeps 16dp inside every inset", () => {
+    const tree = hostTree(
+      <SearchableSelectView
+        label="Fruit"
+        value={null}
+        options={[{ value: "apple", label: "Apple" }]}
+        onChange={() => undefined}
+        open
+        query=""
+        onOpenChange={() => undefined}
+        onQueryChange={() => undefined}
+      />,
+      withInsets,
+    );
+    const modal = find<ModalProps & { readonly visible?: boolean }>(tree, "Modal");
+    expect(modal?.props).toMatchObject({
+      visible: true,
+      statusBarTranslucent: true,
+      navigationBarTranslucent: true,
+    });
+    expect(findAll<ViewProps>(modal, "View")[0]?.props.style).toMatchObject({
+      paddingTop: 63,
+      paddingRight: 75,
+      paddingBottom: 50,
+      paddingLeft: 60,
+    });
   });
 });
