@@ -47,8 +47,9 @@ export const paletteText = (
 ): ((key: PaletteTextKey, params?: Readonly<Record<string, string>>) => string) => {
   const text = PALETTE_TEXT[locale];
   return (key, params = {}) =>
+    // Split and join, not replaceAll: a value such as "$&" must stay literal.
     Arr.reduce(Rec.toEntries(params), text[key], (filled, [name, value]) =>
-      Str.replaceAll(`{${name}}`, value)(filled),
+      Arr.join(Str.split(`{${name}}`)(filled), value),
     );
 };
 

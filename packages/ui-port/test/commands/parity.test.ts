@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { Api } from "@kvitbit/api-contract";
 import { userOperationPort } from "@kvitbit/core";
 import * as Arr from "effect/Array";
+import * as HttpApi from "effect/http-api/HttpApi";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
@@ -114,5 +116,26 @@ describe("routes", () => {
     expect(Option.getOrThrow(commandSpec("expense.new")).execution._tag).toBe("Editor");
     expect(Option.getOrThrow(commandSpec("template.new")).execution._tag).toBe("Editor");
     expect(Option.getOrThrow(commandSpec("document.issue")).execution._tag).toBe("Run");
+  });
+});
+
+describe("HTTP-only operations", () => {
+  const endpoints = new Set<string>();
+  HttpApi.reflect(Api, {
+    onGroup: () => undefined,
+    onEndpoint: ({ group, endpoint }) => {
+      endpoints.add(`${group.identifier}.${endpoint.identifier}`);
+    },
+  });
+
+  test("every group.endpoint names an endpoint of the HTTP contract; site paths are auth or feedback", () => {
+    const invalid = Arr.flatMap(COMMANDS, (spec) =>
+      Arr.filter(spec.http, (operation) =>
+        Str.startsWith("site:")(operation)
+          ? !(Str.startsWith("site:/api/auth/")(operation) || operation === "site:/api/feedback")
+          : !endpoints.has(operation),
+      ),
+    );
+    expect(invalid).toEqual([]);
   });
 });

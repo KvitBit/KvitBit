@@ -121,7 +121,10 @@ export interface CommandSpec {
   readonly reach: Reach;
   /** Core policy action a Member's role must allow (`can`); `null` for no Workspace check. */
   readonly requires: Action | null;
-  /** The command needs the server (ADR-0014 online-only); offline it shows as unavailable. */
+  /**
+   * Its write cannot queue offline (ADR-0014: only the `INTENT_KINDS` writes queue), so offline
+   * it shows as unavailable. Pages and editors of queueable writes (drafts, contacts) stay usable.
+   */
   readonly online: boolean;
   /** It writes Workspace data, so a closed Workspace (read only) hides it. */
   readonly mutates: boolean;

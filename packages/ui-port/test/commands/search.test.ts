@@ -5,6 +5,7 @@ import * as Str from "effect/String";
 import {
   buildIndex,
   type Entry,
+  emptyView,
   type Group,
   matches,
   paletteIndex,
@@ -179,6 +180,28 @@ describe("ranking", () => {
     const index = buildIndex(Arr.map(["a", "b", "c"], (k) => entry(k, `Faktura ${k}`)));
     const groups = searchPalette(index, "faktura", { recents: [], limit: 2 });
     expect(keys(groups)).toHaveLength(2);
+  });
+});
+
+describe("multi-word queries and the empty view", () => {
+  test("every word must match; one field holding the phrase outranks words split across fields", () => {
+    const entries = [
+      entry("split", "Faktura", { detail: "Nová s.r.o." }),
+      entry("whole", "Nová faktura"),
+      entry("half", "Faktura"),
+    ];
+    const hits = top("nová faktura", entries);
+    expect(Arr.map(hits, (hit) => hit.entry.key)).toEqual(["whole", "split"]);
+  });
+
+  test("the limit trims each group before marking entries shown, so trimmed ones reappear later", () => {
+    const entries = Arr.map(["a", "b", "c"], (k) => entry(k, k, { context: true, quick: true }));
+    const groups = emptyView(buildIndex(entries), { recents: [{ key: "c", at: 1 }], limit: 1 });
+    expect(Arr.map(groups, (group) => [group.section, keys([group])])).toEqual([
+      ["context", ["a"]],
+      ["recent", ["c"]],
+      ["quick", ["b"]],
+    ]);
   });
 });
 

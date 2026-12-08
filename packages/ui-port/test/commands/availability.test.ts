@@ -158,3 +158,43 @@ describe("subject, closed Workspace and connection", () => {
     expect(isContextual(spec("document.issue"), onDoc)).toBe(true);
   });
 });
+
+describe("document lifecycle predicates", () => {
+  const on = (facts: Partial<typeof issued>) =>
+    workspaceContext({ subject: documentSubject({ ...issued, ...facts }) });
+
+  test("edit: drafts and unlocked issued documents, never locked, cancelled or unknown", () => {
+    expect(stateOf("document.edit", on({ status: "draft" }))).toBe("Ready");
+    expect(stateOf("document.edit", on({}))).toBe("Ready");
+    expect(stateOf("document.edit", on({ locked: true }))).toBe("Hidden");
+    expect(stateOf("document.edit", on({ status: "cancelled" }))).toBe("Hidden");
+    expect(stateOf("document.edit", on({ status: null }))).toBe("Hidden");
+  });
+
+  test("lock, unlock and cancel follow the lock flag of issued documents", () => {
+    expect(stateOf("document.lock", on({}))).toBe("Ready");
+    expect(stateOf("document.lock", on({ locked: true }))).toBe("Hidden");
+    expect(stateOf("document.unlock", on({ locked: true }))).toBe("Ready");
+    expect(stateOf("document.unlock", on({}))).toBe("Hidden");
+    expect(stateOf("document.unlock", on({ status: "cancelled", locked: true }))).toBe("Hidden");
+    expect(stateOf("document.cancel", on({ locked: true }))).toBe("Hidden");
+    expect(stateOf("document.cancel", on({ status: "cancelled" }))).toBe("Hidden");
+  });
+
+  test("correct: unlocked issued invoices and payment tax documents only", () => {
+    expect(stateOf("document.correct", on({}))).toBe("Ready");
+    expect(stateOf("document.correct", on({ kind: "payment_tax_document" }))).toBe("Ready");
+    expect(stateOf("document.correct", on({ kind: "proforma" }))).toBe("Hidden");
+    expect(stateOf("document.correct", on({ kind: "credit_note" }))).toBe("Hidden");
+    expect(stateOf("document.correct", on({ locked: true }))).toBe("Hidden");
+    expect(stateOf("document.correct", on({ status: "draft" }))).toBe("Hidden");
+  });
+
+  test("payments need an unsettled issued invoice or proforma; the Final Invoice an issued proforma", () => {
+    expect(stateOf("document.recordPayment", on({}))).toBe("Ready");
+    expect(stateOf("document.recordPayment", on({ settled: true }))).toBe("Hidden");
+    expect(stateOf("document.recordPayment", on({ kind: "credit_note" }))).toBe("Hidden");
+    expect(stateOf("document.finalInvoice", on({ kind: "proforma" }))).toBe("Ready");
+    expect(stateOf("document.finalInvoice", on({}))).toBe("Hidden");
+  });
+});

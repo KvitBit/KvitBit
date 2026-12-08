@@ -91,7 +91,10 @@ export type PendingCreate =
 /**
  * What this device holds for a Workspace, read without the network: the cached list pages the
  * sync stored (summaries for documents and expenses) and the queued creates, oldest first.
- * Empty when signed out, paused or before the first sync; never a substitute for `list`.
+ * It is a hint, never a substitute for `list`: pages reflect the last rehydration, a feed
+ * tombstone drops the page that held the record (and the pages after it), and later creates
+ * reach it only on the next rehydration. `incomplete` names the collections whose stored pages
+ * did not reach their last page; search those on the server too.
  */
 export interface LocalSnapshot {
   readonly contacts: ReadonlyArray<ContactView>;
@@ -99,15 +102,17 @@ export interface LocalSnapshot {
   readonly expenses: ReadonlyArray<ExpenseSummary>;
   readonly priceListItems: ReadonlyArray<PriceListItemView>;
   readonly pendingCreates: ReadonlyArray<PendingCreate>;
+  readonly incomplete: ReadonlyArray<CachedCollection>;
 }
 
-/** No cached rows and no queued creates (signed out, paused, or a test double). */
+/** Nothing on the device (signed out, paused, storage unusable, or a test double). */
 export const EMPTY_SNAPSHOT: LocalSnapshot = {
   contacts: [],
   documents: [],
   expenses: [],
   priceListItems: [],
   pendingCreates: [],
+  incomplete: ["contacts", "documents", "expenses", "priceListItems"],
 };
 
 export interface LocalStoreShape {

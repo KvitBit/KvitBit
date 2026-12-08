@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
-import { type CachedCollection, CachePlanner } from "../../src/local";
+import { type CachedCollection, CachePlanner, EMPTY_SNAPSHOT } from "../../src/local";
 import { Fake, run, setup, USER, WS } from "./support";
 
 const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
@@ -62,10 +62,12 @@ describe("LocalStore.snapshot", () => {
     expect(
       Arr.map(result.snapshot.pendingCreates, (p) => [
         p._tag,
-        p._tag === "Contact" ? p.input["name"] : null,
+        p._tag === "Contact" ? named([p.input])[0] : null,
       ]),
     ).toEqual([["Contact", "Offline Ltd"]]);
     expect(result.requests).toBe(0);
+    // The fake server bootstraps contacts and documents only.
+    expect(result.snapshot.incomplete).toEqual(["expenses", "priceListItems"]);
     // A snapshot is read-only: it does not enrol the Workspace in the periodic sync.
     expect(result.active.size).toBe(0);
   });
@@ -111,6 +113,57 @@ describe("LocalStore.snapshot", () => {
     expect(snapshot.expenses).toHaveLength(1);
     expect(named(snapshot.priceListItems)).toEqual(["Hodina práce"]);
     expect(snapshot.contacts).toEqual([]);
+    expect(snapshot.incomplete).toEqual(["contacts"]);
+  });
+
+  test("a page that points at a missing page is incomplete, keeping what it read", async () => {
+    const snapshot = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        yield* seed(
+          tab,
+          "expenses",
+          { limit: 100 },
+          { items: [{ id: "e-1", status: "complete" }], nextCursor: "p2" },
+        );
+        return yield* tab.store.snapshot(WS);
+      }),
+    );
+    expect(ids(snapshot.expenses)).toEqual(["e-1"]);
+    expect(snapshot.incomplete).toContain("expenses");
+  });
+
+  test("a feed tombstone drops the contact page: the snapshot reports contacts incomplete", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-1", "Řezník s.r.o.");
+        Fake.serverPut(server, "c-2", "Acme");
+        yield* tab.session.sync(WS);
+        const before = yield* tab.store.snapshot(WS);
+        Fake.serverDelete(server, "c-1");
+        yield* tab.session.sync(WS);
+        const after = yield* tab.store.snapshot(WS);
+        return { before, after };
+      }),
+    );
+    expect(named(result.before.contacts)).toEqual(["Řezník s.r.o.", "Acme"]);
+    expect(result.before.incomplete).not.toContain("contacts");
+    expect(ids(result.after.contacts)).not.toContain("c-1");
+    expect(result.after.incomplete).toContain("contacts");
+  });
+
+  test("paused (lost session): the empty snapshot, without reading storage", async () => {
+    const snapshot = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.session.sync(WS);
+        yield* Ref.set(tab.engine.paused, true);
+        return yield* tab.store.snapshot(WS);
+      }),
+    );
+    expect(snapshot).toEqual(EMPTY_SNAPSHOT);
   });
 
   test("an undecodable page ends the walk without failing the snapshot", async () => {
@@ -124,6 +177,7 @@ describe("LocalStore.snapshot", () => {
     );
     expect(snapshot.expenses).toEqual([]);
     expect(snapshot.priceListItems).toEqual([]);
+    expect(snapshot.incomplete).toEqual(["contacts", "documents", "expenses", "priceListItems"]);
   });
 
   test("signed out: the empty snapshot", async () => {
@@ -134,12 +188,6 @@ describe("LocalStore.snapshot", () => {
         return yield* tab.store.snapshot(WS);
       }),
     );
-    expect(snapshot).toEqual({
-      contacts: [],
-      documents: [],
-      expenses: [],
-      priceListItems: [],
-      pendingCreates: [],
-    });
+    expect(snapshot).toEqual(EMPTY_SNAPSHOT);
   });
 });

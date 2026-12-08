@@ -120,13 +120,18 @@ const onFacts =
 
 const isDraft = onFacts((f) => f.status === "draft");
 const isIssued = onFacts((f) => f.status === "issued");
-const isEditable = onFacts((f) => f.status !== "cancelled" && !f.locked);
+const isEditable = onFacts((f) => f.status === "draft" || (f.status === "issued" && !f.locked));
 const isUnlockedIssued = onFacts((f) => f.status === "issued" && !f.locked);
-const isLocked = onFacts((f) => f.locked);
+const isLocked = onFacts((f) => f.status === "issued" && f.locked);
 const isPayable = onFacts(
   (f) => f.status === "issued" && !f.settled && (f.kind === "invoice" || f.kind === "proforma"),
 );
-const isCorrectable = onFacts((f) => f.status === "issued" && f.kind === "invoice");
+const isCorrectable = onFacts(
+  (f) =>
+    f.status === "issued" &&
+    !f.locked &&
+    (f.kind === "invoice" || f.kind === "payment_tax_document"),
+);
 const isIssuedProforma = onFacts((f) => f.status === "issued" && f.kind === "proforma");
 const notArchived = (subject: Subject): boolean =>
   (subject.kind === "contact" || subject.kind === "priceListItem") && !subject.archived;
@@ -241,9 +246,11 @@ const accountCommands: ReadonlyArray<CommandSpec> = [
     http: ["site:/api/auth/list-sessions", "site:/api/auth/revoke-session"],
   }),
   command("account.changeEmail", "account", "signedIn", editor(account("security")), {
+    online: true,
     http: ["site:/api/auth/change-email"],
   }),
   command("account.changePassword", "account", "signedIn", editor(account("security")), {
+    online: true,
     http: ["site:/api/auth/change-password"],
   }),
   command("account.delete", "account", "signedIn", reauth(account("danger")), {
@@ -402,7 +409,7 @@ const settingsPages: ReadonlyArray<CommandSpec> = [
     requires: "workspace.read",
   }),
   scoped("settings.taxProfile", "settings", navigate(settings("taxProfile")), {
-    requires: "workspace.read",
+    requires: "workspace.settings",
     core: ["TaxProfiles.get", "TaxProfiles.save"],
   }),
   scoped("settings.bankAccounts", "settings", navigate(settings("bankAccounts")), {
@@ -455,7 +462,7 @@ const settingsPages: ReadonlyArray<CommandSpec> = [
     ],
   }),
   scoped("settings.apiKeys", "settings", navigate(settings("apiKeys")), {
-    requires: "grant.read.own",
+    requires: "apiKey.manage",
     http: ["apiKeys.listApiKeys", "apiKeys.revokeApiKey"],
   }),
   scoped("settings.notifications", "settings", navigate(settings("notifications")), {
@@ -530,6 +537,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     editor(inWorkspace((slug) => ({ _tag: "Expense", ws: slug, id: "new", mode: "edit" }))),
     {
       requires: "expense.write",
+      online: true,
       mutates: true,
       core: ["Expenses.record"],
       quick: true,
@@ -552,6 +560,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     editor(inWorkspace((slug) => ({ _tag: "Template", ws: slug, id: "new", tab: "template" }))),
     {
       requires: "template.write",
+      online: true,
       mutates: true,
       core: ["Templates.save"],
       contextRoutes: ["Templates"],
@@ -563,6 +572,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     editor(inWorkspace((slug) => ({ _tag: "PriceList", ws: slug }))),
     {
       requires: "priceList.write",
+      online: true,
       mutates: true,
       core: ["PriceList.save"],
       contextRoutes: ["PriceList"],
@@ -592,7 +602,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
     core: ["Webhooks.create"],
   }),
   scoped("addressBook.new", "create", editor(settings("addressBooks")), {
-    requires: "contact.write",
+    requires: "workspace.settings",
     online: true,
     mutates: true,
     core: ["AddressBooks.create"],
@@ -766,7 +776,7 @@ const documentCommands: ReadonlyArray<CommandSpec> = [
         from: id,
       })),
     ),
-    { requires: "template.write", mutates: true, core: ["Templates.save"] },
+    { requires: "template.write", online: true, mutates: true, core: ["Templates.save"] },
   ),
   onDoc("document.share", run(), {
     requires: "share.write",
@@ -865,6 +875,7 @@ const recordCommands: ReadonlyArray<CommandSpec> = [
     {
       subject: "expense",
       requires: "expense.write",
+      online: true,
       mutates: true,
       contextRoutes: ["Expense"],
       core: ["Expenses.edit", "Expenses.attach", "Expenses.detach"],
@@ -898,11 +909,13 @@ const onTpl = (id: CommandId, execution: Execution, extra: Extra): CommandSpec =
 const templateCommands: ReadonlyArray<CommandSpec> = [
   onTpl("template.edit", editor(templateTab("template")), {
     requires: "template.write",
+    online: true,
     mutates: true,
     core: ["Templates.save"],
   }),
   onTpl("template.schedule", editor(templateTab("schedule")), {
     requires: "schedule.write",
+    online: true,
     mutates: true,
     core: ["Templates.schedule"],
   }),

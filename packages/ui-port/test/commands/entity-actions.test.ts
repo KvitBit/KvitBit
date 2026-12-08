@@ -71,6 +71,7 @@ const snapshotWith = (status: string): LocalSnapshot => ({
       input: { kind: "invoice", contact: CONTACT, lines: [{ description: "Konzultace" }] },
     },
   ],
+  incomplete: [],
 });
 
 const recordOf = (item: PaletteItem | undefined): PaletteRecord => {

@@ -219,9 +219,14 @@ const matchesImpl = <A>(
   const results = go(query.text, targets, { keys: ["t", "a", "d", "k"], threshold: 0, limit: 0 });
   const boost = recencyBoost(recents);
   const order = new Map(Arr.map(targets, (target) => [target.entry.key, target.order] as const));
+  // Several words: fuzzysort's combined score requires every word somewhere, so a field that
+  // matches one word fully cannot tie with a full match; one word: the weighted field score.
+  const score = Str.includes(" ")(query.text)
+    ? (result: KeysResult<unknown>) => result.score
+    : weighted;
   const hits: Array<Hit<A>> = [];
   for (const result of results) {
-    const base = weighted(result);
+    const base = score(result);
     if (base >= MIN_SCORE) hits.push(toHit(result, base, boost));
   }
   return Arr.sort(
@@ -277,7 +282,10 @@ const emptyViewImpl = <A>(
   const byKey = new Map(Arr.map(entries, (entry) => [entry.key, entry] as const));
   const shown = new Set<string>();
   const fresh = (candidates: ReadonlyArray<Entry<A>>): ReadonlyArray<Entry<A>> => {
-    const unseen = Arr.filter(candidates, (entry) => !shown.has(entry.key));
+    const unseen = take(
+      Arr.filter(candidates, (entry) => !shown.has(entry.key)),
+      options.limit,
+    );
     for (const entry of unseen) shown.add(entry.key);
     return unseen;
   };
@@ -292,9 +300,7 @@ const emptyViewImpl = <A>(
     ["workspaces", fresh(Arr.filter(entries, (entry) => entry.section === "workspaces"))],
   ];
   return Arr.filterMap(groups, ([section, list]) =>
-    list.length === 0
-      ? Result.failVoid
-      : Result.succeed({ section, hits: take(Arr.map(list, plain), options.limit) }),
+    list.length === 0 ? Result.failVoid : Result.succeed({ section, hits: Arr.map(list, plain) }),
   );
 };
 
