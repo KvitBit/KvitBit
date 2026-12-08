@@ -54,7 +54,14 @@ function useDocumentEditor(props: DocumentEditorProps) {
   });
   const form = useEditorDraft({ props, references, requestOwner });
   const controls = useEditorControls();
-  useInitializeEditor({ props, references, draft: form.draft, setDraft: form.setDraft, controls });
+  useInitializeEditor({
+    props,
+    references,
+    draft: form.draft,
+    setDraft: form.setRawDraft,
+    touchedFields: form.touchedFields,
+    controls,
+  });
   useEditorFx({ draft: form.draft, run: api.run, workspaceId: workspace.id, controls });
   const calculation = useEditorCalculation({
     draft: form.draft,

@@ -1,7 +1,8 @@
-import type { ContactId, DocumentId, FxRateView } from "@kvitbit/domain/contract";
+import type { ContactId, DocumentId, FxRateView, IsoDate } from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import {
   type Dispatch,
   type SetStateAction,
@@ -69,6 +70,48 @@ function initialNewDraft(
     : base;
 }
 
+export type NewDraftDefaultField =
+  | "currency"
+  | "dueOn"
+  | "language"
+  | "seriesId"
+  | "bankAccountId"
+  | "paymentMethod"
+  | "note";
+
+const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
+  "currency",
+  "dueOn",
+  "language",
+  "seriesId",
+  "bankAccountId",
+  "paymentMethod",
+  "note",
+];
+
+export function recordNewDraftTouchedFields({
+  touched,
+  prev,
+  next,
+}: {
+  readonly touched: Set<NewDraftDefaultField>;
+  readonly prev: EditorDraft | null;
+  readonly next: EditorDraft | null;
+}): void {
+  if (prev === null || next === null || prev.contactId !== next.contactId) return;
+  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
+    if (prev[field] === next[field]) continue;
+    if (
+      field === "bankAccountId" &&
+      next.bankAccountId === null &&
+      prev.currency !== next.currency
+    ) {
+      continue;
+    }
+    touched.add(field);
+  }
+}
+
 export function useEditorDraft({
   props,
   references,
@@ -79,7 +122,17 @@ export function useEditorDraft({
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
 }) {
   const { originalDoc, setCachedTemplate } = references;
-  const [draft, setDraft] = useState<EditorDraft | null>(() => initialNewDraft(props, references));
+  const [draft, setRawDraft] = useState<EditorDraft | null>(() =>
+    initialNewDraft(props, references),
+  );
+  const touchedFields = useRef<Set<NewDraftDefaultField>>(new Set());
+  const setDraft = useCallback<SetEditorDraft>((update) => {
+    setRawDraft((prev) => {
+      const next = Predicate.isFunction(update) ? update(prev) : update;
+      recordNewDraftTouchedFields({ touched: touchedFields.current, prev, next });
+      return next;
+    });
+  }, []);
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
   );
@@ -118,7 +171,15 @@ export function useEditorDraft({
     };
   }, [draft, importDocId, importRevision, requestOwner, templateLoadSignal, setCachedTemplate]);
 
-  return { draft, setDraft, templateLoadFailure, setTemplateLoadFailure, reloadTemplate };
+  return {
+    draft,
+    setDraft,
+    setRawDraft,
+    touchedFields,
+    templateLoadFailure,
+    setTemplateLoadFailure,
+    reloadTemplate,
+  };
 }
 
 export function useEditorControls() {
@@ -177,12 +238,14 @@ export function useInitializeEditor({
   references,
   draft,
   setDraft,
+  touchedFields,
   controls: { savedDraft, setContactPickerOpen },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly draft: EditorDraft | null;
   readonly setDraft: SetEditorDraft;
+  readonly touchedFields: { readonly current: ReadonlySet<NewDraftDefaultField> };
   readonly controls: EditorControls;
 }) {
   const readyToInit = editorReferencesReady(references);
@@ -194,20 +257,42 @@ export function useInitializeEditor({
     if (props.mode === "new" && props.duplicateId === undefined) {
       if (newDefaultsApplied.current) return;
       newDefaultsApplied.current = true;
-      hydrateNewDraftDefaults(props, references, initialBaseline.current, setDraft);
+      hydrateNewDraftDefaults({
+        props,
+        references,
+        baseline: initialBaseline.current,
+        touchedFields: touchedFields.current,
+        setDraft,
+      });
       return;
     }
     if (draft !== null) return;
     initializeExistingDraft({ props, references, savedDraft, setDraft, setContactPickerOpen });
-  }, [readyToInit, draft, props, references, savedDraft, setDraft, setContactPickerOpen]);
+  }, [
+    readyToInit,
+    draft,
+    props,
+    references,
+    savedDraft,
+    setDraft,
+    touchedFields,
+    setContactPickerOpen,
+  ]);
 }
 
-function hydrateNewDraftDefaults(
-  props: Extract<DocumentEditorProps, { readonly mode: "new" }>,
-  references: EditorReferences,
-  baseline: EditorDraft | null,
-  setDraft: SetEditorDraft,
-) {
+function hydrateNewDraftDefaults({
+  props,
+  references,
+  baseline,
+  touchedFields,
+  setDraft,
+}: {
+  readonly props: Extract<DocumentEditorProps, { readonly mode: "new" }>;
+  readonly references: EditorReferences;
+  readonly baseline: EditorDraft | null;
+  readonly touchedFields: ReadonlySet<NewDraftDefaultField>;
+  readonly setDraft: SetEditorDraft;
+}) {
   setDraft((current) => {
     if (current === null || baseline === null) {
       const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
@@ -222,6 +307,7 @@ function hydrateNewDraftDefaults(
     return mergeLoadedNewDraftDefaults({
       current,
       baseline,
+      touchedFields,
       fallbackContactId: props.contactId,
       references,
     });
@@ -282,12 +368,16 @@ function initializeExistingDraft({
 export function mergeLoadedNewDraftDefaults({
   current,
   baseline,
+  touchedFields,
   fallbackContactId,
+  today,
   references: { contacts, workspaceDefaults, bankAccounts, seriesList },
 }: {
   readonly current: EditorDraft;
   readonly baseline: EditorDraft;
+  readonly touchedFields?: ReadonlySet<NewDraftDefaultField> | undefined;
   readonly fallbackContactId?: ContactId | undefined;
+  readonly today?: IsoDate | undefined;
   readonly references: Pick<
     EditorReferences,
     "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
@@ -298,44 +388,45 @@ export function mergeLoadedNewDraftDefaults({
     ? current.contactId
     : (fallbackContactId ?? current.contactId);
   const activeContact = findEditorContact({ contacts, id: activeContactId });
-  const loaded = draftForNew({
-    kind: current.kind,
-    workspaceDefaults,
-    contact: activeContact,
-    bankAccounts,
-    seriesList,
-  });
-  // A user contact pick already applied that contact's scalar defaults; keep every scalar field
-  // as the user left it and only fill bankAccountId / seriesId once their option lists arrive.
-  if (userPickedContact) {
-    return {
-      ...current,
-      bankAccountId:
-        current.bankAccountId === null
-          ? defaultBankAccountId(bankAccounts, current.currency)
-          : current.bankAccountId,
-      seriesId: current.seriesId === null ? loaded.seriesId : current.seriesId,
-    };
-  }
-  const currency = current.currency === baseline.currency ? loaded.currency : current.currency;
+  const loaded = draftForNew(
+    today !== undefined
+      ? {
+          kind: current.kind,
+          workspaceDefaults,
+          contact: activeContact,
+          bankAccounts,
+          seriesList,
+          today,
+        }
+      : {
+          kind: current.kind,
+          workspaceDefaults,
+          contact: activeContact,
+          bankAccounts,
+          seriesList,
+        },
+  );
+  const isTouched = (field: NewDraftDefaultField): boolean =>
+    touchedFields !== undefined
+      ? touchedFields.has(field)
+      : !userPickedContact && current[field] !== baseline[field];
+  const currency = isTouched("currency") ? current.currency : loaded.currency;
   const bankAccountId =
-    current.bankAccountId === baseline.bankAccountId
-      ? defaultBankAccountId(bankAccounts, currency)
-      : current.bankAccountId;
-  const seriesId = current.seriesId === baseline.seriesId ? loaded.seriesId : current.seriesId;
+    isTouched("bankAccountId") && current.bankAccountId !== null
+      ? current.bankAccountId
+      : defaultBankAccountId(bankAccounts, currency);
+  const seriesId =
+    isTouched("seriesId") && current.seriesId !== null ? current.seriesId : loaded.seriesId;
   return {
     ...current,
     contactId: activeContactId,
     currency,
-    dueOn: current.dueOn === baseline.dueOn ? loaded.dueOn : current.dueOn,
-    language: current.language === baseline.language ? loaded.language : current.language,
+    dueOn: isTouched("dueOn") ? current.dueOn : loaded.dueOn,
+    language: isTouched("language") ? current.language : loaded.language,
     seriesId,
     bankAccountId,
-    paymentMethod:
-      current.paymentMethod === baseline.paymentMethod
-        ? loaded.paymentMethod
-        : current.paymentMethod,
-    note: current.note === baseline.note ? loaded.note : current.note,
+    paymentMethod: isTouched("paymentMethod") ? current.paymentMethod : loaded.paymentMethod,
+    note: isTouched("note") ? current.note : loaded.note,
   };
 }
 

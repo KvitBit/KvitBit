@@ -9,12 +9,17 @@ import {
 } from "@kvitbit/domain/contract";
 import type { BankAccountOption, ContactOption, WorkspaceDefaultsView } from "./codecs";
 import { applyContactDefaults, draftForNew } from "./editor-model";
-import { mergeLoadedNewDraftDefaults } from "./editor-state";
+import {
+  mergeLoadedNewDraftDefaults,
+  type NewDraftDefaultField,
+  recordNewDraftTouchedFields,
+} from "./editor-state";
 
 const CZK = CurrencyCode.make("CZK");
 const EUR = CurrencyCode.make("EUR");
 const TODAY = IsoDate.make("2026-12-08");
 const EUR_CONTACT_ID = ContactId.make("01930000-0000-7000-8000-000000000201");
+const PLAIN_CONTACT_ID = ContactId.make("01930000-0000-7000-8000-000000000202");
 const CZK_BANK_ID = BankAccountId.make("01930000-0000-7000-8000-000000000103");
 const EUR_BANK_ID = BankAccountId.make("01930000-0000-7000-8000-000000000104");
 const WS_SERIES_ID = NumberingSeriesId.make("01930000-0000-7000-8000-000000000301");
@@ -99,6 +104,41 @@ const eurContact: ContactOption = {
   },
 };
 
+const plainContact: ContactOption = {
+  id: PLAIN_CONTACT_ID,
+  name: "Plain Client s.r.o.",
+  ico: "12345678",
+  dic: null,
+  billingEmails: ["plain@client.test"],
+  archived: false,
+  defaults: {},
+};
+
+const eurWorkspaceDefaults: WorkspaceDefaultsView = {
+  currency: EUR,
+  dueDays: 30,
+  language: "en",
+  paymentMethod: "card",
+  paymentRounding: "none",
+  note: "Workspace EUR note",
+  preferredSeriesByKind: { invoice: WS_SERIES_ID },
+  taxRegime: "vat_payer",
+};
+
+function trackEdits(
+  steps: ReadonlyArray<ReturnType<typeof draftForNew>>,
+): ReadonlySet<NewDraftDefaultField> {
+  const touched = new Set<NewDraftDefaultField>();
+  for (let i = 1; i < steps.length; i += 1) {
+    recordNewDraftTouchedFields({
+      touched,
+      prev: steps[i - 1] ?? null,
+      next: steps[i] ?? null,
+    });
+  }
+  return touched;
+}
+
 describe("mergeLoadedNewDraftDefaults", () => {
   test("picking an EUR contact before bank accounts and series load pairs EUR with the EUR bank account and contact series", () => {
     const baseline = draftForNew({
@@ -117,6 +157,8 @@ describe("mergeLoadedNewDraftDefaults", () => {
     const merged = mergeLoadedNewDraftDefaults({
       current: pickedEarly,
       baseline,
+      touchedFields: trackEdits([baseline, pickedEarly]),
+      today: TODAY,
       references: {
         contacts: [eurContact],
         workspaceDefaults: loadedDefaults,
@@ -146,6 +188,8 @@ describe("mergeLoadedNewDraftDefaults", () => {
     const merged = mergeLoadedNewDraftDefaults({
       current: edited,
       baseline,
+      touchedFields: trackEdits([baseline, edited]),
+      today: TODAY,
       references: {
         contacts: [eurContact],
         workspaceDefaults: loadedDefaults,
@@ -175,6 +219,8 @@ describe("mergeLoadedNewDraftDefaults", () => {
     const merged = mergeLoadedNewDraftDefaults({
       current: revertedCurrency,
       baseline,
+      touchedFields: trackEdits([baseline, pickedEarly, revertedCurrency]),
+      today: TODAY,
       references: {
         contacts: [eurContact],
         workspaceDefaults: loadedDefaults,
@@ -203,6 +249,8 @@ describe("mergeLoadedNewDraftDefaults", () => {
     const merged = mergeLoadedNewDraftDefaults({
       current: revertedLanguage,
       baseline,
+      touchedFields: trackEdits([baseline, pickedEarly, revertedLanguage]),
+      today: TODAY,
       references: {
         contacts: [eurContact],
         workspaceDefaults: loadedDefaults,
@@ -214,5 +262,54 @@ describe("mergeLoadedNewDraftDefaults", () => {
     expect(merged.language).toBe("cs");
     expect(merged.currency).toBe(EUR);
     expect(merged.bankAccountId).toBe(EUR_BANK_ID);
+  });
+
+  test("picking a contact with no defaults before workspace defaults load still applies the loaded workspace defaults", () => {
+    const baseline = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: placeholderDefaults,
+      contact: null,
+      bankAccounts: [],
+      seriesList: [],
+      today: TODAY,
+    });
+    const pickedEarly = applyContactDefaults(baseline, plainContact, placeholderDefaults, [], []);
+    const merged = mergeLoadedNewDraftDefaults({
+      current: pickedEarly,
+      baseline,
+      touchedFields: trackEdits([baseline, pickedEarly]),
+      today: TODAY,
+      references: {
+        contacts: [plainContact],
+        workspaceDefaults: eurWorkspaceDefaults,
+        bankAccounts,
+        seriesList,
+      },
+    });
+
+    const loadedBase = draftForNew({
+      kind: "invoice",
+      workspaceDefaults: eurWorkspaceDefaults,
+      contact: null,
+      bankAccounts,
+      seriesList,
+      today: TODAY,
+    });
+    const expectedAfterLoad = applyContactDefaults(
+      loadedBase,
+      plainContact,
+      eurWorkspaceDefaults,
+      bankAccounts,
+      seriesList,
+    );
+
+    expect(merged.contactId).toBe(expectedAfterLoad.contactId);
+    expect(merged.currency).toBe(expectedAfterLoad.currency);
+    expect(merged.language).toBe(expectedAfterLoad.language);
+    expect(merged.dueOn).toBe(expectedAfterLoad.dueOn);
+    expect(merged.paymentMethod).toBe(expectedAfterLoad.paymentMethod);
+    expect(merged.note).toBe(expectedAfterLoad.note);
+    expect(merged.bankAccountId).toBe(expectedAfterLoad.bankAccountId);
+    expect(merged.seriesId).toBe(expectedAfterLoad.seriesId);
   });
 });
