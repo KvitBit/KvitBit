@@ -1009,12 +1009,158 @@ const domMutators = new Set([
   "setHTML",
   "setHTMLUnsafe",
 ]);
-const browserGlobals = new Set(["document", "window", "localStorage", "sessionStorage"]);
+const browserGlobals = new Set(["document", "window"]);
 const effectFactories = new Set(["sync", "promise", "tryPromise", "gen", "suspend"]);
+
+// ADR-0014 layer 4. Keep in step with the transport allowlist in biome.jsonc. Effect
+// callbacks get no exemption here: deferring a fetch does not move it into the adapter.
+const transportAllowlist = [
+  "src/local/",
+  "src/entry.ts",
+  "src/entry-server.ts",
+  "src/app/api.ts",
+  "src/app/browser.ts",
+  "src/app/notifications.ts",
+  "src/demo/",
+  "src/runtime/altcha.worker.ts",
+];
+const transportGuarded = (path: string) =>
+  Str.startsWith("src/")(path) &&
+  !Arr.some(transportAllowlist, (entry) =>
+    Str.endsWith("/")(entry) ? Str.startsWith(entry)(path) : path === entry,
+  );
+const transportGlobals = new Set([
+  "fetch",
+  "XMLHttpRequest",
+  "indexedDB",
+  "caches",
+  "localStorage",
+  "sessionStorage",
+  "BroadcastChannel",
+  "WebSocket",
+  "EventSource",
+]);
+const globalObjects = new Set(["globalThis", "window", "self"]);
+const navigatorMembers = new Set(["locks", "storage"]);
+const requestBuilders = new Set(["get", "post", "put", "patch", "del", "delete", "make"]);
+
+interface TransportScope {
+  readonly declared: ReadonlySet<string>;
+  readonly requestModules: ReadonlySet<string>;
+}
+
+const declaredName = (node: ts.Node): string | undefined => {
+  if (
+    ts.isVariableDeclaration(node) ||
+    ts.isParameter(node) ||
+    ts.isBindingElement(node) ||
+    ts.isFunctionDeclaration(node) ||
+    ts.isClassDeclaration(node) ||
+    ts.isImportSpecifier(node) ||
+    ts.isNamespaceImport(node) ||
+    ts.isImportClause(node)
+  ) {
+    return node.name !== undefined && ts.isIdentifier(node.name) ? node.name.text : undefined;
+  }
+  return undefined;
+};
+
+// A file-wide approximation of scope: a name declared anywhere in the file is not the global.
+const transportScope = (file: ts.SourceFile): TransportScope => {
+  const declared = new Set<string>();
+  const requestModules = new Set(["HttpClientRequest"]);
+  const visit = (node: ts.Node) => {
+    const name = declaredName(node);
+    if (name !== undefined) declared.add(name);
+    if (
+      ts.isNamespaceImport(node) &&
+      literal(node.parent.parent.moduleSpecifier) === "effect/http/HttpClientRequest"
+    ) {
+      requestModules.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return { declared, requestModules };
+};
+
+const isValueReference = (node: ts.Identifier): boolean => {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
+  if (ts.isBindingElement(parent)) return false;
+  if (
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isMethodDeclaration(parent)
+  ) {
+    return parent.name !== node;
+  }
+  return !(
+    ts.isQualifiedName(parent) ||
+    ts.isTypeQueryNode(parent) ||
+    ts.isTypeReferenceNode(parent) ||
+    ts.isPropertySignature(parent) ||
+    ts.isImportSpecifier(parent) ||
+    ts.isExportSpecifier(parent)
+  );
+};
+
+const globalReceiver = (expression: ts.Expression, scope: TransportScope): string | undefined => {
+  const inner = ts.skipOuterExpressions(expression);
+  if (ts.isIdentifier(inner) && !scope.declared.has(inner.text)) return inner.text;
+  const access = member(inner);
+  const object = access === undefined ? undefined : globalReceiver(access.receiver, scope);
+  return object !== undefined && globalObjects.has(object) && access?.name === "navigator"
+    ? "navigator"
+    : undefined;
+};
+
+const destructuredTransport = (node: ts.Node, scope: TransportScope): string | undefined => {
+  if (!ts.isVariableDeclaration(node) || node.initializer === undefined) return undefined;
+  if (!ts.isObjectBindingPattern(node.name)) return undefined;
+  const receiver = globalReceiver(node.initializer, scope);
+  const allowed =
+    receiver === "navigator"
+      ? navigatorMembers
+      : receiver !== undefined && globalObjects.has(receiver)
+        ? new Set([...transportGlobals, "navigator"])
+        : undefined;
+  const names = Arr.map(node.name.elements, (element) =>
+    (element.propertyName ?? element.name).getText(),
+  );
+  const hit = allowed === undefined ? undefined : Arr.findFirst(names, (name) => allowed.has(name));
+  return hit === undefined || Option.isNone(hit) ? undefined : `${receiver}.${hit.value}`;
+};
+
+const transportAccess = (node: ts.Node, scope: TransportScope): string | undefined => {
+  if (ts.isIdentifier(node)) {
+    return transportGlobals.has(node.text) &&
+      !scope.declared.has(node.text) &&
+      isValueReference(node)
+      ? node.text
+      : undefined;
+  }
+  const access = member(node);
+  if (access?.name === undefined) return destructuredTransport(node, scope);
+  const module = access.receiver.getText();
+  if (scope.requestModules.has(module) && requestBuilders.has(access.name)) {
+    return `${module}.${access.name}`;
+  }
+  const receiver = globalReceiver(access.receiver, scope);
+  if (receiver === undefined) return undefined;
+  const used = `${receiver}.${access.name}`;
+  if (globalObjects.has(receiver) && transportGlobals.has(access.name)) return used;
+  return receiver === "navigator" && navigatorMembers.has(access.name) ? used : undefined;
+};
 
 const jsxSourceExtension = /\.e?tsx$/;
 
-const sourceViolations = (filename: string, code: string, page: boolean): ReadonlyArray<string> => {
+const sourceViolations = (
+  filename: string,
+  code: string,
+  page: boolean,
+  transport = false,
+): ReadonlyArray<string> => {
   const file = ts.createSourceFile(
     filename,
     code,
@@ -1027,6 +1173,7 @@ const sourceViolations = (filename: string, code: string, page: boolean): Readon
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
     violations.push(`${filename}:${line + 1} ${reason}`);
   };
+  const scope = transportScope(file);
   const visit = (node: ts.Node, deferred: boolean) => {
     let imported: string | undefined;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -1057,7 +1204,9 @@ const sourceViolations = (filename: string, code: string, page: boolean): Readon
     const access = member(node);
     if (access?.name !== undefined && Str.toLowerCase(access.name) === "innerhtml")
       record(node, "accesses raw HTML");
-    if (page && !deferred && access !== undefined) {
+    const transportUse = transport ? transportAccess(node, scope) : undefined;
+    if (transportUse !== undefined) record(node, `uses ${transportUse} outside the adapter`);
+    if (page && !deferred && access !== undefined && transportUse === undefined) {
       const receiver = access.receiver.getText(file);
       const globalMember = member(access.receiver);
       const explicitGlobal =
@@ -1108,6 +1257,55 @@ describe("static architecture invariants", () => {
     ]);
   });
 
+  test("flags transport and storage globals even inside Effect callbacks", () => {
+    const source = Arr.join(
+      [
+        'const a = Effect.sync(() => fetch("/api"));',
+        "const b = Effect.promise(() => globalThis.indexedDB.databases());",
+        "const c = (window as Window).localStorage;",
+        "const d = Effect.sync(() => globalThis.navigator.locks);",
+        "const e = navigator.storage;",
+        'const f = HttpClientRequest.post("/api");',
+        'const g = Req.get("/api");',
+        "const { fetch: h } = window;",
+        "const i = new BroadcastChannel(name);",
+      ],
+      "\n",
+    );
+    const code = `import * as Req from "effect/http/HttpClientRequest";\n${source}`;
+    expect(sourceViolations("fixture.ts", code, false, true)).toEqual([
+      "fixture.ts:2 uses fetch outside the adapter",
+      "fixture.ts:3 uses globalThis.indexedDB outside the adapter",
+      "fixture.ts:4 uses window.localStorage outside the adapter",
+      "fixture.ts:5 uses navigator.locks outside the adapter",
+      "fixture.ts:6 uses navigator.storage outside the adapter",
+      "fixture.ts:7 uses HttpClientRequest.post outside the adapter",
+      "fixture.ts:8 uses Req.get outside the adapter",
+      "fixture.ts:9 uses window.fetch outside the adapter",
+      "fixture.ts:10 uses BroadcastChannel outside the adapter",
+    ]);
+  });
+
+  test("ignores local bindings, property names and deferred DOM reads", () => {
+    const source = Arr.join(
+      [
+        "const load = (fetch: () => number) => fetch();",
+        "const store = { caches: 1, localStorage: 2 };",
+        "const width = store.caches + window.innerWidth + navigator.language;",
+        "type Fetch = typeof fetch;",
+        "const title = Effect.sync(() => document.title);",
+      ],
+      "\n",
+    );
+    expect(sourceViolations("fixture.ts", source, true, true)).toEqual([
+      "fixture.ts:3 accesses browser state or mutates DOM outside an Effect",
+    ]);
+    expect(transportGuarded("src/page/records/contacts.etsx")).toBe(true);
+    expect(transportGuarded("src/local/idb/database.ts")).toBe(false);
+    expect(transportGuarded("src/entry.ts")).toBe(false);
+    expect(transportGuarded("test/local/database.test.ts")).toBe(false);
+  });
+
   test("scans JSX expressions in .etsx files", () => {
     const source = 'const view = () => <div>{import("react/dom")}</div>;';
     expect(sourceViolations("fixture.etsx", source, true)).toEqual([
@@ -1126,7 +1324,12 @@ describe("static architecture invariants", () => {
         Effect.promise(() => Bun.file(file).text()).pipe(
           Effect.map((source) => {
             const path = relative(webRoot, file);
-            return sourceViolations(path, source, Str.startsWith("src/page/")(path));
+            return sourceViolations(
+              path,
+              source,
+              Str.startsWith("src/page/")(path),
+              transportGuarded(path),
+            );
           }),
         ),
       { concurrency: 4 },

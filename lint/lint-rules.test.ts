@@ -732,6 +732,16 @@ const localFirstGuardCases = [
     rules: ["noRestrictedImports"],
   },
   {
+    file: "apps/web/src/page/shell-commands-import-invalid.ts",
+    source: 'export { RunShell } from "../../app/shell-commands";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/app/shell-commands-import-valid.ts",
+    source: 'export { RunShell } from "./shell-commands";',
+    rules: [],
+  },
+  {
     file: "apps/web/src/local/transport-import-valid.ts",
     source:
       'export { KvitbitApi } from "@kvitbit/ui-port/api/transport";\nexport { layer } from "effect/http/FetchHttpClient";',
