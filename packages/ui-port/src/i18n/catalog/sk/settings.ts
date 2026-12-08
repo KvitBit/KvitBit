@@ -152,7 +152,7 @@ export const settings = {
   "settings.apiKeys.revokeBody":
     "Integrácie, ktoré používajú tento kľúč, okamžite prestanú fungovať.",
   "settings.apiKeys.empty": "Zatiaľ žiadne API kľúče.",
-  "settings.apiKeys.cappedByRole": "Môžete udeliť najviac oprávnenia svojej vlastnej roly.",
+  "settings.apiKeys.cappedByRole": "Môžete udeliť najviac tie oprávnenia, ktoré má vaša rola.",
 
   "settings.connectedApps.title": "Pripojené aplikácie",
   "settings.connectedApps.intro": "AI asistenti a ďalšie aplikácie pripojené cez MCP.",

@@ -26,7 +26,8 @@ export const documents = {
   "documents.list.column.status": "Stav",
   "documents.list.draftNumber": "Koncept",
   "documents.list.empty.title": "Zatiaľ žiadne doklady",
-  "documents.list.empty.body": "Tu sa zobrazia vaše faktúry, zálohové faktúry a opravné doklady.",
+  "documents.list.empty.body":
+    "Tu sa zobrazia vaše faktúry, zálohové faktúry a opravné daňové doklady.",
   "documents.list.empty.cta": "Vytvorte prvú faktúru",
   "documents.list.deleteDraft.title": "Vymazať tento koncept?",
   "documents.list.deleteDraft.body":
@@ -256,7 +257,7 @@ export const documents = {
   "documents.history.event.locked": "Uzamknuté",
   "documents.history.event.unlocked": "Odomknuté",
   "documents.history.event.cancelled": "Stornované",
-  "documents.history.event.credited": "Vystavený opravný doklad",
+  "documents.history.event.credited": "Vystavený opravný daňový doklad",
   "documents.history.event.reminded": "Odoslaná upomienka",
 
   "shared.pdfPreview.template": "Šablóna",
