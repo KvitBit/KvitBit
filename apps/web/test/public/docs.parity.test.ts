@@ -13,7 +13,6 @@ import {
   parseInline,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
-import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { href, routeFromPath } from "../../src/app/routing";
 import { anonymous, renderPath } from "../support";
@@ -25,9 +24,7 @@ const plain = (text: string): string =>
   );
 
 const links = (text: string): ReadonlyArray<string> =>
-  Arr.filterMap(parseInline(text), (part: DocInline) =>
-    part._tag === "Link" ? Option.some(part.href) : Option.none(),
-  );
+  Arr.flatMap(parseInline(text), (part: DocInline) => (part._tag === "Link" ? [part.href] : []));
 
 /** Every block text of the page, in source order, with its inline markup. */
 const blockTexts = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<string> =>
@@ -55,16 +52,15 @@ const sectionIds = (blocks: ReadonlyArray<DocBlock>): ReadonlyArray<string> =>
 const mainOpen = /<main\b[^>]*>/;
 const anyTag = /<[^>]*>/g;
 const whitespace = /\s+/g;
-const entityPattern = /&(?:lt|gt|quot|amp|#39|#x27);/g;
-
-const entities: Readonly<Record<string, string>> = {
-  "&lt;": "<",
-  "&gt;": ">",
-  "&quot;": '"',
-  "&#39;": "'",
-  "&#x27;": "'",
-  "&amp;": "&",
-};
+// `&amp;` last, so an escaped entity such as `&amp;lt;` decodes once.
+const entities: ReadonlyArray<readonly [string, string]> = [
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&#39;", "'"],
+  ["&#x27;", "'"],
+  ["&amp;", "&"],
+];
 
 const squash = (text: string): string => Str.trim(Str.replace(whitespace, " ")(text));
 
@@ -73,7 +69,9 @@ const mainText = (html: string): string => {
   const [, afterOpen = ""] = Str.split(html, mainOpen);
   const [main = ""] = Str.split(afterOpen, "</main>");
   const text = Str.replace(anyTag, "")(main);
-  return squash(Str.replace(entityPattern, (entity) => entities[entity] ?? entity)(text));
+  return squash(
+    Arr.reduce(entities, text, (decoded, [entity, char]) => Str.replaceAll(entity, char)(decoded)),
+  );
 };
 
 const sidebarOf = (html: string): string => {
