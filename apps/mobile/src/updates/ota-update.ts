@@ -74,8 +74,9 @@ export class RequiredOtaUnavailable extends Schema.TaggedError<
 >()("RequiredOtaUnavailable", {}) {}
 
 /**
- * Unlike `findReadyUpdate`, a failed check or download fails here, so only a
- * server answer of "nothing newer for this runtime" ends as `undefined`.
+ * Unlike `findReadyUpdate`, a failed check or download fails here. `undefined`
+ * means the check and download succeeded but brought no update to launch
+ * (nothing newer for this runtime, a rollback, or nothing new downloaded).
  */
 const requiredReadyUpdate = Effect.fnUntraced(function* (
   updates: OtaUpdateSource,
@@ -90,8 +91,8 @@ const requiredReadyUpdate = Effect.fnUntraced(function* (
 
 /**
  * Reloads into the update a JS requirement needs. Fails with
- * `RequiredOtaUnavailable` only when the server has no newer update for this
- * native runtime; a failed check or download fails with its own error.
+ * `RequiredOtaUnavailable` when a successful check and download bring no
+ * update to launch; a failed check or download fails with its own error.
  */
 export const reloadRequiredUpdate = Effect.fn("reloadRequiredUpdate")(function* (
   updates: OtaUpdateSource & OtaUpdateReloadSource,

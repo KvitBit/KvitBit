@@ -124,9 +124,9 @@ const canResume = (offer: NativeUpdateOffer, requirement: UpgradeRequired | unde
 
 /**
  * A JS requirement normally reloads into an OTA update. A native runtime change
- * publishes later updates only for the new runtime, so when the server has
- * nothing newer for this one, a newer APK raises the requirement to native and
- * the screen offers that install instead of a retry that cannot succeed.
+ * publishes later updates only for the new runtime, so when no update reaches
+ * this one, a newer APK raises the requirement to native and the screen offers
+ * that install instead of a retry that cannot succeed.
  */
 const applyRequiredJs = (
   context: InstallContext,
