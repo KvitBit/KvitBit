@@ -649,7 +649,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
@@ -750,11 +750,11 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "68900a1e45ecb1de04dbd14a31c91d80068238f02d9a2b5b6b5030577415a0ed"
+          "sha256": "9772f1dd172cc6617853d99436e6635fc181170364dbd5d057bcc7fd3dcc59e4"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
