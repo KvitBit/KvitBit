@@ -190,6 +190,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
   feedback: FeedbackConfig | undefined,
   locale: Locale,
 ): Effect.fn.Return<SsrSessionState> {
+  // `listMine` ignores `caller.locale`, so SSR skips the `user_preferences.locale` lookup.
   const caller: Caller = {
     _tag: "Account",
     userId: UserId.make(user.id),
@@ -221,7 +222,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
 export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
   cookieHeader: string | undefined,
   deps: SsrSessionDeps,
-  acceptLanguage?: string,
+  acceptLanguage: string | undefined,
 ): Effect.fn.Return<SsrSessionState> {
   if (cookieHeader === undefined || Str.trim(cookieHeader) === "") {
     return { _tag: "Anonymous" };

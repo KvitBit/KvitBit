@@ -103,7 +103,13 @@ describe("server PDF copy covers every locale", () => {
   test.each(LOCALES)("report PDFs render %s labels", async (locale) => {
     const [vatHtml = "", cashflowHtml = ""] = await renderReports(locale);
     const copy = REPORT_COPY[locale];
-    for (const label of [copy.vatTitle, copy.outputVat, copy.inputVat, copy.vatPayable]) {
+    for (const label of [
+      copy.vatTitle,
+      copy.outputVat,
+      copy.inputVat,
+      copy.vatPayable,
+      copy.treatments.standard,
+    ]) {
       expect(vatHtml).toContain(label);
     }
     for (const label of [copy.cashflowTitle, copy.inflow, copy.outflow, copy.totalNetFlow]) {

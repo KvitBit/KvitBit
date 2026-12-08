@@ -2,7 +2,8 @@
  * Per-locale copy for the server-built PDF models: report labels and the branding-preview
  * sample. Terms follow the ui-port catalogs (`reports.suite.*`) and the PDF adapter labels.
  */
-import type { Localized } from "@kvitbit/domain/contract";
+import type { ReportsModule } from "@kvitbit/core";
+import type { Localized, VatTreatment } from "@kvitbit/domain/contract";
 
 export interface ReportCopy {
   readonly revenueTitle: string;
@@ -40,6 +41,8 @@ export interface ReportCopy {
   readonly output: string;
   readonly input: string;
   readonly vatPayable: string;
+  readonly agingBuckets: Readonly<Record<ReportsModule.AgingBucket, string>>;
+  readonly treatments: Readonly<Record<VatTreatment, string>>;
 }
 
 export const REPORT_COPY: Localized<ReportCopy> = {
@@ -79,6 +82,20 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     output: "Výstup",
     input: "Vstup",
     vatPayable: "DPH k úhradě",
+    agingBuckets: {
+      not_due: "Před splatností",
+      "1_30": "1–30 dnů",
+      "31_60": "31–60 dnů",
+      "61_90": "61–90 dnů",
+      over_90: "Nad 90 dnů",
+    },
+    treatments: {
+      standard: "Základní sazba",
+      reduced: "Snížená sazba",
+      exempt_intra_eu_goods: "Osvobozeno: dodání zboží do jiného státu EU",
+      reverse_charge: "Přenesená daňová povinnost",
+      outside_scope: "Mimo předmět daně",
+    },
   },
   en: {
     revenueTitle: "Revenue report",
@@ -116,6 +133,20 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     output: "Output",
     input: "Input",
     vatPayable: "VAT payable",
+    agingBuckets: {
+      not_due: "Not due",
+      "1_30": "1–30 days",
+      "31_60": "31–60 days",
+      "61_90": "61–90 days",
+      over_90: "Over 90 days",
+    },
+    treatments: {
+      standard: "Standard rate",
+      reduced: "Reduced rate",
+      exempt_intra_eu_goods: "Exempt: goods to another EU country",
+      reverse_charge: "Reverse charge",
+      outside_scope: "Outside the scope of VAT",
+    },
   },
   pl: {
     revenueTitle: "Raport przychodów",
@@ -153,6 +184,20 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     output: "Należny",
     input: "Naliczony",
     vatPayable: "VAT do zapłaty",
+    agingBuckets: {
+      not_due: "Przed terminem",
+      "1_30": "1–30 dni",
+      "31_60": "31–60 dni",
+      "61_90": "61–90 dni",
+      over_90: "Ponad 90 dni",
+    },
+    treatments: {
+      standard: "Stawka podstawowa",
+      reduced: "Stawka obniżona",
+      exempt_intra_eu_goods: "Zwolnione: dostawa towarów do innego kraju UE",
+      reverse_charge: "Odwrotne obciążenie",
+      outside_scope: "Poza zakresem VAT",
+    },
   },
   sk: {
     revenueTitle: "Prehľad tržieb",
@@ -190,9 +235,23 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     output: "Výstup",
     input: "Vstup",
     vatPayable: "Vlastná daňová povinnosť",
+    agingBuckets: {
+      not_due: "Pred splatnosťou",
+      "1_30": "1–30 dní",
+      "31_60": "31–60 dní",
+      "61_90": "61–90 dní",
+      over_90: "Nad 90 dní",
+    },
+    treatments: {
+      standard: "Základná sadzba",
+      reduced: "Znížená sadzba",
+      exempt_intra_eu_goods: "Oslobodené: dodanie tovaru do iného štátu EÚ",
+      reverse_charge: "Prenesenie daňovej povinnosti",
+      outside_scope: "Mimo predmetu dane",
+    },
   },
   uk: {
-    revenueTitle: "Звіт про доходи",
+    revenueTitle: "Звіт про виручку",
     expensesTitle: "Звіт про витрати",
     profitTitle: "Звіт про прибуток",
     cashflowTitle: "Звіт про грошовий потік",
@@ -227,6 +286,20 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     output: "Зобов’язання",
     input: "Кредит",
     vatPayable: "ПДВ до сплати",
+    agingBuckets: {
+      not_due: "Термін не настав",
+      "1_30": "1–30 днів",
+      "31_60": "31–60 днів",
+      "61_90": "61–90 днів",
+      over_90: "Понад 90 днів",
+    },
+    treatments: {
+      standard: "Базова ставка",
+      reduced: "Знижена ставка",
+      exempt_intra_eu_goods: "Звільнено: товари до іншої країни ЄС",
+      reverse_charge: "Зворотне оподаткування (reverse charge)",
+      outside_scope: "Поза сферою ПДВ",
+    },
   },
   vi: {
     revenueTitle: "Báo cáo doanh thu",
@@ -259,11 +332,25 @@ export const REPORT_COPY: Localized<ReportCopy> = {
     inputVat: "Thuế GTGT đầu vào",
     payable: "Phải nộp",
     direction: "Loại",
-    treatment: "Cách tính thuế",
+    treatment: "Cách áp dụng thuế",
     base: "Giá tính thuế",
     output: "Đầu ra",
     input: "Đầu vào",
     vatPayable: "Thuế GTGT phải nộp",
+    agingBuckets: {
+      not_due: "Chưa đến hạn",
+      "1_30": "1–30 ngày",
+      "31_60": "31–60 ngày",
+      "61_90": "61–90 ngày",
+      over_90: "Trên 90 ngày",
+    },
+    treatments: {
+      standard: "Thuế suất tiêu chuẩn",
+      reduced: "Thuế suất giảm",
+      exempt_intra_eu_goods: "Miễn thuế: hàng hóa sang nước EU khác",
+      reverse_charge: "Bên mua kê khai và nộp thuế",
+      outside_scope: "Không thuộc diện chịu thuế GTGT",
+    },
   },
 };
 

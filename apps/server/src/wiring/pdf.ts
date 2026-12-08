@@ -590,7 +590,7 @@ const reportPdfInputToRenderModel = (
           ],
           rows: Arr.map(view.buckets, (b) => ({
             cells: [
-              { text: b.bucket },
+              { text: copy.agingBuckets[b.bucket] },
               { count: b.count },
               { money: b.total },
             ] satisfies ReadonlyArray<ReportCell>,
@@ -621,7 +621,7 @@ const reportPdfInputToRenderModel = (
               cells: [
                 { text: copy.output },
                 { text: l.month },
-                { text: l.treatment },
+                { text: copy.treatments[l.treatment] },
                 { money: l.base },
                 { money: l.vat },
               ] satisfies ReadonlyArray<ReportCell>,
@@ -630,7 +630,7 @@ const reportPdfInputToRenderModel = (
               cells: [
                 { text: copy.input },
                 { text: l.month },
-                { text: l.treatment },
+                { text: copy.treatments[l.treatment] },
                 { money: l.base },
                 { money: l.vat },
               ] satisfies ReadonlyArray<ReportCell>,
