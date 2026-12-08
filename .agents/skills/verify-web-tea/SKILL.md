@@ -114,6 +114,19 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `a69c3e4ef70f894e674e2619c4c1f911cfe0ddb5`, the ADR-0014 local store
+(the `LocalStore` port and engine in `packages/ui-port/src/local`, the
+IndexedDB, Web Locks and `BroadcastChannel` adapters in `apps/web/src/local`,
+pages wired through `LocalStore`, and the four guard layers) passed
+`bun run check:changed`, `bun test apps/web` (606 tests),
+`bun test packages/ui-port` (516 tests), `bun run test:lint-rules`, and
+`bun run verify:formal --check-digests`. The client and SSR builds produced
+`dist/index.html`, `dist/assets/brand`, `dist/fonts`, and
+`dist-ssr/entry-server.js`. Coverage and CRAP checks used Bun 1.4.2 and found
+no new or regressed violations. The other checks ran on Bun 1.4.4 and
+Node 24.18.0, with Effect 4.2.0 and Biome 2.6.9. No browser flows ran locally;
+the `Kvitbit E2E` dispatch covers them.
+
 At `4dc759b3` (rebased cleanly from `ad55f2342ed0caf22f076cae1f12b35e08c5ac2e`
 onto `origin/main`, dropping the retired `apps/web/e2e/feedback.spec.ts`
 change), promoting the visual feedback host to a top-layer manual popover
