@@ -43,6 +43,7 @@ import type { Drained } from "./drain";
 import { Intents } from "./intents";
 import { Reads } from "./reads";
 import { Session } from "./session";
+import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
 import { Writes } from "./writes";
 
@@ -69,6 +70,7 @@ const makeStore = (engine: Engine): LocalStoreShape => ({
   online: (call) => call(engine.remote.online((request) => Intents.guard(engine, request))),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),
+  snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
   outbox: (scope) => Intents.outbox(engine, scope),
   discard: (scope, intentId) => Intents.discard(engine, scope, intentId),

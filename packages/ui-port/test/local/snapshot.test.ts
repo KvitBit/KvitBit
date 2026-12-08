@@ -1,0 +1,145 @@
+import { describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+
+import { type CachedCollection, CachePlanner } from "../../src/local";
+import { Fake, run, setup, USER, WS } from "./support";
+
+const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
+
+const field = (name: "name" | "id") => {
+  const decode = Schema.decodeUnknownOption(Schema.Struct({ [name]: Schema.String }));
+  return (rows: ReadonlyArray<unknown>) =>
+    Arr.map(rows, (row) => Option.getOrNull(Option.map(decode(row), (fields) => fields[name])));
+};
+const named = field("name");
+const ids = field("id");
+
+/** Stores one list page under `query`'s key, as a read-through or the bootstrap would. */
+const seed = (
+  tab: Effect.Success<ReturnType<typeof setup>>["tab"],
+  collection: CachedCollection,
+  query: Readonly<Record<string, string | number>>,
+  body: Schema.Json,
+) =>
+  Effect.flatMap(tab.engine.persistence.open(scope), (storage) =>
+    storage.commitCache(
+      CachePlanner.planList(
+        collection,
+        CachePlanner.listKey(query),
+        { _tag: "Fresh", body, ids: [], revisions: [], tag: null },
+        1,
+      ),
+    ),
+  );
+
+describe("LocalStore.snapshot", () => {
+  test("serves the synced contacts and queued creates offline, without a request", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin } = yield* setup();
+        Fake.serverPut(server, "c-1", "Řezník s.r.o.");
+        Fake.serverPut(server, "c-2", "Acme");
+        yield* tab.session.sync(WS);
+        server.up = false;
+        yield* Ref.set(origin.online, false);
+        const queued = yield* tab.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Offline Ltd" },
+        });
+        const sent = server.sent.length;
+        yield* Ref.set(tab.engine.active, new Set());
+        const snapshot = yield* tab.store.snapshot(WS);
+        const active = yield* Ref.get(tab.engine.active);
+        return { queued: queued._tag, snapshot, requests: server.sent.length - sent, active };
+      }),
+    );
+    expect(result.queued).toBe("Queued");
+    expect(named(result.snapshot.contacts)).toEqual(["Řezník s.r.o.", "Acme"]);
+    expect(
+      Arr.map(result.snapshot.pendingCreates, (p) => [
+        p._tag,
+        p._tag === "Contact" ? p.input["name"] : null,
+      ]),
+    ).toEqual([["Contact", "Offline Ltd"]]);
+    expect(result.requests).toBe(0);
+    // A snapshot is read-only: it does not enrol the Workspace in the periodic sync.
+    expect(result.active.size).toBe(0);
+  });
+
+  test("follows stored cursors across pages and reads every cached collection", async () => {
+    const snapshot = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        const doc = (id: string, number: string) => ({
+          id,
+          number,
+          contact: { id: "c", name: "Acme" },
+        });
+        yield* seed(
+          tab,
+          "documents",
+          { limit: 100 },
+          { items: [doc("d-1", "2026-001")], nextCursor: "p2" },
+        );
+        yield* seed(
+          tab,
+          "documents",
+          { limit: 100, cursor: "p2" },
+          {
+            items: [doc("d-2", "2026-002")],
+            nextCursor: null,
+          },
+        );
+        yield* seed(
+          tab,
+          "expenses",
+          { limit: 100 },
+          {
+            items: [{ id: "e-1", status: "complete", supplierName: "Shell" }],
+            nextCursor: null,
+          },
+        );
+        yield* seed(tab, "priceListItems", {}, [{ id: "p-1", name: "Hodina práce", revision: 1 }]);
+        return yield* tab.store.snapshot(WS);
+      }),
+    );
+    expect(ids(snapshot.documents)).toEqual(["d-1", "d-2"]);
+    expect(snapshot.expenses).toHaveLength(1);
+    expect(named(snapshot.priceListItems)).toEqual(["Hodina práce"]);
+    expect(snapshot.contacts).toEqual([]);
+  });
+
+  test("an undecodable page ends the walk without failing the snapshot", async () => {
+    const snapshot = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        yield* seed(tab, "expenses", { limit: 100 }, { items: [{ id: "e-1" }], nextCursor: null });
+        yield* seed(tab, "priceListItems", {}, { not: "an array" });
+        return yield* tab.store.snapshot(WS);
+      }),
+    );
+    expect(snapshot.expenses).toEqual([]);
+    expect(snapshot.priceListItems).toEqual([]);
+  });
+
+  test("signed out: the empty snapshot", async () => {
+    const snapshot = await run(
+      Effect.gen(function* () {
+        const { tab } = yield* setup();
+        yield* tab.session.signOut("discardUnsynced");
+        return yield* tab.store.snapshot(WS);
+      }),
+    );
+    expect(snapshot).toEqual({
+      contacts: [],
+      documents: [],
+      expenses: [],
+      priceListItems: [],
+      pendingCreates: [],
+    });
+  });
+});
