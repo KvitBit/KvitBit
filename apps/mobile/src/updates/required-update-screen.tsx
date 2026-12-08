@@ -25,6 +25,8 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
   const surface = launchUpdateSurface(effective.scheme);
   const kind = activity?.kind ?? "idle";
   const { message, action } = updateStatus[kind];
+  const animating = kind === "working" || kind === "downloading";
+  const tone = kind === "error" ? "error" : "default";
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -36,7 +38,12 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
     <View style={[StyleSheet.absoluteFill, { backgroundColor: surface.backgroundColor }]}>
       <StatusBar style={surface.statusBarStyle} />
       <SplashMarkAnchor hidden>
-        <MarkLoader height={SPLASH_MARK_HEIGHT} master={surface.master} />
+        <MarkLoader
+          height={SPLASH_MARK_HEIGHT}
+          master={surface.master}
+          animating={animating}
+          tone={tone}
+        />
       </SplashMarkAnchor>
       <ScrollView
         style={styles.belowMark}

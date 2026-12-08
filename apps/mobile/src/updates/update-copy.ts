@@ -50,12 +50,12 @@ export const updateCopy = {
     vi: "Mở cài đặt",
   },
   error: {
-    en: "The update failed. Try again.",
-    cs: "Aktualizace se nezdařila. Zkuste to znovu.",
-    pl: "Aktualizacja się nie powiodła. Spróbuj ponownie.",
-    sk: "Aktualizácia sa nepodarila. Skúste to znova.",
-    uk: "Не вдалося оновити. Спробуйте ще раз.",
-    vi: "Cập nhật thất bại. Vui lòng thử lại.",
+    en: "The update failed.",
+    cs: "Aktualizace se nezdařila.",
+    pl: "Aktualizacja się nie powiodła.",
+    sk: "Aktualizácia sa nepodarila.",
+    uk: "Не вдалося оновити.",
+    vi: "Cập nhật thất bại.",
   },
   retry: {
     en: "Try again",

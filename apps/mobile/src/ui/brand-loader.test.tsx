@@ -30,7 +30,9 @@ const root = clientRoot();
 
 interface NativePropsPayload {
   readonly matrix?: readonly number[] | undefined;
+  readonly opacity?: number | undefined;
   readonly style?: {
+    readonly opacity?: number | undefined;
     readonly transform?: readonly (
       | { readonly translateX: number }
       | { readonly translateY: number }
@@ -373,6 +375,225 @@ describe("MarkLoader runtime behavior", () => {
         check: () => root.container().querySelectorAll("mask").length === 0,
       });
       expect(settledCalls).toEqual(["settled"]);
+    } finally {
+      isReducedSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("stays static on the canonical mark when animating is false, and settles smoothly on stop", async () => {
+    let loopClock: Animated.Value | undefined;
+    let loopStarts = 0;
+    const timingSpy = spyOn(Animated, "timing").mockImplementation((value, config) => {
+      if (config.duration === LOADER_UNIT_CYCLE_MS && value instanceof Animated.Value) {
+        loopClock = value;
+      }
+      return { start: () => undefined, stop: () => undefined, reset: () => undefined };
+    });
+    const loopSpy = spyOn(Animated, "loop").mockImplementation(() => ({
+      start: () => {
+        loopStarts += 1;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    const frames = manualFrames();
+    const applied = new Map<Element, NativePropsPayload[]>();
+    const record = spyOnSetNativeProps(applied);
+    const settledCalls: string[] = [];
+    const loader = (animating: boolean) => (
+      <TestProviders>
+        <MarkLoader
+          master="dark"
+          animating={animating}
+          onSettled={() => {
+            settledCalls.push("settled");
+          }}
+        />
+      </TestProviders>
+    );
+
+    try {
+      await root.render(loader(false));
+      const nodes = loaderNodes();
+      expect(frameOf(nodes, renderedTranslation)).toEqual(LOADER_REST_FRAME);
+      // Stepping frames while static must neither move the mark nor start the loop.
+      frames.step(40, 16);
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(LOADER_REST_FRAME);
+      expect(loopStarts).toBe(0);
+
+      // Starting animation eases out of the canonical mark into the loop.
+      await root.render(loader(true));
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(LOADER_REST_FRAME);
+      finishIntro(frames);
+      expect(loopStarts).toBe(1);
+
+      const loopProgress = 0.41;
+      loopClock?.setValue(loopProgress);
+      const running = sampleLoaderRunFrame({
+        master: "dark",
+        runMs: LOADER_INTRO_MS + loopProgress * LOADER_UNIT_CYCLE_MS,
+      });
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(running);
+
+      // Stopping animation settles smoothly back onto the canonical mark without firing onSettled.
+      await root.render(loader(false));
+      const plan = planLoaderSettleFrom({
+        master: "dark",
+        clock: loaderRunClock(LOADER_INTRO_MS + loopProgress * LOADER_UNIT_CYCLE_MS),
+      });
+      frames.step(11, 16);
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(
+        sampleLoaderSettleFrame({ plan, settleMs: 160 }),
+      );
+      frames.step(40, 16);
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(
+        sampleLoaderSettleFrame({ plan, settleMs: LOADER_SETTLE_MS }),
+      );
+      expect(settledCalls).toEqual([]);
+
+      // Restarting after settle begins cleanly from the canonical mark again.
+      await root.render(loader(true));
+      expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(LOADER_REST_FRAME);
+      finishIntro(frames);
+      expect(loopStarts).toBe(2);
+    } finally {
+      record.mockRestore();
+      frames.restore();
+      loopSpy.mockRestore();
+      timingSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("does not pulse under reduced motion when animating is false", async () => {
+    const isReducedSpy = spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockImplementation(() =>
+      Effect.runPromise(Effect.succeed(true)),
+    );
+    const timingSpy = spyOn(Animated, "timing").mockImplementation(() => ({
+      start: () => undefined,
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+
+    try {
+      await root.render(
+        <TestProviders>
+          <MarkLoader master="dark" animating={false} />
+        </TestProviders>,
+      );
+      await waitForRender({
+        label: "static reduced-motion mark",
+        attempts: 40,
+        check: () => root.container().querySelectorAll("mask").length === 0,
+      });
+      expect(timingSpy).not.toHaveBeenCalled();
+    } finally {
+      isReducedSpy.mockRestore();
+      timingSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("smoothly tints the bit red from loading to error and untints on retry", async () => {
+    let loopClock: Animated.Value | undefined;
+    const timingSpy = spyOn(Animated, "timing").mockImplementation((value, config) => {
+      if (config.duration === LOADER_UNIT_CYCLE_MS && value instanceof Animated.Value) {
+        loopClock = value;
+      }
+      return { start: () => undefined, stop: () => undefined, reset: () => undefined };
+    });
+    const loopSpy = spyOn(Animated, "loop").mockImplementation(() => ({
+      start: () => undefined,
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    const frames = manualFrames();
+    const applied = new Map<Element, NativePropsPayload[]>();
+    const record = spyOnSetNativeProps(applied);
+    const loader = (animating: boolean, tone: "default" | "error") => (
+      <TestProviders>
+        <MarkLoader master="dark" animating={animating} tone={tone} />
+      </TestProviders>
+    );
+
+    try {
+      await root.render(loader(true, "default"));
+      const tintGroup = at(root.container().querySelector("svg > g")?.children, 3);
+      expect(tintGroup.getAttribute("opacity")).toBe("0");
+      finishIntro(frames);
+      loopClock?.setValue(0.41);
+
+      // Loading -> error: tint fades 0 -> 1 in lockstep with settle, tracking only the parked bit.
+      await root.render(loader(false, "error"));
+      const plan = planLoaderSettleFrom({
+        master: "dark",
+        clock: loaderRunClock(LOADER_INTRO_MS + 0.41 * LOADER_UNIT_CYCLE_MS),
+      });
+      expect(tintGroup.children).toHaveLength(1);
+      const tintRide = at(tintGroup.children, 0);
+      frames.step(11, 16);
+      const midIn = applied.get(tintGroup)?.at(-1)?.opacity;
+      expect(midIn).toBeGreaterThan(0);
+      expect(midIn).toBeLessThan(1);
+      expect(applied.get(tintRide)?.at(-1)).toEqual({
+        matrix: [
+          1,
+          0,
+          0,
+          1,
+          sampleLoaderSettleFrame({ plan, settleMs: 160 }).units[plan.parkedUnit].rideX,
+          0,
+        ],
+      });
+
+      frames.step(40, 16);
+      expect(applied.get(tintGroup)?.at(-1)?.opacity).toBe(1);
+
+      // Error -> loading: tint fades 1 -> 0 smoothly as the loader restarts.
+      await root.render(loader(true, "default"));
+      frames.step(11, 16);
+      const midOut = applied.get(tintGroup)?.at(-1)?.opacity;
+      expect(midOut).toBeGreaterThan(0);
+      expect(midOut).toBeLessThan(1);
+
+      frames.step(40, 16);
+      expect(applied.get(tintGroup)?.at(-1)?.opacity).toBe(0);
+    } finally {
+      record.mockRestore();
+      frames.restore();
+      loopSpy.mockRestore();
+      timingSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test("tints the static bit red under reduced motion when tone is error", async () => {
+    const isReducedSpy = spyOn(AccessibilityInfo, "isReduceMotionEnabled").mockImplementation(() =>
+      Effect.runPromise(Effect.succeed(true)),
+    );
+    try {
+      await root.render(
+        <TestProviders>
+          <MarkLoader master="light" animating={false} tone="error" />
+        </TestProviders>,
+      );
+      await waitForRender({
+        label: "reduced-motion error mark",
+        attempts: 40,
+        check: () => root.container().querySelectorAll("mask").length === 0,
+      });
+      const paths = Arr.fromIterable(root.container().querySelectorAll("path"));
+      expect(paths).toHaveLength(3);
+      expect(paths[2]?.getAttribute("fill")).toBe("#B91C1C");
+
+      await root.render(
+        <TestProviders>
+          <MarkLoader master="light" animating={false} tone="success" />
+        </TestProviders>,
+      );
+      const successPaths = Arr.fromIterable(root.container().querySelectorAll("path"));
+      expect(successPaths[2]?.getAttribute("fill")).toBe("#006D37");
     } finally {
       isReducedSpy.mockRestore();
       await root.render(null);

@@ -83,7 +83,7 @@ describe("RequiredUpdateScreen", () => {
 
   test.each([
     ["permission", "Allow Kvitbit to install apps in Android settings.", "Open settings"],
-    ["error", "The update failed. Try again.", "Try again"],
+    ["error", "The update failed.", "Try again"],
   ] as const)("shows %s status and the available action", (kind, message, action) => {
     const onAccept = mock(() => undefined);
     const tree = hostTree(<RequiredUpdateScreen activity={{ kind }} onAccept={onAccept} />, within);
@@ -93,6 +93,50 @@ describe("RequiredUpdateScreen", () => {
     expect(buttons).toHaveLength(1);
     buttons[0]?.props.onPress();
     expect(onAccept).toHaveBeenCalledTimes(1);
+  });
+
+  test("animates the logo only while progress is being made", () => {
+    const hasProgressLogo = (activity: UpdateActivity | undefined): boolean => {
+      const tree = hostTree(
+        <RequiredUpdateScreen activity={activity} onAccept={() => undefined} />,
+        within,
+      );
+      const offset = Arr.findFirst(findAll<StyledProps>(tree, "View"), (node) =>
+        isMarkOffset(flatStyle(node.props.style)),
+      );
+      return Arr.some(
+        findAll<{ accessibilityRole?: string }>(Option.getOrUndefined(offset), "View"),
+        (node) => node.props.accessibilityRole === "progressbar",
+      );
+    };
+
+    expect(hasProgressLogo(undefined)).toBe(false);
+    expect(hasProgressLogo({ kind: "idle" })).toBe(false);
+    expect(hasProgressLogo({ kind: "permission" })).toBe(false);
+    expect(hasProgressLogo({ kind: "error" })).toBe(false);
+    expect(hasProgressLogo({ kind: "working" })).toBe(true);
+    expect(hasProgressLogo({ kind: "downloading", fraction: 0.4 })).toBe(true);
+  });
+
+  test("tints the logo bit red only in the error state", () => {
+    const tintOpacity = (activity: UpdateActivity | undefined): number | undefined => {
+      const tree = hostTree(
+        <RequiredUpdateScreen activity={activity} onAccept={() => undefined} />,
+        within,
+      );
+      const tint = Arr.findFirst(
+        findAll<{ opacity?: number }>(tree, "G"),
+        (node) => node.props.opacity !== undefined,
+      );
+      return Option.getOrUndefined(tint)?.props.opacity;
+    };
+
+    expect(tintOpacity(undefined)).toBe(0);
+    expect(tintOpacity({ kind: "idle" })).toBe(0);
+    expect(tintOpacity({ kind: "working" })).toBe(0);
+    expect(tintOpacity({ kind: "downloading", fraction: 0.4 })).toBe(0);
+    expect(tintOpacity({ kind: "permission" })).toBe(0);
+    expect(tintOpacity({ kind: "error" })).toBe(1);
   });
 });
 
@@ -184,6 +228,6 @@ describe("RequiredUpdateScreen layout", () => {
       bottom: 0,
     });
     expect(pathToMark(scroll[0])).toBeUndefined();
-    expect(allText(scroll[0])).toContain("The update failed. Try again.");
+    expect(allText(scroll[0])).toContain("The update failed.");
   });
 });
