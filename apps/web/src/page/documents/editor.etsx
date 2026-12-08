@@ -26,6 +26,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
+import type { DraftPatch } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -424,7 +425,8 @@ const DraftOperation = Schema.Union([
   Schema.TaggedStruct("Create", { input: DocumentInput }),
   Schema.TaggedStruct("Edit", {
     id: DocumentRef,
-    revision: Schema.Int,
+    // `null` only behind a queued create: the store takes it from the create's reply.
+    revision: Schema.NullOr(Schema.Int),
     input: DocumentInput,
     patch: DocumentPatch,
   }),
@@ -556,7 +558,6 @@ export const Message = UiSchema.TaggedEnum({
   ClickedIssue: {},
   ClickedSaveIssued: {},
   SavedDocument: { doc: DocumentView },
-  SavedDocumentQueued: { edit: PendingEdit },
   FailedSubmit: { failure: Failure },
   ClickedRetry: {},
 });
@@ -1052,16 +1053,23 @@ const queuedDraftCommand = (
           draftWriteHandlers,
         )
       : queuedWrite(
-          "documents.edit",
+          "documents.editDraft",
           {
             workspaceId,
             documentId: operation.id,
             expectedRevision: operation.revision,
-            payload: operation.patch,
+            payload: draftPatchOf(operation.patch),
           },
           draftWriteHandlers,
         ),
   );
+
+/** A queued draft edit carries no number override or party refresh (issued documents only). */
+const draftPatchOf = ({
+  number: _number,
+  refreshParties: _refreshParties,
+  ...patch
+}: DocumentPatch): typeof DraftPatch.Type => patch;
 
 /** Issuing is online only (ADR-0014): it needs the server's numbering transaction. */
 const issueCommand = (
@@ -1146,8 +1154,7 @@ const draftOperation = (
     doc !== null
       ? { id: doc.id, revision: doc.revision }
       : model.pendingCreate !== null
-        ? // A chained edit takes its revision from the create's reply, so this one is unused.
-          { id: { pendingIntentId: model.pendingCreate }, revision: 0 }
+        ? { id: { pendingIntentId: model.pendingCreate }, revision: null }
         : null;
   if (ref !== null) {
     return { _tag: "Edit", ...ref, input, patch: buildDraftPatch(input, model.savedInput) };
@@ -1183,21 +1190,6 @@ const changedDocumentFields = (
     ([label]) => txt(locale, label),
   );
 };
-
-// TODO(lf-page-wiring #3086): an issued document's edit is online only; until LocalStore can refuse
-// to queue it, a queued one settles the form and shows as pending.
-const onSavedDocumentQueued = (model: Model, edit: PendingEdit): PageReturn<Model, Message> =>
-  model.submitting
-    ? {
-        model: {
-          ...model,
-          pending: [...model.pending, edit],
-          dirty: false,
-          submitting: false,
-          submitError: null,
-        },
-      }
-    : { model };
 
 const showSavedDocument = (model: Model, doc: DocumentView): PageReturn<Model, Message> => ({
   model: {
@@ -1358,7 +1350,6 @@ const editorWriteHandlers = (
     ClickedIssue: () => startDraftWrite(model, "issue", ctx),
     ClickedSaveIssued: () => onClickedSaveIssued(ws, model, ctx),
     SavedDocument: ({ doc }) => (model.submitting ? showSavedDocument(model, doc) : { model }),
-    SavedDocumentQueued: ({ edit }) => onSavedDocumentQueued(model, edit),
     FailedSubmit: (reply) => onFailedSubmit(model, ctx, reply),
     ClickedReloadRevision: () => onClickedReloadRevision(model, ws),
     LoadedRevision: (reply) => onLoadedRevision(model, ctx, reply),
@@ -1899,18 +1890,18 @@ const onClickedSaveIssued = (ws: PageContext["workspace"], model: Model, ctx: Pa
   return {
     model: { ...model, submitting: true, submitError: null },
     commands: [
-      storeCommand(
+      // Editing an issued document is online only (ADR-0014): it can override the number.
+      apiCommand(
         Message,
         "SaveIssuedEdit",
-        queuedWrite(
-          "documents.edit",
-          { workspaceId: ws.id, documentId: editId, expectedRevision: editRev, payload: patch },
-          {
-            confirmed: (doc): Message => Message.SavedDocument({ doc }),
-            queued: (edit): Message => Message.SavedDocumentQueued({ edit }),
-            failed: (failure): Message => Message.FailedSubmit({ failure }),
-          },
-        ),
+        (c) =>
+          c.documents.edit({
+            params: { workspaceId: ws.id, documentId: editId },
+            headers: ifMatch(editRev),
+            payload: patch,
+          }),
+        (doc): Message => Message.SavedDocument({ doc }),
+        (failure): Message => Message.FailedSubmit({ failure }),
       ),
     ],
   };

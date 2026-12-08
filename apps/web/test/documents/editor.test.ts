@@ -689,7 +689,10 @@ describe("DocumentEditor due term toggle", () => {
       const writes: Array<RecordedWrite> = [];
       const queued = update(
         save.model,
-        await runCommand({ commands: save.commands, store: queuingStore(writes, "create-1") }),
+        await runCommand({
+          commands: save.commands,
+          store: queuingStore({ writes, id: "create-1" }),
+        }),
       );
       expect(writes[0]?.kind).toBe("documents.createDraft");
       expect(writes[0]?.input).toMatchObject({
@@ -709,9 +712,10 @@ describe("DocumentEditor due term toggle", () => {
         describeLine(queued.model, "Offline edit").model,
         Editor.Message.ClickedSaveDraft(),
       );
-      await runCommand({ commands: edit.commands, store: queuingStore(writes, "edit-1") });
+      await runCommand({ commands: edit.commands, store: queuingStore({ writes, id: "edit-1" }) });
       expect(writes[1]?.input).toMatchObject({
         documentId: { pendingIntentId: "create-1" },
+        expectedRevision: null,
         payload: { lines: [{ description: "Offline edit" }] },
       });
 
@@ -763,7 +767,7 @@ describe("DocumentEditor due term toggle", () => {
       const writes: Array<RecordedWrite> = [];
       const queued = update(
         save.model,
-        await runCommand({ commands: save.commands, store: queuingStore(writes) }),
+        await runCommand({ commands: save.commands, store: queuingStore({ writes }) }),
       );
       expect(writes[0]?.input).toMatchObject({
         documentId: draft.id,
@@ -791,7 +795,7 @@ describe("DocumentEditor due term toggle", () => {
     test("a document loaded with queued edits shows the pending badge", async () => {
       const ctx = ctxFor({ route: editRoute, locale: "en" });
       const { model } = preparedEditor(draft, ctx, [
-        { intentId: "edit-0", kind: "documents.edit", targetId: draft.id, attention: true },
+        { intentId: "edit-0", kind: "documents.editDraft", targetId: draft.id, attention: true },
       ]);
       const html = (await renderEditor(model, ctx)).html;
       expect(html).toContain("data-pending");

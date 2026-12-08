@@ -3,7 +3,10 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
 import * as Remote from "../../src/app/remote";
 import * as Documents from "../../src/page/documents/documents.etsx";
@@ -28,6 +31,8 @@ const items = Effect.runSync(
     },
   ]),
 );
+
+const pendingBadgePattern = /data-pending/g;
 
 describe("Documents list page (Screen 09)", () => {
   const route: Documents.Route = { _tag: "Documents", ws: WS, query: {} };
@@ -137,7 +142,12 @@ describe("Documents list page (Screen 09)", () => {
     const row = items[0];
     if (row === undefined) throw new Error("Expected a sample row");
     const pending = [
-      { intentId: "intent-1", kind: "documents.edit" as const, targetId: row.id, attention: false },
+      {
+        intentId: "intent-1",
+        kind: "documents.editDraft" as const,
+        targetId: row.id,
+        attention: false,
+      },
       {
         intentId: "intent-2",
         kind: "documents.createDraft" as const,
@@ -165,7 +175,13 @@ describe("Documents list page (Screen 09)", () => {
       view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
     });
     const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
-    expect(html.match(/data-pending/g)?.length).toBe(2);
+    expect(
+      Fn.pipe(
+        html,
+        Str.match(pendingBadgePattern),
+        Option.map((m) => m.length),
+      ),
+    ).toEqual(Option.some(2));
     expect(html).toContain("Waiting to sync");
     expect(html).toContain("Needs attention");
     expect(Remote.dataOf(loaded.model.list)?.items).toEqual(items);

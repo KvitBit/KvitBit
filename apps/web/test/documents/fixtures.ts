@@ -102,7 +102,9 @@ export const runCommand = <Msg>({
   /** `LocalStore` members to replace, e.g. a `write` that queues (see `queuingStore`). */
   readonly store?: Partial<LocalStoreShape>;
 }): Promise<Msg> => {
-  const effect = commandEffect(commands).pipe(Effect.provide(testRunApi({ store })));
+  const effect = commandEffect(commands).pipe(
+    Effect.provide(testRunApi(store === undefined ? {} : { store })),
+  );
   return Effect.runPromise(
     fetch === undefined
       ? effect
@@ -125,12 +127,17 @@ export const sessionWithRole = (role: Role) => ({
 });
 
 /** An outbox intent as `LocalStore` reports it while it waits to drain. */
-export const queuedIntent = (
-  kind: IntentKind,
-  targetId: string | null,
+export const queuedIntent = ({
+  kind,
+  targetId,
   id = "intent-1",
-  state: Intent["state"] = { _tag: "Queued" },
-): Intent => ({
+  state = { _tag: "Queued" },
+}: {
+  readonly kind: IntentKind;
+  readonly targetId: string | null;
+  readonly id?: string;
+  readonly state?: Intent["state"];
+}): Intent => ({
   id,
   kind,
   scope: { _tag: "Workspace", userId: "user-1", workspaceId: "workspace-1" },
@@ -152,17 +159,20 @@ export interface RecordedWrite {
 }
 
 /** A `LocalStore` that is offline for writes: each one is queued and recorded in `writes`. */
-export const queuingStore = (
-  writes: Array<RecordedWrite>,
+export const queuingStore = ({
+  writes,
   id = "intent-1",
-): Partial<LocalStoreShape> => ({
+}: {
+  readonly writes: Array<RecordedWrite>;
+  readonly id?: string;
+}): Partial<LocalStoreShape> => ({
   write: (kind, input) =>
     Effect.sync(() => {
       writes.push({ kind, input });
       const target = Predicate.isObject(input) && "documentId" in input ? input.documentId : null;
       return {
         _tag: "Queued" as const,
-        intent: queuedIntent(kind, Predicate.isString(target) ? target : null, id),
+        intent: queuedIntent({ kind, targetId: Predicate.isString(target) ? target : null, id }),
       };
     }),
 });

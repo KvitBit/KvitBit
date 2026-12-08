@@ -27,7 +27,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { type Client, cachedGet, Failure, queuedWrite, request } from "../../app/api";
+import { type Client, Failure, queuedWrite } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -91,6 +91,7 @@ import {
   fmtNum,
   fmtVatRate,
   formatAddress,
+  getStrict,
   idempotencyHeaders,
   ifMatch,
   isIsoDateString,
@@ -103,6 +104,7 @@ import {
   readIssuerSnapshot,
   readLines,
   readPayments,
+  requestStrict,
   sharedCopy,
   todayPrague,
 } from "./shared.etsx";
@@ -616,49 +618,44 @@ const loadDetailCommand = (
   storeCommand(
     Message,
     "LoadDocumentDetail",
-    cachedGet(
-      { collection: "documents", workspaceId, id: documentId },
-      (doc, meta) => loadDetailRest(workspaceId, documentId, seq, doc, meta.pending),
-      (failure) => Effect.succeed(Message.FailedDetail({ seq, failure })),
-    ).pipe(Effect.flatten),
-  );
-
-/** The document's online-only companions (payments, history, share views); the doc is cached. */
-const loadDetailRest = (
-  workspaceId: WorkspaceId,
-  documentId: DocumentId,
-  seq: Remote.Seq,
-  doc: DocumentView,
-  pending: ReadonlyArray<PendingEdit>,
-) =>
-  request(
-    (c: Client) =>
-      Effect.all(
-        {
-          payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
-          history: c.documents.history({ params: { workspaceId, documentId } }),
-          shareViews: c.shareLinks
-            .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
-            .pipe(
-              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
-              // Activity is secondary; a failed read shows a retry instead of blocking the page.
-              Effect.orElseSucceed(() => null),
-            ),
-        },
-        { concurrency: 1 },
-      ),
-    (res): Message =>
-      Message.LoadedDetail({
-        seq,
-        data: {
-          doc,
-          payments: readPayments(res.payments),
-          history: res.history,
-          shareViews: res.shareViews,
-          pending,
-        },
+    Effect.all(
+      {
+        doc: getStrict({ collection: "documents", workspaceId, id: documentId }),
+        // Payments, history and share views are online only; the document itself is cached.
+        online: requestStrict((c: Client) =>
+          Effect.all(
+            {
+              payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
+              history: c.documents.history({ params: { workspaceId, documentId } }),
+              shareViews: c.shareLinks
+                .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
+                .pipe(
+                  Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+                  // Activity is secondary; a failed read shows a retry instead of blocking the page.
+                  Effect.orElseSucceed(() => null),
+                ),
+            },
+            { concurrency: 1 },
+          ),
+        ),
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ doc, online }): Message =>
+          Message.LoadedDetail({
+            seq,
+            data: {
+              doc: doc.value,
+              payments: readPayments(online.payments),
+              history: online.history,
+              shareViews: online.shareViews,
+              pending: doc.pending,
+            },
+          }),
+        onFailure: (failure): Message => Message.FailedDetail({ seq, failure }),
       }),
-    (failure): Message => Message.FailedDetail({ seq, failure }),
+    ),
   );
 
 const dialogPermissions = {

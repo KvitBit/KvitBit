@@ -638,7 +638,10 @@ describe("DocumentDetail page (Screen 11)", () => {
 
     test("queued offline: accepted locally, so it leaves for the list like a confirmed one", async () => {
       const writes: Array<RecordedWrite> = [];
-      const reply = await runCommand({ commands: discard().commands, store: queuingStore(writes) });
+      const reply = await runCommand({
+        commands: discard().commands,
+        store: queuingStore({ writes }),
+      });
       expect(writes).toEqual([
         {
           kind: "documents.discardDraft",
@@ -679,7 +682,12 @@ describe("DocumentDetail page (Screen 11)", () => {
           history: [],
           shareViews: [],
           pending: [
-            { intentId: "intent-1", kind: "documents.edit", targetId: DOC_ID, attention: false },
+            {
+              intentId: "intent-1",
+              kind: "documents.editDraft",
+              targetId: DOC_ID,
+              attention: false,
+            },
           ],
         },
       }),
