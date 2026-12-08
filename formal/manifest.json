@@ -299,7 +299,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -307,11 +307,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
@@ -452,7 +452,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -460,11 +460,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
@@ -919,7 +919,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
+          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
+          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1263,7 +1263,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1399,7 +1399,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1493,7 +1493,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -2048,7 +2048,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
@@ -2064,7 +2064,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "8567067088cd5f85a8d0ec9820570c05dfd29b2a1cf566ab1452359f09aa481e"
+          "sha256": "081d4bc09936571879ccaf433aa187e7fdfc430ce0198bc2292268737ecf0f7f"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
@@ -2107,7 +2107,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -2252,7 +2252,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -2350,11 +2350,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -2362,7 +2362,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
@@ -2466,7 +2466,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
