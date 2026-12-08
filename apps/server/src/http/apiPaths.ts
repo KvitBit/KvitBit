@@ -1,7 +1,9 @@
+import { WEBHOOKS_SCHEMA_PATH } from "@kvitbit/api-contract";
 import * as Str from "effect/String";
 
 export const openApiRoute = ["GET", "/api/v1/openapi.json"] as const;
 export const apiDocsRoute = ["GET", "/api/v1/docs"] as const;
+export const webhooksSchemaRoute = ["GET", WEBHOOKS_SCHEMA_PATH] as const;
 export const feedbackRoute = ["POST", "/api/feedback"] as const;
 export const mobileManifestRoute = ["GET", "/api/mobile/updates/manifest"] as const;
 export const mobileAssetRoute = ["GET", "/api/mobile/updates/assets/:sha256"] as const;

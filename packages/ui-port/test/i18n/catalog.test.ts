@@ -9,16 +9,25 @@ import {
   DocumentStatus,
   EntityKind,
   ExpenseStatus,
+  IncomeExpenseMode,
   InvitationStatus,
   IssueCode,
-  Locale,
+  Locale as LocaleSchema,
+  type Localized,
   PaymentMethod,
   PdfTemplate,
   ReportKind,
   Role,
   SCOPE_AREAS,
   ScopeLevel,
+  TaxExportWarning,
+  TaxExportWarningCode,
+  TaxFilingType,
+  TaxForm,
+  TaxOfficeCode,
   TaxRegime,
+  TaxSubjectType,
+  TaxSummaryKey,
   ThemeContrast,
   ThemeMode,
   ThemePresetId,
@@ -32,8 +41,21 @@ import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import { cs, en, enSections, isMessageKey, MESSAGE_KEYS, UI_ISSUE_CODES } from "../../src/i18n";
+import {
+  catalogs,
+  cs,
+  en,
+  enSections,
+  INTL_TAG,
+  isMessageKey,
+  LOCALES,
+  type Locale,
+  MESSAGE_KEYS,
+  PLURAL_SLOTS,
+  UI_ISSUE_CODES,
+} from "../../src/i18n";
 import type { AnyMessage } from "../../src/i18n/types";
+import { stringifyJson } from "../../src/json";
 
 const REMAINING_BRACE = /[{}]/;
 const PLACEHOLDER = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
@@ -51,16 +73,37 @@ const placeholders = (m: AnyMessage): ReadonlyArray<string> =>
     ),
   ].sort(Order.String);
 
-const csRecord: Readonly<Record<string, AnyMessage>> = cs;
 const enRecord: Readonly<Record<string, AnyMessage>> = en;
 
+const record = (locale: Locale): Readonly<Record<string, AnyMessage>> => catalogs[locale];
+
+/** Letters each language's copy must use somewhere (catches a scaffold left untranslated). */
+const SCRIPT_LETTERS: Localized<string> = {
+  cs: "áčďéěíňóřšťúůýž",
+  en: "abcdefghijklmnopqrstuvwxyz",
+  pl: "ąćęłńóśźż",
+  sk: "áäčďéíľňóôšťúýž",
+  uk: "абвгдеєжзиіїйклмнопрстуфхцчшщьюя",
+  vi: "ăâđêôơư",
+};
+
+/** Letters that betray another language left in place (Czech in sk, Russian in uk). */
+const FOREIGN_LETTERS: Localized<string> = {
+  cs: "",
+  en: "",
+  pl: "ěřů",
+  sk: "ěřů",
+  uk: "ыэъё",
+  vi: "",
+};
+
+const sortedSlots = (m: AnyMessage | undefined): ReadonlyArray<string> =>
+  Predicate.isObject(m) ? Rec.keys<string, string | undefined>(m).sort(Order.String) : [];
+
 describe("catalog parity", () => {
-  test("cs and en have exactly the same keys", () => {
-    const enKeys = Rec.keys(en);
-    const csKeys = Rec.keys(cs);
-    expect(Arr.filter(csKeys, (k) => !(k in en))).toEqual([]);
-    expect(Arr.filter(enKeys, (k) => !(k in cs))).toEqual([]);
-    expect(enKeys.length).toBeGreaterThan(900);
+  test("every locale has a catalog", () => {
+    expect(Rec.keys(catalogs).sort(Order.String)).toEqual([...LOCALES].sort(Order.String));
+    expect(Rec.keys(PLURAL_SLOTS).sort(Order.String)).toEqual([...LOCALES].sort(Order.String));
   });
 
   test("no key is defined in two sections (spread would hide it)", () => {
@@ -70,56 +113,80 @@ describe("catalog parity", () => {
       (n, s) => n + Rec.keys<string, AnyMessage>(s).length,
     );
     expect(total).toBe(MESSAGE_KEYS.length);
+    expect(MESSAGE_KEYS.length).toBeGreaterThan(900);
   });
 
-  test("every key has identical placeholders in cs and en", () => {
-    const mismatches = Arr.filter(
-      MESSAGE_KEYS,
-      (k) =>
-        Arr.join(placeholders(enRecord[k] ?? ""), ",") !==
-        Arr.join(placeholders(csRecord[k] ?? ""), ","),
-    );
-    expect(mismatches).toEqual([]);
-  });
+  describe.each([...LOCALES])("%s", (locale) => {
+    const messages = record(locale);
 
-  test("plural messages: en one/other, cs one/few/many/other, all with {count}", () => {
-    for (const key of MESSAGE_KEYS) {
-      const e = enRecord[key];
-      const c = csRecord[key];
-      expect(Predicate.isString(c)).toBe(Predicate.isString(e));
-      if (Predicate.isString(e)) continue;
-      expect(Rec.keys<string, string | undefined>(e ?? {}).sort(Order.String)).toEqual([
-        "one",
-        "other",
-      ]);
-      expect(
-        Rec.keys<string, string | undefined>(Predicate.isObject(c) ? c : {}).sort(Order.String),
-      ).toEqual(["few", "many", "one", "other"]);
-      for (const f of [...forms(e ?? ""), ...forms(c ?? "")]) expect(f).toContain("{count}");
-    }
-  });
+    test("has exactly the keys of en", () => {
+      const keys = Rec.keys(messages);
+      expect(Arr.filter(keys, (k) => !(k in en))).toEqual([]);
+      expect(Arr.filter(MESSAGE_KEYS, (k) => !(k in messages))).toEqual([]);
+    });
 
-  test("braces only appear as well-formed placeholders (types and runtime parse the same)", () => {
-    const stray = Arr.filter(MESSAGE_KEYS, (k) =>
-      Arr.some([...forms(enRecord[k] ?? ""), ...forms(csRecord[k] ?? "")], (f) =>
-        REMAINING_BRACE.test(Str.replace(PLACEHOLDER, "")(f)),
-      ),
-    );
-    expect(stray).toEqual([]);
-  });
+    test("every key has the placeholders of en", () => {
+      const mismatches = Arr.filter(
+        MESSAGE_KEYS,
+        (k) =>
+          Arr.join(placeholders(enRecord[k] ?? ""), ",") !==
+          Arr.join(placeholders(messages[k] ?? ""), ","),
+      );
+      expect(mismatches).toEqual([]);
+    });
 
-  test("no empty copy and keys are dotted", () => {
-    for (const key of MESSAGE_KEYS) {
-      expect(key).toMatch(DOTTED_KEY);
-      for (const f of [...forms(enRecord[key] ?? ""), ...forms(csRecord[key] ?? "")]) {
-        expect(Str.trim(f).length).toBeGreaterThan(0);
+    test("plural messages have exactly the locale's CLDR slots, each with {count}", () => {
+      const slots = [...PLURAL_SLOTS[locale]].sort(Order.String);
+      const intl = [...new Intl.PluralRules(INTL_TAG[locale]).resolvedOptions().pluralCategories];
+      expect(intl.sort(Order.String)).toEqual(slots);
+      for (const key of MESSAGE_KEYS) {
+        const m = messages[key];
+        expect(Predicate.isString(m)).toBe(Predicate.isString(enRecord[key]));
+        if (Predicate.isString(m)) continue;
+        expect(sortedSlots(m)).toEqual(slots);
+        for (const f of forms(m ?? "")) expect(f).toContain("{count}");
       }
-    }
+    });
+
+    test("braces only appear as well-formed placeholders", () => {
+      const stray = Arr.filter(MESSAGE_KEYS, (k) =>
+        Arr.some(forms(messages[k] ?? ""), (f) =>
+          REMAINING_BRACE.test(Str.replace(PLACEHOLDER, "")(f)),
+        ),
+      );
+      expect(stray).toEqual([]);
+    });
+
+    test("no empty copy and keys are dotted", () => {
+      for (const key of MESSAGE_KEYS) {
+        expect(key).toMatch(DOTTED_KEY);
+        for (const f of forms(messages[key] ?? "")) expect(Str.trim(f).length).toBeGreaterThan(0);
+      }
+    });
+
+    test("copy is written in the locale's language", () => {
+      const text = Str.toLowerCase(Arr.join(Arr.flatMap(Rec.values(messages), forms), " "));
+      for (const ch of SCRIPT_LETTERS[locale]) expect(text).toContain(ch);
+      for (const ch of FOREIGN_LETTERS[locale]) expect(text).not.toContain(ch);
+    });
   });
 
-  test("Czech copy is actually Czech: diacritics present across the catalog", () => {
-    const text = Arr.join(Arr.flatMap(Rec.values(csRecord), forms), " ");
-    for (const ch of "áčďéěíňóřšťúůýž") expect(text).toContain(ch);
+  test("translations are not left as their scaffold source", () => {
+    const sameAs = (locale: Locale, source: Locale): number =>
+      Arr.filter(
+        MESSAGE_KEYS,
+        (k) => stringifyJson(record(locale)[k]) === stringifyJson(record(source)[k]),
+      ).length;
+    // A scaffold left in place matches its source almost everywhere. Slovak legitimately shares
+    // about 16% of its UI words with Czech (Doklady, Kontakty, PDF), so the bar is a fifth.
+    const limit = MESSAGE_KEYS.length / 5;
+    for (const [locale, source] of [
+      ["pl", "cs"],
+      ["sk", "cs"],
+      ["uk", "cs"],
+      ["vi", "en"],
+    ] as const)
+      expect({ locale, same: sameAs(locale, source) <= limit }).toEqual({ locale, same: true });
   });
 });
 
@@ -203,12 +270,20 @@ describe("enum labels follow the domain unions", () => {
     ["themeStyle", ThemeStyle.literals],
     ["themeMode", ThemeMode.literals],
     ["themeContrast", ThemeContrast.literals],
-    ["locale", Locale.literals],
+    ["locale", LocaleSchema.literals],
     ["reportKind", ReportKind.literals],
     ["pdfTemplate", PdfTemplate.literals],
     ["deliveryStatus", DeliveryStatus.literals],
     ["expenseStatus", ExpenseStatus.literals],
     ["entity", EntityKind.literals],
+    ["taxForm", TaxForm.literals],
+    ["taxOffice", TaxOfficeCode.literals],
+    ["taxSubjectType", TaxSubjectType.literals],
+    ["taxFilingType", TaxFilingType.literals],
+    ["incomeExpenseMode", IncomeExpenseMode.literals],
+    ["taxSummary", TaxSummaryKey.literals],
+    ["taxWarning", TaxExportWarningCode.literals],
+    ["taxWarningSeverity", TaxExportWarning.fields.severity.literals],
   ];
   for (const [name, values] of unions) {
     test(`enum.${name}.* covers every value`, () => {
@@ -221,6 +296,20 @@ describe("enum labels follow the domain unions", () => {
     expect(en["enum.themePreset.forest"]).toBe("Banknote Emerald");
     expect(en["enum.themePreset.sand"]).toBe("Prague Ledger");
     expect(en["enum.themePreset.graphite"]).toBe("Pure Graphite");
+  });
+
+  test("every catalog names each locale in that locale's own language", () => {
+    const native: Localized<string> = {
+      cs: "Čeština",
+      en: "English",
+      pl: "Polski",
+      sk: "Slovenčina",
+      uk: "Українська",
+      vi: "Tiếng Việt",
+    };
+    for (const catalog of LOCALES)
+      for (const named of LOCALES)
+        expect(record(catalog)[`enum.locale.${named}`]).toBe(native[named]);
   });
 
   test("Czech accounting terms", () => {

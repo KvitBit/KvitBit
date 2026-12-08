@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 import { textOf, translator } from "../../app/i18n";
+import { localeOptions } from "../../app/locales";
 import type { PageContext } from "../../app/page";
 import { type PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -37,7 +38,7 @@ import {
   Page,
   PageHeader,
   PendingBadge,
-  Segmented,
+  Select,
   SelectField,
   Separator,
   Skeleton,
@@ -975,17 +976,14 @@ const viewBrandingPreview = (
     <CardTitle
       title={t.t("settings.branding.pdfPreview")}
       actions={[
-        <Segmented
+        <Select
+          id="kb-branding-preview-language"
           label={sCopy(ctx.locale, "branding.previewLang")}
-          selected={f.previewLocale}
-          items={[
-            { id: "cs", label: "CS" },
-            { id: "en", label: "EN" },
-          ]}
-          onSelect={(id) =>
-            id === "en" || id === "cs"
-              ? send(Message.SelectedPreviewLocale({ locale: id }))
-              : undefined
+          value={f.previewLocale}
+          options={localeOptions}
+          compact={true}
+          onChange={(v) =>
+            I18n.isLocale(v) ? send(Message.SelectedPreviewLocale({ locale: v })) : undefined
           }
         />,
       ]}
@@ -1311,12 +1309,9 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
           label={t.t("settings.documentDefaults.language")}
           value={f.language}
           disabled={!editable}
-          options={[
-            { value: "cs", label: "Čeština" },
-            { value: "en", label: "English" },
-          ]}
+          options={localeOptions}
           onChange={(value) =>
-            value === "en" || value === "cs"
+            I18n.isLocale(value)
               ? send(Message.ChangedDefaultLanguage({ language: value }))
               : undefined
           }
@@ -1437,7 +1432,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
         <div class="flex flex-wrap items-center gap-1.5">
           {Arr.map(f.offsetsDays, (day) => (
             <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
-              <span class={ui.mono}>{sCopy(ctx.locale, "reminders.daysAfter", { days: day })}</span>
+              <span>{t.t("settings.reminders.offset", { count: day })}</span>
               {editable && (
                 <ActionButton
                   look="removeChip"

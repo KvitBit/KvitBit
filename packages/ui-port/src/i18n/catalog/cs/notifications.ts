@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { notifications as en } from "../en/notifications";
 
 export const notifications = {
@@ -135,4 +135,4 @@ export const notifications = {
   "workspace.webhooks.error.name": "Zadejte název do 120 znaků.",
   "workspace.webhooks.error.url": "Zadejte adresu začínající https://.",
   "workspace.webhooks.error.topics": "Vyberte aspoň jednu událost.",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

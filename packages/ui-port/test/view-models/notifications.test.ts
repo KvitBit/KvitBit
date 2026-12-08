@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NotificationView } from "@kvitbit/api-contract";
-import { PushDeviceId, WorkspaceSlug } from "@kvitbit/domain/contract";
+import { LOCALES, PushDeviceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -19,6 +19,7 @@ import {
   pushTestText,
   setPreference,
   systemNoticeKey,
+  systemNoticeText,
   unreadBadge,
   visibleSystemNotices,
 } from "../../src/view-models";
@@ -221,6 +222,18 @@ test("dismissed system notices stay hidden until their text changes", () => {
   expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
   const changed = { ...n, text: { ...n.text, en: "Other" } };
   expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
+});
+
+test("system notice text: cs and sk read Czech, every other locale English", () => {
+  const notice = {
+    id: "n1",
+    dismissible: true,
+    severity: "info" as const,
+    text: { cs: "Údržba", en: "Maintenance" },
+  };
+  expect(Arr.map(LOCALES, (locale) => systemNoticeText({ notice, locale }))).toEqual(
+    Arr.map(LOCALES, (locale) => (locale === "cs" || locale === "sk" ? "Údržba" : "Maintenance")),
+  );
 });
 
 describe("push channel and devices", () => {

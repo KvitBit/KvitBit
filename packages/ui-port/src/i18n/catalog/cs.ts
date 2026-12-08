@@ -1,4 +1,4 @@
-import type { CsSection } from "../types";
+import type { LocaleSection } from "../types";
 import { app } from "./cs/app";
 import { auth } from "./cs/auth";
 import { common } from "./cs/common";
@@ -25,4 +25,4 @@ export const cs = {
   ...records,
   ...settings,
   ...notifications,
-} as const satisfies CsSection<EnCatalog>;
+} as const satisfies LocaleSection<"cs", EnCatalog>;

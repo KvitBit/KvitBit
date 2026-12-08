@@ -499,7 +499,7 @@ const applyCloneViewport = (
 
 const prepareClonedDocument = Effect.fn("prepareClonedDocument")(function* (
   sensitive: boolean,
-  viewport: AreaViewport,
+  layout: AreaViewport,
 ) {
   const clonedNode = document.documentElement.cloneNode(true);
   if (!(clonedNode instanceof HTMLElement)) {
@@ -515,7 +515,7 @@ const prepareClonedDocument = Effect.fn("prepareClonedDocument")(function* (
 
   const inlineCss = yield* collectInlineStyles();
   const pageBackground = resolvePageBackground();
-  applyCloneViewport(clonedNode, inlineCss, pageBackground, viewport, scrolled);
+  applyCloneViewport(clonedNode, inlineCss, pageBackground, layout, scrolled);
   return { clonedNode, pageBackground };
 });
 
@@ -567,9 +567,42 @@ const parseDataUrl = (
   return { mimeType, dataBase64 };
 };
 
+export interface ScreenshotFrame {
+  readonly svg: AreaViewport;
+  readonly layout: AreaViewport;
+  readonly source: AreaRect;
+}
+
+// An SVG image is its own CSS viewport. Sized to the crop, viewport media queries and vw/vh
+// resolve against the crop (a 69px tab hides the min-[901px] sidebar and shifts the page),
+// so render the whole window and crop with drawImage's source rect. The page lays out in
+// the client box, which excludes classic scrollbars.
+export const screenshotFrame = ({
+  rect,
+  viewport,
+  layout,
+}: {
+  readonly rect: AreaRect;
+  readonly viewport: AreaViewport;
+  readonly layout: AreaViewport;
+}): ScreenshotFrame => {
+  const x = clamp(rect.x, 0, Math.max(viewport.width - 1, 0));
+  const y = clamp(rect.y, 0, Math.max(viewport.height - 1, 0));
+  return {
+    svg: viewport,
+    layout,
+    source: {
+      x,
+      y,
+      width: clamp(rect.width, 1, Math.max(viewport.width - x, 1)),
+      height: clamp(rect.height, 1, Math.max(viewport.height - y, 1)),
+    },
+  };
+};
+
 const encodeCanvas = (
   image: HTMLImageElement,
-  rect: AreaRect,
+  { source: rect }: ScreenshotFrame,
   pageBackground: string,
   scale: number,
   mimeType: FeedbackScreenshot["mimeType"],
@@ -584,7 +617,7 @@ const encodeCanvas = (
   if (context === null) return undefined;
   context.fillStyle = pageBackground;
   context.fillRect(0, 0, width, height);
-  context.drawImage(image, 0, 0, width, height);
+  context.drawImage(image, rect.x, rect.y, rect.width, rect.height, 0, 0, width, height);
 
   const encoded = Result.try(() =>
     quality === undefined ? canvas.toDataURL(mimeType) : canvas.toDataURL(mimeType, quality),
@@ -606,20 +639,17 @@ const encodeCanvas = (
 
 const buildSvgDataUrl = Effect.fn("buildSvgDataUrl")(function* (
   clonedNode: HTMLElement,
-  rect: AreaRect,
-  viewport: AreaViewport,
+  { svg: size, layout }: ScreenshotFrame,
 ) {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("xmlns", SVG_NS);
-  svg.setAttribute("width", String(rect.width));
-  svg.setAttribute("height", String(rect.height));
-  svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+  svg.setAttribute("width", String(size.width));
+  svg.setAttribute("height", String(size.height));
 
+  // The foreignObject is the containing block for fixed clones, as the client box is live.
   const foreignObject = document.createElementNS(SVG_NS, "foreignObject");
-  foreignObject.setAttribute("x", String(-rect.x));
-  foreignObject.setAttribute("y", String(-rect.y));
-  foreignObject.setAttribute("width", String(viewport.width));
-  foreignObject.setAttribute("height", String(viewport.height));
+  foreignObject.setAttribute("width", String(layout.width));
+  foreignObject.setAttribute("height", String(layout.height));
   foreignObject.append(clonedNode);
   svg.append(foreignObject);
 
@@ -632,9 +662,10 @@ const buildSvgDataUrl = Effect.fn("buildSvgDataUrl")(function* (
 
 const encodeBestScreenshot = (
   image: HTMLImageElement,
-  rect: AreaRect,
+  frame: ScreenshotFrame,
   pageBackground: string,
 ): CapturedScreenshot | undefined => {
+  const rect = frame.source;
   const maxScale = Math.min(
     Math.min(globalThis.devicePixelRatio || 1, 2),
     FEEDBACK_LIMITS.screenshotMaxDimension / Math.max(rect.width, 1),
@@ -653,7 +684,7 @@ const encodeBestScreenshot = (
   for (const attempt of attempts) {
     const captured = encodeCanvas(
       image,
-      rect,
+      frame,
       pageBackground,
       attempt.scale,
       attempt.mimeType,
@@ -664,17 +695,30 @@ const encodeBestScreenshot = (
   return undefined;
 };
 
-export const captureAreaScreenshot = Effect.fn("captureAreaScreenshot")(function* (
-  rect: AreaRect,
-  sensitive: boolean,
+export const renderScreenshot = Effect.fn("renderScreenshot")(function* (
+  clonedNode: HTMLElement,
+  frame: ScreenshotFrame,
+  pageBackground: string,
 ) {
-  const viewport: AreaViewport = { width: globalThis.innerWidth, height: globalThis.innerHeight };
-  const { clonedNode, pageBackground } = yield* prepareClonedDocument(sensitive, viewport);
-  const svgDataUrl = yield* buildSvgDataUrl(clonedNode, rect, viewport);
+  const svgDataUrl = yield* buildSvgDataUrl(clonedNode, frame);
   const renderedImage = yield* loadSvgImage(svgDataUrl);
-  const captured = encodeBestScreenshot(renderedImage, rect, pageBackground);
+  const captured = encodeBestScreenshot(renderedImage, frame, pageBackground);
   if (captured === undefined) {
     return yield* ScreenshotError.make({ operation: "encode screenshot" });
   }
   return captured;
+});
+
+export const captureAreaScreenshot = Effect.fn("captureAreaScreenshot")(function* (
+  rect: AreaRect,
+  sensitive: boolean,
+) {
+  const { clientWidth, clientHeight } = document.documentElement;
+  const frame = screenshotFrame({
+    rect,
+    viewport: { width: globalThis.innerWidth, height: globalThis.innerHeight },
+    layout: { width: clientWidth, height: clientHeight },
+  });
+  const { clonedNode, pageBackground } = yield* prepareClonedDocument(sensitive, frame.layout);
+  return yield* renderScreenshot(clonedNode, frame, pageBackground);
 });

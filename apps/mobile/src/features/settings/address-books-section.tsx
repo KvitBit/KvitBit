@@ -51,7 +51,16 @@ export function AddressBooksSection() {
   const canReadBooks = canEditWorkspaceSettings(workspace.role, false);
 
   return (
-    <Section title={local({ cs: "Adresáře", en: "Address books" })}>
+    <Section
+      title={local({
+        cs: "Adresáře",
+        en: "Address books",
+        pl: "Książki adresowe",
+        sk: "Adresáre",
+        uk: "Адресні книги",
+        vi: "Sổ địa chỉ",
+      })}
+    >
       <RemoteView
         state={backend.state}
         onRetry={backend.reload}
@@ -76,10 +85,21 @@ function BackendLabel({ setting }: { readonly setting: ContactsBackendSetting })
   const { local } = useI18n();
   const copy =
     setting.backend === "builtin"
-      ? { cs: "Zdroj kontaktů: vestavěný adresář", en: "Contact source: built-in address book" }
+      ? {
+          cs: "Zdroj kontaktů: vestavěný adresář",
+          en: "Contact source: built-in address book",
+          pl: "Źródło kontaktów: wbudowana książka adresowa",
+          sk: "Zdroj kontaktov: vstavaný adresár",
+          uk: "Джерело контактів: вбудована адресна книга",
+          vi: "Nguồn liên hệ: sổ địa chỉ tích hợp",
+        }
       : {
           cs: `Zdroj kontaktů: připojený adresář (${setting.addressBookId})`,
           en: `Contact source: connected address book (${setting.addressBookId})`,
+          pl: `Źródło kontaktów: połączona książka adresowa (${setting.addressBookId})`,
+          sk: `Zdroj kontaktov: pripojený adresár (${setting.addressBookId})`,
+          uk: `Джерело контактів: підключена адресна книга (${setting.addressBookId})`,
+          vi: `Nguồn liên hệ: sổ địa chỉ đã kết nối (${setting.addressBookId})`,
         };
   return <Text variant="bodyMedium">{local(copy)}</Text>;
 }
@@ -151,7 +171,14 @@ function AddressBookManager({
     <>
       {editable && (
         <Button
-          label={local({ cs: "Připojit adresář", en: "Connect address book" })}
+          label={local({
+            cs: "Připojit adresář",
+            en: "Connect address book",
+            pl: "Połącz książkę adresową",
+            sk: "Pripojiť adresár",
+            uk: "Підключити адресну книгу",
+            vi: "Kết nối sổ địa chỉ",
+          })}
           onPress={() => select({ kind: "new" })}
         />
       )}
@@ -159,7 +186,14 @@ function AddressBookManager({
         <BackendSwitchButton
           {...backendSwitch}
           use={() => backendSwitch.use(null)}
-          label={local({ cs: "Použít vestavěný adresář", en: "Use the built-in address book" })}
+          label={local({
+            cs: "Použít vestavěný adresář",
+            en: "Use the built-in address book",
+            pl: "Użyj wbudowanej książki adresowej",
+            sk: "Použiť vstavaný adresár",
+            uk: "Використовувати вбудовану адресну книгу",
+            vi: "Dùng sổ địa chỉ tích hợp",
+          })}
         />
       )}
       <RemoteView
@@ -170,7 +204,14 @@ function AddressBookManager({
         {(items) =>
           items.length === 0 ? (
             <EmptyState
-              title={local({ cs: "Zatím nemáte žádné adresáře", en: "No address books yet" })}
+              title={local({
+                cs: "Zatím nemáte žádné adresáře",
+                en: "No address books yet",
+                pl: "Nie masz jeszcze książek adresowych",
+                sk: "Zatiaľ nemáte žiadne adresáre",
+                uk: "Адресних книг ще немає",
+                vi: "Chưa có sổ địa chỉ nào",
+              })}
             />
           ) : (
             <Card>
@@ -182,6 +223,10 @@ function AddressBookManager({
                       ? local({
                           cs: `${book.name} (zdroj kontaktů)`,
                           en: `${book.name} (contact source)`,
+                          pl: `${book.name} (źródło kontaktów)`,
+                          sk: `${book.name} (zdroj kontaktov)`,
+                          uk: `${book.name} (джерело контактів)`,
+                          vi: `${book.name} (nguồn liên hệ)`,
                         })
                       : book.name
                   }
@@ -208,10 +253,21 @@ function useAddressBookBack(open: boolean, close: () => void) {
     if (dirty.current) {
       const confirmed = yield* Effect.promise(() =>
         overlay.confirm({
-          title: local({ cs: "Zahodit změny?", en: "Discard changes?" }),
+          title: local({
+            cs: "Zahodit změny?",
+            en: "Discard changes?",
+            pl: "Odrzucić zmiany?",
+            sk: "Zahodiť zmeny?",
+            uk: "Відкинути зміни?",
+            vi: "Bỏ các thay đổi?",
+          }),
           body: local({
             cs: "Neuložené změny adresáře budou ztraceny.",
             en: "Unsaved address book changes will be lost.",
+            pl: "Niezapisane zmiany książki adresowej zostaną utracone.",
+            sk: "Neuložené zmeny adresára sa stratia.",
+            uk: "Незбережені зміни адресної книги буде втрачено.",
+            vi: "Các thay đổi chưa lưu của sổ địa chỉ sẽ bị mất.",
           }),
           confirmLabel: t("common.action.discard"),
           cancelLabel: t("common.action.cancel"),
@@ -285,6 +341,10 @@ function useBackendSwitch(onSwitched: () => void) {
       local({
         cs: "Zdroj kontaktů se nepodařilo změnit. Zkuste to znovu.",
         en: "The contact source could not be changed. Try again.",
+        pl: "Nie udało się zmienić źródła kontaktów. Spróbuj ponownie.",
+        sk: "Zdroj kontaktov sa nepodarilo zmeniť. Skúste to znova.",
+        uk: "Не вдалося змінити джерело контактів. Спробуйте ще раз.",
+        vi: "Không thể đổi nguồn liên hệ. Vui lòng thử lại.",
       }),
     );
   });
@@ -335,7 +395,14 @@ function AddressBookDetail({
       {backendSwitch !== null && (
         <BackendSwitchButton
           {...backendSwitch}
-          label={local({ cs: "Použít jako zdroj kontaktů", en: "Use as contact source" })}
+          label={local({
+            cs: "Použít jako zdroj kontaktů",
+            en: "Use as contact source",
+            pl: "Użyj jako źródła kontaktów",
+            sk: "Použiť ako zdroj kontaktov",
+            uk: "Використовувати як джерело контактів",
+            vi: "Dùng làm nguồn liên hệ",
+          })}
         />
       )}
       <RemoteView
@@ -443,7 +510,14 @@ function BackToBooks({ onPress }: { readonly onPress: () => void }) {
   return (
     <Button
       kind="text"
-      label={local({ cs: "Zpět na adresáře", en: "Back to address books" })}
+      label={local({
+        cs: "Zpět na adresáře",
+        en: "Back to address books",
+        pl: "Wróć do książek adresowych",
+        sk: "Späť na adresáre",
+        uk: "Назад до адресних книг",
+        vi: "Quay lại sổ địa chỉ",
+      })}
       onPress={onPress}
     />
   );
@@ -461,7 +535,14 @@ function ReloadDetails({
     <Button
       kind="text"
       disabled={disabled}
-      label={local({ cs: "Načíst údaje znovu", en: "Reload details" })}
+      label={local({
+        cs: "Načíst údaje znovu",
+        en: "Reload details",
+        pl: "Wczytaj dane ponownie",
+        sk: "Načítať údaje znova",
+        uk: "Перезавантажити дані",
+        vi: "Tải lại thông tin",
+      })}
       onPress={onReload}
     />
   );
@@ -516,9 +597,23 @@ function useAddressBookMutation(
     if (book === null) return;
     const confirmed = yield* Effect.promise(() =>
       overlay.confirm({
-        title: i18n.local({ cs: "Odebrat adresář?", en: "Remove address book?" }),
+        title: i18n.local({
+          cs: "Odebrat adresář?",
+          en: "Remove address book?",
+          pl: "Usunąć książkę adresową?",
+          sk: "Odobrať adresár?",
+          uk: "Прибрати адресну книгу?",
+          vi: "Gỡ sổ địa chỉ?",
+        }),
         body: book.name,
-        confirmLabel: i18n.local({ cs: "Odebrat", en: "Remove" }),
+        confirmLabel: i18n.local({
+          cs: "Odebrat",
+          en: "Remove",
+          pl: "Usuń",
+          sk: "Odobrať",
+          uk: "Прибрати",
+          vi: "Gỡ",
+        }),
         cancelLabel: i18n.t("common.action.cancel"),
         destructive: true,
       }),
@@ -569,6 +664,10 @@ function useAddressBookOperation(onComplete: () => void, onSaving: (saving: bool
         banner: i18n.local({
           cs: "Operace se nezdařila. Zkuste to znovu.",
           en: "The operation failed. Try again.",
+          pl: "Operacja się nie powiodła. Spróbuj ponownie.",
+          sk: "Operácia sa nepodarila. Skúste to znova.",
+          uk: "Не вдалося виконати операцію. Спробуйте ще раз.",
+          vi: "Thao tác thất bại. Vui lòng thử lại.",
         }),
       });
     } else if (result.value._tag === "Ok") {
@@ -594,6 +693,10 @@ function addressBookError(error: UiError, i18n: I18n): FormErrorState {
       banner: i18n.local({
         cs: "Adresář nelze odebrat, protože se používá jako zdroj kontaktů nebo obsahuje propojené kontakty.",
         en: "This address book is in use as a contact source or has linked contacts.",
+        pl: "Tej książki adresowej nie można usunąć, ponieważ jest używana jako źródło kontaktów lub zawiera powiązane kontakty.",
+        sk: "Adresár nemožno odobrať, pretože sa používa ako zdroj kontaktov alebo obsahuje prepojené kontakty.",
+        uk: "Цю адресну книгу не можна прибрати, бо вона використовується як джерело контактів або містить пов’язані контакти.",
+        vi: "Không thể gỡ sổ địa chỉ này vì nó đang được dùng làm nguồn liên hệ hoặc có liên hệ được liên kết.",
       }),
     };
   }

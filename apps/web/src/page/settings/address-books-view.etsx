@@ -3,7 +3,7 @@ import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import type { Failure } from "../../app/api";
-import { textOf, translator } from "../../app/i18n";
+import { copy, textOf, translator } from "../../app/i18n";
 import {
   canManageWorkspaceSettings,
   canSwitchContactsBackend,
@@ -29,7 +29,169 @@ import { ui } from "../../ui/styles";
 import { addressBookPayload } from "./address-books";
 import { canEditSettings, Message, type Model } from "./state";
 
-const copy = (ctx: PageContext) => (cs: string, en: string) => (ctx.locale === "cs" ? cs : en);
+const text = copy({
+  cs: {
+    urlRefused: "Tuto adresu adresáře nelze použít.",
+    inUse: "Tento adresář se používá a nelze ho odebrat.",
+    fieldName: "Název",
+    fieldUrl: "Adresa HTTPS",
+    fieldUsername: "Uživatelské jméno",
+    fieldPassword: "Heslo",
+    kind: "Typ",
+    credentialsHint:
+      "Při změně adresy nebo typu zadejte přihlašovací údaje znovu. Jinak je ponechte prázdné, chcete-li uložené údaje zachovat.",
+    clearCredentials: "Odstranit přihlašovací údaje",
+    connect: "Připojit adresář",
+    edit: "Upravit adresář",
+    editNamed: "Upravit {name}",
+    removeTitle: "Odebrat adresář?",
+    status: "Stav",
+    sourceBuiltin: "Zdroj kontaktů: vestavěný adresář",
+    sourceConnected: "Zdroj kontaktů: připojený adresář ({id})",
+    contactSource: "Zdroj kontaktů",
+    builtin: "Vestavěný adresář",
+    empty: "Žádné připojené adresáře.",
+    healthy: "V pořádku",
+    unstable: "Nestabilní",
+    damaged: "Nedostupný",
+    activeSource: "Aktivní zdroj",
+  },
+  en: {
+    urlRefused: "This address book URL cannot be used.",
+    inUse: "This address book is in use and cannot be removed.",
+    fieldName: "Name",
+    fieldUrl: "HTTPS URL",
+    fieldUsername: "Username",
+    fieldPassword: "Password",
+    kind: "Type",
+    credentialsHint:
+      "Re-enter credentials when changing the URL or type. Otherwise, leave them blank to keep the saved credentials.",
+    clearCredentials: "Clear saved credentials",
+    connect: "Connect address book",
+    edit: "Edit address book",
+    editNamed: "Edit {name}",
+    removeTitle: "Remove address book?",
+    status: "Status",
+    sourceBuiltin: "Contact source: built-in address book",
+    sourceConnected: "Contact source: connected address book ({id})",
+    contactSource: "Contact source",
+    builtin: "Built-in address book",
+    empty: "No connected address books.",
+    healthy: "Healthy",
+    unstable: "Unstable",
+    damaged: "Unavailable",
+    activeSource: "Active source",
+  },
+  pl: {
+    urlRefused: "Tego adresu książki adresowej nie można użyć.",
+    inUse: "Ta książka adresowa jest używana i nie można jej usunąć.",
+    fieldName: "Nazwa",
+    fieldUrl: "Adres HTTPS",
+    fieldUsername: "Nazwa użytkownika",
+    fieldPassword: "Hasło",
+    kind: "Typ",
+    credentialsHint:
+      "Po zmianie adresu lub typu wpisz dane logowania ponownie. W przeciwnym razie zostaw te pola puste, aby zachować zapisane dane logowania.",
+    clearCredentials: "Usuń zapisane dane logowania",
+    connect: "Połącz książkę adresową",
+    edit: "Edytuj książkę adresową",
+    editNamed: "Edytuj {name}",
+    removeTitle: "Usunąć książkę adresową?",
+    status: "Stan",
+    sourceBuiltin: "Źródło kontaktów: wbudowana książka adresowa",
+    sourceConnected: "Źródło kontaktów: połączona książka adresowa ({id})",
+    contactSource: "Źródło kontaktów",
+    builtin: "Wbudowana książka adresowa",
+    empty: "Brak połączonych książek adresowych.",
+    healthy: "Działa poprawnie",
+    unstable: "Niestabilna",
+    damaged: "Niedostępna",
+    activeSource: "Aktywne źródło",
+  },
+  sk: {
+    urlRefused: "Túto adresu adresára nie je možné použiť.",
+    inUse: "Tento adresár sa používa a nie je možné ho odobrať.",
+    fieldName: "Názov",
+    fieldUrl: "Adresa HTTPS",
+    fieldUsername: "Používateľské meno",
+    fieldPassword: "Heslo",
+    kind: "Typ",
+    credentialsHint:
+      "Pri zmene adresy alebo typu zadajte prihlasovacie údaje znova. Inak ich nechajte prázdne, ak chcete uložené údaje zachovať.",
+    clearCredentials: "Odstrániť uložené prihlasovacie údaje",
+    connect: "Pripojiť adresár",
+    edit: "Upraviť adresár",
+    editNamed: "Upraviť {name}",
+    removeTitle: "Odobrať adresár?",
+    status: "Stav",
+    sourceBuiltin: "Zdroj kontaktov: vstavaný adresár",
+    sourceConnected: "Zdroj kontaktov: pripojený adresár ({id})",
+    contactSource: "Zdroj kontaktov",
+    builtin: "Vstavaný adresár",
+    empty: "Žiadne pripojené adresáre.",
+    healthy: "V poriadku",
+    unstable: "Nestabilný",
+    damaged: "Nedostupný",
+    activeSource: "Aktívny zdroj",
+  },
+  uk: {
+    urlRefused: "Цю адресу адресної книги не можна використати.",
+    inUse: "Ця адресна книга використовується, тому її не можна прибрати.",
+    fieldName: "Назва",
+    fieldUrl: "Адреса HTTPS",
+    fieldUsername: "Ім’я користувача",
+    fieldPassword: "Пароль",
+    kind: "Тип",
+    credentialsHint:
+      "Якщо змінюєте адресу або тип, введіть облікові дані знову. Інакше залиште ці поля порожніми, щоб зберегти наявні облікові дані.",
+    clearCredentials: "Видалити збережені облікові дані",
+    connect: "Підключити адресну книгу",
+    edit: "Редагувати адресну книгу",
+    editNamed: "Редагувати {name}",
+    removeTitle: "Прибрати адресну книгу?",
+    status: "Стан",
+    sourceBuiltin: "Джерело контактів: вбудована адресна книга",
+    sourceConnected: "Джерело контактів: підключена адресна книга ({id})",
+    contactSource: "Джерело контактів",
+    builtin: "Вбудована адресна книга",
+    empty: "Немає підключених адресних книг.",
+    healthy: "Працює",
+    unstable: "Нестабільна",
+    damaged: "Недоступна",
+    activeSource: "Активне джерело",
+  },
+  vi: {
+    urlRefused: "Không thể dùng URL sổ địa chỉ này.",
+    inUse: "Sổ địa chỉ này đang được sử dụng nên không thể gỡ.",
+    fieldName: "Tên",
+    fieldUrl: "URL HTTPS",
+    fieldUsername: "Tên người dùng",
+    fieldPassword: "Mật khẩu",
+    kind: "Loại",
+    credentialsHint:
+      "Nhập lại thông tin đăng nhập khi thay đổi URL hoặc loại. Nếu không, hãy để trống để giữ thông tin đăng nhập đã lưu.",
+    clearCredentials: "Xóa thông tin đăng nhập đã lưu",
+    connect: "Kết nối sổ địa chỉ",
+    edit: "Sửa sổ địa chỉ",
+    editNamed: "Sửa {name}",
+    removeTitle: "Gỡ sổ địa chỉ?",
+    status: "Trạng thái",
+    sourceBuiltin: "Nguồn liên hệ: sổ địa chỉ tích hợp",
+    sourceConnected: "Nguồn liên hệ: sổ địa chỉ đã kết nối ({id})",
+    contactSource: "Nguồn liên hệ",
+    builtin: "Sổ địa chỉ tích hợp",
+    empty: "Chưa có sổ địa chỉ nào được kết nối.",
+    healthy: "Hoạt động tốt",
+    unstable: "Không ổn định",
+    damaged: "Không khả dụng",
+    activeSource: "Nguồn đang dùng",
+  },
+});
+type AddressBookCopyKey = Parameters<typeof text>[1];
+const localOf =
+  (ctx: PageContext) =>
+  (key: AddressBookCopyKey, params?: Readonly<Record<string, string>>): string =>
+    text(ctx.locale, key, params);
 const formatKind = (kind: AddressBookView["kind"]) => (kind === "carddav" ? "CardDAV" : "VCF");
 
 const mutationErrorText = (failure: Failure, ctx: PageContext): string => {
@@ -37,16 +199,13 @@ const mutationErrorText = (failure: Failure, ctx: PageContext): string => {
     failure.issues,
     (issue) => issue.text.params?.["reason"] !== undefined,
   );
-  const local = copy(ctx);
+  const local = localOf(ctx);
   if (reason._tag === "Some") {
     switch (reason.value.text.params?.["reason"]) {
       case "url_refused":
-        return local("Tuto adresu adresáře nelze použít.", "This address book URL cannot be used.");
+        return local("urlRefused");
       case "in_use":
-        return local(
-          "Tento adresář se používá a nelze ho odebrat.",
-          "This address book is in use and cannot be removed.",
-        );
+        return local("inUse");
     }
   }
   return textOf(translator(ctx.locale), failure.text);
@@ -57,21 +216,21 @@ const viewAddressBookFields = (
   ctx: PageContext,
   send: Send<Message>,
 ) => {
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const draft = editor.draft;
   const disabled = editor.busy || !canEditSettings(ctx);
   const hasCredentials =
     Remote.dataOf(editor.detail)?.hasCredentials === true && editor.bookId !== null;
   const fields = [
-    { field: "name", label: local("Název", "Name"), type: "text" },
-    { field: "url", label: local("Adresa HTTPS", "HTTPS URL"), type: "url" },
-    { field: "username", label: local("Uživatelské jméno", "Username"), type: "text" },
-    { field: "password", label: local("Heslo", "Password"), type: "password" },
+    { field: "name", label: local("fieldName"), type: "text" },
+    { field: "url", label: local("fieldUrl"), type: "url" },
+    { field: "username", label: local("fieldUsername"), type: "text" },
+    { field: "password", label: local("fieldPassword"), type: "password" },
   ] as const;
   return [
     <SelectField
       id="kb-address-book-kind"
-      label={local("Typ", "Type")}
+      label={local("kind")}
       value={draft.kind}
       disabled={disabled}
       options={[
@@ -97,10 +256,7 @@ const viewAddressBookFields = (
         autocomplete={field === "password" ? "new-password" : "off"}
         {...(field === "username" && hasCredentials
           ? {
-              hint: local(
-                "Při změně adresy nebo typu zadejte přihlašovací údaje znovu. Jinak je ponechte prázdné, chcete-li uložené údaje zachovat.",
-                "Re-enter credentials when changing the URL or type. Otherwise, leave them blank to keep the saved credentials.",
-              ),
+              hint: local("credentialsHint"),
             }
           : {})}
         onInput={(value) => send(Message.ChangeAddressBookField({ field, value }))}
@@ -110,7 +266,7 @@ const viewAddressBookFields = (
       ? [
           <Checkbox
             id="kb-address-book-clear-credentials"
-            label={local("Odstranit přihlašovací údaje", "Clear saved credentials")}
+            label={local("clearCredentials")}
             checked={draft.clearCredentials}
             disabled={disabled}
             onToggle={(clear) => send(Message.ClearAddressBookCredentials({ clear }))}
@@ -121,7 +277,7 @@ const viewAddressBookFields = (
 };
 
 const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const t = translator(ctx.locale);
   const editor = model.addressBookEditor;
   const book = editor.bookId === null ? undefined : Remote.dataOf(editor.detail);
@@ -145,11 +301,7 @@ const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup
   return (
     <Dialog
       id="kb-address-book-editor"
-      title={
-        editor.bookId === null
-          ? local("Připojit adresář", "Connect address book")
-          : local("Upravit adresář", "Edit address book")
-      }
+      title={editor.bookId === null ? local("connect") : local("edit")}
       body={[
         <form
           class={ui.stack}
@@ -193,13 +345,13 @@ const viewRemoveConfirmation = (
   ctx: PageContext,
   send: Send<Message>,
 ): Markup => {
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const t = translator(ctx.locale);
   const cancel = send(Message.ConfirmRemoveAddressBook({ confirming: false }));
   return (
     <Dialog
       id="kb-address-book-remove"
-      title={local("Odebrat adresář?", "Remove address book?")}
+      title={local("removeTitle")}
       alert
       body={[<p>{book.name}</p>]}
       actions={[
@@ -249,7 +401,7 @@ export const viewAddressBooks: {
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const title = t.t("settings.nav.addressBooks");
   const editable = canEditSettings(ctx);
   const backend = model.contactsBackend;
@@ -258,8 +410,8 @@ export const viewAddressBooks: {
   const retry = (
     <Button label={t.t("common.action.retry")} onClick={send(Message.RetryAddressBooks())} />
   );
-  const kindLabel = local("Typ", "Type");
-  const healthLabel = local("Stav", "Status");
+  const kindLabel = local("kind");
+  const healthLabel = local("status");
   const editLabel = t.t("common.action.edit");
 
   return (
@@ -270,7 +422,7 @@ export const viewAddressBooks: {
           editable
             ? [
                 <Button
-                  label={local("Připojit adresář", "Connect address book")}
+                  label={local("connect")}
                   variant="primary"
                   disabled={books._tag !== "Loaded"}
                   onClick={send(Message.OpenAddressBook({ bookId: null }))}
@@ -288,15 +440,9 @@ export const viewAddressBooks: {
                 {source === undefined ? (
                   <Skeleton width="12rem" height="1rem" />
                 ) : source.backend === "builtin" ? (
-                  local(
-                    "Zdroj kontaktů: vestavěný adresář",
-                    "Contact source: built-in address book",
-                  )
+                  local("sourceBuiltin")
                 ) : (
-                  local(
-                    `Zdroj kontaktů: připojený adresář (${source.addressBookId})`,
-                    `Contact source: connected address book (${source.addressBookId})`,
-                  )
+                  local("sourceConnected", { id: source.addressBookId })
                 )}
               </p>,
             ]}
@@ -317,7 +463,7 @@ const BUILTIN = "builtin";
 
 /** Owner only: picks the contact source among the built-in book and the connected ones. */
 const viewBackendSwitch = (model: Model, ctx: PageContext, send: Send<Message>): Markup[] => {
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const source = Remote.dataOf(model.contactsBackend);
   const books = Remote.dataOf(model.addressBooks);
   const failure = model.backendSwitch.failure;
@@ -325,11 +471,11 @@ const viewBackendSwitch = (model: Model, ctx: PageContext, send: Send<Message>):
     ...(failure === null ? [] : [<Banner tone="error" text={mutationErrorText(failure, ctx)} />]),
     <SelectField
       id="kb-contacts-backend"
-      label={local("Zdroj kontaktů", "Contact source")}
+      label={local("contactSource")}
       value={source?.backend === "byo" ? source.addressBookId : BUILTIN}
       disabled={model.backendSwitch.busy || books === undefined}
       options={[
-        { value: BUILTIN, label: local("Vestavěný adresář", "Built-in address book") },
+        { value: BUILTIN, label: local("builtin") },
         ...Arr.map(books ?? [], (book) => ({ value: book.id, label: book.name })),
       ]}
       onChange={(value) =>
@@ -356,7 +502,7 @@ const viewAddressBookList = (
     retry: Markup;
   },
 ): Markup => {
-  const local = copy(ctx);
+  const local = localOf(ctx);
   const t = translator(ctx.locale);
   const books = model.addressBooks;
   const source = Remote.dataOf(model.contactsBackend);
@@ -379,14 +525,12 @@ const viewAddressBookList = (
     );
   }
   if (data.length === 0) {
-    return (
-      <p class={ui.muted}>{local("Žádné připojené adresáře.", "No connected address books.")}</p>
-    );
+    return <p class={ui.muted}>{local("empty")}</p>;
   }
   const health = {
-    healthy: local("V pořádku", "Healthy"),
-    unstable: local("Nestabilní", "Unstable"),
-    damaged: local("Nedostupný", "Unavailable"),
+    healthy: local("healthy"),
+    unstable: local("unstable"),
+    damaged: local("damaged"),
   };
   return Table<AddressBookView>({
     caption: labels.title,
@@ -399,7 +543,7 @@ const viewAddressBookList = (
           <div class="min-w-0 break-words">
             <div>{book.name}</div>
             {source?.backend === "byo" && source.addressBookId === book.id && (
-              <span class={ui.muted}>{local("Aktivní zdroj", "Active source")}</span>
+              <span class={ui.muted}>{local("activeSource")}</span>
             )}
           </div>
         ),
@@ -415,7 +559,7 @@ const viewAddressBookList = (
                 <Button
                   data-row-primary="true"
                   label={labels.editLabel}
-                  ariaLabel={local(`Upravit ${book.name}`, `Edit ${book.name}`)}
+                  ariaLabel={local("editNamed", { name: book.name })}
                   onClick={send(Message.OpenAddressBook({ bookId: book.id }))}
                 />
               ),

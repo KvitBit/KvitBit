@@ -191,6 +191,10 @@ function GettingStarted({
             title={local({
               cs: "Pozvěte svou účetní nebo účetního",
               en: "Invite your accountant",
+              pl: "Zaproś księgową lub księgowego",
+              sk: "Pozvite svoju účtovníčku alebo účtovníka",
+              uk: "Запросіть свого бухгалтера",
+              vi: "Mời kế toán của bạn",
             })}
             onPress={() => onNavigate({ _tag: "Settings", ws, section: "team" })}
           />
@@ -209,7 +213,16 @@ function QuickActions({
 }) {
   const { t, local } = useI18n();
   return (
-    <Section title={local({ cs: "Rychlé akce", en: "Quick actions" })}>
+    <Section
+      title={local({
+        cs: "Rychlé akce",
+        en: "Quick actions",
+        pl: "Szybkie akcje",
+        sk: "Rýchle akcie",
+        uk: "Швидкі дії",
+        vi: "Thao tác nhanh",
+      })}
+    >
       <View className="flex-row flex-wrap gap-2">
         <Button
           label={t("shell.fab.newInvoice")}

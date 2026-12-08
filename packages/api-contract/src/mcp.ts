@@ -461,7 +461,7 @@ const tool = <const Name extends string>(
   return { name, ...rest, annotations: hints(flags), closedInput: CLOSED_ARGS.has(rest.input) };
 };
 
-/** The 28 curated tools of section 6.5, in table order. */
+/** The 29 curated tools of section 6.5, in table order. */
 export const MCP_TOOLS = [
   tool("get_workspace", {
     flows: ["2.3", "10.1"],

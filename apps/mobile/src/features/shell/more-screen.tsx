@@ -1,4 +1,3 @@
-import type { Locale } from "@kvitbit/domain/contract";
 import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -37,9 +36,9 @@ import {
   Card,
   type IconComponent,
   ListRow,
+  LocaleSelect,
   Screen,
   Section,
-  SegmentedChoice,
   Text,
   TextField,
   useOverlay,
@@ -102,13 +101,10 @@ function WorkspaceSwitcher() {
           badge={
             workspace.closed ? (
               <Badge label={t("common.state.readOnly")} tone="warning" />
-            ) : (
-              <Badge label={t(roleLabelKey(workspace.role))} tone="info" />
-            )
+            ) : undefined
           }
           onPress={() => setSwitcherOpen((open) => !open)}
-          chevron={false}
-          trailing={switcherOpen === true ? "▲" : "▼"}
+          expanded={switcherOpen}
         />
         {switcherOpen === true && (
           <View className="gap-2 pt-2">
@@ -222,6 +218,10 @@ export function MoreScreen() {
             body: local({
               cs: "Opravdu se chcete odhlásit z tohoto zařízení?",
               en: "Are you sure you want to sign out on this device?",
+              pl: "Czy na pewno chcesz wylogować się na tym urządzeniu?",
+              sk: "Naozaj sa chcete odhlásiť z tohto zariadenia?",
+              uk: "Ви справді хочете вийти на цьому пристрої?",
+              vi: "Bạn có chắc muốn đăng xuất trên thiết bị này không?",
             }),
             confirmLabel: t("common.action.signOut"),
             cancelLabel: t("common.action.cancel"),
@@ -249,7 +249,16 @@ export function MoreScreen() {
 
       <WorkspaceSwitcher />
 
-      <Section title={local({ cs: "Agenda", en: "Workspace" })}>
+      <Section
+        title={local({
+          cs: "Agenda",
+          en: "Workspace",
+          pl: "Przestrzeń robocza",
+          sk: "Pracovný priestor",
+          uk: "Робочий простір",
+          vi: "Không gian làm việc",
+        })}
+      >
         <Card density="list">
           {Arr.map(hiddenTabs, (item) => (
             <ListRow
@@ -293,13 +302,12 @@ export function MoreScreen() {
 
       <Section title={t("account.profile.language")}>
         <Card>
-          <SegmentedChoice<Locale>
+          <LocaleSelect
+            label={t("account.profile.language")}
             value={locale}
-            choices={[
-              { value: "cs", label: t("enum.locale.cs") },
-              { value: "en", label: t("enum.locale.en") },
-            ]}
             onChange={setLocale}
+            testID="more-language"
+            hideLabel
           />
         </Card>
       </Section>

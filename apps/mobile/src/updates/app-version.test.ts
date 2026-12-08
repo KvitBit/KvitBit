@@ -52,7 +52,7 @@ test("mobile transport checks versioned API responses and preserves their body",
     const original = await fetchApi(configUrl, { headers: { authorization: "Bearer token" } });
     expect(original).toBe(response);
     expect(await original.json()).toEqual(wireBody);
-    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe("15/3");
+    expect(requestHeaders[2]?.get("X-Kvitbit-App-Version")).toBe("15/4");
     expect(requestHeaders[2]?.get("authorization")).toBe("Bearer token");
     expect(observed).toEqual([required]);
 

@@ -11,7 +11,6 @@ import {
   BankAccountInput,
   CurrencyCode,
   type DocumentKind,
-  EMAIL_LANGUAGES,
   type EmailTexts,
   type ImageRef,
   type InvitationId,
@@ -25,7 +24,7 @@ import {
   WorkspaceId,
   type WorkspaceSettingsPatch,
 } from "@kvitbit/domain";
-import { Api, Theme, ViewModels } from "@kvitbit/ui-port";
+import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -205,7 +204,7 @@ const reconcileEmailPurpose = (
   next: EmailTexts["document"],
 ): EmailTexts["document"] => {
   let merged = next;
-  for (const language of EMAIL_LANGUAGES) {
+  for (const language of I18n.LOCALES) {
     const copy = draft?.[language];
     const previous = before?.[language] ?? {};
     if (copy === undefined || Equal.equals(copy, previous)) continue;
@@ -928,7 +927,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     emailTexts: {},
     defaultsForm: {
       currency: CurrencyCode.make("CZK"),
-      language: "cs",
+      language: I18n.DEFAULT_LOCALE,
       dueDays: "14",
       paymentMethod: "bank_transfer",
       paymentRounding: "whole_unit",

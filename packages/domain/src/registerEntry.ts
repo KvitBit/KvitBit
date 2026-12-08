@@ -3,24 +3,29 @@
  *
  * Stored as plain text on Issuing Entity (prefilled from ARES or entered manually), and
  * localized per document language when either standard wording is used so a single contractor
- * workspace can issue both Czech and English invoices cleanly.
+ * workspace can issue invoices in every document language cleanly.
  */
+import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
-import type { Locale } from "./vocabulary";
+import type { Localized } from "./locale";
+import { LOCALES, type Locale } from "./vocabulary";
 
-export const TRADE_REGISTER_ENTRY: Readonly<Record<Locale, string>> = {
+export const TRADE_REGISTER_ENTRY: Localized<string> = {
   cs: "Fyzická osoba zapsaná v živnostenském rejstříku.",
   en: "Natural person registered in the Trade Register.",
+  pl: "Osoba fizyczna wpisana do rejestru działalności gospodarczej.",
+  sk: "Fyzická osoba zapísaná v živnostenskom registri.",
+  uk: "Фізична особа, зареєстрована в реєстрі підприємницької діяльності.",
+  vi: "Cá nhân đã đăng ký trong sổ đăng ký kinh doanh.",
 };
 
 const stripTrailingDot = (value: string): string =>
   Str.endsWith(".")(value) ? Str.slice(0, -1)(value) : value;
 
-const STANDARD_TRADE_REGISTER: ReadonlySet<string> = new Set([
-  stripTrailingDot(TRADE_REGISTER_ENTRY.cs),
-  stripTrailingDot(TRADE_REGISTER_ENTRY.en),
-]);
+const STANDARD_TRADE_REGISTER: ReadonlySet<string> = new Set(
+  Arr.map(LOCALES, (locale) => stripTrailingDot(TRADE_REGISTER_ENTRY[locale])),
+);
 
 /**
  * Localizes the standard §435 trade-register line to `language`, keeping Commercial Register

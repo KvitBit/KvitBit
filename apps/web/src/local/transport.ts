@@ -5,6 +5,7 @@
  */
 
 import { type KvitbitApi, layer, sessionCookie } from "@kvitbit/ui-port/api/transport";
+import { DEFAULT_LOCALE } from "@kvitbit/ui-port/i18n";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -20,11 +21,11 @@ const browserOrigin = (): string => {
 
 /** The language the page renders in (`ctx.locale`), read per request. */
 const currentLanguage = (): string => {
-  if (globalThis.document === undefined) return "cs";
+  if (globalThis.document === undefined) return DEFAULT_LOCALE;
   const root = document.querySelector<HTMLElement>(".kb-root")?.lang ?? "";
   if (root !== "") return root;
   const page = document.documentElement.lang;
-  return page === "" ? "cs" : page;
+  return page === "" ? DEFAULT_LOCALE : page;
 };
 
 export const ShellTransportLive: Layer.Layer<KvitbitApi | HttpClient.HttpClient> = Layer.suspend(

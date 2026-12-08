@@ -430,6 +430,10 @@ function useArchivePriceListItem({
               body: local({
                 cs: "Položka se skryje z výběru v editoru dokladů.",
                 en: "The item will be hidden from document line pickers.",
+                pl: "Pozycja zniknie z listy wyboru w edytorze dokumentów.",
+                sk: "Položka sa skryje z výberu v editore dokladov.",
+                uk: "Позицію буде приховано зі списку вибору в редакторі документів.",
+                vi: "Mục này sẽ bị ẩn khỏi danh sách chọn trong trình soạn chứng từ.",
               }),
               confirmLabel: t("common.action.archive"),
               cancelLabel: t("common.action.cancel"),

@@ -20,10 +20,14 @@ import { type ClientMetadataResourceFetch, oauthProvider } from "@better-auth/oa
 import { passkey } from "@better-auth/passkey";
 import {
   type BotScope,
-  OAUTH_OFFLINE_ACCESS,
+  OAUTH_ACCESS_TOKEN_SECONDS,
+  OAUTH_DEFAULT_SCOPE,
+  OAUTH_GRANT_TYPES,
   OAUTH_PROVIDERS,
-  OAUTH_SCOPE_PREFIX,
-  SCOPE_AREAS,
+  OAUTH_REFRESH_REUSE_SECONDS,
+  OAUTH_REFRESH_TOKEN_SECONDS,
+  OAUTH_SCOPES_SUPPORTED,
+  OAUTH_TOKEN_ENDPOINT_AUTH_METHODS,
 } from "@kvitbit/api-contract";
 import {
   account,
@@ -82,24 +86,6 @@ export const authTables = {
   oauthClientResource,
   oauthClientAssertion,
 } as const;
-
-/**
- * OAuth scopes offered to MCP clients (section 6.2): the `kvitbit:read` and `kvitbit:write`
- * presets, `kvitbit:<area>:read|write` for each of the ten areas, and `offline_access`.
- */
-export const OAUTH_SCOPES: ReadonlyArray<string> = [
-  `${OAUTH_SCOPE_PREFIX}read`,
-  `${OAUTH_SCOPE_PREFIX}write`,
-  ...Arr.flatMap(SCOPE_AREAS, (area) => [
-    `${OAUTH_SCOPE_PREFIX}${area}:read`,
-    `${OAUTH_SCOPE_PREFIX}${area}:write`,
-  ]),
-  OAUTH_OFFLINE_ACCESS,
-];
-
-/** Grants and client authentication methods of the authorization server (section 6.2 step 3). */
-export const OAUTH_GRANT_TYPES = ["authorization_code", "refresh_token"] as const;
-export const OAUTH_TOKEN_ENDPOINT_AUTH_METHODS = ["none", "client_secret_basic"] as const;
 
 /** Better Auth paths that need a bot proof, and the scope each one signs (section 2.6). */
 export const BOT_PROTECTED_PATHS: Readonly<Record<string, BotScope>> = {
@@ -1025,9 +1011,9 @@ export const authOptions = (config: AuthConfig) => {
       sessionBearer,
       apiKeyPlugin(),
       oauthProvider({
-        scopes: [...OAUTH_SCOPES],
-        clientRegistrationDefaultScopes: [`${OAUTH_SCOPE_PREFIX}read`],
-        clientRegistrationAllowedScopes: [...OAUTH_SCOPES],
+        scopes: [...OAUTH_SCOPES_SUPPORTED],
+        clientRegistrationDefaultScopes: [OAUTH_DEFAULT_SCOPE],
+        clientRegistrationAllowedScopes: [...OAUTH_SCOPES_SUPPORTED],
         resources: [config.mcpResource],
         clientRegistrationDefaultResources: [config.mcpResource],
         grantTypes: [...OAUTH_GRANT_TYPES],
@@ -1042,10 +1028,9 @@ export const authOptions = (config: AuthConfig) => {
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         clientRegistrationRequirePKCE: true,
-        accessTokenExpiresIn: 60 * 60,
-        refreshTokenExpiresIn: 30 * 24 * 60 * 60,
-        // Seconds: parallel refreshes within 10 s get the same tokens (section 6.2 step 6).
-        refreshTokenReuseInterval: 10,
+        accessTokenExpiresIn: OAUTH_ACCESS_TOKEN_SECONDS,
+        refreshTokenExpiresIn: OAUTH_REFRESH_TOKEN_SECONDS,
+        refreshTokenReuseInterval: OAUTH_REFRESH_REUSE_SECONDS,
       }),
       cimd({
         fetchClientMetadataResource: guardClientMetadataFetch(

@@ -3,7 +3,7 @@
  */
 
 import type { Locale, PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
-import { CurrencyCode, IsoDate } from "@kvitbit/domain/contract";
+import { CurrencyCode, IsoDate, parseLocale as parseLanguageTag } from "@kvitbit/domain/contract";
 import * as EffectString from "effect/String";
 import type { ImportWarning } from "./types";
 
@@ -41,11 +41,8 @@ export const parseLocale = (raw: string | null | undefined): Locale | undefined 
   if (raw === null || raw === undefined) {
     return undefined;
   }
-  const lower = EffectString.toLowerCase(EffectString.trim(raw));
-  if (lower === "cs" || lower === "cz") {
-    return "cs";
-  }
-  return lower === "en" ? "en" : undefined;
+  // Fakturoid exports Czech as the country code `cz`, which the domain parser rejects.
+  return EffectString.toLowerCase(EffectString.trim(raw)) === "cz" ? "cs" : parseLanguageTag(raw);
 };
 
 export const parsePaymentMethod = (raw: string | null | undefined): PaymentMethod | undefined => {

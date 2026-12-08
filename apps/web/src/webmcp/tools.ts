@@ -1,16 +1,14 @@
 import {
-  CreateDraftArgs,
-  DocumentIdArgs,
-  GetReportArgs,
-  ListContactsArgs,
-  ListDocumentsArgs,
-  ListExpensesArgs,
-  LookupAresArgs,
+  DEVELOPER_DOCS,
+  DOC_PAGES,
+  MCP_PATH,
   MCP_RESOURCES,
   mcpToolDiscovery,
-  NoArgs,
   reportKindFromMcp,
   toolJsonSchema,
+  WEBMCP_TOOLS as tools,
+  WEBMCP_SITE_PAGES,
+  type WebMcpTool,
 } from "@kvitbit/api-contract";
 import {
   ContactView,
@@ -33,23 +31,25 @@ import {
   type OnlineClient,
   type ReadSource,
 } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { href } from "../app/routing";
 import type { ModelContext, RunTool, ToolNavigation } from "./context";
 import { registerTool } from "./register";
 
-const PublicPath = Schema.Literals([
-  "/",
-  "/docs/mcp",
-  "/android",
-  "/legal/privacy",
-  "/legal/terms",
-]);
-const NavigateInput = Schema.Struct({ path: PublicPath });
-const DraftInput = CreateDraftArgs.mapFields(({ kind: _kind, ...fields }) => fields);
-const readOnly = { readOnlyHint: true };
-const content = { readOnlyHint: true, untrustedContentHint: true };
+/** Public pages `kvitbit_navigate` opens: the site pages plus every developer doc page. */
+const navigationPaths = [
+  ...Arr.map(WEBMCP_SITE_PAGES, (page) => page.path),
+  ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
+];
+const NavigateInput = Schema.Struct({ path: Schema.Literals(navigationPaths) });
+const described = (tool: WebMcpTool) => ({
+  name: tool.name,
+  title: tool.title,
+  description: tool.description,
+  annotations: { readOnlyHint: tool.readOnly },
+});
 
 interface ToolPage {
   readonly route: string;
@@ -68,78 +68,48 @@ const workspaceTools = (
 ) => {
   const params = { workspaceId };
   const read = <Input, Value, Failure>(
-    name: string,
-    description: string,
-    input: Schema.Codec<Input, unknown, never, never>,
+    descriptor: WebMcpTool & { readonly input: Schema.Codec<Input, unknown, never, never> },
     output: Schema.Codec<Value, unknown, never, never>,
     request: (args: Input) => Effect.Effect<Served<Value>, Failure, LocalStore>,
     inputSchema?: ReturnType<typeof toolJsonSchema>,
   ) =>
     tool({
-      name,
-      description,
-      input,
+      ...described(descriptor),
+      input: descriptor.input,
       inputSchema,
-      annotations: content,
+      annotations: { readOnlyHint: descriptor.readOnly, untrustedContentHint: true },
       execute: (args) => request(args).pipe(Effect.flatMap(answer(output))),
     });
   return [
-    read(
-      "kvitbit_list_workspaces",
-      "List workspaces available to the signed-in user.",
-      NoArgs,
-      Schema.Array(WorkspaceSummary),
-      () => online((client) => client.myWorkspaces.listMine()),
+    read(tools.kvitbit_list_workspaces, Schema.Array(WorkspaceSummary), () =>
+      online((client) => client.myWorkspaces.listMine()),
     ),
-    read("kvitbit_get_workspace", "Get the active workspace.", NoArgs, WorkspaceView, () =>
+    read(tools.kvitbit_get_workspace, WorkspaceView, () =>
       online((client) => client.workspace.current({ params })),
     ),
-    read(
-      "kvitbit_list_documents",
-      `List documents in the active workspace. ${OFFLINE_NOTE}`,
-      ListDocumentsArgs,
-      Page(DocumentSummary),
-      (query) => cachedList(workspaceId, "documents", query),
+    read(tools.kvitbit_list_documents, Page(DocumentSummary), (query) =>
+      cachedList(workspaceId, "documents", query),
+    ),
+    read(tools.kvitbit_get_document, DocumentView, ({ documentId }) =>
+      cachedGet(workspaceId, "documents", documentId),
+    ),
+    read(tools.kvitbit_list_contacts, Page(ContactView), (query) =>
+      cachedList(workspaceId, "contacts", query),
+    ),
+    read(tools.kvitbit_lookup_ares, RegistryResult, ({ ico }) =>
+      online((client) => client.registry.lookupCompany({ params: { ico } })),
     ),
     read(
-      "kvitbit_get_document",
-      `Get a document in the active workspace. ${OFFLINE_NOTE}`,
-      DocumentIdArgs,
-      DocumentView,
-      ({ documentId }) => cachedGet(workspaceId, "documents", documentId),
-    ),
-    read(
-      "kvitbit_list_contacts",
-      `Search contacts in the active workspace. ${OFFLINE_NOTE}`,
-      ListContactsArgs,
-      Page(ContactView),
-      (query) => cachedList(workspaceId, "contacts", query),
-    ),
-    read(
-      "kvitbit_lookup_ares",
-      "Look up a Czech business by its IČO.",
-      LookupAresArgs,
-      RegistryResult,
-      ({ ico }) => online((client) => client.registry.lookupCompany({ params: { ico } })),
-    ),
-    read(
-      "kvitbit_list_expenses",
-      `List expenses in the active workspace. ${OFFLINE_NOTE}`,
-      ListExpensesArgs,
+      tools.kvitbit_list_expenses,
       Page(ExpenseSummary),
       (query) => cachedList(workspaceId, "expenses", query),
       // The decoder checks unknown filters explicitly. Advertise the contract’s closed shape.
-      toolJsonSchema(ListExpensesArgs),
+      toolJsonSchema(tools.kvitbit_list_expenses.input),
     ),
-    read(
-      "kvitbit_get_report",
-      "Run a report for a date range in the active workspace.",
-      GetReportArgs,
-      ReportView,
-      ({ report, ...query }) =>
-        online((client) =>
-          client.reports.run({ params: { ...params, report: reportKindFromMcp(report) }, query }),
-        ),
+    read(tools.kvitbit_get_report, ReportView, ({ report, ...query }) =>
+      online((client) =>
+        client.reports.run({ params: { ...params, report: reportKindFromMcp(report) }, query }),
+      ),
     ),
     ...(canDraft ? [invoiceDraftTool(tool, workspaceId, ws, navigation)] : []),
   ];
@@ -152,13 +122,13 @@ const invoiceDraftTool = (
   navigation: ToolNavigation,
 ) =>
   tool({
-    name: "kvitbit_create_invoice_draft",
-    description:
-      "Save an unissued invoice draft and open its editor for review. Offline, the draft is " +
-      "queued instead: the result is { queued: true, intentId, kind, editorOpened: false } and " +
-      "the draft is saved once the browser is back online.",
-    input: DraftInput,
-    annotations: { readOnlyHint: false, consequentialHint: true, untrustedContentHint: true },
+    ...described(tools.kvitbit_create_invoice_draft),
+    input: tools.kvitbit_create_invoice_draft.input,
+    annotations: {
+      readOnlyHint: tools.kvitbit_create_invoice_draft.readOnly,
+      consequentialHint: true,
+      untrustedContentHint: true,
+    },
     execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigation }),
   });
 
@@ -174,7 +144,7 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
   ws,
   navigation,
 }: {
-  readonly args: typeof DraftInput.Type;
+  readonly args: typeof tools.kvitbit_create_invoice_draft.input.Type;
   readonly workspaceId: WorkspaceId;
   readonly ws: WorkspaceSlug;
   readonly navigation: ToolNavigation;
@@ -218,33 +188,28 @@ export const mountTools = ({
   return Effect.all(
     [
       tool({
-        name: "kvitbit_get_site_info",
-        description: "Get Kvitbit's product overview and integration links.",
-        input: NoArgs,
-        annotations: readOnly,
+        ...described(tools.kvitbit_get_site_info),
+        input: tools.kvitbit_get_site_info.input,
         execute: () =>
           Effect.succeed({
             name: "Kvitbit",
             description:
               "Invoicing and expense management for Czech freelancers and small companies.",
-            documentation: "/docs/mcp",
-            mcp: "/mcp",
+            documentation: DOC_PAGES.developers.path,
+            mcp: MCP_PATH,
             llms: "/llms.txt",
             openApi: "/api/v1/openapi.json",
           }),
       }),
       tool({
-        name: "kvitbit_get_page_context",
-        description: "Get the current page type and language.",
-        input: NoArgs,
-        annotations: readOnly,
+        ...described(tools.kvitbit_get_page_context),
+        input: tools.kvitbit_get_page_context.input,
         execute: () => Effect.succeed({ route: page.route, locale: page.locale }),
       }),
       tool({
-        name: "kvitbit_navigate",
-        description: "Open a public Kvitbit page.",
+        ...described(tools.kvitbit_navigate),
         input: NavigateInput,
-        annotations: { readOnlyHint: false, consequentialHint: false },
+        annotations: { readOnlyHint: tools.kvitbit_navigate.readOnly, consequentialHint: false },
         execute: ({ path }) =>
           Effect.sync(() => {
             navigation.open(path, navigation.sequence());
@@ -252,10 +217,8 @@ export const mountTools = ({
           }),
       }),
       tool({
-        name: "kvitbit_list_mcp_capabilities",
-        description: "List remote MCP tools and resources.",
-        input: NoArgs,
-        annotations: readOnly,
+        ...described(tools.kvitbit_list_mcp_capabilities),
+        input: tools.kvitbit_list_mcp_capabilities.input,
         execute: () =>
           Effect.succeed({
             tools: mcpToolDiscovery,
@@ -275,9 +238,6 @@ interface Served<Value> {
   readonly value: Value;
   readonly source: ReadSource;
 }
-
-const OFFLINE_NOTE =
-  "Offline, the answer comes from this browser's cache as { servedFrom: 'offline-cache', data }.";
 
 const answer =
   <Value>(schema: Schema.Codec<Value, unknown, never, never>) =>

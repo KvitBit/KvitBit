@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { enums as en } from "../en/enums";
 
 export const enums = {
@@ -101,6 +101,10 @@ export const enums = {
 
   "enum.locale.cs": "Čeština",
   "enum.locale.en": "English",
+  "enum.locale.pl": "Polski",
+  "enum.locale.sk": "Slovenčina",
+  "enum.locale.uk": "Українська",
+  "enum.locale.vi": "Tiếng Việt",
 
   "enum.reportKind.revenue": "Tržby",
   "enum.reportKind.vat_summary": "Přehled DPH",
@@ -117,6 +121,83 @@ export const enums = {
   "enum.exportStatus.running": "Připravuje se",
   "enum.exportStatus.ready": "Připraveno",
   "enum.exportStatus.failed": "Nezdařilo se",
+
+  "enum.taxForm.DPHDP3": "Přiznání k DPH (DPHDP3)",
+  "enum.taxForm.DPHKH1": "Kontrolní hlášení (DPHKH1)",
+  "enum.taxForm.DPHSHV": "Souhrnné hlášení (DPHSHV)",
+  "enum.taxForm.DPFDP7": "Přiznání k dani z příjmů FO (DPFDP7)",
+  "enum.taxOffice.451": "451 – Finanční úřad pro hlavní město Prahu",
+  "enum.taxOffice.452": "452 – Finanční úřad pro Středočeský kraj",
+  "enum.taxOffice.453": "453 – Finanční úřad pro Jihočeský kraj",
+  "enum.taxOffice.454": "454 – Finanční úřad pro Plzeňský kraj",
+  "enum.taxOffice.455": "455 – Finanční úřad pro Karlovarský kraj",
+  "enum.taxOffice.456": "456 – Finanční úřad pro Ústecký kraj",
+  "enum.taxOffice.457": "457 – Finanční úřad pro Liberecký kraj",
+  "enum.taxOffice.458": "458 – Finanční úřad pro Královéhradecký kraj",
+  "enum.taxOffice.459": "459 – Finanční úřad pro Pardubický kraj",
+  "enum.taxOffice.460": "460 – Finanční úřad pro Kraj Vysočina",
+  "enum.taxOffice.461": "461 – Finanční úřad pro Jihomoravský kraj",
+  "enum.taxOffice.462": "462 – Finanční úřad pro Olomoucký kraj",
+  "enum.taxOffice.463": "463 – Finanční úřad pro Moravskoslezský kraj",
+  "enum.taxOffice.464": "464 – Finanční úřad pro Zlínský kraj",
+  "enum.taxSubjectType.F": "Fyzická osoba",
+  "enum.taxSubjectType.P": "Právnická osoba",
+  "enum.taxFilingType.B": "Řádné",
+  "enum.taxFilingType.O": "Opravné",
+  "enum.taxFilingType.D": "Dodatečné",
+  "enum.taxFilingType.E": "Dodatečné opravné",
+  "enum.taxFilingType.N": "Následné",
+  "enum.taxFilingType.R": "Řádné",
+  "enum.incomeExpenseMode.flat_80": "Paušál 80 % (zemědělství, řemeslné živnosti)",
+  "enum.incomeExpenseMode.flat_60": "Paušál 60 % (ostatní živnosti)",
+  "enum.incomeExpenseMode.flat_40": "Paušál 40 % (svobodná povolání, jiné podnikání)",
+  "enum.incomeExpenseMode.flat_30": "Paušál 30 % (pronájem obchodního majetku)",
+  "enum.incomeExpenseMode.actual": "Skutečné výdaje (daňová evidence)",
+  "enum.taxSummary.output_vat": "Daň na výstupu",
+  "enum.taxSummary.input_vat": "Odpočet daně",
+  "enum.taxSummary.vat_payable": "Vlastní daňová povinnost",
+  "enum.taxSummary.excess_deduction": "Nadměrný odpočet",
+  "enum.taxSummary.kh_a1_rows": "A.1 Přenesení daňové povinnosti – dodavatel",
+  "enum.taxSummary.kh_a2_rows": "A.2 Plnění přijatá z EU a ze zahraničí",
+  "enum.taxSummary.kh_a4_rows": "A.4 Uskutečněná plnění nad 10 000 Kč",
+  "enum.taxSummary.kh_a5_base": "A.5 Ostatní uskutečněná plnění (základ)",
+  "enum.taxSummary.kh_b1_rows": "B.1 Přenesení daňové povinnosti – odběratel",
+  "enum.taxSummary.kh_b2_rows": "B.2 Přijatá plnění nad 10 000 Kč",
+  "enum.taxSummary.kh_b3_base": "B.3 Ostatní přijatá plnění (základ)",
+  "enum.taxSummary.sh_rows": "Řádky hlášení",
+  "enum.taxSummary.sh_goods": "Dodání zboží",
+  "enum.taxSummary.sh_services": "Poskytnutí služeb",
+  "enum.taxSummary.income": "Příjmy podle § 7",
+  "enum.taxSummary.expenses": "Výdaje podle § 7",
+  "enum.taxSummary.tax_base": "Dílčí základ daně",
+  "enum.taxSummary.tax_base_rounded": "Zaokrouhlený základ daně",
+  "enum.taxSummary.tax": "Daň",
+  "enum.taxSummary.tax_after_credits": "Daň po slevách",
+  "enum.taxWarning.missing_taxpayer_dic": "Firma nemá vyplněné DIČ. Doplňte ho v nastavení firmy.",
+  "enum.taxWarning.not_vat_payer":
+    "Podle daňového režimu firma za toto období tento formulář nepodává.",
+  "enum.taxWarning.missing_counterparty_dic": "Doklad nad 10 000 Kč nemá DIČ protistrany.",
+  "enum.taxWarning.reverse_charge_code_assumed":
+    "Kód předmětu plnění v režimu přenesení daňové povinnosti byl doplněn odhadem. Zkontrolujte ho v EPO.",
+  "enum.taxWarning.missing_supplier_document_number": "Náklad nemá číslo dokladu dodavatele.",
+  "enum.taxWarning.missing_eu_vat_id": "Odběratel z EU nemá DIČ pro DPH. Doplňte ho u kontaktu.",
+  "enum.taxWarning.invalid_eu_vat_id":
+    "DIČ odběratele z EU nejde do souhrnného hlášení uvést (české, příliš dlouhé nebo XI u služeb). Opravte ho u kontaktu.",
+  "enum.taxWarning.unknown_supplier_origin":
+    "U nákladu v režimu přenesení daňové povinnosti nejde určit zemi dodavatele. Doplňte DIČ s kódem státu nebo vyberte uložený kontakt.",
+  "enum.taxWarning.subject_type_mismatch": "Typ osoby neodpovídá právní formě firmy. Upravte ho.",
+  "enum.taxWarning.dpfo_complete_in_epo":
+    "Před odesláním doplňte v EPO kód CZ-NACE, počet měsíců činnosti, zálohy a odpočty.",
+  "enum.taxWarning.dpfo_year_unsupported":
+    "EPO tento rok formuláře DPFDP7 nepřijímá. Zvolte jiné zdaňovací období.",
+  "enum.taxWarning.dpfo_accrual_basis":
+    "Příjmy jsou započteny podle data vystavení dokladu, ne podle data úhrady.",
+  "enum.taxWarning.flat_rate_cap_applied": "Paušální výdaje dosáhly zákonného limitu.",
+  "enum.taxWarning.incomplete_expenses": "Neúplné náklady nejsou zahrnuty.",
+  "enum.taxWarning.no_activity": "Za toto období nejsou žádná plnění.",
+  "enum.taxWarningSeverity.error": "Chyba",
+  "enum.taxWarningSeverity.warning": "Upozornění",
+  "enum.taxWarningSeverity.info": "Informace",
 
   "enum.pdfTemplate.classic": "Klasická česká",
   "enum.pdfTemplate.modern_minimal": "Moderní minimalistická",
@@ -227,4 +308,4 @@ export const enums = {
   "enum.badge.unpaid": "Neuhrazeno",
   "enum.badge.bounced": "E-mail se vrátil",
   "enum.badge.archived": "Archivováno",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

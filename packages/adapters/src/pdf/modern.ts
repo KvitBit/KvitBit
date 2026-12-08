@@ -5,23 +5,23 @@ import * as Fn from "effect/Function";
 import { escapeHtml as e } from "./format";
 import type { DocumentRenderModel } from "./model";
 import type { Prepared } from "./prepare";
-import { page, watermark } from "./shell";
+import { MONO_FALLBACK, page, SANS_FALLBACK, systemFacesFor, watermark } from "./shell";
 
 /** Shared with the D11 report, which uses the same chrome. */
 export const MODERN_CSS = `
-.sheet { display: grid; grid-template-columns: 5px 1fr; font-family: 'Synonym', 'Inter', 'Helvetica Neue', Arial, 'DejaVu Sans', sans-serif; font-size: 10.5px; line-height: 1.42; }
+.sheet { display: grid; grid-template-columns: 5px 1fr; font-family: 'Synonym', ${SANS_FALLBACK}; font-size: 10.5px; line-height: 1.42; }
 /* Fixed, so the accent rail runs the full height of every printed page. */
 .rail { position: fixed; top: 0; bottom: 0; left: 0; width: 5px; background: var(--p-accent); }
 .inner { grid-column: 2; padding: 26px 28px 20px; display: flex; flex-direction: column; gap: 15px; min-width: 0; }
-.hd, .watermark span { font-family: 'Chillax', 'Inter', 'Helvetica Neue', Arial, sans-serif; font-weight: 600; }
+.hd, .watermark span { font-family: 'Chillax', ${SANS_FALLBACK}; font-weight: 600; }
 .watermark span { letter-spacing: 0.16em; border-radius: 11px; }
 .mo-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-.eyebrow { font-family: 'JetBrains Mono', 'DejaVu Sans Mono', monospace; font-size: 8.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--p-accent); }
-.big-num { font-family: 'Chillax', 'Inter', 'Helvetica Neue', Arial, sans-serif; font-weight: 600; font-size: 24px; line-height: 1.08; letter-spacing: -0.02em; color: #09090B; margin-top: 2px; }
+.eyebrow { font-family: 'JetBrains Mono', ${MONO_FALLBACK}; font-size: 8.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--p-accent); }
+.big-num { font-family: 'Chillax', ${SANS_FALLBACK}; font-weight: 600; font-size: 24px; line-height: 1.08; letter-spacing: -0.02em; color: #09090B; margin-top: 2px; }
 .issuer-top { display: flex; align-items: center; gap: 9px; }
 .issuer-top .name { font-weight: 600; font-size: 12px; text-align: right; }
 .issuer-top .ids { font-size: 8.5px; color: #71717A; text-align: right; }
-.logo-pill { width: 32px; height: 32px; border-radius: 7px; background: var(--p-accent); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; font-family: 'Chillax', 'Inter', sans-serif; font-weight: 600; font-size: 13px; flex-shrink: 0; }
+.logo-pill { width: 32px; height: 32px; border-radius: 7px; background: var(--p-accent); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; font-family: 'Chillax', ${SANS_FALLBACK}; font-weight: 600; font-size: 13px; flex-shrink: 0; }
 .hero-strip { display: grid; grid-template-columns: 1.25fr 0.9fr 0.9fr 0.95fr; gap: 10px; padding: 11px 14px; border-radius: 7px; background: var(--p-tint); }
 .k-lbl { font-size: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #71717A; margin-bottom: 2px; }
 .hero-val { font-size: 10.5px; font-weight: 600; }
@@ -54,6 +54,7 @@ table.mo-vat td { text-align: right; padding: 3px 4px; white-space: nowrap; bord
 .sum-grand .val { font-size: 17px; color: var(--p-accent); white-space: nowrap; }
 .czk-eq { text-align: right; font-size: 8.5px; color: #71717A; }
 .doc-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid #ECECEF; font-size: 8.5px; color: #71717A; break-inside: avoid; }
+${systemFacesFor(SANS_FALLBACK)}
 `;
 
 const partyIds = (party: DocumentRenderModel["customer"], t: Prepared["t"]) =>

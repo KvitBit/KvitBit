@@ -1,0 +1,137 @@
+import { describe, expect, test } from "bun:test";
+import type { Locale } from "@kvitbit/ui-port/i18n";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { act } from "react";
+import { clientRoot } from "../testing/client-root";
+import { TestProviders } from "../testing/providers";
+import { LocaleSelect } from "./locale-select";
+import { SearchableSelect } from "./searchable-select";
+
+const root = clientRoot();
+
+const readProps = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
+
+/** A prop React last rendered onto a host element. */
+const hostProp = (element: Element | null, name: string) => {
+  const host = Option.getOrThrow(Option.fromNullishOr(element));
+  const key = Arr.findFirst(Rec.keys(host), (k) => Str.startsWith("__reactProps$")(k));
+  return Option.flatMap(key, (k) => readProps(Reflect.get(host, k))).pipe(
+    Option.map((props) => props[name]),
+    Option.getOrThrow,
+  );
+};
+
+const query = (selector: string) => root.container().querySelector(selector);
+const call = (element: Element | null, handler: string, ...args: ReadonlyArray<unknown>) =>
+  act(() => {
+    const fn = Option.getOrThrow(
+      Option.filter(Option.some(hostProp(element, handler)), Predicate.isFunction),
+    );
+    Reflect.apply(fn, undefined, args);
+  });
+const rowWithText = (scope: string, text: string) =>
+  Arr.findFirst(Arr.fromIterable(root.container().querySelectorAll(`${scope} Pressable`)), (node) =>
+    Str.startsWith(text)(node.textContent ?? ""),
+  ).pipe(Option.getOrNull);
+const readExpanded = Schema.decodeUnknownOption(Schema.Struct({ expanded: Schema.Boolean }));
+const expanded = (testID: string) =>
+  Option.getOrThrow(readExpanded(hostProp(query(`[testid="${testID}"]`), "accessibilityState")))
+    .expanded;
+
+const FRUIT = [
+  { value: "apple", label: "Apple" },
+  { value: "banana", label: "Banana" },
+  { value: "cherry", label: "Cherry" },
+] as const;
+
+const fruitSelect = (value: string, picks: string[]) => (
+  <TestProviders>
+    <SearchableSelect
+      label="Fruit"
+      value={value}
+      options={FRUIT}
+      testID="fruit"
+      onChange={(next) => picks.push(next)}
+    />
+  </TestProviders>
+);
+
+const languageSelect = (value: Locale | null, log: string[], disabled = false) => (
+  <TestProviders>
+    <LocaleSelect
+      label="Language"
+      value={value}
+      inline
+      testID="language"
+      disabled={disabled}
+      onChange={(next) => log.push(next)}
+      clear={{ label: "Workspace default", onSelect: () => log.push("cleared") }}
+    />
+  </TestProviders>
+);
+
+describe("SearchableSelect interaction", () => {
+  test("opens a Modal, filters, picks, and resets the filter on close", async () => {
+    const picks: string[] = [];
+    await root.render(fruitSelect("apple", picks));
+    const modalVisible = () => hostProp(query("Modal"), "visible");
+    expect(modalVisible()).toBe(false);
+    expect(expanded("fruit")).toBe(false);
+
+    await call(query('[testid="fruit"]'), "onPress");
+    expect(modalVisible()).toBe(true);
+    expect(expanded("fruit")).toBe(true);
+    expect(rowWithText("Modal", "Apple")).not.toBeNull();
+
+    await call(query("Modal TextInput"), "onChangeText", "ban");
+    expect(rowWithText("Modal", "Apple")).toBeNull();
+    await call(rowWithText("Modal", "Banana"), "onPress");
+    expect(picks).toEqual(["banana"]);
+    expect(modalVisible()).toBe(false);
+
+    await root.render(fruitSelect("banana", picks));
+    expect(query('[testid="fruit"]')?.textContent).toBe("Banana");
+    await call(query('[testid="fruit"]'), "onPress");
+    expect(hostProp(query("Modal TextInput"), "value")).toBe("");
+    expect(rowWithText("Modal", "Apple")).not.toBeNull();
+    await root.render(null);
+  });
+});
+
+describe("LocaleSelect interaction", () => {
+  test("inline list shows the clear choice and every locale, then collapses on a pick", async () => {
+    const log: string[] = [];
+    await root.render(languageSelect(null, log));
+    expect(query("Modal")).toBeNull();
+    expect(query("TextInput")).toBeNull();
+    expect(query('[testid="language"]')?.textContent).toBe("Workspace default");
+
+    await call(query('[testid="language"]'), "onPress");
+    expect(expanded("language")).toBe(true);
+    for (const name of ["Workspace default", "Čeština", "English", "Polski", "Slovenčina"]) {
+      expect(rowWithText("View", name)).not.toBeNull();
+    }
+    await call(rowWithText("View", "Polski"), "onPress");
+    expect(log).toEqual(["pl"]);
+    expect(expanded("language")).toBe(false);
+    expect(rowWithText("View", "Čeština")).toBeNull();
+
+    await root.render(languageSelect("pl", log));
+    expect(query('[testid="language"]')?.textContent).toBe("Polski");
+    await call(query('[testid="language"]'), "onPress");
+    await call(rowWithText("View", "Workspace default"), "onPress");
+    expect(log).toEqual(["pl", "cleared"]);
+    await root.render(null);
+  });
+
+  test("a disabled select marks its trigger disabled", async () => {
+    await root.render(languageSelect("cs", [], true));
+    expect(hostProp(query('[testid="language"]'), "disabled")).toBe(true);
+    await root.render(null);
+  });
+});

@@ -30,6 +30,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { ZERO } from "../../engines/decimal";
+import { LINE_LABELS } from "../../engines/statutory";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
@@ -112,7 +113,7 @@ const deductionLines = Effect.fn("deductionLines")(function* (
   lock: boolean,
 ) {
   const repo = yield* DocumentsRepo;
-  const label = proforma.language === "cs" ? "Odpočet zálohy" : "Advance deduction";
+  const label = LINE_LABELS.advanceDeduction[proforma.language];
   const lines: Array<LineSpec> = [];
   let covered = ZERO;
   for (const ptdId of linked(proforma, "tax_document_for")) {

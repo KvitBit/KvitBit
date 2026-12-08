@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { toSvg } from "../qr/svg";
 import {
+  currencyUnit,
   escapeHtml,
   formatDate,
   formatMoney,
@@ -375,7 +376,7 @@ const fxDisclosure = (
   const perUnit = BigDecimal.divideUnsafe(fx.rate, BigDecimal.fromBigInt(BigInt(fx.quantity)));
   const source = fx.source === "cnb" ? t.cnb : t.manualRate;
   const converted = formatMoney(BigDecimal.multiply(totals.gross.amount, perUnit), CZK, lang);
-  const pair = `${fx.quantity} ${currency} = ${formatRate(fx.rate, lang)} ${lang === "cs" ? "Kč" : "CZK"}`;
+  const pair = `${fx.quantity} ${currency} = ${formatRate(fx.rate, lang)} ${currencyUnit(CZK, lang)}`;
   const fixingDate =
     fx.source === "cnb" && fx.fixingDate !== null ? formatDate(fx.fixingDate, lang) : null;
   // VAT-specific wording and CZK VAT only on VAT tax documents.

@@ -32,6 +32,10 @@ export function AddressBookForm(props: {
       ? local({
           cs: "Při změně adresy nebo typu zadejte přihlašovací údaje znovu.",
           en: "If you change the URL or type, enter the credentials again.",
+          pl: "Jeśli zmienisz adres URL lub typ, podaj dane logowania ponownie.",
+          sk: "Pri zmene adresy URL alebo typu zadajte prihlasovacie údaje znova.",
+          uk: "Якщо ви зміните URL-адресу або тип, введіть облікові дані знову.",
+          vi: "Nếu bạn đổi URL hoặc loại, hãy nhập lại thông tin đăng nhập.",
         })
       : undefined;
 
@@ -39,7 +43,14 @@ export function AddressBookForm(props: {
     <Card>
       <View className="gap-3">
         <TextField
-          label={local({ cs: "Název", en: "Name" })}
+          label={local({
+            cs: "Název",
+            en: "Name",
+            pl: "Nazwa",
+            sk: "Názov",
+            uk: "Назва",
+            vi: "Tên",
+          })}
           value={draft.name}
           disabled={disabled}
           onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
@@ -58,7 +69,14 @@ export function AddressBookForm(props: {
           onChangeText={(url) => setDraft((current) => ({ ...current, url }))}
         />
         <TextField
-          label={local({ cs: "Uživatelské jméno (volitelné)", en: "Username (optional)" })}
+          label={local({
+            cs: "Uživatelské jméno (volitelné)",
+            en: "Username (optional)",
+            pl: "Nazwa użytkownika (opcjonalnie)",
+            sk: "Používateľské meno (voliteľné)",
+            uk: "Ім’я користувача (необов’язково)",
+            vi: "Tên người dùng (không bắt buộc)",
+          })}
           value={draft.username}
           {...(credentialsHint === undefined ? {} : { supporting: credentialsHint })}
           disabled={disabled || draft.clearCredentials}
@@ -66,7 +84,14 @@ export function AddressBookForm(props: {
           onChangeText={(username) => setDraft((current) => ({ ...current, username }))}
         />
         <TextField
-          label={local({ cs: "Heslo", en: "Password" })}
+          label={local({
+            cs: "Heslo",
+            en: "Password",
+            pl: "Hasło",
+            sk: "Heslo",
+            uk: "Пароль",
+            vi: "Mật khẩu",
+          })}
           value={draft.password}
           disabled={disabled || draft.clearCredentials}
           secureTextEntry
@@ -78,8 +103,22 @@ export function AddressBookForm(props: {
             disabled={disabled}
             label={
               draft.clearCredentials
-                ? local({ cs: "Zachovat uložené přihlašovací údaje", en: "Keep saved credentials" })
-                : local({ cs: "Odebrat uložené přihlašovací údaje", en: "Clear saved credentials" })
+                ? local({
+                    cs: "Zachovat uložené přihlašovací údaje",
+                    en: "Keep saved credentials",
+                    pl: "Zachowaj zapisane dane logowania",
+                    sk: "Ponechať uložené prihlasovacie údaje",
+                    uk: "Залишити збережені облікові дані",
+                    vi: "Giữ thông tin đăng nhập đã lưu",
+                  })
+                : local({
+                    cs: "Odebrat uložené přihlašovací údaje",
+                    en: "Clear saved credentials",
+                    pl: "Usuń zapisane dane logowania",
+                    sk: "Odobrať uložené prihlasovacie údaje",
+                    uk: "Видалити збережені облікові дані",
+                    vi: "Xóa thông tin đăng nhập đã lưu",
+                  })
             }
             onPress={() =>
               setDraft((current) => ({ ...current, clearCredentials: !current.clearCredentials }))
@@ -105,7 +144,14 @@ export function AddressBookForm(props: {
         {book !== null && props.removable && (
           <Button
             kind="danger"
-            label={local({ cs: "Odebrat adresář", en: "Remove address book" })}
+            label={local({
+              cs: "Odebrat adresář",
+              en: "Remove address book",
+              pl: "Usuń książkę adresową",
+              sk: "Odobrať adresár",
+              uk: "Прибрати адресну книгу",
+              vi: "Gỡ sổ địa chỉ",
+            })}
             busy={busy === "remove"}
             disabled={disabled}
             onPress={props.onRemove}
@@ -147,7 +193,16 @@ function AddressBookKindChoice({
   const { local } = useI18n();
   return (
     <View className="gap-1">
-      <Text variant="labelMedium">{local({ cs: "Typ adresáře", en: "Address book type" })}</Text>
+      <Text variant="labelMedium">
+        {local({
+          cs: "Typ adresáře",
+          en: "Address book type",
+          pl: "Typ książki adresowej",
+          sk: "Typ adresára",
+          uk: "Тип адресної книги",
+          vi: "Loại sổ địa chỉ",
+        })}
+      </Text>
       <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
         {Arr.map(addressBookKinds, (choice) => {
           const selected = choice.value === kind;

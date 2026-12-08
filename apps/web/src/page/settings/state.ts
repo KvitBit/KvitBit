@@ -29,7 +29,7 @@ import {
   RegistryResult,
   UserId,
 } from "@kvitbit/domain";
-import { AlertTopic, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
+import { AlertTopic, Locale, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -106,7 +106,7 @@ const BrandingForm = Schema.Struct({
   footerText: Schema.String,
   themeChoice: Schema.String, // "" | ThemePresetId | "seed"
   themeSeed: Schema.String,
-  previewLocale: Schema.Literals(["cs", "en"]),
+  previewLocale: Locale,
   saving: Schema.Boolean,
   uploading: Schema.NullOr(Schema.Literals(["logo", "stamp"])),
   previewingPdf: Schema.Boolean,
@@ -139,7 +139,7 @@ const NumberingForm = Schema.Struct({
 
 const DefaultsForm = Schema.Struct({
   currency: CurrencyCode,
-  language: Schema.Literals(["cs", "en"]),
+  language: Locale,
   dueDays: Schema.String,
   paymentMethod: Schema.Literals(["bank_transfer", "cash", "card", "other"]),
   paymentRounding: Schema.Literals(["none", "whole_unit"]),
@@ -435,7 +435,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedFooterText: { value: Schema.String },
   SelectedWorkspaceTheme: { choice: Schema.String },
   ChangedWorkspaceThemeSeed: { value: Schema.String },
-  SelectedPreviewLocale: { locale: Schema.Literals(["cs", "en"]) },
+  SelectedPreviewLocale: { locale: Locale },
   SelectedBrandingImage: {
     kind: Schema.Literals(["logo", "stamp"]),
     file: Schema.instanceOf(File),
@@ -473,7 +473,7 @@ export const Message = UiSchema.TaggedEnum({
 
   // Document Defaults
   ChangedDefaultCurrency: { currency: CurrencyCode },
-  ChangedDefaultLanguage: { language: Schema.Literals(["cs", "en"]) },
+  ChangedDefaultLanguage: { language: Locale },
   ChangedDefaultDueDays: { value: Schema.String },
   ChangedDefaultPaymentMethod: {
     method: Schema.Literals(["bank_transfer", "cash", "card", "other"]),
@@ -484,7 +484,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedSaveDefaults: {},
   EditedEmailText: {
     purpose: Schema.Literals(["document", "reminder"]),
-    language: Schema.Literals(["cs", "en"]),
+    language: Locale,
     patch: EmailText,
   },
 

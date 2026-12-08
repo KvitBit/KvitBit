@@ -1,7 +1,7 @@
 /** Request facts the edge derives from headers and the connection (sections 1, 2.4). */
 
 import { isIP } from "node:net";
-import type { Locale } from "@kvitbit/domain/contract";
+import { type Locale, parseLocale } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import type * as HttpServerError from "effect/http/HttpServerError";
@@ -45,37 +45,38 @@ const forwardedIp = (forwarded: string | undefined, hops: number): string | unde
   return validIp(candidate === undefined ? undefined : Str.trim(candidate));
 };
 
-const SUPPORTED: ReadonlyArray<Locale> = ["cs", "en"];
+interface RankedTag {
+  readonly tag: string;
+  readonly quality: number;
+  readonly index: number;
+}
+
+const qualityOf = (params: ReadonlyArray<string>): number => {
+  const quality = Option.match(
+    Arr.findFirst(Arr.map(params, Fn.flow(Str.trim, Str.toLowerCase)), Str.startsWith("q=")),
+    { onNone: () => 1, onSome: (q) => Number(Str.slice(2)(q)) },
+  );
+  return Number.isFinite(quality) ? quality : 0;
+};
+
+const rankTag = (part: string, index: number): RankedTag => {
+  const [tag = "", ...params] = Str.split(Str.trim(part), ";");
+  return { tag, quality: qualityOf(params), index };
+};
 
 /**
- * First supported language of an `Accept-Language` header by quality (`cs` or `en`), else
- * undefined. Region subtags count for their language (`en-GB` is `en`).
+ * The most preferred Locale of an `Accept-Language` header by quality (ties in header order),
+ * else undefined. Region subtags count for their language (`sk-SK` is `sk`); `*` matches none.
  */
 export const acceptLanguageLocale = (header: string | undefined): Locale | undefined => {
   if (header === undefined) return undefined;
   const ranked = Arr.filter(
-    Arr.map(Str.split(header, ","), (part, index) => {
-      const [tag = "", ...params] = Str.split(Str.trim(part), ";");
-      const q = Arr.findFirst(Arr.map(params, Str.trim), Str.startsWith("q=")).pipe(
-        Option.map(Str.slice(2)),
-        Option.getOrUndefined,
-      );
-      const quality = q === undefined ? 1 : Number(q);
-      return {
-        language: Str.split(Str.toLowerCase(tag), "-")[0] ?? "",
-        quality: Number.isFinite(quality) ? quality : 0,
-        index,
-      };
-    }),
+    Arr.map(Str.split(header, ","), rankTag),
     (entry) => entry.quality > 0,
   ).sort((a, b) => b.quality - a.quality || a.index - b.index);
-  for (const entry of ranked) {
-    const locale = Option.getOrUndefined(
-      Arr.findFirst(SUPPORTED, (supported) => supported === entry.language),
-    );
-    if (locale !== undefined) return locale;
-  }
-  return undefined;
+  return Option.getOrUndefined(
+    Arr.findFirst(ranked, (entry) => Option.fromNullishOr(parseLocale(entry.tag))),
+  );
 };
 
 /** Principal locale rule (section 2.4): preference, else Accept-Language, else `cs`. */

@@ -4,7 +4,9 @@
  * rules as the corresponding HTTP API handlers; any error or missing service yields `undefined`
  * so the page falls back cleanly to shell SSR + client fetch.
  */
+
 import type { ReleaseInfo } from "@kvitbit/api-contract";
+import { RATE_LIMITS } from "@kvitbit/api-contract";
 import { ShareVisitorDevice } from "@kvitbit/core";
 import {
   type InvitationPeek,
@@ -21,7 +23,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type { Analytics } from "../../runtime/analytics";
 import { visitorHash } from "../edge/middleware";
-import { RATE_LIMITS, type RateLimiter } from "../edge/RateLimiter";
+import type { RateLimiter } from "../edge/RateLimiter";
 import { acceptLanguageLocale, type ClientIpConfig, clientIp } from "../edge/request";
 import { jsonizeSharedDocumentView } from "../groups/documents/jsonize";
 import { deviceFromUserAgent } from "../groups/publicShare";

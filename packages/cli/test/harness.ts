@@ -19,6 +19,7 @@ import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { run } from "../src/cli";
+import { KeyringMemory, KeyringUnavailable } from "../src/keyring";
 
 export const WORKSPACE = "0192f0c4-1b2c-7d3e-8f40-000000000001";
 export const API_KEY = "kvb_key123_secretsecretsecret";
@@ -69,6 +70,8 @@ export interface Options {
   readonly configDir?: string;
   /** Standard input; empty when absent. */
   readonly stdin?: string;
+  /** In-memory platform keyring; defaults to unavailable so file-fallback tests stay isolated. */
+  readonly keyring?: Map<string, string>;
 }
 
 interface Invocation extends Options {
@@ -141,7 +144,10 @@ const invoke = Effect.fn("test.invoke")(function* (invocation: Invocation) {
     return respond(request)(replies.shift() ?? { status: 500, body: { _tag: "NoReplyScripted" } });
   });
   const env = { XDG_CONFIG_HOME: configDir, ...invocation.env };
+  const keyringLayer =
+    invocation.keyring === undefined ? KeyringUnavailable : KeyringMemory(invocation.keyring);
   const code = yield* run(invocation.args).pipe(
+    Effect.provide(keyringLayer),
     Effect.provideService(HttpClient.HttpClient, client),
     Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env })),
     Effect.provideService(Console.Console, capture(stdout, stderr)),

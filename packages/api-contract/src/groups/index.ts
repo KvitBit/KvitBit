@@ -1,5 +1,6 @@
 export * from "./account";
 export * from "./addressBooks";
+export * from "./cliAuth";
 export * from "./documents";
 export {
   ImportExecuteResponse,

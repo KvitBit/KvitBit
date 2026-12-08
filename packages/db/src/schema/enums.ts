@@ -15,7 +15,7 @@ export const invitationStatusValues = ["pending", "expired", "revoked", "accepte
 /** core-ports.md:76 `TaxRegime`. */
 export const taxRegimeValues = ["non_vat_payer", "vat_payer", "identified_person"] as const;
 /** core-ports.md:77 `Locale`. */
-export const localeValues = ["cs", "en"] as const;
+export const localeValues = ["cs", "en", "pl", "sk", "uk", "vi"] as const;
 /** core-ports.md:78 `DocumentKind`. */
 export const documentKindValues = [
   "invoice",

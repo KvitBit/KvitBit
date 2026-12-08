@@ -46,6 +46,11 @@ publicShare pdf GET /api/v1/share/:token/pdf bin -
 publicShare logo GET /api/v1/share/:token/logo bin -
 invitations peek GET /api/v1/invitations/:token 200 -
 invitations accept POST /api/v1/invitations/:token/accept 200 -
+cliAuth start POST /api/v1/cli-auth/start 200 -
+cliAuth poll POST /api/v1/cli-auth/poll 200 -
+cliAuth getSession GET /api/v1/cli-auth/sessions/:token 200 -
+cliAuth decide POST /api/v1/cli-auth/sessions/:token 200 -
+cliAuth whoami GET /api/v1/cli-auth/whoami 200 -
 me getPreferences GET /api/v1/me/preferences 200 E
 me updatePreferences PATCH /api/v1/me/preferences 200 ME
 myWorkspaces listMine GET /api/v1/workspaces 200 -
@@ -176,6 +181,8 @@ reports fxRate GET {ws}/fx-rates/:currency 200 -
 reports startExport POST {ws}/exports 202 I
 reports getExport GET {ws}/exports/:exportId 200 -
 reports exportFile GET {ws}/exports/:exportId/file bin -
+reports taxExportPreview GET {ws}/tax-exports/:form/preview 200 -
+reports taxExport GET {ws}/tax-exports/:form bin -
 imports inspect POST {ws}/imports/inspect 200 -
 imports execute POST {ws}/imports/execute 200 -
 `;
@@ -281,10 +288,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 27 groups and 139 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(27);
-    expect(reflected.length).toBe(139);
-    expect(spec.length).toBe(139);
+  test("has exactly the spec's 28 groups and 146 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(28);
+    expect(reflected.length).toBe(146);
+    expect(spec.length).toBe(146);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -377,7 +384,13 @@ describe("Api definition integrity", () => {
           ? r.name === "accept"
             ? [schema, auth, guard, session]
             : [schema]
-          : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+          : r.group === "cliAuth"
+            ? r.name === "getSession" || r.name === "decide"
+              ? [schema, auth, guard, session]
+              : r.name === "whoami"
+                ? [schema, auth, guard]
+                : [schema]
+            : (expectations.get(r.group) ?? [schema, auth, guard, member]);
       const fresh =
         (r.group === "workspace" && r.name === "close") ||
         (r.group === "team" && r.name === "transferOwnership");
@@ -470,6 +483,11 @@ publicShare.pdf PublicShareLinks.pdf NotFound,Unavailable,Forbidden
 publicShare.logo PublicShareLinks.logo NotFound,Unavailable,Forbidden
 invitations.peek Workspaces.peekInvitation NotFound,Unavailable
 invitations.accept Workspaces.acceptInvitation NotFound,Conflict,Unavailable,Forbidden
+cliAuth.start -
+cliAuth.poll -
+cliAuth.getSession Workspaces.listMine NotFound,Unavailable,Forbidden
+cliAuth.decide Workspaces.enter NotFound,Invalid,Unavailable,Forbidden
+cliAuth.whoami -
 me.getPreferences -
 me.updatePreferences -
 myWorkspaces.listMine Workspaces.listMine Unavailable,Forbidden
@@ -600,6 +618,8 @@ reports.fxRate Reports.fxRate Invalid,Unavailable,Forbidden
 reports.startExport Reports.startExport Conflict,Unavailable,Forbidden
 reports.getExport Reports.getExport NotFound,Unavailable,Forbidden
 reports.exportFile Reports.exportFile NotFound,Conflict,Unavailable,Forbidden
+reports.taxExportPreview Reports.taxExportPreview Invalid,Unavailable,Forbidden
+reports.taxExport Reports.taxExportFile Invalid,Unavailable,Forbidden
 imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
 imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;

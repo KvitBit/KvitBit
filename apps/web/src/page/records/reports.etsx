@@ -1,9 +1,9 @@
-import { UiSchema, View } from "@effect/ui";
+import { Command, UiSchema, View } from "@effect/ui";
 /**
  * Reports Suite screen (Screen 17, route `Reports`).
  * Tabs: Revenue, Expenses, Cashflow, Receivables, VAT Summary (+ non-VAT payer turnover threshold
  * hint), period selector, group-by switch, bar charts & tabular summary tables, Export
- * dialog (CSV / PDF).
+ * dialog (CSV / PDF), and the EPO tax export panel (tax-export.etsx).
  */
 import {
   DocumentId,
@@ -82,6 +82,7 @@ import {
   type RevenueReportRecord,
   type VatSummaryReportRecord,
 } from "./shared.etsx";
+import * as TaxExport from "./tax-export.etsx";
 
 export const Route = RouteCases.Reports;
 export type Route = typeof Route.Type;
@@ -193,6 +194,199 @@ const tLocal = copy({
     revenueCountNote: "{count} documents",
     expensesCountNote: "{count} expenses",
   },
+  pl: {
+    subtitle:
+      "Wszystkie kwoty są przeliczane na CZK według kursu ČNB zapisanego w każdym dokumencie.",
+    net: "Netto",
+    vat: "VAT",
+    gross: "Brutto",
+    count: "Liczba",
+    original: "Waluta oryginalna",
+    groupCol: "Grupa",
+    monthCol: "Miesiąc",
+    docCol: "Dokument",
+    customerCol: "Klient",
+    agingCol: "Przeterminowanie",
+    dueCol: "Do zapłaty",
+    dueCzkCol: "Do zapłaty (CZK)",
+    notDue: "Przed terminem",
+    aging_not_due: "Przed terminem",
+    aging_1_30: "1–30 dni",
+    aging_31_60: "31–60 dni",
+    aging_61_90: "61–90 dni",
+    aging_over_90: "Ponad 90 dni",
+    remind: "Przypomnij",
+    pay: "Zarejestruj płatność",
+    vatOutputTitle: "VAT należny",
+    vatInputTitle: "VAT naliczony",
+    vatRateCol: "Stawka / tryb",
+    vatBaseCol: "Podstawa (CZK)",
+    vatTaxCol: "VAT (CZK)",
+    vatSourcesCol: "Dokumenty",
+    incompleteNotice: "Niekompletne wydatki ({count}) nie są uwzględnione w sumach.",
+    thresholdTitle: "Próg obrotu dla rejestracji do VAT",
+    thresholdNote:
+      "Przestrzeń robocza nie jest czynnym podatnikiem VAT. Ustawowy roczny limit obrotu w Czechach wynosi 2 000 000 CZK.",
+    exportDesc: "Pobiera bieżący raport za okres {period} w wybranym formacie.",
+    exportDone: "Eksport pobrany.",
+    archiveStart: "Rozpocznij eksport przestrzeni roboczej",
+    archivePending: "Przygotowywanie eksportu przestrzeni roboczej…",
+    archiveReady: "Eksport przestrzeni roboczej jest gotowy.",
+    archiveFailed: "Eksport przestrzeni roboczej nie powiódł się.",
+    archiveDownload: "Pobierz eksport przestrzeni roboczej",
+    archiveCheck: "Sprawdź stan eksportu",
+    chartTitleRevenue: "Trend przychodów",
+    chartTitleExpenses: "Trend wydatków",
+    chartTitleCashflow: "Miesięczne przepływy pieniężne",
+    chartTitleReceivables: "Wiekowanie należności",
+    chartTitleVat: "VAT należny a naliczony",
+    revenueCountNote: "Dokumenty: {count}",
+    expensesCountNote: "Wydatki: {count}",
+  },
+  sk: {
+    subtitle: "Všetky sumy sú prepočítané na CZK kurzom ČNB uloženým pri každom doklade.",
+    net: "Základ",
+    vat: "DPH",
+    gross: "Spolu",
+    count: "Počet",
+    original: "Pôvodná mena",
+    groupCol: "Skupina",
+    monthCol: "Mesiac",
+    docCol: "Doklad",
+    customerCol: "Odberateľ",
+    agingCol: "Omeškanie",
+    dueCol: "Dlžná suma",
+    dueCzkCol: "Dlžná suma (CZK)",
+    notDue: "Pred splatnosťou",
+    aging_not_due: "Pred splatnosťou",
+    aging_1_30: "1–30 dní",
+    aging_31_60: "31–60 dní",
+    aging_61_90: "61–90 dní",
+    aging_over_90: "Nad 90 dní",
+    remind: "Upomenúť",
+    pay: "Zapísať platbu",
+    vatOutputTitle: "DPH na výstupe",
+    vatInputTitle: "DPH na vstupe",
+    vatRateCol: "Sadzba / režim",
+    vatBaseCol: "Základ (CZK)",
+    vatTaxCol: "DPH (CZK)",
+    vatSourcesCol: "Doklady",
+    incompleteNotice: "Neúplné náklady ({count}) nie sú zahrnuté vo výpočte.",
+    thresholdTitle: "Sledovanie obratu na registráciu pre DPH",
+    thresholdNote:
+      "Pracovný priestor je v režime neplatiteľa DPH. Zákonný ročný limit obratu v Česku je 2 000 000 Kč.",
+    exportDesc: "Stiahne aktuálne zobrazený prehľad za obdobie {period} vo zvolenom formáte.",
+    exportDone: "Export stiahnutý.",
+    archiveStart: "Spustiť export pracovného priestoru",
+    archivePending: "Pripravuje sa export pracovného priestoru…",
+    archiveReady: "Export pracovného priestoru je pripravený.",
+    archiveFailed: "Export pracovného priestoru zlyhal.",
+    archiveDownload: "Stiahnuť export pracovného priestoru",
+    archiveCheck: "Skontrolovať stav exportu",
+    chartTitleRevenue: "Vývoj tržieb",
+    chartTitleExpenses: "Vývoj nákladov",
+    chartTitleCashflow: "Peňažný tok podľa mesiacov",
+    chartTitleReceivables: "Veková štruktúra pohľadávok",
+    chartTitleVat: "DPH na výstupe vs. na vstupe",
+    revenueCountNote: "Počet dokladov: {count}",
+    expensesCountNote: "Počet nákladov: {count}",
+  },
+  uk: {
+    subtitle: "Усі суми перераховано в CZK за курсом ЧНБ, збереженим у кожному документі.",
+    net: "База",
+    vat: "ПДВ",
+    gross: "Разом з ПДВ",
+    count: "Кількість",
+    original: "Вихідна валюта",
+    groupCol: "Група",
+    monthCol: "Місяць",
+    docCol: "Документ",
+    customerCol: "Клієнт",
+    agingCol: "Прострочення",
+    dueCol: "До сплати",
+    dueCzkCol: "До сплати (CZK)",
+    notDue: "Термін не настав",
+    aging_not_due: "Термін не настав",
+    aging_1_30: "1–30 днів",
+    aging_31_60: "31–60 днів",
+    aging_61_90: "61–90 днів",
+    aging_over_90: "Понад 90 днів",
+    remind: "Нагадати",
+    pay: "Записати платіж",
+    vatOutputTitle: "Податкові зобов’язання з ПДВ",
+    vatInputTitle: "Податковий кредит з ПДВ",
+    vatRateCol: "Ставка / режим",
+    vatBaseCol: "База (CZK)",
+    vatTaxCol: "ПДВ (CZK)",
+    vatSourcesCol: "Документи",
+    incompleteNotice: "Неповні витрати ({count}) не враховано в підсумках.",
+    thresholdTitle: "Поріг обороту для реєстрації платником ПДВ",
+    thresholdNote:
+      "Робочий простір не є платником ПДВ. Законодавчий річний поріг обороту в Чехії — 2 000 000 CZK.",
+    exportDesc: "Завантажує поточний звіт за період {period} у вибраному форматі.",
+    exportDone: "Експорт завантажено.",
+    archiveStart: "Почати експорт робочого простору",
+    archivePending: "Підготовка експорту робочого простору…",
+    archiveReady: "Експорт робочого простору готовий.",
+    archiveFailed: "Не вдалося експортувати робочий простір.",
+    archiveDownload: "Завантажити експорт робочого простору",
+    archiveCheck: "Перевірити стан експорту",
+    chartTitleRevenue: "Динаміка доходів",
+    chartTitleExpenses: "Динаміка витрат",
+    chartTitleCashflow: "Грошовий потік за місяцями",
+    chartTitleReceivables: "Дебіторська заборгованість за строками",
+    chartTitleVat: "ПДВ: зобов’язання й податковий кредит",
+    revenueCountNote: "Документів: {count}",
+    expensesCountNote: "Витрат: {count}",
+  },
+  vi: {
+    subtitle: "Mọi số tiền được quy đổi sang CZK theo tỷ giá CNB đã lưu của từng chứng từ.",
+    net: "Trước thuế",
+    vat: "Thuế GTGT",
+    gross: "Tổng cộng",
+    count: "Số lượng",
+    original: "Tiền tệ gốc",
+    groupCol: "Nhóm",
+    monthCol: "Tháng",
+    docCol: "Chứng từ",
+    customerCol: "Khách hàng",
+    agingCol: "Tuổi nợ",
+    dueCol: "Còn nợ",
+    dueCzkCol: "Còn nợ (CZK)",
+    notDue: "Chưa đến hạn",
+    aging_not_due: "Chưa đến hạn",
+    aging_1_30: "1–30 ngày",
+    aging_31_60: "31–60 ngày",
+    aging_61_90: "61–90 ngày",
+    aging_over_90: "Trên 90 ngày",
+    remind: "Nhắc thanh toán",
+    pay: "Ghi nhận thanh toán",
+    vatOutputTitle: "Thuế GTGT đầu ra",
+    vatInputTitle: "Thuế GTGT đầu vào",
+    vatRateCol: "Thuế suất / cách áp dụng",
+    vatBaseCol: "Giá tính thuế (CZK)",
+    vatTaxCol: "Thuế GTGT (CZK)",
+    vatSourcesCol: "Chứng từ",
+    incompleteNotice: "{count} chi phí chưa đầy đủ không được tính vào tổng.",
+    thresholdTitle: "Ngưỡng doanh thu đăng ký thuế GTGT",
+    thresholdNote:
+      "Không gian làm việc không phải đối tượng nộp thuế GTGT. Ngưỡng doanh thu hằng năm theo luật Séc là 2.000.000 CZK.",
+    exportDesc: "Tải xuống báo cáo hiện tại cho kỳ {period} theo định dạng đã chọn.",
+    exportDone: "Đã tải xuống bản xuất.",
+    archiveStart: "Bắt đầu xuất dữ liệu không gian làm việc",
+    archivePending: "Đang chuẩn bị bản xuất không gian làm việc…",
+    archiveReady: "Bản xuất không gian làm việc đã sẵn sàng.",
+    archiveFailed: "Xuất dữ liệu không gian làm việc thất bại.",
+    archiveDownload: "Tải xuống bản xuất không gian làm việc",
+    archiveCheck: "Kiểm tra trạng thái bản xuất",
+    chartTitleRevenue: "Xu hướng doanh thu",
+    chartTitleExpenses: "Xu hướng chi phí",
+    chartTitleCashflow: "Dòng tiền theo tháng",
+    chartTitleReceivables: "Tuổi nợ phải thu",
+    chartTitleVat: "Thuế GTGT đầu ra so với đầu vào",
+    revenueCountNote: "{count} chứng từ",
+    expensesCountNote: "{count} chi phí",
+  },
 });
 
 const GroupByLiteral = Schema.Literals(["month", "contact", "currency", "category"]);
@@ -211,6 +405,7 @@ export const Model = Schema.Struct({
   exportFormat: ExportFormatLiteral,
   exporting: Schema.Boolean,
   exportError: Schema.NullOr(Schema.String),
+  tax: TaxExport.Model,
 });
 export type Model = typeof Model.Type;
 
@@ -234,8 +429,14 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedExport: {},
   CompletedExport: {},
   FailedExport: { failure: Failure },
+  Tax: { message: TaxExport.Message },
 });
 export type Message = typeof Message.Type;
+
+const liftTax = (commands: ReadonlyArray<PageCommand<TaxExport.Message>> | undefined) =>
+  Arr.map(commands ?? [], (command) =>
+    Command.map(command, (message): Message => Message.Tax({ message })),
+  );
 
 const loadReportCommand = (
   workspaceId: string,
@@ -318,6 +519,7 @@ export const init: {
 } = Fn.dual(2, (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const data = Remote.load<ReportDataRecord>(Remote.idle);
   const wsId = ctx.workspace?.id;
+  const tax = TaxExport.init(ctx);
   return {
     model: {
       route,
@@ -330,11 +532,14 @@ export const init: {
       exportFormat: "csv",
       exporting: false,
       exportError: null,
+      tax: tax.model,
     },
-    commands:
-      wsId === undefined
+    commands: [
+      ...(wsId === undefined
         ? []
-        : [loadReportCommand(wsId, route.report, route.period, "month", Remote.seqOf(data))],
+        : [loadReportCommand(wsId, route.report, route.period, "month", Remote.seqOf(data))]),
+      ...liftTax(tax.commands),
+    ],
   };
 });
 
@@ -541,6 +746,15 @@ export const update: {
     FailedExport: ({ failure }) => ({
       model: { ...model, exporting: false, exportError: textOf(tr, failure.text) },
     }),
+
+    Tax: ({ message: taxMessage }) => {
+      const next = TaxExport.update(model.tax, taxMessage, ctx);
+      return {
+        model: { ...model, tax: next.model },
+        commands: liftTax(next.commands),
+        outMessage: next.outMessage,
+      };
+    },
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 });
 
@@ -1448,6 +1662,7 @@ export const view: {
       <Tabs label={tr.t("reports.suite.title")} items={tabItems} selected={route.report} />
       {controls}
       {body}
+      {TaxExport.view(model.tax, ctx, (message) => send(Message.Tax({ message })))}
       {exportModal}
     </Page>
   );

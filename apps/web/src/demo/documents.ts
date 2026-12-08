@@ -10,7 +10,14 @@ import {
   ScheduleInput,
   SendInput,
 } from "@kvitbit/api-contract";
-import { DocumentInput, DocumentPatch, type DocumentView, TemplateInput } from "@kvitbit/domain";
+import {
+  byLocale,
+  DocumentInput,
+  DocumentPatch,
+  type DocumentView,
+  type Localized,
+  TemplateInput,
+} from "@kvitbit/domain";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -1038,6 +1045,15 @@ const findDemoDocument = (id: string | undefined) =>
 const notFound = (id: string | undefined) =>
   status(404, { _tag: "NotFound", entity: "Document", id });
 
+const DELIVERY_SUBJECT: Localized<string> = {
+  cs: "Doklad",
+  en: "Document",
+  pl: "Dokument",
+  sk: "Doklad",
+  uk: "Документ",
+  vi: "Chứng từ",
+};
+
 // Previews only compute the would-be result; they never change demo state.
 const documentPreviewRoutes: ReadonlyArray<DemoRoute> = [
   {
@@ -1054,7 +1070,7 @@ const documentPreviewRoutes: ReadonlyArray<DemoRoute> = [
         purpose,
         to: [...(input?.to ?? found.contact.billingEmails)],
         language,
-        subject: language === "en" ? `Document ${number}` : `Doklad ${number}`,
+        subject: `${byLocale(language, DELIVERY_SUBJECT)} ${number}`,
         attachments: [{ filename: `${number}.pdf`, contentType: "application/pdf" }],
         armsReminders: purpose === "document" && (input?.reminders ?? true),
       };

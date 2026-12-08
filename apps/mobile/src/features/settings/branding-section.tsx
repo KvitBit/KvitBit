@@ -31,6 +31,7 @@ import * as Str from "effect/String";
 import { Check, Trash2, Upload } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import type { RemoteHandle } from "../../runtime/api-client-runtime";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
@@ -41,6 +42,7 @@ import {
   Button,
   Card,
   cn,
+  LocaleSelect,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -65,7 +67,6 @@ const PDF_TEMPLATES: ReadonlyArray<PdfTemplate> = ["classic", "modern_minimal"];
 const THEME_MODES: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
 const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
 const THEME_CONTRASTS: ReadonlyArray<ThemeContrast> = ["standard", "medium", "high"];
-const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -82,7 +83,7 @@ const activePresetId = (source: ThemeSource | null): ThemePresetId | null => {
  * - Workspace branding: logo/stamp upload & removal, PDF template, accent color, footer text,
  *   6 Material 3 presets (graphite_atelier default) or custom hex seed.
  * - Personal app appearance: Elegant/Cozy style, light/dark/system mode, standard/medium/high
- *   contrast, Android Monet dynamic color toggle (useAppTheme), cs/en language toggle (useI18n).
+ *   contrast, Android Monet dynamic color toggle (useAppTheme), language picker over every Locale (useI18n).
  */
 export function BrandingSection() {
   const { workspace } = useWorkspace();
@@ -240,20 +241,17 @@ function PersonalAppearanceSection() {
           description={
             appTheme.dynamicAvailable
               ? t("account.appearance.dynamicColorHint")
-              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device" })})`
+              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device", pl: "niedostępne na tym urządzeniu", sk: "na tomto zariadení nedostupné", uk: "недоступно на цьому пристрої", vi: "không khả dụng trên thiết bị này" })})`
           }
           value={appTheme.preference.dynamicColor}
           disabled={!appTheme.dynamicAvailable}
           onChange={(dynamicColor) => forkFeatureEffect(syncAccountPreferences({ dynamicColor }))}
         />
 
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("account.profile.language")}
           value={locale}
-          choices={Arr.map(LOCALES, (l) => ({
-            value: l,
-            label: t(`enum.locale.${l}`),
-          }))}
+          testID="branding-language"
           onChange={(nextLocale) =>
             forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
           }
@@ -360,6 +358,25 @@ function updateBranding(
   );
 }
 
+const brandingImageCopy = {
+  tooLarge: {
+    cs: "Obrázek je příliš velký (max. 2 MB).",
+    en: "Image is too large (max 2 MB).",
+    pl: "Obraz jest za duży (maks. 2 MB).",
+    sk: "Obrázok je príliš veľký (max. 2 MB).",
+    uk: "Зображення завелике (макс. 2 МБ).",
+    vi: "Hình ảnh quá lớn (tối đa 2 MB).",
+  },
+  pickerUnavailable: {
+    cs: "Výběr obrázku není dostupný.",
+    en: "Image picker is unavailable.",
+    pl: "Wybór obrazu jest niedostępny.",
+    sk: "Výber obrázka nie je dostupný.",
+    uk: "Вибір зображення недоступний.",
+    vi: "Không thể chọn hình ảnh.",
+  },
+} satisfies Readonly<Record<string, LocalCopy>>;
+
 function useBrandingImages(
   workspaceId: WorkspaceId,
   editable: boolean,
@@ -380,13 +397,10 @@ function useBrandingImages(
     if (picked._tag === "Invalid") {
       overlay.toast(
         picked.reason === "size"
-          ? local({
-              cs: "Obrázek je příliš velký (max. 2 MB).",
-              en: "Image is too large (max 2 MB).",
-            })
+          ? local(brandingImageCopy.tooLarge)
           : picked.reason === "type"
             ? t("settings.branding.uploadHint")
-            : local({ cs: "Výběr obrázku není dostupný.", en: "Image picker is unavailable." }),
+            : local(brandingImageCopy.pickerUnavailable),
       );
       return;
     }
@@ -549,6 +563,10 @@ function BrandingForm({
                 ? local({
                     cs: "Zadejte hex barvu (#RRGGBB).",
                     en: "Enter a hex color (#RRGGBB).",
+                    pl: "Podaj kolor w formacie hex (#RRGGBB).",
+                    sk: "Zadajte farbu v hex formáte (#RRGGBB).",
+                    uk: "Введіть колір у форматі hex (#RRGGBB).",
+                    vi: "Nhập màu dạng hex (#RRGGBB).",
                   })
                 : fieldErrorText(errorState, ["accentColor"], i18n)
             }

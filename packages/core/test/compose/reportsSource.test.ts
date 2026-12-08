@@ -33,6 +33,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
+import { ContactsRepo, ContactsRepoMemory } from "../../src/modules/contacts/repo";
 import {
   DocumentFixtures,
   DocumentPayments,
@@ -131,6 +132,7 @@ const layer = ReportsSourceLive.pipe(
       WorkspacesRepoMemory,
       DeliveriesRepoMemory,
       ShareLinksRepoMemory,
+      ContactsRepoMemory,
     ),
   ),
 );
@@ -415,6 +417,30 @@ describe("ReportsSourceLive", () => {
               }),
             ),
           );
+          // The saved supplier Contact gives the Expense's supplier its country.
+          yield* store.transaction(
+            Effect.flatMap(ContactsRepo, (repo) =>
+              repo.insert({
+                id: SUPPLIER_CONTACT,
+                workspaceId: WORKSPACE_A,
+                revision: 1,
+                roles: ["supplier"],
+                name: "Dodavatel s.r.o.",
+                ico: "27074358",
+                dic: "CZ27074358",
+                legalForm: null,
+                address: { street: null, city: null, postalCode: null, country: "SK" },
+                billingEmails: [],
+                phone: null,
+                note: null,
+                defaults: { reminderPolicy: { mode: "inherit" } },
+                registryFetchedAt: null,
+                archivedAt: null,
+                createdAt: "2026-11-23T09:00:00.000Z",
+                updatedAt: "2026-11-23T09:00:00.000Z",
+              }),
+            ),
+          );
 
           return {
             ids: { draft, inv, early, credited, cn, cancelled, proforma, fi, eur, other, expense },
@@ -485,6 +511,13 @@ describe("ReportsSourceLive", () => {
     expect(cn.kind).toBe("credit_note");
     expect(cn.correctsKind).toBe("invoice");
     cn.totals.gross.amount.pipe(str, expect).toBe("-2980");
+    // The corrected document travels with it (KH files corrections with their original).
+    expect(cn.corrects?.id).toBe(id(ids.credited));
+    expect(cn.corrects?.number).toBe(ids.credited.number);
+    expect(doc(ids.inv).corrects).toBeNull();
+    // The buyer's tax identity as printed on the document.
+    expect(doc(ids.inv).counterparty).toMatchObject({ country: "CZ" });
+    expect(doc(ids.inv).counterparty).toHaveProperty("dic");
     doc(ids.credited).outstanding.pipe(str, expect).toBe("0");
 
     // Outstanding and open receivables.
@@ -537,6 +570,8 @@ describe("ReportsSourceLive", () => {
       EffectArray.map(r.expenses, (e) => [e.id, e.workspaceId, e.taxPoint, e.currency]),
     ).toEqual([[ids.expense, WORKSPACE_A, IsoDate.make("2026-11-22"), EUR]]);
     expect(rateOf(r.expenses[0]?.fx)).toBe("25.125");
+    expect(r.expenses[0]?.supplier).toHaveProperty("dic");
+    expect(r.expenses[0]?.supplier?.country).toBe("SK");
     expect(r.expensesB).toEqual([]);
     expect(r.incomplete).toBe(1);
     expect(r.incompleteB).toBe(0);
@@ -641,6 +676,7 @@ describe("ReportsSourceLive", () => {
           ShareLinksRepoMemory,
           ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
           WorkspacesRepoMemory,
+          ContactsRepoMemory,
         ),
       ),
     );
@@ -662,6 +698,8 @@ describe("ReportsSourceLive", () => {
         return {
           mine: yield* read((s) => s.taxRegimes(owner.workspaceId)),
           other: yield* read((s) => s.taxRegimes(WORKSPACE_B)),
+          taxpayer: yield* read((s) => s.taxpayer(owner.workspaceId)),
+          noTaxpayer: yield* read((s) => s.taxpayer(WORKSPACE_B)),
         };
       }).pipe(
         Effect.provide(
@@ -669,7 +707,10 @@ describe("ReportsSourceLive", () => {
         ),
       ),
     );
-    const regimes = exit.pipe(ok);
+    const { taxpayer, noTaxpayer, ...regimes } = exit.pipe(ok);
+    // The Issuing Entity identifies the taxpayer for EPO VetaP.
+    expect(taxpayer).toMatchObject({ name: "Acme s.r.o.", country: "CZ" });
+    expect(noTaxpayer).toBeNull();
     expect(regimes).toEqual({
       mine: [
         { regime: "non_vat_payer", effectiveFrom: IsoDate.make("2026-11-23") },

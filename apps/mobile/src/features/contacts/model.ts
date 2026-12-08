@@ -5,7 +5,6 @@ import {
   type ContactRole,
   type ContactView,
   CurrencyCode,
-  type Locale,
   type Page,
   type PaymentMethod,
   type RegistryResult,
@@ -108,8 +107,6 @@ export const CONTACT_CURRENCIES: ReadonlyArray<CurrencyCode> = [
   CurrencyCode.make("USD"),
   CurrencyCode.make("GBP"),
 ];
-
-export const CONTACT_LANGUAGES: ReadonlyArray<Locale> = ["cs", "en"];
 
 export const CONTACT_PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = [
   "bank_transfer",

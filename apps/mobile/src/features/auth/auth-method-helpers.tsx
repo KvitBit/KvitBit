@@ -1,7 +1,7 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import { KeyRound, Lock } from "lucide-react-native";
-import type { I18n } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { Icon } from "../../ui";
 import type { AuthMethodItem } from "./auth-methods";
 import { OAuthProviderIcon } from "./oauth-provider-icon";
@@ -9,12 +9,52 @@ import { OAuthProviderIcon } from "./oauth-provider-icon";
 export type SignupMethod = "password" | "passkey";
 
 const PROVIDER_LABELS: Readonly<
-  Record<OAuthProviderId, { readonly en: string; readonly cs: string; readonly short: string }>
+  Record<OAuthProviderId, { readonly label: LocalCopy; readonly short: string }>
 > = {
-  google: { en: "Continue with Google", cs: "Pokračovat přes Google", short: "Google" },
-  github: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub", short: "GitHub" },
-  gitlab: { en: "Continue with GitLab", cs: "Pokračovat přes GitLab", short: "GitLab" },
-  chatgpt: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT", short: "ChatGPT" },
+  google: {
+    label: {
+      en: "Continue with Google",
+      cs: "Pokračovat přes Google",
+      pl: "Kontynuuj przez Google",
+      sk: "Pokračovať cez Google",
+      uk: "Продовжити через Google",
+      vi: "Tiếp tục với Google",
+    },
+    short: "Google",
+  },
+  github: {
+    label: {
+      en: "Continue with GitHub",
+      cs: "Pokračovat přes GitHub",
+      pl: "Kontynuuj przez GitHub",
+      sk: "Pokračovať cez GitHub",
+      uk: "Продовжити через GitHub",
+      vi: "Tiếp tục với GitHub",
+    },
+    short: "GitHub",
+  },
+  gitlab: {
+    label: {
+      en: "Continue with GitLab",
+      cs: "Pokračovat přes GitLab",
+      pl: "Kontynuuj przez GitLab",
+      sk: "Pokračovať cez GitLab",
+      uk: "Продовжити через GitLab",
+      vi: "Tiếp tục với GitLab",
+    },
+    short: "GitLab",
+  },
+  chatgpt: {
+    label: {
+      en: "Continue with ChatGPT",
+      cs: "Pokračovat přes ChatGPT",
+      pl: "Kontynuuj przez ChatGPT",
+      sk: "Pokračovať cez ChatGPT",
+      uk: "Продовжити через ChatGPT",
+      vi: "Tiếp tục với ChatGPT",
+    },
+    short: "ChatGPT",
+  },
 };
 
 export function buildSignUpMethods({
@@ -81,7 +121,7 @@ export function makeOAuthMethodItem({
 }): AuthMethodItem {
   return {
     id: provider,
-    label: local(PROVIDER_LABELS[provider]),
+    label: local(PROVIDER_LABELS[provider].label),
     shortLabel: PROVIDER_LABELS[provider].short,
     size,
     icon: <OAuthProviderIcon provider={provider} size={18} />,

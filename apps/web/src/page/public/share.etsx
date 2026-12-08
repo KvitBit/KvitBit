@@ -5,7 +5,7 @@ import { UiSchema } from "@effect/ui";
  * PDF download, paid/overdue/proforma/credit-note/cancelled/revoked states, and scoped
  * Workspace branding theme override when provided.
  */
-import { SharedDocumentView, ShareToken, ThemeSource } from "@kvitbit/domain";
+import { Locale, SharedDocumentView, ShareToken, ThemeSource } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -18,6 +18,7 @@ import { Failure } from "../../app/api";
 import { defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -37,7 +38,7 @@ import {
   Card,
   Dl,
   Mono,
-  Segmented,
+  Select,
   Separator,
   Table,
 } from "../../ui/kit.etsx";
@@ -65,7 +66,7 @@ export const Model = Schema.Struct({
   route: Route,
   token: Schema.String,
   doc: ShareRemote,
-  pdfLanguage: Schema.Literals(["cs", "en"]),
+  pdfLanguage: Locale,
 });
 export type Model = typeof Model.Type;
 
@@ -73,7 +74,7 @@ export const Message = UiSchema.TaggedEnum({
   GotDocument: { seq: Remote.Seq, token: Schema.String, doc: SharedDocumentView },
   FailedDocument: { seq: Remote.Seq, token: Schema.String, failure: Failure },
   ClickedRetry: {},
-  SelectedPdfLanguage: { language: Schema.Literals(["cs", "en"]) },
+  SelectedPdfLanguage: { language: Locale },
   ClickedCopy: { value: Schema.String },
   CopiedValue: { ok: Schema.Boolean },
 });
@@ -111,6 +112,70 @@ const local = copy({
     overdue: "Overdue",
     updatedOn: "Updated on {date}",
     account: "Account number",
+  },
+  pl: {
+    issuer: "Sprzedawca",
+    buyer: "Nabywca",
+    taxableSupply: "Data sprzedaży",
+    linesCaption: "Pozycje dokumentu",
+    vatSummary: "Zestawienie VAT",
+    rate: "Stawka",
+    base: "Netto",
+    vatAmount: "VAT",
+    gross: "Razem",
+    rounding: "Zaokrąglenie",
+    vatCzk: "VAT w CZK",
+    overdue: "Po terminie",
+    updatedOn: "Zaktualizowano {date}",
+    account: "Numer rachunku",
+  },
+  sk: {
+    issuer: "Dodávateľ",
+    buyer: "Odberateľ",
+    taxableSupply: "Dátum dodania",
+    linesCaption: "Položky dokladu",
+    vatSummary: "Rekapitulácia DPH",
+    rate: "Sadzba",
+    base: "Základ",
+    vatAmount: "DPH",
+    gross: "Spolu",
+    rounding: "Zaokrúhlenie",
+    vatCzk: "DPH v CZK",
+    overdue: "Po splatnosti",
+    updatedOn: "Aktualizované {date}",
+    account: "Číslo účtu",
+  },
+  uk: {
+    issuer: "Постачальник",
+    buyer: "Покупець",
+    taxableSupply: "Дата постачання",
+    linesCaption: "Позиції документа",
+    vatSummary: "Підсумок ПДВ",
+    rate: "Ставка",
+    base: "База",
+    vatAmount: "ПДВ",
+    gross: "Разом",
+    rounding: "Округлення",
+    vatCzk: "ПДВ у CZK",
+    overdue: "Прострочено",
+    updatedOn: "Оновлено {date}",
+    account: "Номер рахунку",
+  },
+  vi: {
+    issuer: "Nhà cung cấp",
+    buyer: "Khách hàng",
+    taxableSupply: "Ngày chịu thuế",
+    linesCaption: "Các mục của chứng từ",
+    vatSummary: "Tổng hợp thuế GTGT",
+    rate: "Thuế suất",
+    base: "Giá tính thuế",
+    vatAmount: "Thuế GTGT",
+    gross: "Tổng cộng",
+    rounding: "Làm tròn",
+    vatCzk: "Thuế GTGT bằng CZK",
+    overdue: "Quá hạn",
+    updatedOn: "Cập nhật ngày {date}",
+    account: "Số tài khoản",
   },
 });
 
@@ -406,17 +471,14 @@ const shareDocumentHeader = (
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
         <span class={cn("font-display text-3xl leading-8.5", ui.num)}>{amountDueDisplay.text}</span>
         <div class={cn(ui.row, "mt-1.5")}>
-          <Segmented
+          <Select
+            id="share-pdf-language"
             label={t.t("share.view.language")}
-            selected={model.pdfLanguage}
-            items={[
-              { id: "cs", label: "CS" },
-              { id: "en", label: "EN" },
-            ]}
-            onSelect={(id) =>
-              id === "en" || id === "cs"
-                ? send(Message.SelectedPdfLanguage({ language: id }))
-                : undefined
+            value={model.pdfLanguage}
+            options={localeOptions}
+            compact={true}
+            onChange={(v) =>
+              I18n.isLocale(v) ? send(Message.SelectedPdfLanguage({ language: v })) : undefined
             }
           />
           <a

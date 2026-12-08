@@ -101,6 +101,68 @@ const tLocal = copy({
     countLabel: "{count} items",
     staleNotice: "This item changed elsewhere. Reload to get the latest version.",
   },
+  pl: {
+    subtitle: "Zapisane pozycje podpowiadają wartości domyślne przy tworzeniu dokumentów.",
+    newItem: "Nowa pozycja cennika",
+    editItem: "Edytuj pozycję",
+    vatDefault: "Domyślna (według statusu VAT przestrzeni)",
+    archiveTitle: "Zarchiwizować pozycję?",
+    archiveBody:
+      "Pozycja {name} przestanie pojawiać się w podpowiedziach w nowych dokumentach. Istniejące dokumenty pozostaną bez zmian.",
+    priceInvalid: "Wpisz prawidłową cenę (np. 1500 lub 70,50).",
+    nameRequired: "Podaj nazwę pozycji.",
+    archivedBadge: "Zarchiwizowana",
+    activeBadge: "Aktywna",
+    countLabel: "Pozycje: {count}",
+    staleNotice:
+      "Ta pozycja została zmieniona w innym miejscu. Wczytaj ją ponownie, aby zobaczyć najnowszą wersję.",
+  },
+  sk: {
+    subtitle: "Uložené položky slúžia ako predvolené hodnoty pri vytváraní dokladov.",
+    newItem: "Nová položka cenníka",
+    editItem: "Upraviť položku",
+    vatDefault: "Predvolené (podľa daňového režimu priestoru)",
+    archiveTitle: "Archivovať položku?",
+    archiveBody:
+      "Položka {name} sa prestane ponúkať v nových dokladoch. Existujúce doklady zostanú nezmenené.",
+    priceInvalid: "Zadajte platnú cenu (napr. 1500 alebo 70,50).",
+    nameRequired: "Zadajte názov položky.",
+    archivedBadge: "Archivovaná",
+    activeBadge: "Aktívna",
+    countLabel: "Počet položiek: {count}",
+    staleNotice: "Položka bola medzitým upravená. Načítajte aktuálny stav.",
+  },
+  uk: {
+    subtitle: "Збережені позиції підставляють типові значення під час створення документів.",
+    newItem: "Нова позиція прайс-листа",
+    editItem: "Редагувати позицію",
+    vatDefault: "Типово (за податковим режимом робочого простору)",
+    archiveTitle: "Архівувати позицію?",
+    archiveBody:
+      "Позиція {name} більше не пропонуватиметься в нових документах. Наявні документи залишаться без змін.",
+    priceInvalid: "Введіть дійсну ціну (напр. 1500 або 70,50).",
+    nameRequired: "Введіть назву позиції.",
+    archivedBadge: "Архівована",
+    activeBadge: "Активна",
+    countLabel: "Позицій: {count}",
+    staleNotice:
+      "Цю позицію змінено в іншому місці. Перезавантажте, щоб отримати актуальну версію.",
+  },
+  vi: {
+    subtitle: "Các mục đã lưu cung cấp giá trị mặc định khi soạn chứng từ.",
+    newItem: "Mục bảng giá mới",
+    editItem: "Sửa mục",
+    vatDefault: "Mặc định (theo chế độ thuế của không gian làm việc)",
+    archiveTitle: "Lưu trữ mục?",
+    archiveBody:
+      "{name} sẽ không còn xuất hiện trong gợi ý khi tạo chứng từ mới. Các chứng từ hiện có không thay đổi.",
+    priceInvalid: "Nhập giá hợp lệ (ví dụ 1500 hoặc 70,50).",
+    nameRequired: "Nhập tên mục.",
+    archivedBadge: "Đã lưu trữ",
+    activeBadge: "Đang hoạt động",
+    countLabel: "{count} mục",
+    staleNotice: "Mục này đã được thay đổi ở nơi khác. Tải lại để xem phiên bản mới nhất.",
+  },
 });
 
 const EditorDraft = Schema.Struct({
@@ -134,6 +196,7 @@ export const Message = UiSchema.TaggedEnum({
   FailedItems: { seq: Schema.Int, failure: Failure },
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
+  ClearedSearch: {},
   ToggledIncludeArchived: { checked: Schema.Boolean },
   ClickedRetry: {},
   ClickedNew: {},
@@ -286,6 +349,22 @@ export const init: {
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+const applySearch = (
+  model: Model,
+  ctx: PageContext,
+  route: Route,
+  search: string,
+): PageReturn<Model, Message> => {
+  const trimmed = Str.trim(search);
+  const text = trimmed === "" ? undefined : { text: trimmed };
+  const archived = model.includeArchived ? { archived: "1" as const } : undefined;
+  const path = BrowserRoutes.print(
+    BrowserRoutes.PriceList({ params: { ws: route.ws }, search: { ...text, ...archived } }),
+  );
+  const next = { model: { ...model, search: trimmed } };
+  return path === ctx.path ? next : { ...next, outMessage: Intent_.navigate(path) };
+};
+
 const listHandlers = (
   model: Model,
   ctx: PageContext,
@@ -304,16 +383,13 @@ const listHandlers = (
 
     ChangedSearch: ({ value }) => ({ model: { ...model, search: value } }),
 
-    SubmittedSearch: () => {
-      const trimmed = Str.trim(model.search);
-      const text = trimmed === "" ? undefined : { text: trimmed };
-      const archived = model.includeArchived ? { archived: "1" as const } : undefined;
-      const path = BrowserRoutes.print(
-        BrowserRoutes.PriceList({ params: { ws: route.ws }, search: { ...text, ...archived } }),
-      );
-      const next = { model: { ...model, search: trimmed } };
-      return path === ctx.path ? next : { ...next, outMessage: Intent_.navigate(path) };
-    },
+    SubmittedSearch: () => applySearch(model, ctx, route, model.search),
+    // The list follows the URL, so clearing an applied search applies at once; clearing
+    // unsubmitted text only empties the field.
+    ClearedSearch: () =>
+      committedSearch === ""
+        ? { model: { ...model, search: "" } }
+        : applySearch(model, ctx, route, ""),
 
     ToggledIncludeArchived: ({ checked }) => {
       const nextItems = Remote.load(model.items);
@@ -527,6 +603,17 @@ const viewPriceListToolbar = (
         }
       >
         <div class={"relative max-w-sm flex-1 basis-60"}>
+          <SearchInput
+            name={"text"}
+            value={model.search}
+            placeholder={tr.t("priceList.search")}
+            clearLabel={tr.t("common.action.clearSearch")}
+            onClear={send(Message.ClearedSearch())}
+            ariaLabel={tr.t("priceList.search")}
+            inputClassName={"pl-[34px]"}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
+          />
+          {/* Both are positioned, so the icon must come later to paint over the field. */}
           <span
             class={
               "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
@@ -534,14 +621,6 @@ const viewPriceListToolbar = (
           >
             <Icon name={"search"} size={16} />
           </span>
-          <SearchInput
-            name={"text"}
-            value={model.search}
-            placeholder={tr.t("priceList.search")}
-            ariaLabel={tr.t("priceList.search")}
-            inputClassName={"pl-[34px]"}
-            onInput={(value) => send(Message.ChangedSearch({ value }))}
-          />
         </div>
         <Button label={tr.t("common.action.search")} type={"submit"} />
       </form>

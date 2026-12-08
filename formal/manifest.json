@@ -299,7 +299,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -307,11 +307,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
@@ -452,7 +452,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -460,11 +460,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/payments/service.ts",
@@ -649,7 +649,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
@@ -750,11 +750,11 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "68900a1e45ecb1de04dbd14a31c91d80068238f02d9a2b5b6b5030577415a0ed"
+          "sha256": "9772f1dd172cc6617853d99436e6635fc181170364dbd5d057bcc7fd3dcc59e4"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
-          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+          "sha256": "062e587a2ec95f19354ecdaaacbc702bc15c0364b5bd85131794d3a01406a499"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
@@ -919,7 +919,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
+          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1076,7 +1076,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "ed2d26787aaeeafba1b2996ce923e69527c355acbec47f34f9efc4615ce78ef0"
+          "sha256": "6310cd90abf9ed2fcb0102aa562e5a48a036c23a899c3e05b75ceecea576ac31"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1263,7 +1263,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1399,7 +1399,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1493,7 +1493,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -2638,7 +2638,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "206a1d2a",
+      "syncCommit": "cf487945",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -2675,7 +2675,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
@@ -2691,11 +2691,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "38325020f6581971cb0b1e696ef387007f85ec3a6c51b1b7fdbfe3c1f2b40604"
+          "sha256": "f253152d86a0aec30a3e6dfaf258c86ee1ae13ad14f2e92c6d3a071e1c45a357"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "d004494611469a828becb46604ac7fe055c00553d7d9c4332406f296151c1a82"
+          "sha256": "10975284cf5588b0df874c09914d32cdde5e9707d4cb2d84850e5ec613edd7eb"
         }
       ],
       "guardedSymbols": [
@@ -2734,7 +2734,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/domain/test/money.property.test.ts",
@@ -2879,7 +2879,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+          "sha256": "e734c08631c955fefe054c2f95b712cb90494fdf185c20cab8a565f3afb96d8f"
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
@@ -2977,11 +2977,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "df91a5061c336586682d5db0332cdb8a392a36d7fbbeee5567c2aab601b5c7ca"
+          "sha256": "594429696f9b64aa47c7ba7130a2f301c5fe36c707e6b73b1aade7c02027d8bb"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
+          "sha256": "877677ecb9d9c1b3eb3338c93c05846abc7c1478104c97f356b78cb547c8ad08"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -2989,7 +2989,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
-          "sha256": "ab7a42f6ebd07e2b2d63d2f8ded8170f1721340d0ff42c39c7c4e7a60da98982"
+          "sha256": "c036f2db695e8702e56fb55acf2f9bdefa194aa313f31bb162901541c4301de5"
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
@@ -3005,7 +3005,7 @@
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "e8c908a6aa9db6733b192827f5c66cee618a44e13d863dd048496ef069cad7c3"
+          "sha256": "2c84cc0568788576ad08106cf5d189a789919bdadb99bf4f52fe037bdc92f812"
         }
       ],
       "guardedSymbols": [
@@ -3093,7 +3093,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "bbc40df567b4c21b889fdba26e3adf3088131cd35ba8f18f482e77e8b5378f5b"
+          "sha256": "29c4809e1af5c81b82859c3e688774ab8949c9ac8d78c3e2af5df7a2912fb0b9"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
@@ -3220,6 +3220,409 @@
       "toolVersions": {
         "bun": "1.4.2",
         "effect": "4.2.0"
+      }
+    },
+    {
+      "id": "cli-auth.keyring",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "33810b3e",
+      "spec": "formal/cli-auth/CliKeyring.tla",
+      "config": "formal/cli-auth/CliKeyring.cfg",
+      "wideConfig": "formal/cli-auth/CliKeyring_wide.cfg",
+      "mutants": [
+        {
+          "name": "shared-account",
+          "config": "formal/cli-auth/CliKeyring_mutant_shared_account.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PointerResolves"
+          },
+          "description": "one keychain account per origin and config file (pre-fix keyringAccountFor): a login whose readback sees the other login's key removes the entry the other login's pointer names"
+        },
+        {
+          "name": "keep-on-failure",
+          "config": "formal/cli-auth/CliKeyring_mutant_keep_on_failure.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "FallbackLeavesNoEntry"
+          },
+          "description": "storeInKeyring keeps the entry when the readback fails, so a login that fell back to the config file leaves its key in the keychain"
+        },
+        {
+          "name": "drop-before-save",
+          "config": "formal/cli-auth/CliKeyring_mutant_drop_before_save.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PointerResolves"
+          },
+          "description": "the previous login's entry is removed before the new config is written (the order before dropPreviousEntry), so the old config points at a removed entry"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 300,
+      "coveredFiles": [
+        {
+          "path": "packages/cli/src/keyring.ts",
+          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+        },
+        {
+          "path": "packages/cli/src/settings.ts",
+          "sha256": "651613a29998f1c38f1deebb8031acca77241107ea67e9be32b15379d3a0dc49"
+        },
+        {
+          "path": "packages/cli/src/commands/login.ts",
+          "sha256": "b85363b9a7f5126207494a54a3c777d5b513a3bc3daa13458b2c653f7c5fcb6c"
+        },
+        {
+          "path": "packages/cli/src/commands/config.ts",
+          "sha256": "8ee55249ceb8a910a9d75c24820299efefba6f28bf6b7a47d32aea98c5f14b1e"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring.tla",
+          "sha256": "d0ae398bc610e9be31afa36818cedec61a660513a788c34eb4651dd1914a7d3f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring.cfg",
+          "sha256": "d4d0a175d07c737221ef587d26b1db983b1a5a8235d8aa0fe90c5a79eed66782"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_wide.cfg",
+          "sha256": "f77940ab47c7e9031ec275b5edff78e9accd66fc910094d84b78fbd20f195b65"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_shared_account.cfg",
+          "sha256": "afa2dbc6bd3aa899260c978fdb95d95da965683fd1b827acb1948b72021f564f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_keep_on_failure.cfg",
+          "sha256": "cb5cb909a3db338cda62e885b402acc4fd824bbb132e26874c274b13331dc47f"
+        },
+        {
+          "path": "formal/cli-auth/CliKeyring_mutant_drop_before_save.cfg",
+          "sha256": "5834e62e6cf475601bf4905e08d5f2c3ef75643f13059947394c2c1dc7306675"
+        }
+      ],
+      "guardedSymbols": [
+        "storeInKeyring",
+        "persistApiKey",
+        "dropPreviousEntry",
+        "keyringAccountFor",
+        "readStored",
+        "writeStored",
+        "saveCredentials"
+      ],
+      "bounds": "Base: two overlapping logins to one origin and config file, starting from no config or a pointer to an earlier login's entry; each keyring.set outcome ok, readfail or setfail. Wide: three logins.",
+      "assumptions": [
+        "Each keyring call (set, get, remove) and each config read or write is one atomic step; the OS keychain tools are a black box",
+        "writeStored is an atomic rename, so the last writer wins (settings.ts writeStored)",
+        "Per-login accounts are modelled as distinct; keyringAccountFor makes them distinct with a random uuid",
+        "PointerResolves is checked in every state; FallbackLeavesNoEntry once the logins finish",
+        "An entry left by a login that lost the race to save the config, or whose config write failed, is a known leak, not an invariant (replays K6, K7)"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "cli-auth.keyring-replay",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "33810b3e",
+      "replay": ["formal/cli-auth/cliKeyring.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/cli/src/keyring.ts",
+          "sha256": "38f8c1bfac08e06bf559b036ed361b08a4788902a8b67430b3f46a3c48720bb8"
+        },
+        {
+          "path": "packages/cli/src/settings.ts",
+          "sha256": "651613a29998f1c38f1deebb8031acca77241107ea67e9be32b15379d3a0dc49"
+        },
+        {
+          "path": "packages/cli/src/commands/login.ts",
+          "sha256": "b85363b9a7f5126207494a54a3c777d5b513a3bc3daa13458b2c653f7c5fcb6c"
+        },
+        {
+          "path": "packages/cli/src/commands/config.ts",
+          "sha256": "8ee55249ceb8a910a9d75c24820299efefba6f28bf6b7a47d32aea98c5f14b1e"
+        },
+        {
+          "path": "formal/cli-auth/cliKeyring.replay.test.ts",
+          "sha256": "1d7d1398592c9e2cf41454d0335dc24de064c6dc7d95554634ca900b6300b1af"
+        }
+      ],
+      "guardedSymbols": [
+        "storeInKeyring",
+        "persistApiKey",
+        "dropPreviousEntry",
+        "readStored",
+        "writeStored",
+        "Keyring",
+        "saveCredentials"
+      ],
+      "bounds": "Eight tests K1-K7 (K3 for setfail and readfail) on the real readStored, persistApiKey, writeStored and dropPreviousEntry against a temp config file, with a Keyring that gates every call over one shared in-memory store, so each test runs one model interleaving; K7 fails the config write.",
+      "assumptions": [
+        "saveCredentials (commands/login.ts) is not exported; the replay repeats its readStored, persistApiKey, writeStored, dropPreviousEntry sequence for the default base URL. config set (commands/config.ts) runs the same sequence",
+        "Gates are deterministic; OS keychain tools are not run"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      }
+    },
+    {
+      "id": "cli-auth.session",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "33810b3e",
+      "spec": "formal/cli-auth/CliAuthSession.tla",
+      "config": "formal/cli-auth/CliAuthSession.cfg",
+      "wideConfig": "formal/cli-auth/CliAuthSession_wide.cfg",
+      "mutants": [
+        {
+          "name": "clock-before-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_clock_before_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoApproveAfterExpiry"
+          },
+          "description": "decide and poll check expiry against a clock read before their transaction, so a call that waited on the row lock acts past expires_at"
+        },
+        {
+          "name": "poll-clock-before-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_poll_clock_before_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoDeliveryAfterExpiry"
+          },
+          "description": "only poll checks expiry against a clock read before its transaction, so a poll that waited on the lock delivers past expires_at"
+        },
+        {
+          "name": "no-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_no_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoKeyAfterDeny"
+          },
+          "description": "decide and poll take no row lock (no for update), so a deny and an approve both commit"
+        },
+        {
+          "name": "no-lock-double-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_no_lock_double_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AtMostOneKey"
+          },
+          "description": "decide and poll take no row lock, so two authorized approvers both mint a key"
+        },
+        {
+          "name": "poll-keeps-row",
+          "config": "formal/cli-auth/CliAuthSession_mutant_poll_keeps_row.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AtMostOneDelivery"
+          },
+          "description": "an Approved poll keeps the row and enables the key without the enabled = false guard, so the key is handed out twice"
+        },
+        {
+          "name": "approve-any-status",
+          "config": "formal/cli-auth/CliAuthSession_mutant_approve_any_status.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoKeyAfterDeny"
+          },
+          "description": "approve accepts a decided row, so a deny can be followed by a key"
+        },
+        {
+          "name": "unauthorized-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_unauthorized_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ApproveOnlyAuthorized"
+          },
+          "description": "approve skips the apiKey.manage check"
+        },
+        {
+          "name": "key-enabled-at-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_key_enabled_at_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoLiveUndeliveredKey"
+          },
+          "description": "pre-fix lifecycle: approve inserts the key enabled and poll hands it out without enabling it, so a key nobody received is usable (and survives a Better Auth sweep of its row)"
+        },
+        {
+          "name": "reclaim-any-key",
+          "config": "formal/cli-auth/CliAuthSession_mutant_reclaim_any_key.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DeliveredKeyLive"
+          },
+          "description": "the start reclaim deletes an expired session's key whether or not a poll enabled it, so a delivered key is lost"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 900,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/http/groups/cliAuth.ts",
+          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+        },
+        {
+          "path": "packages/adapters/src/sql/transaction.ts",
+          "sha256": "c759b763bb495c26bb33ea55800a0937ebab8933fcc908b098139983d7363fe2"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession.tla",
+          "sha256": "d73eab62c170c159bb28f13d492032e9221104f2271297347f2c7625f90989e1"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession.cfg",
+          "sha256": "71c7435ccad1639d1454c4f32e4380301cfe194b9f1a83165900c745e7a9a92a"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_wide.cfg",
+          "sha256": "9d6ffc2de584eb40a1a520e148af7354776bc3442db031ce9a4593a644aabc87"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_clock_before_lock.cfg",
+          "sha256": "39af291bf551e9c54c045ff3c8fc33d5b13b6c9272d7911863e33c2953233f5a"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_poll_clock_before_lock.cfg",
+          "sha256": "0b4f5b7e874f3ec32624807a8a9053d3ef5d858e17d587ae682d12bf514cc000"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_no_lock.cfg",
+          "sha256": "09239e9eaaaf9a183a398f6f5bfaef046a52f36f75819a7afd9d333a5e4f0a74"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_no_lock_double_approve.cfg",
+          "sha256": "a6464e767b07cad2fb18b56ebf86d786853505535f4e8267831688ae94596929"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_poll_keeps_row.cfg",
+          "sha256": "6db77a8433efad906b77d3751da1cf89e3a556850b66ee6351b7ff5febccc450"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_approve_any_status.cfg",
+          "sha256": "46aa7a7aec327b484f21ffa5de2b8c57ec6142a698d281618dc78954497ab5b5"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_unauthorized_approve.cfg",
+          "sha256": "25ff57a1bb68b44a23d012440eae0d76fb0ef07e233b491674eaf1a521f95be5"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_key_enabled_at_approve.cfg",
+          "sha256": "6058b1fc9f3011696c859ee79fb642361b0195c102f7e3c046039c745c1dfb73"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_reclaim_any_key.cfg",
+          "sha256": "5787d131e5a5215a0c779f1e6b49c31de7dc52f155dd4807b1b3426f96c4b614"
+        }
+      ],
+      "guardedSymbols": [
+        "startHandler",
+        "purgeExpiredSessions",
+        "pollHandler",
+        "consumePollRow",
+        "decideHandler",
+        "applyDecision",
+        "lockPendingRow",
+        "liveNow",
+        "insertCliApiKey",
+        "StoredSession",
+        "transactionWithRetry"
+      ],
+      "bounds": "One session row and its key. Base: TTL 2 ticks, MaxTime 3; approves a1, a2 (authorized) and a3 (unauthorized); deny d1; polls p1, p2; Sweep, Reclaim and Revoke at any time. Wide: TTL 3, MaxTime 4, polls p1-p3.",
+      "assumptions": [
+        "One row lock stands for the verification row lock and, on Approve, the workspace row lock taken before liveNow; a regression that reads the clock between the two locks is not caught by the model (F3, the membership race, is argued by reading)",
+        "Each decide or poll is one transaction split at its lock: the lock step makes every check, the commit step writes; a failed check rolls back; a commit can land after expires_at because approvedAt/deliveredAt record the clock at the lock",
+        "Sweep stands for both the start purge of expired cli-auth rows (skip locked) and Better Auth's verification cleanup (deletes any expired row, waits for the lock holder); either may run at any time",
+        "Reclaim is the start's separate statement deleting disabled keys whose expires_at (the session's) has passed; the poll's enable update and Reclaim are each atomic",
+        "Revoke stands for member removal deleting the key (revokeCredentials); deliberate revocation fails closed",
+        "The model clock is one counter; Snap is the request entering the handler and reads the clock only in the stale-clock mutants",
+        "apiKey.manage is a Boolean per Approve; the policy table itself belongs to verify-auth-policy",
+        "Lose models a reply lost after COMMIT; the server counts that key as handed out and keeps it enabled (NoLiveUndeliveredKey, DeliveredKeyLive)",
+        "Cleanup is eventual and not verified: an undelivered key stays disabled until a later start reclaims it",
+        "Key secrecy, sealing and the HTTP layer are not modelled; the replay covers the handlers"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "cli-auth.session-replay",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "33810b3e",
+      "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/http/groups/cliAuth.ts",
+          "sha256": "ec560b5ebb04a035669826ba034375b7b59952910f71af36eae0e1745f0c171f"
+        },
+        {
+          "path": "packages/adapters/src/sql/transaction.ts",
+          "sha256": "c759b763bb495c26bb33ea55800a0937ebab8933fcc908b098139983d7363fe2"
+        },
+        {
+          "path": "packages/api-contract/src/cliAuth.ts",
+          "sha256": "41a046e5b501dcedd65f4cd0e4c0903843a4c781bd3541a7a841a3a687ded6de"
+        },
+        {
+          "path": "packages/api-contract/src/groups/cliAuth.ts",
+          "sha256": "e2cb77a8c4e1a90c9e68c8b9b4ba2103c02ab3d8311dc51f2123f5622c7d72d7"
+        },
+        {
+          "path": "apps/server/test/http/harness.ts",
+          "sha256": "78e396228de9e6da8692ba12bef15868a17447e5f1e6d3541707d53f910dc185"
+        },
+        {
+          "path": "formal/cli-auth/cliAuthSession.replay.test.ts",
+          "sha256": "2d689a5d1981434937f791f58357d898820a66863baf902aebae56fa7b5aa831"
+        }
+      ],
+      "guardedSymbols": [
+        "startHandler",
+        "purgeExpiredSessions",
+        "pollHandler",
+        "consumePollRow",
+        "decideHandler",
+        "applyDecision",
+        "liveNow",
+        "insertCliApiKey",
+        "CliAuthGroupLive"
+      ],
+      "bounds": "Nine sequential traces S1-S8 on the real CliAuthGroupLive through makeHarness (PGlite, TestClock), including the exact expires_at millisecond on decide, poll and the start purge, a Better Auth sweep and a revoked key. No interleaving.",
+      "assumptions": [
+        "Requests run one at a time, so no call waits on a lock; lock-wait and stale-clock interleavings belong to the model",
+        "Sweep and Revoke are simulated with direct deletes on auth.verification and auth.apikey",
+        "The harness fakes API key authentication; key use is asserted on the stored row (enabled, expires_at, apiKeyMatches), not by calling the API",
+        "Key secrecy and TLS are not exercised"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
       }
     }
   ]

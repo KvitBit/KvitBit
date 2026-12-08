@@ -18,7 +18,7 @@ Terms follow CONTEXT.md. Effect APIs follow `effect@4.1.4` as checked in `docs/r
 ## 0. Shape and packages
 
 ```
- Foldkit web (SSR)    Expo app     MCP server     Public share page
+ Effect UI web (SSR)  Expo app     MCP server     Public share page
         │                 │             │                 │
         └──── HttpApiClient (#20) ──────┤                 │
                                         ▼                 ▼
@@ -41,7 +41,7 @@ Terms follow CONTEXT.md. Effect APIs follow `effect@4.1.4` as checked in `docs/r
 
 | Entry point | Contents | Runtime deps | Consumers |
 |---|---|---|---|
-| `@kvitbit/core/contract` | Branded IDs, input and view `Schema` classes, the five errors (with HTTP status annotations), `Caller` types and edge constructors, `Action` union and the pure `can(caller, action)` policy, `IssueCode` union | `effect` only | apps/server, api contract, ui-port, Foldkit, Expo, tests |
+| `@kvitbit/core/contract` | Branded IDs, input and view `Schema` classes, the five errors (with HTTP status annotations), `Caller` types and edge constructors, `Action` union and the pure `can(caller, action)` policy, `IssueCode` union | `effect` only | apps/server, api contract, ui-port, Effect UI web, Expo, tests |
 | `@kvitbit/core/engines` | `VatMath`, `Numbering`, `PaymentQr`, `StatutoryText`, `Schedules` (pure) | `effect` only | core, ui-port (live totals), tests |
 | `@kvitbit/core` | The nine module services and their live layers, workflows, crons, driven port tags, `PdfRenderer` | `effect`, `@react-pdf/renderer`, `qrcode` | apps/server, cluster runners |
 | `@kvitbit/core/testing` | `TestCore` layer and fake adapters | as above | tests |
@@ -74,7 +74,7 @@ export const WorkspaceSlug = Schema.String.pipe(
 
 export const Role = Schema.Literals(["owner", "admin", "member", "accountant"])
 export const TaxRegime = Schema.Literals(["non_vat_payer", "vat_payer", "identified_person"])
-export const Locale = Schema.Literals(["cs", "en"])
+export const Locale = Schema.Literals(["cs", "en", "pl", "sk", "uk", "vi"]) // LOCALES; data keyed by it is `Localized<T>`
 export const DocumentKind = Schema.Literals(["invoice", "proforma", "payment_tax_document", "credit_note"])
 /** How the buyer is asked to pay; printed on the document and used as the default Payment method. */
 export const PaymentMethod = Schema.Literals(["bank_transfer", "cash", "card", "other"])
@@ -986,6 +986,12 @@ export class Reports extends Context.Service<Reports, {
   /** CNB fixing for a currency on a date, through the fx_fixings cache (report.run). */
   readonly fxRate: (caller: Caller, q: { readonly currency: CurrencyCode; readonly on: IsoDate }) =>
     Effect.Effect<FxRateView, Invalid | Unavailable | Forbidden>
+  /** Tax Export preview: headline figures and warnings for one EPO form and period (report.export). */
+  readonly taxExportPreview: (caller: Caller, q: TaxExportQuery) =>
+    Effect.Effect<TaxExportView, Invalid | Unavailable | Forbidden>
+  /** The EPO XML file; Invalid{request.malformed, reason tax_export_blocked} when the preview has an `error` warning. */
+  readonly taxExportFile: (caller: Caller, q: TaxExportQuery) =>
+    Effect.Effect<FileDownload, Invalid | Unavailable | Forbidden>
 
   // Full data export (report.export): ZIP of document PDFs, Expense attachments and CSVs of every table.
   /** Starts the DataExport workflow. Returns the running job when one is already running. */
@@ -1026,6 +1032,8 @@ export const ExportJobView = Schema.Struct({
 ```
 
 `report` is a closed union; new reports add members rather than free-form query parameters. `cashflow` is Payments in versus Payments out per month by payment date, with a net line (flow 9.4). The separate dashboard method uses the same queries as `revenue`, `receivables`, `expenses` and `cashflow` for its figures. `fxRate` for a currency the fixing lacks is `Invalid{fx.rate_missing}`. Export jobs are kept 7 days after `readyAt`, then `Housekeeping` deletes the row and the blob; one job runs per Workspace at a time. Every report includes CZK totals computed from the fixings stored on each document and expense, never from today's rate. `vat_summary` groups by tax point and rate bucket and includes Credit Notes and Payment Tax Documents, with Final Invoice deductions netted. Exports stream rows. Reports are read-only and not audited, except `startExport`, which writes one audit entry on subject `Export` (a full data export is a disclosure worth recording).
+
+Tax Exports (`packages/core/src/modules/reports/epo/`) are pure: the service reads `ReportsSource` once in a transaction, `ledger.ts` classifies issued tax documents (VAT forms, by tax point, advances netted, Credit Notes negative) and complete Expenses into CZK figures, and one builder per form maps them onto the form's `Veta*` records. DPFDP7 takes the Profit report's yearly revenue and expenses (by issue date). The structure versions, fixed values and facets follow the official EPO2 XSDs (`adisspr.mfcr.cz/adis/jepo/schema/<form>_epo2.xsd`); tests check every generated file against an element/attribute digest of those XSDs. VAT return rows round to whole CZK half away from zero before totals; KH amounts keep two decimals; SH values round up; the DPFO base rounds down to hundreds and the tax rounds up. A supplier's state comes from its VAT ID prefix, else its saved Contact's country; a bare number without a Contact counts as a Czech DIČ only with a DIČ's digits. The person type (`typ_ds`) is the requested one, else what the Issuing Entity's legal form shows (ARES code or name), else F; DPFDP7 is F only. Warnings with severity `error` block the file: no taxpayer DIČ, a person type the legal form contradicts, a self-assessed Expense whose supplier state is unknown, a KH B.1/B.2 row without the supplier's document number, an SH supply without a usable EU VAT ID, a DPFO year EPO does not accept. Kvitbit never submits a Tax Export: the user uploads it to MOJE daně.
 
 `overdueDocuments` contains up to five open receivables past their due date as of today in Prague. Rows sort by days overdue descending, then by number and ID ascending. `recentActivity` contains up to five workspace events through the current time, ordered by timestamp and ID descending. Each event includes its ID, timestamp, kind, and the document's ID, kind, number, and contact. Sent events use successful document deliveries, viewed events use share views, and paid events use live document payments. Both lists are independent of the selected period. Callers with `report.run` receive the dashboard figures. Both detail arrays are empty unless the caller also has `document.read`.
 
@@ -1522,7 +1530,7 @@ A separate package, `packages/api-contract`, defines the `HttpApi` with groups t
 | `If-Match: "<revision>"` / `ETag` | `expectedRevision` / `view.revision`. `If-Match` is required on revisioned writes (428 when missing), and the server maps `Conflict{revision_changed}` to `412 Precondition Failed` (RFC 9110 §13.1.1). 412 and 428 are HTTP-edge errors, not core errors. |
 | Auth middleware (session, bearer, API Key, OAuth) | passes the resolved `Caller` to each core method (section 2.2), with `client` for API Keys and MCP |
 | Error status | the `HttpApiSchema.status` on each error class |
-| `Accept-Language` | `MemberCaller.locale` (the account preference wins) |
+| `Accept-Language` | `MemberCaller.locale`: the account preference wins, else the highest-q tag whose primary subtag is a Locale, else `cs` |
 
 Route names, the full endpoint list and the edge-owned endpoints (API Keys, MCP grants, account preferences, themes) are defined in `http-mcp-contracts.md` section 3.5 under the `/api/v1` prefix; this spec does not repeat them. Examples: `POST {ws}/documents/issue` and `POST {ws}/documents/{id}/issue` for `Documents.issue`, `POST .../lock` and `POST .../unlock`, `GET /api/v1/share/{token}` for `PublicShareLinks.open`. The `{ws}` path segment feeds `Workspaces.enter`; it never reaches a domain method.
 
@@ -1530,7 +1538,7 @@ MCP tools call the same module methods with `channel: "mcp"`, `scopes` from the 
 
 ### 9.2 ui-port
 
-`packages/ui-port` depends on `@kvitbit/core/contract`, `@kvitbit/core/engines` and `packages/api-contract`, never on `@kvitbit/core`. Its TEA programs (Model, Message, update, Commands) run Commands against an `KvitbitApi` service, which is `HttpApiClient.make(Api)`; Foldkit (web) and Expo (mobile) each provide it with their own fetch layer.
+`packages/ui-port` depends on `@kvitbit/core/contract`, `@kvitbit/core/engines` and `packages/api-contract`, never on `@kvitbit/core`. Its TEA programs (Model, Message, update, Commands) run Commands against an `KvitbitApi` service, which is `HttpApiClient.make(Api)`; Effect UI (web) and Expo (mobile) each provide it with their own fetch layer.
 
 - Views are `Schema` classes, so they serialize across SSR hydration and React Native unchanged.
 - Typed errors arrive as `CoreError` values and become Messages (for example `IssueFailed { error: Invalid }`). `Invalid.issues[].code` are i18n keys rendered by the shared i18n package.

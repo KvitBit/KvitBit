@@ -1,7 +1,6 @@
 /** `kvitbit contacts list|get|create|from-ico|update|archive`. */
-import { ContactRole, FromIcoInput } from "@kvitbit/api-contract";
+import { CLI_GROUPS, type CliFlagSpec, ContactRole, FromIcoInput } from "@kvitbit/api-contract";
 import { ContactId, ContactInput, ContactView, Page } from "@kvitbit/domain/contract";
-import * as Argument from "effect/cli/Argument";
 import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as Effect from "effect/Effect";
@@ -12,8 +11,8 @@ import { decodeId } from "../api";
 import { usageError } from "../errors";
 import { decodeFlags, decodeInput, readOptionalJson } from "../input";
 import { isJsonObject } from "../output";
+import { textArgument, textFlag } from "../spec";
 import {
-  idArgument,
   idempotencyHeaders,
   idempotencyKeyFlag,
   ifMatchFlag,
@@ -24,27 +23,28 @@ import {
   pageQuery,
 } from "./common";
 
+const spec = CLI_GROUPS.contacts.commands;
 const contactId = decodeId(ContactId);
-const contactArgument = idArgument("Contact id");
-const kindFlag = Flag.Literals("kind", ContactRole.literals).pipe(
-  Flag.withDescription("customer or supplier"),
+const contactArgument = textArgument(spec.get.args.id);
+const kindFlag = Flag.Literals(spec.list.flags.kind.name, ContactRole.literals).pipe(
+  Flag.withDescription(spec.list.flags.kind.description),
   Flag.optional,
 );
 
-const text = (name: string, description: string) =>
-  Flag.String(name).pipe(Flag.withDescription(description), Flag.optional);
+const text = (flag: CliFlagSpec) => textFlag(flag).pipe(Flag.optional);
 
 /** Field flags; each one overrides the same field from `--input`. */
+const fields = spec.create.flags;
 const fieldFlags = {
-  name: text("name", "Name"),
-  ico: text("ico", "IČO (company id)"),
-  dic: text("dic", "DIČ (VAT id)"),
-  email: text("email", "Billing email"),
-  phone: text("phone", "Phone"),
-  street: text("street", "Street and number"),
-  city: text("city", "City"),
-  postalCode: text("postal-code", "Postal code"),
-  country: text("country", "ISO country code, e.g. CZ"),
+  name: text(fields.name),
+  ico: text(fields.ico),
+  dic: text(fields.dic),
+  email: text(fields.email),
+  phone: text(fields.phone),
+  street: text(fields.street),
+  city: text(fields.city),
+  postalCode: text(fields.postalCode),
+  country: text(fields.country),
   kind: kindFlag,
   input: inputFlag.pipe(Flag.optional),
 };
@@ -96,9 +96,9 @@ const contactPayload = Effect.fn("cli.contacts.payload")(function* (flags: Field
 });
 
 const list = Command.make(
-  "list",
+  spec.list.name,
   {
-    search: text("search", "Match name, IČO, DIČ or billing email"),
+    search: text(spec.list.flags.search),
     kind: kindFlag,
     ...pageFlags,
   },
@@ -115,10 +115,10 @@ const list = Command.make(
     });
     yield* print.value(Page(ContactView))(page);
   }),
-).pipe(Command.withDescription("List contacts, sorted by name."));
+).pipe(Command.withDescription(spec.list.description));
 
 const get = Command.make(
-  "get",
+  spec.get.name,
   { id: contactArgument },
   Effect.fn("cli.contacts.get")(function* ({ id }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -126,10 +126,10 @@ const get = Command.make(
     const contact = yield* client.contacts.get({ params: { workspaceId, contactId: decoded } });
     yield* print.value(ContactView)(contact);
   }),
-).pipe(Command.withDescription("Show a contact."));
+).pipe(Command.withDescription(spec.get.description));
 
 const create = Command.make(
-  "create",
+  spec.create.name,
   { ...fieldFlags, idempotencyKey: idempotencyKeyFlag },
   Effect.fn("cli.contacts.create")(function* (flags) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -142,11 +142,11 @@ const create = Command.make(
     });
     yield* print.value(ContactView)(contact);
   }),
-).pipe(Command.withDescription("Create a contact from field flags, --input, or both."));
+).pipe(Command.withDescription(spec.create.description));
 
 const fromIco = Command.make(
-  "from-ico",
-  { ico: Argument.String("ico").pipe(Argument.withDescription("Company IČO")), kind: kindFlag },
+  spec.fromIco.name,
+  { ico: textArgument(spec.fromIco.args.ico), kind: kindFlag },
   Effect.fn("cli.contacts.fromIco")(function* ({ ico, kind }) {
     const { print, client, workspaceId } = yield* inWorkspace();
     const payload = yield* decodeFlags(FromIcoInput)(
@@ -155,14 +155,10 @@ const fromIco = Command.make(
     const contact = yield* client.contacts.fromIco({ params: { workspaceId }, payload });
     yield* print.value(ContactView)(contact);
   }),
-).pipe(
-  Command.withDescription(
-    "Create a contact from the ARES registry, or refresh the one with this IČO.",
-  ),
-);
+).pipe(Command.withDescription(spec.fromIco.description));
 
 const update = Command.make(
-  "update",
+  spec.update.name,
   { id: contactArgument, ifMatch: ifMatchFlag, ...fieldFlags },
   Effect.fn("cli.contacts.update")(function* (flags) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -176,14 +172,10 @@ const update = Command.make(
     });
     yield* print.value(ContactView)(contact);
   }),
-).pipe(
-  Command.withDescription(
-    "Update a contact. Fields you leave out keep their value. --if-match takes the revision from `contacts get`.",
-  ),
-);
+).pipe(Command.withDescription(spec.update.description));
 
 const archive = Command.make(
-  "archive",
+  spec.archive.name,
   { id: contactArgument },
   Effect.fn("cli.contacts.archive")(function* ({ id }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -191,9 +183,9 @@ const archive = Command.make(
     yield* client.contacts.archive({ params: { workspaceId, contactId: decoded } });
     yield* print.done({ id: decoded, archived: true }, `Archived contact ${decoded}`);
   }),
-).pipe(Command.withDescription("Archive a contact."));
+).pipe(Command.withDescription(spec.archive.description));
 
-export const contacts = Command.make("contacts").pipe(
-  Command.withDescription("Manage contacts (customers and suppliers)."),
+export const contacts = Command.make(CLI_GROUPS.contacts.name).pipe(
+  Command.withDescription(CLI_GROUPS.contacts.description),
   Command.withSubcommands([list, get, create, fromIco, update, archive]),
 );

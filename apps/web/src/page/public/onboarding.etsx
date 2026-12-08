@@ -37,6 +37,7 @@ import { type Client, Failure } from "../../app/api";
 import { apiCommand, browserCommand, defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -273,6 +274,7 @@ const local = copy({
     qrMissing: "Bez bankovního účtu (bez QR kódu)",
     workspaceCreated: "Pracovní prostor byl vytvořen.",
     step4Title: "Číslování a výchozí nastavení",
+    createAndImport: "Vytvořit prostor a importovat data",
   },
   en: {
     stepPreview: "Preview & finish",
@@ -305,6 +307,139 @@ const local = copy({
     qrMissing: "No bank account (no QR code)",
     workspaceCreated: "Workspace created.",
     step4Title: "Numbering and defaults",
+    createAndImport: "Create workspace and import data",
+  },
+  pl: {
+    stepPreview: "Podgląd i zakończenie",
+    icoInvalid: "Podaj prawidłowy 8-cyfrowy numer IČO.",
+    nameRequired: "Podaj nazwę firmy, aby kontynuować.",
+    dissolvedWarning: "Uwaga: ARES podaje dla tej firmy datę rozwiązania {date}.",
+    czechAccountLabel: "Czeski numer rachunku (np. 123456789/0100)",
+    czechAccountHint: "Automatycznie przekształcimy go na IBAN.",
+    ibanInvalid: "Podaj prawidłowy IBAN.",
+    bicInvalid: "Podaj prawidłowy BIC.",
+    slugInvalid: "Adres przestrzeni musi mieć od 3 do 40 znaków.",
+    legalForm: "Forma prawna",
+    documentType: "Typ dokumentu",
+    startNumber: "Numer początkowy",
+    firstNumbers: "Pierwsze numery",
+    invalidStart: "Podaj 1 lub więcej",
+    invalidPattern: "Dodaj N jako licznik",
+    patternTooLong: "Maksymalnie 20 znaków",
+    defaultsIntro: "Stosowane automatycznie do nowych dokumentów.",
+    seriesInvalid: "Dla każdej serii podaj wzór i dodatni całkowity numer początkowy.",
+    resume: "Dokończ konfigurację przestrzeni",
+    defaultCurrency: "Domyślna waluta",
+    defaultLanguage: "Domyślny język dokumentów",
+    previewHeading: "Podgląd faktury na żywo",
+    previewIntro:
+      "Tak będą wyglądać Twoje wystawione dokumenty. Wszystko możesz w każdej chwili zmienić w Ustawieniach.",
+    sampleCustomer: "Przykładowy Klient s.r.o.",
+    sampleLine: "Usługi konsultingowe",
+    qrIncluded: "QR Platba gotowa",
+    qrMissing: "Bez rachunku bankowego (bez kodu QR)",
+    workspaceCreated: "Przestrzeń robocza została utworzona.",
+    step4Title: "Numeracja i ustawienia domyślne",
+    createAndImport: "Utwórz przestrzeń i zaimportuj dane",
+  },
+  sk: {
+    stepPreview: "Náhľad a potvrdenie",
+    icoInvalid: "Zadajte platné 8-miestne IČO.",
+    nameRequired: "Zadajte názov firmy alebo podnikateľa.",
+    dissolvedWarning: "Pozor: spoločnosť má v ARES dátum zániku {date}.",
+    czechAccountLabel: "České číslo účtu (napr. 123456789/0100)",
+    czechAccountHint: "Automaticky prevedieme na IBAN.",
+    ibanInvalid: "Zadajte platný IBAN.",
+    bicInvalid: "Zadajte platný BIC.",
+    slugInvalid: "Adresa priestoru musí mať 3 až 40 znakov.",
+    legalForm: "Právna forma",
+    documentType: "Typ dokladu",
+    startNumber: "Počiatočné číslo",
+    firstNumbers: "Prvé čísla",
+    invalidStart: "Zadajte 1 alebo viac",
+    invalidPattern: "Uveďte N pre počítadlo",
+    patternTooLong: "Najviac 20 znakov",
+    defaultsIntro: "Použije sa automaticky pre nové doklady.",
+    seriesInvalid: "Pre každý rad zadajte vzor a kladné celé počiatočné číslo.",
+    resume: "Dokončiť nastavenie",
+    defaultCurrency: "Predvolená mena",
+    defaultLanguage: "Predvolený jazyk dokladov",
+    previewHeading: "Živý náhľad faktúry",
+    previewIntro:
+      "Takto budú vyzerať vaše vystavené doklady. Všetko môžete kedykoľvek upraviť v Nastaveniach.",
+    sampleCustomer: "Ukážkový odberateľ s.r.o.",
+    sampleLine: "Konzultačné služby",
+    qrIncluded: "QR Platba pripravená",
+    qrMissing: "Bez bankového účtu (bez QR kódu)",
+    workspaceCreated: "Pracovný priestor bol vytvorený.",
+    step4Title: "Číslovanie a predvolené nastavenia",
+    createAndImport: "Vytvoriť priestor a importovať údaje",
+  },
+  uk: {
+    stepPreview: "Перегляд і завершення",
+    icoInvalid: "Введіть дійсний 8-значний IČO.",
+    nameRequired: "Введіть назву компанії, щоб продовжити.",
+    dissolvedWarning: "Увага: у реєстрі ARES для цієї компанії зазначено дату ліквідації {date}.",
+    czechAccountLabel: "Чеський номер рахунку (напр. 123456789/0100)",
+    czechAccountHint: "Автоматично перетворюється на IBAN.",
+    ibanInvalid: "Введіть дійсний IBAN.",
+    bicInvalid: "Введіть дійсний BIC.",
+    slugInvalid: "Адреса робочого простору має містити від 3 до 40 символів.",
+    legalForm: "Організаційно-правова форма",
+    documentType: "Тип документа",
+    startNumber: "Початковий номер",
+    firstNumbers: "Перші номери",
+    invalidStart: "Введіть 1 або більше",
+    invalidPattern: "Додайте N для лічильника",
+    patternTooLong: "Не більше 20 символів",
+    defaultsIntro: "Застосовується автоматично до нових документів.",
+    seriesInvalid: "Для кожної серії введіть шаблон і додатний цілий початковий номер.",
+    resume: "Завершити налаштування робочого простору",
+    defaultCurrency: "Типова валюта",
+    defaultLanguage: "Типова мова документів",
+    previewHeading: "Живий попередній перегляд рахунку",
+    previewIntro:
+      "Так виглядатимуть ваші виставлені документи. Усе можна будь-коли змінити в налаштуваннях.",
+    sampleCustomer: "Зразковий клієнт s.r.o.",
+    sampleLine: "Консультаційні послуги",
+    qrIncluded: "QR Platba готовий",
+    qrMissing: "Без банківського рахунку (без QR-коду)",
+    workspaceCreated: "Робочий простір створено.",
+    step4Title: "Нумерація та типові налаштування",
+    createAndImport: "Створити робочий простір та імпортувати дані",
+  },
+  vi: {
+    stepPreview: "Xem trước và hoàn tất",
+    icoInvalid: "Nhập mã số doanh nghiệp (IČO) hợp lệ gồm 8 chữ số.",
+    nameRequired: "Nhập tên doanh nghiệp để tiếp tục.",
+    dissolvedWarning: "Cảnh báo: ARES ghi nhận ngày giải thể của công ty này là {date}.",
+    czechAccountLabel: "Số tài khoản Séc (ví dụ 123456789/0100)",
+    czechAccountHint: "Tự động chuyển đổi sang IBAN.",
+    ibanInvalid: "Nhập IBAN hợp lệ.",
+    bicInvalid: "Nhập BIC hợp lệ.",
+    slugInvalid: "Địa chỉ không gian làm việc phải có từ 3 đến 40 ký tự.",
+    legalForm: "Loại hình pháp lý",
+    documentType: "Loại chứng từ",
+    startNumber: "Số bắt đầu",
+    firstNumbers: "Các số đầu tiên",
+    invalidStart: "Nhập 1 trở lên",
+    invalidPattern: "Thêm N làm bộ đếm",
+    patternTooLong: "Tối đa 20 ký tự",
+    defaultsIntro: "Tự động áp dụng cho chứng từ mới.",
+    seriesInvalid: "Nhập mẫu số và số bắt đầu là số nguyên dương cho từng dãy đánh số.",
+    resume: "Hoàn tất thiết lập không gian làm việc",
+    defaultCurrency: "Tiền tệ mặc định",
+    defaultLanguage: "Ngôn ngữ chứng từ mặc định",
+    previewHeading: "Xem trước hóa đơn trực tiếp",
+    previewIntro:
+      "Chứng từ bạn phát hành sẽ trông như thế này. Bạn có thể điều chỉnh mọi cài đặt sau.",
+    sampleCustomer: "Khách hàng Mẫu s.r.o.",
+    sampleLine: "Dịch vụ tư vấn",
+    qrIncluded: "QR Platba đã sẵn sàng",
+    qrMissing: "Không có tài khoản ngân hàng (không có mã QR)",
+    workspaceCreated: "Đã tạo không gian làm việc.",
+    step4Title: "Đánh số và mặc định",
+    createAndImport: "Tạo không gian làm việc và nhập dữ liệu",
   },
 });
 
@@ -1762,12 +1897,9 @@ const numberingStep = (
               disabled={workspaceCreated}
               label={local(ctx.locale, "defaultLanguage")}
               value={model.defaultLanguage}
-              options={[
-                { value: "cs", label: "Čeština" },
-                { value: "en", label: "English" },
-              ]}
+              options={localeOptions}
               onChange={(v) =>
-                v === "en" || v === "cs"
+                I18n.isLocale(v)
                   ? send(Message.SelectedDefaultLanguage({ language: v }))
                   : undefined
               }
@@ -1884,11 +2016,7 @@ const wizardStepActions = (
       )}
       {model.step === 5 && !workspaceCreated && (
         <Button
-          label={
-            ctx.locale === "cs"
-              ? "Vytvořit prostor a importovat data"
-              : "Create workspace and import data"
-          }
+          label={local(ctx.locale, "createAndImport")}
           onClick={send(Message.ClickedCreateAndImport())}
           disabled={model.submitting}
         />

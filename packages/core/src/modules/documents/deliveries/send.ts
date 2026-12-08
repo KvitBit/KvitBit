@@ -10,7 +10,6 @@ import type {
   Caller,
   DeliveryPurpose,
   DocumentId,
-  DocumentKind,
   EmailText,
   Locale,
   RequestOptions,
@@ -33,6 +32,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { DELIVERY_KIND_TITLE, REMINDER_PREFIX } from "../../../engines/statutory";
 import { can } from "../../../policy/can";
 import { authorizeInWorkspace } from "../../../policy/Policy";
 import { appendAudit } from "../../../shared/audit";
@@ -56,25 +56,6 @@ import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
 import { DeliveriesRepo } from "./repo";
 
-const KIND_TITLE: Readonly<Record<Locale, Readonly<Record<DocumentKind, string>>>> = {
-  cs: {
-    invoice: "Faktura",
-    proforma: "Zálohová faktura",
-    payment_tax_document: "Daňový doklad k přijaté platbě",
-    credit_note: "Opravný daňový doklad",
-  },
-  en: {
-    invoice: "Invoice",
-    proforma: "Proforma invoice",
-    payment_tax_document: "Tax document for a received payment",
-    credit_note: "Credit note",
-  },
-};
-const REMINDER_PREFIX: Readonly<Record<Locale, string>> = {
-  cs: "Upomínka",
-  en: "Payment reminder",
-};
-
 /** Subject line: "[Reminder: ]<Kind> <number> – <issuer>". */
 export const subjectOf: {
   (
@@ -93,7 +74,9 @@ export const subjectOf: {
     language: Locale,
     record: Pick<DocumentRecord, "kind" | "number" | "issuer">,
   ): string => {
-    const title = EffectString.trim(`${KIND_TITLE[language][record.kind]} ${record.number ?? ""}`);
+    const title = EffectString.trim(
+      `${DELIVERY_KIND_TITLE[language][record.kind]} ${record.number ?? ""}`,
+    );
     const base = `${title} – ${record.issuer.name}`;
     return purpose === "reminder" ? `${REMINDER_PREFIX[language]}: ${base}` : base;
   },

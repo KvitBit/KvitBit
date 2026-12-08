@@ -2,7 +2,7 @@ import { describe, expect, spyOn, it as test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { PushDeviceId } from "@kvitbit/domain/contract";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Theme } from "@kvitbit/ui-port";
+import { I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -153,7 +153,7 @@ describe("Account & Security page (Screen 22)", () => {
     }
   });
 
-  test("initializes and renders all 6 Account tabs in cs and en", async () => {
+  test("initializes and renders all 6 Account tabs in every locale", async () => {
     const tabs: ReadonlyArray<Account.AccountTab> = [
       "profile",
       "appearance",
@@ -164,7 +164,7 @@ describe("Account & Security page (Screen 22)", () => {
     ];
     const renders = await Promise.all(
       Arr.flatMap(tabs, (tab) =>
-        Arr.map(["cs", "en"] as const, async (locale) => {
+        Arr.map(I18n.LOCALES, async (locale) => {
           const route: Account.Route = { _tag: "Account", tab };
           const ctx = ctxFor({ route, locale });
           const { model } = Account.init(route, ctx);

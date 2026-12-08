@@ -9,6 +9,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { Router } from "@effect/ui";
+import { DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import {
   AttachmentId,
   ContactId,
@@ -101,10 +102,10 @@ const arbPeriod = fc.oneof(
 
 const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "Landing" }),
-  fc.constant<Route>({ _tag: "McpDocs" }),
-  fc.constant<Route>({ _tag: "Developers" }),
+  fc
+    .constantFrom(...Arr.map(DEVELOPER_DOCS, (page) => page.id))
+    .map((page): Route => ({ _tag: "DeveloperDocs", page })),
   fc.constant<Route>({ _tag: "About" }),
-  fc.constant<Route>({ _tag: "Cli" }),
   fc.constant<Route>({ _tag: "SiteContact" }),
   fc
     .constantFrom("terms" as const, "privacy" as const)
@@ -136,6 +137,7 @@ const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "AndroidDownload" }),
   arbSafeToken.map((t): Route => ({ _tag: "Share", token: ShareToken.make(`v1.${t}`) })),
   arbSafeToken.map((consentId): Route => ({ _tag: "McpConsent", consentId })),
+  arbSafeToken.map((token): Route => ({ _tag: "CliAuthorize", token })),
   arbSafeToken.map((token): Route => ({ _tag: "Invitation", token })),
   fc
     .constantFrom("not_found" as const, "no_access" as const, "server" as const, "offline" as const)
@@ -292,10 +294,8 @@ const WS_NON_MEMBER = WorkspaceSlug.make("foreign-workspace");
 
 const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "Landing" },
-  { _tag: "McpDocs" },
-  { _tag: "Developers" },
+  { _tag: "DeveloperDocs", page: "cli" },
   { _tag: "About" },
-  { _tag: "Cli" },
   { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "SignUp" },
@@ -308,6 +308,7 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "McpConsent", consentId: "c1" },
   { _tag: "Invitation", token: "inv1" },
   { _tag: "Error", kind: "not_found" },
+  { _tag: "CliAuthorize", token: "cli-tok1" },
   { _tag: "Onboarding" },
   { _tag: "Account", tab: "profile" },
   { _tag: "Dashboard", ws },
@@ -330,10 +331,8 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
 
 const expectedScope = {
   Landing: "public",
-  McpDocs: "public",
-  Developers: "public",
+  DeveloperDocs: "public",
   About: "public",
-  Cli: "public",
   SiteContact: "public",
   Legal: "public",
   SignUp: "public",
@@ -346,6 +345,7 @@ const expectedScope = {
   McpConsent: "public",
   Invitation: "public",
   Error: "public",
+  CliAuthorize: "account",
   Onboarding: "account",
   Account: "account",
   Dashboard: "workspace",
@@ -427,17 +427,14 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/.well-known/oauth-protected-resource/mcp",
       "/manifest.webmanifest",
       "/llms.txt",
-      "/docs/api",
-      "/docs/api.md",
       "/llms-full.txt",
       "/robots.txt",
       "/sitemap.xml",
       "/index.md",
       "/docs/mcp.md?download=1",
+      ...Arr.map(DEVELOPER_DOCS, (page) => page.mirror),
       "/android.md",
-      "/developers.md",
       "/about.md",
-      "/cli.md",
       "/contact.md",
       "/privacy.md",
       "/legal/privacy.md",
@@ -450,7 +447,16 @@ describe("route round-trip & Shell access gate invariants", () => {
   });
 
   test("unknown paths resolve to NOT_FOUND", () => {
-    for (const bad of ["/no/such/page", "/w/", "/legal/unknown", "/account/nope", "/error/bogus"]) {
+    for (const bad of [
+      "/no/such/page",
+      "/w/",
+      "/legal/unknown",
+      "/account/nope",
+      "/error/bogus",
+      "/cli",
+      "/docs/nope",
+      "/docs/developers",
+    ]) {
       expect(routeFromPath(bad)).toEqual(NOT_FOUND);
     }
   });
@@ -872,7 +878,7 @@ describe("Shell update & prefs invariants", () => {
     }
   });
 
-  test("prefs serialize/parse round-trip exhaustively across all 216 preset combinations", () => {
+  test("prefs serialize/parse round-trip exhaustively across every locale × preset combination", () => {
     const locales: ReadonlyArray<Locale> = I18n.LOCALES;
     const styles: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
     const modes: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
@@ -906,7 +912,10 @@ describe("Shell update & prefs invariants", () => {
       }
     }
 
-    expect(count).toBe(2 * 2 * 3 * 3 * 6);
+    expect(count).toBe(
+      locales.length * styles.length * modes.length * contrasts.length * presets.length,
+    );
+    expect(count).toBe(6 * 2 * 3 * 3 * 6);
   });
 
   test("prefs serialize/parse round-trip across random custom hex seeds (fast-check)", async () => {

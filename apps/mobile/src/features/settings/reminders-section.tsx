@@ -184,6 +184,10 @@ export function RemindersSection() {
                 label={local({
                   cs: "Posílat upomínky i pro zálohové faktury",
                   en: "Also send reminders for proforma invoices",
+                  pl: "Wysyłaj przypomnienia także dla faktur proforma",
+                  sk: "Posielať upomienky aj k zálohovým faktúram",
+                  uk: "Надсилати нагадування також для рахунків-проформ",
+                  vi: "Gửi nhắc thanh toán cả cho hóa đơn chiếu lệ",
                 })}
                 value={proformas}
                 disabled={!editable || enabled !== true}

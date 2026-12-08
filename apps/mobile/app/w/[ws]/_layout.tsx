@@ -10,6 +10,7 @@ import { View } from "react-native";
 import { ExpenseCaptureRuntime } from "../../../src/features/expenses/expense-capture-runtime";
 import { useCaptureQueueSummary } from "../../../src/features/expenses/use-expense-capture";
 import { AdaptiveWorkspaceNav } from "../../../src/features/shell/adaptive-nav";
+import { TabBarIcon, TabBarLabel } from "../../../src/features/shell/tab-bar-item";
 import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
@@ -58,14 +59,15 @@ export function WorkspaceTabs() {
           screenOptions={{
             headerShown: false,
             sceneStyle: { backgroundColor: theme.colors.surface },
-            tabBarActiveTintColor: theme.colors.onSecondaryContainer,
+            tabBarActiveTintColor: theme.colors.onSurface,
             tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
             tabBarStyle: isWide
               ? { display: "none" }
               : {
                   backgroundColor: theme.colors.surfaceContainer,
                   borderTopColor: theme.colors.outlineVariant,
-                  minHeight: 64,
+                  minHeight: 68,
+                  paddingTop: 6,
                 },
           }}
         >
@@ -87,13 +89,19 @@ export function WorkspaceTabs() {
                     },
                   }
                 : {};
+            const label = t(navLabelKey(section));
             return (
               <Tabs.Screen
                 key={section}
                 name={name}
                 options={{
-                  title: t(navLabelKey(section)),
-                  tabBarIcon: ({ color, size }) => <Glyph color={color} size={size} />,
+                  title: label,
+                  tabBarIcon: ({ focused, size }) => (
+                    <TabBarIcon icon={Glyph} focused={focused} size={size} theme={theme} />
+                  ),
+                  tabBarLabel: ({ focused }) => (
+                    <TabBarLabel label={label} focused={focused} theme={theme} />
+                  ),
                   ...badge,
                 }}
               />
@@ -153,7 +161,14 @@ export default function WorkspaceLayout() {
           return (
             <Screen title={t("app.name")}>
               <EmptyState
-                title={local({ cs: "Workspace nenalezen", en: "Workspace not found" })}
+                title={local({
+                  cs: "Workspace nenalezen",
+                  en: "Workspace not found",
+                  pl: "Nie znaleziono przestrzeni roboczej",
+                  sk: "Pracovný priestor sa nenašiel",
+                  uk: "Робочий простір не знайдено",
+                  vi: "Không tìm thấy không gian làm việc",
+                })}
                 action={{ label: t("common.action.back"), onPress: () => router.replace("/") }}
               />
             </Screen>

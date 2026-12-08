@@ -53,6 +53,10 @@ export const pendingCreates: {
 const labels = copy({
   cs: { pending: "Čeká na synchronizaci", attention: "Vyžaduje pozornost" },
   en: { pending: "Waiting to sync", attention: "Needs attention" },
+  pl: { pending: "Oczekuje na synchronizację", attention: "Wymaga uwagi" },
+  sk: { pending: "Čaká na synchronizáciu", attention: "Vyžaduje pozornosť" },
+  uk: { pending: "Очікує на синхронізацію", attention: "Потребує уваги" },
+  vi: { pending: "Đang chờ đồng bộ", attention: "Cần chú ý" },
 });
 
 /** `PendingBadge` labels in the viewer's locale. */

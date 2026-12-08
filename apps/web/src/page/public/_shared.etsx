@@ -13,50 +13,35 @@ import { type Client, type Failure, type PageServices, request } from "../../app
 import { writeClipboard } from "../../app/browser";
 import type { Translator } from "../../app/i18n";
 import type { Markup } from "../../ui/html";
-import { type BadgeTone, Card } from "../../ui/kit.etsx";
+import type { BadgeTone } from "../../ui/kit.etsx";
 import { ui } from "../../ui/styles";
 
 export const GITHUB_ORG_URL = "https://github.com/KvitBit";
 export const SUPPORT_EMAIL = "support@kvitbit.com";
 
-/** Captioned command or code sample; `id` lets the surrounding text reference it. */
+/** Command or code sample with an optional caption; `id` lets the surrounding text reference it. */
 export const CodeBlock = ({
   id,
   caption,
   code,
 }: {
-  readonly id: string;
-  readonly caption: string;
+  readonly id?: string | undefined;
+  readonly caption?: string | undefined;
   readonly code: string;
 }): Markup => (
-  <figure class="space-y-1">
-    <figcaption id={id} class={ui.small}>
-      {caption}
-    </figcaption>
-    <pre class="whitespace-pre-wrap break-words rounded-control border border-outline-variant bg-surface-container-low p-3">
+  <figure class="min-w-0 space-y-1">
+    {caption !== undefined && (
+      <figcaption id={id} class={ui.small}>
+        {caption}
+      </figcaption>
+    )}
+    <pre
+      class="overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low p-3"
+      {...{ tabindex: "0" }}
+    >
       <code class={ui.mono}>{code}</code>
     </pre>
   </figure>
-);
-
-/** Card holding one titled page section; `id` is the in-page anchor. */
-export const Section = ({
-  id,
-  heading,
-  items,
-}: {
-  readonly id: string;
-  readonly heading: string;
-  readonly items: ReadonlyArray<Markup>;
-}): Markup => (
-  <Card>
-    <section id={id} aria-labelledby={`${id}-title`} class="space-y-3">
-      <h2 id={`${id}-title`} class="text-lg font-semibold">
-        {heading}
-      </h2>
-      {items}
-    </section>
-  </Card>
 );
 
 /** Typed wrapper over `app/api.ts#request` allowing distinct success and failure Message types. */

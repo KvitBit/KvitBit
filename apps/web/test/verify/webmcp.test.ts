@@ -168,7 +168,7 @@ test("returns direct JSON from public tools and restricts navigation to public p
     await ready(context.active, 4);
     expect(await context.active.get("kvitbit_get_site_info")?.execute({})).toMatchObject({
       name: "Kvitbit",
-      documentation: "/docs/mcp",
+      documentation: "/developers",
     });
     expect(await context.active.get("kvitbit_list_mcp_capabilities")?.execute({})).toEqual({
       tools: expect.arrayContaining([expect.objectContaining({ name: "templates_set_schedule" })]),

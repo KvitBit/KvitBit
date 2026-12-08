@@ -28,7 +28,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 
 ## 1. Edge routing table
 
-`apps/server` (Bun, Effect `HttpRouter`) owns every path below. It mounts the `HttpApi` and the raw routes into one router. Foldkit SSR handles everything that is not listed, so the table is the complete server surface.
+`apps/server` (Bun, Effect `HttpRouter`) owns every path below. It mounts the `HttpApi` and the raw routes into one router. Effect UI SSR handles everything that is not listed, so the table is the complete server surface.
 
 | Path | Methods | Handler | Auth | Notes |
 |---|---|---|---|---|
@@ -37,14 +37,14 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp` | GET | Raw route | None | RFC 9728 metadata for the MCP resource (section 6.2). |
 | `/.well-known/oauth-authorization-server`, `/.well-known/oauth-authorization-server/api/auth` | GET | Better Auth metadata | None | RFC 8414 metadata. Both paths answer, because clients differ in how they derive it from the issuer. |
 | `/mcp` | POST (GET and DELETE answer 405) | MCP Streamable HTTP adapter (section 6) | OAuth 2.1 access token only | Fresh MCP server per request, JSON responses, no session id. |
-| `/i/:token` | GET | Foldkit SSR page P14/P15 | None | Public Share Link page. It reads `/api/v1/share/{token}` server-side with the visitor caller. Sends `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, `Cache-Control: private, no-store`. |
+| `/i/:token` | GET | Effect UI SSR page P14/P15 | None | Public Share Link page. It reads `/api/v1/share/{token}` server-side with the visitor caller. Sends `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, `Cache-Control: private, no-store`. |
 | `/app/*` | GET | Static Expo web export (PWA) | None (the app signs in through the API) | `index.html` is `no-cache`; hashed assets are `public, max-age=31536000, immutable`. Unknown paths under `/app/` fall back to `/app/index.html`. |
 | `/api/mobile/updates/manifest` | GET | Expo Updates protocol v1 (section 5) | None | Code-signed manifest per platform, runtime version and channel. |
 | `/api/mobile/updates/assets/:hash` | GET | Expo update assets | None | Content-addressed, immutable. |
 | `/api/mobile/releases/latest` | GET | Android release JSON (section 5) | None | Feeds `/android` and Obtainium. |
 | `/api/mobile/releases/:version/apk` | GET | Signed APK download | None | `Content-Disposition: attachment; filename="kvitbit-<version>.apk"`. |
 | `/healthz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
-| everything else | GET, HEAD (POST for SSR form actions) | Foldkit SSR (ADR 0001) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
+| everything else | GET, HEAD (POST for SSR form actions) | Effect UI SSR (ADR 0006) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
 
 Cross-cutting edge behaviour:
 
@@ -63,7 +63,7 @@ Nothing in a `Caller` comes from a request body or a client-chosen field (core r
 
 | Credential | Wire form | Issued by | Accepted on | Channel | Scopes passed to `Workspaces.enter` | Workspace binding |
 |---|---|---|---|---|---|---|
-| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`) | Better Auth | `/api/v1/*`, `/api/auth/*`, Foldkit SSR | `web` | `"all"` | Any Workspace the user is a Member of |
+| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`) | Better Auth | `/api/v1/*`, `/api/auth/*`, Effect UI SSR | `web` | `"all"` | Any Workspace the user is a Member of |
 | Mobile session | `Authorization: Bearer <session token>` (Better Auth `bearer` plugin; the Expo client keeps the token in SecureStore) | Better Auth | `/api/v1/*`, `/api/auth/*` | `mobile` | `"all"` | Any Workspace the user is a Member of |
 | API Key | `Authorization: Bearer kvb_<key id>_<secret>` | `POST /api/v1/workspaces/{ws}/api-keys` (Better Auth `apiKey` plugin storage, hashed secret) | `/api/v1/workspaces/{ws}/*` only | `api` | The key's stored scope list | Exactly the Workspace the key was created in |
 | MCP access token | `Authorization: Bearer <opaque token>` with audience `https://<host>/mcp` | Better Auth OAuth 2.1 server after P16 consent | `/mcp` only | `mcp` | Expanded from the grant (section 6.3) | Exactly the Workspace picked at consent |
@@ -218,6 +218,8 @@ When both credential and endpoint limits are checked, the fields report the one 
 | `/mcp` | grant | 300 per minute |
 | `/api/v1/share/{token}/*`, `/i/:token` | IP | 120 per minute |
 | `GET /api/v1/invitations/{token}` | IP | 30 per minute |
+| `POST /api/v1/cli-auth/start` | IP | 20 per minute |
+| `POST /api/v1/cli-auth/poll` | IP | 60 per minute (the CLI polls every 2 s) |
 
 Hosted counters live in Postgres (one table, sliding window per key and minute) so every Cloud Run instance shares them. Self-hosted installs use the same table.
 
@@ -486,7 +488,7 @@ Downloads:
 
 ### 3.5 Groups
 
-26 groups, 134 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+28 groups, 146 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -672,6 +674,24 @@ Consent rules (flow 10.8):
 - The consent ceiling for a Workspace is `offerableScopes = requestedScopes ∩ grantableScopes`, both expanded (section 2.2). The user may keep or narrow the request, never widen it: a preset is offered only when its expansion fits inside `offerableScopes`, and otherwise the picker opens in `custom` mode preselected with `offerableScopes`. An accountant keeps whatever read subset the client asked for (a request for `kvitbit:<area>:read` on two areas stays two areas); only `:write` scopes are dropped by the role cap. A Workspace whose `offerableScopes` is empty is listed but cannot be approved.
 - `decide` with `Approve` re-checks membership through `Workspaces.enter`, expands `grant` (section 2.2), recomputes `offerableScopes` from the stored request and the current role, and rejects an empty expansion or any scope outside it (`Forbidden{action: "grant.create"}`), so the grant never exceeds what the client requested or what the role may grant. It then stores the grant `(clientId, userId, workspaceId, access, scopes)`, and returns the redirect with the authorization code. `Deny` returns the redirect with `error=access_denied` and stores nothing.
 - A Member of no Workspace gets `workspaces: []`; P16 tells them to create one first.
+
+CLI browser sign-in (`cliAuth`, `kvitbit login`). The CLI starts a session, opens a secret approval URL in the browser, and polls until a signed-in owner or admin approves it, which mints a Workspace API Key for the CLI. Each endpoint picks its own credential:
+
+| Group | Endpoint | Method and path | Credential | Success | Errors |
+|---|---|---|---|---|---|
+| `cliAuth` | `start` | `POST /api/v1/cli-auth/start` | None | `CliAuthStartResponse` (`authorizeUrl`, `pollToken`, `expiresAt`, `pollIntervalMs`) | `Invalid`, `RateLimited` |
+| `cliAuth` | `poll` | `POST /api/v1/cli-auth/poll` | None (the `pollToken` in the body) | `Pending`, `Denied`, `Expired`, or `Approved` with the API Key | `RateLimited` |
+| `cliAuth` | `getSession` | `GET /api/v1/cli-auth/sessions/{token}` | Session only | `CliAuthSessionView` (device name, default key name, `expiresAt`, owner and admin Workspaces with `grantableScopes`) | `NotFound` |
+| `cliAuth` | `decide` | `POST /api/v1/cli-auth/sessions/{token}` | Session only | `Approved` or `Denied` | `NotFound`, `Invalid`, `Forbidden` |
+| `cliAuth` | `whoami` | `GET /api/v1/cli-auth/whoami` | API Key only | Workspace, key and scopes of the calling key | `Unauthorized{credential_not_allowed}`, `NotFound` |
+
+- Sessions live in `auth.verification` for 10 minutes. The row stores only SHA-256 hashes of the URL token (row id `cli-auth:<hash>`) and the poll token (`identifier`), never the tokens themselves. `start` also deletes a bounded batch of expired `cli-auth:` rows; every read still checks `expires_at`, so correctness does not depend on that cleanup.
+- The URL token is a bearer secret. `NotFound` names the fixed id `cli-auth-session` instead of echoing it. Log redaction covers `/cli-auth/sessions/` and `/cli/authorize`, and the `/cli/authorize` page is served with `Cache-Control: private, no-store` and `Referrer-Policy: no-referrer`.
+- `decide` with `Approve` locks the row, re-checks membership through `Workspaces.enter`, requires `apiKey.manage`, and applies the same role cap as API Key creation (section 2.2). `getSession` computes each Workspace's `grantableScopes` from that cap, so the page never offers a scope that approval would reject. The page preselects the `read` preset.
+- Approval stores the new key in the row sealed with AES-256-GCM. The key is derived from the server's visitor secret, and the row id is the additional authenticated data, so a sealed value copied to another row does not decrypt. `poll` locks the row and deletes it when it reports `Denied` or `Approved`, so the plaintext key is delivered once. A later poll answers `Expired`.
+- `decide` and `poll` read the clock only after their last row lock (`Approve` also locks the Workspace row), so time spent waiting on a lock counts against `expires_at`.
+- Approval inserts the API Key disabled, with the session's `expires_at`. The `poll` that delivers it enables it and clears the expiry in the same transaction; a key deleted in the meantime (for example by a membership removal) makes that poll answer `Expired`. A key nobody polled stays disabled, and the `start` purge deletes disabled keys past their expiry. Better Auth's verification cleanup can delete an expired session row at any time, so the key's own expiry, not the row, drives that purge. A reply lost after the delivering poll commits leaves a live key the CLI never received; the user revokes it under API keys.
+- Anyone holding the approval URL can try to get it approved, so the page warns the user to approve only a `kvitbit login` they just ran on their own computer. The device name is reported by the CLI and shown as such.
 
 Material 3 theme (agreement AG-HTTP-THEME, user requirement for custom palettes):
 
@@ -937,8 +957,11 @@ Rules for the edge-owned administration endpoints:
 | `documents` | `unlock` | `POST {ws}/documents/{documentId}/unlock` | `Documents.unlock` | | `DocumentView` (ETag) | `Conflict`, `Invalid` |
 | `documents` | `cancel` | `POST {ws}/documents/{documentId}/cancel` | `Documents.cancel` | Idem | `CancelResult` | core errors |
 | `documents` | `correct` | `POST {ws}/documents/{documentId}/credit-notes` | `Documents.correct` | Idem | 201 `DocumentView` (the Credit Note) | core errors |
+| `documents` | `previewCorrection` | `POST {ws}/documents/{documentId}/credit-notes/preview` | `Documents.previewCorrection` | | `DocumentView` (the Credit Note, not saved) | core errors |
 | `documents` | `issueFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice` | `Documents.issueFinalInvoice` | Idem | 201 `DocumentView` | core errors |
+| `documents` | `previewFinalInvoice` | `POST {ws}/documents/{documentId}/final-invoice/preview` | `Documents.previewFinalInvoice` | | `DocumentView` (not saved) | core errors |
 | `documents` | `send` | `POST {ws}/documents/{documentId}/deliveries` | `Documents.send` (G11 for `purpose`) | Idem | 202 `{ deliveryId, status: "queued" }` | `Conflict`, `Invalid` |
+| `documents` | `previewSend` | `POST {ws}/documents/{documentId}/deliveries/preview` | `Documents.previewSend` | | `{ purpose, to, language, subject, body?, attachments, armsReminders }` | core errors |
 | `documents` | `pdf` | `GET {ws}/documents/{documentId}/pdf?template&language&disposition` | `Documents.pdf` | | PDF bytes | `Unavailable` |
 | `documents` | `history` | `GET {ws}/documents/{documentId}/history` | `Documents.history` | | `AuditEntry[]` | |
 | `shareLinks` | `create` | `PUT {ws}/documents/{documentId}/share-link` | `PublicShareLinks.create` | | `{ url }` | `Conflict{illegal_transition}` |
@@ -973,6 +996,10 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+| `reports` | `taxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` | `Invalid` (period, workplace, filing type) |
+| `reports` | `taxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
+| `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
+| `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 
 The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 
@@ -1219,7 +1246,7 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 | `Workspaces` (15) | `create`, `listMine`, `enter`, `acceptInvitation`, `current`, `updateIssuingEntity`, `updateSettings`, `saveBankAccount`, `configureSeries`, `listSeries`, `invite`, `revokeInvitation`, `setRole`, `transferOwnership`, `close` | `myWorkspaces.create`, `myWorkspaces.listMine`, middleware, `invitations.accept`, `workspace.current` (+ `listBankAccounts`, `branding.getBranding`), `workspace.updateIssuingEntity`, `workspace.updateSettings` (+ `branding.updateBranding`), `workspace.createBankAccount` / `updateBankAccount`, `workspace.createSeries` / `updateSeries`, `workspace.listSeries`, `team.invite`, `team.revokeInvitation`, `team.setRole` / `removeMember`, `team.transferOwnership`, `workspace.close` |
 | `Contacts` (5) | `fromIco`, `save`, `archive`, `get`, `search` | `contacts.fromIco`, `contacts.create` / `update`, `contacts.archive`, `contacts.get`, `contacts.search` |
 | `PriceList` (3) | `save`, `archive`, `list` | `priceList.create` / `update`, `priceList.archive`, `priceList.list` |
-| `Documents` (15) | `preview`, `createDraft`, `discardDraft`, `issue`, `edit`, `lock`, `unlock`, `cancel`, `correct`, `issueFinalInvoice`, `send`, `pdf`, `get`, `list`, `history` | `documents.*` (16 endpoints: `issue` has two) |
+| `Documents` (18) | `preview`, `createDraft`, `discardDraft`, `issue`, `edit`, `lock`, `unlock`, `cancel`, `correct`, `issueFinalInvoice`, `send`, `previewSend`, `previewFinalInvoice`, `previewCorrection`, `pdf`, `get`, `list`, `history` | `documents.*` (19 endpoints: `issue` has two) |
 | `Payments` (3) | `record`, `remove`, `listFor` | `payments.record`, `payments.remove`, `payments.listForDocument` / `listForExpense` |
 | `PublicShareLinks` (4) | `create`, `revoke`, `open`, `pdf` | `shareLinks.create`, `shareLinks.revoke`, `publicShare.open`, `publicShare.pdf` |
 | `Expenses` (8) | `record`, `edit`, `remove`, `attach`, `detach`, `attachment`, `get`, `list` | `expenses.*` (8 endpoints) |
@@ -1410,11 +1437,10 @@ The dispatcher sends the operation through the registered HTTP handler in the sa
 
 #### Capability audit
 
-[core-surface-audit.tsv](core-surface-audit.tsv) preserves the operation-by-operation audit taken after PR #211. It has one row per core user-port ID with its HTTP routes or HTTP gap, each route's MCP disposition, and the web and mobile dispositions. It is a frozen baseline. The capability maps stay authoritative, and the core parity test checks the current tree.
+[core-surface-audit.tsv](core-surface-audit.tsv) is the operation-by-operation audit of the current tree. It has one row per core user-port ID with its HTTP routes or HTTP gap, each route's MCP disposition, and the web and mobile dispositions. The capability maps stay authoritative. The core parity test checks them, and the [audit parity test](../../apps/server/test/mcp/core-surface-audit.parity.test.ts) fails when the committed file differs from the generator's output.
 
-- Baseline: `43df23e63ea2720e1cd89a8bf8583a31b7461e70` (PR #211 merge). The original `/tmp/kvitbit-core-surface-audit.tsv` was lost, so this file was regenerated.
 - Sources: `userOperationPort` in `packages/core/src/capabilities.ts`, `httpCoreCapabilities` and `httpCoreGaps` in `apps/server/src/http/coreCapabilities.ts`, `httpEndpointPolicies` in `packages/api-contract/src/mcpDiscovery.ts`, and `apps/web/capabilities.ts` and `apps/mobile/capabilities.ts`.
-- Procedure: check out the baseline, run `bun install`, copy [`apps/server/core-surface-audit.ts`](../../apps/server/core-surface-audit.ts) into the same path, and run `bun apps/server/core-surface-audit.ts > docs/design/core-surface-audit.tsv`. Running the script on a later tree prints that tree's state for comparison with the baseline.
+- Regenerate: run `bun apps/server/core-surface-audit.ts > docs/design/core-surface-audit.tsv` and commit the file with the capability change. The first audit was taken after PR #211 (`43df23e63ea2720e1cd89a8bf8583a31b7461e70`); git history keeps earlier states.
 
 | Area | Gaps addressed by generated tools | Explicit exclusions and existing coverage |
 |---|---|---|
@@ -1600,6 +1626,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
 | `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
 | `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
+| `reports_tax_export` | `reports.taxExport` | download | `report.export` | 1 | EPO XML; `Invalid` while blocked |
 | `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
 | `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
 

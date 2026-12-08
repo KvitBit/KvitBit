@@ -13,7 +13,7 @@ import {
 } from "lucide-react-native";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import type { I18n } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -342,6 +342,25 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
   );
 });
 
+const discardCaptureCopy = {
+  title: {
+    cs: "Odstranit místní kopie?",
+    en: "Discard local copies?",
+    pl: "Usunąć kopie lokalne?",
+    sk: "Odstrániť lokálne kópie?",
+    uk: "Видалити локальні копії?",
+    vi: "Xóa các bản sao cục bộ?",
+  },
+  body: {
+    cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
+    en: "The queued receipts will be removed from this device.",
+    pl: "Paragony w kolejce zostaną usunięte z tego urządzenia.",
+    sk: "Účtenky v poradí sa z tohto zariadenia odstránia.",
+    uk: "Чеки в черзі буде видалено з цього пристрою.",
+    vi: "Các biên lai đang chờ sẽ bị xóa khỏi thiết bị này.",
+  },
+} satisfies Readonly<Record<string, LocalCopy>>;
+
 const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
   const {
     access,
@@ -355,11 +374,8 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
   if (!access.canWrite() || job === undefined || busy.current) return;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
-      title: local({ cs: "Odstranit místní kopie?", en: "Discard local copies?" }),
-      body: local({
-        cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
-        en: "The queued receipts will be removed from this device.",
-      }),
+      title: local(discardCaptureCopy.title),
+      body: local(discardCaptureCopy.body),
       confirmLabel: t("common.action.discard"),
       cancelLabel: t("common.action.cancel"),
       destructive: true,
@@ -440,6 +456,10 @@ function captureFailureText(failure: CaptureFailure | undefined, { local, text }
     return local({
       cs: "Uložení se nepodařilo potvrdit. Zkontrolujte, zda už je výdaj v seznamu.",
       en: "We couldn't confirm the save. Check your Expenses list for this receipt.",
+      pl: "Nie udało się potwierdzić zapisu. Sprawdź, czy ten paragon jest już na liście wydatków.",
+      sk: "Uloženie sa nepodarilo potvrdiť. Skontrolujte, či už je účtenka v zozname nákladov.",
+      uk: "Не вдалося підтвердити збереження. Перевірте, чи є цей чек у списку витрат.",
+      vi: "Không thể xác nhận đã lưu. Hãy kiểm tra xem biên lai này đã có trong danh sách Chi phí chưa.",
     });
   return text(describeError(failure.error).text);
 }
@@ -611,7 +631,16 @@ function CaptureQuickDetails({
 }) {
   const { t, local } = useI18n();
   return (
-    <Section title={local({ cs: "Rychlé údaje (nepovinné)", en: "Quick details (optional)" })}>
+    <Section
+      title={local({
+        cs: "Rychlé údaje (nepovinné)",
+        en: "Quick details (optional)",
+        pl: "Podstawowe dane (opcjonalnie)",
+        sk: "Rýchle údaje (nepovinné)",
+        uk: "Основні дані (необов’язково)",
+        vi: "Thông tin nhanh (không bắt buộc)",
+      })}
+    >
       <TextField
         label={t("expenses.editor.supplier")}
         value={visibleFields.supplierName}

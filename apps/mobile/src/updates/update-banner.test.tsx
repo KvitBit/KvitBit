@@ -1,4 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { LOCALES } from "@kvitbit/domain/contract";
+import { translator } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -20,6 +22,7 @@ mock.module("expo-updates", () => expoUpdatesStandIn);
 const { allText, findAll, hostTree } = await import("../testing/element-tree");
 const { TestProviders } = await import("../testing/providers");
 const { UpdateBannerView } = await import("./update-banner");
+const { updateCopy } = await import("./update-copy");
 const { startUpdateChecks } = await import("./use-update-prompt");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
@@ -36,6 +39,23 @@ describe("UpdateBannerView", () => {
         within,
       ),
     ).toBeNull();
+  });
+
+  test("renders its copy in every Locale", () => {
+    for (const locale of LOCALES) {
+      const text = allText(
+        hostTree(
+          <UpdateBannerView
+            prompt={{ kind: "ota-update", updateId: "a" }}
+            onAccept={() => undefined}
+            onDismiss={() => undefined}
+          />,
+          (node) => <TestProviders locale={locale}>{node}</TestProviders>,
+        ),
+      );
+      expect(text).toContain(updateCopy.accept[locale]);
+      expect(text).toContain(translator(locale).t("shell.updateAvailable"));
+    }
   });
 
   test("offers update and dismiss for a downloaded OTA update", () => {

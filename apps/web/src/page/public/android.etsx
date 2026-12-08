@@ -132,6 +132,77 @@ const local = copy({
       "On iPhone or prefer not to install an APK? Open the mobile Kvitbit web app directly in your browser and add it to your home screen.",
     pwaCta: "Open /app/",
   },
+  pl: {
+    directTitle: "Bezpośrednie pobieranie APK",
+    directBody:
+      "Podpisany pakiet APK dla Androida. Gdy pojawi się monit, zezwól przeglądarce na instalację.",
+    releasedOn: "Wydano",
+    minSdk: "Minimalne API Androida",
+    verifyTitle: "Weryfikacja pakietu",
+    copyCert: "Kopiuj odcisk",
+    obtainiumStepsTitle: "Jak dodać Kvitbit do Obtainium",
+    obtainiumStep1: "1. Zainstaluj Obtainium (z GitHuba lub F-Droida).",
+    obtainiumStep2:
+      "2. Stuknij poniżej przycisk „Dodaj do Obtainium” albo wklej adres wydań tego serwera.",
+    obtainiumStep3: "3. Obtainium samo śledzi nowe wydania i sprawdza podpis APK.",
+    pwaTitle: "Mobilna aplikacja webowa (/app/)",
+    pwaBody:
+      "Masz iPhone’a albo nie chcesz instalować APK? Otwórz mobilną aplikację webową Kvitbit bezpośrednio w przeglądarce i dodaj ją do ekranu głównego.",
+    pwaCta: "Otwórz /app/",
+  },
+  sk: {
+    directTitle: "Priame stiahnutie APK",
+    directBody:
+      "Podpísaný balík APK pre Android. Keď sa zobrazí výzva, povoľte prehliadaču inštaláciu.",
+    releasedOn: "Vydané",
+    minSdk: "Minimálne Android API",
+    verifyTitle: "Overenie balíka",
+    copyCert: "Kopírovať odtlačok",
+    obtainiumStepsTitle: "Ako pridať Kvitbit do Obtainia",
+    obtainiumStep1: "1. Nainštalujte Obtainium (z GitHubu alebo F-Droidu).",
+    obtainiumStep2:
+      "2. Ťuknite nižšie na tlačidlo Pridať do Obtainia alebo vložte adresu vydaní tohto servera.",
+    obtainiumStep3: "3. Obtainium bude automaticky sledovať nové verzie a overovať podpis APK.",
+    pwaTitle: "Mobilná webová aplikácia (/app/)",
+    pwaBody:
+      "Používate iPhone alebo nechcete inštalovať APK? Otvorte mobilnú webovú aplikáciu Kvitbit priamo v prehliadači a pridajte si ju na plochu.",
+    pwaCta: "Otvoriť /app/",
+  },
+  uk: {
+    directTitle: "Пряме завантаження APK",
+    directBody:
+      "Підписаний пакет APK для Android. Коли з’явиться запит, дозвольте встановлення з браузера.",
+    releasedOn: "Випущено",
+    minSdk: "Мінімальний рівень Android API",
+    verifyTitle: "Перевірка пакета",
+    copyCert: "Копіювати відбиток",
+    obtainiumStepsTitle: "Як додати Kvitbit в Obtainium",
+    obtainiumStep1: "1. Встановіть Obtainium (з GitHub або F-Droid).",
+    obtainiumStep2:
+      "2. Торкніться кнопки «Додати в Obtainium» нижче або вставте адресу випусків цього сервера.",
+    obtainiumStep3: "3. Obtainium автоматично відстежує нові випуски й перевіряє підпис APK.",
+    pwaTitle: "Мобільний вебзастосунок (/app/)",
+    pwaBody:
+      "Маєте iPhone або не хочете встановлювати APK? Відкрийте мобільний вебзастосунок Kvitbit просто в браузері й додайте його на головний екран.",
+    pwaCta: "Відкрити /app/",
+  },
+  vi: {
+    directTitle: "Tải APK trực tiếp",
+    directBody: "Gói APK Android đã được ký. Khi được hỏi, cho phép trình duyệt cài đặt ứng dụng.",
+    releasedOn: "Ngày phát hành",
+    minSdk: "Android API tối thiểu",
+    verifyTitle: "Xác minh gói",
+    copyCert: "Sao chép dấu vân tay",
+    obtainiumStepsTitle: "Cách thêm Kvitbit vào Obtainium",
+    obtainiumStep1: "1. Cài đặt Obtainium (từ GitHub hoặc F-Droid).",
+    obtainiumStep2:
+      "2. Nhấn Thêm vào Obtainium bên dưới, hoặc dán URL bản phát hành của máy chủ này.",
+    obtainiumStep3: "3. Obtainium tự động theo dõi bản phát hành mới và kiểm tra chữ ký APK.",
+    pwaTitle: "Ứng dụng web di động (/app/)",
+    pwaBody:
+      "Bạn dùng iPhone hoặc không muốn cài APK? Mở ứng dụng web Kvitbit dành cho di động ngay trong trình duyệt và thêm vào màn hình chính.",
+    pwaCta: "Mở /app/",
+  },
 });
 
 const OBTAINIUM_MARK_SVG =

@@ -10,7 +10,7 @@ import {
   type ExpenseSummary,
   type ExpenseView,
   IsoDate,
-  type Locale,
+  Locale,
   PaymentMethod,
   type PaymentView,
   type PriceListItemView,
@@ -32,7 +32,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Failure, failureFromUnknown, request } from "../../app/api";
 import { downloadFile } from "../../app/browser";
-import type { Translator } from "../../app/i18n";
+import { copy, type Translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import type { BadgeTone } from "../../ui/kit.etsx";
 
@@ -96,7 +96,7 @@ type ReminderPolicyRecord = typeof ReminderPolicyRecord.Type;
 
 export const ContactDefaultsRecord = Schema.Struct({
   currency: Schema.optionalKey(Schema.String),
-  language: Schema.optionalKey(Schema.Literals(["cs", "en"])),
+  language: Schema.optionalKey(Locale),
   dueDays: Schema.optionalKey(Schema.Int),
   paymentMethod: Schema.optionalKey(Schema.String),
   preferredSeriesByKind: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -493,10 +493,7 @@ const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaults
     readString(entry[1]),
   );
   const currency = readString(def["currency"]) ? { currency: def["currency"] } : undefined;
-  const language =
-    def["language"] === "cs" || def["language"] === "en"
-      ? ({ language: def["language"] } as const)
-      : undefined;
+  const language = Schema.is(Locale)(def["language"]) ? { language: def["language"] } : undefined;
   const dueDays = readNumber(def["dueDays"]) ? { dueDays: int(def["dueDays"]) } : undefined;
   const method = readString(def["paymentMethod"])
     ? { paymentMethod: def["paymentMethod"] }
@@ -1156,6 +1153,27 @@ export const periodToRange = (period: ViewModels.Period): { from: IsoDate; to: I
   };
 };
 
+const tPeriod = copy({
+  cs: {
+    quarterLabel: "{q}. čtvrtletí {year}",
+  },
+  en: {
+    quarterLabel: "Q{q} {year}",
+  },
+  pl: {
+    quarterLabel: "{q}. kwartał {year}",
+  },
+  sk: {
+    quarterLabel: "{q}. štvrťrok {year}",
+  },
+  uk: {
+    quarterLabel: "{q}-й квартал {year}",
+  },
+  vi: {
+    quarterLabel: "Quý {q}/{year}",
+  },
+});
+
 export const periodOptions: {
   (
     locale: Locale,
@@ -1173,7 +1191,7 @@ export const periodOptions: {
     locale: Locale,
   ): ReadonlyArray<{ readonly value: ViewModels.Period; readonly label: string }> => {
     const year = Str.slice(0, 4)(currentPeriod);
-    const qLabel = (q: number) => (locale === "cs" ? `${q}. čtvrtletí ${year}` : `Q${q} ${year}`);
+    const qLabel = (q: number) => tPeriod(locale, "quarterLabel", { q, year });
     const base: Array<{ readonly value: ViewModels.Period; readonly label: string }> = [
       { value: ViewModels.Period.make(year), label: year },
       { value: ViewModels.Period.make(`${year}-Q4`), label: qLabel(4) },

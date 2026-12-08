@@ -1,5 +1,5 @@
 import type { ThemeContrast, ThemeMode, ThemeStyle } from "@kvitbit/domain/contract";
-import { enumText, type Locale } from "@kvitbit/ui-port/i18n";
+import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -17,6 +17,7 @@ import {
   EmptyState,
   ListRow,
   Loading,
+  LocaleSelect,
   RemoteView,
   Screen,
   Section,
@@ -139,14 +140,11 @@ function AccountProfile({
             busy={busy}
             testID="account-save-name"
           />
-          <SegmentedChoice<Locale>
+          <LocaleSelect
             label={t("account.profile.language")}
             value={locale}
             onChange={setLocale}
-            choices={[
-              { value: "cs", label: t("enum.locale.cs") },
-              { value: "en", label: t("enum.locale.en") },
-            ]}
+            testID="account-language"
           />
         </Card>
       </Section>

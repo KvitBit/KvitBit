@@ -7,15 +7,14 @@ import * as Templates from "../page/documents/templates.etsx";
 import { about } from "../page/public/about.etsx";
 import * as Android from "../page/public/android.etsx";
 import * as Auth from "../page/public/auth.etsx";
-import { cli } from "../page/public/cli.etsx";
+import * as CliAuthorize from "../page/public/cliAuthorize.etsx";
 import * as Consent from "../page/public/consent.etsx";
 import { siteContact } from "../page/public/contact.etsx";
-import { developers } from "../page/public/developers.etsx";
+import { docs } from "../page/public/docs.etsx";
 import * as ErrorPage from "../page/public/error.etsx";
 import * as Invitation from "../page/public/invitation.etsx";
 import * as Landing from "../page/public/landing.etsx";
 import * as Legal from "../page/public/legal.etsx";
-import { mcpDocs } from "../page/public/mcpDocs.etsx";
 import * as Onboarding from "../page/public/onboarding.etsx";
 import * as Share from "../page/public/share.etsx";
 import * as Contacts from "../page/records/contacts.etsx";
@@ -36,10 +35,8 @@ const LandingPage = definePage("Landing", {
   view: Landing.view,
   title: Landing.title,
 });
-const McpDocsPage = definePage("McpDocs", mcpDocs);
-const DevelopersPage = definePage("Developers", developers);
+const DocsPage = definePage("DeveloperDocs", docs);
 const AboutPage = definePage("About", about);
-const CliPage = definePage("Cli", cli);
 const SiteContactPage = definePage("SiteContact", siteContact);
 const LegalPage = definePage("Legal", {
   Route: Legal.Route,
@@ -86,6 +83,15 @@ const ConsentPage = definePage("Consent", {
   view: Consent.view,
   title: Consent.title,
 });
+const CliAuthorizePage = definePage("CliAuthorize", {
+  Route: CliAuthorize.Route,
+  Model: CliAuthorize.Model,
+  Message: CliAuthorize.Message,
+  init: CliAuthorize.init,
+  update: CliAuthorize.update,
+  view: CliAuthorize.view,
+  title: CliAuthorize.title,
+});
 const InvitationPage = definePage("Invitation", {
   Route: Invitation.Route,
   Model: Invitation.Model,
@@ -130,6 +136,7 @@ const DocumentsPage = definePage("Documents", {
   update: Documents.update,
   view: Documents.view,
   title: Documents.title,
+  subscriptions: Documents.subscriptions,
 });
 const DocumentEditorPage = definePage("DocumentEditor", {
   Route: DocumentEditor.Route,
@@ -229,14 +236,10 @@ export const RoutePage = <Message,>({
   switch (ctx.route._tag) {
     case "Landing":
       return <LandingPage handle={handle} {...options} />;
-    case "McpDocs":
-      return <McpDocsPage handle={handle} {...options} />;
-    case "Developers":
-      return <DevelopersPage handle={handle} {...options} />;
+    case "DeveloperDocs":
+      return <DocsPage handle={handle} {...options} />;
     case "About":
       return <AboutPage handle={handle} {...options} />;
-    case "Cli":
-      return <CliPage handle={handle} {...options} />;
     case "SiteContact":
       return <SiteContactPage handle={handle} {...options} />;
     case "Legal":
@@ -253,6 +256,8 @@ export const RoutePage = <Message,>({
       return <SharePage handle={handle} {...options} />;
     case "McpConsent":
       return <ConsentPage handle={handle} {...options} />;
+    case "CliAuthorize":
+      return <CliAuthorizePage handle={handle} {...options} />;
     case "Invitation":
       return <InvitationPage handle={handle} {...options} />;
     case "Error":
@@ -262,7 +267,7 @@ export const RoutePage = <Message,>({
     case "Dashboard":
       return <DashboardPage handle={handle} {...options} />;
     case "Documents":
-      return <DocumentsPage handle={handle} {...options} />;
+      return <DocumentsPage handle={handle} {...options} key={Documents.instanceKey(ctx)} />;
     case "DocumentNew":
     case "DocumentEdit":
       return <DocumentEditorPage handle={handle} {...options} />;

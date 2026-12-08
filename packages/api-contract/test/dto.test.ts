@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { LOCALES } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -202,6 +203,17 @@ describe("theme", () => {
       Schema.decodeUnknownEffect(AccountPreferencesPatch)({
         theme: { ...prefs.theme, source: { _tag: "Seed", seed: "#0F5D4" } },
       }).pipe(Effect.runSync),
+    ).toThrow();
+  });
+
+  test("the preferences patch accepts every domain Locale and nothing else", () => {
+    for (const locale of LOCALES) {
+      expect(Schema.decodeEffect(AccountPreferencesPatch)({ locale }).pipe(Effect.runSync)).toEqual(
+        { locale },
+      );
+    }
+    expect(() =>
+      Schema.decodeUnknownEffect(AccountPreferencesPatch)({ locale: "de" }).pipe(Effect.runSync),
     ).toThrow();
   });
 });

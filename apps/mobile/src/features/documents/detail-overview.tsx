@@ -34,7 +34,16 @@ import type { ComponentProps } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
-import { Badge, Button, Card, ListRow, Section, SegmentedChoice, Text } from "../../ui";
+import {
+  Badge,
+  Button,
+  Card,
+  ListRow,
+  LocaleSelect,
+  Section,
+  SegmentedChoice,
+  Text,
+} from "../../ui";
 import { type DocumentActionFlags, deliveryStatusTone } from "./badges";
 import { type ContactSnapshotView, type LineItemView, parseIssuerSnapshot } from "./codecs";
 import type { DetailActions, DetailDialog } from "./detail-actions";
@@ -113,7 +122,16 @@ function LifecycleActions({
 }: LifecycleProps) {
   const { handleIssue, handleIssueFinalInvoice, handleLock, handleDiscard } = handlers;
   return (
-    <Section title={local({ cs: "Akce", en: "Actions" })}>
+    <Section
+      title={local({
+        cs: "Akce",
+        en: "Actions",
+        pl: "Akcje",
+        sk: "Akcie",
+        uk: "Дії",
+        vi: "Thao tác",
+      })}
+    >
       <Card>
         <View className="flex-row flex-wrap gap-2">
           <AvailableAction
@@ -243,14 +261,11 @@ function PdfActions({ doc, i18n: { t }, handlers: { handlePdf }, busyAction, pdf
           ]}
           onChange={setPdfTemplate}
         />
-        <SegmentedChoice
+        <LocaleSelect
           label={t("shared.pdfPreview.language")}
           value={pdfLanguage}
-          choices={[
-            { value: "cs", label: t(enumKey({ name: "locale", value: "cs" })) },
-            { value: "en", label: t(enumKey({ name: "locale", value: "en" })) },
-          ]}
           onChange={setPdfLanguage}
+          testID="detail-pdf-language"
         />
         <View className="flex-row flex-wrap gap-2">
           <Button

@@ -1,6 +1,6 @@
 # Design System — Kvitbit
 
-Durable visual authority established in Screen 00 (Foundations). Applies across Foldkit Web (`apps/web`), Expo Mobile Android APK & `/app/` PWA (`apps/mobile`), PDF templates, and transactional emails.
+Durable visual authority established in Screen 00 (Foundations). Applies across Effect UI Web (`apps/web`), Expo Mobile Android APK & `/app/` PWA (`apps/mobile`), PDF templates, and transactional emails.
 
 ## Brand Identity
 
@@ -42,24 +42,27 @@ Every surface renders strictly through Material 3 semantic color roles (`--md-sy
 Users choose between two orthogonal style profiles (`style: "elegant" | "cozy"`, default `"elegant"`) independent of their Material 3 color palette.
 
 ### Style 1: `elegant` (default)
-- **Headings / Display**: `Erode` Semibold (`600`, Fontshare, 100% Czech diacritics).
-- **Body / UI / Controls**: `Recia` Regular (`400`), Medium (`500`), Semibold (`600`) (Fontshare, 100% Czech diacritics).
+- **Headings / Display**: `Erode` Semibold (`600`, Fontshare, full Czech, Polish, and Slovak diacritics).
+- **Body / UI / Controls**: `Recia` Regular (`400`), Medium (`500`), Semibold (`600`) (Fontshare, full Czech, Polish, and Slovak diacritics).
 - **Numerals**: Enable `font-variant-numeric: lining-nums tabular-nums` and `font-feature-settings: "lnum" 1, "tnum" 1` on all amounts, dates, VAT recaps, and table columns so `Recia` renders lining tabular figures instead of oldstyle figures.
 - **Identifiers**: `JetBrains Mono` (`400`, `500`) reserved strictly for document numbers (`2026-0042`), IČO, DIČ, IBAN/BIC, variable symbols, API keys, and JSON previews.
 - **Geometry**: Sharp (`4px` cards/panels, `4px` buttons/inputs/sheets, `3px` status badges, `1px` crisp `outlineVariant` borders; flat surfaces with no card drop shadows, while floating modals/popovers use a subtle `outlineVariant` border over a dimmed scrim with gentle depth — never a dark `primary` outer border).
 
 ### Style 2: `cozy`
-- **Headings / Display**: `Chillax` Semibold (`600`, Fontshare, 100% Czech diacritics).
-- **Body / UI / Controls**: `Synonym` Regular (`400`), Medium (`500`), Semibold (`600`) (Fontshare, 100% Czech diacritics).
+- **Headings / Display**: `Chillax` Semibold (`600`, Fontshare, full Czech, Polish, and Slovak diacritics).
+- **Body / UI / Controls**: `Synonym` Regular (`400`), Medium (`500`), Semibold (`600`) (Fontshare, full Czech, Polish, and Slovak diacritics).
 - **Numerals**: `Synonym` uses lining figures natively; right-aligned ledger/VAT recap columns may optionally use `JetBrains Mono` when strict column alignment is needed.
 - **Identifiers**: `JetBrains Mono` (`400`, `500`) for document numbers, IČO, DIČ, IBAN, API keys, and JSON previews.
 - **Geometry**: Material Soft (`12px` cards/panels, `8px` buttons/inputs/sheets, `999px` pill status badges, Material 3 tonal surface steps).
+
+### Script coverage
+The brand faces and the self-hosted `JetBrains Mono` subsets cover Latin, including Czech, Polish, and Slovak diacritics. Ukrainian (Cyrillic) and Vietnamese (stacked diacritics) switch every font role to the system stack (`system-ui`, `Noto Sans`, `ui-monospace`, …) via `.kb-root:lang(uk)` / `.kb-root:lang(vi)` in `apps/web/src/styles/fonts.css` (the element that holds the theme font variables), so a word never mixes brand and system glyphs. Both styles keep their geometry and color in those languages.
 
 ## Scale, Density, and Platform Grammar
 
 - **Typography scale**: Fixed `rem` Operate scale (`1.125rem` page title, `0.9375rem` section heading, `0.875rem` primary body/control, `0.8125rem` table/list row, `0.75rem` secondary metadata, `0.6875rem` statutory footnotes/badges). Persuade landing hero may scale up cleanly (`2rem–2.5rem`).
 - **Web (`apps/web`)**: Built on Effect UI with Tailwind CSS v4, CVA component recipes, and `cn` (`@kvitbit/ui-port/style`) mapped through `@theme inline` (`--color-*: initial;`) to the runtime Material 3 and Elegant/Cozy CSS custom properties. Every interactive control implements `default`, `hover`, `focus-visible`, `active`, `disabled`, `loading`, and `error`. Motion stays between `150–250ms` for state transitions only and honors `prefers-reduced-motion`.
 - **Mobile (`apps/mobile`)**: Native Android Material 3 structure styled with Uniwind (Tailwind CSS v4) + CVA + `cn`, synced to the runtime Material 3 / Material You / Elegant-Cozy theme via `Uniwind.setTheme()` and `Uniwind.updateCSSVariables()` (bottom navigation bar with 3–5 destinations on compact width, navigation rail/drawer on expanded width, `48×48 dp` minimum touch targets with `8 dp` spacing, single primary FAB where appropriate, snackbars for transient feedback, edge-to-edge window insets, system Back gesture, `sp` font scaling up to 200%, 360 dp resilient layouts).
-- **Bilingual resilience**: Every layout is stress-tested with Czech strings (typically 20–30% longer than English).
+- **Multilingual resilience**: Every layout holds in all six locales. Czech, Polish, Slovak, and Ukrainian strings typically run 20–35% longer than English, and Vietnamese adds tall stacked diacritics, so avoid fixed heights and tight line-heights on text.
 - **Zero-CLS loading states**: Every loading skeleton must mirror the exact chrome, table headers, summary bars, and row/card heights of its loaded state so content resolves in place with zero layout shift. Skeleton blocks share one subtle, narrow viewport-synchronized left-to-right shimmer wave (`~1.15s` linear sweep, ~18% band width, quiet tonal highlight rather than bright white, offsetting each block's sheen by its measured on-screen `x` coordinate) and fall back to a static fill under `prefers-reduced-motion: reduce`.
 - **Plain user-facing copy**: Never leak implementation or technical details into UI labels (no "Live" / "Živá", "Local cryptographic", "PoW", or similar qualifiers). Label things simply by what they are (e.g. "Rekapitulace DPH" / "VAT summary", "Náhled faktury" / "Invoice preview", "Ověřování…" / "Verifying…").

@@ -58,7 +58,7 @@ import {
 } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import { browserCommand, type PageCommand, apiCommand as runApi } from "../../app/commands";
-import { type Copy, copy, textOf, translator } from "../../app/i18n";
+import { type Copy, copy, isLocaleFirst, textOf, translator } from "../../app/i18n";
 import type { PendingEdit } from "../../app/pending";
 import type { Locale as AppLocale } from "../../app/prefs";
 import type { Markup } from "../../ui/html";
@@ -723,6 +723,50 @@ const sharedCopyTable: Copy<
     copied: "Copied to clipboard",
     copyFailed: "Could not copy link",
   },
+  pl: {
+    retry: "Spróbuj ponownie",
+    cancel: "Anuluj",
+    save: "Zapisz",
+    close: "Zamknij",
+    back: "Wstecz",
+    loading: "Ładowanie…",
+    noWorkspace: "Nie znaleziono przestrzeni roboczej.",
+    copied: "Skopiowano do schowka",
+    copyFailed: "Nie udało się skopiować linku",
+  },
+  sk: {
+    retry: "Skúsiť znova",
+    cancel: "Zrušiť",
+    save: "Uložiť",
+    close: "Zavrieť",
+    back: "Späť",
+    loading: "Načítava sa…",
+    noWorkspace: "Pracovný priestor sa nenašiel.",
+    copied: "Skopírované do schránky",
+    copyFailed: "Odkaz sa nepodarilo skopírovať",
+  },
+  uk: {
+    retry: "Спробувати знову",
+    cancel: "Скасувати",
+    save: "Зберегти",
+    close: "Закрити",
+    back: "Назад",
+    loading: "Завантаження…",
+    noWorkspace: "Робочий простір не знайдено.",
+    copied: "Скопійовано в буфер обміну",
+    copyFailed: "Не вдалося скопіювати посилання",
+  },
+  vi: {
+    retry: "Thử lại",
+    cancel: "Hủy",
+    save: "Lưu",
+    close: "Đóng",
+    back: "Quay lại",
+    loading: "Đang tải…",
+    noWorkspace: "Không tìm thấy không gian làm việc.",
+    copied: "Đã sao chép vào bộ nhớ tạm",
+    copyFailed: "Không thể sao chép liên kết",
+  },
 };
 
 const sharedCopyImpl = copy(sharedCopyTable);
@@ -732,6 +776,6 @@ type SharedCopyParams = Readonly<Record<string, string | number>>;
 export const sharedCopy: {
   (key: SharedCopyKey, params?: SharedCopyParams): (locale: AppLocale) => string;
   (locale: AppLocale, key: SharedCopyKey, params?: SharedCopyParams): string;
-} = Fn.dual((args) => args[0] === "cs" || args[0] === "en", sharedCopyImpl);
+} = Fn.dual(isLocaleFirst, sharedCopyImpl);
 
 const decimalText = /^-?\d+(?:\.\d+)?$/;

@@ -1,0 +1,783 @@
+/**
+ * Reports page panel for EPO tax exports (DPHDP3, DPHKH1, DPHSHV, DPFDP7): pick the form, period
+ * and filing details, preview core's summary and checks, then download the XML for MOJE daně.
+ * Core computes every figure and check; this panel only collects the query and renders the view.
+ */
+import { UiSchema, View } from "@effect/ui";
+import {
+  IncomeExpenseMode,
+  TaxExportView,
+  type TaxExportWarning,
+  TaxFilingType,
+  TaxForm,
+  TaxOfficeCode,
+  TaxSubjectType,
+  type TaxSummaryLine,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
+import { Format } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+
+import { Failure, request } from "../../app/api";
+import type { PageCommand } from "../../app/commands";
+import { textOf, translator } from "../../app/i18n";
+import { Intent_ } from "../../app/intent";
+import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
+import * as Remote from "../../app/remote";
+import {
+  readTaxExportPrefs,
+  TaxExportPrefs,
+  taxExportPrefsKey,
+  writeTaxExportPrefs,
+} from "../../app/tax-export-prefs";
+import type { Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Mono,
+  Segmented,
+  SelectField,
+  TextField,
+} from "../../ui/kit.etsx";
+import { cn, ui } from "../../ui/styles";
+import { apiCommand, dateText, downloadUrl, enumLabel } from "./shared.etsx";
+
+type Tr = ReturnType<typeof translator>;
+
+/** The full-period filing types core exports per form, first one the default; core rejects others. */
+const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
+  DPHDP3: ["B", "O"],
+  DPHKH1: ["B", "O"],
+  DPHSHV: ["R"],
+  DPFDP7: ["B", "O"],
+};
+const defaultFilingType = (form: TaxForm): TaxFilingType => FILING_TYPES[form][0] ?? "B";
+
+/** Legal persons file the control statement monthly (core: monthly_for_legal_person). */
+const monthlyOnly = (model: Pick<Model, "form" | "subjectType">): boolean =>
+  model.form === "DPHKH1" && model.subjectType === "P";
+
+/** The Invalid reasons core reports for a tax export query, each with its own copy. */
+const INVALID_REASONS = [
+  "out_of_range",
+  "month_or_quarter",
+  "yearly_form",
+  "four_digits",
+  "not_supported",
+  "monthly_for_legal_person",
+  "natural_person_form",
+  "tax_export_blocked",
+] as const;
+
+const MOJE_DANE_URL = "https://mojedane.gov.cz";
+const WORKPLACE = /^[0-9]{4}$/u;
+const PERIOD_MONTHS = 24;
+const PERIOD_QUARTERS = 8;
+const INCOME_YEARS = 5;
+
+const Cadence = Schema.Literals(["month", "quarter"]);
+type Cadence = typeof Cadence.Type;
+
+export const Model = Schema.Struct({
+  form: TaxForm,
+  cadence: Cadence,
+  /** `YYYY-MM` or `YYYY-Qn` for the VAT forms. */
+  vatPeriod: Schema.String,
+  incomeYear: Schema.Int,
+  office: Schema.NullOr(TaxOfficeCode),
+  workplace: Schema.String,
+  /** Null until chosen: the server then takes it from the business's legal form. */
+  subjectType: Schema.NullOr(TaxSubjectType),
+  filingType: TaxFilingType,
+  expenseMode: IncomeExpenseMode,
+  showErrors: Schema.Boolean,
+  preview: Remote.remoteSchema(TaxExportView),
+  /** The query the preview answers; a preview for other settings is hidden. */
+  previewKey: Schema.NullOr(Schema.String),
+  downloading: Schema.Boolean,
+  downloadError: Schema.NullOr(Schema.String),
+});
+export type Model = typeof Model.Type;
+
+export const Message = UiSchema.TaggedEnum({
+  RestoredPrefs: { prefs: Schema.NullOr(TaxExportPrefs) },
+  ChangedForm: { form: TaxForm },
+  ChangedCadence: { cadence: Cadence },
+  ChangedVatPeriod: { period: Schema.String },
+  ChangedIncomeYear: { year: Schema.Int },
+  ChangedOffice: { office: TaxOfficeCode },
+  ChangedWorkplace: { workplace: Schema.String },
+  ChangedSubjectType: { subjectType: Schema.NullOr(TaxSubjectType) },
+  ChangedFilingType: { filingType: TaxFilingType },
+  ChangedExpenseMode: { expenseMode: IncomeExpenseMode },
+  SubmittedPreview: {},
+  LoadedPreview: { seq: Remote.Seq, result: TaxExportView },
+  FailedPreview: { seq: Remote.Seq, failure: Failure },
+  RequestedDownload: {},
+  CompletedDownload: {},
+  FailedDownload: { failure: Failure },
+});
+export type Message = typeof Message.Type;
+
+// --- Periods ----------------------------------------------------------------------------------
+
+interface Month {
+  readonly year: number;
+  readonly month: number;
+}
+
+const todayMonth = (today: string): Month => {
+  const [year = "1970", month = "1"] = Str.split(today, "-");
+  return { year: Number(year), month: Number(month) };
+};
+
+const monthsBack = ({ year, month }: Month, back: number): Month => {
+  const index = year * 12 + (month - 1) - back;
+  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+};
+
+const monthValue = ({ year, month }: Month): string =>
+  `${year}-${Str.padStart(2, "0")(`${month}`)}`;
+const quarterValue = ({ year, month }: Month): string => `${year}-Q${Math.ceil(month / 3)}`;
+
+const defaultVatPeriod = (today: string, cadence: Cadence): string => {
+  const now = todayMonth(today);
+  return cadence === "month"
+    ? monthValue(monthsBack(now, 1))
+    : quarterValue(monthsBack(now, ((now.month - 1) % 3) + 1));
+};
+
+/** `YYYY-MM` → month, `YYYY-Qn` → quarter. */
+const parseVatPeriod = (
+  period: string,
+): { readonly year: number; readonly month?: number; readonly quarter?: number } => {
+  const [year = "", part = ""] = Str.split(period, "-");
+  return Str.startsWith("Q")(part)
+    ? { year: Number(year), quarter: Number(Str.slice(1)(part)) }
+    : { year: Number(year), month: Number(part) };
+};
+
+const vatPeriodOptions = (locale: PageContext["locale"], today: string, cadence: Cadence) => {
+  const now = todayMonth(today);
+  return cadence === "month"
+    ? Arr.makeBy(PERIOD_MONTHS, (back) => {
+        const value = monthValue(monthsBack(now, back));
+        return { value, label: Format.formatMonth(locale, value) };
+      })
+    : Arr.makeBy(PERIOD_QUARTERS, (back) => {
+        const month = monthsBack(now, back * 3);
+        return {
+          value: quarterValue(month),
+          label: `${translator(locale).t("reports.tax.quarterOption", {
+            quarter: Math.ceil(month.month / 3),
+          })} ${month.year}`,
+        };
+      });
+};
+
+const incomeYearOptions = (today: string) =>
+  Arr.makeBy(INCOME_YEARS, (back) => {
+    const year = todayMonth(today).year - back;
+    return { value: `${year}`, label: `${year}` };
+  });
+
+// --- Query ------------------------------------------------------------------------------------
+
+interface TaxQuery {
+  readonly year: number;
+  readonly month?: number;
+  readonly quarter?: number;
+  readonly office: TaxOfficeCode;
+  readonly workplace?: string | undefined;
+  readonly subjectType?: TaxSubjectType | undefined;
+  readonly filingType: TaxFilingType;
+  readonly expenseMode?: IncomeExpenseMode;
+}
+
+const workplaceValid = (workplace: string): boolean =>
+  workplace === "" || WORKPLACE.test(workplace);
+
+/** The request for the current settings, or null while a field is invalid. */
+const queryOf = (model: Model): TaxQuery | null => {
+  if (model.office === null || !workplaceValid(model.workplace)) return null;
+  const shared = {
+    office: model.office,
+    filingType: model.filingType,
+    workplace: model.workplace === "" ? undefined : model.workplace,
+  };
+  return model.form === "DPFDP7"
+    ? { ...shared, year: model.incomeYear, expenseMode: model.expenseMode }
+    : {
+        ...shared,
+        ...parseVatPeriod(model.vatPeriod),
+        subjectType: model.subjectType ?? undefined,
+      };
+};
+
+const searchOf = (query: TaxQuery): string => {
+  const fields: ReadonlyArray<readonly [string, string | number | undefined]> = [
+    ["year", query.year],
+    ["month", query.month],
+    ["quarter", query.quarter],
+    ["office", query.office],
+    ["workplace", query.workplace],
+    ["subjectType", query.subjectType],
+    ["filingType", query.filingType],
+    ["expenseMode", query.expenseMode],
+  ];
+  return new URLSearchParams(
+    Arr.flatMap(fields, ([key, value]) =>
+      value === undefined ? [] : [[key, `${value}`] as const],
+    ),
+  ).toString();
+};
+
+const keyOf = (form: TaxForm, query: TaxQuery): string => `${form}?${searchOf(query)}`;
+
+const filePath = (workspaceId: WorkspaceId, form: TaxForm, query: TaxQuery): `/${string}` =>
+  `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tax-exports/${form}?${searchOf(query)}`;
+
+// --- Commands ---------------------------------------------------------------------------------
+
+const restorePrefsCommand = (key: string): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "TaxExportRestorePrefs",
+    Effect.map(readTaxExportPrefs(key), (prefs) => Message.RestoredPrefs({ prefs })),
+  );
+
+const previewCommand = (input: {
+  readonly workspaceId: WorkspaceId;
+  readonly prefsKey: string;
+  readonly model: Model;
+  readonly query: TaxQuery;
+  readonly seq: number;
+}): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "TaxExportPreview",
+    writeTaxExportPrefs({
+      key: input.prefsKey,
+      prefs: {
+        office: input.query.office,
+        workplace: input.model.workplace,
+        subjectType: input.model.subjectType,
+      },
+    }).pipe(
+      Effect.andThen(
+        request(
+          (client) =>
+            client.reports.taxExportPreview({
+              params: { workspaceId: input.workspaceId, form: input.model.form },
+              query: input.query,
+            }),
+          (result): Message => Message.LoadedPreview({ seq: input.seq, result }),
+          (failure): Message => Message.FailedPreview({ seq: input.seq, failure }),
+        ),
+      ),
+    ),
+  );
+
+// --- State ------------------------------------------------------------------------------------
+
+export const init = (ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  return {
+    model: {
+      form: "DPHDP3",
+      cadence: "month",
+      vatPeriod: defaultVatPeriod(ctx.today, "month"),
+      incomeYear: todayMonth(ctx.today).year - 1,
+      office: null,
+      workplace: "",
+      subjectType: null,
+      filingType: defaultFilingType("DPHDP3"),
+      expenseMode: "flat_60",
+      showErrors: false,
+      preview: Remote.idle,
+      previewKey: null,
+      downloading: false,
+      downloadError: null,
+    },
+    commands:
+      workspaceId === undefined
+        ? []
+        : [restorePrefsCommand(taxExportPrefsKey({ session: ctx.session, workspaceId }))],
+  };
+};
+
+/** Settings edits clear the download error; the preview hides itself once its key differs. */
+const edit = (model: Model, patch: Partial<Model>): PageReturn<Model, Message> => ({
+  model: { ...model, ...patch, downloadError: null },
+});
+
+const reasonOf = (issue: Failure["issues"][number]) => {
+  const reason = issue.text.params?.["reason"];
+  return Arr.findFirst(INVALID_REASONS, (known) => known === reason);
+};
+
+/** Core's Invalid reason in the panel's own words, else the generic failure copy. */
+const failureText = (tr: Tr, failure: Failure): string =>
+  Option.match(Arr.findFirst(failure.issues, reasonOf), {
+    onNone: () => textOf(tr, failure.text),
+    onSome: (reason) => tr.t(`reports.tax.invalid.${reason}`),
+  });
+
+/** Switches a quarterly control statement of a legal person to the default month. */
+const fitCadence = (
+  result: PageReturn<Model, Message>,
+  today: string,
+): PageReturn<Model, Message> =>
+  monthlyOnly(result.model) && result.model.cadence === "quarter"
+    ? {
+        ...result,
+        model: { ...result.model, cadence: "month", vatPeriod: defaultVatPeriod(today, "month") },
+      }
+    : result;
+
+const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  const query = queryOf(model);
+  if (query === null) return { model: { ...model, showErrors: true } };
+  if (workspaceId === undefined) return { model };
+  const preview = Remote.load(model.preview);
+  return {
+    model: {
+      ...model,
+      showErrors: false,
+      preview,
+      previewKey: keyOf(model.form, query),
+      downloadError: null,
+    },
+    commands: [
+      previewCommand({
+        workspaceId,
+        prefsKey: taxExportPrefsKey({ session: ctx.session, workspaceId }),
+        model,
+        query,
+        seq: Remote.seqOf(preview),
+      }),
+    ],
+  };
+};
+
+/** Only a settled preview: while a new one loads, the old figures belong to other settings. */
+const currentPreview = (model: Model): TaxExportView | undefined => {
+  const query = queryOf(model);
+  return query !== null &&
+    model.previewKey === keyOf(model.form, query) &&
+    model.preview._tag === "Loaded"
+    ? model.preview.data
+    : undefined;
+};
+
+const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  const query = queryOf(model);
+  const result = currentPreview(model);
+  if (workspaceId === undefined || query === null || result === undefined) return { model };
+  if (result.blocked || model.downloading) return { model };
+  return {
+    model: { ...model, downloading: true, downloadError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "TaxExportDownload",
+        downloadUrl({
+          path: filePath(workspaceId, model.form, query),
+          onSuccess: (): Message => Message.CompletedDownload(),
+          onFailure: (failure): Message => Message.FailedDownload({ failure }),
+        }),
+      ),
+    ],
+  };
+};
+
+const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Model, Message> =>
+  // A choice made before storage answered wins over the stored one.
+  prefs === null || model.office !== null ? { model } : { model: { ...model, ...prefs } };
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(
+  3,
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
+    Message.match(message, {
+      RestoredPrefs: ({ prefs }) => fitCadence(restorePrefs(model, prefs), ctx.today),
+      ChangedForm: ({ form }) =>
+        fitCadence(edit(model, { form, filingType: defaultFilingType(form) }), ctx.today),
+      ChangedCadence: ({ cadence }) =>
+        edit(model, { cadence, vatPeriod: defaultVatPeriod(ctx.today, cadence) }),
+      ChangedVatPeriod: ({ period }) => edit(model, { vatPeriod: period }),
+      ChangedIncomeYear: ({ year }) => edit(model, { incomeYear: year }),
+      ChangedOffice: ({ office }) => edit(model, { office }),
+      ChangedWorkplace: ({ workplace }) => edit(model, { workplace: Str.trim(workplace) }),
+      ChangedSubjectType: ({ subjectType }) => fitCadence(edit(model, { subjectType }), ctx.today),
+      ChangedFilingType: ({ filingType }) => edit(model, { filingType }),
+      ChangedExpenseMode: ({ expenseMode }) => edit(model, { expenseMode }),
+      SubmittedPreview: () => submitPreview(model, ctx),
+      LoadedPreview: ({ seq, result }) => ({
+        model: { ...model, preview: Remote.succeed(model.preview, seq, result) },
+      }),
+      FailedPreview: ({ seq, failure }) => ({
+        model: { ...model, preview: Remote.fail(model.preview, seq, failure) },
+      }),
+      RequestedDownload: () => requestDownload(model, ctx),
+      CompletedDownload: () => ({
+        model: { ...model, downloading: false },
+        outMessage: Intent_.toast(translator(ctx.locale).t("reports.tax.downloaded"), "info"),
+      }),
+      FailedDownload: ({ failure }) => ({
+        model: {
+          ...model,
+          downloading: false,
+          downloadError: failureText(translator(ctx.locale), failure),
+        },
+      }),
+    } satisfies MessageHandlers<Message, PageReturn<Model, Message>>),
+);
+
+// --- View -------------------------------------------------------------------------------------
+
+type Act = (message: Message) => Action;
+
+const decodeTaxForm = Schema.is(TaxForm);
+const decodeOffice = Schema.is(TaxOfficeCode);
+const decodeSubjectType = Schema.is(TaxSubjectType);
+const SUBJECT_TYPE_AUTO = "auto";
+const decodeFilingType = Schema.is(TaxFilingType);
+const decodeExpenseMode = Schema.is(IncomeExpenseMode);
+const decodeCadence = Schema.is(Cadence);
+
+const filingLabel = (tr: Tr, form: TaxForm, filingType: TaxFilingType): string =>
+  form === "DPHKH1" && filingType === "O"
+    ? tr.t("reports.tax.filingKh.O")
+    : enumLabel(tr, "taxFilingType", filingType);
+
+const viewCadence = (model: Model, tr: Tr, act: Act): Markup =>
+  monthlyOnly(model) ? (
+    <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.khMonthly")}</p>
+  ) : (
+    <Segmented
+      label={tr.t("reports.tax.cadence")}
+      selected={model.cadence}
+      items={[
+        { id: "month", label: tr.t("reports.tax.cadence.month") },
+        { id: "quarter", label: tr.t("reports.tax.cadence.quarter") },
+      ]}
+      onSelect={(id) =>
+        decodeCadence(id) ? act(Message.ChangedCadence({ cadence: id })) : undefined
+      }
+    />
+  );
+
+const viewPeriodFields = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup =>
+  model.form === "DPFDP7" ? (
+    <SelectField
+      id={"tax-export-year"}
+      label={tr.t("reports.tax.year")}
+      value={`${model.incomeYear}`}
+      options={incomeYearOptions(ctx.today)}
+      onChange={(value) => act(Message.ChangedIncomeYear({ year: Number(value) }))}
+    />
+  ) : (
+    <div data-slot={"field"} class={ui.field}>
+      <span class={ui.fieldLabel}>{tr.t("reports.tax.cadence")}</span>
+      <div class={"flex flex-col gap-2"}>
+        {viewCadence(model, tr, act)}
+        <SelectField
+          id={"tax-export-period"}
+          label={tr.t(model.cadence === "month" ? "reports.tax.month" : "reports.tax.quarter")}
+          value={model.vatPeriod}
+          options={vatPeriodOptions(ctx.locale, ctx.today, model.cadence)}
+          onChange={(period) => act(Message.ChangedVatPeriod({ period }))}
+        />
+      </div>
+    </div>
+  );
+
+const viewTaxpayerFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Markup> => [
+  <SelectField
+    id={"tax-export-office"}
+    label={tr.t("reports.tax.office")}
+    value={model.office ?? ""}
+    options={[
+      { value: "", label: tr.t("reports.tax.officePlaceholder") },
+      ...Arr.map(TaxOfficeCode.literals, (office) => ({
+        value: office,
+        label: enumLabel(tr, "taxOffice", office),
+      })),
+    ]}
+    error={
+      model.showErrors && model.office === null ? tr.t("reports.tax.officeRequired") : undefined
+    }
+    onChange={(office) =>
+      decodeOffice(office) ? act(Message.ChangedOffice({ office })) : undefined
+    }
+  />,
+  <TextField
+    id={"tax-export-workplace"}
+    label={tr.t("reports.tax.workplace")}
+    value={model.workplace}
+    hint={tr.t("reports.tax.workplaceHint")}
+    inputMode={"numeric"}
+    autocomplete={"off"}
+    mono={true}
+    error={
+      model.showErrors && !workplaceValid(model.workplace)
+        ? tr.t("reports.tax.workplaceInvalid")
+        : undefined
+    }
+    onInput={(workplace) => act(Message.ChangedWorkplace({ workplace }))}
+  />,
+];
+
+const viewFilingFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Markup> => [
+  ...(model.form === "DPFDP7"
+    ? [
+        <SelectField
+          id={"tax-export-expenses"}
+          label={tr.t("reports.tax.expenseMode")}
+          value={model.expenseMode}
+          options={Arr.map(IncomeExpenseMode.literals, (mode) => ({
+            value: mode,
+            label: enumLabel(tr, "incomeExpenseMode", mode),
+          }))}
+          onChange={(mode) =>
+            decodeExpenseMode(mode)
+              ? act(Message.ChangedExpenseMode({ expenseMode: mode }))
+              : undefined
+          }
+        />,
+      ]
+    : [
+        <div data-slot={"field"} class={ui.field}>
+          <span class={ui.fieldLabel}>{tr.t("reports.tax.subjectType")}</span>
+          <Segmented
+            label={tr.t("reports.tax.subjectType")}
+            selected={model.subjectType ?? SUBJECT_TYPE_AUTO}
+            items={[
+              { id: SUBJECT_TYPE_AUTO, label: tr.t("reports.tax.subjectType.auto") },
+              ...Arr.map(TaxSubjectType.literals, (type) => ({
+                id: type,
+                label: enumLabel(tr, "taxSubjectType", type),
+              })),
+            ]}
+            onSelect={(id) => {
+              if (id === SUBJECT_TYPE_AUTO) {
+                return act(Message.ChangedSubjectType({ subjectType: null }));
+              }
+              return decodeSubjectType(id)
+                ? act(Message.ChangedSubjectType({ subjectType: id }))
+                : undefined;
+            }}
+          />
+        </div>,
+      ]),
+  ...(FILING_TYPES[model.form].length < 2
+    ? []
+    : [
+        <SelectField
+          id={"tax-export-filing"}
+          label={tr.t("reports.tax.filingType")}
+          value={model.filingType}
+          options={Arr.map(FILING_TYPES[model.form], (type) => ({
+            value: type,
+            label: filingLabel(tr, model.form, type),
+          }))}
+          onChange={(type) =>
+            decodeFilingType(type)
+              ? act(Message.ChangedFilingType({ filingType: type }))
+              : undefined
+          }
+        />,
+      ]),
+];
+
+const summaryValue = (ctx: PageContext, line: TaxSummaryLine): string => {
+  if (line.amount !== undefined) {
+    return Format.formatMoney(ctx.locale, line.amount);
+  }
+  return line.count === undefined
+    ? ""
+    : translator(ctx.locale).t("reports.tax.rows", { count: line.count });
+};
+
+const viewSummary = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
+  <div class={"grid gap-2"}>
+    <h3 class={ui.fieldLabel}>{tr.t("reports.tax.summary")}</h3>
+    <dl class={"grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5"}>
+      {Arr.flatMap(result.summary, (line) => [
+        <dt class={ui.muted}>{enumLabel(tr, "taxSummary", line.key)}</dt>,
+        <dd class={cn("m-0 text-right", ui.num)}>{summaryValue(ctx, line)}</dd>,
+      ])}
+    </dl>
+  </div>
+);
+
+const SEVERITY_TONE = {
+  error: "overdue",
+  warning: "proforma",
+  info: "draft",
+} as const;
+
+const viewWarningDetail = (warning: TaxExportWarning, ctx: PageContext, tr: Tr): Markup => (
+  <span class={cn(ui.row, ui.small, ui.muted)}>
+    {warning.subject !== undefined && <Mono value={warning.subject} />}
+    {warning.amount !== undefined && (
+      <span class={ui.num}>{Format.formatMoney(ctx.locale, warning.amount)}</span>
+    )}
+    {warning.count !== undefined && (
+      <span>{tr.t("reports.tax.warningCount", { count: warning.count })}</span>
+    )}
+  </span>
+);
+
+const viewWarnings = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
+  <div class={"grid gap-2"}>
+    <h3 class={ui.fieldLabel}>{tr.t("reports.tax.checks")}</h3>
+    {Arr.isReadonlyArrayEmpty(result.warnings) ? (
+      <p class={ui.muted}>{tr.t("reports.tax.checksClear")}</p>
+    ) : (
+      <ul class={"grid gap-2"}>
+        {Arr.map(result.warnings, (warning) => (
+          <li class={"flex flex-col gap-1"} data-severity={warning.severity}>
+            <span class={"flex flex-wrap items-start gap-2"}>
+              <Badge
+                label={enumLabel(tr, "taxWarningSeverity", warning.severity)}
+                tone={SEVERITY_TONE[warning.severity]}
+              />
+              <span class={"min-w-0 flex-1"}>{enumLabel(tr, "taxWarning", warning.code)}</span>
+            </span>
+            {viewWarningDetail(warning, ctx, tr)}
+          </li>
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
+const viewDownload = (model: Model, result: TaxExportView, tr: Tr, act: Act): Markup => (
+  <div class={"grid gap-2"}>
+    {result.blocked && <Banner text={tr.t("reports.tax.blocked")} tone={"error"} />}
+    {model.downloadError !== null && <Banner text={model.downloadError} tone={"error"} />}
+    <div class={ui.row}>
+      <Button
+        label={tr.t("reports.tax.download")}
+        variant={"primary"}
+        disabled={result.blocked}
+        busy={model.downloading}
+        icon={<Icon name={"download"} size={16} />}
+        onClick={act(Message.RequestedDownload())}
+      />
+      <Mono value={result.filename} />
+    </div>
+  </div>
+);
+
+const viewPreview = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup => {
+  const result = currentPreview(model);
+  if (result !== undefined) {
+    return (
+      <div class={"grid gap-4 border-t border-outline-variant pt-4"}>
+        <p class={cn(ui.small, ui.muted)}>
+          {tr.t("reports.tax.period", {
+            from: dateText(ctx.locale, result.period.from),
+            to: dateText(ctx.locale, result.period.to),
+          })}
+        </p>
+        {viewSummary(result, ctx, tr)}
+        {viewWarnings(result, ctx, tr)}
+        {viewDownload(model, result, tr, act)}
+      </div>
+    );
+  }
+  if (model.preview._tag === "Failed") {
+    return <Banner text={failureText(tr, model.preview.failure)} tone={"error"} />;
+  }
+  const stale = model.previewKey !== null && !Remote.isPending(model.preview);
+  return stale ? (
+    <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.previewStale")}</p>
+  ) : (
+    View.text("")
+  );
+};
+
+const viewHowTo = (tr: Tr): Markup => (
+  <div class={cn("grid gap-1 border-t border-outline-variant pt-3", ui.small, ui.muted)}>
+    <p>{tr.t("reports.tax.howTo")}</p>
+    <p>{tr.t("reports.tax.disclaimer")}</p>
+    <p>
+      {/* @effect/ui types omit target and rel; the spread passes them through. */}
+      <a
+        class={"text-primary underline"}
+        href={MOJE_DANE_URL}
+        {...{ target: "_blank", rel: "noopener noreferrer" }}
+      >
+        {tr.t("reports.tax.portal")}
+      </a>
+    </p>
+  </div>
+);
+
+export const view: {
+  (ctx: PageContext, act: Act): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, act: Act): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, act: Act): Markup => {
+  const tr = translator(ctx.locale);
+  return (
+    <Card data-testid={"tax-export-panel"}>
+      <div class={"@container flex flex-col gap-4"}>
+        <div class={"grid gap-1"}>
+          <CardTitle title={tr.t("reports.tax.title")} />
+          <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
+        </div>
+        <form
+          class={"grid gap-4"}
+          aria-label={tr.t("reports.tax.title")}
+          use={(element) =>
+            element.on("submit", act(Message.SubmittedPreview()), { preventDefault: true })
+          }
+        >
+          <div class={ui.formGrid}>
+            <SelectField
+              id={"tax-export-form"}
+              label={tr.t("reports.tax.form")}
+              value={model.form}
+              options={Arr.map(TaxForm.literals, (form) => ({
+                value: form,
+                label: enumLabel(tr, "taxForm", form),
+              }))}
+              onChange={(form) =>
+                decodeTaxForm(form) ? act(Message.ChangedForm({ form })) : undefined
+              }
+            />
+            {viewPeriodFields(model, ctx, tr, act)}
+            {viewTaxpayerFields(model, tr, act)}
+            {viewFilingFields(model, tr, act)}
+          </div>
+          <div class={ui.row}>
+            <Button
+              label={tr.t("reports.tax.preview")}
+              type={"submit"}
+              busy={Remote.isPending(model.preview)}
+            />
+          </div>
+        </form>
+        <div aria-live={"polite"}>{viewPreview(model, ctx, tr, act)}</div>
+        {viewHowTo(tr)}
+      </div>
+    </Card>
+  );
+});

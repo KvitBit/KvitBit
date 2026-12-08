@@ -84,6 +84,10 @@ export function ContactDetailView(props: ContactDetailViewProps) {
           text={local({
             cs: "Tento kontakt je archivovaný a nezobrazuje se ve výběrech. Jeho doklady zůstávají zachovány.",
             en: "This contact is archived and hidden from pickers. Its documents remain intact.",
+            pl: "Ten kontakt jest zarchiwizowany i nie pojawia się na listach wyboru. Jego dokumenty pozostają bez zmian.",
+            sk: "Tento kontakt je archivovaný a nezobrazuje sa vo výberoch. Jeho doklady zostávajú zachované.",
+            uk: "Цей контакт архівовано, і він не показується у списках вибору. Його документи залишаються без змін.",
+            vi: "Liên hệ này đã được lưu trữ và không hiển thị trong danh sách chọn. Các chứng từ của liên hệ vẫn được giữ nguyên.",
           })}
         />
       )}
@@ -137,6 +141,10 @@ function ContactOverview(
           {local({
             cs: `Z ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
             en: `From ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+            pl: `Z ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+            sk: `Z ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+            uk: `З ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+            vi: `Từ ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
           })}
         </Text>
       )}
@@ -184,7 +192,14 @@ function RegistryChanges(
       case "dic":
         return t("common.field.dic");
       case "legalForm":
-        return local({ cs: "Právní forma", en: "Legal form" });
+        return local({
+          cs: "Právní forma",
+          en: "Legal form",
+          pl: "Forma prawna",
+          sk: "Právna forma",
+          uk: "Організаційно-правова форма",
+          vi: "Loại hình pháp lý",
+        });
       case "street":
         return t("common.field.street");
       case "city":
@@ -200,13 +215,26 @@ function RegistryChanges(
   if (props.aresDiff === null) return null;
   return (
     <Card>
-      <Text variant="titleMedium">{local({ cs: "Změny z ARES", en: "Changes from ARES" })}</Text>
+      <Text variant="titleMedium">
+        {local({
+          cs: "Změny z ARES",
+          en: "Changes from ARES",
+          pl: "Zmiany z ARES",
+          sk: "Zmeny z ARES",
+          uk: "Зміни з ARES",
+          vi: "Thay đổi từ ARES",
+        })}
+      </Text>
       {props.aresDiff.result.terminatedOn !== null && (
         <Banner
           tone="warning"
           text={local({
             cs: `Subjekt byl ukončen dne ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
             en: `Entity was terminated on ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+            pl: `Podmiot zakończył działalność dnia ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+            sk: `Subjekt zanikol dňa ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+            uk: `Суб’єкт припинив діяльність ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+            vi: `Chủ thể kinh doanh đã chấm dứt hoạt động vào ngày ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
           })}
         />
       )}
@@ -242,7 +270,14 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
         <ListRow title={t("common.field.ico")} trailing={contact.ico ?? t("common.state.notSet")} />
         <ListRow title={t("common.field.dic")} trailing={contact.dic ?? t("common.state.notSet")} />
         <ListRow
-          title={local({ cs: "Právní forma", en: "Legal form" })}
+          title={local({
+            cs: "Právní forma",
+            en: "Legal form",
+            pl: "Forma prawna",
+            sk: "Právna forma",
+            uk: "Організаційно-правова форма",
+            vi: "Loại hình pháp lý",
+          })}
           subtitle={legalFormLabel(contact.legalForm, locale) ?? t("common.state.notSet")}
           wrapSubtitle
         />
@@ -367,7 +402,14 @@ function ContactDocuments(
           summary === null ? null : (
             <Card density="list">
               <ListRow
-                title={local({ cs: "Dlužná částka", en: "Outstanding balance" })}
+                title={local({
+                  cs: "Dlužná částka",
+                  en: "Outstanding balance",
+                  pl: "Kwota do zapłaty",
+                  sk: "Dlžná suma",
+                  uk: "Заборгованість",
+                  vi: "Số tiền còn nợ",
+                })}
                 trailing={formatMoney(locale, summary.outstanding)}
               />
               <ListRow
@@ -434,6 +476,10 @@ function ContactExpenses(
                 title={local({
                   cs: "Žádné náklady tohoto kontaktu",
                   en: "No expenses for this contact",
+                  pl: "Brak wydatków dla tego kontaktu",
+                  sk: "Žiadne náklady tohto kontaktu",
+                  uk: "Немає витрат для цього контакту",
+                  vi: "Không có chi phí nào cho liên hệ này",
                 })}
               />
             </Card>

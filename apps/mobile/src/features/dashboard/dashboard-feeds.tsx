@@ -139,7 +139,14 @@ export function RecentActivity({
                         tone={kind === "paid" ? "success" : "info"}
                         label={
                           kind === "paid"
-                            ? local({ cs: "Platba zaznamenána", en: "Payment recorded" })
+                            ? local({
+                                cs: "Platba zaznamenána",
+                                en: "Payment recorded",
+                                pl: "Płatność zarejestrowana",
+                                sk: "Platba zapísaná",
+                                uk: "Платіж записано",
+                                vi: "Đã ghi nhận thanh toán",
+                              })
                             : t(enumKey({ name: "badge", value: kind }))
                         }
                       />
@@ -172,7 +179,14 @@ export function RecentDocuments({
   const { t, locale, local } = useI18n();
   return (
     <Section
-      title={local({ cs: "Poslední doklady", en: "Recent documents" })}
+      title={local({
+        cs: "Poslední doklady",
+        en: "Recent documents",
+        pl: "Ostatnie dokumenty",
+        sk: "Nedávne doklady",
+        uk: "Останні документи",
+        vi: "Chứng từ gần đây",
+      })}
       action={
         <Button
           kind="text"
@@ -190,7 +204,16 @@ export function RecentDocuments({
         {({ items: docs }) =>
           docs.length === 0 ? (
             <Card className="flex-1 justify-center">
-              <EmptyState title={local({ cs: "Zatím žádné doklady", en: "No documents yet" })} />
+              <EmptyState
+                title={local({
+                  cs: "Zatím žádné doklady",
+                  en: "No documents yet",
+                  pl: "Nie ma jeszcze dokumentów",
+                  sk: "Zatiaľ žiadne doklady",
+                  uk: "Документів поки немає",
+                  vi: "Chưa có chứng từ nào",
+                })}
+              />
             </Card>
           ) : (
             <Card density="list" className="flex-1">

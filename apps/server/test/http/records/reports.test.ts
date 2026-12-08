@@ -12,6 +12,7 @@ import {
   type MemberCaller,
   MoneyMath,
   Payments,
+  TaxExportView,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as BigDecimal from "effect/BigDecimal";
@@ -20,7 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { captureAnalytics } from "../../analytics-fixture";
-import { as, type Harness, makeHarness, TEST_NOW, type TestUser } from "../harness";
+import { as, type Harness, json, makeHarness, TEST_NOW, type TestUser } from "../harness";
 
 let h: Harness;
 let owner: TestUser;
@@ -301,5 +302,115 @@ describe("reports group", () => {
       headers: as.mobile(owner),
     });
     expect(unknown.status).toBe(404);
+  });
+
+  describe("EPO tax exports", () => {
+    const issueCode = async (res: Response) =>
+      Schema.decodeUnknownEffect(
+        Schema.Struct({
+          issues: Schema.Array(
+            Schema.Struct({ code: Schema.String, params: Schema.optional(Schema.Unknown) }),
+          ),
+        }),
+      )(await res.json()).pipe(Effect.runSync).issues[0];
+
+    const setTaxpayerDic = async () => {
+      const ws = await h.fetch(wsBase, { headers: as.mobile(owner) });
+      const etag = ws.headers.get("etag") ?? "";
+      const patched = await h.fetch(`${wsBase}/issuing-entity`, {
+        ...json({ dic: "CZ25596641" }),
+        method: "PATCH",
+        headers: { "content-type": "application/json", "if-match": etag, ...as.mobile(owner) },
+      });
+      return patched.status;
+    };
+
+    test("preview returns the TaxExportView with numeric query params decoded", async () => {
+      const res = await h.fetch(
+        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451&subjectType=P`,
+        { headers: as.mobile(owner) },
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        form: "DPHDP3",
+        period: { year: 2026, month: 11, quarter: null, from: "2026-11-01", to: "2026-11-30" },
+        filename: "DPHDP3-2026-11.xml",
+        blocked: true,
+      });
+      // The wire carries Money amounts as strings: decode with the JSON codec.
+      const view = Schema.decodeUnknownEffect(Schema.toCodecJson(TaxExportView))(body).pipe(
+        Effect.runSync,
+      );
+      expect(view.summary).toBeArray();
+      expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
+    });
+
+    test("download is 422 tax_export_blocked while the preview has an error", async () => {
+      const res = await h.fetch(`${wsBase}/tax-exports/DPHDP3?year=2026&month=11&office=451`, {
+        headers: as.mobile(owner),
+      });
+      expect(res.status).toBe(422);
+      expect(await issueCode(res)).toMatchObject({
+        code: "request.malformed",
+        params: { reason: "tax_export_blocked" },
+      });
+      expect(analytics.capture.mock.calls).toEqual([]);
+    });
+
+    test("download streams UTF-8 XML as an attachment once unblocked", async () => {
+      expect(await setTaxpayerDic()).toBe(200);
+      const res = await h.fetch(
+        `${wsBase}/tax-exports/DPHKH1?year=2026&quarter=3&office=452&workplace=2001`,
+        { headers: as.mobile(owner) },
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+      expect(res.headers.get("content-disposition")).toStartWith(
+        'attachment; filename="DPHKH1-2026-Q3.xml"',
+      );
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.text()).toStartWith("<?xml");
+      expect(analytics.capture.mock.calls).toEqual([
+        [
+          {
+            event: "tax_export_downloaded",
+            distinctId: owner.id,
+            properties: { workspaceId: member.workspaceId, form: "DPHKH1" },
+          },
+        ],
+      ]);
+    });
+
+    test("bad periods and unknown codes are 422", async () => {
+      const both = await h.fetch(
+        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&quarter=4&office=451`,
+        { headers: as.mobile(owner) },
+      );
+      expect(both.status).toBe(422);
+      expect(await issueCode(both)).toMatchObject({ code: "request.malformed" });
+
+      const monthly = await h.fetch(
+        `${wsBase}/tax-exports/DPFDP7/preview?year=2025&month=1&office=451`,
+        { headers: as.mobile(owner) },
+      );
+      expect(monthly.status).toBe(422);
+
+      const office = await h.fetch(
+        `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=999`,
+        {
+          headers: as.mobile(owner),
+        },
+      );
+      expect(office.status).toBe(422);
+
+      const form = await h.fetch(
+        `${wsBase}/tax-exports/DPXXX/preview?year=2026&month=11&office=451`,
+        {
+          headers: as.mobile(owner),
+        },
+      );
+      expect(form.status).toBe(422);
+    });
   });
 });

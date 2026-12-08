@@ -5,22 +5,22 @@ import * as Fn from "effect/Function";
 import { escapeHtml as e } from "./format";
 import type { DocumentRenderModel } from "./model";
 import type { Prepared } from "./prepare";
-import { page, watermark } from "./shell";
+import { page, SERIF_FALLBACK, systemFacesFor, watermark } from "./shell";
 
 const CSS = `
-.sheet { padding: 26px 28px 20px; font-family: 'Recia', Georgia, 'Times New Roman', 'DejaVu Serif', serif; font-size: 10.5px; line-height: 1.38; }
-.hd, .watermark span { font-family: 'Erode', Georgia, 'Times New Roman', serif; font-weight: 600; }
+.sheet { padding: 26px 28px 20px; font-family: 'Recia', ${SERIF_FALLBACK}; font-size: 10.5px; line-height: 1.38; }
+.hd, .watermark span { font-family: 'Erode', ${SERIF_FALLBACK}; font-weight: 600; }
 .watermark span { letter-spacing: 0.18em; }
 .doc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding-bottom: 11px; margin-bottom: 12px; border-bottom: 2px solid var(--p-accent); }
 .brand-mark-row { display: inline-flex; align-items: center; gap: 9px; }
-.logo-box { width: 30px; height: 30px; border-radius: 3px; background: var(--p-accent); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; font-family: 'Erode', Georgia, serif; font-weight: 600; font-size: 14px; flex-shrink: 0; }
+.logo-box { width: 30px; height: 30px; border-radius: 3px; background: var(--p-accent); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; font-family: 'Erode', ${SERIF_FALLBACK}; font-weight: 600; font-size: 14px; flex-shrink: 0; }
 .doc-title { font-size: 9.5px; font-weight: 600; letter-spacing: 0.05em; color: #52525B; text-transform: uppercase; }
 .doc-num { font-size: 15px; font-weight: 600; color: var(--p-accent); }
 .parties { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #D4D4D8; margin-bottom: 11px; }
 .party { padding: 9px 11px; }
 .party + .party { border-left: 1px solid #D4D4D8; }
 .sec-k { font-size: 8.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #52525B; margin-bottom: 3px; }
-.party-name { font-family: 'Erode', Georgia, serif; font-weight: 600; font-size: 12.5px; margin-bottom: 2px; }
+.party-name { font-family: 'Erode', ${SERIF_FALLBACK}; font-weight: 600; font-size: 12.5px; margin-bottom: 2px; }
 .party-ids { font-size: 9.2px; margin-top: 4px; }
 .party-reg { font-size: 8.5px; color: #52525B; margin-top: 5px; padding-top: 4px; border-top: 1px dotted #E4E4E7; }
 .pay-strip { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; background: #FAFAFA; border: 1px solid #D4D4D8; padding: 9px 11px; margin-bottom: 12px; }
@@ -54,6 +54,7 @@ table.vat-tbl tr.sum td { font-weight: 600; border-top: 1px solid #D4D4D8; borde
 .grand-val { font-size: 17px; color: var(--p-accent); white-space: nowrap; }
 .czk-eq { font-size: 8.5px; color: #52525B; margin-top: 4px; }
 .doc-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid #E4E4E7; font-size: 8.5px; color: #71717A; break-inside: avoid; }
+${systemFacesFor(SERIF_FALLBACK)}
 `;
 
 const kv = (

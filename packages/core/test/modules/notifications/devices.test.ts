@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PushDeviceId, UserId } from "@kvitbit/domain/contract";
+import { LOCALES, type Locale, PushDeviceId, UserId } from "@kvitbit/domain/contract";
 import {
   type OutboundPush,
   PushNotAccepted,
@@ -152,6 +152,29 @@ describe("PushDevices", () => {
         expect(message?.data.resourceType).toBeNull();
         expect(message?.data.resourceId).toBeNull();
         expect(message?.data.notificationId).toMatch(UUID);
+      }),
+    ));
+
+  test("sendTest pushes the test line in every Locale", () =>
+    scoped(
+      Effect.gen(function* () {
+        const expected: Readonly<Record<Locale, string>> = {
+          cs: "Testovací oznámení dorazilo.",
+          en: "Your test notification arrived.",
+          pl: "Powiadomienie testowe dotarło.",
+          sk: "Testovacie oznámenie dorazilo.",
+          uk: "Тестове сповіщення надійшло.",
+          vi: "Thông báo thử nghiệm đã đến.",
+        };
+        const w = yield* world(true);
+        const devices = yield* w.run(Effect.service(PushDevices));
+        const own = yield* w.run(register(OLGA, "tok"));
+        for (const locale of LOCALES) {
+          const result = yield* w.run(devices.sendTest(OLGA, own.id, locale));
+          expect(result).toEqual({ sent: true });
+        }
+        const sent = yield* Ref.get(w.sent);
+        expect(Arr.map(sent, (m) => m.body)).toEqual(Arr.map(LOCALES, (l) => expected[l]));
       }),
     ));
 

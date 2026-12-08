@@ -25,10 +25,10 @@ const ID2 = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6c";
 /** One or more samples per Route tag, exercising every optional parameter. */
 const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "Landing" },
-  { _tag: "McpDocs" },
-  { _tag: "Developers" },
+  { _tag: "DeveloperDocs", page: "developers" },
+  { _tag: "DeveloperDocs", page: "mcp" },
+  { _tag: "DeveloperDocs", page: "cli" },
   { _tag: "About" },
-  { _tag: "Cli" },
   { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "Legal", page: "privacy" },
@@ -44,6 +44,7 @@ const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "ResetPassword", token: "r" },
   { _tag: "AndroidDownload" },
   { _tag: "McpConsent", consentId: "c-1" },
+  { _tag: "CliAuthorize", token: "tok-1" },
   { _tag: "Invitation", token: "inv" },
   { _tag: "Error", kind: "not_found" },
   { _tag: "Error", kind: "no_access" },
@@ -257,13 +258,21 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
     const privacy = decode({ _tag: "Legal", page: "privacy" });
     expect(Routes.fromPath("/about", "/")).toEqual(Option.some(decode({ _tag: "About" })));
     expect(Routes.fromPath("/contact", "/")).toEqual(Option.some(decode({ _tag: "SiteContact" })));
-    expect(Routes.fromPath("/cli", "/")).toEqual(Option.some(decode({ _tag: "Cli" })));
-    expect(Routes.toPath(decode({ _tag: "Cli" }), "/")).toBe("/cli");
+    const cliDocs = decode({ _tag: "DeveloperDocs", page: "cli" });
+    expect(Routes.fromPath("/docs/cli", "/")).toEqual(Option.some(cliDocs));
+    expect(Routes.toPath(cliDocs, "/")).toBe("/docs/cli");
+    expect(Routes.toPath(decode({ _tag: "DeveloperDocs", page: "developers" }), "/")).toBe(
+      "/developers",
+    );
+    // `/cli` is retired, the hub has one path, and unknown doc pages are no route.
+    for (const path of ["/cli", "/docs/developers", "/docs/nope", "/docs"]) {
+      expect(Routes.fromPath(path, "/")).toEqual(Option.none());
+    }
     expect(Routes.fromPath("/privacy", "/")).toEqual(Option.some(privacy));
     expect(Routes.toPath(privacy, "/")).toBe("/legal/privacy");
     expect(Routes.requires(decode({ _tag: "About" }))).toBe("public");
     expect(Routes.requires(decode({ _tag: "SiteContact" }))).toBe("public");
-    expect(Routes.requires(decode({ _tag: "Cli" }))).toBe("public");
+    expect(Routes.requires(cliDocs)).toBe("public");
     // Inherited object keys are not routes.
     for (const path of ["/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) {
       expect(Routes.fromPath(path, "/")).toEqual(Option.none());

@@ -53,6 +53,10 @@ export function DangerZoneSection() {
           text={local({
             cs: "Tuto sekci může spravovat pouze vlastník workspace.",
             en: "Only the workspace owner can manage these actions.",
+            pl: "Tymi działaniami może zarządzać tylko właściciel przestrzeni roboczej.",
+            sk: "Tieto akcie môže spravovať iba vlastník pracovného priestoru.",
+            uk: "Керувати цими діями може лише власник робочого простору.",
+            vi: "Chỉ chủ sở hữu không gian làm việc mới có thể quản lý các thao tác này.",
           })}
           tone="info"
         />
@@ -245,6 +249,10 @@ function TransferOwnershipCard(props: {
           {local({
             cs: "Nejprve povyšte některého člena na roli Správce v sekci Tým.",
             en: "Promote a member to Admin in Team settings first.",
+            pl: "Najpierw nadaj jednemu z członków rolę Administrator w sekcji Zespół.",
+            sk: "Najprv povýšte niektorého člena na rolu Správca v sekcii Tím.",
+            uk: "Спочатку надайте комусь із учасників роль «Адміністратор» у розділі «Команда».",
+            vi: "Trước tiên, hãy nâng một thành viên lên vai trò Quản trị viên trong mục Nhóm.",
           })}
         </Text>
       ) : (

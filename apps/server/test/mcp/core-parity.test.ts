@@ -76,6 +76,7 @@ test("binary operations hand off to signed MCP transfers", () => {
       ["expenses.attach", "upload"],
       ["reports.export", "download"],
       ["reports.exportFile", "download"],
+      ["reports.taxExport", "download"],
     ]),
   );
   const advertised = new Map(

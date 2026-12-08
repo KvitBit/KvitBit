@@ -7,6 +7,7 @@ import { router } from "expo-router";
 import { KeyRound, Lock, Mail } from "lucide-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
@@ -229,10 +230,14 @@ function useSignInForm(props: SignInScreenProps) {
   };
 }
 
-const SIGN_IN_SUBTITLE = {
+const SIGN_IN_SUBTITLE: LocalCopy = {
   en: "Invoicing, VAT recaps, and accounting exports in one workspace.",
   cs: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
-} as const;
+  pl: "Fakturowanie, zestawienia VAT i eksporty księgowe w jednym miejscu.",
+  sk: "Fakturácia, prehľady DPH a účtovné exporty na jednom mieste.",
+  uk: "Рахунки, звіти з ПДВ і бухгалтерські експорти в одному місці.",
+  vi: "Lập hóa đơn, báo cáo thuế GTGT và xuất dữ liệu kế toán ở cùng một nơi.",
+};
 
 function buildSignInMethods({
   t,

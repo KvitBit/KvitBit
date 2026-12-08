@@ -38,6 +38,9 @@ import {
   ReportKind,
   ReportView,
   ScheduleRule,
+  TaxExportQuery,
+  TaxExportView,
+  TaxForm,
   TemplateId,
   TemplateInput,
   TemplateView,
@@ -61,6 +64,7 @@ import {
   PageQueryFields,
   ReportExportBytes,
   Revisioned,
+  TaxExportXmlBytes,
   ZipBytes,
 } from "../http";
 import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
@@ -516,6 +520,9 @@ const ReportRange = {
 export const ExportFormat = Schema.Literals(["csv", "pdf"]);
 export type ExportFormat = typeof ExportFormat.Type;
 
+/** Tax export query string: the `TaxExportQuery` fields except `form`, which is a path param. */
+const { form: _form, ...TaxExportQueryFields } = TaxExportQuery.fields;
+
 export class ReportsGroup extends HttpApiGroup.make("reports")
   .add(
     HttpApiEndpoint.get("dashboard", "/reports/dashboard", {
@@ -540,6 +547,22 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       success: ReportExportBytes,
       error: [Invalid.schema, Unavailable.schema],
     }).annotate(OpenApi.Summary, "Export a report"),
+  )
+  .add(
+    HttpApiEndpoint.get("taxExportPreview", "/tax-exports/:form/preview", {
+      params: { ...WorkspaceParams, form: TaxForm },
+      query: TaxExportQueryFields,
+      success: TaxExportView,
+      error: [Invalid.schema, Unavailable.schema],
+    }).annotate(OpenApi.Summary, "Preview an EPO tax export"),
+  )
+  .add(
+    HttpApiEndpoint.get("taxExport", "/tax-exports/:form", {
+      params: { ...WorkspaceParams, form: TaxForm },
+      query: TaxExportQueryFields,
+      success: TaxExportXmlBytes,
+      error: [Invalid.schema, Unavailable.schema],
+    }).annotate(OpenApi.Summary, "Download an EPO tax export as XML"),
   )
   .add(
     HttpApiEndpoint.get("fxRate", "/fx-rates/:currency", {

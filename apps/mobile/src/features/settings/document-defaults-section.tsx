@@ -18,6 +18,7 @@ import {
   Button,
   Card,
   CurrencySelect,
+  LocaleSelect,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -33,7 +34,6 @@ import { type PaymentRounding, parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 import { useWorkspaceSettingsSave } from "./workspace-settings-save";
 
-const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = ["bank_transfer", "cash", "card", "other"];
 const ROUNDINGS: ReadonlyArray<PaymentRounding> = ["none", "whole_unit"];
 
@@ -112,10 +112,10 @@ function DocumentDefaultsFields({
           value={draft.currency}
           onChange={(currency) => updateChoice({ currency })}
         />
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("settings.documentDefaults.language")}
           value={draft.language}
-          choices={Arr.map(LOCALES, (l) => ({ value: l, label: t(`enum.locale.${l}`) }))}
+          testID="document-defaults-language"
           onChange={(language) => updateChoice({ language })}
         />
         <TextField
@@ -128,6 +128,10 @@ function DocumentDefaultsFields({
               ? local({
                   cs: "Zadejte počet dnů (0–365).",
                   en: "Enter a number of days (0–365).",
+                  pl: "Podaj liczbę dni (0–365).",
+                  sk: "Zadajte počet dní (0–365).",
+                  uk: "Введіть кількість днів (0–365).",
+                  vi: "Nhập số ngày (0–365).",
                 })
               : fieldErrorText(errorState, ["defaults", "dueDays"], i18n)
           }
@@ -143,14 +147,35 @@ function DocumentDefaultsFields({
           onChange={(paymentMethod) => updateChoice({ paymentMethod })}
         />
         <SegmentedChoice<PaymentRounding>
-          label={local({ cs: "Zaokrouhlení celkové částky", en: "Total rounding" })}
+          label={local({
+            cs: "Zaokrouhlení celkové částky",
+            en: "Total rounding",
+            pl: "Zaokrąglenie kwoty całkowitej",
+            sk: "Zaokrúhlenie celkovej sumy",
+            uk: "Округлення загальної суми",
+            vi: "Làm tròn tổng tiền",
+          })}
           value={draft.paymentRounding}
           choices={Arr.map(ROUNDINGS, (r) => ({
             value: r,
             label:
               r === "none"
-                ? local({ cs: "Bez zaokrouhlení", en: "No rounding" })
-                : local({ cs: "Na celé jednotky", en: "Whole units" }),
+                ? local({
+                    cs: "Bez zaokrouhlení",
+                    en: "No rounding",
+                    pl: "Bez zaokrąglenia",
+                    sk: "Bez zaokrúhlenia",
+                    uk: "Без округлення",
+                    vi: "Không làm tròn",
+                  })
+                : local({
+                    cs: "Na celé jednotky",
+                    en: "Whole units",
+                    pl: "Do pełnych jednostek",
+                    sk: "Na celé jednotky",
+                    uk: "До цілих одиниць",
+                    vi: "Làm tròn đến đơn vị",
+                  }),
           }))}
           onChange={(paymentRounding) => updateChoice({ paymentRounding })}
         />
@@ -158,6 +183,10 @@ function DocumentDefaultsFields({
           label={local({
             cs: "Automaticky odesílat daňový doklad k platbě",
             en: "Auto-send payment tax document",
+            pl: "Automatycznie wysyłaj fakturę zaliczkową",
+            sk: "Automaticky odosielať daňový doklad k prijatej platbe",
+            uk: "Автоматично надсилати податковий документ до отриманого платежу",
+            vi: "Tự động gửi chứng từ thuế cho khoản thanh toán",
           })}
           value={draft.ptdAutoSend}
           disabled={!editable}

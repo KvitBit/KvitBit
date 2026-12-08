@@ -12,6 +12,7 @@ import {
   ThemesGroup,
 } from "./groups/account";
 import { AddressBooksGroup } from "./groups/addressBooks";
+import { CliAuthGroup } from "./groups/cliAuth";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
 import { NotificationsGroup, WorkspaceNotificationsGroup } from "./groups/notifications";
@@ -37,18 +38,35 @@ import {
   TeamGroup,
   WorkspaceGroup,
 } from "./groups/workspace";
+import { RATE_LIMITS, rateLimitText } from "./rateLimits";
 import { SchemaErrors } from "./security";
 import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
+import { addWebhooksToOpenApi } from "./webhooks";
 
 export const API_PREFIX = "/api/v1";
 
 /** Parse options for request payloads and queries: unknown fields are rejected. */
 export const STRICT_REQUEST = { onExcessProperty: "error" } as const;
 
+const restLimits = [
+  RATE_LIMITS.apiKey,
+  RATE_LIMITS.session,
+  RATE_LIMITS.publicMetadata,
+  RATE_LIMITS.botChallenge,
+  RATE_LIMITS.invitationPeek,
+  RATE_LIMITS.shareLink,
+  RATE_LIMITS.registry,
+  RATE_LIMITS.themeResolve,
+  RATE_LIMITS.previewPdf,
+] as const;
+
 const rateLimitDescription = Arr.join(
   [
-    'Rate-limited REST responses include `RateLimit` (for example, `"api-key";a=599;w=60`) and `RateLimit-Policy` (for example, `"api-key";q=600;w=60`).',
-    "The REST tiers allow 600 requests per minute per API key and 1,200 per signed-in user. Public config, OpenAPI and API docs share 120 requests per minute per IP. Public challenges and invitation previews allow 30 requests per minute per IP, and public share links allow 120 per minute per IP. Registry requests, theme resolution, and branding PDF previews allow 20, 60, and 30 requests per minute per user, respectively.",
+    `Rate-limited REST responses include \`RateLimit\` (for example, \`"api-key";a=${RATE_LIMITS.apiKey.max - 1};w=${RATE_LIMITS.apiKey.windowSeconds}\`) and \`RateLimit-Policy\` (for example, \`"api-key";q=${RATE_LIMITS.apiKey.max};w=${RATE_LIMITS.apiKey.windowSeconds}\`).`,
+    `Limits: ${Arr.join(
+      Arr.map(restLimits, (limit) => `${limit.applies}: ${rateLimitText(limit)} per ${limit.per}.`),
+      " ",
+    )}`,
     "The headers report the tightest applicable quota. On HTTP 429 they identify the policy that rejected the request, and `Retry-After` gives the wait in seconds.",
   ],
   " ",
@@ -67,7 +85,7 @@ const onboardingDescription = Arr.join(
 
 export class Api extends HttpApi.make("kvitbit")
   // public
-  .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup)
+  .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup, CliAuthGroup)
   // account (session only, except registry and themes)
   .add(MeGroup, MyWorkspacesGroup, OAuthConsentGroup, RegistryGroup, ThemesGroup)
   .add(NotificationsGroup)
@@ -102,4 +120,4 @@ export class Api extends HttpApi.make("kvitbit")
     ),
   )
   .annotate(OpenApi.Version, "1.0.0")
-  .annotate(OpenApi.Transform, describeApiErrors) {}
+  .annotate(OpenApi.Transform, (spec) => addWebhooksToOpenApi(describeApiErrors(spec))) {}

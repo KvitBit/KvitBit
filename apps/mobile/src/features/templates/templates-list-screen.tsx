@@ -55,7 +55,19 @@ function TemplateBadge({ template }: { readonly template: TemplateViewData }) {
   if (template.archived) return <Badge label={t("enum.badge.archived")} tone="neutral" />;
   const state = scheduleStateOf(template.schedule);
   if (state === "none") {
-    return <Badge label={local({ cs: "Šablona", en: "Template" })} tone="draft" />;
+    return (
+      <Badge
+        label={local({
+          cs: "Šablona",
+          en: "Template",
+          pl: "Szablon",
+          sk: "Šablóna",
+          uk: "Шаблон",
+          vi: "Mẫu",
+        })}
+        tone="draft"
+      />
+    );
   }
   return <Badge label={t(`enum.scheduleState.${state}`)} tone={scheduleTone(state)} />;
 }
@@ -162,7 +174,17 @@ export function TemplatesListScreen() {
       { value: "all", label: t("common.state.all") },
       { value: "active", label: t("enum.scheduleState.active") },
       { value: "paused", label: t("enum.scheduleState.paused") },
-      { value: "one_off", label: local({ cs: "Jednorázové", en: "One-off" }) },
+      {
+        value: "one_off",
+        label: local({
+          cs: "Jednorázové",
+          en: "One-off",
+          pl: "Jednorazowe",
+          sk: "Jednorazové",
+          uk: "Разові",
+          vi: "Một lần",
+        }),
+      },
     ],
     [local, t],
   );

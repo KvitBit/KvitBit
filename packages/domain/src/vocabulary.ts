@@ -18,7 +18,12 @@ export type Role = typeof Role.Type;
 export const TaxRegime = Schema.Literals(["non_vat_payer", "vat_payer", "identified_person"]);
 export type TaxRegime = typeof TaxRegime.Type;
 
-export const Locale = Schema.Literals(["cs", "en"]);
+/**
+ * Every supported Locale. Locale-keyed data is typed `Localized<T>` (`./locale`) so adding a
+ * code here fails typecheck at each table until it covers the new Locale.
+ */
+export const LOCALES = ["cs", "en", "pl", "sk", "uk", "vi"] as const;
+export const Locale = Schema.Literals(LOCALES);
 export type Locale = typeof Locale.Type;
 
 export const DocumentKind = Schema.Literals([
