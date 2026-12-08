@@ -43,7 +43,8 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
           <section
             key={key}
             class={cn(
-              "flex items-center justify-between gap-3 px-4 py-2 text-sm @[768px]:px-7",
+              // The bar renders above the chrome at the document top, so its first notice clears the top inset.
+              "flex items-center justify-between gap-3 [--kb-gutter:1rem] py-2 pr-[calc(var(--kb-gutter)+var(--kb-inset-right))] pl-[calc(var(--kb-gutter)+var(--kb-inset-left))] text-sm first:pt-[calc(0.5rem+var(--kb-inset-top))] @[768px]:[--kb-gutter:1.75rem]",
               NOTICE_TONE[notice.severity],
             )}
             role={notice.severity === "critical" ? "alert" : "status"}
@@ -146,7 +147,7 @@ const Inbox = ({ model, ctx, send }: Props): Markup => {
   const t = translator(ctx.locale);
   return (
     <div
-      class="absolute top-full right-0 z-40 mt-2 flex max-h-[min(480px,70dvh)] w-[min(360px,calc(100vw-32px))] flex-col gap-2 overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-2 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]"
+      class="absolute top-full right-0 z-40 mt-2 flex max-h-[min(480px,70dvh,calc(100dvh-var(--kb-below-header)-1.5rem-var(--kb-inset-bottom)))] w-[min(360px,calc(100vw-32px))] max-sm:right-[calc(var(--kb-gutter)+var(--kb-inset-right))] max-sm:left-[calc(var(--kb-gutter)+var(--kb-inset-left))] max-sm:w-auto flex-col gap-2 overflow-auto rounded-control border border-outline-variant bg-surface-container-lowest p-2 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]"
       role="dialog"
       aria-label={t.t("notifications.title")}
       data-testid="notification-inbox"
@@ -185,7 +186,7 @@ export const NotificationBell = ({ model, ctx, send }: Props): Markup => {
   const count = model.notifications.unread;
   const badge = ViewModels.unreadBadge(count);
   return (
-    <div class="relative" data-slot="notification-bell">
+    <div class="relative max-sm:static" data-slot="notification-bell">
       <UiButton onAction={send(Message.ToggledInbox())}>
         <ActionButton
           look="iconGhost"

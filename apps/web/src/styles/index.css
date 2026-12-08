@@ -97,8 +97,33 @@
 }
 
 @layer base {
+  /* index.html sets viewport-fit=cover, so chrome and overlays must pad by these insets. */
+  :root {
+    --kb-inset-top: env(safe-area-inset-top, 0px);
+    --kb-inset-right: env(safe-area-inset-right, 0px);
+    --kb-inset-bottom: env(safe-area-inset-bottom, 0px);
+    --kb-inset-left: env(safe-area-inset-left, 0px);
+    /* Viewport top of in-page content below the sticky workspace header (~3.75rem tall). */
+    --kb-below-header: calc(3.75rem + var(--kb-inset-top));
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
+    /* WCAG 2.4.11: keyboard focus scrolls clear of system bars and the sticky app chrome. */
+    scroll-padding-top: var(--kb-inset-top);
+    scroll-padding-bottom: var(--kb-inset-bottom);
+  }
+
+  /* Workspace header, plus room for a 2px focus outline at a 2px offset. */
+  html:has([data-slot="app"]) {
+    scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);
+  }
+
+  /* Bottom nav below 901px (it hides at min-[901px]): min-h-12 items, py-1.5 and its border. */
+  @media (width < 901px) {
+    html:has([data-slot="bottom-nav"]) {
+      scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));
+    }
   }
 
   .kb-root {
@@ -300,8 +325,10 @@
 
 /* Command palette: a native modal <dialog> in the top layer; tokens only, so every theme works. */
 .kb-palette {
-  width: min(640px, calc(100vw - 32px));
-  max-height: min(560px, calc(100dvh - 96px));
+  /* The modal centres with auto margins inside its insets, so these keep it in the safe area. */
+  inset: var(--kb-inset-top) var(--kb-inset-right) var(--kb-inset-bottom) var(--kb-inset-left);
+  width: min(640px, calc(100vw - 32px - var(--kb-inset-left) - var(--kb-inset-right)));
+  max-height: min(560px, calc(100dvh - 96px - var(--kb-inset-top) - var(--kb-inset-bottom)));
   margin: max(64px, 12vh) auto auto;
   padding: 0;
   border: 1px solid var(--md-sys-color-outline-variant);
@@ -335,8 +362,8 @@
 
 @media (max-width: 600px) {
   .kb-palette {
-    width: calc(100vw - 16px);
-    max-height: calc(100dvh - 16px);
+    width: calc(100vw - 16px - var(--kb-inset-left) - var(--kb-inset-right));
+    max-height: calc(100dvh - 16px - var(--kb-inset-top) - var(--kb-inset-bottom));
     margin-top: 8px;
   }
 }

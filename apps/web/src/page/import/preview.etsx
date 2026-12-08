@@ -152,7 +152,7 @@ const warningSheet = (
   <Dialog
     id="kb-import-details"
     title={copy.details}
-    contentClass="max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-h-[85dvh]"
+    contentClass="max-sm:inset-x-0 max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-h-[min(85dvh,calc(100dvh-16px-var(--kb-inset-top)))] max-sm:pr-[calc(1.25rem+var(--kb-inset-right))] max-sm:pb-[calc(1.25rem+var(--kb-inset-bottom))] max-sm:pl-[calc(1.25rem+var(--kb-inset-left))]"
     body={[
       ...(Arr.some(warnings, isSkippedImportItem) ? [<Banner text={copy.skipNotice} />] : []),
       <ul class="grid gap-3">

@@ -335,15 +335,15 @@ const layoutHighlight = (
   highlightTag.textContent = hovered.localName;
 };
 
-const layoutMarker = ({ attachments, marker }: Draft) => {
+const layoutMarker = ({ attachments, marker }: Draft, safe: DOMRect) => {
   const first = attachments[0];
   const box = first === undefined ? undefined : anchorRect(first);
   marker.hidden = box === undefined;
   if (box !== undefined) {
     place(
       marker,
-      clamp(box.right - 15, 2, innerWidth - 32),
-      clamp(box.top - 15, 2, innerHeight - 32),
+      clamp(box.right - 15, safe.left, safe.right - 30),
+      clamp(box.top - 15, safe.top, safe.bottom - 30),
     );
   }
 };
@@ -360,20 +360,46 @@ const layoutAreaSelection = (
   areaSize.textContent = `${rect.width} × ${rect.height}`;
 };
 
-const layoutComposer = ({ composer, pick }: FeedbackControls, current: Draft | undefined) => {
-  if (composer.hidden !== false) return;
-  const anchor =
-    current?.marker.hidden === false
-      ? current.marker.getBoundingClientRect()
-      : pick.getBoundingClientRect();
-  const { width, height } = composer.getBoundingClientRect();
+interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** Below the anchor when it fits, else above it; clamped inside `safe`, top-left winning. */
+export const composerOrigin = ({
+  anchor,
+  size,
+  safe,
+}: {
+  readonly anchor: Edges;
+  readonly size: { readonly width: number; readonly height: number };
+  readonly safe: Edges;
+}) => {
   const below = anchor.bottom + 8;
-  const x = clamp(anchor.left, 12, innerWidth - width - 12);
-  const y = clamp(
-    below + height + 12 <= innerHeight ? below : anchor.top - height - 8,
-    12,
-    innerHeight - height - 12,
-  );
+  return {
+    x: clamp(anchor.left, safe.left, safe.right - size.width),
+    y: clamp(
+      below + size.height <= safe.bottom ? below : anchor.top - size.height - 8,
+      safe.top,
+      safe.bottom - size.height,
+    ),
+  };
+};
+
+const layoutComposer = (
+  { composer, pick, safeArea }: FeedbackControls,
+  current: Draft | undefined,
+) => {
+  if (composer.hidden !== false) return;
+  const anchor = current?.marker.hidden === false ? current.marker : pick;
+  const { x, y } = composerOrigin({
+    anchor: anchor.getBoundingClientRect(),
+    size: composer.getBoundingClientRect(),
+    // The probe spans the viewport minus max(12px, safe-area inset) per edge.
+    safe: safeArea.getBoundingClientRect(),
+  });
   place(composer, x, y);
 };
 
@@ -601,7 +627,8 @@ class FeedbackOverlay {
     const dragging = this.dragStart !== undefined && this.dragCurrent !== undefined;
     layoutHighlight(this.controls, dragging ? undefined : this.hovered);
     layoutAreaSelection(this.controls, dragging ? this.dragRect() : undefined);
-    for (const draft of this.drafts) layoutMarker(draft);
+    const safe = this.controls.safeArea.getBoundingClientRect();
+    for (const draft of this.drafts) layoutMarker(draft, safe);
     layoutComposer(this.controls, this.current);
   }
 
