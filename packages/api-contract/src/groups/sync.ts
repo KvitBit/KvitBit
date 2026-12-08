@@ -1,4 +1,4 @@
-/** The Workspace change feed (http-mcp-contracts section 3.5.10, core-ports 4.11). */
+/** The Workspace change feed (http-mcp-contracts section 3.5.5, core-ports 4.11). */
 
 import {
   CHANGE_FEED_LIMIT_MAX,

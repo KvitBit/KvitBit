@@ -16,10 +16,13 @@ import {
   strongTag,
 } from "@kvitbit/api-contract";
 import {
+  type Caller,
   Conflict,
   type FileDownload,
   RequestKey,
   type RequestOptions,
+  type Sync,
+  type SyncCollection,
 } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
 import * as Effect from "effect/Effect";
@@ -95,6 +98,19 @@ export const conditionalGet = Effect.fnUntraced(function* (tag: string) {
   if (ifNoneMatchHits(request.headers["if-none-match"], etag)) {
     return yield* NotModified.make();
   }
+});
+
+/**
+ * `conditionalGet` for a collection list, run before the list query: a write that commits in
+ * between makes the body newer than its tag, which only costs the client a refetch.
+ */
+export const conditionalList = Effect.fnUntraced(function* (
+  sync: Sync["Service"],
+  caller: Caller,
+  collection: SyncCollection,
+) {
+  const tag = yield* sync.collectionTag(caller, collection);
+  return yield* conditionalGet(tag);
 });
 
 /** RFC 6266 `Content-Disposition` with an ASCII fallback and the UTF-8 `filename*`. */

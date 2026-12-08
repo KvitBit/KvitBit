@@ -364,8 +364,9 @@ Request and response rules:
 |---|---|
 | Content types | Requests: `application/json`, or `multipart/form-data` on upload endpoints. Responses: `application/json`, or the file's own type on download endpoints. `Accept` is not negotiated. |
 | Status codes | Read 200. Create 201 with `Location` and `ETag`. Action 200 with the updated view. Queued delivery 202. Delete, revoke and archive 204. |
-| `ETag` | Every endpoint whose success value has a `revision` field sets `ETag: "<revision>"` (annotation `Revisioned`, applied by the server's `EntityTagResponse` middleware). Lists and reports carry no `ETag`. |
-| `If-Match` | Required on every endpoint whose core method takes `expectedRevision` (marked "If-Match" in the tables). Missing: `428 PreconditionRequired`. Stale: `412 PreconditionFailed{currentRevision}`. `If-None-Match` is not supported in v1. |
+| `ETag` | Every endpoint whose success value has a `revision` field sets `ETag: "<revision>"` (annotation `Revisioned`, applied by the server's `EntityTagResponse` middleware). Lists named in section 3.5 with `If-None-Match` and the change feed carry an opaque collection tag instead (`"42"`, `"42.20261208"`; compare only for equality, never send it in `If-Match`); other lists and reports carry no `ETag`. |
+| `If-Match` | Required on every endpoint whose core method takes `expectedRevision` (marked "If-Match" in the tables). Missing: `428 PreconditionRequired`. Stale: `412 PreconditionFailed{currentRevision}`. |
+| `If-None-Match` | Conditional GET on the endpoints marked "If-None-Match": the unread-count poll, the four collection lists (`contacts.search`, `priceList.list`, `expenses.list`, `documents.list`) and `sync.changes`. Weak comparison, comma lists and `*` (RFC 9110 13.1.2). A match is `304` with no body and the same `ETag`, `Cache-Control: private, no-cache` and `Vary: authorization, cookie` as the 200. The lists read the header from the request without declaring it, so their typed client signatures stay unchanged, and answer 304 as the typed failure `NotModified`; the unread count keeps its `void` success variant. A list's tag is read before its body, so a write that lands in between only costs a refetch. |
 | `Idempotency-Key` | Accepted on every endpoint whose core method takes `RequestOptions` (marked "Idem" in the tables), optional but strongly recommended; ui-port always sends one, minted per user intent and reused on retry (AG-UI-1). Ignored elsewhere. A replay returns the stored result with `Idempotent-Replayed: true` (needs core gap G1). Same key with a different payload: `409 Conflict{idempotency_mismatch}`. Keys live 24 hours, scoped to the Workspace (or user for account endpoints). |
 | Pagination | Paged lists take `cursor`, `limit` and flat filter params decoded by one schema per list, and return `Page<A>` = `{ items, nextCursor: string | null }`. The cursor is opaque and bound to a hash of the filters; reusing it with other filters gives `422 Invalid{page.cursor_mismatch}`. Order is fixed per list in v1 (documents: `issuedOn` desc then id desc; expenses: `receivedOn` desc then id desc; contacts: name asc then id asc). Bounded collections (price list, templates, series, bank accounts, members, invitations, API Keys, connected apps, my Workspaces) return plain arrays. |
 | Money and dates | Decimal strings, `IsoDate`, ISO-8601 instants (UTC), as in the core schemas. |
@@ -904,7 +905,7 @@ Rules for the edge-owned administration endpoints:
 
 | Group | Endpoint | Method and path | Core method | Headers | Success | Errors |
 |---|---|---|---|---|---|---|
-| `contacts` | `search` | `GET {ws}/contacts?text&role&cursor&limit` | `Contacts.search` | | `Page<ContactView>` | `Invalid` |
+| `contacts` | `search` | `GET {ws}/contacts?text&role&cursor&limit` | `Contacts.search` | If-None-Match | `Page<ContactView>` (collection tag) or 304 | `Invalid` |
 | `contacts` | `get` | `GET {ws}/contacts/{contactId}` | `Contacts.get` | | `ContactView` (ETag) | |
 | `contacts` | `create` | `POST {ws}/contacts` | `Contacts.save` (no id) | Idem | 201 `ContactView` | `Invalid`, `Conflict{duplicate}` |
 | `contacts` | `update` | `PUT {ws}/contacts/{contactId}` | `Contacts.save` (id, expectedRevision) | If-Match | `ContactView` (ETag) | `Invalid`, `Conflict` |
@@ -920,11 +921,11 @@ Rules for the edge-owned administration endpoints:
 | `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
 | `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
 | `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
-| `priceList` | `list` | `GET {ws}/price-list-items?text&includeArchived` | `PriceList.list` | | `PriceListItemView[]` | |
+| `priceList` | `list` | `GET {ws}/price-list-items?text&includeArchived` | `PriceList.list` | If-None-Match | `PriceListItemView[]` (collection tag) or 304 | |
 | `priceList` | `create` | `POST {ws}/price-list-items` | `PriceList.save` (no id) | Idem | 201 `PriceListItemView` | `Invalid` |
 | `priceList` | `update` | `PUT {ws}/price-list-items/{itemId}` | `PriceList.save` (id, expectedRevision) | If-Match | `PriceListItemView` (ETag) | `Invalid`, `Conflict` |
 | `priceList` | `archive` | `POST {ws}/price-list-items/{itemId}/archive` | `PriceList.archive` | | 204 | |
-| `documents` | `list` | `GET {ws}/documents?<DocumentQuery>&cursor&limit` | `Documents.list` | | `Page<DocumentSummary>` | `Invalid` |
+| `documents` | `list` | `GET {ws}/documents?<DocumentQuery>&cursor&limit` | `Documents.list` | If-None-Match | `Page<DocumentSummary>` (collection tag with the Prague date) or 304 | `Invalid` |
 | `documents` | `preview` | `POST {ws}/documents/preview` | `Documents.preview` | | `DocumentView` | `Invalid`, `Unavailable` |
 | `documents` | `createDraft` | `POST {ws}/documents` | `Documents.createDraft` | Idem | 201 `DocumentView` | `Invalid`, `Unavailable` |
 | `documents` | `issueFromInput` | `POST {ws}/documents/issue` | `Documents.issue(caller, { input })` | Idem | 201 `DocumentView` | core errors |
@@ -947,7 +948,7 @@ Rules for the edge-owned administration endpoints:
 | `payments` | `remove` | `POST {ws}/payments/{paymentId}/remove` | `Payments.remove` | | 204 | `Conflict{illegal_transition}` |
 | `payments` | `listForDocument` | `GET {ws}/documents/{documentId}/payments` | `Payments.listFor({ document })` | | `PaymentView[]` | |
 | `payments` | `listForExpense` | `GET {ws}/expenses/{expenseId}/payments` | `Payments.listFor({ expense })` | | `PaymentView[]` | |
-| `expenses` | `list` | `GET {ws}/expenses?<ExpenseQuery>&cursor&limit` | `Expenses.list` | | `Page<ExpenseSummary>` | `Invalid` |
+| `expenses` | `list` | `GET {ws}/expenses?<ExpenseQuery>&cursor&limit` | `Expenses.list` | If-None-Match | `Page<ExpenseSummary>` (collection tag) or 304 | `Invalid` |
 | `expenses` | `record` | `POST {ws}/expenses` | `Expenses.record` | Idem | 201 `ExpenseView` | `Invalid`, `Unavailable` |
 | `expenses` | `get` | `GET {ws}/expenses/{expenseId}` | `Expenses.get` | | `ExpenseView` (ETag) | |
 | `expenses` | `edit` | `PATCH {ws}/expenses/{expenseId}` | `Expenses.edit` | If-Match | `ExpenseView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
@@ -1200,6 +1201,14 @@ const ContactDefaults = Schema.Struct({
   reminderPolicy: Schema.optional(ReminderPolicy),                    // absent behaves as { mode: "inherit" }
 })
 ```
+
+#### 3.5.5 Sync
+
+| Group | Endpoint | Method and path | Core method | Headers | Success | Errors |
+|---|---|---|---|---|---|---|
+| `sync` | `changes` | `GET {ws}/changes?cursor&collection*&limit` | `Sync.changes` (core-ports 4.11) | If-None-Match | `ChangeFeedPage` (ETag = `"<tag>"`) or 304 | `Invalid{page.cursor_mismatch}`, `Forbidden` |
+
+`collection` repeats (`?collection=contacts&collection=documents`); absent means every collection the credential can read. `limit` is 0 to 100 (default 50); `limit=0` returns only the head cursor, so a client bootstraps by reading it, fetching full lists, then following the feed from it (replaying a change it already has is harmless). Entries are references; clients fetch each upserted entity with the module's `get` (price list items have none: refetch `priceList.list` with its tag), and a 404 there means a later tombstone is coming. `nextCursor` is bound to the page's collection set: changing the set, or a cursor the log does not know (malformed, ahead of it, a restored database), is `422 Invalid{page.cursor_mismatch}`, and the client rehydrates. The cursor is validated before any 304. MCP has no tool for the feed (channel policy in `mcpDiscovery.ts`).
 
 ### 3.6 Core coverage
 

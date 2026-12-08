@@ -1,4 +1,4 @@
-/** `sync` group handlers (http-mcp-contracts 3.5.10): the Workspace change feed. */
+/** `sync` group handlers (http-mcp-contracts 3.5.5): the Workspace change feed. */
 
 import { Api, RequestCaller } from "@kvitbit/api-contract";
 import { Sync } from "@kvitbit/domain/contract";

@@ -2,12 +2,18 @@ import { RequestCaller } from "@kvitbit/api-contract";
 /** `priceList` group handlers (http-mcp-contracts 3.5.4): one PriceList method per endpoint. */
 
 import { API_PREFIX, Api } from "@kvitbit/api-contract";
-import { PriceList, PriceListItemInput } from "@kvitbit/domain/contract";
+import { PriceList, PriceListItemInput, Sync } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
-import { compact, requestOptions, setLocation, withRevision } from "../conventions";
+import {
+  compact,
+  conditionalList,
+  requestOptions,
+  setLocation,
+  withRevision,
+} from "../conventions";
 import { jsonizePriceListItem } from "./records/json";
 
 export const PriceListGroupLive = HttpApiBuilder.group(
@@ -15,10 +21,14 @@ export const PriceListGroupLive = HttpApiBuilder.group(
   "priceList",
   Effect.fnUntraced(function* (handlers) {
     const priceList = yield* PriceList;
+    const sync = yield* Sync;
     return handlers
       .handle("list", ({ query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          Effect.map(priceList.list(caller, compact(query)), Arr.map(jsonizePriceListItem)),
+          Effect.andThen(
+            conditionalList(sync, caller, "priceListItems"),
+            Effect.map(priceList.list(caller, compact(query)), Arr.map(jsonizePriceListItem)),
+          ),
         ),
       )
       .handle("create", ({ params, headers, payload }) =>

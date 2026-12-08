@@ -1,12 +1,13 @@
 /** `documents` group handlers (http-mcp-contracts 3.4 & 3.5.4): one Documents method per endpoint. */
 
 import { API_PREFIX, Api, RequestCaller } from "@kvitbit/api-contract";
-import { type DocumentKind, Documents, type WorkspaceId } from "@kvitbit/domain/contract";
+import { type DocumentKind, Documents, Sync, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Analytics } from "../../runtime/analytics";
 import {
   compact,
+  conditionalList,
   downloadResponse,
   requestOptions,
   requestWasReplayed,
@@ -21,6 +22,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const documents = yield* Documents;
     const analytics = yield* Analytics;
+    const sync = yield* Sync;
     const captureDocument = makeCaptureDocument(analytics);
     const captureDraftSaved = makeCaptureDraftSaved(analytics);
     return handlers
@@ -28,6 +30,7 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         "list",
         Effect.fnUntraced(function* ({ query }) {
           const caller = yield* RequestCaller;
+          yield* conditionalList(sync, caller, "documents");
           return yield* Effect.map(documents.list(caller, compact(query)), jsonizeDocumentPage);
         }),
       )
