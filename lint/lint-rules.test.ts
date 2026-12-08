@@ -732,6 +732,47 @@ const localFirstGuardCases = [
     rules: ["noRestrictedImports"],
   },
   {
+    file: "apps/web/src/page/local-root-import-invalid.ts",
+    source: 'export { LocalLive } from "../local";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/local-coordination-import-invalid.ts",
+    source: 'export { lockName } from "../local/coordination";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/webmcp/local-nested-import-invalid.ts",
+    source: 'export { keyValue } from "../../local/key-value";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/ui/local-dot-import-invalid.ts",
+    source: 'export { remote } from "./local/remote";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/app/local-import-invalid.ts",
+    source: 'export { remote } from "../local/remote";',
+    rules: ["noRestrictedImports"],
+  },
+  {
+    file: "apps/web/src/page/local-prefix-valid.ts",
+    source: 'export { notes } from "../localization";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/page/ui-port-local-valid.ts",
+    source:
+      'export { KeyValue, LocalClock, LocalRemote } from "@kvitbit/ui-port/local";\nexport { memory } from "@kvitbit/ui-port/local/memory";',
+    rules: [],
+  },
+  {
+    file: "apps/web/src/local/index-local-valid.ts",
+    source: 'export { LocalLive } from "../local/idb/persistence";',
+    rules: [],
+  },
+  {
     file: "apps/web/src/page/shell-commands-import-invalid.ts",
     source: 'export { RunShell } from "../../app/shell-commands";',
     rules: ["noRestrictedImports"],
@@ -881,8 +922,28 @@ const localFirstGuardCases = [
     rules: Arr.replicate("no-transport-lookup", 3),
   },
   {
+    file: "apps/web/src/page/key-value-lookup-invalid.ts",
+    source: `${effectImport}\nexport const store = Effect.gen(function* () {\n  return yield* KeyValue;\n});`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/ui/local-clock-lookup-invalid.ts",
+    source: `${effectImport}\nexport const clock = Effect.serviceOption(LocalClock);`,
+    rules: ["no-transport-lookup"],
+  },
+  {
+    file: "apps/web/src/app/session-lookup-valid.ts",
+    source: `${effectImport}\nexport const session = Effect.serviceOption(LocalSession);`,
+    rules: [],
+  },
+  {
     file: "packages/ui-port/src/local/port-lookup-valid.ts",
     source: `${effectImport}\nexport const remote = Effect.gen(function* () {\n  return yield* LocalRemote;\n});`,
+    rules: [],
+  },
+  {
+    file: "packages/ui-port/src/local/key-value-lookup-valid.ts",
+    source: `${effectImport}\nexport const store = Effect.gen(function* () {\n  return yield* KeyValue;\n});`,
     rules: [],
   },
   {

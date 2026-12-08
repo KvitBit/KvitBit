@@ -18,6 +18,8 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { readBrowser } from "./browser";
+
 /** The `navigator.locks.request` overload the drainer uses. */
 export interface LockRequester {
   readonly request: (
@@ -39,7 +41,10 @@ export interface ConnectivityTarget {
   readonly removeEventListener: (type: "online", listener: () => void) => void;
 }
 
-/** The browser objects coordination uses; tests pass fakes. */
+/**
+ * The browser objects coordination uses; tests pass fakes. Each may throw when read, so `make`
+ * reads them through `readBrowser`: a throw means the capability is absent.
+ */
 export interface CoordinationEnvironment {
   readonly locks: LockRequester | undefined;
   readonly channel: (() => NoticeChannel) | undefined;
@@ -49,17 +54,25 @@ export interface CoordinationEnvironment {
 
 export const NOTICE_CHANNEL = "kvitbit-web:store-notices";
 
-export const browserCoordinationEnvironment = (): CoordinationEnvironment => {
-  const navigator: Navigator | undefined = globalThis.navigator;
-  const Channel: typeof BroadcastChannel | undefined = globalThis.BroadcastChannel;
-  const target: ConnectivityTarget | undefined = globalThis.window;
-  return {
-    locks: navigator?.locks,
-    channel: Channel === undefined ? undefined : () => new Channel(NOTICE_CHANNEL),
-    onLine: () => navigator?.onLine ?? true,
-    connectivity: target,
-  };
-};
+/** The browser's own objects, read on each access (getters), so a throw reaches `readBrowser`. */
+export const browserCoordinationEnvironment = (): CoordinationEnvironment => ({
+  get locks() {
+    const navigator: Navigator | undefined = globalThis.navigator;
+    return navigator?.locks;
+  },
+  get channel() {
+    const Channel: typeof BroadcastChannel | undefined = globalThis.BroadcastChannel;
+    return Channel === undefined ? undefined : () => new Channel(NOTICE_CHANNEL);
+  },
+  onLine: () => {
+    const navigator: Navigator | undefined = globalThis.navigator;
+    return navigator?.onLine ?? true;
+  },
+  get connectivity() {
+    const target: ConnectivityTarget | undefined = globalThis.window;
+    return target;
+  },
+});
 
 const StoreNoticeSchema = Schema.Struct({
   database: Schema.String,
@@ -168,12 +181,19 @@ const reconnectsFrom = (target: ConnectivityTarget): Stream.Stream<void> =>
 const make = Effect.fn("LocalCoordination.browser")(function* (
   environment: CoordinationEnvironment,
 ) {
-  const notices = yield* noticeBoard(environment.channel);
+  // A throwing Web Locks or BroadcastChannel degrades to the missing-capability path.
+  const locks = yield* readBrowser(() => environment.locks);
+  const channel = yield* readBrowser(() => environment.channel);
+  const connectivity = yield* readBrowser(() => environment.connectivity);
+  const notices = yield* noticeBoard(channel);
   const coordination: LocalCoordinationShape = {
-    ...locking(environment.locks),
+    ...locking(locks),
     ...notices,
-    online: Effect.sync(environment.onLine),
-    reconnects: reconnectsOf(environment.connectivity),
+    online: Effect.map(
+      readBrowser(() => environment.onLine()),
+      (online) => online ?? true,
+    ),
+    reconnects: reconnectsOf(connectivity),
   };
   return coordination;
 });
@@ -189,16 +209,16 @@ const locking = (
 const noticeBoard = Effect.fn("LocalCoordination.notices")(function* (
   open: (() => NoticeChannel) | undefined,
 ) {
-  if (open === undefined) {
+  const opened =
+    open === undefined ? Option.none<NoticeChannel>() : yield* Effect.option(openChannel(open));
+  if (Option.isNone(opened)) {
     const silent: Pick<LocalCoordinationShape, "notify" | "notices"> = {
       notify: () => Effect.void,
       notices: Stream.empty,
     };
     return silent;
   }
-  const channel = yield* Effect.acquireRelease(Effect.sync(open), (opened) =>
-    Effect.sync(() => opened.close()),
-  );
+  const channel = opened.value;
   const board: Pick<LocalCoordinationShape, "notify" | "notices"> = {
     notify: (notice) =>
       Effect.ignore(Effect.try({ try: () => channel.postMessage(notice), catch: () => "closed" })),
@@ -206,6 +226,12 @@ const noticeBoard = Effect.fn("LocalCoordination.notices")(function* (
   };
   return board;
 });
+
+/** A constructor that throws (BroadcastChannel refused by the browser) leaves the tab silent. */
+const openChannel = (open: () => NoticeChannel) =>
+  Effect.acquireRelease(Effect.try({ try: open, catch: () => "unavailable" }), (channel) =>
+    Effect.sync(() => channel.close()),
+  );
 
 const reconnectsOf = (target: ConnectivityTarget | undefined): Stream.Stream<void> =>
   target === undefined ? Stream.empty : reconnectsFrom(target);

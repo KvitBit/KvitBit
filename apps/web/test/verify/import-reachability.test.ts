@@ -23,7 +23,8 @@ const { dirname, extname, join, relative, resolve, sep } = Path.Path.pipe(
 const CHECKOUT = resolve(import.meta.dirname, "../../../..");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/reachability");
 
-const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local/idb"];
+// The whole web adapter directory is the sink: IndexedDB, Web Locks, KeyValue, coordination and remote.
+const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local"];
 // Shell commands require the session; pages, UI and WebMCP reach data through LocalStore.
 const CHECKS = [
   {
