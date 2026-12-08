@@ -257,6 +257,7 @@ export const settings = {
   "account.security.thisDevice": "Toto zařízení",
   "account.security.revokeSession": "Odhlásit",
   "account.security.lastActive": "Naposledy aktivní {date}",
+  "account.security.mobileApp": "Aplikace Kvitbit",
 
   "account.danger.title": "Smazat účet",
   "account.danger.body":

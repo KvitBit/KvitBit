@@ -264,6 +264,7 @@ export const settings = {
   "account.security.thisDevice": "Цей пристрій",
   "account.security.revokeSession": "Вийти",
   "account.security.lastActive": "Остання активність: {date}",
+  "account.security.mobileApp": "Застосунок Kvitbit",
 
   "account.danger.title": "Видалити обліковий запис",
   "account.danger.body":

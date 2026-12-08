@@ -3,14 +3,13 @@ import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { KeyRound, LogOut, MonitorSmartphone, ShieldAlert, Trash2 } from "lucide-react-native";
+import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react-native";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
-  Badge,
   Banner,
   Button,
   Card,
@@ -28,11 +27,12 @@ import {
   TextField,
   useWindowSizeClass,
 } from "../../ui";
-import type { AuthClient, PasskeyView, SessionView } from "../auth/auth-port";
+import type { AuthClient, PasskeyView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
 import { forkFeatureEffect } from "../ui-effect";
 import { useAccountForms } from "./account-forms";
+import { AccountSessions } from "./account-sessions";
 import type { AccountTab } from "./account-tab";
 
 export function AccountScreen(props: {
@@ -74,7 +74,13 @@ export function AccountScreen(props: {
         <PasswordSection form={password} busy={busy} />
       </>
     ),
-    sessions: <AccountSessions form={sessions} busy={busy} />,
+    sessions: (
+      <AccountSessions
+        sessions={sessions.sessions}
+        busy={busy}
+        onRevoke={sessions.handleRevokeSession}
+      />
+    ),
     notifications: <NotificationPreferences />,
     danger: <AccountDanger form={danger} busy={busy} />,
   };
@@ -433,91 +439,6 @@ function PasswordSection({
         />
       </Card>
     </Section>
-  );
-}
-
-function AccountSessions({
-  form,
-  busy,
-}: {
-  readonly form: ReturnType<typeof useAccountForms>["sessions"];
-  readonly busy: boolean;
-}) {
-  const { t } = useI18n();
-  const { sessions, handleRevokeSession } = form;
-  return (
-    <Section
-      title={t("account.security.sessions")}
-      action={
-        <Button
-          kind="text"
-          label={t("account.security.signOutOthers")}
-          onPress={() => handleRevokeSession("others")}
-          disabled={busy}
-          testID="sessions-revoke-others"
-        />
-      }
-    >
-      <Card>
-        <SessionList sessions={sessions} busy={busy} onRevoke={handleRevokeSession} />
-      </Card>
-    </Section>
-  );
-}
-
-function SessionList({
-  sessions,
-  busy,
-  onRevoke,
-}: {
-  readonly sessions: ReadonlyArray<SessionView> | null;
-  readonly busy: boolean;
-  readonly onRevoke: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  if (sessions === null) return <Loading />;
-  if (sessions.length === 0) return <EmptyState title={t("common.state.empty")} />;
-  return Arr.map(sessions, (s) => <SessionRow key={s.id} s={s} busy={busy} onRevoke={onRevoke} />);
-}
-
-function SessionRow({
-  s,
-  busy,
-  onRevoke,
-}: {
-  readonly s: SessionView;
-  readonly busy: boolean;
-  readonly onRevoke: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <View className="gap-1">
-      <ListRow
-        leading={MonitorSmartphone}
-        title={s.userAgent ?? t("common.state.unknown")}
-        subtitle={Arr.join(
-          Arr.filter(
-            [s.ipAddress, Str.slice(0, 10)(s.createdAt)],
-            (part): part is string => part !== null && part !== "",
-          ),
-          " · ",
-        )}
-        badge={
-          s.current ? <Badge tone="info" label={t("account.security.thisDevice")} /> : undefined
-        }
-      />
-      {!s.current && (
-        <View className="flex-row justify-end gap-2">
-          <Button
-            kind="text"
-            label={t("account.security.revokeSession")}
-            onPress={() => onRevoke(s.id)}
-            disabled={busy}
-            testID={`session-revoke-${s.id}`}
-          />
-        </View>
-      )}
-    </View>
   );
 }
 
