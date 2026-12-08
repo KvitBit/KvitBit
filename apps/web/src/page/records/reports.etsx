@@ -1,9 +1,9 @@
-import { UiSchema, View } from "@effect/ui";
+import { Command, UiSchema, View } from "@effect/ui";
 /**
  * Reports Suite screen (Screen 17, route `Reports`).
  * Tabs: Revenue, Expenses, Cashflow, Receivables, VAT Summary (+ non-VAT payer turnover threshold
  * hint), period selector, group-by switch, bar charts & tabular summary tables, Export
- * dialog (CSV / PDF).
+ * dialog (CSV / PDF), and the EPO tax export panel (tax-export.etsx).
  */
 import {
   DocumentId,
@@ -82,6 +82,7 @@ import {
   type RevenueReportRecord,
   type VatSummaryReportRecord,
 } from "./shared.etsx";
+import * as TaxExport from "./tax-export.etsx";
 
 export const Route = RouteCases.Reports;
 export type Route = typeof Route.Type;
@@ -211,6 +212,7 @@ export const Model = Schema.Struct({
   exportFormat: ExportFormatLiteral,
   exporting: Schema.Boolean,
   exportError: Schema.NullOr(Schema.String),
+  tax: TaxExport.Model,
 });
 export type Model = typeof Model.Type;
 
@@ -234,8 +236,14 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedExport: {},
   CompletedExport: {},
   FailedExport: { failure: Failure },
+  Tax: { message: TaxExport.Message },
 });
 export type Message = typeof Message.Type;
+
+const liftTax = (commands: ReadonlyArray<PageCommand<TaxExport.Message>> | undefined) =>
+  Arr.map(commands ?? [], (command) =>
+    Command.map(command, (message): Message => Message.Tax({ message })),
+  );
 
 const loadReportCommand = (
   workspaceId: string,
@@ -318,6 +326,7 @@ export const init: {
 } = Fn.dual(2, (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const data = Remote.load<ReportDataRecord>(Remote.idle);
   const wsId = ctx.workspace?.id;
+  const tax = TaxExport.init(ctx);
   return {
     model: {
       route,
@@ -330,11 +339,14 @@ export const init: {
       exportFormat: "csv",
       exporting: false,
       exportError: null,
+      tax: tax.model,
     },
-    commands:
-      wsId === undefined
+    commands: [
+      ...(wsId === undefined
         ? []
-        : [loadReportCommand(wsId, route.report, route.period, "month", Remote.seqOf(data))],
+        : [loadReportCommand(wsId, route.report, route.period, "month", Remote.seqOf(data))]),
+      ...liftTax(tax.commands),
+    ],
   };
 });
 
@@ -541,6 +553,15 @@ export const update: {
     FailedExport: ({ failure }) => ({
       model: { ...model, exporting: false, exportError: textOf(tr, failure.text) },
     }),
+
+    Tax: ({ message: taxMessage }) => {
+      const next = TaxExport.update(model.tax, taxMessage, ctx);
+      return {
+        model: { ...model, tax: next.model },
+        commands: liftTax(next.commands),
+        outMessage: next.outMessage,
+      };
+    },
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 });
 
@@ -1448,6 +1469,7 @@ export const view: {
       <Tabs label={tr.t("reports.suite.title")} items={tabItems} selected={route.report} />
       {controls}
       {body}
+      {TaxExport.view(model.tax, ctx, (message) => send(Message.Tax({ message })))}
       {exportModal}
     </Page>
   );

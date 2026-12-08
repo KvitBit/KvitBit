@@ -843,6 +843,16 @@ All reports default to the current month, convert foreign amounts to CZK with th
   2. Small exports download at once. Large ones run in the background and show a "Ready to download" link in the app for 7 days.
 - Outcome: file downloaded.
 
+#### 9.8 Tax filing file (EPO XML)
+
+- Entry: Reports → "Tax exports (EPO XML)" panel.
+- Actor: owner or accountant.
+- Happy path:
+  1. User picks the form (VAT return, control statement, EC sales list, or personal income tax return), the period, the tax office and filing type.
+  2. "Show preview" shows the headline figures and checks. An error, such as a missing DIČ, blocks the download until it is fixed.
+  3. User downloads the XML and loads it in MOJE daně or EPO with "Načíst ze souboru", reviews it there and submits.
+- Outcome: an XML file the user files through the Financial Administration portal.
+
 ### Group 10. Settings and API/MCP
 
 #### 10.1 Edit the Issuing Entity

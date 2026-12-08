@@ -9,6 +9,7 @@ import type {
   EntityKind,
   ExpenseStatus,
   ExportJobView,
+  IncomeExpenseMode,
   InvitationStatus as InvitationStatusSchema,
   Locale,
   PaymentMethod,
@@ -20,7 +21,14 @@ import type {
   ScopeArea,
   ScopeLevel,
   ShareViewEvent,
+  TaxExportWarning,
+  TaxExportWarningCode,
+  TaxFilingType,
+  TaxForm,
+  TaxOfficeCode,
   TaxRegime,
+  TaxSubjectType,
+  TaxSummaryKey,
   ThemeContrast,
   ThemeMode,
   ThemePresetId,
@@ -77,6 +85,14 @@ export interface EnumLabels {
   readonly reportGroupBy: NonNullable<ReportQuery["groupBy"]>;
   readonly exportFormat: "csv" | "pdf";
   readonly exportStatus: ExportJobView["status"];
+  readonly taxForm: TaxForm;
+  readonly taxOffice: TaxOfficeCode;
+  readonly taxSubjectType: TaxSubjectType;
+  readonly taxFilingType: TaxFilingType;
+  readonly incomeExpenseMode: IncomeExpenseMode;
+  readonly taxSummary: TaxSummaryKey;
+  readonly taxWarning: TaxExportWarningCode;
+  readonly taxWarningSeverity: TaxExportWarning["severity"];
   readonly pdfTemplate: PdfTemplate;
   readonly deliveryStatus: DeliveryStatus;
   readonly deliveryPurpose: DeliveryPurpose;
@@ -273,6 +289,87 @@ const ENUM_KEYS: EnumKeys = {
     running: "enum.exportStatus.running",
     ready: "enum.exportStatus.ready",
     failed: "enum.exportStatus.failed",
+  },
+  taxForm: {
+    DPHDP3: "enum.taxForm.DPHDP3",
+    DPHKH1: "enum.taxForm.DPHKH1",
+    DPHSHV: "enum.taxForm.DPHSHV",
+    DPFDP7: "enum.taxForm.DPFDP7",
+  },
+  taxOffice: {
+    "451": "enum.taxOffice.451",
+    "452": "enum.taxOffice.452",
+    "453": "enum.taxOffice.453",
+    "454": "enum.taxOffice.454",
+    "455": "enum.taxOffice.455",
+    "456": "enum.taxOffice.456",
+    "457": "enum.taxOffice.457",
+    "458": "enum.taxOffice.458",
+    "459": "enum.taxOffice.459",
+    "460": "enum.taxOffice.460",
+    "461": "enum.taxOffice.461",
+    "462": "enum.taxOffice.462",
+    "463": "enum.taxOffice.463",
+    "464": "enum.taxOffice.464",
+  },
+  taxSubjectType: {
+    F: "enum.taxSubjectType.F",
+    P: "enum.taxSubjectType.P",
+  },
+  taxFilingType: {
+    B: "enum.taxFilingType.B",
+    O: "enum.taxFilingType.O",
+    D: "enum.taxFilingType.D",
+    E: "enum.taxFilingType.E",
+    N: "enum.taxFilingType.N",
+    R: "enum.taxFilingType.R",
+  },
+  incomeExpenseMode: {
+    flat_80: "enum.incomeExpenseMode.flat_80",
+    flat_60: "enum.incomeExpenseMode.flat_60",
+    flat_40: "enum.incomeExpenseMode.flat_40",
+    flat_30: "enum.incomeExpenseMode.flat_30",
+    actual: "enum.incomeExpenseMode.actual",
+  },
+  taxSummary: {
+    output_vat: "enum.taxSummary.output_vat",
+    input_vat: "enum.taxSummary.input_vat",
+    vat_payable: "enum.taxSummary.vat_payable",
+    excess_deduction: "enum.taxSummary.excess_deduction",
+    kh_a1_rows: "enum.taxSummary.kh_a1_rows",
+    kh_a2_rows: "enum.taxSummary.kh_a2_rows",
+    kh_a4_rows: "enum.taxSummary.kh_a4_rows",
+    kh_a5_base: "enum.taxSummary.kh_a5_base",
+    kh_b1_rows: "enum.taxSummary.kh_b1_rows",
+    kh_b2_rows: "enum.taxSummary.kh_b2_rows",
+    kh_b3_base: "enum.taxSummary.kh_b3_base",
+    sh_rows: "enum.taxSummary.sh_rows",
+    sh_goods: "enum.taxSummary.sh_goods",
+    sh_services: "enum.taxSummary.sh_services",
+    income: "enum.taxSummary.income",
+    expenses: "enum.taxSummary.expenses",
+    tax_base: "enum.taxSummary.tax_base",
+    tax_base_rounded: "enum.taxSummary.tax_base_rounded",
+    tax: "enum.taxSummary.tax",
+    tax_after_credits: "enum.taxSummary.tax_after_credits",
+  },
+  taxWarning: {
+    missing_taxpayer_dic: "enum.taxWarning.missing_taxpayer_dic",
+    not_vat_payer: "enum.taxWarning.not_vat_payer",
+    missing_counterparty_dic: "enum.taxWarning.missing_counterparty_dic",
+    reverse_charge_code_assumed: "enum.taxWarning.reverse_charge_code_assumed",
+    missing_supplier_document_number: "enum.taxWarning.missing_supplier_document_number",
+    missing_eu_vat_id: "enum.taxWarning.missing_eu_vat_id",
+    dpfo_year_unsupported: "enum.taxWarning.dpfo_year_unsupported",
+    dpfo_accrual_basis: "enum.taxWarning.dpfo_accrual_basis",
+    flat_rate_cap_applied: "enum.taxWarning.flat_rate_cap_applied",
+    incomplete_expenses: "enum.taxWarning.incomplete_expenses",
+    no_activity: "enum.taxWarning.no_activity",
+  },
+  taxWarningSeverity: {
+    error: "enum.taxWarningSeverity.error",
+    warning: "enum.taxWarningSeverity.warning",
+    info: "enum.taxWarningSeverity.info",
   },
   pdfTemplate: {
     classic: "enum.pdfTemplate.classic",

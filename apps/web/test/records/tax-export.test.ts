@@ -1,0 +1,247 @@
+import { describe, expect, test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { CurrencyCode, IsoDate, type TaxExportView } from "@kvitbit/domain/contract";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
+import * as Effect from "effect/Effect";
+
+import type { PageContext } from "../../src/app/page";
+import * as Reports from "../../src/page/records/reports.etsx";
+import * as TaxExport from "../../src/page/records/tax-export.etsx";
+import { ctxFor, renderPath, WS } from "../support";
+
+const DISABLED_DOWNLOAD = /<button[^>]*disabled[^>]*>[\s\S]*?Stáhnout XML/;
+
+const route: Reports.Route = { _tag: "Reports", ws: WS, report: "vat_summary", period: "2026" };
+const ctxAt = (today: string, locale: "cs" | "en" = "en") => ctxFor({ route, today, locale });
+
+const step = (model: TaxExport.Model, message: TaxExport.Message, ctx: PageContext) =>
+  TaxExport.update(model, message, ctx);
+
+const run = (
+  ctx: PageContext,
+  messages: ReadonlyArray<TaxExport.Message>,
+  model = TaxExport.init(ctx).model,
+) => Arr.reduce(messages, model, (current, message) => step(current, message, ctx).model);
+
+const VIEW: TaxExportView = {
+  form: "DPHDP3",
+  period: {
+    year: 2026,
+    month: 11,
+    quarter: null,
+    from: IsoDate.make("2026-11-01"),
+    to: IsoDate.make("2026-11-30"),
+  },
+  filename: "DPHDP3-2026-11.xml",
+  summary: [
+    {
+      key: "output_vat",
+      amount: { amount: BigDecimal.fromStringUnsafe("2100"), currency: CurrencyCode.make("CZK") },
+    },
+    { key: "kh_a4_rows", count: 3 },
+  ],
+  warnings: [{ code: "no_activity", severity: "info" }],
+  blocked: false,
+};
+
+const BLOCKED: TaxExportView = {
+  ...VIEW,
+  warnings: [
+    { code: "missing_taxpayer_dic", severity: "error" },
+    { code: "missing_counterparty_dic", severity: "warning", subject: "FV-2026-0042", count: 2 },
+  ],
+  blocked: true,
+};
+
+const render = async (model: TaxExport.Model, ctx: PageContext): Promise<string> => {
+  const panel = Html.component({
+    name: "TaxExportFixture",
+    model: TaxExport.Model,
+    message: TaxExport.Message,
+  }).make({
+    init: () => model,
+    update: ($) => $.model,
+    view: (h, current) => {
+      const send = createSend<TaxExport.Message>(Symbol("test"));
+      return renderActions(h, TaxExport.view(current, ctx, send));
+    },
+  });
+  const { html } = await Effect.runPromise(HtmlServer.renderToHtml(panel, {}));
+  return html;
+};
+
+const withOffice = [
+  TaxExport.Message.ChangedOffice({ office: "451" }),
+] satisfies ReadonlyArray<TaxExport.Message>;
+
+describe("tax export panel", () => {
+  test("defaults to the previous month, the previous year and řádné, and restores choices", () => {
+    const ctx = ctxAt("2026-02-15");
+    const { model, commands } = TaxExport.init(ctx);
+    expect(model).toMatchObject({
+      form: "DPHDP3",
+      cadence: "month",
+      vatPeriod: "2026-01",
+      incomeYear: 2025,
+      office: null,
+      filingType: "B",
+      subjectType: "F",
+    });
+    expect(commands?.length).toBe(1);
+
+    const quarterly = step(model, TaxExport.Message.ChangedCadence({ cadence: "quarter" }), ctx);
+    expect(quarterly.model.vatPeriod).toBe("2025-Q4");
+
+    const restored = step(
+      model,
+      TaxExport.Message.RestoredPrefs({
+        prefs: { office: "461", workplace: "2901", subjectType: "P" },
+      }),
+      ctx,
+    ).model;
+    expect(restored).toMatchObject({ office: "461", workplace: "2901", subjectType: "P" });
+
+    const chosen = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.RestoredPrefs({
+        prefs: { office: "461", workplace: "2901", subjectType: "P" },
+      }),
+    ]);
+    expect(chosen.office).toBe("451");
+    expect(chosen.workplace).toBe("");
+  });
+
+  test("an incomplete query shows field errors instead of requesting", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const missing = step(TaxExport.init(ctx).model, TaxExport.Message.SubmittedPreview(), ctx);
+    expect(missing.model.showErrors).toBe(true);
+    expect(missing.commands ?? []).toEqual([]);
+    const html = await render(missing.model, ctx);
+    expect(html).toContain("Choose a tax office.");
+
+    const workplace = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.ChangedWorkplace({ workplace: "29a" }),
+    ]);
+    const rejected = step(workplace, TaxExport.Message.SubmittedPreview(), ctx);
+    expect(rejected.commands ?? []).toEqual([]);
+    expect(await render(rejected.model, ctx)).toContain("Enter four digits.");
+  });
+
+  test("the preview query follows the form: VAT period and taxpayer type, or year and expenses", () => {
+    const ctx = ctxAt("2026-12-08");
+    const vat = step(
+      run(ctx, [...withOffice, TaxExport.Message.ChangedWorkplace({ workplace: " 2001 " })]),
+      TaxExport.Message.SubmittedPreview(),
+      ctx,
+    );
+    expect(vat.commands?.length).toBe(1);
+    expect(vat.model.preview._tag).toBe("Loading");
+    expect(vat.model.previewKey).toBe(
+      "DPHDP3?year=2026&month=11&office=451&workplace=2001&subjectType=F&filingType=B",
+    );
+
+    const kh = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.ChangedForm({ form: "DPHKH1" }),
+      TaxExport.Message.ChangedCadence({ cadence: "quarter" }),
+      TaxExport.Message.ChangedFilingType({ filingType: "N" }),
+      TaxExport.Message.SubmittedPreview(),
+    ]);
+    expect(kh.previewKey).toBe("DPHKH1?year=2026&quarter=3&office=451&subjectType=F&filingType=N");
+
+    const sh = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHSHV" })], kh);
+    expect(sh.filingType).toBe("R");
+
+    const dpfo = run(ctx, [
+      ...withOffice,
+      TaxExport.Message.ChangedForm({ form: "DPFDP7" }),
+      TaxExport.Message.ChangedExpenseMode({ expenseMode: "actual" }),
+      TaxExport.Message.SubmittedPreview(),
+    ]);
+    expect(dpfo.previewKey).toBe("DPFDP7?year=2025&office=451&filingType=B&expenseMode=actual");
+  });
+
+  test("a blocked preview explains why and never downloads", async () => {
+    const ctx = ctxAt("2026-12-08", "cs");
+    const submitted = run(ctx, [...withOffice, TaxExport.Message.SubmittedPreview()]);
+    const loaded = step(
+      submitted,
+      TaxExport.Message.LoadedPreview({ seq: 1, result: BLOCKED }),
+      ctx,
+    ).model;
+    const download = step(loaded, TaxExport.Message.RequestedDownload(), ctx);
+    expect(download.commands ?? []).toEqual([]);
+    expect(download.model.downloading).toBe(false);
+
+    const html = await render(loaded, ctx);
+    expect(html).toContain("Firma nemá vyplněné DIČ.");
+    expect(html).toContain("Doklad nad 10 000 Kč nemá DIČ protistrany.");
+    expect(html).toContain("FV-2026-0042");
+    expect(html).toContain("Počet: 2");
+    expect(html).toContain("Soubor nejde stáhnout");
+    expect(html).toMatch(DISABLED_DOWNLOAD);
+  });
+
+  test("a clean preview downloads the previewed file and a settings change hides it", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const submitted = run(ctx, [...withOffice, TaxExport.Message.SubmittedPreview()]);
+    const stale = step(
+      submitted,
+      TaxExport.Message.LoadedPreview({ seq: 99, result: VIEW }),
+      ctx,
+    ).model;
+    expect(stale.preview._tag).toBe("Loading");
+
+    const loaded = step(
+      submitted,
+      TaxExport.Message.LoadedPreview({ seq: 1, result: VIEW }),
+      ctx,
+    ).model;
+    const html = await render(loaded, ctx);
+    expect(html).toContain("Output VAT");
+    expect(html).toContain("Rows: 3");
+    expect(html).toContain("There is nothing to report for this period.");
+    expect(html).toContain("DPHDP3-2026-11.xml");
+    expect(html).toContain('href="https://mojedane.gov.cz"');
+
+    const downloading = step(loaded, TaxExport.Message.RequestedDownload(), ctx);
+    expect(downloading.model.downloading).toBe(true);
+    expect(downloading.commands?.length).toBe(1);
+    const repeat = step(downloading.model, TaxExport.Message.RequestedDownload(), ctx);
+    expect(repeat.commands ?? []).toEqual([]);
+    const done = step(downloading.model, TaxExport.Message.CompletedDownload(), ctx);
+    expect(done.model.downloading).toBe(false);
+    expect(done.outMessage?._tag).toBe("Toast");
+
+    const changed = step(
+      loaded,
+      TaxExport.Message.ChangedSubjectType({ subjectType: "P" }),
+      ctx,
+    ).model;
+    expect(step(changed, TaxExport.Message.RequestedDownload(), ctx).commands ?? []).toEqual([]);
+    const changedHtml = await render(changed, ctx);
+    expect(changedHtml).not.toContain("DPHDP3-2026-11.xml");
+    expect(changedHtml).toContain("The settings changed. Show a new preview.");
+  });
+
+  test("the Reports page embeds the panel and routes its messages", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const page = Reports.init(route, ctx);
+    expect(page.model.tax.office).toBeNull();
+    const next = Reports.update(
+      page.model,
+      Reports.Message.Tax({ message: TaxExport.Message.ChangedOffice({ office: "464" }) }),
+      ctx,
+    );
+    expect(next.model.tax.office).toBe("464");
+
+    const cs = await renderPath(`/w/${WS}/reports/vat-summary?period=2026`, { locale: "cs" });
+    expect(cs.html).toContain("Daňová podání (EPO XML)");
+    expect(cs.html).toContain("Finanční úřad pro Kraj Vysočina");
+    const en = await renderPath(`/w/${WS}/reports/revenue?period=2026`, { locale: "en" });
+    expect(en.html).toContain("Tax exports (EPO XML)");
+  });
+});
