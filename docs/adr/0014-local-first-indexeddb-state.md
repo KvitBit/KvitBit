@@ -98,4 +98,4 @@ Existing direct storage callers move to the `KeyValue` port before these rules b
 
 - Draft, Contact, and settings edits show a pending state until the server confirms them, and stale or unconfirmed ones need the user.
 - The read-sync contract is a server dependency: the cache ships behind the collection ETags, change feed, and tombstones.
-- The Q9 line in the decision list of `docs/design/user-flows.md` still says other actions require connectivity; this ADR supersedes it. The Expense capture flow described there and in `docs/design/http-mcp-contracts.md` is unchanged.
+- The Q9 line in the decision list of `docs/design/user-flows.md` still says other actions require connectivity, and its capture flow still points to "open question Q9"; this ADR supersedes both. The Expense capture flow described there and in `docs/design/http-mcp-contracts.md` is unchanged.
