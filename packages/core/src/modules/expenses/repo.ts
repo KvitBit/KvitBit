@@ -30,12 +30,14 @@ export const ExpensesTable = defineCollection<ExpenseRow>({
   name: "expenses",
   entity: "Expense",
   schema: ExpenseRow,
+  sync: [{ collection: "expenses", removed: (e) => e.removedAt !== null }],
 });
 
 export const AttachmentsTable = defineCollection<AttachmentRow>({
   name: "attachments",
   entity: "Attachment",
   schema: AttachmentRow,
+  sync: [{ collection: "expenses", entityId: (a) => a.expenseId }],
   unique: [
     { name: ATTACHMENT_SHA_UNIQUE, scope: "workspace", key: (a) => [a.expenseId, a.sha256] },
   ],
