@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { MCP_RESOURCES } from "@kvitbit/api-contract";
-import { Api } from "@kvitbit/ui-port";
+import * as Transport from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -35,9 +35,9 @@ const publicPage = {
 const run: RunTool = (effect, options) =>
   effect.pipe(
     Effect.provide(
-      Api.layerFetch({
+      Transport.layerFetch({
         baseUrl: "http://test.invalid",
-        credentials: Api.sessionCookie,
+        credentials: Transport.sessionCookie,
         acceptLanguage: () => "cs",
       }),
     ),
@@ -195,9 +195,9 @@ test("calls the typed workspace API and only saves an invoice draft before openi
   const workspaceSlug = DEMO_WORKSPACE.slug;
   const navigations: string[] = [];
   const calls: Array<{ method: string; path: string; body: unknown }> = [];
-  const api = Api.layerFetch({
+  const api = Transport.layerFetch({
     baseUrl: "http://test.invalid",
-    credentials: Api.sessionCookie,
+    credentials: Transport.sessionCookie,
     acceptLanguage: () => "cs",
   });
   const fetchFixture = Object.assign(
