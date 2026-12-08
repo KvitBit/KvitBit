@@ -72,11 +72,14 @@ function SelectTrigger(props: {
       className={fieldBoxVariants({ state: props.open ? "focused" : "idle" })}
       style={props.disabled ? { opacity: 0.5 } : undefined}
     >
-      <View className="flex-row items-center justify-between gap-2">
+      {/* The field box is a row with no padding: this row must grow and pad itself, as
+          TextField's input does, or the chevron hugs the label at the left edge. */}
+      <View className="flex-1 flex-row items-center gap-2 px-4">
         <Text
           variant="bodyMedium"
           color={props.currentLabel === "" ? "onSurfaceVariant" : "onSurface"}
           numberOfLines={1}
+          className="flex-1"
         >
           {props.currentLabel}
         </Text>

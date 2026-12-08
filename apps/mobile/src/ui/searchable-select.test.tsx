@@ -129,6 +129,18 @@ describe("LocaleSelect interaction", () => {
     await root.render(null);
   });
 
+  test("the trigger pads its label and pushes the chevron to the far edge", async () => {
+    await root.render(fruitSelect("banana", []));
+    // The field box has no padding of its own, so the row inside must grow and pad itself.
+    const row = query('[testid="fruit"] > View');
+    const classes = (element: Element | null) =>
+      Str.split(" ")(String(hostProp(element, "className")));
+    expect(classes(row)).toEqual(expect.arrayContaining(["flex-1", "px-4"]));
+    expect(classes(row?.querySelector(":scope > Text") ?? null)).toContain("flex-1");
+    expect(row?.textContent).toBe("Banana");
+    await root.render(null);
+  });
+
   test("a disabled select marks its trigger disabled", async () => {
     await root.render(languageSelect("cs", [], true));
     expect(hostProp(query('[testid="language"]'), "disabled")).toBe(true);
