@@ -3,8 +3,7 @@
   "dialect": "postgres",
   "id": "23dec779-6c6c-42f7-a3b6-9ffabe51c83a",
   "prevIds": [
-    "36172259-a11f-46b9-8d36-27b0c3be73de",
-    "76c03160-6ffa-410b-baa5-a11d8f2bb70c"
+    "65074fbf-c260-4cb2-9af5-b9fc094062eb"
   ],
   "ddl": [
     {
@@ -286,7 +285,11 @@
     {
       "values": [
         "cs",
-        "en"
+        "en",
+        "pl",
+        "sk",
+        "uk",
+        "vi"
       ],
       "name": "locale",
       "entityType": "enums",
