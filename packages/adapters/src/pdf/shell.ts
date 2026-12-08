@@ -21,6 +21,13 @@ export const SANS_FALLBACK =
 export const MONO_FALLBACK = "'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace";
 
 /**
+ * Renders uk and vi wholly in the system faces: per-glyph fallback would mix a brand face's
+ * base letters with fallback diacritics inside one Vietnamese word. `.mono` stays (!important).
+ */
+export const systemFacesFor = (stack: string): string =>
+  `html:lang(uk) .sheet, html:lang(uk) .sheet *, html:lang(vi) .sheet, html:lang(vi) .sheet * { font-family: ${stack}; }`;
+
+/**
  * No network: fonts fall back from the brand faces (used only when installed on the render
  * host) to system faces. Colours are forced in print.
  */

@@ -28,6 +28,7 @@ const TINT_COLOR = /--p-tint: #[0-9A-F]{6};/;
 const EXTERNAL_MARKUP = /<script|<link|(?:src|href)=["']https?:|url\(/;
 const GENERATED_CS = /Podklad pro účetní a daňové přiznání · Vygenerováno 23\. 11\. 2026 14:20/;
 const GENERATED_EN = /Generated 23 Nov 2026 14:20/;
+const SYSTEM_FACES = /html:lang\(vi\) \.sheet \* \{ font-family: [^}]*'DejaVu (Serif|Sans)'/;
 const BRAND_LOCKUP = /data-section="brand"><svg [^>]*viewBox="0.00 0.00 366.01 75.04"/;
 
 const TEMPLATES = ["classic", "modern_minimal"] as const satisfies ReadonlyArray<PdfTemplate>;
@@ -831,4 +832,17 @@ describe("every Locale prints its own title, dates, money, statutory note and FX
         expect(text(html), tpl).toContain(want.fxPair);
       }
     });
+});
+
+describe("Cyrillic and Vietnamese render in the system faces", () => {
+  test("uk and vi pages switch the sheet to the Liberation and DejaVu fallbacks", () => {
+    const pages = [
+      ...Arr.map(both(czkModel(), "vi"), ([, html]) => html),
+      renderReportHtml(reportModel(), "uk"),
+    ];
+    for (const html of pages) {
+      expect(html).toContain("html:lang(uk) .sheet *, html:lang(vi) .sheet,");
+      expect(html).toMatch(SYSTEM_FACES);
+    }
+  });
 });

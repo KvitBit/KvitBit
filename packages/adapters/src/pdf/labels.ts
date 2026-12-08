@@ -20,7 +20,6 @@ export interface Labels {
   readonly orderNumber: string;
   readonly companyId: string;
   readonly vatId: string;
-  readonly euVatId: string;
   readonly number: string;
   readonly draftNumber: string;
   readonly description: string;
@@ -87,7 +86,6 @@ export const LABELS: Localized<Labels> = {
     orderNumber: "Objednávka",
     companyId: "IČO",
     vatId: "DIČ",
-    euVatId: "DIČ",
     number: "č.",
     draftNumber: "Návrh",
     description: "Popis položky",
@@ -173,7 +171,6 @@ export const LABELS: Localized<Labels> = {
     orderNumber: "Purchase order",
     companyId: "Company ID",
     vatId: "VAT ID",
-    euVatId: "VAT ID",
     number: "#",
     draftNumber: "Draft",
     description: "Description",
@@ -252,11 +249,10 @@ export const LABELS: Localized<Labels> = {
     bic: "BIC",
     variableSymbol: "Symbol zmienny",
     orderNumber: "Zamówienie",
-    companyId: "Nr rejestrowy",
-    vatId: "NIP",
-    euVatId: "NIP UE",
+    companyId: "Nr ident. (IČO)",
+    vatId: "NIP (DIČ)",
     number: "nr",
-    draftNumber: "Projekt",
+    draftNumber: "Szkic",
     description: "Nazwa towaru lub usługi",
     descriptionShort: "Pozycja",
     quantity: "Ilość",
@@ -285,7 +281,7 @@ export const LABELS: Localized<Labels> = {
     grandRemainingShort: "Pozostało do zapłaty",
     qrSpayd: "QR Platba",
     qrEpc: "EPC QR (SEPA)",
-    watermark: "Projekt",
+    watermark: "Szkic",
     cnb: "CNB",
     manualRate: "kurs sprzedawcy",
     vatInCzk: "VAT w CZK",
@@ -339,8 +335,7 @@ export const LABELS: Localized<Labels> = {
     variableSymbol: "Variabilný symbol",
     orderNumber: "Objednávka",
     companyId: "IČO",
-    vatId: "IČ DPH",
-    euVatId: "IČ DPH",
+    vatId: "DIČ",
     number: "č.",
     draftNumber: "Návrh",
     description: "Popis položky",
@@ -425,8 +420,7 @@ export const LABELS: Localized<Labels> = {
     variableSymbol: "Варіабельний символ",
     orderNumber: "Замовлення",
     companyId: "Реєстр. номер (IČO)",
-    vatId: "Номер ПДВ",
-    euVatId: "Номер ПДВ",
+    vatId: "Податковий номер (DIČ)",
     number: "№",
     draftNumber: "Чернетка",
     description: "Опис позиції",
@@ -479,7 +473,7 @@ export const LABELS: Localized<Labels> = {
         ? `Виставлено до платежу, отриманого ${on}.`
         : `Виставлено до авансового платежу, отриманого ${on}, за рахунком-проформою № ${proforma}.`,
     refCorrection: (original, on, reason) =>
-      `Коригування первинного документа № ${original} від ${on}. Причина коригування: ${reason}`,
+      `Коригування початкового документа № ${original} від ${on}. Причина коригування: ${reason}`,
     refSettlement: (proformas, ptds) =>
       ptds === ""
         ? `Остаточний рахунок із заліком сплаченого авансу № ${proformas}.`
@@ -496,7 +490,7 @@ export const LABELS: Localized<Labels> = {
   vi: {
     supplier: "Nhà cung cấp",
     customer: "Khách hàng",
-    from: "Người lập",
+    from: "Bên bán",
     billedTo: "Gửi khách hàng",
     issuedOn: "Ngày lập",
     taxPoint: "Ngày cung cấp (DUZP)",
@@ -510,9 +504,8 @@ export const LABELS: Localized<Labels> = {
     bic: "BIC",
     variableSymbol: "Mã tham chiếu (VS)",
     orderNumber: "Đơn đặt hàng",
-    companyId: "Mã số doanh nghiệp",
-    vatId: "Mã số thuế GTGT",
-    euVatId: "Mã số thuế GTGT",
+    companyId: "Mã số doanh nghiệp (IČO)",
+    vatId: "Mã số thuế (DIČ)",
     number: "số",
     draftNumber: "Bản nháp",
     description: "Mô tả",
@@ -531,7 +524,7 @@ export const LABELS: Localized<Labels> = {
     subtotal: "Cộng (chưa thuế GTGT)",
     netSubtotal: "Cộng (chưa thuế GTGT)",
     vatTotal: "Tổng thuế GTGT",
-    vatAt: "GTGT",
+    vatAt: "Thuế GTGT",
     suppliesTotal: "Tổng giá trị cung cấp",
     lessDeposit: "Trừ tiền tạm ứng đã trả",
     rounding: "Làm tròn",

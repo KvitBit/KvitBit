@@ -8,7 +8,7 @@ import { LABELS } from "./labels";
 import type { ReportCell, ReportRenderModel } from "./model";
 import { MODERN_CSS } from "./modern";
 import { type BrandingView, brandingView } from "./prepare";
-import { page, SANS_FALLBACK } from "./shell";
+import { page, SANS_FALLBACK, systemFacesFor } from "./shell";
 
 const REPORT_CSS = `
 .rep-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -16,6 +16,7 @@ const REPORT_CSS = `
 .rk-v { font-family: 'Chillax', ${SANS_FALLBACK}; font-weight: 600; font-size: 14px; color: #09090B; margin-top: 2px; white-space: nowrap; }
 .rk-v.accent { color: var(--p-accent); }
 .rep-total { max-width: 290px; margin-left: auto; width: 100%; }
+${systemFacesFor(SANS_FALLBACK)}
 `;
 
 const cell = (c: ReportCell, align: "left" | "right", lang: Locale): string => {

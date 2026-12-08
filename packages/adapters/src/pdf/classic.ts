@@ -5,7 +5,7 @@ import * as Fn from "effect/Function";
 import { escapeHtml as e } from "./format";
 import type { DocumentRenderModel } from "./model";
 import type { Prepared } from "./prepare";
-import { page, SERIF_FALLBACK, watermark } from "./shell";
+import { page, SERIF_FALLBACK, systemFacesFor, watermark } from "./shell";
 
 const CSS = `
 .sheet { padding: 26px 28px 20px; font-family: 'Recia', ${SERIF_FALLBACK}; font-size: 10.5px; line-height: 1.38; }
@@ -54,6 +54,7 @@ table.vat-tbl tr.sum td { font-weight: 600; border-top: 1px solid #D4D4D8; borde
 .grand-val { font-size: 17px; color: var(--p-accent); white-space: nowrap; }
 .czk-eq { font-size: 8.5px; color: #52525B; margin-top: 4px; }
 .doc-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid #E4E4E7; font-size: 8.5px; color: #71717A; break-inside: avoid; }
+${systemFacesFor(SERIF_FALLBACK)}
 `;
 
 const kv = (

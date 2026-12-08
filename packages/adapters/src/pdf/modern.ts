@@ -5,7 +5,7 @@ import * as Fn from "effect/Function";
 import { escapeHtml as e } from "./format";
 import type { DocumentRenderModel } from "./model";
 import type { Prepared } from "./prepare";
-import { MONO_FALLBACK, page, SANS_FALLBACK, watermark } from "./shell";
+import { MONO_FALLBACK, page, SANS_FALLBACK, systemFacesFor, watermark } from "./shell";
 
 /** Shared with the D11 report, which uses the same chrome. */
 export const MODERN_CSS = `
@@ -54,6 +54,7 @@ table.mo-vat td { text-align: right; padding: 3px 4px; white-space: nowrap; bord
 .sum-grand .val { font-size: 17px; color: var(--p-accent); white-space: nowrap; }
 .czk-eq { text-align: right; font-size: 8.5px; color: #71717A; }
 .doc-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid #ECECEF; font-size: 8.5px; color: #71717A; break-inside: avoid; }
+${systemFacesFor(SANS_FALLBACK)}
 `;
 
 const partyIds = (party: DocumentRenderModel["customer"], t: Prepared["t"]) =>
