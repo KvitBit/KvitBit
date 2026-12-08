@@ -251,6 +251,10 @@ function registrySuccessNotice(
     text: local({
       cs: `Subjekt byl ukončen dne ${formatDate({ locale, date: result.terminatedOn })}. Kontakt přesto můžete uložit.`,
       en: `Entity was terminated on ${formatDate({ locale, date: result.terminatedOn })}. You can still save.`,
+      pl: `Podmiot zakończył działalność dnia ${formatDate({ locale, date: result.terminatedOn })}. Mimo to możesz zapisać kontakt.`,
+      sk: `Subjekt zanikol dňa ${formatDate({ locale, date: result.terminatedOn })}. Kontakt môžete napriek tomu uložiť.`,
+      uk: `Суб’єкт припинив діяльність ${formatDate({ locale, date: result.terminatedOn })}. Контакт усе одно можна зберегти.`,
+      vi: `Chủ thể kinh doanh đã chấm dứt hoạt động vào ngày ${formatDate({ locale, date: result.terminatedOn })}. Bạn vẫn có thể lưu liên hệ.`,
     }),
   };
 }
@@ -454,6 +458,10 @@ function archiveContact(
           body: local({
             cs: "Kontakt se skryje z výběrů. Již vystavené doklady zůstanou zachovány.",
             en: "The contact will be hidden from pickers. Existing documents stay intact.",
+            pl: "Kontakt zniknie z list wyboru. Wystawione już dokumenty pozostaną bez zmian.",
+            sk: "Kontakt sa skryje z výberov. Už vystavené doklady zostanú zachované.",
+            uk: "Контакт буде приховано зі списків вибору. Уже виставлені документи залишаться без змін.",
+            vi: "Liên hệ sẽ bị ẩn khỏi danh sách chọn. Các chứng từ đã phát hành vẫn được giữ nguyên.",
           }),
           confirmLabel: t("common.action.archive"),
           cancelLabel: t("common.action.cancel"),
@@ -530,6 +538,10 @@ function refreshRegistry(
           local({
             cs: "Údaje z ARES jsou aktuální.",
             en: "Details are already up to date with ARES.",
+            pl: "Dane z ARES są aktualne.",
+            sk: "Údaje z ARES sú aktuálne.",
+            uk: "Реквізити з ARES актуальні.",
+            vi: "Thông tin đã khớp với ARES.",
           }),
         );
         return;

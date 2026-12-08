@@ -16,12 +16,27 @@ const copy = {
   updated: {
     en: "Contact updated from its address book.",
     cs: "Kontakt byl aktualizován z adresáře.",
+    pl: "Kontakt zaktualizowano na podstawie książki adresowej.",
+    sk: "Kontakt bol aktualizovaný z adresára.",
+    uk: "Контакт оновлено з адресної книги.",
+    vi: "Đã cập nhật liên hệ từ sổ địa chỉ.",
   },
   not_modified: {
     en: "The address book contact is unchanged.",
     cs: "Kontakt v adresáři se nezměnil.",
+    pl: "Kontakt w książce adresowej się nie zmienił.",
+    sk: "Kontakt v adresári sa nezmenil.",
+    uk: "Контакт в адресній книзі не змінився.",
+    vi: "Liên hệ trong sổ địa chỉ không thay đổi.",
   },
-  missing: { en: "The contact is missing from its address book.", cs: "Kontakt v adresáři chybí." },
+  missing: {
+    en: "The contact is missing from its address book.",
+    cs: "Kontakt v adresáři chybí.",
+    pl: "W książce adresowej brakuje tego kontaktu.",
+    sk: "Kontakt v adresári chýba.",
+    uk: "Контакту немає в адресній книзі.",
+    vi: "Không tìm thấy liên hệ trong sổ địa chỉ.",
+  },
 };
 
 export function RefreshSourceContact({
@@ -72,7 +87,14 @@ export function RefreshSourceContact({
     <View className="gap-2">
       <Button
         kind="outlined"
-        label={local({ en: "Refresh from address book", cs: "Aktualizovat z adresáře" })}
+        label={local({
+          en: "Refresh from address book",
+          cs: "Aktualizovat z adresáře",
+          pl: "Odśwież z książki adresowej",
+          sk: "Aktualizovať z adresára",
+          uk: "Оновити з адресної книги",
+          vi: "Làm mới từ sổ địa chỉ",
+        })}
         onPress={refresh}
         busy={busy}
       />

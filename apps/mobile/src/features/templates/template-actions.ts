@@ -156,8 +156,22 @@ const createDocumentFromTemplate = Effect.fn("MobileTemplates.use")(function* (
   }
   ctx.overlay.toast(
     as === "issued"
-      ? ctx.i18n.local({ cs: "Doklad vystaven", en: "Document issued" })
-      : ctx.i18n.local({ cs: "Koncept vytvořen", en: "Draft created" }),
+      ? ctx.i18n.local({
+          cs: "Doklad vystaven",
+          en: "Document issued",
+          pl: "Wystawiono dokument",
+          sk: "Doklad vystavený",
+          uk: "Документ виставлено",
+          vi: "Đã phát hành chứng từ",
+        })
+      : ctx.i18n.local({
+          cs: "Koncept vytvořen",
+          en: "Draft created",
+          pl: "Utworzono wersję roboczą",
+          sk: "Koncept vytvorený",
+          uk: "Чернетку створено",
+          vi: "Đã tạo bản nháp",
+        }),
   );
   navigate({ _tag: "Document", ws: ctx.workspace.slug, id: result.value.id, tab: "preview" });
 });
@@ -193,18 +207,45 @@ const schedulePayload = (ctx: TemplateActionContext, form: ScheduleFormState) =>
   const { local } = ctx.i18n;
   const every = buildScheduleEvery(form.unit, form.count);
   if (every === null) {
-    ctx.setError(local({ cs: "Zadejte interval 1 až 99.", en: "Enter interval 1 to 99." }));
+    ctx.setError(
+      local({
+        cs: "Zadejte interval 1 až 99.",
+        en: "Enter interval 1 to 99.",
+        pl: "Wpisz interwał od 1 do 99.",
+        sk: "Zadajte interval 1 až 99.",
+        uk: "Введіть інтервал від 1 до 99.",
+        vi: "Nhập chu kỳ từ 1 đến 99.",
+      }),
+    );
     return null;
   }
   const start = Schema.decodeOption(IsoDate)(Str.trim(form.startOn));
   if (start._tag === "None") {
-    ctx.setError(local({ cs: "Datum začátku: RRRR-MM-DD", en: "Start date: YYYY-MM-DD" }));
+    ctx.setError(
+      local({
+        cs: "Datum začátku: RRRR-MM-DD",
+        en: "Start date: YYYY-MM-DD",
+        pl: "Data rozpoczęcia: RRRR-MM-DD",
+        sk: "Dátum začiatku: RRRR-MM-DD",
+        uk: "Дата початку: РРРР-ММ-ДД",
+        vi: "Ngày bắt đầu: YYYY-MM-DD",
+      }),
+    );
     return null;
   }
   const endRaw = Str.trim(form.endOn);
   const end = Schema.decodeOption(IsoDate)(endRaw);
   if (endRaw !== "" && end._tag === "None") {
-    ctx.setError(local({ cs: "Datum konce: RRRR-MM-DD", en: "End date: YYYY-MM-DD" }));
+    ctx.setError(
+      local({
+        cs: "Datum konce: RRRR-MM-DD",
+        en: "End date: YYYY-MM-DD",
+        pl: "Data zakończenia: RRRR-MM-DD",
+        sk: "Dátum ukončenia: RRRR-MM-DD",
+        uk: "Дата завершення: РРРР-ММ-ДД",
+        vi: "Ngày kết thúc: YYYY-MM-DD",
+      }),
+    );
     return null;
   }
   return {
@@ -322,8 +363,24 @@ const existingTemplate = (
 const fieldErrorMessage = (i18n: I18n, code: string | undefined): string | null => {
   if (code === undefined) return null;
   if (code === "required") return i18n.t("common.state.required");
-  if (code === "invalid_days") return i18n.local({ cs: "0 až 365 dní", en: "0 to 365 days" });
-  if (code === "invalid_number") return i18n.local({ cs: "Neplatné číslo", en: "Invalid number" });
+  if (code === "invalid_days")
+    return i18n.local({
+      cs: "0 až 365 dní",
+      en: "0 to 365 days",
+      pl: "Od 0 do 365 dni",
+      sk: "0 až 365 dní",
+      uk: "Від 0 до 365 днів",
+      vi: "Từ 0 đến 365 ngày",
+    });
+  if (code === "invalid_number")
+    return i18n.local({
+      cs: "Neplatné číslo",
+      en: "Invalid number",
+      pl: "Nieprawidłowa liczba",
+      sk: "Neplatné číslo",
+      uk: "Некоректне число",
+      vi: "Số không hợp lệ",
+    });
   return code;
 };
 

@@ -63,14 +63,32 @@ const clientErrorMessage = (
   if (code === undefined) return null;
   switch (code) {
     case "name_required":
-      return local({ cs: "Zadejte název položky.", en: "Enter an item name." });
+      return local({
+        cs: "Zadejte název položky.",
+        en: "Enter an item name.",
+        pl: "Wpisz nazwę pozycji.",
+        sk: "Zadajte názov položky.",
+        uk: "Введіть назву позиції.",
+        vi: "Nhập tên mục.",
+      });
     case "price_invalid":
       return local({
         cs: "Zadejte platnou cenu (např. 1500 nebo 49.90).",
         en: "Enter a valid unit price (e.g. 1500 or 49.90).",
+        pl: "Wpisz prawidłową cenę jednostkową (np. 1500 lub 49.90).",
+        sk: "Zadajte platnú cenu za jednotku (napr. 1500 alebo 49.90).",
+        uk: "Введіть коректну ціну за одиницю (наприклад, 1500 або 49.90).",
+        vi: "Nhập đơn giá hợp lệ (ví dụ: 1500 hoặc 49.90).",
       });
     case "currency_invalid":
-      return local({ cs: "Vyberte platnou měnu.", en: "Select a valid currency." });
+      return local({
+        cs: "Vyberte platnou měnu.",
+        en: "Select a valid currency.",
+        pl: "Wybierz prawidłową walutę.",
+        sk: "Vyberte platnú menu.",
+        uk: "Виберіть коректну валюту.",
+        vi: "Chọn loại tiền tệ hợp lệ.",
+      });
   }
 };
 
