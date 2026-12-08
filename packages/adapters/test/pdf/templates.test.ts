@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { brandAssets } from "@kvitbit/brand";
-import type { Locale, PdfTemplate } from "@kvitbit/domain";
+import { LOCALES, type Locale, type Localized, type PdfTemplate } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { type DocumentRenderModel, renderDocumentHtml, renderReportHtml } from "../../src/pdf";
+import { LABELS } from "../../src/pdf/labels";
 import { HORIZONTAL_LOCKUP_LIGHT_SVG } from "../../src/pdf/lockup";
 import { SHEET_ZOOM } from "../../src/pdf/shell";
 import {
@@ -30,7 +31,7 @@ const GENERATED_EN = /Generated 23 Nov 2026 14:20/;
 const BRAND_LOCKUP = /data-section="brand"><svg [^>]*viewBox="0.00 0.00 366.01 75.04"/;
 
 const TEMPLATES = ["classic", "modern_minimal"] as const satisfies ReadonlyArray<PdfTemplate>;
-const LANGS: ReadonlyArray<Locale> = ["cs", "en"];
+const LANGS: ReadonlyArray<Locale> = LOCALES;
 
 /** Visible text: tags dropped, entities decoded, non-breaking spaces as spaces. */
 const text = (html: string): string =>
@@ -541,7 +542,7 @@ describe("review regressions", () => {
   });
 
   test("invoice PDFs omit Kvitbit branding and default thank-you footer", () => {
-    for (const lang of ["cs", "en"] as const) {
+    for (const lang of LOCALES) {
       for (const [, html] of both(czkModel(), lang)) {
         expect(html).not.toMatch(BRAND_LOCKUP);
         expect(html).not.toContain('data-section="brand"');
@@ -588,18 +589,24 @@ describe("review regressions", () => {
         },
       ],
     };
-    for (const lang of ["cs", "en"] as const) {
+    const amount: Localized<string> = {
+      cs: "180\u00A0000,00\u00A0Kč",
+      en: "180,000.00\u00A0CZK",
+      pl: "180\u00A0000,00\u00A0CZK",
+      sk: "180\u00A0000,00\u00A0CZK",
+      uk: "180\u00A0000,00\u00A0CZK",
+      vi: "180.000,00\u00A0CZK",
+    };
+    for (const lang of LOCALES) {
+      const t = LABELS[lang];
       for (const [, html] of both(lumpSum, lang)) {
         const thead = Str.split("</thead>")(html)[0] ?? "";
-        expect(thead).not.toContain("Množství");
-        expect(thead).not.toContain("Mn.");
-        expect(thead).not.toContain("Cena / j.");
-        expect(thead).not.toContain("Quantity");
-        expect(thead).not.toContain("Qty");
-        expect(thead).not.toContain("Unit price");
-        expect(thead).toContain(lang === "cs" ? "Celkem bez DPH" : "Total excl. VAT");
+        expect(thead).not.toContain(`>${t.quantity}<`);
+        expect(thead).not.toContain(`>${t.quantityShort}<`);
+        expect(thead).not.toContain(`>${t.unitPrice}<`);
+        expect(thead).toContain(t.totalExclVat);
         expect(html).toContain("consulting services provided for the period 11/2026");
-        expect(html).toContain(lang === "cs" ? "180\u00A0000,00\u00A0Kč" : "180,000.00\u00A0CZK");
+        expect(html).toContain(amount[lang]);
       }
     }
   });
@@ -749,4 +756,79 @@ describe("review regressions", () => {
       expect(section(html, "grand-total")).toBe("24 200,00 Kč");
     }
   });
+});
+
+describe("every Locale prints its own title, dates, money, statutory note and FX line", () => {
+  interface Expected {
+    readonly title: string;
+    readonly dueDate: string;
+    readonly grandTotal: string;
+    readonly rate: string;
+    readonly reverseCharge: string;
+    readonly fxPair: string;
+  }
+  const expected: Localized<Expected> = {
+    cs: {
+      title: "Faktura – daňový doklad",
+      dueDate: "16. 11. 2026",
+      grandTotal: "58 100,00 Kč",
+      rate: "21 %",
+      reverseCharge: "Daň odvede zákazník.",
+      fxPair: "dle kurzu ČNB ze dne 02. 11. 2026: 1 EUR = 25,240 Kč.",
+    },
+    en: {
+      title: "Invoice – tax document",
+      dueDate: "16 Nov 2026",
+      grandTotal: "58,100.00 CZK",
+      rate: "21%",
+      reverseCharge: "Reverse charge.",
+      fxPair: "at the CNB fixing of 02 Nov 2026: 1 EUR = 25.240 CZK.",
+    },
+    pl: {
+      title: "Faktura – dokument podatkowy",
+      dueDate: "16.11.2026",
+      grandTotal: "58 100,00 CZK",
+      rate: "21%",
+      reverseCharge: "Odwrotne obciążenie",
+      fxPair: "po kursie CNB z dnia 02.11.2026: 1 EUR = 25,240 CZK.",
+    },
+    sk: {
+      title: "Faktúra – daňový doklad",
+      dueDate: "16. 11. 2026",
+      grandTotal: "58 100,00 CZK",
+      rate: "21 %",
+      reverseCharge: "Prenesenie daňovej povinnosti",
+      fxPair: "podľa kurzu ČNB zo dňa 02. 11. 2026: 1 EUR = 25,240 CZK.",
+    },
+    uk: {
+      title: "Рахунок-фактура – податковий документ",
+      dueDate: "16.11.2026",
+      grandTotal: "58 100,00 CZK",
+      rate: "21%",
+      reverseCharge: "Зворотне оподаткування (reverse charge)",
+      fxPair: "за курсом ЧНБ на 02.11.2026: 1 EUR = 25,240 CZK.",
+    },
+    vi: {
+      title: "Hóa đơn – chứng từ thuế",
+      dueDate: "16/11/2026",
+      grandTotal: "58.100,00 CZK",
+      rate: "21%",
+      reverseCharge: "Bên mua kê khai và nộp thuế (reverse charge)",
+      fxPair: "theo tỷ giá CNB ngày 02/11/2026: 1 EUR = 25,240 CZK.",
+    },
+  };
+  for (const lang of LOCALES)
+    test(lang, () => {
+      const want = expected[lang];
+      for (const [tpl, html] of both(czkModel(), lang)) {
+        expect(section(html, "title"), tpl).toBe(want.title);
+        expect(text(html), tpl).toContain(want.dueDate);
+        expect(text(html), tpl).toContain(want.grandTotal);
+        expect(text(html), tpl).toContain(`${want.rate} `);
+      }
+      for (const [tpl, html] of both(eurModel(), lang)) {
+        expect(section(html, "statutory"), tpl).toBe(want.reverseCharge);
+        expect(text(html), tpl).toContain(want.fxPair);
+      }
+    });
 });

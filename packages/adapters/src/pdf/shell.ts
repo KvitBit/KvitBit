@@ -11,6 +11,16 @@ import { escapeHtml } from "./format";
 export const SHEET_ZOOM = 794 / 688;
 
 /**
+ * System tails of every font stack. The brand faces lack Cyrillic (uk) and Vietnamese (vi)
+ * glyphs; Chromium falls back per glyph to the Liberation and DejaVu faces in the render image.
+ */
+export const SERIF_FALLBACK =
+  "Georgia, 'Times New Roman', 'Liberation Serif', 'DejaVu Serif', serif";
+export const SANS_FALLBACK =
+  "'Inter', 'Helvetica Neue', Arial, 'Liberation Sans', 'DejaVu Sans', sans-serif";
+export const MONO_FALLBACK = "'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace";
+
+/**
  * No network: fonts fall back from the brand faces (used only when installed on the render
  * host) to system faces. Colours are forced in print.
  */
@@ -22,7 +32,7 @@ html, body { margin: 0; padding: 0; background: #FFFFFF; }
 body { color: #09090B; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sheet { position: relative; width: 688px; margin: 0 auto; zoom: ${SHEET_ZOOM.toFixed(4)}; }
 .tnum { font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "lnum" 1, "tnum" 1; }
-.mono { font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', ui-monospace, monospace !important; }
+.mono { font-family: 'JetBrains Mono', ${MONO_FALLBACK} !important; }
 .watermark { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; }
 .watermark span { font-weight: 600; font-size: 85px; text-transform: uppercase; color: rgba(185, 28, 28, 0.11); border: 4.6px solid rgba(185, 28, 28, 0.12); padding: 7px 30px; transform: rotate(-28deg); }
 .r { text-align: right; white-space: nowrap; }

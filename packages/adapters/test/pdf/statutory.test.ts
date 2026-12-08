@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { VatTreatment } from "@kvitbit/domain";
+import { LOCALES, type VatTreatment } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import { StatutoryText } from "../../../core/src/engines/statutory";
 import { statutoryNotes, statutoryTitle } from "../../src/pdf";
 
 const notes = (
@@ -83,5 +84,47 @@ describe("statutoryNotes", () => {
         language: "cs",
       }),
     ).toEqual(["register_entry: Fyzická osoba zapsaná v živnostenském rejstříku."]);
+  });
+});
+
+describe("every Locale", () => {
+  const kinds = ["invoice", "proforma", "payment_tax_document", "credit_note"] as const;
+
+  test("has a title for each kind, tax flag and final flag", () => {
+    for (const language of LOCALES)
+      for (const kind of kinds)
+        for (const taxDocument of [true, false])
+          for (const final of [true, false])
+            expect(statutoryTitle({ kind, taxDocument, final, language })).not.toBe("");
+  });
+
+  // The fallback notes must say what the core prints; only en keeps its historical full stop.
+  test("prints the core's statutory notes and invoice titles", () => {
+    const treatments = new Set<VatTreatment>([
+      "outside_scope",
+      "reverse_charge",
+      "exempt_intra_eu_goods",
+    ]);
+    for (const language of LOCALES) {
+      for (const regime of ["identified_person", "non_vat_payer"] as const) {
+        const input = {
+          kind: "proforma",
+          regime,
+          treatments,
+          issuerRegisterEntry: null,
+          language,
+        } as const;
+        const core = Arr.map(StatutoryText.notes(input), (n) => n.text);
+        const printed = Arr.map(statutoryNotes(input), (n) =>
+          language === "en" && n.code === "reverse_charge" ? "Reverse charge" : n.text,
+        );
+        expect(printed).toEqual(core);
+      }
+      for (const kind of ["invoice", "proforma"] as const)
+        for (const taxDocument of [true, false])
+          expect(statutoryTitle({ kind, taxDocument, final: false, language })).toBe(
+            StatutoryText.title({ kind, regime: "vat_payer", taxDocument, language }),
+          );
+    }
   });
 });
