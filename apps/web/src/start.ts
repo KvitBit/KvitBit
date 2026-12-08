@@ -14,7 +14,7 @@ import { loadBrowserPrefs, type Prefs } from "./app/prefs";
 import { BrowserRoutes, routeFromPath } from "./app/routing";
 import { adoptThemeCss } from "./app/theme.etsx";
 import { utcDateAt } from "./app/utc-date";
-import { browserAnalytics, makeApp, Navigate } from "./main.etsx";
+import { browserAnalytics, init, makeApp, Navigate } from "./main.etsx";
 import { mountFresh, readBootstrap } from "./runtime/boot";
 import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
@@ -133,10 +133,13 @@ const layers = Layer.mergeAll(
  */
 export const start = Effect.gen(function* () {
   // The page module must be loaded before hydration, or the client swaps the server's nodes
-  // for the route skeleton until it arrives. The fetch starts now, while the layers build.
-  const pageLoaded = yield* Effect.forkDetach(
-    Effect.promise(() => preloadRoutePage(routeFromPath(location.pathname + location.search))),
-  );
+  // for the route skeleton until it arrives. The fetch starts now, while the layers build. The
+  // server may render another route than the URL's (access checks), so hydration follows its flags.
+  const route = Option.match(state, {
+    onNone: () => routeFromPath(location.pathname + location.search),
+    onSome: ({ flags }) => init(flags).model.route,
+  });
+  const pageLoaded = yield* Effect.forkDetach(Effect.promise(() => preloadRoutePage(route)));
   yield* Effect.yieldNow;
   return yield* host(pageLoaded).pipe(Layer.provide(layers), Layer.launch);
 });

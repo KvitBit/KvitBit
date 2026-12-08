@@ -4,6 +4,7 @@ import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions, tag } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Window } from "happy-dom";
@@ -26,6 +27,7 @@ import {
   formatShortcut,
   matchesShortcut,
   registerUiSdk,
+  uiSdkEntryOf,
 } from "../../src/ui/sdk";
 
 const matchPattern = /K/;
@@ -184,6 +186,20 @@ const Harness = Html.component({
           : []),
       ]),
     ),
+});
+
+describe("uiSdkEntryOf", () => {
+  test("maps each element to the family that defines it", () => {
+    expect(uiSdkEntryOf("ui-select").pipe(Option.getOrNull)).toBe("select");
+    expect(uiSdkEntryOf("ui-select-trigger").pipe(Option.getOrNull)).toBe("select");
+    expect(uiSdkEntryOf("ui-alert-dialog-popup").pipe(Option.getOrNull)).toBe("alert-dialog");
+    expect(uiSdkEntryOf("ui-dialog-popup").pipe(Option.getOrNull)).toBe("dialog");
+    expect(uiSdkEntryOf("ui-segmented-control-item").pipe(Option.getOrNull)).toBe(
+      "segmented-control",
+    );
+    expect(uiSdkEntryOf("ui-selection").pipe(Option.isNone)).toBe(true);
+    expect(uiSdkEntryOf("kb-root").pipe(Option.isNone)).toBe(true);
+  });
 });
 
 describe("@ui-sdk/core and @ui-sdk/web integration", () => {

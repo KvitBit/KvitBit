@@ -4,7 +4,9 @@ import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { instanceKey as documentsInstanceKey } from "../page/documents/instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
+import { EmptyState } from "../ui/kit.etsx";
 import type { RunApi } from "./commands";
+import { copy } from "./i18n";
 import type { Intent } from "./intent";
 import { type Route as AppRoute, definePage, type PageContext } from "./page";
 import { RouteSkeleton } from "./route-skeleton.etsx";
@@ -217,8 +219,52 @@ interface RoutePageOptions<Message> {
   readonly props: PageContext;
   readonly key: string;
   readonly onEmit: (intent: Intent) => Message;
-  readonly fallback: () => Markup;
+  readonly fallback: (result: Component.Lazy.Result) => Markup;
 }
+
+const local = copy({
+  cs: {
+    failedTitle: "Stránku se nepodařilo načíst",
+    failedBody: "Spojení se možná přerušilo nebo vyšla nová verze Kvitbitu.",
+    reload: "Načíst znovu",
+  },
+  en: {
+    failedTitle: "This page didn't load",
+    failedBody: "The connection may have dropped, or a new version of Kvitbit was released.",
+    reload: "Reload",
+  },
+  pl: {
+    failedTitle: "Nie udało się wczytać tej strony",
+    failedBody:
+      "Połączenie mogło zostać przerwane albo pojawiła się nowa wersja aplikacji Kvitbit.",
+    reload: "Wczytaj ponownie",
+  },
+  sk: {
+    failedTitle: "Stránku sa nepodarilo načítať",
+    failedBody: "Spojenie sa možno prerušilo alebo vyšla nová verzia Kvitbitu.",
+    reload: "Načítať znova",
+  },
+  uk: {
+    failedTitle: "Не вдалося завантажити сторінку",
+    failedBody: "Можливо, з’єднання перервалося або вийшла нова версія Kvitbit.",
+    reload: "Перезавантажити",
+  },
+  vi: {
+    failedTitle: "Không tải được trang này",
+    failedBody: "Có thể kết nối đã bị gián đoạn hoặc Kvitbit vừa phát hành phiên bản mới.",
+    reload: "Tải lại",
+  },
+});
+
+// A failed chunk load would otherwise leave the skeleton up for good. The link is a full page
+// load, which also picks up the chunk names of a newer deployment.
+const PageLoadFailed = ({ ctx, path }: { readonly ctx: PageContext; readonly path: string }) => (
+  <EmptyState
+    title={local(ctx.locale, "failedTitle")}
+    body={local(ctx.locale, "failedBody")}
+    action={<a href={path}>{local(ctx.locale, "reload")}</a>}
+  />
+);
 
 // Erases the page's message type to `Action`, as a JSX component call does (effect-ui-jsx
 // `comp`); JSX has no form for a lazy component, so the route switch calls it directly.
@@ -262,5 +308,10 @@ export const RoutePage = <Message,>({
     props: ctx,
     key: keyOf(ctx, path),
     onEmit: onIntent,
-    fallback: () => <RouteSkeleton ctx={ctx} />,
+    fallback: (result) =>
+      result._tag === "Failure" ? (
+        <PageLoadFailed ctx={ctx} path={path} />
+      ) : (
+        <RouteSkeleton ctx={ctx} />
+      ),
   });

@@ -57,42 +57,41 @@ const undefinedEntries = (root: Element): ReadonlyArray<UiSdkEntry> =>
     ),
   );
 
-const addedElements = Stream.callback<Element>((queue) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            if (node instanceof Element) Queue.offerUnsafe(queue, node);
-          }
-        }
-      });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
-      return observer;
-    }),
-    (observer) => Effect.sync(() => observer.disconnect()),
-  ),
-);
-
 /**
  * Defines the UI SDK elements the document renders now, then each family the first time one of
  * its elements is added, so the landing page never loads dialogs, menus or form controls.
  */
 export const registerUiSdk = Effect.gen(function* () {
   const requested = new Set<UiSdkEntry>();
+  // A family whose chunk fails to load is forgotten, so its next element retries the import.
+  const load = (entry: UiSdkEntry) =>
+    Effect.promise(UI_SDK_ENTRIES[entry]).pipe(
+      Effect.catchCause(() => Effect.sync(() => requested.delete(entry))),
+    );
   const define = (entries: ReadonlyArray<UiSdkEntry>) =>
     Effect.forEach(
       Arr.filter(entries, (entry) => !requested.has(entry)),
       (entry) => {
         requested.add(entry);
-        return Effect.promise(UI_SDK_ENTRIES[entry]);
+        return load(entry);
       },
       { concurrency: "unbounded", discard: true },
     );
+  // Observe before the first scan, so no element added in between goes unnoticed.
+  const added = yield* Queue.unbounded<Element>();
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node instanceof Element) Queue.offerUnsafe(added, node);
+      }
+    }
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
   yield* define(undefinedEntries(document.documentElement));
-  yield* addedElements.pipe(
+  yield* Stream.fromQueue(added).pipe(
     Stream.takeUntil(() => requested.size === ENTRY_NAMES.length),
     Stream.runForEach((element) => define(undefinedEntries(element))),
+    Effect.ensuring(Effect.sync(() => observer.disconnect())),
     Effect.forkDetach,
   );
 });
