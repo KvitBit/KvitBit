@@ -32,6 +32,7 @@ export const ContactsTable = defineCollection<ContactRow>({
   name: "contacts",
   entity: "Contact",
   schema: ContactRowSchema,
+  sync: [{ collection: "contacts" }],
   unique: [
     {
       name: CONTACTS_ACTIVE_ICO_UNIQUE,

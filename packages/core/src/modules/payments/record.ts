@@ -51,6 +51,10 @@ export const PaymentsTable = defineCollection<PaymentRecord>({
   name: "payments",
   entity: "Payment",
   schema: PaymentRecord,
+  sync: [
+    { collection: "documents", entityId: (p) => p.documentId },
+    { collection: "expenses", entityId: (p) => p.expenseId },
+  ],
 });
 
 export const PaymentTargetSchema = Schema.Union([

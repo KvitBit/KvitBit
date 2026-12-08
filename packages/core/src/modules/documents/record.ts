@@ -236,6 +236,7 @@ export const DocumentsTable = defineCollection<DocumentRecord>({
   name: "documents",
   entity: "Document",
   schema: DocumentRecord,
+  sync: [{ collection: "documents" }],
   unique: [
     {
       name: NUMBER_PER_KIND,
