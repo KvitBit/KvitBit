@@ -12,6 +12,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Markup } from "../ui/html";
+import type { PageServices } from "./api";
 import type { PageCommand } from "./commands";
 import { InitialPageData } from "./initial-data";
 import { Intent } from "./intent";
@@ -77,7 +78,11 @@ interface PageDefinition<Model, Message, PageRoute extends Route> {
   readonly update: (model: Model, message: Message, ctx: PageContext) => PageReturn<Model, Message>;
   readonly view: (model: Model, ctx: PageContext, send: Send<Message>) => Markup;
   readonly title: (model: Model, ctx: PageContext) => string;
-  readonly subscriptions?: (ctx: PageContext) => ReadonlyArray<Subscription.Subscription<Message>>;
+  /** Gets the model so a page subscribes only while it needs to (e.g. while edits are queued). */
+  readonly subscriptions?: (
+    ctx: PageContext,
+    model: Model,
+  ) => ReadonlyArray<Subscription.Subscription<Message, PageServices>>;
 }
 
 const definePageImpl = <const Name extends string, Model, Message, PageRoute extends Route>(
@@ -113,7 +118,7 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       const step = $.set(result.model).run(...(result.commands ?? []));
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
-    subscriptions: ({ props }) => page.subscriptions?.(props) ?? [],
+    subscriptions: ({ props, model }) => page.subscriptions?.(props, model) ?? [],
     view: (h, model) => renderActions(h, page.view(model, h.props, send)),
     head: ({ model, props }) => [Head.title(`${page.title(model, props)} · Kvitbit`)],
   });
