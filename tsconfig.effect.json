@@ -234,8 +234,8 @@
               "scripts/alert-inbox/dkim.ts",
               // Stable IDs are generated synchronously at the CLI's serialization boundary.
               "scripts/alert-inbox/service.ts",
-              // SQLite resolves real files and checks hard links before opening a database.
-              "scripts/alert-inbox/store.ts",
+              // The legacy export opens the retired poller SQLite ledger read-only.
+              "scripts/alert-inbox/legacy.ts",
               // Independent signing and POSIX inode/lock fixtures exercise the inbox boundary.
               "scripts/alert-inbox/alert-inbox.test.ts",
               // The public key verifier uses constant-time comparison and secure bytes synchronously.

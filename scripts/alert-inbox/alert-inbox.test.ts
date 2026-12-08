@@ -1,53 +1,118 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { linkSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Arr from "effect/Array";
-import * as Deferred from "effect/Deferred";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   canonicalizeBody,
   canonicalizeHeaderField,
+  type DkimVerified,
   DnsLookupError,
   DnsTxtResolver,
   parseTagList,
   verifyAlertDkim,
 } from "./dkim";
-import {
-  ALERT_ISSUE_LABEL,
-  alertIssueMarker,
-  formatAlertIssue,
-  isSensitiveAccountEmail,
-  redactAlertText,
-} from "./issue";
+import { formatVerifiedAlert, isSensitiveAccountEmail, redactAlertText } from "./format";
 import {
   AlertBucket,
   AlertInboxError,
-  AlertIssueTracker,
+  AlertPollState,
   checkGitHubLoopGuard,
   checkTransactionalMailGuard,
   DEFAULT_ALLOWED_DOMAINS,
+  EMPTY_ALERT_POLL_STATE,
   makeGcloudAlertBucket,
-  makeGhAlertIssueTracker,
-  runAlertInboxPass,
+  runAlertPollPass,
 } from "./service";
-import { openAlertInboxStore } from "./store";
 
-const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
-const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
+const LegacyExportOutput = Schema.fromJsonString(
+  Schema.Struct({
+    objectKeys: Schema.Array(Schema.String),
+    deliveryHashes: Schema.Array(Schema.String),
+    dedupKeys: Schema.Array(Schema.String),
+    messageIds: Schema.Array(Schema.String),
+  }),
+);
+const decodeLegacyExport = (stdout: string) =>
+  Effect.runPromise(Schema.decodeEffect(LegacyExportOutput)(stdout));
 
-const hardLinkedPattern = /hard-linked/i;
-const unknownOptionLabelPattern = /Unknown option '--label'/;
+const TEST_BUCKET = "kvitbit-prod-mail-archive-prod";
+const TEST_PREFIX = "inbound/alerts/";
+
+type AlertPollResult = Effect.Success<ReturnType<typeof runAlertPollPass>>;
+
+const alertObjectKeys = (result: AlertPollResult): ReadonlyArray<string> =>
+  Arr.map(result.alerts, (alert) => alert.objectKey);
+
+/** Mirrors the `kvitbit-alert-inbox` workflow's store merge so multi-pass tests stay stateless. */
+const applyPollResult = (state: AlertPollState, result: AlertPollResult): AlertPollState => {
+  const terminal = [
+    ...alertObjectKeys(result),
+    ...Arr.map(result.duplicates, (d) => d.objectKey),
+    ...Arr.map(result.rejected, (r) => r.objectKey),
+  ];
+  const settled = new Set([...terminal, ...Arr.map(result.failures, (f) => f.objectKey)]);
+  return {
+    lastScheduledQueue: result.nextLastScheduledQueue ?? state.lastScheduledQueue,
+    knownObjects: [...state.knownObjects, ...terminal],
+    knownDeliveryHashes: [
+      ...state.knownDeliveryHashes,
+      ...Arr.map(result.alerts, (a) => a.deliveryHash),
+      ...Arr.map(result.duplicates, (d) => d.deliveryHash),
+    ],
+    knownDedupKeys: [...state.knownDedupKeys, ...Arr.map(result.alerts, (a) => a.dedupKey)],
+    knownMessageIds: [
+      ...state.knownMessageIds,
+      ...Arr.filter(
+        Arr.map(result.alerts, (a) => a.signedMessageId),
+        (id): id is string => id !== null,
+      ),
+    ],
+    pendingRetries: [
+      ...Arr.filter(state.pendingRetries, (r) => !settled.has(r.objectKey)),
+      ...Arr.map(result.failures, ({ objectKey, attemptCount, nextRetryAt }) => ({
+        objectKey,
+        attemptCount,
+        nextRetryAt,
+      })),
+    ],
+  };
+};
+
+const formatAlertForTest = (params: {
+  readonly verified: Parameters<typeof formatVerifiedAlert>[0]["verified"];
+  readonly archiveUri: string;
+  readonly dedupKey: string;
+}) =>
+  formatVerifiedAlert({
+    ...params,
+    objectKey: "inbound/alerts/test.eml",
+    deliveryHash: params.dedupKey,
+  });
+
+const runCli = async (args: ReadonlyArray<string>, stdin?: string) => {
+  const proc = Bun.spawn([process.execPath, join(import.meta.dir, "service.ts"), ...args], {
+    stdin: stdin === undefined ? "ignore" : new Response(stdin),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { stdout, stderr, exitCode };
+};
 
 interface SignedEmailFixture {
   readonly raw: Uint8Array;
@@ -560,12 +625,14 @@ describe("RFC 6376 / RFC 8301 / RFC 8463 DKIM verifier", () => {
     if (verifiedUnsigned._tag !== "DkimVerified") throw new Error("expected verified");
     expect(verifiedUnsigned.signedSubject).toBeUndefined();
     expect(verifiedUnsigned.signedContentDisposition).toBeUndefined();
-    const neutralIssue = formatAlertIssue({
+    const neutralIssue = formatAlertForTest({
       verified: verifiedUnsigned,
       archiveUri: "gs://bucket/a.eml",
       dedupKey: "abc123",
     });
-    expect(neutralIssue.title).toBe("Alert (google.com): Monitoring notification");
+    expect(neutralIssue.title).toBe("Monitoring notification");
+    expect(neutralIssue.sourceDomain).toBe("google.com");
+    expect(neutralIssue.signedSubject).toBeNull();
     expect(neutralIssue.title).not.toContain("INJECTED");
     expect(neutralIssue.body).toContain("Visible verified body text");
 
@@ -598,872 +665,79 @@ describe("RFC 6376 / RFC 8301 / RFC 8463 DKIM verifier", () => {
     );
     expect(verifiedPrepended._tag).toBe("DkimVerified");
     if (verifiedPrepended._tag !== "DkimVerified") throw new Error("expected verified");
-    const prependedIssue = formatAlertIssue({
+    const prependedIssue = formatAlertForTest({
       verified: verifiedPrepended,
       archiveUri: "gs://bucket/b.eml",
       dedupKey: "def456",
     });
-    expect(prependedIssue.title).toBe("Alert (google.com): Legit signed incident");
+    expect(prependedIssue.title).toBe("Legit signed incident");
+    expect(prependedIssue.signedSubject).toBe("Legit signed incident");
     expect(prependedIssue.body).toContain("Verified HTML incident body");
     expect(prependedIssue.body).not.toContain(encodedHtml);
-    expect(prependedIssue.labels).toEqual([ALERT_ISSUE_LABEL]);
+    expect(prependedIssue.sourceDomain).toBe("google.com");
   });
 });
 
 describe("Alert inbox operational invariants (migration, concurrency, recovery, fairness, SQLite)", () => {
-  test("redacts secrets and safely fences triple backticks", () => {
+  test("redacts secrets in verified alert fields and keeps the body as plain text for the workflow to fence", () => {
     expect(
       redactAlertText("key=re_1234567890abcdef token=secret123 Bearer abcdefghijklmnop1234"),
     ).toBe("key=[REDACTED] token=[REDACTED] [REDACTED]");
-    const issue = formatAlertIssue({
-      verified: {
-        _tag: "DkimVerified",
-        signingDomain: "google.com",
-        selector: "20230601",
-        algorithm: "rsa-sha256",
-        fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
-        fromAddress: "alerts-noreply@google.com",
-        fromDomain: "google.com",
-        matchedAllowedDomain: "google.com",
-        signedSubject: "[ALERT] 5xx spike",
-        signedDate: "Fri, 27 Nov 2026 21:00:00 +0000",
-        signedMessageId: "<inc-1@google.com>",
-        signedContentType: 'text/plain; charset="utf-8"',
-        signedContentDisposition: undefined,
-        signedContentTransferEncoding: undefined,
-        verifiedBodyBytes: Buffer.from(
-          "```markdown\r\nAttempted breakout with re_abcdefghijklmnop\r\n```",
-          "utf8",
-        ),
-      },
+    const verified = {
+      _tag: "DkimVerified",
+      signingDomain: "google.com",
+      selector: "20230601",
+      algorithm: "rsa-sha256",
+      fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
+      fromAddress: "alerts-noreply@google.com",
+      fromDomain: "google.com",
+      matchedAllowedDomain: "google.com",
+      signedSubject: "[ALERT] 5xx spike",
+      signedDate: "Fri, 27 Nov 2026 21:00:00 +0000",
+      signedMessageId: "<inc-1@google.com>",
+      signedContentType: 'text/plain; charset="utf-8"',
+      signedContentDisposition: undefined,
+      signedContentTransferEncoding: undefined,
+      verifiedBodyBytes: Buffer.from(
+        "```markdown\r\nAttempted breakout with re_abcdefghijklmnop\r\n```",
+        "utf8",
+      ),
+    } satisfies DkimVerified;
+    const issue = formatAlertForTest({
+      verified,
       archiveUri: "gs://kvitbit-prod-mail-archive-prod/inbound/alerts/by-hash/abc/1.eml",
       dedupKey: "deadbeef",
     });
-    expect(issue.labels).toEqual(["alert"]);
     expect(issue.body).not.toContain("re_abcdefghijklmnop");
     expect(issue.body).toContain("[REDACTED]");
-    expect(issue.body).toContain("~~~text\n```markdown");
-    expect(issue.body).toContain("<!-- kvitbit-alert-key:deadbeef -->");
-  });
-
-  test("migrates populated Round 1 SQLite DB preserving issue numbers while clearing unverified historical Message-IDs, and rejects corrupt or wrong-schema readonly DBs", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "kvitbit-alert-migrate-"));
-    try {
-      // 1. Corrupt file surfaces AlertStoreError
-      const corruptPath = join(tmpDir, "corrupt.sqlite");
-      writeFileSync(corruptPath, "not a sqlite database");
-      const corruptErr = await Fn.pipe(
-        Effect.flip(openAlertInboxStore(corruptPath, true).pipe(Effect.scoped)),
-        Effect.runPromise,
-      );
-      expect(corruptErr._tag).toBe("AlertStoreError");
-
-      // 2. Valid SQLite DB with only an unrelated table fails readonly open with AlertStoreError
-      const unrelatedPath = join(tmpDir, "unrelated.sqlite");
-      const unrelatedDb = new Database(unrelatedPath);
-      unrelatedDb.exec("CREATE TABLE unrelated (id INTEGER PRIMARY KEY, name TEXT);");
-      unrelatedDb.close();
-      const wrongSchemaErr = await Fn.pipe(
-        Effect.flip(openAlertInboxStore(unrelatedPath, true).pipe(Effect.scoped)),
-        Effect.runPromise,
-      );
-      expect(wrongSchemaErr._tag).toBe("AlertStoreError");
-
-      // 3. Populated legacy Round 1 schema migrates cleanly on writable open
-      const legacyPath = join(tmpDir, "legacy-r1.sqlite");
-      const legacyDb = new Database(legacyPath);
-      legacyDb.exec(`
-        CREATE TABLE processed_alert (
-          object_key TEXT PRIMARY KEY,
-          delivery_hash TEXT NOT NULL,
-          message_id TEXT,
-          status TEXT NOT NULL CHECK (status IN ('created', 'duplicate', 'rejected')),
-          issue_number INTEGER,
-          reason TEXT,
-          processed_at TEXT NOT NULL
-        ) STRICT;
-        INSERT INTO processed_alert (
-          object_key, delivery_hash, message_id, status, issue_number, reason, processed_at
-        ) VALUES (
-          'inbound/alerts/by-hash/${Str.repeat(32)("a")}/1000-old.eml',
-          '${Str.repeat(32)("a")}',
-          '<unsigned-legacy@google.com>',
-          'created',
-          42,
-          NULL,
-          '2026-11-27T18:00:00.000Z'
-        );
-      `);
-      legacyDb.close();
-
-      await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const store = yield* openAlertInboxStore(legacyPath, false);
-            const rows = yield* store.listAll;
-            expect(rows).toHaveLength(1);
-            expect(rows[0]?.issueNumber).toBe(42);
-            expect(rows[0]?.deliveryHash).toBe(Str.repeat(32)("a"));
-            // Historical Round 1 message_id was unverified -> cleared on migration.
-            expect(rows[0]?.messageId).toBeNull();
-            expect(rows[0]?.dedupKey).toBeNull();
-
-            // Delivery-hash lookup still preserves #42.
-            const byHash = yield* store.findByDeliveryHash(Str.repeat(32)("a"));
-            expect(byHash?.issueNumber).toBe(42);
-
-            // Historical unverified Message-ID does NOT falsely match.
-            const byLegacyMsg = yield* store.findByDedupKeyOrMessageId(
-              "different-dedup",
-              "<unsigned-legacy@google.com>",
-            );
-            expect(byLegacyMsg).toBeNull();
-          }),
-        ),
-        Effect.runPromise,
-      );
-
-      // Migrated DB now opens cleanly in readonly mode too.
-      const roRows = await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const roStore = yield* openAlertInboxStore(legacyPath, true);
-            return yield* roStore.listAll;
-          }),
-        ),
-        Effect.runPromise,
-      );
-      expect(roRows[0]?.issueNumber).toBe(42);
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("prevents duplicate issue creation across overlapping concurrent passes on the same SQLite DB", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "kvitbit-alert-concurrent-"));
-    try {
-      const dbPath = join(tmpDir, "state.sqlite");
-      const alert = buildDkimSignedMessage({
-        algorithm: "rsa-sha256",
-        signingDomain: "google.com",
-        selector: "s1",
-        fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
-        subject: "Concurrent alert",
-        messageId: "<concurrent-1@google.com>",
-        body: "Alert body\r\n",
-      });
-      const objKey = `inbound/alerts/by-hash/${Str.repeat(32)("e")}/1000-race.eml`;
-      const posted: Array<number> = [];
-
-      const sharedLayer = Layer.mergeAll(
-        Layer.succeed(AlertBucket, {
-          listObjects: () => Effect.succeed([objKey]),
-          downloadObject: () => Effect.succeed(alert.raw),
-        }),
-        Layer.succeed(AlertIssueTracker, {
-          ensureLabel: () => Effect.void,
-          findExistingIssueByMarker: () => Effect.succeed(null),
-          createIssue: () =>
-            Effect.promise(async () => {
-              // Simulate slow GitHub API round-trip so the second pass overlaps.
-              await Bun.sleep(40);
-              const number = 800 + posted.length + 1;
-              posted.push(number);
-              return { number, url: `https://github.com/KvitBit/KvitBit/issues/${number}` };
-            }),
-        }),
-        mockDnsLayer(alert.dnsRecords),
-      );
-
-      // Initialize schema once, then run two independent passes concurrently against the same DB file.
-      await openAlertInboxStore(dbPath, false).pipe(Effect.scoped, Effect.runPromise);
-
-      const runOnePass = () =>
-        Effect.scoped(
-          Effect.gen(function* () {
-            const store = yield* openAlertInboxStore(dbPath, false);
-            return yield* runAlertInboxPass({
-              apply: true,
-              bucket: "kvitbit-prod-mail-archive-prod",
-              prefix: "inbound/alerts/",
-              repo: "KvitBit/KvitBit",
-              allowedDomains: ["google.com"],
-              maxPerPass: 5,
-              store,
-            });
-          }),
-        ).pipe(Effect.provide(sharedLayer), Effect.runPromise);
-
-      const [r1, r2] = await Promise.all([runOnePass(), runOnePass()]);
-      expect(posted).toEqual([801]);
-      expect(r1.created.length + r2.created.length).toBe(1);
-
-      const persisted = await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const store = yield* openAlertInboxStore(dbPath, true);
-            return yield* store.getObject(objKey);
-          }),
-        ),
-        Effect.runPromise,
-      );
-      expect(persisted?.status).toBe("created");
-      expect(persisted?.issueNumber).toBe(801);
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("prevents stale expired-lease holder from posting or overwriting AND prevents delayed download from downgrading a created row", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "kvitbit-alert-overlap-"));
-    try {
-      const dbPath = join(tmpDir, "overlap.sqlite");
-      const sharedMsgId = "<overlap-incident@google.com>";
-      const alert1 = buildDkimSignedMessage({
-        algorithm: "rsa-sha256",
-        signingDomain: "google.com",
-        selector: "s1",
-        fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
-        subject: "Overlap incident",
-        messageId: sharedMsgId,
-        body: "First delivery\r\n",
-      });
-      const alert2 = buildDkimSignedMessage({
-        algorithm: "rsa-sha256",
-        signingDomain: "google.com",
-        selector: "s2",
-        fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
-        subject: "Overlap incident",
-        messageId: sharedMsgId,
-        body: "Redelivered copy\r\n",
-      });
-      const objKey1 = `inbound/alerts/by-hash/${Str.repeat(32)("f")}/1000-first.eml`;
-      const objKey2 = `inbound/alerts/by-hash/${Str.repeat(32)("9")}/2000-second.eml`;
-
-      // 1. Expired-lease overlap schedule: Pass 1 pauses during ensureLabel; lease is backdated in
-      // SQLite; Pass 2 runs concurrently; Pass 1 resumes -> ONLY ONE issue (#801) is posted and recorded.
-      const ensureLabelGate = await Effect.runPromise(Deferred.make<void>());
-      const inEnsureLabel = await Effect.runPromise(Deferred.make<void>());
-      let ensureCalls = 0;
-      const postedNumbers: Array<number> = [];
-
-      const leaseLayer = Layer.mergeAll(
-        Layer.succeed(AlertBucket, {
-          listObjects: () => Effect.succeed([objKey1]),
-          downloadObject: () => Effect.succeed(alert1.raw),
-        }),
-        Layer.succeed(AlertIssueTracker, {
-          ensureLabel: () =>
-            Effect.gen(function* () {
-              ensureCalls += 1;
-              if (ensureCalls === 1) {
-                yield* Deferred.succeed(inEnsureLabel, undefined);
-                yield* Deferred.await(ensureLabelGate);
-              }
-            }),
-          findExistingIssueByMarker: () => Effect.succeed(null),
-          createIssue: () =>
-            Effect.sync(() => {
-              const number = 800 + postedNumbers.length + 1;
-              postedNumbers.push(number);
-              return { number, url: `https://github.com/KvitBit/KvitBit/issues/${number}` };
-            }),
-        }),
-        mockDnsLayer(alert1.dnsRecords),
-      );
-
-      await openAlertInboxStore(dbPath, false).pipe(Effect.scoped, Effect.runPromise);
-
-      const pass1Promise = Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* openAlertInboxStore(dbPath, false);
-          return yield* runAlertInboxPass({
-            apply: true,
-            bucket: "kvitbit-prod-mail-archive-prod",
-            prefix: "inbound/alerts/",
-            repo: "KvitBit/KvitBit",
-            allowedDomains: ["google.com"],
-            maxPerPass: 5,
-            store,
-          });
-        }),
-      ).pipe(Effect.provide(leaseLayer), Effect.runPromise);
-
-      await inEnsureLabel.pipe(Deferred.await, Effect.runPromise);
-      // Expire the SQLite lease directly while Pass 1 is paused in ensureLabel.
-      const expireDb = new Database(dbPath);
-      expireDb.exec(
-        "UPDATE processed_alert SET claim_expires_at = '2000-01-01T00:00:00.000Z' WHERE status = 'claiming'",
-      );
-      expireDb.close();
-
-      // Run Pass 2 concurrently while Pass 1 is still alive.
-      const pass2Res = await Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* openAlertInboxStore(dbPath, false);
-          return yield* runAlertInboxPass({
-            apply: true,
-            bucket: "kvitbit-prod-mail-archive-prod",
-            prefix: "inbound/alerts/",
-            repo: "KvitBit/KvitBit",
-            allowedDomains: ["google.com"],
-            maxPerPass: 5,
-            store,
-          });
-        }),
-      ).pipe(Effect.provide(leaseLayer), Effect.runPromise);
-      await Effect.runPromise(Deferred.succeed(ensureLabelGate, undefined));
-      const pass1Res = await pass1Promise;
-
-      expect(postedNumbers).toEqual([801]);
-      expect(pass1Res.created.length + pass2Res.created.length).toBe(1);
-
-      // 2. Direct fencing-token & immutable-created-row invariant (even without file lock):
-      // Verify a stale claimGeneration cannot renew or overwrite, and markDuplicate/markRejected/
-      // markRetry cannot downgrade `created` or wipe its dedup_key/message_id.
-      await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const store = yield* openAlertInboxStore(dbPath, false);
-            const rowBefore = yield* store.getObject(objKey1);
-            expect(rowBefore?.status).toBe("created");
-            expect(rowBefore?.issueNumber).toBe(801);
-            expect(rowBefore?.messageId).toBe(sharedMsgId);
-
-            // Stale generation cannot renew or overwrite #801.
-            const renewed = yield* store.verifyAndRenewClaim({
-              objectKey: objKey1,
-              claimGeneration: rowBefore?.claimGeneration ?? 1,
-              nowIso: "2026-11-27T21:00:00.000Z",
-              leaseUntilIso: "2026-11-27T21:05:00.000Z",
-            });
-            expect(renewed).toBe(false);
-            const overwritten = yield* store.markCreated({
-              objectKey: objKey1,
-              claimGeneration: rowBefore?.claimGeneration ?? 1,
-              issueNumber: 802,
-              nowIso: "2026-11-27T21:00:00.000Z",
-            });
-            expect(overwritten).toBe(false);
-
-            // Delayed pass attempting markDuplicate on the same objectKey MUST NOT downgrade `created`.
-            yield* store.markDuplicate({
-              objectKey: objKey1,
-              deliveryHash: Str.repeat(32)("f"),
-              dedupKey: null,
-              messageId: null,
-              issueNumber: 801,
-              reason: "stale self-duplicate",
-              nowIso: "2026-11-27T21:01:00.000Z",
-            });
-            const rowAfter = yield* store.getObject(objKey1);
-            expect(rowAfter?.status).toBe("created");
-            expect(rowAfter?.issueNumber).toBe(801);
-            expect(rowAfter?.messageId).toBe(sharedMsgId);
-            expect(rowAfter?.dedupKey).not.toBeNull();
-          }),
-        ),
-        Effect.runPromise,
-      );
-
-      // 3. Subsequent redelivery with same signed Message-ID deduplicates cleanly against #801!
-      const redeliveryLayer = Layer.mergeAll(
-        Layer.succeed(AlertBucket, {
-          listObjects: () => Effect.succeed([objKey1, objKey2]),
-          downloadObject: (_b, key) => Effect.succeed(key === objKey1 ? alert1.raw : alert2.raw),
-        }),
-        Layer.succeed(AlertIssueTracker, {
-          ensureLabel: () => Effect.void,
-          findExistingIssueByMarker: () => Effect.succeed(null),
-          createIssue: () => {
-            postedNumbers.push(802);
-            return Effect.succeed({
-              number: 802,
-              url: "https://github.com/KvitBit/KvitBit/issues/802",
-            });
-          },
-        }),
-        mockDnsLayer({ ...alert1.dnsRecords, ...alert2.dnsRecords }),
-      );
-
-      const redeliveryRes = await Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* openAlertInboxStore(dbPath, false);
-          return yield* runAlertInboxPass({
-            apply: true,
-            bucket: "kvitbit-prod-mail-archive-prod",
-            prefix: "inbound/alerts/",
-            repo: "KvitBit/KvitBit",
-            allowedDomains: ["google.com"],
-            maxPerPass: 5,
-            store,
-          });
-        }),
-      ).pipe(Effect.provide(redeliveryLayer), Effect.runPromise);
-      expect(postedNumbers).toEqual([801]);
-      expect(redeliveryRes.created).toHaveLength(0);
-      expect(redeliveryRes.duplicates).toEqual([
-        { objectKey: objKey2, matchedBy: "dedup_key", existingIssueNumber: 801 },
-      ]);
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("enforces OS kernel flock across SIGKILL crash recovery, competing processes, database symlinks, and superseded claiming generations", async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), "kvitbit-alert-flock-"));
-    try {
-      const dbPath = join(tmpDir, "state.sqlite");
-      const symPath = join(tmpDir, "alias.sqlite");
-      const storeModulePath = join(import.meta.dir, "store.ts");
-
-      // Initialize database and create a symlink alias to the same backing file.
-      await openAlertInboxStore(dbPath, false).pipe(Effect.scoped, Effect.runPromise);
-      symlinkSync(dbPath, symPath);
-
-      // 1. Cross-process SIGKILL crash recovery + competing process race:
-      // Holder acquires kernel flock, prints READY, then is SIGKILL'd without cleanup.
-      // Two competing processes then race simultaneously to acquire the lock and hold it 150ms:
-      // strictly ONE wins (`acquired: true`), the other gets `acquired: false`, and after the
-      // winner exits a fresh caller succeeds cleanly.
-      const holderScript = `
-        import { Effect } from "effect";
-        import { openAlertInboxStore } from ${encodeJson(storeModulePath)};
-        await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const store = yield* openAlertInboxStore(${encodeJson(dbPath)}, false);
-              yield* store.withExclusiveApplyLock(
-                Effect.promise(async () => {
-                  process.stdout.write("READY\\n");
-                  await Bun.sleep(10_000);
-                }),
-              );
-            }),
-          ),
-        );
-      `;
-      const holder = Bun.spawn(["bun", "-e", holderScript], { stdout: "pipe", stderr: "pipe" });
-      const reader = holder.stdout.getReader();
-      const firstChunk = await reader.read();
-      reader.releaseLock();
-      expect(Buffer.from(firstChunk.value ?? new Uint8Array()).toString("utf8")).toContain("READY");
-
-      // While holder is alive, opening via the SYMLINK alias MUST fail to acquire the lock!
-      const busyViaSymlink = await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const symStore = yield* openAlertInboxStore(symPath, false);
-            return yield* symStore.withExclusiveApplyLock(Effect.succeed("should-not-run"));
-          }),
-        ),
-        Effect.runPromise,
-      );
-      expect(busyViaSymlink).toEqual({ acquired: false });
-
-      // SIGKILL the holder (no graceful teardown, kernel releases flock atomically).
-      holder.kill(9);
-      await holder.exited;
-
-      // Spawn two competing child processes (one via direct path, one via symlink!) racing to acquire.
-      // The winner holds its lock until stdin closes so the loser is deterministically guaranteed to
-      // observe the held lock regardless of process startup jitter (no sleep-based race!).
-      const racerScript = (targetPath: string) => `
-        import { Effect } from "effect";
-        import { openAlertInboxStore } from ${encodeJson(storeModulePath)};
-        const res = await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const store = yield* openAlertInboxStore(${encodeJson(targetPath)}, false);
-              return yield* store.withExclusiveApplyLock(
-                Effect.promise(async () => {
-                  process.stdout.write("ACQUIRED\\n");
-                  await new Response(Bun.stdin.stream()).text();
-                  return "won";
-                }),
-              );
-            }),
-          ),
-        );
-        if (!res.acquired) {
-          process.stdout.write("BUSY\\n");
-        }
-      `;
-
-      const readFirstLine = async (stream: ReadableStream<Uint8Array>): Promise<string> => {
-        const streamReader = stream.getReader();
-        let acc = "";
-        try {
-          while (!Str.includes("\n")(acc)) {
-            const { value, done } = await streamReader.read();
-            if (done) break;
-            acc += Buffer.from(value).toString("utf8");
-          }
-          return Str.trim(Str.split(acc, "\n")[0]);
-        } finally {
-          streamReader.releaseLock();
-        }
-      };
-
-      const racer1 = Bun.spawn(["bun", "-e", racerScript(dbPath)], {
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const racer2 = Bun.spawn(["bun", "-e", racerScript(symPath)], {
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-
-      const [line1, line2] = await Promise.all([
-        readFirstLine(racer1.stdout),
-        readFirstLine(racer2.stdout),
-      ]);
-      expect([line1, line2].sort(Order.String)).toEqual(["ACQUIRED", "BUSY"]);
-
-      // Release the winner's stdin barrier so it exits cleanly and releases the kernel lock.
-      racer1.stdin.end();
-      racer2.stdin.end();
-      const [code1, code2] = await Promise.all([racer1.exited, racer2.exited]);
-      expect(code1).toBe(0);
-      expect(code2).toBe(0);
-
-      // After the winner releases, a fresh caller acquires the lock cleanly.
-      const afterRelease = await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const freshStore = yield* openAlertInboxStore(symPath, false);
-            return yield* freshStore.withExclusiveApplyLock(Effect.succeed("fresh-ok"));
-          }),
-        ),
-        Effect.runPromise,
-      );
-      expect(afterRelease).toEqual({ acquired: true, value: "fresh-ok" });
-
-      // 2. WAL-mode symlink alias shares the exact canonical SQLite journal/WAL path after SIGKILL,
-      // and multiply hard-linked state files are rejected before opening or migrating.
-      const walDbPath = join(tmpDir, "wal.sqlite");
-      const walSymPath = join(tmpDir, "wal-sym.sqlite");
-      const walHardPath = join(tmpDir, "wal-hard.sqlite");
-      await openAlertInboxStore(walDbPath, false).pipe(Effect.scoped, Effect.runPromise);
-      symlinkSync(walDbPath, walSymPath);
-
-      const walWriterScript = `
-        import { Database } from "bun:sqlite";
-        import { Effect } from "effect";
-        import { openAlertInboxStore } from ${encodeJson(storeModulePath)};
-        const rawDb = new Database(${encodeJson(walDbPath)});
-        rawDb.exec("PRAGMA journal_mode = WAL;");
-        rawDb.close();
-        await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              const store = yield* openAlertInboxStore(${encodeJson(walDbPath)}, false);
-              yield* store.withExclusiveApplyLock(
-                Effect.gen(function* () {
-                  const c = yield* store.tryClaimForCreation({
-                    objectKey: "inbound/alerts/by-hash/${Str.repeat(32)("5")}/1000-wal.eml",
-                    deliveryHash: "${Str.repeat(32)("5")}",
-                    dedupKey: "${Str.repeat(32)("5")}",
-                    messageId: "<wal-42@google.com>",
-                    nowIso: "2026-11-27T21:00:00.000Z",
-                    leaseUntilIso: "2026-11-27T21:05:00.000Z",
-                  });
-                  if (c.outcome !== "acquired") throw new Error("expected claim");
-                  yield* store.markCreated({
-                    objectKey: c.holderObjectKey,
-                    claimGeneration: c.claimGeneration,
-                    issueNumber: 42,
-                    nowIso: "2026-11-27T21:00:01.000Z",
-                  });
-                  yield* Effect.promise(async () => {
-                    process.stdout.write("WAL_READY\\n");
-                    await Bun.sleep(10_000);
-                  });
-                }),
-              );
-            }),
-          ),
-        );
-      `;
-      const walWriter = Bun.spawn(["bun", "-e", walWriterScript], {
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const walLine = await readFirstLine(walWriter.stdout);
-      expect(walLine).toBe("WAL_READY");
-      walWriter.kill(9);
-      await walWriter.exited;
-
-      // Opening via symlink after SIGKILL MUST see #42 from the canonical WAL file.
-      const seenViaSym = await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const symStore = yield* openAlertInboxStore(walSymPath, false);
-            return yield* symStore.getObject(
-              `inbound/alerts/by-hash/${Str.repeat(32)("5")}/1000-wal.eml`,
-            );
-          }),
-        ),
-        Effect.runPromise,
-      );
-      expect(seenViaSym?.status).toBe("created");
-      expect(seenViaSym?.issueNumber).toBe(42);
-
-      // Creating a hard link makes nlink=2 -> opening either path MUST fail with AlertStoreError!
-      linkSync(walDbPath, walHardPath);
-      const hardLinkErr = await Fn.pipe(
-        Effect.flip(openAlertInboxStore(walHardPath, false).pipe(Effect.scoped)),
-        Effect.runPromise,
-      );
-      expect(hardLinkErr._tag).toBe("AlertStoreError");
-      expect(hardLinkErr.reason).toMatch(hardLinkedPattern);
-      const hardLinkReadonlyErr = await Fn.pipe(
-        Effect.flip(openAlertInboxStore(walDbPath, true).pipe(Effect.scoped)),
-        Effect.runPromise,
-      );
-      expect(hardLinkReadonlyErr._tag).toBe("AlertStoreError");
-
-      // 3. Superseded generation fencing while the row is STILL `claiming` (not yet `created`):
-      await Fn.pipe(
-        Effect.scoped(
-          Effect.gen(function* () {
-            const store = yield* openAlertInboxStore(dbPath, false);
-            const objKey = `inbound/alerts/by-hash/${Str.repeat(32)("7")}/1000-gen.eml`;
-            const dedupKey = Str.repeat(32)("7");
-
-            const c1 = yield* store.tryClaimForCreation({
-              objectKey: objKey,
-              deliveryHash: dedupKey,
-              dedupKey,
-              messageId: "<gen-test@google.com>",
-              nowIso: "2026-11-27T21:00:00.000Z",
-              leaseUntilIso: "2026-11-27T21:05:00.000Z",
-            });
-            expect(c1.outcome).toBe("acquired");
-            if (c1.outcome !== "acquired") throw new Error("expected acquired");
-            const gen1 = c1.claimGeneration;
-
-            // Lease expires and second holder takes over -> row stays `claiming` at gen2 > gen1.
-            const c2 = yield* store.tryClaimForCreation({
-              objectKey: objKey,
-              deliveryHash: dedupKey,
-              dedupKey,
-              messageId: "<gen-test@google.com>",
-              nowIso: "2026-11-27T21:10:00.000Z",
-              leaseUntilIso: "2026-11-27T21:15:00.000Z",
-            });
-            expect(c2.outcome).toBe("acquired");
-            if (c2.outcome !== "acquired") throw new Error("expected acquired");
-            const gen2 = c2.claimGeneration;
-            expect(gen2).toBeGreaterThan(gen1);
-
-            // Stale gen1 MUST be rejected by verifyAndRenewClaim, markCreated, and markRetry
-            // while row is STILL in `claiming` state!
-            const staleRenew = yield* store.verifyAndRenewClaim({
-              objectKey: objKey,
-              claimGeneration: gen1,
-              nowIso: "2026-11-27T21:11:00.000Z",
-              leaseUntilIso: "2026-11-27T21:16:00.000Z",
-            });
-            expect(staleRenew).toBe(false);
-
-            const staleCreate = yield* store.markCreated({
-              objectKey: objKey,
-              claimGeneration: gen1,
-              issueNumber: 999,
-              nowIso: "2026-11-27T21:11:00.000Z",
-            });
-            expect(staleCreate).toBe(false);
-
-            yield* store.markRetry({
-              objectKey: objKey,
-              deliveryHash: dedupKey,
-              dedupKey,
-              messageId: "<gen-test@google.com>",
-              keepClaiming: true,
-              expectedClaimGeneration: gen1,
-              reason: "stale failure",
-              nextRetryAt: "2026-11-27T21:20:00.000Z",
-              nowIso: "2026-11-27T21:11:00.000Z",
-            });
-
-            // Gen2's active `claiming` lease is completely untouched!
-            const stillGen2 = yield* store.getObject(objKey);
-            expect(stillGen2?.status).toBe("claiming");
-            expect(stillGen2?.claimGeneration).toBe(gen2);
-            expect(stillGen2?.claimExpiresAt).toBe("2026-11-27T21:15:00.000Z");
-            expect(stillGen2?.issueNumber).toBeNull();
-
-            // Gen2 succeeds cleanly.
-            const validCreate = yield* store.markCreated({
-              objectKey: objKey,
-              claimGeneration: gen2,
-              issueNumber: 888,
-              nowIso: "2026-11-27T21:12:00.000Z",
-            });
-            expect(validCreate).toBe(true);
-            const finalRow = yield* store.getObject(objKey);
-            expect(finalRow?.status).toBe("created");
-            expect(finalRow?.issueNumber).toBe(888);
-          }),
-        ),
-        Effect.runPromise,
-      );
-    } finally {
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test("reconciles lost GitHub replies even after relabeling AND after DKIM key retirement, and queries GitHub without label filters", async () => {
-    // 1. Verify makeGhAlertIssueTracker queries repos/<repo>/issues?state=all&per_page=100 WITHOUT labels=
-    const seenUrls: Array<string> = [];
-    const marker = alertIssueMarker("cafebabe");
-    const ghTracker = makeGhAlertIssueTracker((cmd) => {
-      seenUrls.push(Arr.join(cmd, " "));
-      return Effect.succeed(
-        Buffer.from(
-          encodeJson([
-            [
-              {
-                number: 901,
-                html_url: "https://github.com/KvitBit/KvitBit/issues/901",
-                labels: [{ name: "triaged" }], // `alert` label was replaced!
-                body: `Relabeled issue\n<!-- ${marker} -->`,
-              },
-            ],
-          ]),
-          "utf8",
-        ),
-      );
-    });
-    const relabeledMatch = await Effect.runPromise(
-      ghTracker.findExistingIssueByMarker("KvitBit/KvitBit", marker),
-    );
-    expect(relabeledMatch?.number).toBe(901);
-    expect(seenUrls[0]).toContain("repos/KvitBit/KvitBit/issues?state=all&per_page=100");
-    expect(seenUrls[0]).not.toContain("labels=");
-
-    // 2. Commit issue #902 with lost reply, then RETIRE the sender's DNS key (ENOTFOUND),
-    // and replace the `alert` label -> retry MUST reconcile #902 instead of marking rejected!
-    const alert = buildDkimSignedMessage({
-      algorithm: "rsa-sha256",
+    expect(issue.body).toContain("```markdown");
+    expect(issue).toMatchObject({
+      dedupKey: "deadbeef",
+      title: "[ALERT] 5xx spike",
+      sourceDomain: "google.com",
       signingDomain: "google.com",
-      selector: "retired-key",
+      selector: "20230601",
+      algorithm: "rsa-sha256",
       fromHeader: "Cloud Monitoring <alerts-noreply@google.com>",
-      subject: "Key rotation test",
-      messageId: "<key-rot-1@google.com>",
-      body: "Incident before key rotation\r\n",
+      fromAddress: "alerts-noreply@google.com",
+      signedSubject: "[ALERT] 5xx spike",
+      signedDate: "Fri, 27 Nov 2026 21:00:00 +0000",
+      signedMessageId: "<inc-1@google.com>",
+      sensitive: false,
     });
-    const key1 = `inbound/alerts/by-hash/${Str.repeat(32)("d")}/1000-rot.eml`;
-    const committedIssues: Array<{ number: number; body: string; labels: Array<string> }> = [];
-    let dnsActive = true;
-    let dropReply = true;
 
-    const layer = Layer.mergeAll(
-      Layer.succeed(AlertBucket, {
-        listObjects: () => Effect.succeed([key1]),
-        downloadObject: () => Effect.succeed(alert.raw),
-      }),
-      Layer.succeed(AlertIssueTracker, {
-        ensureLabel: () => Effect.void,
-        findExistingIssueByMarker: (_repo, m) =>
-          Effect.sync(() => {
-            // Search across all issues regardless of labels (matches live ghTracker behavior).
-            const hit = Option.getOrUndefined(
-              Arr.findFirst(committedIssues, (i) => Str.includes(m)(i.body)),
-            );
-            return hit !== undefined
-              ? {
-                  number: hit.number,
-                  url: `https://github.com/KvitBit/KvitBit/issues/${hit.number}`,
-                }
-              : null;
-          }),
-        createIssue: (_repo, issue) =>
-          Effect.gen(function* () {
-            const number = 902 + committedIssues.length;
-            committedIssues.push({ number, body: issue.body, labels: [...issue.labels] });
-            if (dropReply) {
-              dropReply = false;
-              return yield* AlertInboxError.make({ reason: "connection reset after commit" });
-            }
-            return { number, url: `https://github.com/KvitBit/KvitBit/issues/${number}` };
-          }),
-      }),
-      Layer.succeed(DnsTxtResolver, {
-        resolveTxt: (hostname) => {
-          if (!dnsActive) {
-            return Effect.fail(DnsLookupError.make({ hostname, reason: "ENOTFOUND" }));
-          }
-          const rec = alert.dnsRecords[hostname];
-          return rec !== undefined
-            ? Effect.succeed(rec)
-            : Effect.fail(DnsLookupError.make({ hostname, reason: "ENOTFOUND" }));
-        },
-      }),
+    const longBody = formatAlertForTest({
+      verified: { ...verified, verifiedBodyBytes: Buffer.from(Str.repeat(13_000)("x"), "utf8") },
+      archiveUri: "gs://bucket/inbound/alerts/long.eml",
+      dedupKey: "long",
+    });
+    expect(longBody.body).toHaveLength(
+      12_000 +
+        "\n\n[Truncated — inspect full raw message at gs://bucket/inbound/alerts/long.eml]".length,
     );
-
-    await Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openAlertInboxStore(":memory:", false);
-
-        // Pass 1: commits #902 on GitHub, then drops reply -> row stays `claiming` with dedupKey.
-        const pass1 = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 5,
-          store,
-        });
-        expect(pass1.failures).toHaveLength(1);
-        expect(committedIssues).toHaveLength(1);
-
-        // Replace the issue's `alert` label with `triaged` AND retire the DKIM DNS key!
-        if (committedIssues[0] !== undefined) {
-          committedIssues[0].labels = ["triaged"];
-        }
-        dnsActive = false;
-
-        // Make the retry due immediately.
-        const row = yield* store.getObject(key1);
-        expect(row?.status).toBe("claiming");
-        expect(row?.dedupKey).not.toBeNull();
-        yield* store.markRetry({
-          objectKey: key1,
-          deliveryHash: row?.deliveryHash ?? Str.repeat(32)("d"),
-          dedupKey: row?.dedupKey ?? null,
-          messageId: row?.messageId ?? null,
-          keepClaiming: true,
-          reason: "retry ready",
-          nextRetryAt: "2000-01-01T00:00:00.000Z",
-          nowIso: "2026-11-27T21:00:00.000Z",
-        });
-
-        // Pass 2: reconciles #902 BEFORE re-verifying DKIM -> marked created (#902), NOT rejected!
-        const pass2 = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 5,
-          store,
-        });
-        expect(pass2.rejected).toHaveLength(0);
-        expect(pass2.created).toHaveLength(1);
-        expect(pass2.created[0]?.issueNumber).toBe(902);
-        expect(pass2.created[0]?.reconciled).toBe(true);
-        expect(committedIssues).toHaveLength(1);
-
-        const finalRow = yield* store.getObject(key1);
-        expect(finalRow?.status).toBe("created");
-        expect(finalRow?.issueNumber).toBe(902);
-      }),
-    ).pipe(Effect.provide(layer), Effect.runPromise);
+    expect(longBody.body).toEndWith(
+      "[Truncated — inspect full raw message at gs://bucket/inbound/alerts/long.eml]",
+    );
   });
 
   test("schedules fresh arrivals and overdue retries fairly without starving either queue even at maxPerPass=1", async () => {
@@ -1492,7 +766,6 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       [freshKey1]: fresh1.raw,
       [freshKey2]: fresh2.raw,
     } satisfies Record<string, Uint8Array>;
-    const createdKeys: Array<string> = [];
 
     const layer = Layer.mergeAll(
       Layer.succeed(AlertBucket, {
@@ -1507,81 +780,63 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
             : Effect.fail(AlertInboxError.make({ reason: "not found" }));
         },
       }),
-      Layer.succeed(AlertIssueTracker, {
-        ensureLabel: () => Effect.void,
-        findExistingIssueByMarker: () => Effect.succeed(null),
-        createIssue: (_repo, issue) =>
-          Effect.sync(() => {
-            createdKeys.push(issue.title);
-            return {
-              number: 600 + createdKeys.length,
-              url: "https://github.com/KvitBit/KvitBit/issues/601",
-            };
-          }),
-      }),
       mockDnsLayer({
         ...retryAlert.dnsRecords,
         ...fresh1.dnsRecords,
         ...fresh2.dnsRecords,
       }),
     );
+    const pass = (state: AlertPollState) =>
+      runAlertPollPass({
+        bucket: TEST_BUCKET,
+        prefix: TEST_PREFIX,
+        allowedDomains: ["google.com"],
+        maxPerPass: 1,
+        state,
+      });
 
-    await Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openAlertInboxStore(":memory:", false);
+    await Effect.gen(function* () {
+      const startedAt = yield* DateTime.now;
+      const startedIso = DateTime.formatIso(startedAt);
+      // Pass 1: retryKey fails download and comes back as a pending retry with backoff.
+      const p1 = yield* pass(EMPTY_ALERT_POLL_STATE);
+      expect(p1.scanned).toBe(1);
+      expect(p1.alerts).toEqual([]);
+      expect(Arr.map(p1.failures, (f) => [f.objectKey, f.reason, f.attemptCount])).toEqual([
+        [retryKey, "transient read error", 1],
+      ]);
+      expect((p1.failures[0]?.nextRetryAt ?? "") > startedIso).toBe(true);
+      expect(p1.nextLastScheduledQueue).toBe("fresh");
+      let state = applyPollResult(EMPTY_ALERT_POLL_STATE, p1);
 
-        // Pass 1: retryKey fails download and enters retry queue.
-        const p1 = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 1,
-          store,
-        });
-        expect(Arr.map(p1.failures, (f) => f.objectKey)).toEqual([retryKey]);
+      // The retry is not due yet, so nothing is scanned and the fairness turn is kept.
+      const notDue = yield* pass(state);
+      expect(notDue.scanned).toBe(0);
+      expect(notDue.nextLastScheduledQueue).toBeNull();
+      expect(applyPollResult(state, notDue).lastScheduledQueue).toBe("fresh");
 
-        // Now retryKey becomes overdue AND freshKey1 arrives.
-        failRetryDownload = false;
-        yield* store.markRetry({
-          objectKey: retryKey,
-          deliveryHash: Str.repeat(32)("0"),
-          dedupKey: null,
-          messageId: null,
-          keepClaiming: false,
-          reason: "overdue",
-          nextRetryAt: "2000-01-01T00:00:00.000Z",
-          nowIso: "2026-11-27T21:00:00.000Z",
-        });
-        availableKeys = [retryKey, freshKey1];
+      // The retry becomes overdue AND freshKey1 arrives.
+      failRetryDownload = false;
+      state = {
+        ...state,
+        pendingRetries: [
+          { objectKey: retryKey, attemptCount: 1, nextRetryAt: "2000-01-01T00:00:00.000Z" },
+        ],
+      };
+      availableKeys = [retryKey, freshKey1];
 
-        // Pass 2 (maxPerPass=1): lastScheduledQueue was "fresh" -> picks due retryKey (NO starvation!).
-        const p2 = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 1,
-          store,
-        });
-        expect(Arr.map(p2.created, (c) => c.objectKey)).toEqual([retryKey]);
+      // Pass 2 (maxPerPass=1): lastScheduledQueue was "fresh" -> picks due retryKey (NO starvation!).
+      const p2 = yield* pass(state);
+      expect(alertObjectKeys(p2)).toEqual([retryKey]);
+      expect(p2.nextLastScheduledQueue).toBe("retry");
+      state = applyPollResult(state, p2);
+      expect(state.pendingRetries).toEqual([]);
 
-        // Pass 3 (maxPerPass=1): freshKey2 also arrives -> freshKey1 progresses immediately.
-        availableKeys = [retryKey, freshKey1, freshKey2];
-        const p3 = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 1,
-          store,
-        });
-        expect(Arr.map(p3.created, (c) => c.objectKey)).toEqual([freshKey1]);
-      }),
-    ).pipe(Effect.provide(layer), Effect.runPromise);
+      // Pass 3 (maxPerPass=1): freshKey2 also arrives -> freshKey1 progresses immediately.
+      availableKeys = [retryKey, freshKey1, freshKey2];
+      const p3 = yield* pass(state);
+      expect(alertObjectKeys(p3)).toEqual([freshKey1]);
+    }).pipe(Effect.provide(layer), Effect.runPromise);
   });
 
   test("propagates missing gcloud or unavailable bucket errors while returning empty only for confirmed empty prefix", async () => {
@@ -1622,7 +877,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     expect(emptyList).toEqual([]);
   });
 
-  test("dry-run mutates neither GitHub nor SQLite, unverified Message-ID does not poison dedup, and CLI rejects --label override", async () => {
+  test("dedups within a pass and against caller state, keeps unverified Message-IDs out of dedup, and needs no GitHub", async () => {
     const sharedMessageId = "<shared-incident-99@google.com>";
     const spoofedSameMsgId = Buffer.from(
       Arr.join(
@@ -1660,82 +915,192 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     const spoofKey = `inbound/alerts/by-hash/${Str.repeat(32)("a")}/1000-spoof.eml`;
     const legitKey1 = `inbound/alerts/by-hash/${Str.repeat(32)("b")}/2000-legit1.eml`;
     const legitKey2 = `inbound/alerts/by-hash/${Str.repeat(32)("c")}/3000-legit2.eml`;
-    const createdIssues: Array<{ title: string; labels: ReadonlyArray<string> }> = [];
+    const legitCopyKey = `inbound/alerts/by-hash/${Str.repeat(32)("b")}/4000-legit1-copy.eml`;
+    let availableKeys: ReadonlyArray<string> = [spoofKey, legitKey1, legitKey2];
+    const rawMap = new Map<string, Uint8Array>([
+      [spoofKey, spoofedSameMsgId],
+      [legitKey1, legitFirst.raw],
+      [legitKey2, legitRedelivery.raw],
+      [legitCopyKey, legitFirst.raw],
+    ]);
 
     const testLayer = Layer.mergeAll(
       Layer.succeed(AlertBucket, {
-        listObjects: () => Effect.succeed([spoofKey, legitKey1, legitKey2]),
+        listObjects: () => Effect.succeed(availableKeys),
         downloadObject: (_bucket, key) => {
-          if (key === spoofKey) return Effect.succeed(spoofedSameMsgId);
-          if (key === legitKey1) return Effect.succeed(legitFirst.raw);
-          if (key === legitKey2) return Effect.succeed(legitRedelivery.raw);
-          return Effect.fail(AlertInboxError.make({ reason: "not found" }));
+          const raw = rawMap.get(key);
+          return raw !== undefined
+            ? Effect.succeed(raw)
+            : Effect.fail(AlertInboxError.make({ reason: "not found" }));
         },
-      }),
-      Layer.succeed(AlertIssueTracker, {
-        ensureLabel: () => Effect.void,
-        findExistingIssueByMarker: () => Effect.succeed(null),
-        createIssue: (_repo, issue) =>
-          Effect.sync(() => {
-            createdIssues.push({ title: issue.title, labels: issue.labels });
-            return {
-              number: 700 + createdIssues.length,
-              url: "https://github.com/KvitBit/KvitBit/issues/701",
-            };
-          }),
       }),
       mockDnsLayer({ ...legitFirst.dnsRecords, ...legitRedelivery.dnsRecords }),
     );
+    const pass = (state: AlertPollState) =>
+      runAlertPollPass({
+        bucket: TEST_BUCKET,
+        prefix: TEST_PREFIX,
+        allowedDomains: ["google.com"],
+        maxPerPass: 20,
+        state,
+      });
 
-    await Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openAlertInboxStore(":memory:", false);
+    await Effect.gen(function* () {
+      // The unsigned spoof is rejected first and does not claim the shared Message-ID.
+      const first = yield* pass(EMPTY_ALERT_POLL_STATE);
+      expect(first.scanned).toBe(3);
+      expect(Arr.map(first.rejected, (r) => r.objectKey)).toEqual([spoofKey]);
+      expect(first.rejected[0]?.deliveryHash).toBe(Str.repeat(32)("a"));
+      expect(alertObjectKeys(first)).toEqual([legitKey1]);
+      const alert = first.alerts[0];
+      expect(alert?.title).toBe("Real incident 99");
+      expect(alert?.sourceDomain).toBe("google.com");
+      expect(alert?.signingDomain).toBe("google.com");
+      expect(alert?.archiveUri).toBe(`gs://${TEST_BUCKET}/${legitKey1}`);
+      expect(alert?.deliveryHash).toBe(Str.repeat(32)("b"));
+      expect(alert?.signedMessageId).toBe(sharedMessageId);
+      expect(alert?.body).toContain("Authentic alert body.");
+      // The signed redelivery later in the same pass is caught by the alert accepted earlier.
+      expect(first.duplicates).toEqual([
+        {
+          objectKey: legitKey2,
+          deliveryHash: Str.repeat(32)("c"),
+          matchedBy: "dedup_key",
+          dedupKey: alert?.dedupKey ?? "",
+        },
+      ]);
 
-        const dry = yield* runAlertInboxPass({
-          apply: false,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 20,
-          store,
-        });
-        expect(dry.rejected).toHaveLength(1);
-        expect(dry.created).toHaveLength(2);
-        expect(createdIssues).toHaveLength(0);
-        const rows = yield* store.listAll;
-        expect(rows).toHaveLength(0);
+      // With the persisted outcome every listed object is terminal.
+      const state = applyPollResult(EMPTY_ALERT_POLL_STATE, first);
+      const again = yield* pass(state);
+      expect(again).toEqual({
+        scanned: 0,
+        alerts: [],
+        duplicates: [],
+        rejected: [],
+        failures: [],
+        nextLastScheduledQueue: null,
+      });
 
-        const applied = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: ["google.com"],
-          maxPerPass: 20,
-          store,
-        });
-        expect(Arr.map(applied.rejected, (r) => r.objectKey)).toEqual([spoofKey]);
-        expect(Arr.map(applied.created, (c) => c.objectKey)).toEqual([legitKey1]);
-        expect(applied.duplicates).toEqual([
-          { objectKey: legitKey2, matchedBy: "dedup_key", existingIssueNumber: 701 },
-        ]);
-        expect(createdIssues).toEqual([
-          { title: "Alert (google.com): Real incident 99", labels: [ALERT_ISSUE_LABEL] },
-        ]);
-      }),
-    ).pipe(Effect.provide(testLayer), Effect.runPromise);
+      // A byte-identical copy at a new key matches the persisted delivery hash before DKIM.
+      availableKeys = [spoofKey, legitKey1, legitKey2, legitCopyKey];
+      const copy = yield* pass(state);
+      expect(copy.duplicates).toEqual([
+        {
+          objectKey: legitCopyKey,
+          deliveryHash: Str.repeat(32)("b"),
+          matchedBy: "delivery_hash",
+          dedupKey: null,
+        },
+      ]);
 
-    const proc = Bun.spawn(
-      ["bun", "scripts/alert-inbox/service.ts", "--label", "visual-feedback"],
-      { stdout: "pipe", stderr: "pipe" },
-    );
-    const [stderrText, exitCode] = await Promise.all([
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    expect(exitCode).toBe(1);
-    expect(stderrText).toMatch(unknownOptionLabelPattern);
+      // Persisted Message-IDs alone (as seeded from the legacy ledger) still dedup redeliveries.
+      availableKeys = [legitKey2];
+      const byMessageId = yield* pass({
+        ...EMPTY_ALERT_POLL_STATE,
+        knownMessageIds: [sharedMessageId],
+      });
+      expect(Arr.map(byMessageId.duplicates, (d) => [d.objectKey, d.matchedBy])).toEqual([
+        [legitKey2, "message_id"],
+      ]);
+
+      // Persisted dedup keys alone also match.
+      const byDedupKey = yield* pass({
+        ...EMPTY_ALERT_POLL_STATE,
+        knownDedupKeys: [alert?.dedupKey ?? ""],
+      });
+      expect(Arr.map(byDedupKey.duplicates, (d) => [d.objectKey, d.matchedBy])).toEqual([
+        [legitKey2, "dedup_key"],
+      ]);
+    }).pipe(Effect.provide(testLayer), Effect.runPromise);
+  });
+
+  test("CLI decodes caller state, rejects removed GitHub/SQLite flags, and validates input before touching GCS", async () => {
+    // Unknown keys such as the workflow's migration flag are ignored; missing lists default to empty.
+    expect(
+      await Effect.runPromise(
+        Schema.decodeUnknownEffect(AlertPollState)({
+          migratedLegacySqlite: true,
+          knownObjects: ["inbound/alerts/a.eml"],
+        }),
+      ),
+    ).toEqual({ ...EMPTY_ALERT_POLL_STATE, knownObjects: ["inbound/alerts/a.eml"] });
+
+    const removedFlags = ["--label", "--repo", "--apply", "--state"];
+    const removedResults = await Promise.all(Arr.map(removedFlags, (flag) => runCli([flag, "x"])));
+    for (const [index, result] of removedResults.entries()) {
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`Unknown option '${removedFlags[index]}'`);
+    }
+
+    const invalidState = await runCli(["--state-json", "-"], '{"knownObjects": 42}');
+    expect(invalidState.exitCode).toBe(1);
+    expect(invalidState.stderr).toContain("Invalid state JSON");
+
+    const badMax = await runCli(["--max-per-pass", "0", "--state-json", "-"], "{}");
+    expect(badMax.exitCode).toBe(1);
+    expect(badMax.stderr).toContain("--max-per-pass must be a positive integer");
+
+    const noDomains = await runCli(["--allowed-domains", " , ", "--state-json", "-"], "{}");
+    expect(noDomains.exitCode).toBe(1);
+    expect(noDomains.stderr).toContain("--allowed-domains must contain at least one domain");
+  });
+
+  test("--export-legacy-sqlite reads terminal rows read-only and returns empty keys for a missing ledger", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "alert-inbox-legacy-"));
+    try {
+      const missing = await runCli(["--export-legacy-sqlite", join(dir, "absent.sqlite")]);
+      expect(missing.exitCode).toBe(0);
+      expect(await decodeLegacyExport(missing.stdout)).toEqual({
+        objectKeys: [],
+        deliveryHashes: [],
+        dedupKeys: [],
+        messageIds: [],
+      });
+      expect(await Bun.file(join(dir, "absent.sqlite")).exists()).toBe(false);
+
+      const dbPath = join(dir, "inbox.sqlite");
+      const db = new Database(dbPath);
+      db.run(`CREATE TABLE processed_alert (
+        object_key TEXT PRIMARY KEY,
+        delivery_hash TEXT NOT NULL,
+        dedup_key TEXT,
+        message_id TEXT,
+        status TEXT NOT NULL,
+        issue_number INTEGER
+      ) STRICT`);
+      const insert = db.prepare("INSERT INTO processed_alert VALUES (?, ?, ?, ?, ?, ?)");
+      insert.run("inbound/alerts/1.eml", "h1", "k1", "<m1@google.com>", "created", 1);
+      insert.run("inbound/alerts/2.eml", "h2", "k1", "<m1@google.com>", "duplicate", 1);
+      insert.run("inbound/alerts/3.eml", "h3", null, null, "rejected", null);
+      insert.run("inbound/alerts/4.eml", "h4", "k4", "<m4@google.com>", "retry", null);
+      insert.run("inbound/alerts/5.eml", "h5", "k5", "<m5@google.com>", "claiming", null);
+      db.close();
+      const before = createHash("sha256")
+        .update(await Bun.file(dbPath).bytes())
+        .digest("hex");
+
+      const exported = await runCli(["--export-legacy-sqlite", dbPath]);
+      expect(exported.exitCode).toBe(0);
+      expect(await decodeLegacyExport(exported.stdout)).toEqual({
+        objectKeys: ["inbound/alerts/1.eml", "inbound/alerts/2.eml", "inbound/alerts/3.eml"],
+        deliveryHashes: ["h1", "h2", "h3"],
+        dedupKeys: ["k1"],
+        messageIds: ["<m1@google.com>"],
+      });
+      const after = createHash("sha256")
+        .update(await Bun.file(dbPath).bytes())
+        .digest("hex");
+      expect(after).toBe(before);
+
+      const notSqlite = join(dir, "garbage.sqlite");
+      writeFileSync(notSqlite, "not a database");
+      const corrupt = await runCli(["--export-legacy-sqlite", notSqlite]);
+      expect(corrupt.exitCode).toBe(1);
+      expect(corrupt.stderr).toContain("Legacy SQLite export failed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("accepts all configured service root domains and subdomains while rejecting suffix-spoofed domains", async () => {
@@ -1955,7 +1320,6 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       ["inbound/alerts/4-ci.eml", ghCiFailure.raw],
       ["inbound/alerts/5-billing.eml", ghBilling.raw],
     ]);
-    const createdTitles: Array<string> = [];
     const layer = Layer.mergeAll(
       Layer.succeed(AlertBucket, {
         listObjects: () => Effect.succeed(objectKeys),
@@ -1966,45 +1330,28 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
             : Effect.fail(AlertInboxError.make({ reason: "not found" }));
         },
       }),
-      Layer.succeed(AlertIssueTracker, {
-        ensureLabel: () => Effect.void,
-        findExistingIssueByMarker: () => Effect.succeed(null),
-        createIssue: (_repo, issue) =>
-          Effect.sync(() => {
-            createdTitles.push(issue.title);
-            return {
-              number: 800 + createdTitles.length,
-              url: `https://github.com/KvitBit/KvitBit/issues/${800 + createdTitles.length}`,
-            };
-          }),
-      }),
       mockDnsLayer(allDns),
     );
 
-    await Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openAlertInboxStore(":memory:", false);
-        const pass = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "kvitbit-prod-mail-archive-prod",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: DEFAULT_ALLOWED_DOMAINS,
-          maxPerPass: 20,
-          store,
-        });
-        expect(Arr.map(pass.rejected, (r) => r.objectKey)).toEqual([
-          "inbound/alerts/1-issue.eml",
-          "inbound/alerts/2-pr.eml",
-        ]);
-        expect(Arr.map(pass.created, (c) => c.objectKey)).toEqual([
-          "inbound/alerts/3-security.eml",
-          "inbound/alerts/4-ci.eml",
-          "inbound/alerts/5-billing.eml",
-        ]);
-        expect(createdTitles).toHaveLength(3);
-      }),
-    ).pipe(Effect.provide(layer), Effect.runPromise);
+    await Effect.gen(function* () {
+      const pass = yield* runAlertPollPass({
+        bucket: TEST_BUCKET,
+        prefix: TEST_PREFIX,
+        allowedDomains: DEFAULT_ALLOWED_DOMAINS,
+        maxPerPass: 20,
+        state: EMPTY_ALERT_POLL_STATE,
+      });
+      expect(Arr.map(pass.rejected, (r) => r.objectKey)).toEqual([
+        "inbound/alerts/1-issue.eml",
+        "inbound/alerts/2-pr.eml",
+      ]);
+      expect(alertObjectKeys(pass)).toEqual([
+        "inbound/alerts/3-security.eml",
+        "inbound/alerts/4-ci.eml",
+        "inbound/alerts/5-billing.eml",
+      ]);
+      expect(pass.alerts).toHaveLength(3);
+    }).pipe(Effect.provide(layer), Effect.runPromise);
   });
 
   test("transactional mail guard rejects invites, verification, password resets, sign-in codes, welcome, and receipts while allowing real alerts and keeping redaction as defense in depth", async () => {
@@ -2055,9 +1402,9 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     const sensitiveResults = await Promise.all(Arr.map(sensitiveSubjects, (s) => verifySubject(s)));
     for (const { verified } of sensitiveResults) {
       expect(checkTransactionalMailGuard(verified)).not.toBeNull();
-      // Defense in depth: if formatAlertIssue is ever called directly on a sensitive email, it redacts the body.
+      // Defense in depth: if formatVerifiedAlert is ever called directly on a sensitive email, it redacts the body.
       expect(isSensitiveAccountEmail(verified)).toBe(true);
-      const formatted = formatAlertIssue({
+      const formatted = formatAlertForTest({
         verified,
         archiveUri: "gs://bucket/inbound/alerts/test.eml",
         dedupKey: "deadbeef",
@@ -2066,10 +1413,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
         "[Redacted: account/security email body withheld — inspect full raw message at gs://bucket/inbound/alerts/test.eml]",
       );
       expect(formatted.body).not.toContain("849201");
-      expect(formatted.body).toContain("## Alert Metadata");
-      expect(formatted.body).toContain("## Alert Body");
-      expect(formatted.body).toContain("## Triage Note");
-      expect(formatted.body).toContain("<!-- kvitbit-alert-key:deadbeef -->");
+      expect(formatted.sensitive).toBe(true);
     }
 
     const otherTransactionalResults = await Promise.all(
@@ -2118,7 +1462,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     for (const { verified } of operationalResults) {
       expect(checkTransactionalMailGuard(verified)).toBeNull();
       expect(isSensitiveAccountEmail(verified)).toBe(false);
-      const formatted = formatAlertIssue({
+      const formatted = formatAlertForTest({
         verified,
         archiveUri: "gs://bucket/inbound/alerts/test.eml",
         dedupKey: "deadbeef",
@@ -2131,44 +1475,26 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       "Let's verify your email",
       "Your PostHog verification code is 654321.\r\n",
     );
-    const createdIssues: Array<{ title: string; body: string }> = [];
     const layer = Layer.mergeAll(
       Layer.succeed(AlertBucket, {
         listObjects: () => Effect.succeed(["inbound/alerts/verify.eml"]),
         downloadObject: () => Effect.succeed(msg.raw),
       }),
-      Layer.succeed(AlertIssueTracker, {
-        ensureLabel: () => Effect.void,
-        findExistingIssueByMarker: () => Effect.succeed(null),
-        createIssue: (_repo, issue) => {
-          createdIssues.push({ title: issue.title, body: issue.body });
-          return Effect.succeed({
-            number: 200,
-            url: "https://github.com/KvitBit/KvitBit/issues/200",
-          });
-        },
-      }),
       mockDnsLayer(msg.dnsRecords),
     );
 
-    await Effect.scoped(
-      Effect.gen(function* () {
-        const store = yield* openAlertInboxStore(":memory:", false);
-        const result = yield* runAlertInboxPass({
-          apply: true,
-          bucket: "bucket",
-          prefix: "inbound/alerts/",
-          repo: "KvitBit/KvitBit",
-          allowedDomains: DEFAULT_ALLOWED_DOMAINS,
-          maxPerPass: 10,
-          store,
-        });
-        expect(result.rejected).toHaveLength(1);
-        expect(result.rejected[0]?.objectKey).toBe("inbound/alerts/verify.eml");
-        expect(result.rejected[0]?.reason).toContain("Rejected account/transactional email");
-        expect(result.created).toHaveLength(0);
-        expect(createdIssues).toHaveLength(0);
-      }),
-    ).pipe(Effect.provide(layer), Effect.runPromise);
+    await Effect.gen(function* () {
+      const result = yield* runAlertPollPass({
+        bucket: "bucket",
+        prefix: TEST_PREFIX,
+        allowedDomains: DEFAULT_ALLOWED_DOMAINS,
+        maxPerPass: 10,
+        state: EMPTY_ALERT_POLL_STATE,
+      });
+      expect(result.rejected).toHaveLength(1);
+      expect(result.rejected[0]?.objectKey).toBe("inbound/alerts/verify.eml");
+      expect(result.rejected[0]?.reason).toContain("Rejected account/transactional email");
+      expect(result.alerts).toHaveLength(0);
+    }).pipe(Effect.provide(layer), Effect.runPromise);
   });
 });
