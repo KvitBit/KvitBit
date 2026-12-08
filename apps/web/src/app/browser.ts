@@ -99,14 +99,22 @@ const saveBlob = (document: Document, blob: Blob, filename: string) =>
     releaseDownloadUrl,
   );
 
+/** GETs `path` and saves the response; with `body`, POSTs it as JSON instead. */
 export const downloadFile = Effect.fn("downloadFile")(function* ({
   path,
   filename,
+  body,
 }: {
   readonly path: string;
   readonly filename?: string | undefined;
+  readonly body?: unknown;
 }) {
-  const response = yield* fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}${path}`));
+  const url = `${browserOrigin()}${path}`;
+  const request =
+    body === undefined
+      ? HttpClientRequest.get(url)
+      : yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), body);
+  const response = yield* fetchBrowserOk(request);
   const suggestedName =
     filename ??
     dispositionFileName({

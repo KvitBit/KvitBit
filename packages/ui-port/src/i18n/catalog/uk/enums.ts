@@ -173,6 +173,10 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "База оподаткування, округлена",
   "enum.taxSummary.tax": "Податок",
   "enum.taxSummary.tax_after_credits": "Податок після пільг",
+  "enum.taxSummary.vat_difference": "Різниця з останнім відомим податком (рядок 66)",
+  "enum.taxSummary.sh_storno_rows": "Скасовані рядки",
+  "enum.taxSummary.tax_difference":
+    "Різниця між останнім відомим і новозаявленим податком (рядок 80)",
   "enum.taxWarning.missing_taxpayer_dic":
     "У компанії немає номера платника ПДВ (DIČ). Додайте його в налаштуваннях компанії.",
   "enum.taxWarning.not_vat_payer":
@@ -200,6 +204,33 @@ export const enums = {
   "enum.taxWarning.flat_rate_cap_applied": "Паушальні витрати досягли законодавчого ліміту.",
   "enum.taxWarning.incomplete_expenses": "Незавершені витрати не враховано.",
   "enum.taxWarning.no_activity": "За цей період немає що звітувати.",
+  "enum.taxWarning.discovery_date_required":
+    "Вкажіть день, коли було виявлено причини для цього подання.",
+  "enum.taxWarning.discovery_date_invalid":
+    "Дата виявлення причин не може бути пізнішою за сьогодні.",
+  "enum.taxWarning.kh_trigger_required":
+    "Вкажіть або дату виявлення причин, або номер вимоги податкової інспекції, але не обидва.",
+  "enum.taxWarning.previous_filing_required":
+    "Додайте попередні подання, які виправляє це подання.",
+  "enum.taxWarning.previous_filing_invalid":
+    "Одне з попередніх подань не є файлом EPO XML цієї форми.",
+  "enum.taxWarning.previous_filing_mismatch":
+    "Одне з попередніх подань стосується іншого періоду або іншого платника податків.",
+  "enum.taxWarning.previous_filing_baseline":
+    "Серед попередніх подань має бути рівно одна звичайна або виправна декларація (для зведеного звіту — рівно один звичайний).",
+  "enum.taxWarning.previous_filing_duplicate": "Те саме попереднє подання додано двічі.",
+  "enum.taxWarning.previous_filing_order":
+    "Два подальші зведені звіти мають однакову дату подання. Їх буде застосовано в порядку, у якому ви їх додали.",
+  "enum.taxWarning.previous_filing_manual_rows":
+    "Рядки, які Kvitbit не обчислює, переносяться з попередніх подань без змін.",
+  "enum.taxWarning.previous_filing_assessed":
+    "Податкова інспекція могла визначити інші суми, ніж подані. Звірте результат із визначеним податком.",
+  "enum.taxWarning.no_changes": "Це подання не містить змін порівняно з попередніми.",
+  "enum.taxWarning.last_known_tax_required": "Вкажіть останній відомий податок (рядок 78).",
+  "enum.taxWarning.supplementary_reason_missing":
+    "Додаткова декларація, яка зменшує податок або не змінює його, має містити причини (§ 141 ч. 5 чеського Податкового кодексу).",
+  "enum.taxWarning.dpfo_difference_provisional":
+    "Рядки 79 і 80 зміняться, коли ви завершите декларацію в EPO.",
   "enum.taxWarningSeverity.error": "Помилка",
   "enum.taxWarningSeverity.warning": "Попередження",
   "enum.taxWarningSeverity.info": "Інформація",

@@ -173,6 +173,9 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Tax base, rounded",
   "enum.taxSummary.tax": "Tax",
   "enum.taxSummary.tax_after_credits": "Tax after credits",
+  "enum.taxSummary.vat_difference": "VAT difference (line 66)",
+  "enum.taxSummary.sh_storno_rows": "Cancelled rows",
+  "enum.taxSummary.tax_difference": "Tax difference (line 80)",
   "enum.taxWarning.missing_taxpayer_dic":
     "The business has no VAT ID (DIČ). Add it in the business settings.",
   "enum.taxWarning.not_vat_payer":
@@ -198,6 +201,31 @@ export const enums = {
   "enum.taxWarning.flat_rate_cap_applied": "Flat-rate expenses reached the statutory cap.",
   "enum.taxWarning.incomplete_expenses": "Incomplete expenses are left out.",
   "enum.taxWarning.no_activity": "There is nothing to report for this period.",
+  "enum.taxWarning.discovery_date_required":
+    "Enter the day the reasons for this filing were discovered.",
+  "enum.taxWarning.discovery_date_invalid": "The discovery date can't be later than today.",
+  "enum.taxWarning.kh_trigger_required":
+    "Enter either the discovery date or the tax office call reference, not both.",
+  "enum.taxWarning.previous_filing_required": "Add the earlier filings this one corrects.",
+  "enum.taxWarning.previous_filing_invalid":
+    "A previous filing isn't an EPO XML file of this form.",
+  "enum.taxWarning.previous_filing_mismatch":
+    "A previous filing is for another period or taxpayer.",
+  "enum.taxWarning.previous_filing_baseline":
+    "The previous filings need exactly one regular or corrective return (for an EC sales list, the regular one).",
+  "enum.taxWarning.previous_filing_duplicate": "The same previous filing was added twice.",
+  "enum.taxWarning.previous_filing_order":
+    "Two subsequent EC sales lists share a filing date. They are applied in the order you added them.",
+  "enum.taxWarning.previous_filing_manual_rows":
+    "Rows Kvitbit doesn't compute are carried over unchanged from the previous filings.",
+  "enum.taxWarning.previous_filing_assessed":
+    "The tax office may have assessed figures other than those filed. Check the result against the assessment.",
+  "enum.taxWarning.no_changes": "This filing reports no change against the previous filings.",
+  "enum.taxWarning.last_known_tax_required": "Enter the last known tax (line 78).",
+  "enum.taxWarning.supplementary_reason_missing":
+    "A supplementary return that lowers the tax or leaves it unchanged needs the reasons (§ 141(5) of the Tax Code).",
+  "enum.taxWarning.dpfo_difference_provisional":
+    "Lines 79 and 80 change once you complete the return in EPO.",
   "enum.taxWarningSeverity.error": "Error",
   "enum.taxWarningSeverity.warning": "Warning",
   "enum.taxWarningSeverity.info": "Info",
