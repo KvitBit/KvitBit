@@ -223,11 +223,16 @@ const applyLists = (
 };
 
 /** The reference semantics of `ScopeStorage.commitCache`: what every adapter must store. */
-/** Whether the checkpoint moved since the plan's read began (see `CachePlan.readAtCursor`). */
+/**
+ * Whether the checkpoint moved since the plan's read began (see `CachePlan.readAtCursor`). A read
+ * that began with no checkpoint counts as moved: the head cursor a rehydrate commits later would
+ * cover changes the read missed (formal/local-outbox/LocalCache.tla, CacheCovered).
+ */
 const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
   Option.match(plan.readAtCursor, {
     onNone: () => false,
-    onSome: (cursor) => Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
+    onSome: (cursor) =>
+      cursor === null || Option.getOrNull(Option.map(current, (c) => c.cursor)) !== cursor,
   });
 
 /** Whether the stored cursor is no longer the one the plan's checkpoint advances from. */

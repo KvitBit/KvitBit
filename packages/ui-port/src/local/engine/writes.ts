@@ -106,15 +106,20 @@ const enqueueIntent = <K extends IntentKind>(
       expectedRevision: ops.expectedRevision(input),
       payload,
     };
-    const admitted = yield* storage
-      .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Intent | null] => {
-        const admission = OutboxReducer.admit(rows, draft);
-        if (admission._tag === "Duplicate") return [rows, admission.intent];
-        if (admission._tag === "Orphan") return [rows, null];
-        const enqueued = OutboxReducer.enqueue(rows, draft, now);
-        return [enqueued.outbox, enqueued.intent];
-      })
-      .pipe(Effect.mapError(EngineContext.storageFailure));
+    // a sign-out holds the admission lock from its unsynced count to its drop
+    const admitted = yield* EngineContext.withAdmission(
+      engine,
+      [scope],
+      storage
+        .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Intent | null] => {
+          const admission = OutboxReducer.admit(rows, draft);
+          if (admission._tag === "Duplicate") return [rows, admission.intent];
+          if (admission._tag === "Orphan") return [rows, null];
+          const enqueued = OutboxReducer.enqueue(rows, draft, now);
+          return [enqueued.outbox, enqueued.intent];
+        })
+        .pipe(Effect.mapError(EngineContext.storageFailure)),
+    );
     if (admitted !== null) yield* publish(engine, { _tag: "Outbox", scope });
     return admitted;
   });

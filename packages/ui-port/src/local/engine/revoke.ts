@@ -51,4 +51,4 @@ const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engi
   yield* refreshStatus(engine);
 });
 
-export const Revoke = { originScopes, noticeSession, sessionLost } as const;
+export const Revoke = { originScopes, noticeSession, wipeCaches, sessionLost } as const;

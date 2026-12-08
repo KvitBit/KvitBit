@@ -7,6 +7,7 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import type * as Reactivity from "effect/reactivity/Reactivity";
@@ -15,13 +16,16 @@ import type * as Semaphore from "effect/Semaphore";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { UiError } from "../../api/errors";
+import { CachePlanner } from "../cache";
 import { OutboxReducer } from "../outbox";
 import type {
+  CachePlan,
   KeyValueShape,
   LocalClockShape,
   LocalCoordinationShape,
   LocalPersistenceShape,
   LocalRemoteShape,
+  LockOutcome,
   ScopeStorage,
   StorageError,
   StoreNotice,
@@ -92,20 +96,75 @@ const openStorage = (
     );
 
 /**
- * A scope's storage for reads and sync: a cache commit that lands after the tab paused (a lost
- * or switched session) is dropped, so no reply fetched under the old cookie is kept.
+ * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), so
+ * no reply fetched under the old cookie is kept: reads, sync and the drainer's cache writes.
+ * IndexedDB suspends between the check and the commit; a pause in between may already have
+ * wiped, so the commit wipes again once it sees the pause.
  */
+const guardCache = (engine: Engine, storage: ScopeStorage): ScopeStorage => ({
+  ...storage,
+  commitCache: (plan) =>
+    Effect.flatMap(Ref.get(engine.paused), (paused) =>
+      paused
+        ? Effect.void
+        : storage
+            .commitCache(plan)
+            .pipe(
+              Effect.andThen(Effect.when(storage.wipeCache, Ref.get(engine.paused))),
+              Effect.asVoid,
+            ),
+    ),
+});
+
+/** A scope's storage for reads and sync, with `guardCache`. */
 const cacheStorage = (engine: Engine, scope: StorageScope) =>
-  Effect.map(
-    openStorage(engine, scope),
-    (storage): ScopeStorage => ({
-      ...storage,
-      commitCache: (plan) =>
-        Effect.flatMap(Ref.get(engine.paused), (paused) =>
-          paused ? Effect.void : storage.commitCache(plan),
+  Effect.map(openStorage(engine, scope), (storage) => guardCache(engine, storage));
+
+/**
+ * The checkpoint cursor to tag a read with (`CachePlanner.readAt`), read before the request.
+ * None for scopes without a change feed; null (unanchored) when there is no checkpoint yet.
+ */
+const cursorBefore = (scope: StorageScope, storage: ScopeStorage) =>
+  scope._tag === "Workspace"
+    ? storage.readCheckpoint.pipe(
+        Effect.map((checkpoint) =>
+          Option.some(
+            checkpoint.pipe(
+              Option.map((c) => c.cursor),
+              Option.getOrNull,
+            ),
+          ),
         ),
-    }),
+        Effect.orElseSucceed(() => Option.some(null)),
+      )
+    : Effect.succeed(Option.none<string | null>());
+
+/** Tags `plan` with the cursor `cursorBefore` read, when the scope has a feed. */
+const tagRead = (plan: CachePlan, cursor: Option.Option<string | null>): CachePlan =>
+  Option.match(cursor, { onNone: () => plan, onSome: (at) => CachePlanner.readAt(plan, at) });
+
+/** The Web Lock that admits intents into a scope's outbox; sign-out holds it to its drop. */
+const admissionLock = (scope: StorageScope): string => `${databaseName(scope)}:admit`;
+
+const acquiredValue = <A>(outcome: LockOutcome<A>): Effect.Effect<A, UiError> =>
+  outcome._tag === "Acquired" ? Effect.succeed(outcome.value) : Effect.fail(UiError.unexpected());
+
+/**
+ * Runs `effect` holding the admission locks of `scopes`, always taken in one order. Without Web Locks no
+ * intent is queued, so there is nothing to exclude and no lock is requested.
+ */
+const withAdmission = <A, E, R>(
+  engine: Engine,
+  scopes: ReadonlyArray<StorageScope>,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | UiError, R> => {
+  if (!engine.coordination.locksAvailable) return effect;
+  const names = Arr.sort(Arr.dedupe(Arr.map(scopes, admissionLock)), Order.String);
+  const held: Effect.Effect<A, E | UiError, R> = effect;
+  return Arr.reduce(names, held, (inner, name) =>
+    Effect.flatMap(engine.coordination.withLock(name, { wait: true }, inner), acquiredValue),
   );
+};
 
 /** A storage failure a page sees: storage is local plumbing, so it reads as unexpected. */
 const storageFailure = (_error: StorageError): UiError => UiError.unexpected();
@@ -183,6 +242,11 @@ export const EngineContext = {
   workspaceScope,
   accountScope,
   cacheStorage,
+  guardCache,
+  cursorBefore,
+  tagRead,
+  admissionLock,
+  withAdmission,
   openStorage,
   storageFailure,
   announce,
