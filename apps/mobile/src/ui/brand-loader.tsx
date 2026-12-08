@@ -2,16 +2,19 @@ import {
   brandColors,
   LOADER_GRID_HEIGHT,
   LOADER_GRID_WIDTH,
+  LOADER_INTRO_MS,
+  LOADER_REST_FRAME,
   LOADER_SETTLE_MS,
   LOADER_UNIT_CYCLE_MS,
   LOADER_VIEW_BOX,
   type LoaderFrame,
   type LoaderUnitFrame,
   loaderMasters,
+  loaderRunClock,
   type MarkMaster,
   markMasters,
-  planLoaderSettle,
-  sampleLoaderFrame,
+  planLoaderSettleFrom,
+  sampleLoaderRunFrame,
   sampleLoaderSettleFrame,
 } from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
@@ -73,8 +76,8 @@ export function MarkLoader(props: MarkLoaderProps) {
   useEffect(() => {
     onSettledRef.current = props.onSettled;
   });
-  const elapsedRef = useLoaderFrames(!(reduced || settling), master, nodesRef);
-  useLoaderSettle({ reduced, settling, master, nodesRef, elapsedRef, onSettledRef });
+  const runRef = useLoaderFrames(!(reduced || settling), master, nodesRef);
+  useLoaderSettle({ reduced, settling, master, nodesRef, runRef, onSettledRef });
   const idBase = Str.replaceAll(":", "")(useId());
 
   if (reduced) {
@@ -203,25 +206,29 @@ const usePulseOpacity = (active: boolean): Animated.Value => {
   return opacity;
 };
 
-/** Drives SVG node transforms directly via `setNativeProps` without React per-frame re-renders. */
+/**
+ * Drives SVG node transforms directly via `setNativeProps` without React per-frame re-renders.
+ * Starts on the canonical mark (the native splash logo), holds it until the JS thread is steady,
+ * eases into the loop over `LOADER_INTRO_MS`, then loops. Returns the run time for the settle.
+ */
 const useLoaderFrames = (
   active: boolean,
   master: MarkMaster,
   nodesRef: RefObject<LoaderNodeRefs>,
 ): RefObject<number> => {
   const progress = useRef(new Animated.Value(0)).current;
-  const elapsedRef = useRef(0);
+  const runRef = useRef(0);
   useEffect(() => {
     if (!active) return;
+    const show = (runMs: number) => {
+      runRef.current = runMs;
+      applyLoaderFrame(nodesRef.current, sampleLoaderRunFrame({ master, runMs }));
+    };
+    show(0);
+    // After the intro, every 2280ms loop cycle repeats the frames that follow LOADER_INTRO_MS.
     progress.setValue(0);
-    elapsedRef.current = 0;
-    applyLoaderFrame(nodesRef.current, sampleLoaderFrame({ master, elapsedMs: 0 }));
     const id = progress.addListener(({ value }) => {
-      elapsedRef.current = value * LOADER_UNIT_CYCLE_MS;
-      applyLoaderFrame(
-        nodesRef.current,
-        sampleLoaderFrame({ master, elapsedMs: elapsedRef.current }),
-      );
+      show(LOADER_INTRO_MS + value * LOADER_UNIT_CYCLE_MS);
     });
     const loop = Animated.loop(
       Animated.timing(progress, {
@@ -231,13 +238,20 @@ const useLoaderFrames = (
         useNativeDriver: false,
       }),
     );
-    loop.start();
+    const stopIntro = startFrameClock({
+      durationMs: LOADER_INTRO_MS,
+      steadyFrames: 3,
+      maxWaitMs: 600,
+      onFrame: (p) => show(p * LOADER_INTRO_MS),
+      onDone: () => loop.start(),
+    });
     return () => {
+      stopIntro();
       loop.stop();
       progress.removeListener(id);
     };
   }, [active, master, nodesRef, progress]);
-  return elapsedRef;
+  return runRef;
 };
 
 interface LoaderSettleInput {
@@ -245,13 +259,13 @@ interface LoaderSettleInput {
   readonly settling: boolean;
   readonly master: MarkMaster;
   readonly nodesRef: RefObject<LoaderNodeRefs>;
-  readonly elapsedRef: RefObject<number>;
+  readonly runRef: RefObject<number>;
   readonly onSettledRef: RefObject<(() => void) | undefined>;
 }
 
-/** Plays the settle from the loop's last frame and reports, once, when the canonical mark is reached. */
+/** Plays the settle from the loader's last frame and reports, once, when the canonical mark is reached. */
 const useLoaderSettle = (input: LoaderSettleInput): void => {
-  const { reduced, settling, master, nodesRef, elapsedRef, onSettledRef } = input;
+  const { reduced, settling, master, nodesRef, runRef, onSettledRef } = input;
   const reportedRef = useRef<boolean>(false);
   useEffect(() => {
     if (!settling) {
@@ -267,17 +281,17 @@ const useLoaderSettle = (input: LoaderSettleInput): void => {
       report();
       return;
     }
-    return playSettle({ master, elapsedMs: elapsedRef.current, nodesRef, onSettled: report });
-  }, [reduced, settling, master, nodesRef, elapsedRef, onSettledRef]);
+    return playSettle({ master, runMs: runRef.current, nodesRef, onSettled: report });
+  }, [reduced, settling, master, nodesRef, runRef, onSettledRef]);
 };
 
 const playSettle = (input: {
   readonly master: MarkMaster;
-  readonly elapsedMs: number;
+  readonly runMs: number;
   readonly nodesRef: RefObject<LoaderNodeRefs>;
   readonly onSettled: () => void;
 }): (() => void) => {
-  const plan = planLoaderSettle({ master: input.master, elapsedMs: input.elapsedMs });
+  const plan = planLoaderSettleFrom({ master: input.master, clock: loaderRunClock(input.runMs) });
   return startFrameClock({
     durationMs: LOADER_SETTLE_MS,
     onFrame: (progress) =>
@@ -350,7 +364,7 @@ const AnimatedPushFuseMark = (props: {
   readonly nodes: LoaderNodeRefs;
 }) => {
   const m = loaderMasters[props.master];
-  const initialFrame = sampleLoaderFrame({ master: props.master, elapsedMs: 0 });
+  // Transforms start on LOADER_REST_FRAME: the first painted frame is the native splash logo.
   const divotX = m.stemRight - 7;
   const fadeId = `kv-fade-${props.idBase}`;
   const stemMaskId = `kv-stem-${props.idBase}`;
@@ -383,7 +397,7 @@ const AnimatedPushFuseMark = (props: {
             width={28}
             height={44}
             fill="black"
-            transform={translate(initialFrame.divots[0].x, initialFrame.divots[0].y)}
+            transform={translate(LOADER_REST_FRAME.divots[0].x, LOADER_REST_FRAME.divots[0].y)}
           />
           <Rect
             ref={(node) => {
@@ -394,7 +408,7 @@ const AnimatedPushFuseMark = (props: {
             width={28}
             height={44}
             fill="black"
-            transform={translate(initialFrame.divots[1].x, initialFrame.divots[1].y)}
+            transform={translate(LOADER_REST_FRAME.divots[1].x, LOADER_REST_FRAME.divots[1].y)}
           />
           <Rect
             ref={(node) => {
@@ -405,7 +419,7 @@ const AnimatedPushFuseMark = (props: {
             width={42}
             height={44}
             fill="black"
-            transform={translate(initialFrame.notches[0].x, initialFrame.notches[0].y)}
+            transform={translate(LOADER_REST_FRAME.notches[0].x, LOADER_REST_FRAME.notches[0].y)}
           />
           <Rect
             ref={(node) => {
@@ -416,7 +430,7 @@ const AnimatedPushFuseMark = (props: {
             width={42}
             height={44}
             fill="black"
-            transform={translate(initialFrame.notches[1].x, initialFrame.notches[1].y)}
+            transform={translate(LOADER_REST_FRAME.notches[1].x, LOADER_REST_FRAME.notches[1].y)}
           />
         </Mask>
         <Mask
@@ -443,7 +457,7 @@ const AnimatedPushFuseMark = (props: {
             stroke="black"
             strokeWidth={m.gap * 2}
             strokeLinejoin="miter"
-            transform={translate(initialFrame.chevronX)}
+            transform={translate(LOADER_REST_FRAME.chevronX)}
           />
         </Mask>
       </Defs>
@@ -452,7 +466,7 @@ const AnimatedPushFuseMark = (props: {
           ref={(node) => {
             props.nodes.stemRecoil = node;
           }}
-          transform={translate(initialFrame.stemRecoilX)}
+          transform={translate(LOADER_REST_FRAME.stemRecoilX)}
         >
           <Rect x={m.stemX} y={32} width={48} height={192} mask={`url(#${stemMaskId})`} />
         </G>
@@ -461,12 +475,12 @@ const AnimatedPushFuseMark = (props: {
             props.nodes.chevron = node;
           }}
           d={m.chevron}
-          transform={translate(initialFrame.chevronX)}
+          transform={translate(LOADER_REST_FRAME.chevronX)}
         />
         <G mask={`url(#${rightMaskId})`}>
-          <CubeUnit unit={initialFrame.units[0]} bitX={m.bitX} nodes={props.nodes.units[0]} />
-          <CubeUnit unit={initialFrame.units[1]} bitX={m.bitX} nodes={props.nodes.units[1]} />
-          <CubeUnit unit={initialFrame.units[2]} bitX={m.bitX} nodes={props.nodes.units[2]} />
+          <CubeUnit unit={LOADER_REST_FRAME.units[0]} bitX={m.bitX} nodes={props.nodes.units[0]} />
+          <CubeUnit unit={LOADER_REST_FRAME.units[1]} bitX={m.bitX} nodes={props.nodes.units[1]} />
+          <CubeUnit unit={LOADER_REST_FRAME.units[2]} bitX={m.bitX} nodes={props.nodes.units[2]} />
         </G>
       </G>
     </Svg>
