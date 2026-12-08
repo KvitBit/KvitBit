@@ -19,6 +19,7 @@ import type {
   VatBucket,
 } from "@kvitbit/domain/contract";
 import {
+  byLocale,
   Conflict,
   DocumentId as DocumentIdSchema,
   DocumentPatch as DocumentPatchSchema,
@@ -112,7 +113,14 @@ const deductionLines = Effect.fn("deductionLines")(function* (
   lock: boolean,
 ) {
   const repo = yield* DocumentsRepo;
-  const label = proforma.language === "cs" ? "Odpočet zálohy" : "Advance deduction";
+  const label = byLocale(proforma.language, {
+    cs: "Odpočet zálohy",
+    en: "Advance deduction",
+    pl: "Odliczenie zaliczki",
+    sk: "Odpočet zálohy",
+    uk: "Вирахування авансу",
+    vi: "Khấu trừ tiền tạm ứng",
+  });
   const lines: Array<LineSpec> = [];
   let covered = ZERO;
   for (const ptdId of linked(proforma, "tax_document_for")) {

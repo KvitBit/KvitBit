@@ -1,4 +1,10 @@
-import { type EmailText, type Locale, type Money, renderEmailCopy } from "@kvitbit/domain/contract";
+import {
+  type EmailText,
+  type Locale,
+  type Localized,
+  type Money,
+  renderEmailCopy,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -67,9 +73,18 @@ export const deliveryEmailCopy = Effect.fn("deliveryEmailCopy")(function* (
   return linkSnapshot === null ? copy : { ...copy, linkSnapshot };
 });
 
+const DECIMAL_SEPARATOR: Localized<"." | ","> = {
+  cs: ",",
+  en: ".",
+  pl: ",",
+  sk: ",",
+  uk: ",",
+  vi: ",",
+};
+
 const formatAmount = (money: Money, language: Locale): string => {
   const decimal = BigDecimal.format(money.amount);
-  return `${language === "cs" ? Str.replace(".", ",")(decimal) : decimal} ${money.currency}`;
+  return `${Str.replace(".", DECIMAL_SEPARATOR[language])(decimal)} ${money.currency}`;
 };
 
 const snapshotLink = Effect.fnUntraced(function* (

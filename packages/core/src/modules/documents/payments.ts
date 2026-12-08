@@ -28,6 +28,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
+  byLocale,
   Conflict,
   DocumentId as DocumentIdSchema,
   Invalid,
@@ -519,7 +520,14 @@ const preparePaymentTaxDocumentLines = Effect.fnUntraced(function* (
     (b) => !BigDecimal.isZero(b.gross),
   );
   const totals = VatMath.fromBuckets(shares, proforma.currency);
-  const label = proforma.language === "cs" ? "Přijatá záloha k" : "Advance received for";
+  const label = byLocale(proforma.language, {
+    cs: "Přijatá záloha k",
+    en: "Advance received for",
+    pl: "Otrzymana zaliczka do",
+    sk: "Prijatá záloha k",
+    uk: "Отриманий аванс за",
+    vi: "Tiền tạm ứng đã nhận cho",
+  });
   const lines: Array<LineRecord> = [];
   for (const b of shares) {
     lines.push({

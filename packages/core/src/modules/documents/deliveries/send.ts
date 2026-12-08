@@ -13,6 +13,7 @@ import type {
   DocumentKind,
   EmailText,
   Locale,
+  Localized,
   RequestOptions,
   SendOptions,
   SendPreview,
@@ -56,7 +57,7 @@ import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
 import { DeliveriesRepo } from "./repo";
 
-const KIND_TITLE: Readonly<Record<Locale, Readonly<Record<DocumentKind, string>>>> = {
+const KIND_TITLE: Localized<Readonly<Record<DocumentKind, string>>> = {
   cs: {
     invoice: "Faktura",
     proforma: "Zálohová faktura",
@@ -69,10 +70,38 @@ const KIND_TITLE: Readonly<Record<Locale, Readonly<Record<DocumentKind, string>>
     payment_tax_document: "Tax document for a received payment",
     credit_note: "Credit note",
   },
+  pl: {
+    invoice: "Faktura",
+    proforma: "Faktura proforma",
+    payment_tax_document: "Dokument podatkowy do otrzymanej płatności",
+    credit_note: "Faktura korygująca",
+  },
+  sk: {
+    invoice: "Faktúra",
+    proforma: "Zálohová faktúra",
+    payment_tax_document: "Daňový doklad k prijatej platbe",
+    credit_note: "Opravný daňový doklad",
+  },
+  uk: {
+    invoice: "Рахунок-фактура",
+    proforma: "Рахунок-проформа",
+    payment_tax_document: "Податковий документ до отриманого платежу",
+    credit_note: "Коригувальний податковий документ",
+  },
+  vi: {
+    invoice: "Hóa đơn",
+    proforma: "Hóa đơn chiếu lệ",
+    payment_tax_document: "Chứng từ thuế cho khoản thanh toán đã nhận",
+    credit_note: "Hóa đơn điều chỉnh",
+  },
 };
-const REMINDER_PREFIX: Readonly<Record<Locale, string>> = {
+const REMINDER_PREFIX: Localized<string> = {
   cs: "Upomínka",
   en: "Payment reminder",
+  pl: "Przypomnienie o płatności",
+  sk: "Upomienka",
+  uk: "Нагадування про оплату",
+  vi: "Nhắc thanh toán",
 };
 
 /** Subject line: "[Reminder: ]<Kind> <number> – <issuer>". */

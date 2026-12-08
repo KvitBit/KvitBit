@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { IsoDate } from "@kvitbit/domain/contract";
+import { IsoDate, LOCALES, type Locale } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import {
   BOM,
   csvStream,
+  dialectFor,
   encodeCsv,
   formatDecimal,
   ReportCompute,
   reportTable,
 } from "../../../src/modules/reports";
-import { int, money, num, text } from "../../../src/modules/reports/csv";
+import { type CsvDialect, int, money, num, text } from "../../../src/modules/reports/csv";
 import { bucket, contactId, d, document } from "./fixtures";
 
 describe("formatDecimal", () => {
@@ -123,4 +124,17 @@ describe("report tables", () => {
         "output,2026-11,standard,21,1000.00,210.00,1\r\n",
     );
   });
+});
+
+test("dialectFor: `en` uses comma and point, every other Locale semicolon and comma", () => {
+  const comma = { delimiter: ";", decimal: "," } as const;
+  const expected: Readonly<Record<Locale, CsvDialect>> = {
+    cs: comma,
+    en: { delimiter: ",", decimal: "." },
+    pl: comma,
+    sk: comma,
+    uk: comma,
+    vi: comma,
+  };
+  for (const locale of LOCALES) expect(dialectFor(locale)).toEqual(expected[locale]);
 });

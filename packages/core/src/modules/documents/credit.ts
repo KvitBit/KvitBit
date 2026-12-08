@@ -21,6 +21,7 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
+  byLocale,
   CurrencyCode,
   DocumentId as DocumentIdSchema,
   LineId as LineIdSchema,
@@ -307,7 +308,14 @@ const remainderLines = (
       : mergeBuckets(remaining, EffectArray.map(deducted, negateBucket)),
     (b) => !(isZero(b.base) && isZero(b.vat) && isZero(b.gross)),
   );
-  const label = original.language === "cs" ? "Oprava" : "Correction of";
+  const label = byLocale(original.language, {
+    cs: "Oprava",
+    en: "Correction of",
+    pl: "Korekta",
+    sk: "Oprava",
+    uk: "Коригування",
+    vi: "Điều chỉnh",
+  });
   const reversed = EffectArray.map(deductions, ({ id: _id, ...l }): CreditLine => {
     const base = deductionBase(original, l);
     return {
