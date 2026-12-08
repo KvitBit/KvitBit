@@ -263,18 +263,16 @@ describe("Reports.taxExport: the Tax Profile needs taxProfile.export", () => {
     birthNumber: "8001011234",
     workplaceCode: "3001",
     defaultExpenseMode: "actual",
-    disability: "degree_3",
     spouse: { firstName: "Eva", lastName: "Nováková", birthDate: IsoDate.make("1985-04-02") },
-    children: [
-      { id: "a", order: 1, firstName: "Petr", lastName: "Novák", birthNumber: "1506011239" },
-    ],
+    children: [{ id: "a", firstName: "Petr", lastName: "Novák", birthNumber: "1506011239" }],
     years: {
       "2025": {
         spouseMonths: 12,
         spouseZtppMonths: 4,
+        disability: "degree_3",
         disabilityMonths: 12,
         ztppMonths: 12,
-        children: { a: { months: 12, ztppMonths: 6 } },
+        children: { a: { order: 1, months: 12, ztppMonths: 6 } },
       },
     },
   };

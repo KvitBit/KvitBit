@@ -1,7 +1,8 @@
 /**
  * DPFDP7 attributes and records the Tax Profile adds: the taxpayer's own name and rodné číslo
  * (VetaP), §15 deductions (VetaS), §35ba credits, the spouse, the child benefit, bonus and
- * advances (VetaD), one VetaA per child claimed, and CZ-NACE and months of activity (VetaT).
+ * advances (VetaD), one VetaA per child with an entry for the year, and CZ-NACE and months of
+ * activity (VetaT).
  * Zero amounts stay out of the file, so a return without a profile is unchanged.
  */
 import type { TaxChild, TaxChildOrder, TaxProfile, TaxSpouse } from "@kvitbit/domain/contract";
@@ -66,10 +67,11 @@ export const deductionAttrs = (relief: DpfoRelief): ReadonlyArray<XmlAttr> => {
   ];
 };
 
+/** The rodné číslo when one was assigned in the Czech Republic, else the birth date (pokyny 2025). */
 const personDates = (person: TaxSpouse | TaxChild, prefix: string): ReadonlyArray<XmlAttr> =>
-  person.birthDate === undefined
+  person.birthNumber !== undefined
     ? [[`${prefix}_r_cislo`, person.birthNumber]]
-    : [[`${prefix}_d_nar`, epoDate(person.birthDate)]];
+    : [[`${prefix}_d_nar`, person.birthDate === undefined ? undefined : epoDate(person.birthDate)]];
 
 const spouseAttrs = (profile: TaxProfile | null, relief: DpfoRelief): ReadonlyArray<XmlAttr> => {
   const { spouse, spouseZtpp } = relief.credits;
@@ -86,7 +88,7 @@ const spouseAttrs = (profile: TaxProfile | null, relief: DpfoRelief): ReadonlyAr
 const COLUMN_SUFFIX: Readonly<Record<TaxChildOrder, string>> = { 1: "", 2: "2", 3: "3" };
 
 const columnMonths = (claims: ReadonlyArray<ChildClaim>, order: TaxChildOrder) => {
-  const inColumn = EffectArray.filter(claims, (c) => c.child.order === order);
+  const inColumn = EffectArray.filter(claims, (c) => c.order === order);
   return {
     plain: EffectArray.reduce(inColumn, 0, (total, c) => total + c.plainMonths),
     ztpp: EffectArray.reduce(inColumn, 0, (total, c) => total + c.ztppMonths),
@@ -130,15 +132,18 @@ export const benefitAndPaymentAttrs = ({ tax, relief }: ReliefXml): ReadonlyArra
   ["kc_zbyvpred", relief.applied ? integerText(tax.balance) : undefined],
 ];
 
-/** One VetaA per child claimed, months in the columns of the child's order. */
+/**
+ * One VetaA per child with an entry for the year, months in the columns of the entry's order.
+ * A dependent child with 0 months is still listed, with "0" in its column (pokyny 2025).
+ */
 export const childRecords = (relief: DpfoRelief): ReadonlyArray<XmlElement> =>
   EffectArray.map(relief.children.claims, (claim) => {
-    const suffix = COLUMN_SUFFIX[claim.child.order];
+    const suffix = COLUMN_SUFFIX[claim.order];
     return veta("VetaA", [
       ["vyzdite_prijmeni", clip(claim.child.lastName, 36)],
       ["vyzdite_jmeno", clip(claim.child.firstName, 36)],
       ...personDates(claim.child, "vyzdite"),
-      [`vyzdite_pocmes${suffix}`, count(claim.plainMonths)],
+      [`vyzdite_pocmes${suffix}`, claim.months === 0 ? "0" : count(claim.plainMonths)],
       [`vyzdite_ztpp${suffix}`, count(claim.ztppMonths)],
     ]);
   });

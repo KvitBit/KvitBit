@@ -13,14 +13,15 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Taxpayer and filing defaults",
   "settings.taxProfile.taxpayer.intro":
-    "Leave the name empty to use the name of your business. The defaults prefill the tax export.",
+    "Leave the name empty to use the name of your business. The default territorial office and expense mode prefill the tax export; you still choose the tax office there.",
   "settings.taxProfile.field.firstName": "First name",
   "settings.taxProfile.field.lastName": "Last name",
   "settings.taxProfile.field.title": "Academic title",
   "settings.taxProfile.field.birthDate": "Date of birth",
   "settings.taxProfile.field.birthNumber": "Birth number (rodné číslo)",
   "settings.taxProfile.field.birthNumberHint": "9 or 10 digits; the slash is optional.",
-  "settings.taxProfile.field.office": "Default tax office",
+  "settings.taxProfile.field.birthDateHint": "Only when no birth number was assigned.",
+  "settings.taxProfile.field.office": "Tax office",
   "settings.taxProfile.field.workplace": "Default territorial office",
   "settings.taxProfile.field.workplaceHint": "4 digits, e.g. 2001.",
   "settings.taxProfile.field.expenseMode": "Default expense mode",
@@ -34,12 +35,11 @@ export const taxProfile = {
   "settings.taxProfile.spouse.legend": "Spouse",
   "settings.taxProfile.children.legend": "Children",
   "settings.taxProfile.children.hint":
-    "Dependent children in your household. The order sets the child benefit: first, second, third and further.",
+    "Dependent children in your household. Each tax year sets their order and months below.",
   "settings.taxProfile.children.empty": "No children added.",
   "settings.taxProfile.children.add": "Add child",
   "settings.taxProfile.children.remove": "Remove child",
   "settings.taxProfile.children.heading": "Child {number}",
-  "settings.taxProfile.children.order": "Order",
   "settings.taxProfile.children.order1": "First child",
   "settings.taxProfile.children.order2": "Second child",
   "settings.taxProfile.children.order3": "Third and further child",
@@ -62,13 +62,14 @@ export const taxProfile = {
   "settings.taxProfile.year.disabilityMonths": "Months of the invalidity pension",
   "settings.taxProfile.year.ztppMonths": "Months you held a ZTP/P card",
   "settings.taxProfile.year.childMonths": "{name}: months in the household",
+  "settings.taxProfile.year.childOrder": "{name}: order",
   "settings.taxProfile.year.childZtppMonths": "{name}: of these, months with ZTP/P",
   "settings.taxProfile.year.unnamedChild": "Child {number}",
 
   "settings.taxProfile.deductions.legend": "Deductions (§15)",
   "settings.taxProfile.deductions.giftsCzk": "Gifts (CZK)",
   "settings.taxProfile.deductions.giftsHint":
-    "Deductible when they total at least 2 % of the tax base or 1,000 CZK; at most 30 % of the base.",
+    "Deductible when they total more than 2 % of the tax base or at least 1,000 CZK; at most 30 % of the base.",
   "settings.taxProfile.deductions.mortgageInterestCzk": "Housing loan interest (CZK)",
   "settings.taxProfile.deductions.mortgageMonths": "Months the interest was paid",
   "settings.taxProfile.deductions.mortgagePre2021": "Housing acquired before 2021",
@@ -88,9 +89,12 @@ export const taxProfile = {
 
   "settings.taxProfile.hint.invalid": "Check the format.",
   "settings.taxProfile.hint.required": "Required.",
-  "settings.taxProfile.hint.birthNeeded": "Enter the date of birth or the birth number.",
+  "settings.taxProfile.hint.birthNeeded":
+    "Enter the birth number, or the date of birth when none was assigned.",
   "settings.taxProfile.hint.futureDate": "The date cannot be in the future.",
   "settings.taxProfile.hint.months": "Enter a whole number of months up to 12.",
   "settings.taxProfile.hint.czk": "Enter whole CZK.",
   "settings.taxProfile.hint.ztppAboveMonths": "Cannot exceed the months above.",
+  "settings.taxProfile.hint.orderMonthsAbove":
+    "The children of this order total more than 12 months.",
 } as const satisfies EnSection;

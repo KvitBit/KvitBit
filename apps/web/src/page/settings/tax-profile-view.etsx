@@ -30,6 +30,7 @@ import { canEditSettings, isInitialRead, Message, type Model } from "./state";
 import {
   ADVANCE_FIELDS,
   type ChildDraft,
+  childYearOf,
   type DEDUCTION_FIELDS,
   type HintKey,
   hintsOf,
@@ -184,6 +185,12 @@ const PERSON_INPUTS: ReadonlyArray<{
   { field: "birthNumber", kind: "digits" },
 ];
 
+/** The rodné číslo is the identifier; the birth date only stands in for a missing one. */
+const personHint = (t: Translator, field: PersonField): string | undefined => {
+  if (field === "birthNumber") return t.t("settings.taxProfile.field.birthNumberHint");
+  return field === "birthDate" ? t.t("settings.taxProfile.field.birthDateHint") : undefined;
+};
+
 const personInputs = (
   v: View,
   base: string,
@@ -196,8 +203,7 @@ const personInputs = (
       label: v.t.t(`settings.taxProfile.field.${field}`),
       value: person[field],
       kind,
-      hint:
-        field === "birthNumber" ? v.t.t("settings.taxProfile.field.birthNumberHint") : undefined,
+      hint: personHint(v.t, field),
       onInput: (value) => onChange(field, value),
     }),
   );
@@ -205,6 +211,7 @@ const personInputs = (
 const orderOf = (value: string) =>
   Arr.findFirst(TaxChildOrder.literals, (order) => `${order}` === value);
 
+/** Identity only: the order and the months are per tax year, in the annual facts. */
 const viewChild = (v: View, child: ChildDraft, index: number): Markup => {
   const { t, act } = v;
   const heading = t.t("settings.taxProfile.children.heading", { number: `${index + 1}` });
@@ -227,22 +234,6 @@ const viewChild = (v: View, child: ChildDraft, index: number): Markup => {
         />
       </div>
       <div data-slot="form-grid" class={ui.formGridAuto}>
-        <SelectField
-          id={idOf(`children.${index}.order`)}
-          label={t.t("settings.taxProfile.children.order")}
-          value={`${child.order}`}
-          disabled={v.disabled}
-          options={Arr.map(TaxChildOrder.literals, (order) => ({
-            value: `${order}`,
-            label: t.t(`settings.taxProfile.children.order${order}`),
-          }))}
-          onChange={(value) => {
-            const order = orderOf(value);
-            return order._tag === "Some"
-              ? act(TaxProfileMessage.ChangedChildOrder({ id: child.id, order: order.value }))
-              : undefined;
-          }}
-        />
         {personInputs(v, `children.${index}`, child.person, (field, value) =>
           act(TaxProfileMessage.ChangedChild({ id: child.id, field, value })),
         )}
@@ -306,37 +297,6 @@ const viewFamily = (v: View): Markup => {
   );
 };
 
-// --- Disability ---------------------------------------------------------------------------------
-
-const viewDisability = (v: View): Markup => {
-  const { t, act } = v;
-  const decode = Schema.decodeUnknownOption(TaxDisability);
-  return (
-    <Card data-testid="tax-profile-disability">
-      <CardTitle title={t.t("settings.taxProfile.disability.title")} />
-      <div data-slot="form-grid" class={ui.formGridAuto}>
-        <SelectField
-          id={idOf("disability")}
-          label={t.t("settings.taxProfile.disability.label")}
-          value={v.state.draft.disability}
-          hint={t.t("settings.taxProfile.disability.hint")}
-          disabled={v.disabled}
-          options={Arr.map(TaxDisability.literals, (disability) => ({
-            value: disability,
-            label: t.t(`settings.taxProfile.disability.${disability}`),
-          }))}
-          onChange={(value) => {
-            const disability = decode(value);
-            return disability._tag === "Some"
-              ? act(TaxProfileMessage.ChangedDisability({ disability: disability.value }))
-              : undefined;
-          }}
-        />
-      </div>
-    </Card>
-  );
-};
-
 // --- Annual facts -------------------------------------------------------------------------------
 
 const yearInput = (
@@ -380,26 +340,78 @@ const childName = (t: Translator, child: ChildDraft, index: number): string => {
     : name;
 };
 
-const childMonths = (v: View, year: YearDraft): ReadonlyArray<Markup> =>
+/** Per child: the order it is claimed in, then its months with and without ZTP/P. */
+const childYears = (v: View, year: YearDraft): ReadonlyArray<Markup> =>
   Arr.flatMap(v.state.draft.children, (child, index) => {
     const name = childName(v.t, child, index);
-    const months = year.children[child.id];
-    return Arr.map(["months", "ztppMonths"] as const, (field) =>
-      input(v, {
-        path: `years.${v.state.year}.children.${child.id}.${field}`,
-        label: v.t.t(
-          field === "months"
-            ? "settings.taxProfile.year.childMonths"
-            : "settings.taxProfile.year.childZtppMonths",
-          { name },
-        ),
-        value: months?.[field] ?? "",
-        kind: "digits",
-        onInput: (value) =>
-          v.act(TaxProfileMessage.ChangedChildMonths({ id: child.id, field, value })),
-      }),
-    );
+    const entry = childYearOf(v.state.draft.children, year, child.id);
+    return [
+      <SelectField
+        id={idOf(`years.${v.state.year}.children.${child.id}.order`)}
+        label={v.t.t("settings.taxProfile.year.childOrder", { name })}
+        value={`${entry.order}`}
+        disabled={v.disabled}
+        options={Arr.map(TaxChildOrder.literals, (order) => ({
+          value: `${order}`,
+          label: v.t.t(`settings.taxProfile.children.order${order}`),
+        }))}
+        onChange={(value) => {
+          const order = orderOf(value);
+          return order._tag === "Some"
+            ? v.act(TaxProfileMessage.ChangedChildOrder({ id: child.id, order: order.value }))
+            : undefined;
+        }}
+      />,
+      ...Arr.map(["months", "ztppMonths"] as const, (field) =>
+        input(v, {
+          path: `years.${v.state.year}.children.${child.id}.${field}`,
+          label: v.t.t(
+            field === "months"
+              ? "settings.taxProfile.year.childMonths"
+              : "settings.taxProfile.year.childZtppMonths",
+            { name },
+          ),
+          value: entry[field],
+          kind: "digits",
+          onInput: (value) =>
+            v.act(TaxProfileMessage.ChangedChildMonths({ id: child.id, field, value })),
+        }),
+      ),
+    ];
   });
+
+/** The year's disability: the invalidity pension it is claimed for (§35ba(1)(c) or (d)). */
+const viewDisability = (v: View, year: YearDraft): Markup => {
+  const { t, act } = v;
+  const decode = Schema.decodeUnknownOption(TaxDisability);
+  return (
+    <fieldset
+      class="m-0 flex min-w-0 flex-col gap-3 border-0 p-0"
+      data-testid="tax-profile-disability"
+    >
+      <legend class={ui.fieldLabel}>{t.t("settings.taxProfile.disability.title")}</legend>
+      <div data-slot="form-grid" class={ui.formGridAuto}>
+        <SelectField
+          id={idOf(`years.${v.state.year}.disability`)}
+          label={t.t("settings.taxProfile.disability.label")}
+          value={year.disability}
+          hint={t.t("settings.taxProfile.disability.hint")}
+          disabled={v.disabled}
+          options={Arr.map(TaxDisability.literals, (disability) => ({
+            value: disability,
+            label: t.t(`settings.taxProfile.disability.${disability}`),
+          }))}
+          onChange={(value) => {
+            const disability = decode(value);
+            return disability._tag === "Some"
+              ? act(TaxProfileMessage.ChangedDisability({ disability: disability.value }))
+              : undefined;
+          }}
+        />
+      </div>
+    </fieldset>
+  );
+};
 
 const viewMonths = (v: View, year: YearDraft): Markup => {
   const draft = v.state.draft;
@@ -408,9 +420,9 @@ const viewMonths = (v: View, year: YearDraft): Markup => {
       {yearInput(v, year, "activityMonths", "activityMonths")}
       {draft.hasSpouse && yearInput(v, year, "spouseMonths", "spouseMonths")}
       {draft.hasSpouse && yearInput(v, year, "spouseZtppMonths", "spouseZtppMonths")}
-      {draft.disability !== "none" && yearInput(v, year, "disabilityMonths", "disabilityMonths")}
+      {year.disability !== "none" && yearInput(v, year, "disabilityMonths", "disabilityMonths")}
       {yearInput(v, year, "ztppMonths", "ztppMonths")}
-      {childMonths(v, year)}
+      {childYears(v, year)}
     </div>
   );
 };
@@ -473,6 +485,7 @@ const viewYear = (v: View, today: string): Markup => {
           onChange={(value) => act(TaxProfileMessage.SelectedYear({ year: value }))}
         />
       </div>
+      {viewDisability(v, year)}
       {viewMonths(v, year)}
       {viewDeductions(v, year)}
       {viewAdvances(v, year)}
@@ -538,7 +551,6 @@ const viewLoaded = (v: View, ctx: PageContext, editable: boolean): ReadonlyArray
   header(v, editable, statusBanners(v)),
   viewTaxpayer(v),
   viewFamily(v),
-  viewDisability(v),
   viewYear(v, ctx.today),
   ...(editable
     ? [<div class="flex justify-end">{saveButton(v, "tax-profile-save-bottom")}</div>]

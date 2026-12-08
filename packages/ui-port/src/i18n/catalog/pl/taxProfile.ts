@@ -14,14 +14,15 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Podatnik i domyślne dane zeznania",
   "settings.taxProfile.taxpayer.intro":
-    "Jeśli nie podasz imienia i nazwiska, użyta zostanie nazwa Twojej firmy. Domyślne dane wypełniają eksport dla urzędu skarbowego.",
+    "Jeśli nie podasz imienia i nazwiska, użyta zostanie nazwa Twojej firmy. Domyślna placówka terytorialna i tryb wydatków wypełniają eksport; urząd skarbowy wybierasz w nim sam.",
   "settings.taxProfile.field.firstName": "Imię",
   "settings.taxProfile.field.lastName": "Nazwisko",
   "settings.taxProfile.field.title": "Tytuł naukowy",
   "settings.taxProfile.field.birthDate": "Data urodzenia",
   "settings.taxProfile.field.birthNumber": "Numer urodzenia (rodné číslo)",
   "settings.taxProfile.field.birthNumberHint": "9 lub 10 cyfr; ukośnik jest opcjonalny.",
-  "settings.taxProfile.field.office": "Domyślny urząd skarbowy",
+  "settings.taxProfile.field.birthDateHint": "Tylko gdy nie nadano numeru urodzenia.",
+  "settings.taxProfile.field.office": "Urząd skarbowy",
   "settings.taxProfile.field.workplace": "Domyślna placówka terytorialna",
   "settings.taxProfile.field.workplaceHint": "4 cyfry, np. 2001.",
   "settings.taxProfile.field.expenseMode": "Domyślny sposób rozliczania kosztów",
@@ -35,12 +36,11 @@ export const taxProfile = {
   "settings.taxProfile.spouse.legend": "Małżonek",
   "settings.taxProfile.children.legend": "Dzieci",
   "settings.taxProfile.children.hint":
-    "Dzieci na utrzymaniu we wspólnym gospodarstwie domowym. Kolejność określa wysokość ulgi na dziecko: pierwsze, drugie, trzecie i kolejne.",
+    "Dzieci na utrzymaniu we wspólnym gospodarstwie domowym. Kolejność i liczbę miesięcy podajesz osobno dla każdego roku podatkowego poniżej.",
   "settings.taxProfile.children.empty": "Nie dodano dzieci.",
   "settings.taxProfile.children.add": "Dodaj dziecko",
   "settings.taxProfile.children.remove": "Usuń dziecko",
   "settings.taxProfile.children.heading": "Dziecko {number}",
-  "settings.taxProfile.children.order": "Kolejność",
   "settings.taxProfile.children.order1": "Pierwsze dziecko",
   "settings.taxProfile.children.order2": "Drugie dziecko",
   "settings.taxProfile.children.order3": "Trzecie i kolejne dziecko",
@@ -63,13 +63,14 @@ export const taxProfile = {
   "settings.taxProfile.year.disabilityMonths": "Miesiące pobierania renty",
   "settings.taxProfile.year.ztppMonths": "Miesiące posiadania legitymacji ZTP/P",
   "settings.taxProfile.year.childMonths": "{name}: miesiące we wspólnym gospodarstwie",
+  "settings.taxProfile.year.childOrder": "{name}: kolejność",
   "settings.taxProfile.year.childZtppMonths": "{name}: w tym miesiące z ZTP/P",
   "settings.taxProfile.year.unnamedChild": "Dziecko {number}",
 
   "settings.taxProfile.deductions.legend": "Odliczenia od podstawy (§ 15)",
   "settings.taxProfile.deductions.giftsCzk": "Darowizny (CZK)",
   "settings.taxProfile.deductions.giftsHint":
-    "Można je odliczyć, gdy łącznie wynoszą co najmniej 2 % podstawy opodatkowania lub 1 000 CZK; najwyżej 30 % podstawy.",
+    "Można je odliczyć, gdy łącznie wynoszą więcej niż 2 % podstawy opodatkowania lub co najmniej 1 000 CZK; najwyżej 30 % podstawy.",
   "settings.taxProfile.deductions.mortgageInterestCzk": "Odsetki od kredytu mieszkaniowego (CZK)",
   "settings.taxProfile.deductions.mortgageMonths": "Miesiące spłaty odsetek",
   "settings.taxProfile.deductions.mortgagePre2021": "Mieszkanie nabyte przed 2021 r.",
@@ -89,9 +90,12 @@ export const taxProfile = {
 
   "settings.taxProfile.hint.invalid": "Sprawdź format.",
   "settings.taxProfile.hint.required": "Pole wymagane.",
-  "settings.taxProfile.hint.birthNeeded": "Podaj datę urodzenia lub numer urodzenia.",
+  "settings.taxProfile.hint.birthNeeded":
+    "Podaj numer urodzenia, a jeśli nie został nadany, datę urodzenia.",
   "settings.taxProfile.hint.futureDate": "Data nie może być z przyszłości.",
   "settings.taxProfile.hint.months": "Podaj pełną liczbę miesięcy, najwyżej 12.",
   "settings.taxProfile.hint.czk": "Podaj pełne korony.",
   "settings.taxProfile.hint.ztppAboveMonths": "Nie może przekraczać liczby miesięcy powyżej.",
+  "settings.taxProfile.hint.orderMonthsAbove":
+    "Dzieci tej samej kolejności łącznie mają więcej niż 12 miesięcy.",
 } as const satisfies LocaleSection<"pl", typeof en>;

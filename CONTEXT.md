@@ -149,5 +149,5 @@ An EPO XML file for one Finanční správa form and tax period (DPHDP3 VAT retur
 _Avoid_: filing, submission, podání (the user files; Kvitbit only exports)
 
 **Tax Profile**:
-Optional facts about the Workspace's taxpayer (a sole trader) that the DPFDP7 return needs beyond the books: their own name and rodné číslo, filing defaults, CZ-NACE, invalidity, the spouse and dependent children, and per tax year the months each fact held, §15 deductions, and advances paid. No profile means none of them apply. It holds personal and health data, so only owners and admins (`workspace.settings`) read or edit it, and its audit entries name changed fields without values.
+Optional facts about the Workspace's taxpayer (a sole trader) that the DPFDP7 return needs beyond the books: their own name and rodné číslo, filing defaults, CZ-NACE, the spouse and dependent children, and per tax year their invalidity, each child's order and the months each fact held, §15 deductions, and advances paid. No profile means none of them apply. It holds personal and health data, so only owners and admins (`workspace.settings`) read or edit it, and its audit entries name changed fields without values.
 _Avoid_: customer profile, tax settings (it describes the taxpayer, not a Contact)

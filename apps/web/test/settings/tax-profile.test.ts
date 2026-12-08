@@ -39,13 +39,14 @@ const STORED: TaxProfile = {
   children: [
     {
       id: "child-1",
-      order: 1,
       firstName: "Ema",
       lastName: "Nováková",
       birthDate: IsoDate.make("2020-05-01"),
     },
   ],
-  years: { "2025": { spouseMonths: 12, children: { "child-1": { months: 12 } } } },
+  years: {
+    "2025": { spouseMonths: 12, children: { "child-1": { order: 1, months: 12 } } },
+  },
 };
 
 const tax = (message: TaxProfileMessage) => Message.TaxProfile({ message });
@@ -155,7 +156,7 @@ describe("Settings → Tax profile", () => {
       years: {
         "2025": {
           spouseMonths: 12,
-          children: { "child-1": { months: 12 } },
+          children: { "child-1": { order: 1, months: 12 } },
           deductions: { giftsCzk: 2500, mortgagePre2021: true },
           advances: { taxAdvancesCzk: 12000 },
         },
@@ -198,14 +199,16 @@ describe("Settings → Tax profile", () => {
       children: [
         {
           id: "child-2",
-          order: 2,
           firstName: "Adam",
           lastName: "Novák",
           birthNumber: "2201011234",
         },
       ],
       years: {
-        "2025": { spouseMonths: 12, children: { "child-2": { months: 6, ztppMonths: 2 } } },
+        "2025": {
+          spouseMonths: 12,
+          children: { "child-2": { order: 2, months: 6, ztppMonths: 2 } },
+        },
       },
     });
     expect(payloadOf(draft).pipe(Option.isSome)).toBe(true);
@@ -245,7 +248,7 @@ describe("Settings → Tax profile", () => {
     expect(refused.model.taxProfile.showErrors).toBe(true);
     const html = await render(refused.model, ctx);
     expect(html).toContain("Fix the highlighted fields before saving.");
-    expect(html).toContain("Enter the date of birth or the birth number.");
+    expect(html).toContain("Enter the birth number, or the date of birth when none was assigned.");
     const future = dispatch(refused.model, ctx, [
       TaxProfileMessage.ChangedSpouse({ field: "birthDate", value: "2027-01-01" }),
     ]);
@@ -329,5 +332,80 @@ describe("Settings → Tax profile", () => {
     expect(failed.taxProfile.remote._tag).toBe("Failed");
     expect(await render(failed, ctx)).toContain(">Try again<");
     expect(update(failed, tax(TaxProfileMessage.Reload()), ctx).commands).toHaveLength(1);
+  });
+
+  test("the order and the disability are facts of one tax year, not of the profile", () => {
+    const ctx = context();
+    const start = init(route, ctx).model;
+    const model = dispatch(
+      { ...start, taxProfile: { ...start.taxProfile, draft: draftOf(STORED) } },
+      ctx,
+      [
+        TaxProfileMessage.ChangedDisability({ disability: "degree_3" }),
+        TaxProfileMessage.ChangedChildOrder({ id: "child-1", order: 3 }),
+        TaxProfileMessage.ChangedChildMonths({ id: "child-1", field: "months", value: "0" }),
+        TaxProfileMessage.SelectedYear({ year: "2024" }),
+        TaxProfileMessage.ChangedDisability({ disability: "degree_1_2" }),
+      ],
+    );
+    const candidate: unknown = candidateOf(model.taxProfile.draft);
+    expect(candidate).toEqual({
+      firstName: "Jana",
+      lastName: "Nováková",
+      officeCode: "451",
+      defaultExpenseMode: "flat_60",
+      spouse: { firstName: "Petr", lastName: "Novák", birthDate: "1984-03-02" },
+      children: [
+        { id: "child-1", firstName: "Ema", lastName: "Nováková", birthDate: "2020-05-01" },
+      ],
+      years: {
+        "2024": { disability: "degree_1_2" },
+        "2025": {
+          spouseMonths: 12,
+          disability: "degree_3",
+          children: { "child-1": { order: 3, months: 0 } },
+        },
+      },
+    });
+  });
+
+  test("a child's year entry needs its months once it exists; the cap is a hint on the child that goes over", () => {
+    const ctx = context();
+    const start = init(route, ctx).model;
+    const model = dispatch(
+      {
+        ...start,
+        taxProfile: {
+          ...start.taxProfile,
+          draft: draftOf({
+            ...STORED,
+            children: [
+              ...(STORED.children ?? []),
+              {
+                id: "child-2",
+                firstName: "Adam",
+                lastName: "Novák",
+                birthDate: IsoDate.make("2021-02-02"),
+              },
+            ],
+          }),
+        },
+      },
+      ctx,
+      [
+        TaxProfileMessage.ChangedChildMonths({ id: "child-1", field: "months", value: "7" }),
+        TaxProfileMessage.ChangedChildOrder({ id: "child-2", order: 1 }),
+      ],
+    );
+    // An entry with no months yet is required; it adds nothing to the cap until it has months.
+    expect(
+      Arr.map(hintsOf(model.taxProfile.draft, TODAY), (hint) => [hint.path, hint.hint]),
+    ).toEqual([["years.2025.children.child-2.months", "required"]]);
+    const capped = dispatch(model, ctx, [
+      TaxProfileMessage.ChangedChildMonths({ id: "child-2", field: "months", value: "6" }),
+    ]);
+    expect(Arr.map(hintsOf(capped.taxProfile.draft, TODAY), (hint) => hint.hint)).toEqual([
+      "orderMonthsAbove",
+    ]);
   });
 });

@@ -12,15 +12,18 @@ import * as Schema from "effect/Schema";
 
 type Leaf = string | number | boolean | null | undefined;
 interface Tree {
-  readonly [key: string | symbol]: Node;
+  readonly [key: string]: Node;
 }
 type Node = Leaf | ReadonlyArray<Node> | Tree;
+
+/** Members of an object or of a list keyed by id, as own entries only. */
+type Members = ReadonlyMap<string, Node | undefined>;
 
 const isList = (node: Node): node is ReadonlyArray<Node> => EffectArray.isArray(node);
 const isTree = (node: Node): node is Tree => Predicate.isObject(node) && !isList(node);
 
 const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown));
-const sameJson = (a: Node, b: Node) =>
+const sameJson = (a: Node | undefined, b: Node | undefined) =>
   Option.getOrUndefined(encodeJson(a)) === Option.getOrUndefined(encodeJson(b));
 
 const idOf = (node: Node): string | undefined => {
@@ -29,29 +32,40 @@ const idOf = (node: Node): string | undefined => {
   return Predicate.isString(id) ? id : undefined;
 };
 
-/** Children are keyed by their id, so reordering them changes nothing. */
-const keyed = (node: Node): Node => {
-  if (!isList(node)) return node;
-  const tree: Record<string, Node> = {};
-  for (const item of node) {
-    const id = idOf(item);
-    if (id === undefined) return node;
-    tree[id] = item;
+/**
+ * Children are keyed by their id, so reordering them changes nothing. Members sit in a Map
+ * built from own keys: an id such as `constructor` or `__proto__` is then a plain key, never
+ * a prototype member of `{}`. Undefined for a list without ids.
+ */
+const membersOf = (node: Node): Members | undefined => {
+  if (isList(node)) {
+    const members = new Map<string, Node>();
+    for (const item of node) {
+      const id = idOf(item);
+      if (id === undefined) return undefined;
+      members.set(id, item);
+    }
+    return members;
   }
-  return tree;
+  if (isTree(node)) return new Map(EffectRecord.toEntries(node));
+  return undefined;
 };
 
 /** Dotted paths of the leaves (or whole added and removed objects) that differ. */
-const changedPaths = (before: Node, after: Node, path: string): ReadonlyArray<string> => {
-  const was = keyed(before);
-  const is = keyed(after);
-  if (isTree(was) && isTree(is)) {
-    const keys = new Set([...EffectRecord.keys(was), ...EffectRecord.keys(is)]);
+const changedPaths = (
+  before: Node | undefined,
+  after: Node | undefined,
+  path: string,
+): ReadonlyArray<string> => {
+  const was = before === undefined ? undefined : membersOf(before);
+  const is = after === undefined ? undefined : membersOf(after);
+  if (was !== undefined && is !== undefined) {
+    const keys = new Set([...was.keys(), ...is.keys()]);
     return EffectArray.flatMap([...keys], (key) =>
-      changedPaths(was[key], is[key], `${path}.${key}`),
+      changedPaths(was.get(key), is.get(key), `${path}.${key}`),
     );
   }
-  return sameJson(was, is) ? [] : [path];
+  return sameJson(before, after) ? [] : [path];
 };
 
 /** `taxProfile.<path>` changes with null before and after; none when nothing changed. */

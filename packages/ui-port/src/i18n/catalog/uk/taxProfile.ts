@@ -14,14 +14,15 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Платник податку та типові дані для подання",
   "settings.taxProfile.taxpayer.intro":
-    "Якщо не вказати ім'я, буде використано назву вашої фірми. Типові дані автоматично підставляються в експорт для податкової.",
+    "Якщо не вказати ім'я, буде використано назву вашої фірми. Типове територіальне відділення та режим витрат підставляються в експорт; податкову інспекцію ви обираєте там самі.",
   "settings.taxProfile.field.firstName": "Ім'я",
   "settings.taxProfile.field.lastName": "Прізвище",
   "settings.taxProfile.field.title": "Науковий ступінь",
   "settings.taxProfile.field.birthDate": "Дата народження",
   "settings.taxProfile.field.birthNumber": "Персональний номер (rodné číslo)",
   "settings.taxProfile.field.birthNumberHint": "9 або 10 цифр; скісна риска необов'язкова.",
-  "settings.taxProfile.field.office": "Типова податкова інспекція",
+  "settings.taxProfile.field.birthDateHint": "Лише якщо персональний номер не присвоєно.",
+  "settings.taxProfile.field.office": "Податкова інспекція",
   "settings.taxProfile.field.workplace": "Типове територіальне відділення",
   "settings.taxProfile.field.workplaceHint": "4 цифри, наприклад 2001.",
   "settings.taxProfile.field.expenseMode": "Типовий спосіб обліку витрат",
@@ -35,12 +36,11 @@ export const taxProfile = {
   "settings.taxProfile.spouse.legend": "Дружина/чоловік",
   "settings.taxProfile.children.legend": "Діти",
   "settings.taxProfile.children.hint":
-    "Діти на утриманні у спільному господарстві. Порядок визначає розмір податкової пільги на дитину: перша, друга, третя й наступні.",
+    "Діти на утриманні у спільному господарстві. Порядок і кількість місяців вказуються окремо для кожного податкового року нижче.",
   "settings.taxProfile.children.empty": "Дітей не додано.",
   "settings.taxProfile.children.add": "Додати дитину",
   "settings.taxProfile.children.remove": "Видалити дитину",
   "settings.taxProfile.children.heading": "Дитина {number}",
-  "settings.taxProfile.children.order": "Порядок",
   "settings.taxProfile.children.order1": "Перша дитина",
   "settings.taxProfile.children.order2": "Друга дитина",
   "settings.taxProfile.children.order3": "Третя й наступна дитина",
@@ -63,13 +63,14 @@ export const taxProfile = {
   "settings.taxProfile.year.disabilityMonths": "Місяці пенсії по інвалідності",
   "settings.taxProfile.year.ztppMonths": "Місяці володіння посвідченням ZTP/P",
   "settings.taxProfile.year.childMonths": "{name}: місяці у спільному господарстві",
+  "settings.taxProfile.year.childOrder": "{name}: порядок",
   "settings.taxProfile.year.childZtppMonths": "{name}: з них місяці з ZTP/P",
   "settings.taxProfile.year.unnamedChild": "Дитина {number}",
 
   "settings.taxProfile.deductions.legend": "Податкові відрахування (§ 15)",
   "settings.taxProfile.deductions.giftsCzk": "Пожертви (CZK)",
   "settings.taxProfile.deductions.giftsHint":
-    "Відраховуються, якщо разом становлять щонайменше 2 % податкової бази або 1 000 CZK; не більше 30 % бази.",
+    "Відраховуються, якщо разом становлять більше ніж 2 % податкової бази або щонайменше 1 000 CZK; не більше 30 % бази.",
   "settings.taxProfile.deductions.mortgageInterestCzk": "Відсотки за житловим кредитом (CZK)",
   "settings.taxProfile.deductions.mortgageMonths": "Місяці сплати відсотків",
   "settings.taxProfile.deductions.mortgagePre2021": "Житло придбано до 2021 року",
@@ -89,9 +90,12 @@ export const taxProfile = {
 
   "settings.taxProfile.hint.invalid": "Перевірте формат.",
   "settings.taxProfile.hint.required": "Обов'язкове поле.",
-  "settings.taxProfile.hint.birthNeeded": "Вкажіть дату народження або персональний номер.",
+  "settings.taxProfile.hint.birthNeeded":
+    "Вкажіть персональний номер, а якщо його не присвоєно, — дату народження.",
   "settings.taxProfile.hint.futureDate": "Дата не може бути в майбутньому.",
   "settings.taxProfile.hint.months": "Вкажіть цілу кількість місяців, не більше 12.",
   "settings.taxProfile.hint.czk": "Вкажіть цілі крони.",
   "settings.taxProfile.hint.ztppAboveMonths": "Не може перевищувати кількість місяців вище.",
+  "settings.taxProfile.hint.orderMonthsAbove":
+    "Діти цього порядку разом мають більше ніж 12 місяців.",
 } as const satisfies LocaleSection<"uk", typeof en>;

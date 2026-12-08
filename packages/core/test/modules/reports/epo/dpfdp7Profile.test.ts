@@ -1,5 +1,10 @@
 import { describe, expect, it as test } from "bun:test";
-import type { IncomeExpenseMode, TaxProfile, TaxProfileYear } from "@kvitbit/domain/contract";
+import type {
+  IncomeExpenseMode,
+  TaxChildYear,
+  TaxProfile,
+  TaxProfileYear,
+} from "@kvitbit/domain/contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Option from "effect/Option";
@@ -29,9 +34,10 @@ const query = (
   mode: IncomeExpenseMode,
   correction: Partial<EpoCorrection> = {},
   filingType: EpoQuery["filingType"] = "B",
+  year = 2025,
 ): EpoQuery => ({
   form: "DPFDP7",
-  period: periodOf({ year: 2025 }),
+  period: periodOf({ year }),
   office: "451",
   workplace: "2001",
   subjectType: "F",
@@ -42,6 +48,7 @@ const query = (
 
 interface Run {
   readonly revenue: string;
+  readonly year?: number;
   readonly mode?: IncomeExpenseMode;
   readonly profile: TaxProfile | null;
   readonly correction?: Partial<EpoCorrection>;
@@ -50,7 +57,7 @@ interface Run {
 
 const dpfo = (run: Run) =>
   buildTaxExport({
-    query: query(run.mode ?? "flat_60", run.correction, run.filingType),
+    query: query(run.mode ?? "flat_60", run.correction, run.filingType, run.year),
     taxpayer: TAXPAYER,
     regime: "non_vat_payer",
     filedOn: IsoDate.make("2026-03-02"),
@@ -80,9 +87,8 @@ const withYear = (year: TaxProfileYear, profile: TaxProfile = {}): TaxProfile =>
   years: { "2025": year },
 });
 
-const CHILD = (id: string, order: 1 | 2 | 3, birthDate: string) => ({
+const CHILD = (id: string, birthDate: string) => ({
   id,
-  order,
   firstName: `Dítě ${id}`,
   lastName: "Nováková",
   birthDate: IsoDate.make(birthDate),
@@ -98,21 +104,25 @@ const FAMILY: TaxProfile = {
   workplaceCode: "3001",
   defaultExpenseMode: "flat_40",
   czNace: "620100",
-  disability: "degree_3",
   spouse: { firstName: "Eva", lastName: "Nováková", birthDate: IsoDate.make("1985-04-02") },
   children: [
-    CHILD("a", 1, "2015-06-01"),
-    { ...CHILD("b", 2, "2018-09-15"), birthDate: undefined, birthNumber: "1809150123" },
-    CHILD("c", 3, "2025-08-03"),
+    CHILD("a", "2015-06-01"),
+    { ...CHILD("b", "2018-09-15"), birthDate: undefined, birthNumber: "1809150123" },
+    CHILD("c", "2025-08-03"),
   ],
   years: {
     "2025": {
       activityMonths: 12,
       spouseMonths: 12,
       spouseZtppMonths: 4,
+      disability: "degree_3",
       disabilityMonths: 12,
       ztppMonths: 12,
-      children: { a: { months: 12 }, b: { months: 12, ztppMonths: 6 }, c: { months: 5 } },
+      children: {
+        a: { order: 1, months: 12 },
+        b: { order: 2, months: 12, ztppMonths: 6 },
+        c: { order: 3, months: 5 },
+      },
       deductions: {
         giftsCzk: 5_000,
         mortgageInterestCzk: 60_000,
@@ -246,8 +256,8 @@ describe("DPFDP7 with a Tax Profile", () => {
 
   test("the child benefit first lowers the tax; advances leave the balance to pay", () => {
     const profile = withYear(
-      { children: { a: { months: 12 } }, advances: { taxAdvancesCzk: 50_000 } },
-      { children: [CHILD("a", 1, "2015-06-01")] },
+      { children: { a: { order: 1, months: 12 } }, advances: { taxAdvancesCzk: 50_000 } },
+      { children: [CHILD("a", "2015-06-01")] },
     );
     const { xml, view } = dpfo({ revenue: "2000000", profile });
     expect(xsdErrors(xml, "DPFDP7")).toEqual([]);
@@ -272,8 +282,8 @@ describe("DPFDP7 with a Tax Profile", () => {
 
   test("revenue under 6× the minimum wage withholds the bonus", () => {
     const profile = withYear(
-      { children: { a: { months: 12 } } },
-      { children: [CHILD("a", 1, "2015-06-01")] },
+      { children: { a: { order: 1, months: 12 } } },
+      { children: [CHILD("a", "2015-06-01")] },
     );
     const result = dpfo({ revenue: "100000", profile });
     expect(xsdErrors(result.xml, "DPFDP7")).toEqual([]);
@@ -366,5 +376,111 @@ describe("DPFDP7 with a Tax Profile", () => {
       }),
     ).toMatchObject({ workplace: "2001", expenseMode: "actual" });
     expect(withProfileDefaults({ request, query: resolved, profile: null })).toBe(resolved);
+  });
+
+  test("a dependent child with 0 months is listed with 0 and claims nothing; an aged-out one is not listed", () => {
+    const profile: TaxProfile = {
+      children: [CHILD("a", "2015-06-01"), CHILD("b", "2018-09-15"), CHILD("c", "2005-08-03")],
+      years: { "2025": { children: { a: { order: 1, months: 12 }, b: { order: 2, months: 0 } } } },
+    };
+    const result = dpfo({ revenue: "1000000", profile });
+    const { xml } = result;
+    expect(xsdErrors(xml, "DPFDP7")).toEqual([]);
+    expect(records(xml, "VetaA")).toEqual([
+      {
+        vyzdite_prijmeni: "Nováková",
+        vyzdite_jmeno: "Dítě a",
+        vyzdite_d_nar: "01.06.2015",
+        vyzdite_pocmes: "12",
+      },
+      {
+        vyzdite_prijmeni: "Nováková",
+        vyzdite_jmeno: "Dítě b",
+        vyzdite_d_nar: "15.09.2018",
+        vyzdite_pocmes2: "0",
+      },
+    ]);
+    const vetaD = record(xml, "VetaD");
+    expect(vetaD).toMatchObject({ m_deti: "12", kc_dazvyhod: "15204" });
+    expect(vetaD["m_deti2"]).toBeUndefined();
+    expect(vetaD["m_detiztpp2"]).toBeUndefined();
+    const onlyUnclaimed = dpfo({
+      revenue: "1000000",
+      profile: {
+        children: [CHILD("b", "2018-09-15")],
+        years: { "2025": { children: { b: { order: 2, months: 0 } } } },
+      },
+    });
+    expect(records(onlyUnclaimed.xml, "VetaA")).toHaveLength(1);
+    expect(codes(onlyUnclaimed)).not.toContain("dpfo_attachment_required");
+  });
+
+  test("a child's order belongs to its year, so another year keeps the order it had", () => {
+    const profile: TaxProfile = {
+      children: [CHILD("a", "2015-06-01")],
+      years: {
+        "2024": { children: { a: { order: 1, months: 12 } } },
+        "2025": { children: { a: { order: 2, months: 12 } } },
+      },
+    };
+    const y2024 = dpfo({ revenue: "1000000", profile, year: 2024 });
+    const y2025 = dpfo({ revenue: "1000000", profile });
+    expect(records(y2024.xml, "VetaA")[0]).toMatchObject({ vyzdite_pocmes: "12" });
+    expect(records(y2025.xml, "VetaA")[0]).toMatchObject({ vyzdite_pocmes2: "12" });
+    expect(record(y2024.xml, "VetaD")).toMatchObject({ m_deti: "12", kc_dazvyhod: "15204" });
+    expect(record(y2025.xml, "VetaD")).toMatchObject({ m_deti2: "12", kc_dazvyhod: "22320" });
+  });
+
+  test("a rodné číslo is sent in place of the birth date when both are known", () => {
+    const profile: TaxProfile = {
+      spouse: {
+        firstName: "Eva",
+        lastName: "Nováková",
+        birthDate: IsoDate.make("1985-04-02"),
+        birthNumber: "8554021234",
+      },
+      children: [{ ...CHILD("a", "2015-06-01"), birthNumber: "1506011234" }],
+      years: { "2025": { spouseMonths: 12, children: { a: { order: 1, months: 12 } } } },
+    };
+    const { xml } = dpfo({ revenue: "1000000", profile });
+    expect(xsdErrors(xml, "DPFDP7")).toEqual([]);
+    const vetaD = record(xml, "VetaD");
+    expect(vetaD).toMatchObject({ manz_r_cislo: "8554021234" });
+    expect(vetaD["manz_d_nar"]).toBeUndefined();
+    expect(records(xml, "VetaA")[0]).toMatchObject({ vyzdite_r_cislo: "1506011234" });
+    expect(records(xml, "VetaA")[0]?.["vyzdite_d_nar"]).toBeUndefined();
+  });
+
+  test("invalidity belongs to its year: another year without it claims nothing", () => {
+    const profile: TaxProfile = {
+      years: {
+        "2024": { disability: "degree_1_2", disabilityMonths: 6 },
+        "2025": { disability: "none" },
+      },
+    };
+    const y2024 = dpfo({ revenue: "1000000", profile, year: 2024 });
+    expect(record(y2024.xml, "VetaD")).toMatchObject({ kc_op15_1d: "1260", m_cinvduch: "6" });
+    const y2025 = dpfo({ revenue: "1000000", profile });
+    expect(record(y2025.xml, "VetaD")["kc_op15_1d"]).toBeUndefined();
+    expect(record(y2025.xml, "VetaD")["m_cinvduch"]).toBeUndefined();
+  });
+
+  test("an id that names an Object member is a child like any other", () => {
+    // Typed apart: a literal under a `constructor` key takes Object's own member as its type.
+    const entry: TaxChildYear = { order: 1, months: 12 };
+    const profile: TaxProfile = {
+      children: [CHILD("constructor", "2015-06-01"), CHILD("toString", "2018-09-15")],
+      years: { "2025": { children: { constructor: entry } } },
+    };
+    const { xml } = dpfo({ revenue: "1000000", profile });
+    expect(xsdErrors(xml, "DPFDP7")).toEqual([]);
+    expect(records(xml, "VetaA")).toEqual([
+      {
+        vyzdite_prijmeni: "Nováková",
+        vyzdite_jmeno: "Dítě constructor",
+        vyzdite_d_nar: "01.06.2015",
+        vyzdite_pocmes: "12",
+      },
+    ]);
   });
 });

@@ -45,9 +45,16 @@ export type TaxDisability = typeof TaxDisability.Type;
 export const TaxChildOrder = Schema.Literals([1, 2, 3]);
 export type TaxChildOrder = typeof TaxChildOrder.Type;
 
-export const TaxChildId = digits(/^[A-Za-z0-9_-]{1,40}$/);
+/**
+ * Starts with a letter or digit, so no id is a prototype key (`__proto__`, `constructor`) that
+ * a plain object would read as its own member.
+ */
+export const TaxChildId = digits(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/);
 
-/** EPO needs the birth date or the rodné číslo of a spouse or child; the date is preferred. */
+/**
+ * EPO needs the rodné číslo of a spouse or child when one was assigned in the Czech Republic;
+ * the birth date is only for a person without one (pokyny 2025).
+ */
 const personFields = {
   firstName: TaxPersonName,
   lastName: TaxPersonName,
@@ -60,20 +67,25 @@ const personFields = {
 export const TaxSpouse = Schema.Struct(personFields);
 export type TaxSpouse = typeof TaxSpouse.Type;
 
-/** A dependent child in the shared household (`VetaA`). */
+/** A dependent child in the shared household (`VetaA`), by identity; the year sets the rest. */
 export const TaxChild = Schema.Struct({
   id: TaxChildId,
-  order: TaxChildOrder,
   ...personFields,
 });
 export type TaxChild = typeof TaxChild.Type;
 
-/** One child's months in a tax year; `ztppMonths` (ZTP/P holder) is part of `months`. */
-export const TaxChildMonths = Schema.Struct({
+/**
+ * One child in one tax year. The order is per year because it sets the benefit a return
+ * claims, so a changed order must not rewrite a return for another year. `months` of 0 is a
+ * dependent child the taxpayer does not claim, which DPFDP7 still lists. `ztppMonths` (ZTP/P
+ * holder) is part of `months`.
+ */
+export const TaxChildYear = Schema.Struct({
+  order: TaxChildOrder,
   months: TaxMonths,
   ztppMonths: Schema.optional(TaxMonths),
 });
-export type TaxChildMonths = typeof TaxChildMonths.Type;
+export type TaxChildYear = typeof TaxChildYear.Type;
 
 /** §15 and §15a-c deductions (DPFDP7 ř. 46-51), whole CZK as the confirmations state them. */
 export const TaxDeductions = Schema.Struct({
@@ -118,12 +130,14 @@ export const TaxProfileYear = Schema.Struct({
   spouseMonths: Schema.optional(TaxMonths),
   /** Of `spouseMonths`, months the spouse held a ZTP/P card (ř. 65b). */
   spouseZtppMonths: Schema.optional(TaxMonths),
+  /** The taxpayer's invalidity pension for the year (ř. 66 or 67). */
+  disability: Schema.optional(TaxDisability),
   /** Months of the invalidity pension in `disability` (ř. 66 or 67). */
   disabilityMonths: Schema.optional(TaxMonths),
   /** Months the taxpayer held a ZTP/P card (ř. 68). */
   ztppMonths: Schema.optional(TaxMonths),
-  /** By `TaxChild.id`. */
-  children: Schema.optional(Schema.Record(TaxChildId, TaxChildMonths)),
+  /** By `TaxChild.id`; a child without an entry for the year is not claimed in it. */
+  children: Schema.optional(Schema.Record(TaxChildId, TaxChildYear)),
   deductions: Schema.optional(TaxDeductions),
   advances: Schema.optional(TaxAdvances),
 });
@@ -144,7 +158,6 @@ export const TaxProfile = Schema.Struct({
   defaultExpenseMode: Schema.optional(IncomeExpenseMode),
   /** Příloha č. 1 `c_nace`. */
   czNace: Schema.optional(CzNaceCode),
-  disability: Schema.optional(TaxDisability),
   spouse: Schema.optional(TaxSpouse),
   children: Schema.optional(TaxChild.pipe(Schema.Array, Schema.check(Schema.isMaxLength(20)))),
   /** By tax year, e.g. `"2025"`. */
