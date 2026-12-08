@@ -259,6 +259,8 @@ const endpointPolicies: EndpointPolicies = {
     startExport: write("report.export"),
     getExport: read("report.export"),
     exportFile: download("report.export"),
+    taxExportPreview: read("report.export"),
+    taxExport: download("report.export"),
   },
   imports: {
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),

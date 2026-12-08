@@ -1351,6 +1351,7 @@ Each field in the "Billing defaults" section has a "Use Workspace default" state
 |---|---|---|---|
 | `reports.suite` | tabs revenue, expenses, cashflow, receivables (unpaid and overdue), VAT summary; `period`, `groupBy`; each tab `Remote<ReportView>`; charts get series data in the ViewModel (adapters draw); `non_vat_payer` VAT tab shows the threshold hint with turnover so far this year (Q11) | `GET ws/reports/{report}?from&to&groupBy` (`Reports.run`) | 9.2, 9.3, 9.4, 9.5, 9.6 |
 | `reports.export` | format CSV or PDF, period, report; download with progress | `GET ws/reports/{report}/export?format=` via `Transfer.download` | 9.7 |
+| `reports.tax` | EPO tax export panel under every tab: form (DPHDP3, DPHKH1, DPHSHV, DPFDP7), month or quarter (VAT forms) or tax year (DPFDP7), tax office and optional territorial office, taxpayer type, filing type per form, DPFDP7 expense mode; an explicit "Show preview" renders core's summary and checks (`Remote<TaxExportView>`), hidden again once a setting changes; `blocked` disables the download; office, territorial office and taxpayer type persist per Workspace in localStorage | `GET ws/tax-exports/{form}/preview`, `GET ws/tax-exports/{form}` (XML download) | 9.8 |
 
 Gap: core `ReportQuery.report` has `revenue`, `vat_summary`, `receivables`, `expenses`, `profit` but no `cashflow`; the Cashflow tab needs a core report kind (G2). Mobile: M17 (summary cards per report, full tables on expanded).
 

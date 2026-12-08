@@ -139,6 +139,8 @@ const taxableBuckets = (row: DocumentRecord, figures: ReturnType<typeof reportFi
     finalInvoice: row.kind === "invoice",
     correctsKind: row.kind === "credit_note" ? "invoice" : null,
     contact: { id: row.contactId, name: row.contact.name },
+    counterparty: { dic: row.contact.dic, ico: row.contact.ico, country: "CZ" },
+    corrects: null,
     taxPoint: row.taxableSupplyOn,
     outstanding: dec("0"),
   });

@@ -20,6 +20,7 @@
  */
 
 import type {
+  ContactId,
   DashboardActivity,
   DocumentId,
   DocumentKind,
@@ -32,6 +33,7 @@ import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { ContactsRepo } from "../modules/contacts/repo";
 import { outstandingOf } from "../modules/documents/credit";
 import { DeliveriesRepo } from "../modules/documents/deliveries/repo";
 import type { DocumentRecord } from "../modules/documents/record";
@@ -90,6 +92,9 @@ const relatedDocument = (
     : Effect.succeed(found);
 };
 
+const correctedRef = (corrected: DocumentRecord | null): ReportDocument["corrects"] =>
+  corrected === null ? null : { id: corrected.id, number: corrected.number };
+
 const toReportDocument = (
   row: Reportable,
   related: ReadonlyMap<DocumentId, DocumentRecord>,
@@ -103,10 +108,11 @@ const toReportDocument = (
     const corrects = Option.getOrUndefined(
       EffectArray.findFirst(row.links, (l) => l.relation === "corrects"),
     );
-    const correctsKind: DocumentKind | null =
+    const corrected =
       row.kind === "credit_note" && corrects !== undefined
-        ? (yield* relatedDocument(related, row, corrects.id, "corrects")).kind
+        ? yield* relatedDocument(related, row, corrects.id, "corrects")
         : null;
+    const correctsKind: DocumentKind | null = corrected?.kind ?? null;
     const ptds = new Set<DocumentId>();
     for (const target of unique(deducted([row]))) {
       const doc = yield* relatedDocument(related, row, target, "deducts");
@@ -123,6 +129,12 @@ const toReportDocument = (
       status: row.status,
       number: row.number,
       contact: { id: row.contactId, name: row.contact.name },
+      counterparty: {
+        dic: row.contact.dic,
+        ico: row.contact.ico,
+        country: row.contact.address.country,
+      },
+      corrects: correctedRef(corrected),
       currency: row.currency,
       issuedOn: row.issuedOn,
       taxPoint: reportTaxPoint(row),
@@ -135,11 +147,24 @@ const toReportDocument = (
     };
   });
 
-const toReportExpense = (workspaceId: WorkspaceId, e: ExpenseRecord): ReportExpense => ({
+const toReportExpense = (
+  workspaceId: WorkspaceId,
+  e: ExpenseRecord,
+  countries: ReadonlyMap<ContactId, string>,
+): ReportExpense => ({
   id: e.id,
   workspaceId,
   supplierDocumentNumber: e.supplierDocumentNumber,
-  supplier: e.supplier === null ? null : { contactId: e.supplier.contactId, name: e.supplier.name },
+  supplier:
+    e.supplier === null
+      ? null
+      : {
+          contactId: e.supplier.contactId,
+          name: e.supplier.name,
+          dic: e.supplier.dic,
+          country:
+            e.supplier.contactId === null ? null : (countries.get(e.supplier.contactId) ?? null),
+        },
   category: e.category,
   tags: e.tags,
   issuedOn: e.issuedOn,
@@ -316,6 +341,7 @@ export const ReportsSourceLive: Layer.Layer<
   | WorkspacesRepo
   | DeliveriesRepo
   | ShareLinksRepo
+  | ContactsRepo
 > = Layer.effect(
   ReportsSource,
   Effect.gen(function* () {
@@ -326,6 +352,7 @@ export const ReportsSourceLive: Layer.Layer<
     const expensesRepo = yield* ExpensesRepo;
     const expenseRecords = yield* ExpenseRecords;
     const workspacesRepo = yield* WorkspacesRepo;
+    const contactsRepo = yield* ContactsRepo;
 
     const documents: ReportsSourceShape["documents"] = (workspaceId, range) =>
       Effect.flatMap(
@@ -343,16 +370,6 @@ export const ReportsSourceLive: Layer.Layer<
           toReportDocuments(documentsRepo, workspaceId, rows),
         ),
         (docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding)),
-      );
-
-    const expenses: ReportsSourceShape["expenses"] = (workspaceId, range) =>
-      Effect.map(
-        expenseRecords.complete(workspaceId, {
-          field: range.field,
-          from: range.from,
-          to: range.to,
-        }),
-        (rows) => EffectArray.map(rows, (e) => toReportExpense(workspaceId, e)),
       );
 
     const taxRegimes: ReportsSourceShape["taxRegimes"] = (workspaceId) =>
@@ -376,11 +393,67 @@ export const ReportsSourceLive: Layer.Layer<
       documents,
       openReceivables,
       payments: makePayments(paymentsRepo, documentsRepo, expensesRepo),
-      expenses,
+      expenses: makeExpenses(expenseRecords, contactsRepo),
       incompleteExpenses: Effect.fn("ReportsSource.incompleteExpenses")((workspaceId) =>
         expenseRecords.incompleteCount(workspaceId),
       ),
       taxRegimes,
+      taxpayer: makeTaxpayer(workspacesRepo),
     });
   }),
 );
+
+const makeTaxpayer =
+  (workspacesRepo: Context.Service.Shape<typeof WorkspacesRepo>): ReportsSourceShape["taxpayer"] =>
+  (workspaceId) =>
+    workspacesRepo.getWorkspace(workspaceId).pipe(
+      Effect.map(({ issuingEntity: e }) => ({
+        name: e.name,
+        legalForm: e.legalForm,
+        ico: e.ico,
+        dic: e.dic,
+        street: e.address.street,
+        city: e.address.city,
+        postalCode: e.address.postalCode,
+        country: e.address.country,
+        email: e.email,
+        phone: e.phone,
+      })),
+      Effect.catchTag("NotFound", () => Effect.succeed(null)),
+    );
+
+/** Each saved supplier Contact's country, read once per Contact; a missing Contact has none. */
+const supplierCountries = Effect.fnUntraced(function* (
+  contacts: Context.Service.Shape<typeof ContactsRepo>,
+  workspaceId: WorkspaceId,
+  rows: ReadonlyArray<ExpenseRecord>,
+) {
+  const countries = new Map<ContactId, string>();
+  const ids = new Set(
+    EffectArray.flatMap(rows, (e) => {
+      const id = e.supplier?.contactId ?? null;
+      return id === null ? [] : [id];
+    }),
+  );
+  for (const id of ids) {
+    const contact = yield* contacts
+      .get(workspaceId, id)
+      .pipe(Effect.catchTag("NotFound", () => Effect.succeed(null)));
+    if (contact !== null) countries.set(id, contact.address.country);
+  }
+  return countries;
+});
+
+const makeExpenses = (
+  expenseRecords: Context.Service.Shape<typeof ExpenseRecords>,
+  contactsRepo: Context.Service.Shape<typeof ContactsRepo>,
+): ReportsSourceShape["expenses"] =>
+  Effect.fn("ReportsSource.expenses")(function* (workspaceId, range) {
+    const rows = yield* expenseRecords.complete(workspaceId, {
+      field: range.field,
+      from: range.from,
+      to: range.to,
+    });
+    const countries = yield* supplierCountries(contactsRepo, workspaceId, rows);
+    return EffectArray.map(rows, (e) => toReportExpense(workspaceId, e, countries));
+  });

@@ -1,5 +1,12 @@
 import { AccessMode, ExportFormat } from "@kvitbit/api-contract";
-import { DocumentKind, ReportKind, Role, UserId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  DocumentKind,
+  ReportKind,
+  Role,
+  TaxForm,
+  UserId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -65,6 +72,12 @@ type AnalyticsEvent =
       readonly format: ExportFormat;
     }
   | {
+      readonly event: "tax_export_downloaded";
+      readonly userId: string;
+      readonly workspaceId: WorkspaceId;
+      readonly form: TaxForm;
+    }
+  | {
       readonly event: "feedback_submitted";
       readonly userId: string;
       readonly hasPin: boolean;
@@ -87,6 +100,7 @@ const isAccessMode = Schema.is(AccessMode);
 const isRole = Schema.is(Role);
 const isReportKind = Schema.is(ReportKind);
 const isExportFormat = Schema.is(ExportFormat);
+const isTaxForm = Schema.is(TaxForm);
 const isSaveMode = (value: string): value is SaveMode => value === "created" || value === "updated";
 
 const toPostHogEvent = (input: AnalyticsEvent): EventMessage | undefined => {
@@ -173,6 +187,10 @@ const toPostHogEvent = (input: AnalyticsEvent): EventMessage | undefined => {
               format: input.format,
             },
           }
+        : undefined;
+    case "tax_export_downloaded":
+      return isWorkspaceId(input.workspaceId) && isTaxForm(input.form)
+        ? { event, distinctId, properties: { workspaceId: input.workspaceId, form: input.form } }
         : undefined;
     case "feedback_submitted":
       return {

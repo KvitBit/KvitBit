@@ -23,6 +23,7 @@ export {
   encodeField,
   formatDecimal,
 } from "./csv";
+export * as Epo from "./epo";
 export type { ExportFile, ExportJobsShape } from "./exports";
 export {
   EXPORT_RETENTION_MILLIS,
