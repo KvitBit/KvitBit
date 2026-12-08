@@ -1,14 +1,22 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import {
+  LOADER_INTRO_MS,
+  LOADER_REST_FRAME,
   LOADER_SETTLE_MS,
   LOADER_UNIT_CYCLE_MS,
+  type LoaderFrame,
+  loaderRunClock,
+  type MarkMaster,
   markMasters,
-  planLoaderSettle,
-  sampleLoaderFrame,
+  planLoaderSettleFrom,
+  sampleLoaderRunFrame,
   sampleLoaderSettleFrame,
 } from "@kvitbit/brand";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act } from "react";
 import { AccessibilityInfo, Animated, Platform } from "react-native";
@@ -127,6 +135,7 @@ describe("MarkLoader runtime behavior", () => {
     });
 
     const useAppThemeSpy = spyOn(ThemeContext, "useAppTheme");
+    const frames = manualFrames();
 
     try {
       await root.render(
@@ -134,6 +143,7 @@ describe("MarkLoader runtime behavior", () => {
           <MarkLoader master="light" label="Loading" />
         </TestProviders>,
       );
+      finishIntro(frames);
 
       const rendersAfterMount = useAppThemeSpy.mock.calls.length;
       expect(rendersAfterMount).toBeGreaterThanOrEqual(1);
@@ -157,9 +167,9 @@ describe("MarkLoader runtime behavior", () => {
       // Frame ticks must not trigger any React re-renders.
       expect(useAppThemeSpy.mock.calls.length).toBe(rendersAfterMount);
 
-      const expected = sampleLoaderFrame({
+      const expected = sampleLoaderRunFrame({
         master: "light",
-        elapsedMs: progress * LOADER_UNIT_CYCLE_MS,
+        runMs: LOADER_INTRO_MS + progress * LOADER_UNIT_CYCLE_MS,
       });
       const chevron = Arr.fromIterable(root.container().querySelectorAll("path")).at(-1);
       expect(chevron).toBeDefined();
@@ -178,6 +188,7 @@ describe("MarkLoader runtime behavior", () => {
         Object.assign(Platform, { OS: prevOs });
       }
     } finally {
+      frames.restore();
       useAppThemeSpy.mockRestore();
       timingSpy.mockRestore();
       await root.render(null);
@@ -205,14 +216,15 @@ describe("MarkLoader runtime behavior", () => {
 
     try {
       await root.render(loader(false));
+      finishIntro(frames);
       const recorded = recordNativeProps();
       const loopProgress = 0.41;
       loopClock?.setValue(loopProgress);
       await root.render(loader(true));
 
-      const plan = planLoaderSettle({
+      const plan = planLoaderSettleFrom({
         master: "light",
-        elapsedMs: loopProgress * LOADER_UNIT_CYCLE_MS,
+        clock: loaderRunClock(LOADER_INTRO_MS + loopProgress * LOADER_UNIT_CYCLE_MS),
       });
       // First frame starts the clock at 0, then ten 16ms frames.
       frames.step(11, 16);
@@ -229,6 +241,111 @@ describe("MarkLoader runtime behavior", () => {
     } finally {
       frames.restore();
       timingSpy.mockRestore();
+      await root.render(null);
+    }
+  });
+
+  test.each(["light", "dark"] satisfies MarkMaster[])(
+    "first frame is the canonical mark the native splash shows, then eases into the loop (%s)",
+    async (master) => {
+      let loopStarted = false;
+      // The preload stubs Animated.loop; record when the loader starts it.
+      const loopSpy = spyOn(Animated, "loop").mockImplementation(() => ({
+        start: () => {
+          loopStarted = true;
+        },
+        stop: () => undefined,
+        reset: () => undefined,
+      }));
+      const frames = manualFrames();
+      // Record every setNativeProps call from mount on, including the effect's first frame.
+      const applied = new Map<Element, NativePropsPayload[]>();
+      const record = spyOnSetNativeProps(applied);
+      try {
+        await root.render(
+          <TestProviders>
+            <MarkLoader master={master} label="Updating" />
+          </TestProviders>,
+        );
+        const nodes = loaderNodes();
+        expect(frameOf(nodes, renderedTranslation)).toEqual(LOADER_REST_FRAME);
+        expect(frameOf(nodes, appliedTranslation(applied, 0))).toEqual(LOADER_REST_FRAME);
+
+        // Busy first frames hold the mark; the intro then plays frame-paced into the loop.
+        frames.step(3, 16);
+        expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(LOADER_REST_FRAME);
+        expect(loopStarted).toBe(false);
+        finishIntro(frames);
+        expect(loopStarted).toBe(true);
+        expect(frameOf(nodes, appliedTranslation(applied, -1))).toEqual(
+          sampleLoaderRunFrame({ master, runMs: LOADER_INTRO_MS }),
+        );
+      } finally {
+        record.mockRestore();
+        frames.restore();
+        loopSpy.mockRestore();
+        await root.render(null);
+      }
+    },
+  );
+
+  test("settles from the middle of the intro onto the canonical mark", async () => {
+    let loopStarted = false;
+    const loopSpy = spyOn(Animated, "loop").mockImplementation(() => ({
+      start: () => {
+        loopStarted = true;
+      },
+      stop: () => undefined,
+      reset: () => undefined,
+    }));
+    const frames = manualFrames();
+    const settledCalls: string[] = [];
+    const loader = (settling: boolean) => (
+      <TestProviders>
+        <MarkLoader
+          master="dark"
+          settling={settling}
+          onSettled={() => {
+            settledCalls.push("settled");
+          }}
+        />
+      </TestProviders>
+    );
+    try {
+      await root.render(loader(false));
+      const recorded = recordNativeProps();
+      // Progress starts on the 4th frame (3 steady 16ms frames): 21 steps of 16ms = 336ms.
+      frames.step(24, 16);
+      const nodes = loaderNodes();
+      const running = frameOf(nodes, appliedTranslation(recorded, -1));
+      expect(running).toEqual(sampleLoaderRunFrame({ master: "dark", runMs: 336 }));
+      await root.render(loader(true));
+      frames.step(1, 16);
+      // The settle starts on the frame the intro left.
+      expect(frameOf(nodes, appliedTranslation(recorded, -1))).toEqual(running);
+      await act(() => frames.step(40, 16));
+      expect(frameOf(nodes, appliedTranslation(recorded, -1))).toEqual(
+        sampleLoaderSettleFrame({
+          plan: planLoaderSettleFrom({ master: "dark", clock: loaderRunClock(336) }),
+          settleMs: LOADER_SETTLE_MS,
+        }),
+      );
+      expect(settledCalls).toEqual(["settled"]);
+
+      // The settle stopped the intro: stepping past its end applies nothing and starts no loop.
+      const appliedSoFar = Arr.reduce(
+        Arr.fromIterable(recorded.values()),
+        0,
+        (n, c) => n + c.length,
+      );
+      frames.step(Math.ceil(LOADER_INTRO_MS / 16), 16);
+      expect(loopStarted).toBe(false);
+      expect(Arr.reduce(Arr.fromIterable(recorded.values()), 0, (n, c) => n + c.length)).toBe(
+        appliedSoFar,
+      );
+    } finally {
+      frames.restore();
+      loopSpy.mockRestore();
       await root.render(null);
     }
   });
@@ -275,4 +392,119 @@ const recordNativeProps = (): Map<Element, NativePropsPayload[]> => {
     });
   }
   return recorded;
+};
+
+const finishIntro = (frames: ReturnType<typeof manualFrames>): void => {
+  frames.step(4 + Math.ceil(LOADER_INTRO_MS / 16), 16);
+};
+
+interface LoaderDomNodes {
+  readonly divots: readonly [Element, Element];
+  readonly notches: readonly [Element, Element];
+  readonly chevronMask: Element;
+  readonly stemRecoil: Element;
+  readonly chevron: Element;
+  readonly units: readonly (readonly [Element, Element, Element])[];
+}
+
+const at = (list: Iterable<Element> | undefined, index: number): Element => {
+  const el = list === undefined ? undefined : Arr.fromIterable(list)[index];
+  if (el === undefined) throw new Error(`missing loader node ${index}`);
+  return el;
+};
+
+/** The transformed nodes of AnimatedPushFuseMark, by their place in the SVG. */
+const loaderNodes = (): LoaderDomNodes => {
+  const container = root.container();
+  const [stemMask, rightMask] = Arr.fromIterable(container.querySelectorAll("mask"));
+  const stemRects = stemMask?.querySelectorAll("rect");
+  const ink = container.querySelector("svg > g");
+  const groups = ink?.children;
+  const units = Arr.map(
+    Arr.fromIterable(at(groups, 2).children),
+    (unit) => [unit, at(unit.children, 0), at(unit.children, 1)] as const,
+  );
+  return {
+    divots: [at(stemRects, 1), at(stemRects, 2)],
+    notches: [at(stemRects, 3), at(stemRects, 4)],
+    chevronMask: at(rightMask?.querySelectorAll("path"), 0),
+    stemRecoil: at(groups, 0),
+    chevron: at(groups, 1),
+    units,
+  };
+};
+
+type Translation = (node: Element) => readonly [number, number];
+
+const RenderedTranslation = Schema.Struct({
+  transform: Schema.Tuple([
+    Schema.Struct({ translateX: Schema.Finite }),
+    Schema.Struct({ translateY: Schema.Finite }),
+  ]),
+});
+
+/** Translation from the `transform` prop React rendered (the first painted frame). */
+const renderedTranslation: Translation = (node) => {
+  // React DOM keeps each host node's current props under a `__reactProps$<id>` key.
+  const props = Arr.findFirst(
+    Arr.filter(Reflect.ownKeys(node), Predicate.isString),
+    Str.startsWith("__reactProps$"),
+  ).pipe(
+    Option.flatMap((key) =>
+      Schema.decodeUnknownOption(RenderedTranslation)(Reflect.get(node, key)),
+    ),
+  );
+  if (Option.isNone(props)) throw new Error("node rendered no translation");
+  const [{ translateX }, { translateY }] = props.value.transform;
+  return [translateX, translateY];
+};
+
+/** Translation from the `index`-th (negative: from the end) setNativeProps call on the node. */
+const appliedTranslation =
+  (calls: Map<Element, NativePropsPayload[]>, index: number): Translation =>
+  (node) => {
+    const matrix = calls.get(node)?.at(index)?.matrix;
+    if (matrix === undefined) throw new Error("no applied frame");
+    return [matrix[4] ?? Number.NaN, matrix[5] ?? Number.NaN];
+  };
+
+const frameOf = (nodes: LoaderDomNodes, translation: Translation): LoaderFrame => {
+  const point = (node: Element) => {
+    const [x, y] = translation(node);
+    return { x, y };
+  };
+  const chevronX = translation(nodes.chevron)[0];
+  const unit = ([ride, half1, half2]: readonly [Element, Element, Element]) => ({
+    rideX: translation(ride)[0],
+    half1X: translation(half1)[0],
+    half2X: translation(half2)[0],
+  });
+  const [u0, u1, u2] = nodes.units;
+  if (u0 === undefined || u1 === undefined || u2 === undefined) throw new Error("missing unit");
+  return {
+    chevronX,
+    stemRecoilX: translation(nodes.stemRecoil)[0],
+    divots: [point(nodes.divots[0]), point(nodes.divots[1])],
+    notches: [point(nodes.notches[0]), point(nodes.notches[1])],
+    units: [unit(u0), unit(u1), unit(u2)],
+  };
+};
+
+/** Records setNativeProps on every element, from before the first render. */
+const spyOnSetNativeProps = (calls: Map<Element, NativePropsPayload[]>) => {
+  const proto = globalThis.Element.prototype;
+  const previous = Object.getOwnPropertyDescriptor(proto, "setNativeProps");
+  Object.defineProperty(proto, "setNativeProps", {
+    configurable: true,
+    writable: true,
+    value(this: Element, props: NativePropsPayload) {
+      calls.set(this, [...(calls.get(this) ?? []), props]);
+    },
+  });
+  return {
+    mockRestore: () => {
+      if (previous === undefined) Reflect.deleteProperty(proto, "setNativeProps");
+      else Object.defineProperty(proto, "setNativeProps", previous);
+    },
+  };
 };

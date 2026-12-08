@@ -68,16 +68,37 @@ export const findReadyUpdate = (updates: OtaUpdateSource): Effect.Effect<ReadyUp
     ),
   );
 
-class RequiredOtaUnavailable extends Schema.TaggedError<
+export class RequiredOtaUnavailable extends Schema.TaggedError<
   RequiredOtaUnavailable,
   { readonly brand: unique symbol }
 >()("RequiredOtaUnavailable", {}) {}
 
+/**
+ * Unlike `findReadyUpdate`, a failed check or download fails here. `undefined`
+ * means the check and download succeeded but brought no update to launch
+ * (nothing newer for this runtime, a rollback, or nothing new downloaded).
+ */
+const requiredReadyUpdate = Effect.fnUntraced(function* (
+  updates: OtaUpdateSource,
+  ready: ReadyUpdate | undefined,
+) {
+  if (ready?.kind === "update") return ready;
+  const check = yield* fromMobilePromise(() => updates.checkForUpdateAsync());
+  if (!check.isAvailable) return;
+  const fetched = yield* fromMobilePromise(() => updates.fetchUpdateAsync());
+  return readyUpdateFromFetch(fetched);
+});
+
+/**
+ * Reloads into the update a JS requirement needs. Fails with
+ * `RequiredOtaUnavailable` when a successful check and download bring no
+ * update to launch; a failed check or download fails with its own error.
+ */
 export const reloadRequiredUpdate = Effect.fn("reloadRequiredUpdate")(function* (
   updates: OtaUpdateSource & OtaUpdateReloadSource,
   ready: ReadyUpdate | undefined,
 ) {
-  const update = ready?.kind === "update" ? ready : yield* findReadyUpdate(updates);
+  const update = yield* requiredReadyUpdate(updates, ready);
   if (update?.kind !== "update") return yield* RequiredOtaUnavailable.make();
   yield* reloadIntoUpdate(updates);
 });
