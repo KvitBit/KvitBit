@@ -532,13 +532,15 @@ export type ExportFormat = typeof ExportFormat.Type;
 const { form: _form, ...TaxExportFields } = TaxExportQuery.fields;
 const TaxExportInput = Schema.Struct(TaxExportFields);
 /** The pre-corrective query string of the GET aliases; corrective filings need the POST body. */
-const LegacyTaxExportQuery = Struct.omit(TaxExportFields, [
-  "discoveredOn",
-  "callReference",
-  "reason",
-  "previousFilings",
-  "lastKnownTax",
-  "lastKnownLoss",
+const LegacyTaxExportQuery = Struct.pick(TaxExportFields, [
+  "year",
+  "month",
+  "quarter",
+  "office",
+  "workplace",
+  "subjectType",
+  "filingType",
+  "expenseMode",
 ]);
 const LEGACY_TAX_EXPORT = deprecateEndpoint({ deprecatedAt: "2026-12-08T00:00:00Z" });
 
@@ -648,6 +650,10 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       error: [Invalid.schema, Unavailable.schema],
     })
       .annotate(OpenApi.Summary, "Preview an EPO tax export from a query string")
+      .annotate(
+        OpenApi.Description,
+        "Deprecated: use `POST /tax-exports/{form}/preview`, which also takes corrective filings (D, E, N).",
+      )
       .annotateMerge(LEGACY_TAX_EXPORT),
   )
   .add(
@@ -658,6 +664,10 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       error: [Invalid.schema, Unavailable.schema],
     })
       .annotate(OpenApi.Summary, "Download an EPO tax export as XML from a query string")
+      .annotate(
+        OpenApi.Description,
+        "Deprecated: use `POST /tax-exports/{form}`, which also takes corrective filings (D, E, N).",
+      )
       .annotateMerge(LEGACY_TAX_EXPORT),
   )
   .add(

@@ -470,11 +470,13 @@ describe("reports group", () => {
         office: "452",
         workplace: "2001",
       });
+      expect(posted.headers.get("deprecation")).toBeNull();
       expect(await preview.json()).toEqual(await posted.json());
 
       const file = await get(`DPHKH1?${query}`);
       expect(file.status).toBe(200);
       expect(file.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+      expect(file.headers.get("deprecation")).toStartWith("@");
       expect(await file.text()).toStartWith("<?xml");
 
       const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
@@ -495,6 +497,13 @@ describe("reports group", () => {
         issue,
         issue,
       ]);
+
+      // A filing type the form lacks keeps the core's own rejection.
+      const unsupported = await get("DPHDP3/preview?year=2026&month=11&office=451&filingType=N");
+      expect(unsupported.status).toBe(422);
+      expect(await issueCode(unsupported)).not.toMatchObject({
+        params: { reason: "corrective_filing_requires_post" },
+      });
     });
   });
 });

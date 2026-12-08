@@ -8,6 +8,7 @@ import {
   Invalid,
   isCorrectiveFiling,
   Reports,
+  TAX_FILING_TYPES,
   type TaxExportQuery,
   type TaxForm,
   type WorkspaceId,
@@ -26,12 +27,18 @@ interface TaxExportParams {
 }
 type TaxExportInput = Omit<TaxExportQuery, "form">;
 
-/** The GET aliases cannot carry corrective fields, so corrective filing types need the POST. */
+/**
+ * The GET aliases cannot carry corrective fields, so the form's corrective filing types need the
+ * POST. A type the form lacks falls through to the core's own rejection.
+ */
 const rejectCorrective = <A, E, R>(
+  params: TaxExportParams,
   input: TaxExportInput,
   run: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | Invalid, R> =>
-  input.filingType !== undefined && isCorrectiveFiling(input.filingType)
+  input.filingType !== undefined &&
+  isCorrectiveFiling(input.filingType) &&
+  TAX_FILING_TYPES[params.form].includes(input.filingType)
     ? Effect.fail(
         Invalid.make({
           issues: [
@@ -79,13 +86,16 @@ const taxExportHandlers = (
     );
   const legacyPreview = (params: TaxExportParams, input: TaxExportInput) =>
     rejectCorrective(
+      params,
       input,
       Effect.filterOrElse(preview(params, input), isLegacyTaxExportView, () =>
-        Effect.die(new Error("A regular tax export preview used a corrective code.")),
+        Effect.die(
+          new Error("A regular tax export preview used a code outside LegacyTaxExportView."),
+        ),
       ),
     );
   const legacyFile = (params: TaxExportParams, input: TaxExportInput) =>
-    rejectCorrective(input, file(params, input));
+    rejectCorrective(params, input, file(params, input));
   return { preview, file, legacyPreview, legacyFile };
 };
 
