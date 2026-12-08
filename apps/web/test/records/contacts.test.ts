@@ -9,6 +9,7 @@ import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
 import { type ContactRecord, normalizeContact } from "../../src/page/records/shared.etsx";
+import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 
 const SAMPLE_CONTACT: ContactRecord = {
@@ -282,6 +283,40 @@ describe("Contacts page TEA", () => {
     ).model;
     expect(model.editor?.currencyOverride).toBe("");
   });
+
+  test.each(["pl", "sk", "uk", "vi"] as const)(
+    "saves contact email texts under a %s language override",
+    async (language) => {
+      const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };
+      const ctx = ctxFor({ route, locale: language });
+      let { model } = Contacts.init(route, ctx);
+      for (const [field, value] of [
+        ["name", "Nordic Craft"],
+        ["languageOverride", language],
+        ["emailDocSubject", "Subject"],
+        ["emailDocBody", "Body"],
+      ] as const) {
+        model = Contacts.update(
+          model,
+          Contacts.Message.ChangedEditorField({ field, value }),
+          ctx,
+        ).model;
+      }
+      const saving = Contacts.update(model, Contacts.Message.SubmittedEditor(), ctx);
+      const wire = mockWire(async (request) => {
+        expect(await request.json()).toMatchObject({
+          defaults: { language, emailTexts: { document: { [language]: { subject: "Subject" } } } },
+        });
+        return Response.json({ ...SAMPLE_CONTACT, revision: 1 });
+      });
+      try {
+        await run(saving.commands?.[0]);
+        expect(wire).toHaveBeenCalledTimes(1);
+      } finally {
+        wire.mockRestore();
+      }
+    },
+  );
 
   test("SSR renders contacts list and new contact editor in cs and en", async () => {
     const csList = await renderPath(`/w/${WS}/contacts`, { locale: "cs" });
