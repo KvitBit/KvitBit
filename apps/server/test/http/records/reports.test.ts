@@ -19,6 +19,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { captureAnalytics } from "../../analytics-fixture";
 import { as, type Harness, json, makeHarness, TEST_NOW, type TestUser } from "../harness";
@@ -327,8 +328,8 @@ describe("reports group", () => {
 
     const taxExport = (path: string, body: Schema.Json) =>
       h.fetch(`${wsBase}/tax-exports/${path}`, {
+        ...json(body),
         method: "POST",
-        body: JSON.stringify(body),
         headers: { "content-type": "application/json", ...as.mobile(owner) },
       });
 
@@ -435,7 +436,10 @@ describe("reports group", () => {
         month: 11,
         office: "451",
         filingType: "N",
-        previousFilings: Array.from({ length: 4 }, () => `<Pisemnost/>${" ".repeat(400 * 1024)}`),
+        previousFilings: Array.from(
+          { length: 4 },
+          () => `<Pisemnost/>${Str.repeat(400 * 1024)(" ")}`,
+        ),
       });
       expect(large.status).toBe(200);
 
