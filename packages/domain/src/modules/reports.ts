@@ -211,7 +211,7 @@ export const TaxExportWarningCode = Schema.Literals([
   "incomplete_expenses", // incomplete Expenses are left out
   "no_activity", // nothing to report in the period
   "discovery_date_required", // DPHDP3/DPFDP7 D/E need d_zjist (blocks)
-  "discovery_date_invalid", // d_zjist lies after today (blocks)
+  "discovery_date_invalid", // d_zjist lies before the period or after today (blocks)
   "kh_trigger_required", // DPHKH1 N/E need either d_zjist or c_jed_vyzvy, not both (blocks)
   "previous_filing_required", // DPHDP3 D/E and DPHSHV N need the filings they correct (blocks)
   "previous_filing_invalid", // a previous filing is not EPO XML of the form (blocks)
