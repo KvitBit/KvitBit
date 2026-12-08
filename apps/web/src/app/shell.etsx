@@ -564,7 +564,7 @@ const WorkspaceChrome = ({
         {main}
       </main>
       <nav
-        class="sticky bottom-0 z-25 grid grid-cols-5 border-t border-outline-variant bg-surface-container px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[901px]:hidden"
+        class="sticky bottom-0 z-25 grid grid-cols-4 border-t border-outline-variant bg-surface-container px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[901px]:hidden"
         data-slot="bottom-nav"
         aria-label={text(ctx.locale, "mainNav")}
       >

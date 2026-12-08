@@ -51,6 +51,7 @@ import { forkFeatureEffect } from "../ui-effect";
 import { filterWorkspaces, hiddenTabItems, roleLabelKey, SETTINGS_NAV_ITEMS } from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
+  contacts: Users,
   templates: FileSpreadsheet,
   priceList: Tag,
   reports: BarChart3,

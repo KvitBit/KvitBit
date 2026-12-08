@@ -6,11 +6,13 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
@@ -26,29 +28,42 @@ import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
 import { RedirectMock, TabsMock } from "./capture-shell-fixture";
 
-interface TabBadgeOptions {
-  readonly tabBarBadge?: number | string;
-  readonly tabBarBadgeStyle?: { readonly backgroundColor?: string };
-}
 interface TabsScreenOptions {
   readonly sceneStyle?: { readonly backgroundColor?: string };
 }
-const capturedTabOptions = new Map<string, TabBadgeOptions>();
+interface DockBadge {
+  readonly count: number;
+  readonly blocked: boolean;
+}
+interface DockBarProps {
+  readonly tabs?: ReadonlyArray<{ readonly route: string; readonly badge?: DockBadge | undefined }>;
+}
+type TabBarRender = (props: { readonly state: { readonly index: number } }) => ReactNode;
+let capturedTabBar: TabBarRender | undefined;
 let capturedTabsScreenOptions: TabsScreenOptions | undefined;
 let layoutWsSlug = "acme";
 let activeUserId = "user-shell-1";
 
-const recordTabOptions = (props: { readonly name: string; readonly options?: TabBadgeOptions }) => {
-  if (props.options !== undefined) capturedTabOptions.set(props.name, props.options);
-  return null;
-};
+const recordTabOptions = () => null;
 
 const recordTabs = (props: {
   readonly children?: ReactElement;
   readonly screenOptions?: TabsScreenOptions;
+  readonly tabBar?: TabBarRender;
 }) => {
   capturedTabsScreenOptions = props.screenOptions;
+  capturedTabBar = props.tabBar;
   return TabsMock({ children: props.children });
+};
+
+/** The Expenses badge the floating dock receives from the layout's `tabBar`. */
+const expensesBadge = (): DockBadge | undefined => {
+  const bar = capturedTabBar?.({ state: { index: 0 } });
+  if (!isValidElement<DockBarProps>(bar)) return undefined;
+  return Arr.findFirst(bar.props.tabs ?? [], (tab) => tab.route === "expenses").pipe(
+    Option.flatMap((tab) => Option.fromUndefinedOr(tab.badge)),
+    Option.getOrUndefined,
+  );
 };
 
 mock.module("expo-router", () => ({
@@ -183,7 +198,7 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-  capturedTabOptions.clear();
+  capturedTabBar = undefined;
   capturedTabsScreenOptions = undefined;
   await tokenStore.clear();
 });
@@ -264,12 +279,9 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
 
       await renderLayout();
 
-      await Effect.runPromise(
-        eventually(() => capturedTabOptions.get("expenses")?.tabBarBadge === 2),
-      );
+      await Effect.runPromise(eventually(() => expensesBadge()?.count === 2));
       expect(capturedTabsScreenOptions?.sceneStyle?.backgroundColor).toBeDefined();
-      const nonBlockedStyle = capturedTabOptions.get("expenses")?.tabBarBadgeStyle;
-      expect(nonBlockedStyle?.backgroundColor).toBeDefined();
+      expect(expensesBadge()?.blocked).toBe(false);
 
       // Mark job-2 in workspace 2 as blocked, then remount cleanly to verify blocked error tone.
       await AsyncStorage.setItem(
@@ -293,19 +305,14 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
         ]),
       );
 
-      capturedTabOptions.clear();
+      capturedTabBar = undefined;
       await root.render(null);
       await renderLayout();
 
       await Effect.runPromise(
         eventually(() => {
-          const opts = capturedTabOptions.get("expenses");
-          const style = opts?.tabBarBadgeStyle;
-          return (
-            opts?.tabBarBadge === 2 &&
-            style?.backgroundColor !== undefined &&
-            style.backgroundColor !== nonBlockedStyle?.backgroundColor
-          );
+          const badge = expensesBadge();
+          return badge?.count === 2 && badge.blocked;
         }),
       );
     } finally {

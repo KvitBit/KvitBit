@@ -101,6 +101,7 @@ const viewMoreHub = (ctx: PageContext): Markup => {
     );
 
   const workspaceLinks: ReadonlyArray<{ readonly label: string; readonly to: string }> = [
+    { label: t.t("shell.nav.contacts"), to: href({ _tag: "Contacts", ws, query: {} }) },
     { label: t.t("shell.nav.templates"), to: href({ _tag: "Templates", ws }) },
     { label: t.t("shell.nav.priceList"), to: href({ _tag: "PriceList", ws }) },
     { label: t.t("shell.nav.reports"), to: href(defaultReportRoute(ws, 2026)) },

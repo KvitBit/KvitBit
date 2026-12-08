@@ -7,6 +7,7 @@ import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
 import { IconButton } from "./button";
 import { cn } from "./styles";
+import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
@@ -76,17 +77,25 @@ export function AppBar(props: {
 
 export function Screen(props: ScreenProps) {
   const verticalAlign = props.verticalAlign ?? "top";
+  // The floating tab dock covers the bottom: the footer, else the content, makes room for it.
+  const clearance = useTabBarClearance();
+  const dockPad = clearance > 0 ? { paddingBottom: clearance } : undefined;
+  const contentPad = props.footer === undefined ? dockPad : undefined;
+  // The dock's clearance already covers the bottom inset.
   const edges =
-    verticalAlign === "top"
+    verticalAlign === "top" || clearance > 0
       ? (["top", "left", "right"] as const)
       : (["top", "bottom", "left", "right"] as const);
   const body =
     props.scroll === false ? (
-      <View className="flex-1">{props.children}</View>
+      <View className="flex-1" style={contentPad}>
+        {props.children}
+      </View>
     ) : (
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerClassName={SCROLL_CONTENT_CLASS[verticalAlign]}
+        contentContainerStyle={contentPad}
         refreshControl={
           props.onRefresh === undefined ? undefined : (
             <RefreshControl refreshing={props.refreshing === true} onRefresh={props.onRefresh} />
@@ -112,7 +121,10 @@ export function Screen(props: ScreenProps) {
       )}
       {body}
       {props.footer !== undefined && (
-        <View className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3">
+        <View
+          className="flex-row justify-end gap-2 border-t border-outline-variant bg-surface p-3"
+          style={dockPad}
+        >
           {props.footer}
         </View>
       )}
