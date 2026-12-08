@@ -112,6 +112,27 @@ describe("OutboxReducer", () => {
     expect(Arr.map(settled.effects, (effect) => effect._tag)).toContain("WipeCache");
   });
 
+  test("an edit of a discarded create stays Stale: resolving it cannot requeue it", () => {
+    const create = OutboxReducer.enqueue([], draft("a", "contacts.create", null), T0).outbox;
+    const pending = { _tag: "Pending", intentId: "a" } as const;
+    const edit = {
+      ...draft("b", "contacts.update", null),
+      target: pending,
+      expectedRevision: null,
+    };
+    const both = OutboxReducer.enqueue(
+      create,
+      { ...edit, aggregate: create[0]?.aggregate ?? null },
+      T0,
+    );
+    const discarded = OutboxReducer.discard(both.outbox, "a");
+    expect(discarded._tag).toBe("Discarded");
+    const rows = discarded._tag === "Discarded" ? discarded.outbox : [];
+    expect(rows[0]?.state._tag).toBe("Stale");
+    const resolution = { revision: null, requestKey: "key-new" };
+    expect(OutboxReducer.resolve(rows, "b", resolution)).toEqual(Option.none());
+  });
+
   test("an in-flight intent cannot be discarded", () => {
     const outbox = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
     expect(OutboxReducer.discard(outbox, "a")._tag).toBe("InFlight");

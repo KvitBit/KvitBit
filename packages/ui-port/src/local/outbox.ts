@@ -398,13 +398,20 @@ export interface Resolution {
 const resolvable = (state: IntentState): boolean =>
   state._tag === "Stale" || state._tag === "Blocked" || state._tag === "Unconfirmed";
 
+/** An edit of a create that left the outbox unconfirmed (discarded) can never get its id. */
+const orphaned = (outbox: Outbox, intent: Intent): boolean => {
+  const target = intent.target;
+  return target?._tag === "Pending" && !Arr.some(outbox, (row) => row.id === target.intentId);
+};
+
 /**
  * The user resends a Stale, Blocked or Unconfirmed intent (ADR-0014: never without the user).
  * An Unconfirmed create gets a new key and a new replay window; the intents behind turn Stale.
+ * An orphaned edit stays Stale for the user to discard: requeued, it could never drain.
  */
 const resolve = (outbox: Outbox, id: string, resolution: Resolution): Option.Option<Outbox> =>
   Option.flatMap(findIntent(outbox, id), (intent) => {
-    if (!resolvable(intent.state)) return Option.none();
+    if (!resolvable(intent.state) || orphaned(outbox, intent)) return Option.none();
     if (
       intent.state._tag === "Stale" &&
       intent.state.reason === "revisionChanged" &&
