@@ -1,5 +1,5 @@
 import { IsoDate, type WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { useCallback } from "react";
 import { useTransfer } from "../../platform/transfer";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";

@@ -1,9 +1,10 @@
 import { ExportId, type WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { Client } from "./api";
 import type { SessionState } from "./session";
 
 interface ExportScope {
@@ -17,47 +18,41 @@ export const reportExportKey = ({ session, workspaceId }: ExportScope) => {
 };
 
 const readExportId = Schema.is(ExportId);
-const storageUnavailable = () => "storage-unavailable" as const;
 
+/** The archive export this user last started in a Workspace (survives a reload). */
 export const readReportExport = (key: string) =>
-  Effect.try({
-    try: () => globalThis.localStorage.getItem(key),
-    catch: storageUnavailable,
-  }).pipe(
-    Effect.map((id) => (readExportId(id) ? id : null)),
-    Effect.orElseSucceed(() => null),
+  Effect.flatMap(LocalStore, (store) => store.keyValue.get("local", key)).pipe(
+    Effect.map((id) => Option.getOrNull(Option.filter(id, readExportId))),
   );
 
-const writeReportExport = (key: string, id: ExportId) =>
-  Effect.try({
-    try: () => globalThis.localStorage.setItem(key, id),
-    catch: storageUnavailable,
-  }).pipe(Effect.ignore);
+export const clearReportExport = Effect.fn("clearReportExport")(function* ({
+  key,
+  id,
+}: {
+  readonly key: string;
+  readonly id: ExportId;
+}) {
+  const store = yield* LocalStore;
+  const stored = yield* store.keyValue.get("local", key);
+  if (Option.contains(stored, id)) yield* store.keyValue.remove("local", key);
+});
 
-export const clearReportExport = ({ key, id }: { readonly key: string; readonly id: ExportId }) =>
-  Effect.try({
-    try: () => {
-      const storage = globalThis.localStorage;
-      if (storage.getItem(key) === id) storage.removeItem(key);
-    },
-    catch: storageUnavailable,
-  }).pipe(Effect.ignore);
-
-export const startReportExport = ({
-  client,
+/** Starts the archive export online and remembers its id. Run it with `settle` from app/api. */
+export const startReportExport = Effect.fn("startReportExport")(function* ({
   workspaceId,
   key,
 }: {
-  readonly client: Client;
   readonly workspaceId: WorkspaceId;
   readonly key: string;
-}) =>
-  Api.uuidV7.pipe(
-    Effect.flatMap((requestKey) =>
-      client.reports.startExport({
-        params: { workspaceId },
-        headers: Api.idempotencyHeaders(requestKey),
-      }),
-    ),
-    Effect.tap((job) => writeReportExport(key, job.id)),
+}) {
+  const store = yield* LocalStore;
+  const requestKey = yield* Api.uuidV7;
+  const job = yield* store.online((client) =>
+    client.reports.startExport({
+      params: { workspaceId },
+      headers: Api.idempotencyHeaders(requestKey),
+    }),
   );
+  yield* store.keyValue.set("local", key, job.id);
+  return job;
+});

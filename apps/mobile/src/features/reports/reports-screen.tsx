@@ -1,7 +1,7 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
 import type { ReportKind, WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate } from "@kvitbit/ui-port/format";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";

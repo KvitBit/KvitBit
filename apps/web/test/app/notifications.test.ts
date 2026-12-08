@@ -6,7 +6,6 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Schema from "effect/Schema";
 import { fetchUnread, updateNotifications } from "../../src/app/notifications";
 import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
@@ -14,7 +13,7 @@ import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
 import { init } from "../../src/main.etsx";
 import type { Markup } from "../../src/ui/html";
-import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, WS } from "../support";
+import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, testLocalStore, WS } from "../support";
 
 const decodeView = Fn.flow(Schema.decodeUnknownEffect(NotificationView), Effect.runSync);
 const isNamedOperation = Schema.is(Schema.Struct({ args: Schema.Struct({ name: Schema.String }) }));
@@ -119,7 +118,7 @@ describe("shell notifications", () => {
     });
     try {
       const run = (etag: string | null) =>
-        Effect.runPromise(fetchUnread(etag).pipe(Effect.provide(FetchHttpClient.layer)));
+        Effect.runPromise(fetchUnread(etag).pipe(Effect.provide(testLocalStore())));
       expect(await run(null)).toEqual(Message.PolledUnread({ count: 3, etag: '"3~x"' }));
       expect(await run('"3~x"')).toEqual(Message.PolledUnread({ count: null, etag: '"3~x"' }));
       expect(seen).toEqual([null, '"3~x"']);
@@ -132,7 +131,7 @@ describe("shell notifications", () => {
     const fetch = mockFetch(() => new Response("down", { status: 503 }));
     try {
       const reply = await Effect.runPromise(
-        fetchUnread('"1~y"').pipe(Effect.provide(FetchHttpClient.layer)),
+        fetchUnread('"1~y"').pipe(Effect.provide(testLocalStore())),
       );
       expect(reply).toEqual(Message.PolledUnread({ count: null, etag: '"1~y"' }));
     } finally {
@@ -183,7 +182,7 @@ describe("shell notifications", () => {
     );
     try {
       const reply = await Effect.runPromise(
-        fetchUnread('"2~n"').pipe(Effect.provide(FetchHttpClient.layer)),
+        fetchUnread('"2~n"').pipe(Effect.provide(testLocalStore())),
       );
       expect(reply).toEqual(Message.PolledUnread({ count: null, etag: '"2~n"' }));
     } finally {

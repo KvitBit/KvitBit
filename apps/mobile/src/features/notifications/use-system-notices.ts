@@ -1,4 +1,5 @@
-import { type KvitbitApiClient, Remote } from "@kvitbit/ui-port/api";
+import { Remote } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import type { systemNoticeKey } from "@kvitbit/ui-port/view-models";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

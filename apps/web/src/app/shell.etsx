@@ -38,6 +38,7 @@ import { CompactPrefs } from "./prefs-controls.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
 import { defaultReportRoute, href, signedInHome } from "./routing";
+import { SignOutConsent, SyncIndicator } from "./sync.etsx";
 import { ThemeStyle } from "./theme.etsx";
 
 const text = copy({
@@ -349,6 +350,7 @@ const PublicChrome = ({
             />,
             ...(signedIn
               ? [
+                  <SyncIndicator model={model} ctx={ctx} send={send} />,
                   <NotificationBell model={model} ctx={ctx} send={send} />,
                   <UiButton>
                     <a
@@ -476,6 +478,7 @@ const WorkspaceChrome = ({
           <Breadcrumbs ctx={ctx} />
         </span>
         <span class="flex items-center gap-1.5">
+          <SyncIndicator model={model} ctx={ctx} send={send} />
           <NotificationBell model={model} ctx={ctx} send={send} />
           <CompactPrefs
             t={tr(ctx)}
@@ -526,6 +529,7 @@ export const Shell = ({
         {tr(ctx).t("shell.skipToContent")}
       </a>
       {model.session._tag === "SignedIn" && <SystemNoticeBar model={model} ctx={ctx} send={send} />}
+      <SignOutConsent model={model} ctx={ctx} send={send} />
       {chrome}
       <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>

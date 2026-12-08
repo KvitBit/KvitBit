@@ -1,5 +1,6 @@
 import type { ContactId, ExpenseId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/contract";
-import { inWorkspace, type KvitbitApiClient, pageQuery, UiError } from "@kvitbit/ui-port/api";
+import { inWorkspace, pageQuery, UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Effect from "effect/Effect";
 import { feedRequest, scanFeedPages } from "../dashboard/paged-feed";
 import {

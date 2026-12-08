@@ -15,7 +15,8 @@ import {
 } from "@kvitbit/api-contract";
 import { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "@kvitbit/domain/contract";
 import { dispositionFileName } from "@kvitbit/ui-port";
-import { type Credentials, UiError } from "@kvitbit/ui-port/api";
+import { UiError } from "@kvitbit/ui-port/api";
+import type { Credentials } from "@kvitbit/ui-port/api/transport";
 import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";

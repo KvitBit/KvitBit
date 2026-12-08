@@ -1,4 +1,5 @@
-import { type ApiResult, err, type KvitbitApiClient, UiError } from "@kvitbit/ui-port/api";
+import { type ApiResult, err, UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
