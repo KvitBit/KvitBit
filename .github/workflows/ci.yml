@@ -65,6 +65,27 @@ jobs:
   dependency-policy:
     uses: ./.github/workflows/dependency-policy.yml
 
+  # Doc and contract parity tests (files with "parity" in their path). No path filter, so
+  # docs-only changes that skip `check` still have to match the contracts they describe.
+  docs-parity:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - run: bun run test:docs-parity
+
   check:
     needs: [changes, dependency-policy]
     if: needs.changes.outputs.code == 'true'
@@ -321,13 +342,24 @@ jobs:
 
   ci-result:
     if: always()
-    needs: [changes, dependency-policy, check, coverage, smoke-test, pg-contention, db-backcompat]
+    needs:
+      [
+        changes,
+        dependency-policy,
+        docs-parity,
+        check,
+        coverage,
+        smoke-test,
+        pg-contention,
+        db-backcompat,
+      ]
     runs-on: ubuntu-latest
     steps:
       - name: Require every applicable job to succeed
         env:
           CHANGES: ${{ needs.changes.result }}
           POLICY: ${{ needs.dependency-policy.result }}
+          DOCS_PARITY: ${{ needs.docs-parity.result }}
           CHECK: ${{ needs.check.result }}
           COVERAGE: ${{ needs.coverage.result }}
           SMOKE: ${{ needs.smoke-test.result }}
@@ -341,6 +373,7 @@ jobs:
           set -eu
           test "$CHANGES" = success
           test "$POLICY" = success
+          test "$DOCS_PARITY" = success
           if [ "$CODE_CHANGED" = true ]; then
             test "$CHECK" = success
             if [ "$DRAFT" != true ]; then

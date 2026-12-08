@@ -15,6 +15,7 @@
     "test:http": "bun test test/http",
     "test:mcp": "bun test test/mcp",
     "test:runtime": "bun test test/runtime test/wiring test/analytics.test.ts",
+    "test:docs-parity": "bun test parity",
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/server"
   },
   "dependencies": {
