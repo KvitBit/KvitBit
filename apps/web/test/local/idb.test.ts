@@ -119,6 +119,12 @@ const planArbitrary: fc.Arbitrary<CachePlan> = fc.record({
     Option.some("c1"),
     Option.some("c2"),
   ),
+  checkpointAfter: fc.constantFrom<Option.Option<string | null>>(
+    Option.none(),
+    Option.some(null),
+    Option.some("c1"),
+    Option.some("c2"),
+  ),
   checkpoint: fc
     .option(fc.constantFrom("c1", "c2"), { nil: undefined })
     .map((cursor) => (cursor === undefined ? Option.none() : Option.some(checkpoint(cursor)))),

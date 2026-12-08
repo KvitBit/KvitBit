@@ -42,7 +42,7 @@ const touchedRecords = (plan: CachePlan): ReadonlyArray<Ref> =>
 interface Snapshot {
   readonly records: Map<string, CachedRecord>;
   readonly lists: Map<string, CachedList>;
-  /** The stored checkpoint, which `guardPlan` compares with the plan's `readAtCursor`. */
+  /** The stored checkpoint, which `guardPlan` compares with `readAtCursor` and `checkpointAfter`. */
   checkpoint: Option.Option<Checkpoint>;
 }
 
@@ -91,7 +91,8 @@ const finish = (tx: IDBTransaction, plan: CachePlan, refs: ReadonlyArray<Ref>, r
   };
   writeRecords(tx.objectStore(STORES.records), refs, after);
   writeLists(tx.objectStore(STORES.lists), read, plan.putLists, after);
-  Option.map(plan.checkpoint, (checkpoint) =>
+  // the guarded checkpoint: a plan whose base cursor changed (checkpointAfter) stores none
+  Option.map(CachePlanner.guardPlan(read.checkpoint, plan).checkpoint, (checkpoint) =>
     tx.objectStore(STORES.meta).put(checkpoint, CHECKPOINT_KEY),
   );
 };
