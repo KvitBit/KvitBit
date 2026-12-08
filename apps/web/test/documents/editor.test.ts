@@ -54,28 +54,35 @@ const sampleContact = Effect.runSync(
 
 const newInvoiceRoute: Editor.Route = { _tag: "DocumentNew", ws: WS, kind: "invoice" };
 const editRoute: Editor.Route = { _tag: "DocumentEdit", ws: WS, id: DOC_ID };
+const savedLine = (description: string) =>
+  Effect.runSync(
+    Schema.decodeEffect(LineView)({
+      id: "0193a000-0000-7000-8000-000000000651",
+      item: null,
+      description,
+      quantity: "1",
+      unit: "ks",
+      unitPrice: "12000",
+      treatment: "standard",
+      ratePercent: "21",
+      amount: "12000",
+      deducts: null,
+    }),
+  );
 const draft: DocumentView = {
   ...sampleProforma,
   kind: "invoice",
   number: null,
   status: "draft",
-  lines: [
-    Effect.runSync(
-      Schema.decodeEffect(LineView)({
-        id: "0193a000-0000-7000-8000-000000000651",
-        item: null,
-        description: "Saved line",
-        quantity: "1",
-        unit: "ks",
-        unitPrice: "12000",
-        treatment: "standard",
-        ratePercent: "21",
-        amount: "12000",
-        deducts: null,
-      }),
-    ),
-  ],
+  lines: [savedLine("Saved line")],
 };
+
+/** `draft` as confirmed at `revision`, its line described as `description`. */
+const draftAt = (revision: number, description: string): DocumentView => ({
+  ...draft,
+  revision,
+  lines: [savedLine(description)],
+});
 
 const preparedEditor = (
   doc: DocumentView | null,
@@ -976,11 +983,15 @@ describe("DocumentEditor due term toggle", () => {
       const { update, describeLine, writes, queued } = await queuedEdit(ctx);
       const drained = update(queued, readOutbox(queued));
       expect(drained.model).toMatchObject({ pending: [], rereading: true });
-      const typed = describeLine(drained.model, "Typed meanwhile").model;
+      // The order number is not read back from a document, so typing it cannot look like a conflict.
+      const typed = update(
+        describeLine(drained.model, "Typed meanwhile").model,
+        Editor.Message.ChangedOrderNumber({ value: "PO-7" }),
+      ).model;
       expect(update(typed, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
       const due = update(typed, Editor.Message.AutosaveDue({ seq: typed.previewSeq }));
       expect(due.commands).toBeUndefined();
-      const confirmed = { ...draft, revision: draft.revision + 1 };
+      const confirmed = draftAt(draft.revision + 1, "Queued edit");
       const reread = await runCommand({
         commands: drained.commands,
         store: {
@@ -1035,21 +1046,204 @@ describe("DocumentEditor due term toggle", () => {
       expect(after.commands).toBeUndefined();
     });
 
-    test("an edit that left the outbox after waiting on the user keeps the old revision", () => {
-      const { update, model } = preparedEditor(draft, undefined, [
-        { intentId: "edit-0", kind: "documents.editDraft", targetId: draft.id, attention: false },
-      ]);
+    test("an own edit discarded after waiting on the user is unsaved again, with the old revision", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, writes, queued } = await queuedEdit(ctx);
       const stale = {
-        intentId: "edit-0",
+        intentId: "edit-1",
         kind: "documents.editDraft" as const,
         targetId: draft.id,
         attention: true,
       };
-      const waiting = update(model, readOutbox(model, [stale]));
+      const waiting = update(queued, readOutbox(queued, [stale]));
       expect(waiting.model.pending).toEqual([stale]);
       const discarded = update(waiting.model, readOutbox(waiting.model));
       expect(discarded.commands).toBeUndefined();
       expect(discarded.model.savedDoc?.revision).toBe(draft.revision);
+      expect(discarded.model.dirty).toBe(true);
+      expect((await renderEditor(discarded.model, ctx)).html).not.toContain("Draft saved");
+      // Saving again sends the discarded change, patched against the confirmed input.
+      const save = update(discarded.model, Editor.Message.ClickedSaveDraft());
+      await runCommand({ commands: save.commands, store: queuingStore({ writes, id: "edit-2" }) });
+      expect(writes[1]?.input).toMatchObject({
+        expectedRevision: draft.revision,
+        payload: { lines: [{ description: "Queued edit" }] },
+      });
+    });
+
+    test("an own edit drained into content that changed elsewhere goes to the stale review", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, writes, queued } = await queuedEdit(ctx);
+      const drained = update(queued, readOutbox(queued));
+      const theirs = draftAt(draft.revision + 1, "Their edit");
+      const reread = await runCommand({
+        commands: drained.commands,
+        store: {
+          get: () => Effect.succeed({ value: theirs, source: "server" as const, pending: [] }),
+        },
+      });
+      const stale = update(drained.model, reread);
+      expect(stale.model).toMatchObject({ revisionState: "stale", rereading: false });
+      expect(stale.model.savedDoc).toEqual(draft);
+      expect(stale.model.lines[0]?.description).toBe("Queued edit");
+      expect(update(stale.model, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
+      const html = (await renderEditor(stale.model, ctx)).html;
+      expect(html).toContain("The draft changed elsewhere meanwhile");
+      expect(html).toContain("Reload latest version");
+      const cs = Editor.update(drained.model, reread, ctxFor({ route: editRoute }));
+      expect(cs.model.submitError).toContain("Koncept se mezitím změnil jinde");
+      // After the review, saving reasserts the user's synced edit onto the latest revision.
+      const reload = update(stale.model, Editor.Message.ClickedReloadRevision());
+      const review = update(reload.model, Editor.Message.LoadedRevision({ doc: theirs }));
+      expect(review.model).toMatchObject({ revisionState: "review", dirty: true });
+      const save = update(review.model, Editor.Message.ClickedSaveDraft());
+      await runCommand({ commands: save.commands, store: queuingStore({ writes, id: "edit-2" }) });
+      expect(writes[1]?.input).toMatchObject({
+        expectedRevision: theirs.revision,
+        payload: { lines: [{ description: "Queued edit" }] },
+      });
+    });
+
+    test("a cleared variable symbol elsewhere is not adopted as the user's synced edit", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const prepared = preparedEditor(draft, ctx);
+      const withSymbol = prepared.update(
+        prepared.describeLine(prepared.model, "Queued edit").model,
+        Editor.Message.ChangedVariableSymbol({ value: "2026001" }),
+      ).model;
+      const save = prepared.update(withSymbol, Editor.Message.ClickedSaveDraft());
+      const queued = prepared.update(
+        save.model,
+        await runCommand({
+          commands: save.commands,
+          store: queuingStore({ writes: [], id: "edit-1" }),
+        }),
+      ).model;
+      const drained = prepared.update(queued, readOutbox(queued));
+      const cleared = Editor.Message.LoadedSyncedDraft({
+        doc: draftAt(draft.revision + 1, "Queued edit"),
+        pending: [],
+      });
+      expect(prepared.update(drained.model, cleared).model.revisionState).toBe("stale");
+    });
+
+    test("issuing a clean draft waits for its queued edits and saves first during a review", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { update, queued } = await queuedEdit(ctx);
+      const waiting = update(queued, Editor.Message.ClickedIssue());
+      expect(waiting.commands).toBeUndefined();
+      expect(waiting.model.submitError).toContain("once it syncs");
+
+      const { model } = preparedEditor(draft, ctx);
+      const stale = { ...model, revisionState: "stale" as const };
+      const reload = update(stale, Editor.Message.ClickedReloadRevision());
+      const theirs = draftAt(draft.revision + 1, "Their edit");
+      const review = update(reload.model, Editor.Message.LoadedRevision({ doc: theirs }));
+      expect(review.model).toMatchObject({ revisionState: "review", dirty: false });
+      const issue = update(review.model, Editor.Message.ClickedIssue());
+      const methods: Array<string> = [];
+      await runCommand({
+        commands: issue.commands,
+        fetch: (request) => {
+          methods.push(request.method);
+          return jsonDocument(theirs);
+        },
+      });
+      expect(methods[0]).toBe("PATCH");
+    });
+
+    test("edits queued in an earlier session hold saves and autosave until they sync", async () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const earlier = {
+        intentId: "edit-0",
+        kind: "documents.editDraft" as const,
+        targetId: draft.id,
+        attention: false,
+      };
+      const { update, describeLine, model } = preparedEditor(draft, ctx, [earlier]);
+      expect(model.waitForSync).toBe(true);
+      expect((await renderEditor(model, ctx)).html).toContain(
+        "This draft has earlier changes waiting to sync",
+      );
+      expect((await renderEditor(model, ctxFor({ route: editRoute }))).html).toContain(
+        "Koncept má z dřívějška změny čekající na synchronizaci",
+      );
+      const typed = describeLine(model, "Typed while waiting").model;
+      expect(update(typed, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
+      expect(update(typed, Editor.Message.ClickedIssue()).commands).toBeUndefined();
+      const due = update(typed, Editor.Message.AutosaveDue({ seq: typed.previewSeq }));
+      expect(due.commands).toBeUndefined();
+
+      // Typed meanwhile: the synced revision goes through the stale review.
+      const drainedTyped = update(due.model, readOutbox(due.model));
+      expect(drainedTyped.model.rereading).toBe(true);
+      const earlierSynced = draftAt(draft.revision + 1, "Earlier session");
+      const loaded = Editor.Message.LoadedSyncedDraft({ doc: earlierSynced, pending: [] });
+      const review = update(drainedTyped.model, loaded);
+      expect(review.model).toMatchObject({ revisionState: "stale", waitForSync: false });
+      expect(review.commands).toBeUndefined();
+
+      // Untouched: the editor reopens the synced revision and saves on top of it.
+      const drained = update(model, readOutbox(model));
+      const reread = await runCommand({
+        commands: drained.commands,
+        store: {
+          get: () =>
+            Effect.succeed({ value: earlierSynced, source: "server" as const, pending: [] }),
+        },
+      });
+      const reopened = update(drained.model, reread);
+      expect(reopened.model).toMatchObject({ waitForSync: false, rereading: false, dirty: false });
+      expect(reopened.model.savedDoc?.revision).toBe(draft.revision + 1);
+      expect(reopened.model.lines[0]?.description).toBe("Earlier session");
+      const writes: Array<RecordedWrite> = [];
+      const save = update(
+        describeLine(reopened.model, "After sync").model,
+        Editor.Message.ClickedSaveDraft(),
+      );
+      await runCommand({ commands: save.commands, store: queuingStore({ writes, id: "edit-1" }) });
+      expect(writes[0]?.input).toMatchObject({
+        expectedRevision: draft.revision + 1,
+        payload: { lines: [{ description: "After sync" }] },
+      });
+    });
+
+    test("an earlier-session edit discarded from the outbox releases saves on the same revision", () => {
+      const { update, model } = preparedEditor(draft, undefined, [
+        { intentId: "edit-0", kind: "documents.editDraft", targetId: draft.id, attention: true },
+      ]);
+      const drained = update(model, readOutbox(model));
+      expect(drained.model.rereading).toBe(true);
+      const settled = update(
+        drained.model,
+        Editor.Message.LoadedSyncedDraft({ doc: draft, pending: [] }),
+      );
+      expect(settled.model).toMatchObject({ waitForSync: false, rereading: false });
+      expect(settled.model.savedDoc).toEqual(draft);
+      expect(update(settled.model, Editor.Message.ClickedSaveDraft()).commands).toBeDefined();
+    });
+
+    test("a re-read that finds more queued edits keeps saves waiting", () => {
+      const { update, model } = preparedEditor(draft, undefined, [
+        { intentId: "edit-0", kind: "documents.editDraft", targetId: draft.id, attention: false },
+      ]);
+      const drained = update(model, readOutbox(model));
+      const another = {
+        intentId: "edit-9",
+        kind: "documents.editDraft" as const,
+        targetId: draft.id,
+        attention: false,
+      };
+      const settled = update(
+        drained.model,
+        Editor.Message.LoadedSyncedDraft({ doc: draft, pending: [another] }),
+      );
+      expect(settled.model).toMatchObject({
+        waitForSync: true,
+        rereading: false,
+        pending: [another],
+      });
+      expect(update(settled.model, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
     });
 
     test("a queued create leaves the outbox: saves and autosave stop and nothing is written", async () => {
