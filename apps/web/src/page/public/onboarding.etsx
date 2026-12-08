@@ -273,6 +273,7 @@ const local = copy({
     qrMissing: "Bez bankovního účtu (bez QR kódu)",
     workspaceCreated: "Pracovní prostor byl vytvořen.",
     step4Title: "Číslování a výchozí nastavení",
+    createAndImport: "Vytvořit prostor a importovat data",
   },
   en: {
     stepPreview: "Preview & finish",
@@ -305,6 +306,7 @@ const local = copy({
     qrMissing: "No bank account (no QR code)",
     workspaceCreated: "Workspace created.",
     step4Title: "Numbering and defaults",
+    createAndImport: "Create workspace and import data",
   },
 });
 
@@ -1876,11 +1878,7 @@ const wizardStepActions = (
       )}
       {model.step === 5 && !workspaceCreated && (
         <Button
-          label={
-            ctx.locale === "cs"
-              ? "Vytvořit prostor a importovat data"
-              : "Create workspace and import data"
-          }
+          label={local(ctx.locale, "createAndImport")}
           onClick={send(Message.ClickedCreateAndImport())}
           disabled={model.submitting}
         />
