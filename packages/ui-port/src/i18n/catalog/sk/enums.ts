@@ -173,6 +173,9 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Základ dane po zaokrúhlení",
   "enum.taxSummary.tax": "Daň",
   "enum.taxSummary.tax_after_credits": "Daň po zľavách",
+  "enum.taxSummary.vat_difference": "Rozdiel oproti poslednej známej dani (r. 66)",
+  "enum.taxSummary.sh_storno_rows": "Stornované riadky",
+  "enum.taxSummary.tax_difference": "Rozdiel medzi poslednou známou a novo tvrdenou daňou (r. 80)",
   "enum.taxWarning.missing_taxpayer_dic": "Firma nemá DIČ. Doplňte ho v nastaveniach firmy.",
   "enum.taxWarning.not_vat_payer":
     "Pri daňovom režime firmy sa tento formulár za toto obdobie nepodáva.",
@@ -196,6 +199,32 @@ export const enums = {
   "enum.taxWarning.flat_rate_cap_applied": "Paušálne výdavky dosiahli zákonný limit.",
   "enum.taxWarning.incomplete_expenses": "Neúplné náklady sú vynechané.",
   "enum.taxWarning.no_activity": "Za toto obdobie nie je čo vykázať.",
+  "enum.taxWarning.discovery_date_required":
+    "Zadajte deň, keď boli zistené dôvody na toto podanie.",
+  "enum.taxWarning.discovery_date_invalid": "Deň zistenia dôvodov nemôže byť neskôr ako dnes.",
+  "enum.taxWarning.kh_trigger_required":
+    "Zadajte buď deň zistenia dôvodov, alebo číslo výzvy správcu dane, nie oboje.",
+  "enum.taxWarning.previous_filing_required":
+    "Pridajte skoršie podania, ktoré toto podanie opravuje.",
+  "enum.taxWarning.previous_filing_invalid":
+    "Niektoré predchádzajúce podanie nie je súbor EPO XML tohto formulára.",
+  "enum.taxWarning.previous_filing_mismatch":
+    "Niektoré predchádzajúce podanie je za iné obdobie alebo iný daňový subjekt.",
+  "enum.taxWarning.previous_filing_baseline":
+    "Predchádzajúce podania musia obsahovať práve jedno riadne alebo opravné priznanie (pri súhrnnom výkaze práve jeden riadny).",
+  "enum.taxWarning.previous_filing_duplicate": "Rovnaké predchádzajúce podanie je pridané dvakrát.",
+  "enum.taxWarning.previous_filing_order":
+    "Dva následné súhrnné výkazy majú rovnaký dátum podania. Použijú sa v poradí, v akom ste ich pridali.",
+  "enum.taxWarning.previous_filing_manual_rows":
+    "Riadky, ktoré Kvitbit nepočíta, sa preberajú bez zmeny z predchádzajúcich podaní.",
+  "enum.taxWarning.previous_filing_assessed":
+    "Správca dane mohol vyrubiť iné údaje, než aké boli podané. Porovnajte výsledok s vyrubením.",
+  "enum.taxWarning.no_changes": "Toto podanie oproti predchádzajúcim podaniam nič nemení.",
+  "enum.taxWarning.last_known_tax_required": "Zadajte poslednú známu daň (r. 78).",
+  "enum.taxWarning.supplementary_reason_missing":
+    "Dodatočné priznanie, ktoré daň znižuje alebo nemení, musí uvádzať dôvody (§ 141 ods. 5 českého daňového poriadku).",
+  "enum.taxWarning.dpfo_difference_provisional":
+    "Hodnoty v r. 79 a 80 sa zmenia, keď priznanie dokončíte v EPO.",
   "enum.taxWarningSeverity.error": "Chyba",
   "enum.taxWarningSeverity.warning": "Upozornenie",
   "enum.taxWarningSeverity.info": "Informácia",

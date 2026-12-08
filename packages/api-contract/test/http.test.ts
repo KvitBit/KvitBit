@@ -4,6 +4,8 @@ import {
   DocumentId,
   ExpenseId,
   Invalid,
+  TaxExportWarningCode,
+  TaxSummaryKey,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
@@ -28,6 +30,7 @@ import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
@@ -36,6 +39,7 @@ import {
   ATTACHMENT_TYPES,
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_IMAGE_TYPES,
+  LegacyTaxExportView,
   SchemaErrors,
   schemaErrorToInvalid,
 } from "../src/index";
@@ -117,6 +121,9 @@ describe("binary bodies and uploads (section 3.4)", () => {
     ]);
     expect(g.reports.endpoints.exportFile.pipe(streamContentTypes)).toEqual(["application/zip"]);
     expect(g.reports.endpoints.taxExport.pipe(streamContentTypes)).toEqual([
+      "application/xml; charset=utf-8",
+    ]);
+    expect(g.reports.endpoints.legacyTaxExport.pipe(streamContentTypes)).toEqual([
       "application/xml; charset=utf-8",
     ]);
   });
@@ -310,8 +317,22 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
+  test("only the GET tax export aliases are deprecated", () => {
+    const deprecated = Arr.flatMap(Record.toEntries(spec.paths), ([path, item]) =>
+      Arr.filterMap(Record.toEntries<string, unknown>(item), ([method, op]) =>
+        Predicate.isObject(op) && op["deprecated"] === true
+          ? Result.succeed(`${method} ${path}`)
+          : Result.failVoid,
+      ),
+    );
+    expect(Arr.sort(deprecated, Order.String)).toEqual([
+      "get /api/v1/workspaces/{workspaceId}/tax-exports/{form}",
+      "get /api/v1/workspaces/{workspaceId}/tax-exports/{form}/preview",
+    ]);
+  });
+
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(145);
+    expect(operations.length).toBe(147);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,
@@ -393,5 +414,42 @@ describe("OpenAPI (section 3.7)", () => {
       Predicate.isString(op.operationId) ? op.operationId : "",
     );
     expect(Arr.sort(operationIds, Order.String)).toEqual(Arr.sort(expected, Order.String));
+  });
+});
+
+// The GET preview alias freezes the pre-corrective vocabulary: a new code or key must be added
+// to the corrective list here (emitted only for D, E, N) or deliberately widen the alias.
+describe("LegacyTaxExportView", () => {
+  const corrective = <A extends string>(all: ReadonlyArray<A>, legacy: ReadonlyArray<A>) =>
+    Arr.filter(all, (literal) => !legacy.includes(literal));
+
+  test("its warning codes are every code except the corrective ones", () => {
+    const legacy = LegacyTaxExportView.fields.warnings.value.fields.code.literals;
+    expect(corrective(TaxExportWarningCode.literals, legacy)).toEqual([
+      "discovery_date_required",
+      "discovery_date_invalid",
+      "kh_trigger_required",
+      "previous_filing_required",
+      "previous_filing_invalid",
+      "previous_filing_mismatch",
+      "previous_filing_baseline",
+      "previous_filing_duplicate",
+      "previous_filing_order",
+      "previous_filing_manual_rows",
+      "previous_filing_assessed",
+      "no_changes",
+      "last_known_tax_required",
+      "supplementary_reason_missing",
+      "dpfo_difference_provisional",
+    ]);
+  });
+
+  test("its summary keys are every key except the corrective ones", () => {
+    const legacy = LegacyTaxExportView.fields.summary.value.fields.key.literals;
+    expect(corrective(TaxSummaryKey.literals, legacy)).toEqual([
+      "vat_difference",
+      "sh_storno_rows",
+      "tax_difference",
+    ]);
   });
 });

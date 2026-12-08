@@ -4,6 +4,7 @@ import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as EffectRecord from "effect/Record";
 import { buildTaxExport, epoContext } from "../../../../src/modules/reports/epo";
+import { NO_CORRECTION } from "../../../../src/modules/reports/epo/correction";
 import { periodOf } from "../../../../src/modules/reports/epo/period";
 import type { ReportDocument, ReportTaxpayer } from "../../../../src/modules/reports/source";
 import { bucket, document, s } from "../fixtures";
@@ -42,6 +43,7 @@ const shExport = (
         subjectType: "F",
         filingType,
         expenseMode: "flat_60",
+        correction: NO_CORRECTION,
       },
       {
         taxpayer: TAXPAYER,

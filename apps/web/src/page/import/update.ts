@@ -8,9 +8,10 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import { type Client, type Failure, failureFromUnknown, request } from "../../app/api";
+import { type Client, type Failure, request } from "../../app/api";
 import { apiCommand } from "../../app/commands";
 import type { MessageHandlers, PageContext } from "../../app/page";
+import { readTextFile } from "../../app/text-file";
 import { canOpenImport } from "./access";
 import { ImportMessage, type Wizard } from "./state";
 
@@ -179,37 +180,6 @@ export const updateImport: {
   ): Return;
 } = Fn.dual(4, updateImportImpl);
 
-const xmlEncoding = /^<\?xml\s+[^?]*?\bencoding\s*=\s*["']([^"']+)["']/i;
-
-const exportEncoding = (bytes: Uint8Array): string | undefined => {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
-  return xmlEncoding.exec(new TextDecoder().decode(bytes.subarray(0, 256)))?.[1];
-};
-
-const decodeFile = Effect.fn("Import.decodeFile")((buffer: ArrayBuffer) => {
-  const bytes = new Uint8Array(buffer);
-  const declared = exportEncoding(bytes);
-  const decode = (encoding: string) =>
-    Effect.try({
-      try: () => new TextDecoder(encoding, { fatal: true }).decode(bytes),
-      catch: failureFromUnknown,
-    });
-  // Unlabelled CSV exports can use the Czech Windows code page.
-  return declared === undefined
-    ? decode("utf-8").pipe(Effect.catch(() => decode("windows-1250")))
-    : decode(declared);
-});
-
-const readFile = (file: File) =>
-  Effect.tryPromise({
-    try: () => file.arrayBuffer(),
-    catch: failureFromUnknown,
-  }).pipe(
-    Effect.flatMap(decodeFile),
-    Effect.map((content) => ({ name: file.name, content })),
-  );
-
 const importCommand = <A, E>(
   name: string,
   files: readonly [File, ...File[]],
@@ -220,7 +190,7 @@ const importCommand = <A, E>(
   apiCommand(
     ImportMessage,
     name,
-    Effect.forEach(files, readFile, { concurrency: 1 }).pipe(
+    Effect.forEach(files, readTextFile, { concurrency: 1 }).pipe(
       Effect.flatMap((payload) => request((client) => call(client, payload), onSuccess, onFailure)),
       Effect.catch((failure) => Effect.succeed(onFailure(failure))),
     ),

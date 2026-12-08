@@ -184,7 +184,7 @@ describe("tax export panel", () => {
     expect(dpfo.previewKey).toBe("DPFDP7?year=2025&office=451&filingType=B&expenseMode=actual");
   });
 
-  test("a legal person's control statement is monthly and EC sales lists have one filing type", async () => {
+  test("a legal person's control statement is monthly and every form offers its filing types", async () => {
     const ctx = ctxAt("2026-12-08");
     const quarterlyKh = run(ctx, [
       ...withOffice,
@@ -218,8 +218,13 @@ describe("tax export panel", () => {
     expect(await render(vatReturn, ctx)).toContain("Quarter");
 
     const sh = run(ctx, [TaxExport.Message.ChangedForm({ form: "DPHSHV" })], legal);
-    expect(await render(sh, ctx)).not.toContain("tax-export-filing");
-    expect(await render(legal, ctx)).toContain("tax-export-filing");
+    const shHtml = await render(sh, ctx);
+    expect(shHtml).toContain("tax-export-filing");
+    expect(shHtml).toContain("Subsequent EC sales list");
+    const khHtml = await render(legal, ctx);
+    expect(khHtml).toContain("Regular corrective");
+    expect(khHtml).toContain("Subsequent corrective");
+    expect(khHtml).not.toContain("Supplementary");
   });
 
   test("core's Invalid reasons read as panel copy", async () => {

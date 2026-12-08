@@ -6,6 +6,9 @@
 import { UiSchema, View } from "@effect/ui";
 import {
   IncomeExpenseMode,
+  IsoDate,
+  isCorrectiveFiling,
+  TAX_FILING_TYPES,
   TaxExportView,
   type TaxExportWarning,
   TaxFilingType,
@@ -21,11 +24,12 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { Failure, request } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { browserCommand, type PageCommand } from "../../app/commands";
 import { textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
@@ -36,6 +40,7 @@ import {
   taxExportPrefsKey,
   writeTaxExportPrefs,
 } from "../../app/tax-export-prefs";
+import { readTextFile } from "../../app/text-file";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -47,21 +52,36 @@ import {
   Mono,
   Segmented,
   SelectField,
+  TextArea,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, ui } from "../../ui/styles";
+import { buttonVariants, cn, ui } from "../../ui/styles";
 import { apiCommand, dateText, downloadUrl, enumLabel } from "./shared.etsx";
 
 type Tr = ReturnType<typeof translator>;
 
-/** The full-period filing types core exports per form, first one the default; core rejects others. */
-const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
-  DPHDP3: ["B", "O"],
-  DPHKH1: ["B", "O"],
-  DPHSHV: ["R"],
-  DPFDP7: ["B", "O"],
+const defaultFilingType = (form: TaxForm): TaxFilingType => TAX_FILING_TYPES[form][0] ?? "B";
+
+/** Corrective inputs per form; core rejects one sent where it does not apply (not_applicable). */
+type CorrectiveField =
+  | "discoveredOn"
+  | "callReference"
+  | "reason"
+  | "previousFilings"
+  | "lastKnown";
+const CORRECTIVE_FIELDS: Readonly<Record<TaxForm, ReadonlyArray<CorrectiveField>>> = {
+  DPHDP3: ["discoveredOn", "reason", "previousFilings"],
+  DPHKH1: ["discoveredOn", "callReference"],
+  DPHSHV: ["previousFilings"],
+  DPFDP7: ["discoveredOn", "reason", "lastKnown"],
 };
-const defaultFilingType = (form: TaxForm): TaxFilingType => FILING_TYPES[form][0] ?? "B";
+const CALL_REFERENCE = /^\d{1,8}\/\d{2}\/\d{4}-\d{5}-\d{6}$/u;
+/** Whole CZK as the DPFDP7 XSD takes them: up to 14 digits; only the tax may be negative. */
+const WHOLE_CZK = /^\d{1,14}$/u;
+const SIGNED_CZK = /^-?\d{1,14}$/u;
+const REASON_MAX = 4000;
+const PREVIOUS_FILINGS_MAX = 12;
+const PREVIOUS_FILING_BYTES = 512 * 1024;
 
 /** Legal persons file the control statement monthly (core: monthly_for_legal_person). */
 const monthlyOnly = (model: Pick<Model, "form" | "subjectType">): boolean =>
@@ -77,6 +97,9 @@ const INVALID_REASONS = [
   "monthly_for_legal_person",
   "natural_person_form",
   "tax_export_blocked",
+  "not_applicable",
+  "call_reference_format",
+  "too_long",
 ] as const;
 
 const MOJE_DANE_URL = "https://mojedane.gov.cz";
@@ -87,6 +110,35 @@ const INCOME_YEARS = 5;
 
 const Cadence = Schema.Literals(["month", "quarter"]);
 type Cadence = typeof Cadence.Type;
+
+/** What a subsequent control statement answers: reasons the filer found, or a tax office call. */
+const KhTrigger = Schema.Literals(["discovered", "call"]);
+
+const CorrectiveInputs = Schema.Struct({
+  /** `YYYY-MM-DD` from the date input, `""` when empty. */
+  discoveredOn: Schema.String,
+  callReference: Schema.String,
+  reason: Schema.String,
+  lastKnownTax: Schema.String,
+  lastKnownLoss: Schema.String,
+});
+type CorrectiveInputs = typeof CorrectiveInputs.Type;
+const CorrectiveInput = Schema.Literals([
+  "discoveredOn",
+  "callReference",
+  "reason",
+  "lastKnownTax",
+  "lastKnownLoss",
+]);
+
+const ReadFiling = Schema.Struct({ name: Schema.String, text: Schema.String });
+const PreviousFiling = Schema.Struct({ id: Schema.Int, ...ReadFiling.fields });
+/** A chosen file set the panel refused: unreadable, over the size limit, or too many files. */
+const FilingError = Schema.Struct({
+  reason: Schema.Literals(["unreadable", "too_large", "too_many"]),
+  name: Schema.String,
+});
+type FilingError = typeof FilingError.Type;
 
 export const Model = Schema.Struct({
   form: TaxForm,
@@ -100,6 +152,16 @@ export const Model = Schema.Struct({
   subjectType: Schema.NullOr(TaxSubjectType),
   filingType: TaxFilingType,
   expenseMode: IncomeExpenseMode,
+  /** Corrective filing inputs: kept across filing type changes, sent only where they apply. */
+  corrective: CorrectiveInputs,
+  khTrigger: KhTrigger,
+  /** Earlier EPO files in the order added; held in memory only, never in prefs. */
+  previousFilings: Schema.Array(PreviousFiling),
+  /** The next file id; it also re-keys the file input so the same file can be picked again. */
+  nextFilingId: Schema.Int,
+  /** Bumped when the form changes, so a read started for the old form is dropped. */
+  filingEpoch: Schema.Int,
+  filingError: Schema.NullOr(FilingError),
   showErrors: Schema.Boolean,
   preview: Remote.remoteSchema(TaxExportView),
   /** The query the preview answers; a preview for other settings is hidden. */
@@ -120,6 +182,12 @@ export const Message = UiSchema.TaggedEnum({
   ChangedSubjectType: { subjectType: Schema.NullOr(TaxSubjectType) },
   ChangedFilingType: { filingType: TaxFilingType },
   ChangedExpenseMode: { expenseMode: IncomeExpenseMode },
+  ChangedKhTrigger: { trigger: KhTrigger },
+  ChangedCorrective: { field: CorrectiveInput, value: Schema.String },
+  AddedPreviousFilings: { files: Schema.Array(Schema.instanceOf(File)) },
+  ReadPreviousFilings: { epoch: Schema.Int, files: Schema.Array(ReadFiling) },
+  FailedPreviousFilings: { epoch: Schema.Int, name: Schema.String },
+  RemovedPreviousFiling: { id: Schema.Int },
   SubmittedPreview: {},
   LoadedPreview: { seq: Remote.Seq, result: TaxExportView },
   FailedPreview: { seq: Remote.Seq, failure: Failure },
@@ -202,26 +270,123 @@ interface TaxQuery {
   readonly subjectType?: TaxSubjectType | undefined;
   readonly filingType: TaxFilingType;
   readonly expenseMode?: IncomeExpenseMode;
+  readonly discoveredOn?: IsoDate | undefined;
+  readonly callReference?: string | undefined;
+  readonly reason?: string | undefined;
+  readonly previousFilings?: ReadonlyArray<string> | undefined;
+  readonly lastKnownTax?: number | undefined;
+  readonly lastKnownLoss?: number | undefined;
 }
 
 const workplaceValid = (workplace: string): boolean =>
   workplace === "" || WORKPLACE.test(workplace);
 
+/** The corrective inputs the form and filing type take; a control statement takes one trigger. */
+const correctiveFields = (
+  model: Pick<Model, "form" | "filingType" | "khTrigger">,
+): ReadonlyArray<CorrectiveField> => {
+  if (!isCorrectiveFiling(model.filingType)) return [];
+  const fields = CORRECTIVE_FIELDS[model.form];
+  if (model.form !== "DPHKH1") return fields;
+  const unused = model.khTrigger === "call" ? "discoveredOn" : "callReference";
+  return Arr.filter(fields, (field) => field !== unused);
+};
+
+const decodeIsoDate = Schema.is(IsoDate);
+
+const filled = (value: string): string | undefined => {
+  const trimmed = Str.trim(value);
+  return trimmed === "" ? undefined : trimmed;
+};
+
+const callReferenceValid = (value: string): boolean => {
+  const reference = filled(value);
+  return reference === undefined || CALL_REFERENCE.test(reference);
+};
+
+const wholeCzkValid = (value: string, pattern: RegExp): boolean => {
+  const amount = filled(value);
+  return amount === undefined || pattern.test(amount);
+};
+
+const dateValid = (value: string): boolean => {
+  const date = filled(value);
+  return date === undefined || decodeIsoDate(date);
+};
+
+const wholeCzkOf = (value: string): number | undefined => {
+  const amount = filled(value);
+  return amount === undefined ? undefined : Number(amount);
+};
+
+type CorrectiveIssue = keyof CorrectiveInputs;
+
+/** The applicable corrective inputs the panel can already tell core would reject. */
+const correctiveIssues = (model: Model): ReadonlyArray<CorrectiveIssue> => {
+  const inputs = model.corrective;
+  const checks: ReadonlyArray<readonly [CorrectiveIssue, CorrectiveField, boolean]> = [
+    ["discoveredOn", "discoveredOn", dateValid(inputs.discoveredOn)],
+    ["callReference", "callReference", callReferenceValid(inputs.callReference)],
+    ["reason", "reason", (filled(inputs.reason)?.length ?? 0) <= REASON_MAX],
+    ["lastKnownTax", "lastKnown", wholeCzkValid(inputs.lastKnownTax, SIGNED_CZK)],
+    ["lastKnownLoss", "lastKnown", wholeCzkValid(inputs.lastKnownLoss, WHOLE_CZK)],
+  ];
+  const fields = correctiveFields(model);
+  return Arr.flatMap(checks, ([issue, field, valid]) =>
+    valid || !Arr.contains(fields, field) ? [] : [issue],
+  );
+};
+
+/** Only the corrective fields that apply; the rest stay undefined and are never sent. */
+const correctiveOf = (model: Model) => {
+  const fields = correctiveFields(model);
+  const when = <A,>(field: CorrectiveField, value: A): A | undefined =>
+    Arr.contains(fields, field) ? value : undefined;
+  const inputs = model.corrective;
+  const discoveredOn = Str.trim(inputs.discoveredOn);
+  return {
+    discoveredOn: when("discoveredOn", decodeIsoDate(discoveredOn) ? discoveredOn : undefined),
+    callReference: when("callReference", filled(inputs.callReference)),
+    reason: when("reason", filled(inputs.reason)),
+    previousFilings: when(
+      "previousFilings",
+      Arr.isReadonlyArrayNonEmpty(model.previousFilings)
+        ? Arr.map(model.previousFilings, (file) => file.text)
+        : undefined,
+    ),
+    lastKnownTax: when("lastKnown", wholeCzkOf(inputs.lastKnownTax)),
+    lastKnownLoss: when("lastKnown", wholeCzkOf(inputs.lastKnownLoss)),
+  };
+};
+
+/** The typed client writes an unset optional field as `null`; the body leaves it out instead. */
+const definedOnly = <A extends object>(value: A): A => {
+  const result = { ...value };
+  for (const [key, field] of Rec.toEntries(value)) {
+    if (field === undefined) Reflect.deleteProperty(result, key);
+  }
+  return result;
+};
+
 /** The request for the current settings, or null while a field is invalid. */
 const queryOf = (model: Model): TaxQuery | null => {
   if (model.office === null || !workplaceValid(model.workplace)) return null;
+  if (Arr.isReadonlyArrayNonEmpty(correctiveIssues(model))) return null;
   const shared = {
     office: model.office,
     filingType: model.filingType,
     workplace: model.workplace === "" ? undefined : model.workplace,
+    ...correctiveOf(model),
   };
-  return model.form === "DPFDP7"
-    ? { ...shared, year: model.incomeYear, expenseMode: model.expenseMode }
-    : {
-        ...shared,
-        ...parseVatPeriod(model.vatPeriod),
-        subjectType: model.subjectType ?? undefined,
-      };
+  return definedOnly(
+    model.form === "DPFDP7"
+      ? { ...shared, year: model.incomeYear, expenseMode: model.expenseMode }
+      : {
+          ...shared,
+          ...parseVatPeriod(model.vatPeriod),
+          subjectType: model.subjectType ?? undefined,
+        },
+  );
 };
 
 const searchOf = (query: TaxQuery): string => {
@@ -234,6 +399,11 @@ const searchOf = (query: TaxQuery): string => {
     ["subjectType", query.subjectType],
     ["filingType", query.filingType],
     ["expenseMode", query.expenseMode],
+    ["discoveredOn", query.discoveredOn],
+    ["callReference", query.callReference],
+    ["reason", query.reason],
+    ["lastKnownTax", query.lastKnownTax],
+    ["lastKnownLoss", query.lastKnownLoss],
   ];
   return new URLSearchParams(
     Arr.flatMap(fields, ([key, value]) =>
@@ -242,10 +412,20 @@ const searchOf = (query: TaxQuery): string => {
   ).toString();
 };
 
-const keyOf = (form: TaxForm, query: TaxQuery): string => `${form}?${searchOf(query)}`;
+/** Identifies the settings a preview answers; previous files count by id, not by their text. */
+const keyOf = (model: Model, query: TaxQuery): string => {
+  const files =
+    query.previousFilings === undefined
+      ? ""
+      : `#${Arr.join(
+          Arr.map(model.previousFilings, (file) => `${file.id}`),
+          ",",
+        )}`;
+  return `${model.form}?${searchOf(query)}${files}`;
+};
 
-const filePath = (workspaceId: WorkspaceId, form: TaxForm, query: TaxQuery): string =>
-  `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tax-exports/${form}?${searchOf(query)}`;
+const filePath = (workspaceId: WorkspaceId, form: TaxForm): string =>
+  `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/tax-exports/${form}`;
 
 // --- Commands ---------------------------------------------------------------------------------
 
@@ -279,12 +459,34 @@ const previewCommand = (input: {
           (client) =>
             client.reports.taxExportPreview({
               params: { workspaceId: input.workspaceId, form: input.model.form },
-              query: input.query,
+              payload: input.query,
             }),
           (result): Message => Message.LoadedPreview({ seq: input.seq, result }),
           (failure): Message => Message.FailedPreview({ seq: input.seq, failure }),
         ),
       ),
+    ),
+  );
+
+/** Reads the chosen EPO files in their declared encoding; the first unreadable one fails the batch. */
+const readFilingsCommand = (epoch: number, files: ReadonlyArray<File>): PageCommand<Message> =>
+  browserCommand(
+    "TaxExportReadFilings",
+    Effect.forEach(
+      files,
+      (file) =>
+        readTextFile(file).pipe(
+          Effect.mapBoth({
+            onSuccess: ({ name, content }) => ({ name, text: content }),
+            onFailure: () => file.name,
+          }),
+        ),
+      { concurrency: 1 },
+    ).pipe(
+      Effect.match({
+        onSuccess: (read): Message => Message.ReadPreviousFilings({ epoch, files: read }),
+        onFailure: (name): Message => Message.FailedPreviousFilings({ epoch, name }),
+      }),
     ),
   );
 
@@ -303,6 +505,18 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       subjectType: null,
       filingType: defaultFilingType("DPHDP3"),
       expenseMode: "flat_60",
+      corrective: {
+        discoveredOn: "",
+        callReference: "",
+        reason: "",
+        lastKnownTax: "",
+        lastKnownLoss: "",
+      },
+      khTrigger: "discovered",
+      previousFilings: [],
+      nextFilingId: 1,
+      filingEpoch: 0,
+      filingError: null,
       showErrors: false,
       preview: Remote.idle,
       previewKey: null,
@@ -356,7 +570,7 @@ const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Messag
       ...model,
       showErrors: false,
       preview,
-      previewKey: keyOf(model.form, query),
+      previewKey: keyOf(model, query),
       downloadError: null,
     },
     commands: [
@@ -375,37 +589,11 @@ const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Messag
 const currentPreview = (model: Model): TaxExportView | undefined => {
   const query = queryOf(model);
   return query !== null &&
-    model.previewKey === keyOf(model.form, query) &&
+    model.previewKey === keyOf(model, query) &&
     model.preview._tag === "Loaded"
     ? model.preview.data
     : undefined;
 };
-
-const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
-  const workspaceId = ctx.workspace?.id;
-  const query = queryOf(model);
-  const result = currentPreview(model);
-  if (workspaceId === undefined || query === null || result === undefined) return { model };
-  if (result.blocked || model.downloading) return { model };
-  return {
-    model: { ...model, downloading: true, downloadError: null },
-    commands: [
-      apiCommand(
-        Message,
-        "TaxExportDownload",
-        downloadUrl({
-          path: filePath(workspaceId, model.form, query),
-          onSuccess: (): Message => Message.CompletedDownload(),
-          onFailure: (failure): Message => Message.FailedDownload({ failure }),
-        }),
-      ),
-    ],
-  };
-};
-
-const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Model, Message> =>
-  // A choice made before storage answered wins over the stored one.
-  prefs === null || model.office !== null ? { model } : { model: { ...model, ...prefs } };
 
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
@@ -416,7 +604,17 @@ export const update: {
     Message.match(message, {
       RestoredPrefs: ({ prefs }) => fitCadence(restorePrefs(model, prefs), ctx.today),
       ChangedForm: ({ form }) =>
-        fitCadence(edit(model, { form, filingType: defaultFilingType(form) }), ctx.today),
+        fitCadence(
+          // Previous files belong to one form; they never carry over to another.
+          edit(model, {
+            form,
+            filingType: defaultFilingType(form),
+            previousFilings: [],
+            filingEpoch: model.filingEpoch + 1,
+            filingError: null,
+          }),
+          ctx.today,
+        ),
       ChangedCadence: ({ cadence }) =>
         edit(model, { cadence, vatPeriod: defaultVatPeriod(ctx.today, cadence) }),
       ChangedVatPeriod: ({ period }) => edit(model, { vatPeriod: period }),
@@ -426,6 +624,21 @@ export const update: {
       ChangedSubjectType: ({ subjectType }) => fitCadence(edit(model, { subjectType }), ctx.today),
       ChangedFilingType: ({ filingType }) => edit(model, { filingType }),
       ChangedExpenseMode: ({ expenseMode }) => edit(model, { expenseMode }),
+      ChangedKhTrigger: ({ trigger }) => edit(model, { khTrigger: trigger }),
+      ChangedCorrective: ({ field, value }) =>
+        edit(model, { corrective: { ...model.corrective, [field]: value } }),
+      AddedPreviousFilings: ({ files }) => addFilings(model, files),
+      ReadPreviousFilings: ({ epoch, files }) =>
+        epoch === model.filingEpoch ? appendFilings(model, files) : { model },
+      FailedPreviousFilings: ({ epoch, name }) =>
+        epoch === model.filingEpoch
+          ? refuseFilings(model, { reason: "unreadable", name })
+          : { model },
+      RemovedPreviousFiling: ({ id }) =>
+        edit(model, {
+          previousFilings: Arr.filter(model.previousFilings, (file) => file.id !== id),
+          filingError: null,
+        }),
       SubmittedPreview: () => submitPreview(model, ctx),
       LoadedPreview: ({ seq, result }) => ({
         model: { ...model, preview: Remote.succeed(model.preview, seq, result) },
@@ -448,6 +661,71 @@ export const update: {
     } satisfies MessageHandlers<Message, PageReturn<Model, Message>>),
 );
 
+const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  const query = queryOf(model);
+  const result = currentPreview(model);
+  if (workspaceId === undefined || query === null || result === undefined) return { model };
+  if (result.blocked || model.downloading) return { model };
+  return {
+    model: { ...model, downloading: true, downloadError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "TaxExportDownload",
+        downloadUrl({
+          path: filePath(workspaceId, model.form),
+          body: query,
+          onSuccess: (): Message => Message.CompletedDownload(),
+          onFailure: (failure): Message => Message.FailedDownload({ failure }),
+        }),
+      ),
+    ],
+  };
+};
+
+const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Model, Message> =>
+  // A choice made before storage answered wins over the stored one.
+  prefs === null || model.office !== null ? { model } : { model: { ...model, ...prefs } };
+
+/** Shows why a file set was refused and clears the file input for another choice. */
+const refuseFilings = (model: Model, error: FilingError): PageReturn<Model, Message> =>
+  edit(model, { filingError: error, nextFilingId: model.nextFilingId + 1 });
+
+const tooMany = (model: Model, added: number): boolean =>
+  model.previousFilings.length + added > PREVIOUS_FILINGS_MAX;
+
+/** Checks count and size before reading, so an oversized file is never loaded. */
+const addFilings = (model: Model, files: ReadonlyArray<File>): PageReturn<Model, Message> => {
+  if (!Arr.isReadonlyArrayNonEmpty(files)) return { model };
+  if (tooMany(model, files.length)) return refuseFilings(model, { reason: "too_many", name: "" });
+  return Option.match(
+    Arr.findFirst(files, (file) => file.size > PREVIOUS_FILING_BYTES),
+    {
+      onSome: (file) => refuseFilings(model, { reason: "too_large", name: file.name }),
+      onNone: () => ({
+        model: { ...model, filingError: null },
+        commands: [readFilingsCommand(model.filingEpoch, files)],
+      }),
+    },
+  );
+};
+
+const appendFilings = (
+  model: Model,
+  files: ReadonlyArray<typeof ReadFiling.Type>,
+): PageReturn<Model, Message> =>
+  // Two picks read at once can pass the count check separately.
+  tooMany(model, files.length)
+    ? refuseFilings(model, { reason: "too_many", name: "" })
+    : edit(model, {
+        previousFilings: [
+          ...model.previousFilings,
+          ...Arr.map(files, (file, index) => ({ ...file, id: model.nextFilingId + index })),
+        ],
+        nextFilingId: model.nextFilingId + files.length,
+      });
+
 // --- View -------------------------------------------------------------------------------------
 
 type Act = (message: Message) => Action;
@@ -459,11 +737,15 @@ const SUBJECT_TYPE_AUTO = "auto";
 const decodeFilingType = Schema.is(TaxFilingType);
 const decodeExpenseMode = Schema.is(IncomeExpenseMode);
 const decodeCadence = Schema.is(Cadence);
+const decodeKhTrigger = Schema.is(KhTrigger);
 
-const filingLabel = (tr: Tr, form: TaxForm, filingType: TaxFilingType): string =>
-  form === "DPHKH1" && filingType === "O"
-    ? tr.t("reports.tax.filingKh.O")
-    : enumLabel(tr, "taxFilingType", filingType);
+/** The control statement and EC sales list name some filing types their own way. */
+const filingLabel = (tr: Tr, form: TaxForm, filingType: TaxFilingType): string => {
+  if (form === "DPHKH1" && filingType === "O") return tr.t("reports.tax.filingKh.O");
+  if (form === "DPHKH1" && filingType === "E") return tr.t("reports.tax.filingKh.E");
+  if (form === "DPHSHV" && filingType === "N") return tr.t("reports.tax.filingSh.N");
+  return enumLabel(tr, "taxFilingType", filingType);
+};
 
 const viewCadence = (model: Model, tr: Tr, act: Act): Markup =>
   monthlyOnly(model) ? (
@@ -585,25 +867,212 @@ const viewFilingFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Markup>
           />
         </div>,
       ]),
-  ...(FILING_TYPES[model.form].length < 2
-    ? []
-    : [
-        <SelectField
-          id={"tax-export-filing"}
-          label={tr.t("reports.tax.filingType")}
-          value={model.filingType}
-          options={Arr.map(FILING_TYPES[model.form], (type) => ({
-            value: type,
-            label: filingLabel(tr, model.form, type),
-          }))}
-          onChange={(type) =>
-            decodeFilingType(type)
-              ? act(Message.ChangedFilingType({ filingType: type }))
-              : undefined
-          }
-        />,
-      ]),
+  <SelectField
+    id={"tax-export-filing"}
+    label={tr.t("reports.tax.filingType")}
+    value={model.filingType}
+    options={Arr.map(TAX_FILING_TYPES[model.form], (type) => ({
+      value: type,
+      label: filingLabel(tr, model.form, type),
+    }))}
+    onChange={(type) =>
+      decodeFilingType(type) ? act(Message.ChangedFilingType({ filingType: type })) : undefined
+    }
+  />,
 ];
+
+interface CorrectiveView {
+  readonly model: Model;
+  readonly tr: Tr;
+  readonly act: Act;
+  readonly issues: ReadonlyArray<CorrectiveIssue>;
+}
+
+const correctiveText = (
+  { model, act }: CorrectiveView,
+  field: keyof CorrectiveInputs,
+): { readonly value: string; readonly onInput: (value: string) => Action } => ({
+  value: model.corrective[field],
+  onInput: (value) => act(Message.ChangedCorrective({ field, value })),
+});
+
+const issueText = (panel: CorrectiveView, issue: CorrectiveIssue, text: string) =>
+  Arr.contains(panel.issues, issue) ? text : undefined;
+
+const viewKhTrigger = ({ model, tr, act }: CorrectiveView): Markup => (
+  <div data-slot={"field"} class={cn(ui.field, "col-span-full")}>
+    <span class={ui.fieldLabel}>{tr.t("reports.tax.khTrigger")}</span>
+    <Segmented
+      label={tr.t("reports.tax.khTrigger")}
+      selected={model.khTrigger}
+      items={[
+        { id: "discovered", label: tr.t("reports.tax.khTrigger.discovered") },
+        { id: "call", label: tr.t("reports.tax.khTrigger.call") },
+      ]}
+      onSelect={(id) =>
+        decodeKhTrigger(id) ? act(Message.ChangedKhTrigger({ trigger: id })) : undefined
+      }
+    />
+    <span class={ui.fieldHint}>{tr.t("reports.tax.khTriggerHint")}</span>
+  </div>
+);
+
+const previousFilingsError = (tr: Tr, error: FilingError): string => {
+  switch (error.reason) {
+    case "unreadable":
+      return tr.t("reports.tax.previousFilingsReadFailed", { name: error.name });
+    case "too_large":
+      return tr.t("reports.tax.previousFilingTooLarge", { name: error.name });
+    case "too_many":
+      return tr.t("reports.tax.previousFilingsLimit");
+  }
+};
+
+const PREVIOUS_FILINGS_ID = "tax-export-previous";
+
+const viewPreviousFilings = (panel: CorrectiveView): Markup => {
+  const { model, tr, act } = panel;
+  const error =
+    model.filingError === null ? undefined : previousFilingsError(tr, model.filingError);
+  const hintId = `${PREVIOUS_FILINGS_ID}-hint`;
+  const errorId = `${PREVIOUS_FILINGS_ID}-error`;
+  return (
+    <div data-slot={"field"} class={cn(ui.field, "col-span-full")}>
+      <span class={ui.fieldLabel} id={`${PREVIOUS_FILINGS_ID}-label`}>
+        {tr.t("reports.tax.previousFilings")}
+      </span>
+      {/* The kit's picker look: a button-styled label over a transparent native file input. */}
+      <label class="relative inline-flex w-fit rounded-control focus-within:outline-2 focus-within:outline-primary">
+        <span class={buttonVariants({ size: "small" })}>
+          <Icon name="upload" size={14} />
+          {tr.t("reports.tax.previousFilingsAdd")}
+        </span>
+        <input
+          class="absolute inset-0 size-full cursor-pointer opacity-0"
+          id={PREVIOUS_FILINGS_ID}
+          name={PREVIOUS_FILINGS_ID}
+          type="file"
+          aria-labelledby={`${PREVIOUS_FILINGS_ID}-label`}
+          aria-describedby={error === undefined ? hintId : `${hintId} ${errorId}`}
+          aria-invalid={error === undefined ? undefined : true}
+          use={(builder) =>
+            builder
+              .key(String(model.nextFilingId))
+              .attr("multiple", "")
+              .attr("accept", ".xml,application/xml,text/xml")
+          }
+          onChange={({ files }) =>
+            act(Message.AddedPreviousFilings({ files: Arr.fromIterable(files) }))
+          }
+        />
+      </label>
+      <span id={hintId} class={ui.fieldHint}>
+        {tr.t(
+          model.form === "DPHSHV"
+            ? "reports.tax.previousFilingsHint.DPHSHV"
+            : "reports.tax.previousFilingsHint.DPHDP3",
+        )}
+      </span>
+      {error !== undefined && (
+        <span class={ui.fieldError} id={errorId} role={"alert"}>
+          {error}
+        </span>
+      )}
+      {Arr.isReadonlyArrayNonEmpty(model.previousFilings) && (
+        <ol class={"grid list-decimal gap-1 pl-5"} data-testid={"tax-export-previous-list"}>
+          {Arr.map(model.previousFilings, (file) => (
+            <li>
+              <span class={cn(ui.row, ui.small)}>
+                <Mono value={file.name} />
+                <Button
+                  label={tr.t("common.action.remove")}
+                  ariaLabel={tr.t("reports.tax.previousFilingRemove", { name: file.name })}
+                  variant={"ghost"}
+                  small={true}
+                  icon={<Icon name={"close"} size={14} />}
+                  onClick={act(Message.RemovedPreviousFiling({ id: file.id }))}
+                />
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+};
+
+const CORRECTIVE_VIEWS: Readonly<
+  Record<CorrectiveField, (panel: CorrectiveView) => ReadonlyArray<Markup>>
+> = {
+  discoveredOn: (panel) => [
+    <TextField
+      id={"tax-export-discovered"}
+      label={panel.tr.t("reports.tax.discoveredOn")}
+      type={"date"}
+      hint={panel.tr.t("reports.tax.discoveredOnHint")}
+      error={issueText(panel, "discoveredOn", panel.tr.t("reports.tax.discoveredOnInvalid"))}
+      {...correctiveText(panel, "discoveredOn")}
+    />,
+  ],
+  callReference: (panel) => [
+    <TextField
+      id={"tax-export-call"}
+      label={panel.tr.t("reports.tax.callReference")}
+      hint={panel.tr.t("reports.tax.callReferenceHint")}
+      autocomplete={"off"}
+      mono={true}
+      error={issueText(panel, "callReference", panel.tr.t("reports.tax.callReferenceInvalid"))}
+      {...correctiveText(panel, "callReference")}
+    />,
+  ],
+  reason: (panel) => [
+    <div class={"col-span-full"}>
+      <TextArea
+        id={"tax-export-reason"}
+        label={panel.tr.t("reports.tax.reason")}
+        hint={panel.tr.t("reports.tax.reasonHint")}
+        error={issueText(panel, "reason", panel.tr.t("reports.tax.reasonTooLong"))}
+        {...correctiveText(panel, "reason")}
+      />
+    </div>,
+  ],
+  previousFilings: (panel) => [viewPreviousFilings(panel)],
+  lastKnown: (panel) => [
+    <TextField
+      id={"tax-export-last-tax"}
+      label={panel.tr.t("reports.tax.lastKnownTax")}
+      hint={panel.tr.t("reports.tax.lastKnownTaxHint")}
+      autocomplete={"off"}
+      error={issueText(panel, "lastKnownTax", panel.tr.t("reports.tax.wholeCzkSigned"))}
+      {...correctiveText(panel, "lastKnownTax")}
+    />,
+    <TextField
+      id={"tax-export-last-loss"}
+      label={panel.tr.t("reports.tax.lastKnownLoss")}
+      hint={panel.tr.t("reports.tax.lastKnownLossHint")}
+      inputMode={"numeric"}
+      autocomplete={"off"}
+      error={issueText(panel, "lastKnownLoss", panel.tr.t("reports.tax.wholeCzk"))}
+      {...correctiveText(panel, "lastKnownLoss")}
+    />,
+  ],
+};
+
+/** Shows the corrective inputs for D, E and N filings. */
+const viewCorrective = (model: Model, tr: Tr, act: Act): Markup => {
+  if (!isCorrectiveFiling(model.filingType)) return View.text("");
+  const issues = model.showErrors ? correctiveIssues(model) : [];
+  const panel: CorrectiveView = { model, tr, act, issues };
+  return (
+    <fieldset class={"m-0 min-w-0 border-0 p-0"} data-testid={"tax-export-corrective"}>
+      <legend class={cn(ui.fieldLabel, "mb-3 p-0")}>{tr.t("reports.tax.corrective")}</legend>
+      <div class={ui.formGrid}>
+        {model.form === "DPHKH1" && viewKhTrigger(panel)}
+        {Arr.flatMap(correctiveFields(model), (field) => CORRECTIVE_VIEWS[field](panel))}
+      </div>
+    </fieldset>
+  );
+};
 
 const summaryValue = (ctx: PageContext, line: TaxSummaryLine): string => {
   if (line.amount !== undefined) {
@@ -614,9 +1083,16 @@ const summaryValue = (ctx: PageContext, line: TaxSummaryLine): string => {
     : translator(ctx.locale).t("reports.tax.rows", { count: line.count });
 };
 
-const viewSummary = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
+const viewSummary = (model: Model, result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
   <div class={"grid gap-2"}>
     <h3 class={ui.fieldLabel}>{tr.t("reports.tax.summary")}</h3>
+    {/* Dodatečné VAT returns state each line as the change against the previous filings. */}
+    {result.form === "DPHDP3" && isCorrectiveFiling(model.filingType) && (
+      <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.summaryDifferences")}</p>
+    )}
+    {result.form === "DPHSHV" && isCorrectiveFiling(model.filingType) && (
+      <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.summaryChanges")}</p>
+    )}
     <dl class={"grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5"}>
       {Arr.flatMap(result.summary, (line) => [
         <dt class={ui.muted}>{enumLabel(tr, "taxSummary", line.key)}</dt>,
@@ -632,19 +1108,38 @@ const SEVERITY_TONE = {
   info: "draft",
 } as const;
 
-const viewWarningDetail = (warning: TaxExportWarning, ctx: PageContext, tr: Tr): Markup => (
-  <span class={cn(ui.row, ui.small, ui.muted)}>
-    {warning.subject !== undefined && <Mono value={warning.subject} />}
-    {warning.amount !== undefined && (
-      <span class={ui.num}>{Format.formatMoney(ctx.locale, warning.amount)}</span>
-    )}
-    {warning.count !== undefined && (
-      <span>{tr.t("reports.tax.warningCount", { count: warning.count })}</span>
-    )}
-  </span>
-);
+/** A previous_filing_* subject is the 1-based file number; it reads as that file's name. */
+const subjectText = (model: Model, warning: TaxExportWarning, tr: Tr): string | undefined => {
+  const subject = warning.subject;
+  if (subject === undefined || !Str.startsWith("previous_filing_")(warning.code)) return subject;
+  return Option.match(Arr.get(model.previousFilings, Number(subject) - 1), {
+    onNone: () => subject,
+    onSome: (file) =>
+      tr.t("reports.tax.previousFilingSubject", { number: subject, name: file.name }),
+  });
+};
 
-const viewWarnings = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
+const viewWarningDetail = (
+  model: Model,
+  warning: TaxExportWarning,
+  ctx: PageContext,
+  tr: Tr,
+): Markup => {
+  const subject = subjectText(model, warning, tr);
+  return (
+    <span class={cn(ui.row, ui.small, ui.muted)}>
+      {subject !== undefined && <Mono value={subject} />}
+      {warning.amount !== undefined && (
+        <span class={ui.num}>{Format.formatMoney(ctx.locale, warning.amount)}</span>
+      )}
+      {warning.count !== undefined && (
+        <span>{tr.t("reports.tax.warningCount", { count: warning.count })}</span>
+      )}
+    </span>
+  );
+};
+
+const viewWarnings = (model: Model, result: TaxExportView, ctx: PageContext, tr: Tr): Markup => (
   <div class={"grid gap-2"}>
     <h3 class={ui.fieldLabel}>{tr.t("reports.tax.checks")}</h3>
     {Arr.isReadonlyArrayEmpty(result.warnings) ? (
@@ -660,7 +1155,7 @@ const viewWarnings = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup =
               />
               <span class={"min-w-0 flex-1"}>{enumLabel(tr, "taxWarning", warning.code)}</span>
             </span>
-            {viewWarningDetail(warning, ctx, tr)}
+            {viewWarningDetail(model, warning, ctx, tr)}
           </li>
         ))}
       </ul>
@@ -697,8 +1192,8 @@ const viewPreview = (model: Model, ctx: PageContext, tr: Tr, act: Act): Markup =
             to: dateText(ctx.locale, result.period.to),
           })}
         </p>
-        {viewSummary(result, ctx, tr)}
-        {viewWarnings(result, ctx, tr)}
+        {viewSummary(model, result, ctx, tr)}
+        {viewWarnings(model, result, ctx, tr)}
         {viewDownload(model, result, tr, act)}
       </div>
     );
@@ -767,6 +1262,7 @@ export const view: {
             {viewTaxpayerFields(model, tr, act)}
             {viewFilingFields(model, tr, act)}
           </div>
+          {viewCorrective(model, tr, act)}
           <div class={ui.row}>
             <Button
               label={tr.t("reports.tax.preview")}

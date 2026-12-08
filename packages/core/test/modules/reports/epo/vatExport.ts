@@ -1,6 +1,12 @@
 /** Builds a VAT-form export the way the service does: `epoContext` over fixture rows. */
-import type { TaxExportView, TaxForm, TaxRegime, TaxSubjectType } from "@kvitbit/domain/contract";
-import { IsoDate } from "@kvitbit/domain/contract";
+import type {
+  TaxExportView,
+  TaxFilingType,
+  TaxForm,
+  TaxRegime,
+  TaxSubjectType,
+} from "@kvitbit/domain/contract";
+import { IsoDate, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
@@ -10,6 +16,8 @@ import {
   epoContext,
   type TaxExportData,
 } from "../../../../src/modules/reports/epo";
+import { NO_CORRECTION } from "../../../../src/modules/reports/epo/correction";
+import type { EpoCorrection } from "../../../../src/modules/reports/epo/model";
 import { periodOf } from "../../../../src/modules/reports/epo/period";
 import type {
   ReportDocument,
@@ -38,6 +46,8 @@ export interface VatExportOptions {
   readonly quarter?: number;
   readonly regime?: TaxRegime;
   readonly subjectType?: TaxSubjectType;
+  readonly filingType?: TaxFilingType;
+  readonly correction?: Partial<EpoCorrection>;
   readonly taxpayer?: ReportTaxpayer;
   readonly documents?: ReadonlyArray<ReportDocument>;
   readonly expenses?: ReadonlyArray<ReportExpense>;
@@ -54,8 +64,9 @@ export const vatExport = (options: VatExportOptions) => {
     office: "451",
     workplace: undefined,
     subjectType: options.subjectType ?? "F",
-    filingType: "B",
+    filingType: options.filingType ?? TAX_FILING_TYPES[options.form][0] ?? "B",
     expenseMode: "flat_60",
+    correction: { ...NO_CORRECTION, ...options.correction },
   };
   const data: TaxExportData = {
     taxpayer: options.taxpayer ?? TAXPAYER,

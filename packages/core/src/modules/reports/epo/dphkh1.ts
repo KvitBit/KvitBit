@@ -8,6 +8,7 @@ import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Order from "effect/Order";
 import { czk } from "../compute";
+import { triggerAttrs } from "./correction";
 import {
   type EpoAmounts,
   type EpoParty,
@@ -274,6 +275,7 @@ const header = (ctx: EpoContext): XmlElement =>
     ["khdph_forma", ctx.query.filingType],
     ...periodAttrs(ctx.query.period),
     ["d_poddp", epoDate(ctx.filedOn)],
+    ...triggerAttrs(ctx),
   ]);
 
 const records = (sales: SalesPlan, purchases: PurchasesPlan): ReadonlyArray<XmlElement> => [

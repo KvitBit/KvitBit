@@ -135,6 +135,22 @@ export type TaxSubjectType = typeof TaxSubjectType.Type;
 export const TaxFilingType = Schema.Literals(["B", "O", "D", "E", "N", "R"]);
 export type TaxFilingType = typeof TaxFilingType.Type;
 
+/** Filing types each form supports; the first is the default (řádné, DPHSHV souhrnné). */
+export const TAX_FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
+  DPHDP3: ["B", "O", "D", "E"],
+  DPHKH1: ["B", "O", "N", "E"],
+  DPHSHV: ["R", "N"],
+  DPFDP7: ["B", "O", "D", "E"],
+};
+
+/**
+ * Dodatečné (D, E) and následné (N, KH E) filings correct a period already filed. DPHDP3 D/E
+ * and DPHSHV N carry only the changes against `previousFilings`; DPHKH1 N/E and DPFDP7 D/E
+ * restate the whole period.
+ */
+export const isCorrectiveFiling = (filingType: TaxFilingType): boolean =>
+  filingType === "D" || filingType === "E" || filingType === "N";
+
 /** DPFDP7 §7 expenses: a flat-rate percentage (with its statutory cap) or actual expenses. */
 export const IncomeExpenseMode = Schema.Literals([
   "flat_80",
@@ -160,9 +176,25 @@ export const TaxExportQuery = Schema.Struct({
   subjectType: Schema.optional(TaxSubjectType),
   filingType: Schema.optional(TaxFilingType),
   expenseMode: Schema.optional(IncomeExpenseMode),
+  /** `d_zjist`, the day the reasons for a corrective filing were found (DPHDP3, DPHKH1, DPFDP7). */
+  discoveredOn: Schema.optional(IsoDate),
+  /** DPHKH1 N/E `c_jed_vyzvy`: the tax office call's reference, `99999999/99/9999-99999-999999`. */
+  callReference: Schema.optional(Schema.String),
+  /** DPHDP3 and DPFDP7 D/E: the reasons for the filing, written as `VetaR` lines of 72 characters. */
+  reason: Schema.optional(Schema.String),
+  /**
+   * DPHDP3 D/E and DPHSHV N: the EPO XML files already filed for the form and period, the one
+   * řádné/opravné (DPHSHV souhrnné) filing and every later dodatečné/následné one.
+   */
+  previousFilings: Schema.String.pipe(Schema.Array, Schema.optional),
+  /** DPFDP7 D/E ř.78: the last known tax, whole CZK. */
+  lastKnownTax: Schema.optional(Schema.Int),
+  /** DPFDP7 D/E ř.81: the last known tax loss, whole CZK (0 when omitted). */
+  lastKnownLoss: Schema.optional(Schema.Int),
 });
 export type TaxExportQuery = typeof TaxExportQuery.Type;
 
+/** Add a code here also to the api-contract test pinning the GET alias's frozen subset. */
 export const TaxExportWarningCode = Schema.Literals([
   "missing_taxpayer_dic", // VetaP needs the Issuing Entity's DIČ
   "not_vat_payer", // the Tax Regime in the period does not file this VAT form
@@ -179,6 +211,21 @@ export const TaxExportWarningCode = Schema.Literals([
   "flat_rate_cap_applied", // flat-rate expenses hit the statutory cap
   "incomplete_expenses", // incomplete Expenses are left out
   "no_activity", // nothing to report in the period
+  "discovery_date_required", // DPHDP3/DPFDP7 D/E need d_zjist (blocks)
+  "discovery_date_invalid", // d_zjist lies before the period or after today (blocks)
+  "kh_trigger_required", // DPHKH1 N/E need either d_zjist or c_jed_vyzvy, not both (blocks)
+  "previous_filing_required", // DPHDP3 D/E and DPHSHV N need the filings they correct (blocks)
+  "previous_filing_invalid", // a previous filing is not EPO XML of the form (blocks)
+  "previous_filing_mismatch", // a previous filing is for another period or taxpayer (blocks)
+  "previous_filing_baseline", // previous filings need exactly one řádné/opravné (SH: souhrnné) filing (blocks)
+  "previous_filing_duplicate", // the same previous filing was given twice (blocks)
+  "previous_filing_order", // two DPHSHV N filings share a filing date; their given order is used
+  "previous_filing_manual_rows", // previous rows Kvitbit does not compute are left unchanged
+  "previous_filing_assessed", // the tax office may have assessed figures other than those filed
+  "no_changes", // the corrective filing reports no change (blocks)
+  "last_known_tax_required", // DPFDP7 D/E need ř.78, the last known tax (blocks)
+  "supplementary_reason_missing", // a dodatečné filing lowering or keeping the tax needs reasons (§141(5))
+  "dpfo_difference_provisional", // ř.79/80 change once the return is completed in EPO
 ]);
 export type TaxExportWarningCode = typeof TaxExportWarningCode.Type;
 
@@ -193,6 +240,7 @@ export const TaxExportWarning = Schema.Struct({
 });
 export type TaxExportWarning = typeof TaxExportWarning.Type;
 
+/** Add a key here also to the api-contract test pinning the GET alias's frozen subset. */
 export const TaxSummaryKey = Schema.Literals([
   // DPHDP3
   "output_vat",
@@ -218,6 +266,10 @@ export const TaxSummaryKey = Schema.Literals([
   "tax_base_rounded",
   "tax",
   "tax_after_credits",
+  // Corrective filings
+  "vat_difference", // DPHDP3 D/E ř.66
+  "sh_storno_rows", // DPHSHV N cancelled rows
+  "tax_difference", // DPFDP7 D/E ř.80
 ]);
 export type TaxSummaryKey = typeof TaxSummaryKey.Type;
 

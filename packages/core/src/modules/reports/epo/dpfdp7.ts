@@ -6,12 +6,14 @@
  */
 import type { TaxExportWarning } from "@kvitbit/domain/contract";
 import { czk } from "../compute";
+import { isCorrective, reasonRecords } from "./correction";
+import { type DpfoDifference, dpfoDifference } from "./dpfdp7Difference";
 import { type Attachment1, attachment1, type DpfoTax, dpfoTax, dpfoYearSupported } from "./dpfoTax";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
 import { dpfoTaxpayerAttrs } from "./party";
 import { amount2, integerText, nonZero, veta, type XmlAttr, type XmlElement } from "./xml";
 
-const vetaD = (ctx: EpoContext, tax: DpfoTax): XmlElement => {
+const vetaD = (ctx: EpoContext, tax: DpfoTax, difference: DpfoDifference): XmlElement => {
   const afterCredits = integerText(tax.afterCredits);
   return veta("VetaD", [
     ["dokument", "DP7"],
@@ -30,6 +32,7 @@ const vetaD = (ctx: EpoContext, tax: DpfoTax): XmlElement => {
     ["da_slevy35c", afterCredits],
     ["kc_dan_celk", afterCredits],
     ["kc_dan_po_db", afterCredits],
+    ...difference.attrs,
   ]);
 };
 
@@ -95,15 +98,17 @@ const expenseWarnings = (ctx: EpoContext, a1: Attachment1): ReadonlyArray<TaxExp
 export const dpfdp7: EpoBuilder = (ctx) => {
   const a1 = attachment1(ctx.income, ctx.query.expenseMode);
   const tax = dpfoTax(a1.base, ctx.query.period.year);
+  const difference = dpfoDifference(ctx, tax);
   return {
     vety: [
-      vetaD(ctx, tax),
+      vetaD(ctx, tax, difference),
       veta("VetaP", dpfoTaxpayerAttrs(ctx.taxpayer, ctx.query.workplace)),
       vetaO(a1, tax),
       vetaS(tax),
       // kc_zd7 is filled, so Příloha č. 1 (VetaT) and priloha1="1" are required.
       veta("VetaB", [["priloha1", "1"]]),
       vetaT(a1),
+      ...(isCorrective(ctx) ? reasonRecords(ctx.query.correction.reason) : []),
     ],
     summary: [
       amountLine("income", a1.revenue),
@@ -112,12 +117,14 @@ export const dpfdp7: EpoBuilder = (ctx) => {
       amountLine("tax_base_rounded", tax.rounded),
       amountLine("tax", tax.taxWhole),
       amountLine("tax_after_credits", tax.afterCredits),
+      ...difference.summary,
     ],
     warnings: [
       ...yearWarnings(ctx),
       { code: "dpfo_accrual_basis", severity: "warning" },
       { code: "dpfo_complete_in_epo", severity: "info" },
       ...expenseWarnings(ctx, a1),
+      ...difference.warnings,
     ],
   };
 };
