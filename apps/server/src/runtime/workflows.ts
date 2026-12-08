@@ -259,6 +259,7 @@ const EXPORT_TABLES = [
   "workspace_slug_aliases",
   "issuing_entities",
   "tax_regime_periods",
+  "workspace_tax_profiles",
   "memberships",
   "invitations",
   "bank_accounts",
