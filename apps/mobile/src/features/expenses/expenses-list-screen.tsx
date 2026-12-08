@@ -411,7 +411,14 @@ function ExpenseListRow({
   const title =
     item.supplierName ??
     item.supplierDocumentNumber ??
-    local({ cs: "Neúplný náklad", en: "Incomplete expense" });
+    local({
+      cs: "Neúplný náklad",
+      en: "Incomplete expense",
+      pl: "Niekompletny wydatek",
+      sk: "Neúplný náklad",
+      uk: "Неповна витрата",
+      vi: "Chi phí chưa đầy đủ",
+    });
   const subtitle = expenseSubtitle(item, locale);
   const amount =
     item.total !== null && item.currency !== null

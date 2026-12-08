@@ -3,8 +3,9 @@
  *
  * - RFC 4180 records: CRLF after every record (header included), a field is quoted when it
  *   holds the delimiter, a double quote, CR or LF, and quotes inside are doubled.
- * - Locale: `cs` uses the Czech convention spreadsheet software expects, `;` between fields
- *   and a decimal comma (`1234,50`); `en` uses `,` and a decimal point. Numbers carry no
+ * - Locale: decimal-comma locales (`cs`, `pl`, `sk`, `uk`, `vi`) use the convention their
+ *   spreadsheet software expects, `;` between fields and a decimal comma (`1234,50`); `en`
+ *   uses `,` and a decimal point. Numbers carry no
  *   thousands separator; money has exactly 2 decimals; dates are ISO `YYYY-MM-DD`.
  * - A UTF-8 byte order mark starts the file so spreadsheets detect the encoding.
  * - Text cells that a spreadsheet would run as a formula (leading `=`, `+`, `-`, `@`, tab or
@@ -12,7 +13,7 @@
  * - Output is deterministic: rows come in the report's own order, no timestamps.
  */
 
-import type { CurrencyCode, Locale } from "@kvitbit/domain/contract";
+import type { CurrencyCode, Locale, Localized } from "@kvitbit/domain/contract";
 import { MoneyMath } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -62,8 +63,19 @@ export interface CsvDialect {
   readonly decimal: "." | ",";
 }
 
-export const dialectFor = (locale: Locale): CsvDialect =>
-  locale === "cs" ? { delimiter: ";", decimal: "," } : { delimiter: ",", decimal: "." };
+const DECIMAL_COMMA: CsvDialect = { delimiter: ";", decimal: "," };
+const DECIMAL_POINT: CsvDialect = { delimiter: ",", decimal: "." };
+
+const DIALECTS: Localized<CsvDialect> = {
+  cs: DECIMAL_COMMA,
+  en: DECIMAL_POINT,
+  pl: DECIMAL_COMMA,
+  sk: DECIMAL_COMMA,
+  uk: DECIMAL_COMMA,
+  vi: DECIMAL_COMMA,
+};
+
+export const dialectFor = (locale: Locale): CsvDialect => DIALECTS[locale];
 
 /** Plain decimal notation (never exponent), `scale` decimals when given. */
 export const formatDecimal: {

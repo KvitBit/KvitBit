@@ -7,7 +7,7 @@
  * `UiError`; screens instantiate it with `UiError`.
  */
 
-import type { Locale } from "@kvitbit/domain/contract";
+import { byLocale, type Locale, type Localized } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Cause from "effect/Cause";
@@ -29,6 +29,16 @@ import { isMessageKey } from "../i18n";
 
 const DECIMAL_TEXT = /^-?\d+(?:[.,]\d+)?$/;
 const DECIMAL_SEPARATOR = /[.,]/;
+
+/** Decimal mark `DecimalText` encodes with; decoding accepts either. */
+const DECIMAL_MARK: Localized<"," | "."> = {
+  cs: ",",
+  en: ".",
+  pl: ",",
+  sk: ",",
+  uk: ",",
+  vi: ",",
+};
 
 /** Core paths joined with ".", e.g. "lines.2.unitPrice". */
 export type FieldPath = string;
@@ -437,7 +447,7 @@ export const DecimalText: {
             }),
           encode: (value) => {
             const plain = value.pipe(BigDecimal.normalize, BigDecimal.format);
-            return Effect.succeed(locale === "cs" ? Fn.pipe(plain, Str.replace(".", ",")) : plain);
+            return Effect.succeed(Str.replace(".", byLocale(locale, DECIMAL_MARK))(plain));
           },
         }),
       ),

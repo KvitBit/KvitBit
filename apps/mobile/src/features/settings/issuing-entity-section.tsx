@@ -216,7 +216,16 @@ function IssuingEntityForm({
         updateAddress={updateAddress}
       />
 
-      <Section title={local({ cs: "Kontaktní údaje", en: "Contact details" })}>
+      <Section
+        title={local({
+          cs: "Kontaktní údaje",
+          en: "Contact details",
+          pl: "Dane kontaktowe",
+          sk: "Kontaktné údaje",
+          uk: "Контактні дані",
+          vi: "Thông tin liên hệ",
+        })}
+      >
         <Card>
           <TextField
             label={t("common.field.email")}
@@ -379,6 +388,10 @@ function AresLookupFeedback({
           text={local({
             cs: `Subjekt byl v ARES ukončen dne ${terminatedOn}.`,
             en: `Entity was terminated in ARES on ${terminatedOn}.`,
+            pl: `Według ARES podmiot zakończył działalność ${terminatedOn}.`,
+            sk: `Podľa ARES subjekt zanikol dňa ${terminatedOn}.`,
+            uk: `Згідно з ARES, суб’єкт припинив діяльність ${terminatedOn}.`,
+            vi: `Theo ARES, chủ thể đã chấm dứt hoạt động vào ngày ${terminatedOn}.`,
           })}
         />
       )}
@@ -405,13 +418,26 @@ function AresDiffs({
         {local({
           cs: "Údaje jsou aktuální podle ARES.",
           en: "Details already match ARES.",
+          pl: "Dane są już zgodne z ARES.",
+          sk: "Údaje sú aktuálne podľa ARES.",
+          uk: "Дані вже відповідають ARES.",
+          vi: "Thông tin đã khớp với ARES.",
         })}
       </Text>
     );
   }
   return (
     <>
-      <Text variant="titleSmall">{local({ cs: "Změny z ARES", en: "Changes from ARES" })}</Text>
+      <Text variant="titleSmall">
+        {local({
+          cs: "Změny z ARES",
+          en: "Changes from ARES",
+          pl: "Zmiany z ARES",
+          sk: "Zmeny z ARES",
+          uk: "Зміни з ARES",
+          vi: "Thay đổi từ ARES",
+        })}
+      </Text>
       {Arr.map(diffs, (diff) => (
         <View key={diff.field} className="gap-0.5">
           <Text variant="labelSmall" color="onSurfaceVariant">
@@ -454,7 +480,14 @@ const diffFieldLabel = (
     case "country":
       return t("common.field.country");
     case "legalForm":
-      return local({ cs: "Právní forma", en: "Legal form" });
+      return local({
+        cs: "Právní forma",
+        en: "Legal form",
+        pl: "Forma prawna",
+        sk: "Právna forma",
+        uk: "Організаційно-правова форма",
+        vi: "Loại hình pháp lý",
+      });
     case "registerEntry":
       return t("settings.issuingEntity.registerEntry");
   }
@@ -491,6 +524,10 @@ function useAresLookup(
       local({
         cs: "Údaje z ARES připraveny k uložení.",
         en: "ARES details applied. Save to persist.",
+        pl: "Dane z ARES są gotowe do zapisania.",
+        sk: "Údaje z ARES sú pripravené na uloženie.",
+        uk: "Дані з ARES готові до збереження.",
+        vi: "Đã điền thông tin từ ARES. Hãy lưu để áp dụng.",
       }),
     );
   };

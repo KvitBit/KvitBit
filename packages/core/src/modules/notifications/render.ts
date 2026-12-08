@@ -3,6 +3,7 @@ import {
   type AlertParams,
   decodeAlertParams,
   type Locale,
+  type Localized,
   type UnknownAlertParams,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -13,41 +14,101 @@ export interface RenderedAlert {
   readonly html: string;
 }
 
-type Lines = { readonly [L in Locale]: string };
+type Lines = Localized<string>;
+
+const deliveryFailed = (number: string): Lines => ({
+  cs: `Doklad ${number} se nepodařilo odeslat.`,
+  en: `Document ${number} could not be sent.`,
+  pl: `Nie udało się wysłać dokumentu ${number}.`,
+  sk: `Doklad ${number} sa nepodarilo odoslať.`,
+  uk: `Не вдалося надіслати документ ${number}.`,
+  vi: `Không thể gửi chứng từ ${number}.`,
+});
+
+const serverUnstable = (server: string): Lines => ({
+  cs: `Adresář ${server} je opakovaně nedostupný.`,
+  en: `Address book ${server} keeps failing to respond.`,
+  pl: `Książka adresowa ${server} wielokrotnie nie odpowiada.`,
+  sk: `Adresár ${server} je opakovane nedostupný.`,
+  uk: `Адресна книга ${server} неодноразово не відповідає.`,
+  vi: `Sổ địa chỉ ${server} liên tục không phản hồi.`,
+});
+
+const serverDamaged = (server: string): Lines => ({
+  cs: `Adresář ${server} je mimo provoz; navázaná opakovaná fakturace byla pozastavena.`,
+  en: `Address book ${server} is down; recurring invoices that use it were paused.`,
+  pl: `Książka adresowa ${server} nie działa; powiązane faktury cykliczne zostały wstrzymane.`,
+  sk: `Adresár ${server} je mimo prevádzky; naviazaná opakovaná fakturácia bola pozastavená.`,
+  uk: `Адресна книга ${server} не працює; пов’язані регулярні рахунки призупинено.`,
+  vi: `Sổ địa chỉ ${server} không hoạt động; các hóa đơn định kỳ liên quan đã bị tạm dừng.`,
+});
+
+const RECURRING_FAILED: Lines = {
+  cs: "Opakovaná fakturace byla pozastavena.",
+  en: "A recurring invoice was paused.",
+  pl: "Faktura cykliczna została wstrzymana.",
+  sk: "Opakovaná fakturácia bola pozastavená.",
+  uk: "Регулярне виставлення рахунків призупинено.",
+  vi: "Hóa đơn định kỳ đã bị tạm dừng.",
+};
+
+const EXPORT_FAILED: Lines = {
+  cs: "Export dat se nezdařil.",
+  en: "Your data export failed.",
+  pl: "Eksport danych nie powiódł się.",
+  sk: "Export údajov zlyhal.",
+  uk: "Не вдалося експортувати дані.",
+  vi: "Xuất dữ liệu không thành công.",
+};
+
+const MEMBER_JOINED: Lines = {
+  cs: "Do pracovního prostoru se připojil nový člen.",
+  en: "A new member joined the workspace.",
+  pl: "Do obszaru roboczego dołączył nowy członek.",
+  sk: "Do pracovného priestoru sa pripojil nový člen.",
+  uk: "До робочого простору приєднався новий учасник.",
+  vi: "Một thành viên mới đã tham gia không gian làm việc.",
+};
+
+const API_KEY_CREATED: Lines = {
+  cs: "Byl vytvořen nový API klíč.",
+  en: "A new API key was created.",
+  pl: "Utworzono nowy klucz API.",
+  sk: "Bol vytvorený nový API kľúč.",
+  uk: "Створено новий ключ API.",
+  vi: "Một khóa API mới đã được tạo.",
+};
+
+const GENERIC_ALERT: Lines = {
+  cs: "Nové upozornění v Kvitbitu.",
+  en: "New alert in Kvitbit.",
+  pl: "Nowe powiadomienie w Kvitbit.",
+  sk: "Nové upozornenie v Kvitbite.",
+  uk: "Нове сповіщення в Kvitbit.",
+  vi: "Có cảnh báo mới trong Kvitbit.",
+};
 
 const describe = (p: AlertParams | UnknownAlertParams): Lines => {
   switch (p.topic) {
     case "document.delivery_failed":
       if (p.version === "unknown") break;
-      return {
-        cs: `Doklad ${"documentNumber" in p ? (p.documentNumber ?? "") : ""} se nepodařilo odeslat.`,
-        en: `Document ${"documentNumber" in p ? (p.documentNumber ?? "") : ""} could not be sent.`,
-      };
+      return deliveryFailed("documentNumber" in p ? (p.documentNumber ?? "") : "");
     case "recurring.failed":
-      return { cs: "Opakovaná fakturace byla pozastavena.", en: "A recurring invoice was paused." };
+      return RECURRING_FAILED;
     case "export.failed":
-      return { cs: "Export dat se nezdařil.", en: "Your data export failed." };
+      return EXPORT_FAILED;
     case "member.joined":
-      return {
-        cs: "Do pracovního prostoru se připojil nový člen.",
-        en: "A new member joined the workspace.",
-      };
+      return MEMBER_JOINED;
     case "workspace.api_key_created":
-      return { cs: "Byl vytvořen nový API klíč.", en: "A new API key was created." };
+      return API_KEY_CREATED;
     case "carddav.server_unstable":
       if (p.version === "unknown" || !("serverName" in p)) break;
-      return {
-        cs: `Adresář ${p.serverName} je opakovaně nedostupný.`,
-        en: `Address book ${p.serverName} keeps failing to respond.`,
-      };
+      return serverUnstable(p.serverName);
     case "carddav.server_damaged":
       if (p.version === "unknown" || !("serverName" in p)) break;
-      return {
-        cs: `Adresář ${p.serverName} je mimo provoz; navázaná opakovaná fakturace byla pozastavena.`,
-        en: `Address book ${p.serverName} is down; recurring invoices that use it were paused.`,
-      };
+      return serverDamaged(p.serverName);
   }
-  return { cs: "Nové upozornění v Kvitbitu.", en: "New alert in Kvitbit." };
+  return GENERIC_ALERT;
 };
 
 const ESCAPE = new Map([
@@ -81,9 +142,20 @@ export interface RenderedPush {
 const DELIVERY_FAILED_PUSH: Lines = {
   cs: "Doklad se nepodařilo odeslat.",
   en: "A document could not be sent.",
+  pl: "Nie udało się wysłać dokumentu.",
+  sk: "Doklad sa nepodarilo odoslať.",
+  uk: "Не вдалося надіслати документ.",
+  vi: "Không thể gửi chứng từ.",
 };
 
-const WARNING_TITLE: Lines = { cs: "Kvitbit: vyžaduje pozornost", en: "Kvitbit: needs attention" };
+const WARNING_TITLE: Lines = {
+  cs: "Kvitbit: vyžaduje pozornost",
+  en: "Kvitbit: needs attention",
+  pl: "Kvitbit: wymaga uwagi",
+  sk: "Kvitbit: vyžaduje pozornosť",
+  uk: "Kvitbit: потребує уваги",
+  vi: "Kvitbit: cần chú ý",
+};
 
 /**
  * The PII-free push text (ADR-0010): a fixed line per topic and severity. It never reads the
@@ -105,8 +177,22 @@ export const renderPush = (input: {
 export type RenderedDigest = RenderedAlert;
 
 const DIGEST_SUBJECT = {
-  daily: { cs: "Kvitbit: denní souhrn upozornění", en: "Kvitbit: daily alert digest" },
-  weekly: { cs: "Kvitbit: týdenní souhrn upozornění", en: "Kvitbit: weekly alert digest" },
+  daily: {
+    cs: "Kvitbit: denní souhrn upozornění",
+    en: "Kvitbit: daily alert digest",
+    pl: "Kvitbit: dzienne podsumowanie powiadomień",
+    sk: "Kvitbit: denný súhrn upozornení",
+    uk: "Kvitbit: щоденний підсумок сповіщень",
+    vi: "Kvitbit: tóm tắt cảnh báo hằng ngày",
+  },
+  weekly: {
+    cs: "Kvitbit: týdenní souhrn upozornění",
+    en: "Kvitbit: weekly alert digest",
+    pl: "Kvitbit: tygodniowe podsumowanie powiadomień",
+    sk: "Kvitbit: týždenný súhrn upozornení",
+    uk: "Kvitbit: щотижневий підсумок сповіщень",
+    vi: "Kvitbit: tóm tắt cảnh báo hằng tuần",
+  },
 } satisfies { readonly [K in "daily" | "weekly"]: Lines };
 
 /** The digest email (ADR-0011): one line per notification, oldest first, in `locale`. */

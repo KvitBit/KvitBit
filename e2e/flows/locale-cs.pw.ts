@@ -28,6 +28,21 @@ const lane = "locale-cs";
 const draftWatermarkPattern = /NÁVRH/;
 const englishWatermarkPattern = /DRAFT/;
 const invoiceNumberPattern = /^\d{4}-\d{4}$/;
+
+/**
+ * Every UI language, in the switcher's order, with a browser tag that should negotiate it and
+ * the native name the switcher shows. Mirrors `LOCALES` in @kvitbit/domain; the switcher test
+ * fails when the app offers a language this list lacks.
+ */
+const UI_LOCALES = [
+  { locale: "cs", tag: "cs-CZ", name: "Čeština" },
+  { locale: "en", tag: "en-GB", name: "English" },
+  { locale: "pl", tag: "pl-PL", name: "Polski" },
+  { locale: "sk", tag: "sk-SK", name: "Slovenčina" },
+  { locale: "uk", tag: "uk-UA", name: "Українська" },
+  { locale: "vi", tag: "vi-VN", name: "Tiếng Việt" },
+] as const;
+type UiLocale = (typeof UI_LOCALES)[number]["locale"];
 // Section titles print uppercased by CSS; field labels keep their case.
 const czechPdfLabels = [
   "FAKTURA – DAŇOVÝ DOKLAD",
@@ -100,7 +115,7 @@ const expectCzechRoot = async (page: Page) => {
 };
 
 /** Switches the top-bar `#kb-locale` and checks the cookie it writes. */
-const switchLocale = async ({ page, ctx }: Pick<Session, "page" | "ctx">, locale: "cs" | "en") => {
+const switchLocale = async ({ page, ctx }: Pick<Session, "page" | "ctx">, locale: UiLocale) => {
   await selectUiOption(page.locator("#kb-locale"), locale);
   await expect.poll(() => prefsCookie(ctx)).toContain(`"locale":"${locale}"`);
 };
@@ -310,6 +325,51 @@ test.describe("Czech locale pass", () => {
         await expect(page.locator("html")).toHaveAttribute("lang", "cs");
       } finally {
         await ctx.close();
+      }
+    });
+  });
+});
+
+test.describe("Every locale", () => {
+  for (const { locale, tag } of UI_LOCALES) {
+    test(`a ${tag} browser gets the signed-out landing page in ${locale}`, async ({ browser }) => {
+      const ctx = await browser.newContext({ baseURL: env.baseUrl, locale: tag });
+      const page = await ctx.newPage();
+
+      try {
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await expect(page.locator('[data-slot="landing-hero"]')).toBeVisible();
+        await expect(page.locator("html")).toHaveAttribute("lang", locale);
+        await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+      } finally {
+        await ctx.close();
+      }
+    });
+  }
+
+  test("#kb-locale offers every language and kb_prefs keeps each choice across reloads", async ({
+    browser,
+  }) => {
+    await withSession(browser, "every-locale", "en-US", async (session) => {
+      const { page, ws } = session;
+      await page.goto(`/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
+
+      await test.step("the switcher lists each language by its native name", async () => {
+        const select = page.locator("#kb-locale");
+        await page.evaluate(() => customElements.whenDefined("ui-select"));
+        await select.locator("ui-select-trigger button").click();
+        await expect(select.locator("ui-select-item")).toHaveText(UI_LOCALES.map((l) => l.name));
+        await page.keyboard.press("Escape");
+      });
+
+      for (const { locale } of UI_LOCALES) {
+        await test.step(`switching to ${locale} relabels the page and survives a reload`, async () => {
+          await switchLocale(session, locale);
+          await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await expect(page.locator("html")).toHaveAttribute("lang", locale);
+          await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+        });
       }
     });
   });

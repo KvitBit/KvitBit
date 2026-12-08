@@ -73,7 +73,14 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
             <>
               <Button
                 kind="outlined"
-                label={local({ cs: "Zkontrolovat doklady", en: "Review documents" })}
+                label={local({
+                  cs: "Zkontrolovat doklady",
+                  en: "Review documents",
+                  pl: "Sprawdź dokumenty",
+                  sk: "Skontrolovať doklady",
+                  uk: "Перевірити документи",
+                  vi: "Kiểm tra chứng từ",
+                })}
                 testID="template-import-review-documents"
                 disabled={restarting}
                 onPress={() =>
@@ -81,7 +88,14 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
                 }
               />
               <Button
-                label={local({ cs: "Zahájit nový import", en: "Start new import" })}
+                label={local({
+                  cs: "Zahájit nový import",
+                  en: "Start new import",
+                  pl: "Rozpocznij nowy import",
+                  sk: "Spustiť nový import",
+                  uk: "Почати новий імпорт",
+                  vi: "Bắt đầu lần nhập mới",
+                })}
                 testID="template-import-start-new"
                 busy={restarting}
                 onPress={() => startNewImport()}
@@ -119,7 +133,14 @@ function useTemplateImportRestart({
   const startNewImport = Effect.fn("startNewImport")(function* () {
     if (requestOwner === null || restarting === true) return;
     setRestarting(true);
-    const label = local({ cs: "Zahájit nový import", en: "Start new import" });
+    const label = local({
+      cs: "Zahájit nový import",
+      en: "Start new import",
+      pl: "Rozpocznij nowy import",
+      sk: "Spustiť nový import",
+      uk: "Почати новий імпорт",
+      vi: "Bắt đầu lần nhập mới",
+    });
     yield* Effect.gen(function* () {
       const confirmed = yield* fromMobilePromise(() =>
         overlay.confirm({
@@ -127,6 +148,10 @@ function useTemplateImportRestart({
           body: local({
             cs: "Zkontrolujte, zda už předchozí import nevytvořil koncept. Pokračováním vytvoříte nový koncept.",
             en: "Check whether the earlier import already created a draft. Continuing will start a new draft.",
+            pl: "Sprawdź, czy poprzedni import nie utworzył już wersji roboczej. Jeśli przejdziesz dalej, powstanie nowa wersja robocza.",
+            sk: "Skontrolujte, či predchádzajúci import už nevytvoril koncept. Pokračovaním vytvoríte nový koncept.",
+            uk: "Перевірте, чи попередній імпорт уже не створив чернетку. Якщо продовжите, буде створено нову чернетку.",
+            vi: "Hãy kiểm tra xem lần nhập trước đã tạo bản nháp chưa. Nếu tiếp tục, một bản nháp mới sẽ được tạo.",
           }),
           confirmLabel: label,
           cancelLabel: t("common.action.cancel"),

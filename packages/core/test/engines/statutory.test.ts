@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { VatTreatment } from "@kvitbit/domain/contract";
+import type { DocumentKind, VatTreatment } from "@kvitbit/domain/contract";
+import { LOCALES, TRADE_REGISTER_ENTRY } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import { StatutoryText } from "../../src/engines";
 
@@ -99,5 +100,83 @@ describe("StatutoryText.notes", () => {
         language: "cs",
       }),
     ).toEqual([["commercial_register", "Fyzická osoba zapsaná v živnostenském rejstříku."]]);
+  });
+});
+
+describe("StatutoryText in every Locale", () => {
+  const KINDS: ReadonlyArray<DocumentKind> = [
+    "invoice",
+    "proforma",
+    "payment_tax_document",
+    "credit_note",
+  ];
+  const NEW_LOCALES = ["pl", "sk", "uk", "vi"] as const;
+
+  test.each([
+    ["invoice", true, "pl", "Faktura – dokument podatkowy"],
+    ["invoice", false, "sk", "Faktúra"],
+    ["proforma", true, "uk", "Рахунок-проформа"],
+    ["payment_tax_document", true, "vi", "Chứng từ thuế cho khoản thanh toán đã nhận"],
+    ["payment_tax_document", true, "pl", "Faktura zaliczkowa"],
+    ["credit_note", true, "pl", "Faktura korygująca"],
+    ["credit_note", true, "sk", "Opravný daňový doklad"],
+  ] as const)("%s (tax %s) in %s: %s", (kind, taxDocument, language, expected) => {
+    expect(StatutoryText.title({ kind, regime: "vat_payer", taxDocument, language })).toBe(
+      expected,
+    );
+  });
+
+  test("new locales never fall back to the English title", () => {
+    for (const kind of KINDS) {
+      for (const taxDocument of [true, false]) {
+        const en = StatutoryText.title({ kind, regime: "vat_payer", taxDocument, language: "en" });
+        for (const language of NEW_LOCALES) {
+          const text = StatutoryText.title({ kind, regime: "vat_payer", taxDocument, language });
+          expect(text.length).toBeGreaterThan(0);
+          expect(text).not.toBe(en);
+        }
+      }
+    }
+  });
+
+  test("every note code has its own line per Locale, never the English one", () => {
+    const all = (language: (typeof LOCALES)[number]) => [
+      ...notes({ kind: "proforma", regime: "non_vat_payer", language }),
+      ...notes({
+        regime: "identified_person",
+        treatments: new Set(["outside_scope", "reverse_charge", "exempt_intra_eu_goods"]),
+        language,
+      }),
+    ];
+    const en = all("en");
+    expect(EffectArray.map(en, ([code]) => code)).toEqual([
+      "proforma_not_tax_document",
+      "not_vat_payer",
+      "identified_person",
+      "reverse_charge",
+      "exempt_intra_eu_goods",
+    ]);
+    for (const language of NEW_LOCALES) {
+      const lines = all(language);
+      expect(EffectArray.map(lines, ([code]) => code)).toEqual(
+        EffectArray.map(en, ([code]) => code),
+      );
+      EffectArray.forEach(lines, ([, text], i) => {
+        expect(text).not.toBe("");
+        expect(text).not.toBe(en[i]?.[1]);
+      });
+    }
+    expect(all("pl")[3]).toEqual(["reverse_charge", "Odwrotne obciążenie"]);
+    expect(all("sk")[3]).toEqual(["reverse_charge", "Prenesenie daňovej povinnosti"]);
+  });
+
+  test("the standard §435 line is localized from any Locale's wording to any other", () => {
+    for (const from of LOCALES) {
+      for (const language of LOCALES) {
+        expect(notes({ issuerRegisterEntry: TRADE_REGISTER_ENTRY[from], language })).toEqual([
+          ["commercial_register", TRADE_REGISTER_ENTRY[language]],
+        ]);
+      }
+    }
   });
 });

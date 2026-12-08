@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { enums as en } from "../en/enums";
 
 export const enums = {
@@ -101,6 +101,10 @@ export const enums = {
 
   "enum.locale.cs": "Čeština",
   "enum.locale.en": "English",
+  "enum.locale.pl": "Polski",
+  "enum.locale.sk": "Slovenčina",
+  "enum.locale.uk": "Українська",
+  "enum.locale.vi": "Tiếng Việt",
 
   "enum.reportKind.revenue": "Tržby",
   "enum.reportKind.vat_summary": "Přehled DPH",
@@ -304,4 +308,4 @@ export const enums = {
   "enum.badge.unpaid": "Neuhrazeno",
   "enum.badge.bounced": "E-mail se vrátil",
   "enum.badge.archived": "Archivováno",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

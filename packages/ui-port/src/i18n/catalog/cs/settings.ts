@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { settings as en } from "../en/settings";
 
 export const settings = {
@@ -243,4 +243,4 @@ export const settings = {
     "Jste jediným vlastníkem prostoru {workspace}. Nejprve předejte vlastnictví nebo jej uzavřete.",
   "account.danger.confirm": "Pro smazání účtu napište svou e-mailovou adresu {email}",
   "account.danger.submit": "Smazat můj účet",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

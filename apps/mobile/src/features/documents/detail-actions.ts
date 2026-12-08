@@ -121,6 +121,10 @@ const handleIssue = Effect.fn("handleIssue")(function* (
         local({
           cs: "Doklad byl vystaven, ale nastavení šablony se na tomto zařízení nepodařilo uložit.",
           en: "The document was issued, but its template settings could not be saved on this device.",
+          pl: "Dokument został wystawiony, ale nie udało się zapisać ustawień szablonu na tym urządzeniu.",
+          sk: "Doklad bol vystavený, ale nastavenia šablóny sa na tomto zariadení nepodarilo uložiť.",
+          uk: "Документ виставлено, але налаштування шаблону не вдалося зберегти на цьому пристрої.",
+          vi: "Chứng từ đã được phát hành, nhưng không thể lưu cài đặt mẫu trên thiết bị này.",
         }),
       );
       return;
@@ -337,7 +341,7 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
       title: t("documents.settlement.issueFinal"),
       body: `${t("documents.settlement.deductionPreview", {
         amount: formatMoney(locale, doc.totals.gross),
-      })}\n${local({ cs: "K úhradě", en: "Amount due" })}: ${formatMoney(
+      })}\n${local({ cs: "K úhradě", en: "Amount due", pl: "Pozostało do zapłaty", sk: "Zostáva uhradiť", uk: "Залишок до сплати", vi: "Số tiền còn phải trả" })}: ${formatMoney(
         locale,
         preview.value.totals.gross,
       )}`,
@@ -634,7 +638,14 @@ const handleCopyShareLink = Effect.fn("handleCopyShareLink")(function* (
   overlay.toast(
     copied
       ? t("common.toast.linkCopied")
-      : local({ cs: "Odkaz se nepodařilo zkopírovat.", en: "Could not copy link." }),
+      : local({
+          cs: "Odkaz se nepodařilo zkopírovat.",
+          en: "Could not copy link.",
+          pl: "Nie udało się skopiować linku.",
+          sk: "Odkaz sa nepodarilo skopírovať.",
+          uk: "Не вдалося скопіювати посилання.",
+          vi: "Không thể sao chép liên kết.",
+        }),
   );
 }, runFeatureEffect);
 

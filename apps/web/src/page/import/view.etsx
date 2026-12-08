@@ -8,6 +8,7 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import { copy as copyTable } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -236,13 +237,51 @@ const done = (
   );
 };
 
+const tSteps = copyTable({
+  cs: {
+    stepCurrentApp: "Původní aplikace",
+    stepExport: "Export a nahrání",
+    stepPreview: "Náhled",
+    stepImport: "Import",
+  },
+  en: {
+    stepCurrentApp: "Current app",
+    stepExport: "Export and upload",
+    stepPreview: "Preview",
+    stepImport: "Import",
+  },
+  pl: {
+    stepCurrentApp: "Obecna aplikacja",
+    stepExport: "Eksport i przesłanie",
+    stepPreview: "Podgląd",
+    stepImport: "Import",
+  },
+  sk: {
+    stepCurrentApp: "Pôvodná aplikácia",
+    stepExport: "Export a nahratie",
+    stepPreview: "Náhľad",
+    stepImport: "Import",
+  },
+  uk: {
+    stepCurrentApp: "Поточний застосунок",
+    stepExport: "Експорт і вивантаження",
+    stepPreview: "Попередній перегляд",
+    stepImport: "Імпорт",
+  },
+  vi: {
+    stepCurrentApp: "Ứng dụng hiện tại",
+    stepExport: "Xuất và tải lên",
+    stepPreview: "Xem trước",
+    stepImport: "Nhập",
+  },
+});
+
+const STEP_KEYS = ["stepCurrentApp", "stepExport", "stepPreview", "stepImport"] as const;
+
 const stepOf = { Choose: 0, Upload: 1, Lossy: 1, Preview: 2, Running: 3, Done: 3 } as const;
 
 const stepper = (state: Wizard, copy: Copy, locale: PageContext["locale"]): Markup => {
-  const steps =
-    locale === "cs"
-      ? ["Původní aplikace", "Export a nahrání", "Náhled", "Import"]
-      : ["Current app", "Export and upload", "Preview", "Import"];
+  const steps = Arr.map(STEP_KEYS, (key) => tSteps(locale, key));
   const active = stepOf[state._tag];
   return (
     <ol aria-label={copy.title} class="grid grid-cols-4 gap-2 text-sm text-on-surface-variant">

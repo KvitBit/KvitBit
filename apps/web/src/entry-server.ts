@@ -1,11 +1,11 @@
 import { Router } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
+import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { RunApi } from "./app/commands";
 import type { InitialPageData } from "./app/initial-data";
 import { LAST_WORKSPACE_COOKIE } from "./app/last-workspace";
@@ -44,16 +44,6 @@ export interface SsrRenderResult {
 
 const encodeBootstrap = Schema.encodeEffect(BootstrapJson(Schema.Unknown));
 
-const localeFromAcceptLanguage = (header: string | undefined): Locale => {
-  if (header === undefined || header === "") return "cs";
-  for (const part of Str.split(header, ",")) {
-    const tag = Str.toLowerCase(Str.trim(Str.split(part, ";")[0] ?? ""));
-    if (Str.startsWith("en")(tag)) return "en";
-    if (Str.startsWith("cs")(tag) || Str.startsWith("sk")(tag)) return "cs";
-  }
-  return "cs";
-};
-
 const prefsFromHeaders = (
   cookieHeader: string | undefined,
   acceptLanguage: string | undefined,
@@ -61,7 +51,7 @@ const prefsFromHeaders = (
   const fromCookie =
     cookieHeader === undefined ? undefined : readCookie(cookieHeader, PREFS_COOKIE);
   return Option.getOrElse(parsePrefs(fromCookie), () =>
-    defaultPrefs(localeFromAcceptLanguage(acceptLanguage)),
+    defaultPrefs(I18n.localeFromAcceptLanguage(acceptLanguage)),
   );
 };
 

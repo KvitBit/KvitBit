@@ -130,7 +130,14 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
         <Text variant="headlineSmall" className="flex-1">
           {detail.supplier?.name ??
             detail.supplierDocumentNumber ??
-            local({ cs: "Neúplný náklad", en: "Incomplete expense" })}
+            local({
+              cs: "Neúplný náklad",
+              en: "Incomplete expense",
+              pl: "Niekompletny wydatek",
+              sk: "Neúplný náklad",
+              uk: "Неповна витрата",
+              vi: "Chi phí chưa đầy đủ",
+            })}
         </Text>
         <Badge
           label={t(`enum.expenseStatus.${detail.status}`)}
@@ -151,7 +158,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
           tone={settlementTone(detail.payment.settlement)}
         />
         <Badge
-          label={`${local({ cs: "Odpočet DPH", en: "Deductible" })}: ${deductibilityPercent(detail.deductibility)} %`}
+          label={`${local({ cs: "Odpočet DPH", en: "Deductible", pl: "Odliczenie VAT", sk: "Odpočet DPH", uk: "Податковий кредит з ПДВ", vi: "Khấu trừ thuế GTGT" })}: ${deductibilityPercent(detail.deductibility)} %`}
           tone="neutral"
         />
       </View>

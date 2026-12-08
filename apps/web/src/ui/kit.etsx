@@ -332,6 +332,8 @@ export const TextArea = (o: FieldOptions): Markup => (
 interface SelectEntry {
   readonly value: string;
   readonly label: string;
+  /** BCP 47 tag when the label is in another language than the page, e.g. a language name. */
+  readonly lang?: string;
 }
 
 interface SelectOptions {
@@ -375,7 +377,7 @@ export const Select = (o: SelectOptions): Markup => {
         value={itemValue}
         label={option.label}
       >
-        <UiSelectItemText>{option.label}</UiSelectItemText>
+        <UiSelectItemText lang={option.lang}>{option.label}</UiSelectItemText>
         <UiSelectItemIndicator class="inline-flex flex-none text-primary">
           <Icon name="check" size={14} />
         </UiSelectItemIndicator>

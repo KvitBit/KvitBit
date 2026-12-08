@@ -29,6 +29,7 @@ import {
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
+  byLocale,
   CurrencyCode,
   type DocumentView,
   type ImageRef,
@@ -62,6 +63,7 @@ import {
   resolveVariableSymbol,
 } from "../projections/documents";
 import { PdfWiringConfigSchema } from "./config";
+import { REPORT_COPY, SAMPLE_COPY } from "./pdfCopy";
 
 const DEFAULT_ACCENT = "#18181B";
 const MAX_PDF_CACHE_BYTES = 25 * 1024 * 1024;
@@ -348,7 +350,7 @@ const brandingPreviewToRenderModel = (
     readonly stamp?: RenderImage | null | undefined;
   },
 ): DocumentRenderModel => {
-  const isCs = input.language === "cs";
+  const sample = byLocale(input.language, SAMPLE_COPY);
   const unitPrice = BigDecimal.fromStringUnsafe("10000");
   const qty = BigDecimal.fromStringUnsafe("1");
   const rate = BigDecimal.fromStringUnsafe("21");
@@ -373,10 +375,8 @@ const brandingPreviewToRenderModel = (
       phone: input.issuingEntity.phone,
     },
     customer: {
-      name: isCs ? "Ukázkový odběratel s.r.o." : "Sample Customer Ltd.",
-      addressLines: isCs
-        ? ["Křižíkova 185/35", "186 00 Praha 8", "CZ"]
-        : ["123 Sample Street", "110 00 Prague", "CZ"],
+      name: sample.customerName,
+      addressLines: sample.customerAddress,
       companyId: "12345678",
       vatId: "CZ12345678",
     },
@@ -397,9 +397,9 @@ const brandingPreviewToRenderModel = (
     reference: null,
     lines: [
       {
-        description: isCs ? "Konzultační služby (ukázka)" : "Consulting services (sample)",
+        description: sample.lineDescription,
         quantity: qty,
-        unit: isCs ? "ks" : "pcs",
+        unit: sample.unit,
         unitPrice,
         treatment: "standard",
         ratePercent: rate,
@@ -441,7 +441,7 @@ const reportPdfInputToRenderModel = (
   generatedAtIso: string,
   context?: ReportRenderContext,
 ): ReportRenderModel => {
-  const isCs = input.locale === "cs";
+  const copy = byLocale(input.locale, REPORT_COPY);
   const view = input.view;
   const periodLabel = `${view.period.from} – ${view.period.to}`;
   const base = {
@@ -461,19 +461,19 @@ const reportPdfInputToRenderModel = (
     case "revenue":
       return {
         ...base,
-        title: isCs ? "Přehled výnosů" : "Revenue report",
+        title: copy.revenueTitle,
         kpis: [
-          { label: isCs ? "Základ" : "Net", value: view.totals.net },
-          { label: isCs ? "DPH" : "VAT", value: view.totals.vat },
-          { label: isCs ? "Celkem" : "Gross", value: view.totals.gross, emphasis: true },
+          { label: copy.net, value: view.totals.net },
+          { label: copy.vat, value: view.totals.vat },
+          { label: copy.gross, value: view.totals.gross, emphasis: true },
         ],
         table: {
           columns: [
-            { label: isCs ? "Skupina" : "Group", align: "left" },
-            { label: isCs ? "Počet" : "Count", align: "right" },
-            { label: isCs ? "Základ" : "Net", align: "right" },
-            { label: isCs ? "DPH" : "VAT", align: "right" },
-            { label: isCs ? "Celkem" : "Gross", align: "right" },
+            { label: copy.group, align: "left" },
+            { label: copy.count, align: "right" },
+            { label: copy.net, align: "right" },
+            { label: copy.vat, align: "right" },
+            { label: copy.gross, align: "right" },
           ],
           rows: Arr.map(view.rows, (r) => ({
             cells: [
@@ -485,25 +485,25 @@ const reportPdfInputToRenderModel = (
             ] satisfies ReadonlyArray<ReportCell>,
           })),
         },
-        total: { label: isCs ? "Celkem" : "Total", value: view.totals.gross },
+        total: { label: copy.total, value: view.totals.gross },
       };
 
     case "expenses":
       return {
         ...base,
-        title: isCs ? "Přehled nákladů" : "Expenses report",
+        title: copy.expensesTitle,
         kpis: [
-          { label: isCs ? "Základ" : "Net", value: view.totals.net },
-          { label: isCs ? "DPH" : "VAT", value: view.totals.vat },
-          { label: isCs ? "Celkem" : "Gross", value: view.totals.gross, emphasis: true },
+          { label: copy.net, value: view.totals.net },
+          { label: copy.vat, value: view.totals.vat },
+          { label: copy.gross, value: view.totals.gross, emphasis: true },
         ],
         table: {
           columns: [
-            { label: isCs ? "Skupina" : "Group", align: "left" },
-            { label: isCs ? "Počet" : "Count", align: "right" },
-            { label: isCs ? "Základ" : "Net", align: "right" },
-            { label: isCs ? "DPH" : "VAT", align: "right" },
-            { label: isCs ? "Celkem" : "Gross", align: "right" },
+            { label: copy.group, align: "left" },
+            { label: copy.count, align: "right" },
+            { label: copy.net, align: "right" },
+            { label: copy.vat, align: "right" },
+            { label: copy.gross, align: "right" },
           ],
           rows: Arr.map(view.rows, (r) => ({
             cells: [
@@ -515,24 +515,24 @@ const reportPdfInputToRenderModel = (
             ] satisfies ReadonlyArray<ReportCell>,
           })),
         },
-        total: { label: isCs ? "Celkem" : "Total", value: view.totals.gross },
+        total: { label: copy.total, value: view.totals.gross },
       };
 
     case "profit":
       return {
         ...base,
-        title: isCs ? "Výsledovka" : "Profit report",
+        title: copy.profitTitle,
         kpis: [
-          { label: isCs ? "Výnosy" : "Revenue", value: view.totals.revenue },
-          { label: isCs ? "Náklady" : "Expenses", value: view.totals.expenses },
-          { label: isCs ? "Zisk" : "Profit", value: view.totals.profit, emphasis: true },
+          { label: copy.revenue, value: view.totals.revenue },
+          { label: copy.expenses, value: view.totals.expenses },
+          { label: copy.profit, value: view.totals.profit, emphasis: true },
         ],
         table: {
           columns: [
-            { label: isCs ? "Měsíc" : "Month", align: "left" },
-            { label: isCs ? "Výnosy" : "Revenue", align: "right" },
-            { label: isCs ? "Náklady" : "Expenses", align: "right" },
-            { label: isCs ? "Zisk" : "Profit", align: "right" },
+            { label: copy.month, align: "left" },
+            { label: copy.revenue, align: "right" },
+            { label: copy.expenses, align: "right" },
+            { label: copy.profit, align: "right" },
           ],
           rows: Arr.map(view.rows, (r) => ({
             cells: [
@@ -543,24 +543,24 @@ const reportPdfInputToRenderModel = (
             ] satisfies ReadonlyArray<ReportCell>,
           })),
         },
-        total: { label: isCs ? "Zisk celkem" : "Total profit", value: view.totals.profit },
+        total: { label: copy.totalProfit, value: view.totals.profit },
       };
 
     case "cashflow":
       return {
         ...base,
-        title: isCs ? "Cashflow" : "Cashflow report",
+        title: copy.cashflowTitle,
         kpis: [
-          { label: isCs ? "Příjmy" : "Inflow", value: view.totals.in },
-          { label: isCs ? "Výdaje" : "Outflow", value: view.totals.out },
-          { label: isCs ? "Čistý tok" : "Net", value: view.totals.net, emphasis: true },
+          { label: copy.inflow, value: view.totals.in },
+          { label: copy.outflow, value: view.totals.out },
+          { label: copy.netFlow, value: view.totals.net, emphasis: true },
         ],
         table: {
           columns: [
-            { label: isCs ? "Období" : "Period", align: "left" },
-            { label: isCs ? "Příjmy" : "Inflow", align: "right" },
-            { label: isCs ? "Výdaje" : "Outflow", align: "right" },
-            { label: isCs ? "Čistý tok" : "Net", align: "right" },
+            { label: copy.period, align: "left" },
+            { label: copy.inflow, align: "right" },
+            { label: copy.outflow, align: "right" },
+            { label: copy.netFlow, align: "right" },
           ],
           rows: Arr.map(view.points, (p) => ({
             cells: [
@@ -571,66 +571,66 @@ const reportPdfInputToRenderModel = (
             ] satisfies ReadonlyArray<ReportCell>,
           })),
         },
-        total: { label: isCs ? "Čistý tok celkem" : "Total net", value: view.totals.net },
+        total: { label: copy.totalNetFlow, value: view.totals.net },
       };
 
     case "receivables":
       return {
         ...base,
-        title: isCs ? "Pohledávky" : "Receivables aging",
+        title: copy.receivablesTitle,
         kpis: [
-          { label: isCs ? "Celkem" : "Total", value: view.total, emphasis: true },
-          { label: isCs ? "Po splatnosti" : "Overdue", value: view.overdue.total },
+          { label: copy.total, value: view.total, emphasis: true },
+          { label: copy.overdue, value: view.overdue.total },
         ],
         table: {
           columns: [
-            { label: isCs ? "Pásmo" : "Bucket", align: "left" },
-            { label: isCs ? "Počet" : "Count", align: "right" },
-            { label: isCs ? "Částka" : "Amount", align: "right" },
+            { label: copy.bucket, align: "left" },
+            { label: copy.count, align: "right" },
+            { label: copy.amount, align: "right" },
           ],
           rows: Arr.map(view.buckets, (b) => ({
             cells: [
-              { text: b.bucket },
+              { text: copy.agingBuckets[b.bucket] },
               { count: b.count },
               { money: b.total },
             ] satisfies ReadonlyArray<ReportCell>,
           })),
         },
-        total: { label: isCs ? "Pohledávky celkem" : "Total receivables", value: view.total },
+        total: { label: copy.totalReceivables, value: view.total },
       };
 
     case "vat_summary":
       return {
         ...base,
-        title: isCs ? "Podklady k DPH" : "VAT summary",
+        title: copy.vatTitle,
         kpis: [
-          { label: isCs ? "DPH na výstupu" : "Output VAT", value: view.totals.output },
-          { label: isCs ? "DPH na vstupu" : "Input VAT", value: view.totals.input },
-          { label: isCs ? "K úhradě" : "Payable", value: view.totals.payable, emphasis: true },
+          { label: copy.outputVat, value: view.totals.output },
+          { label: copy.inputVat, value: view.totals.input },
+          { label: copy.payable, value: view.totals.payable, emphasis: true },
         ],
         table: {
           columns: [
-            { label: isCs ? "Typ" : "Direction", align: "left" },
-            { label: isCs ? "Měsíc" : "Month", align: "left" },
-            { label: isCs ? "Režim" : "Treatment", align: "left" },
-            { label: isCs ? "Základ" : "Base", align: "right" },
-            { label: isCs ? "DPH" : "VAT", align: "right" },
+            { label: copy.direction, align: "left" },
+            { label: copy.month, align: "left" },
+            { label: copy.treatment, align: "left" },
+            { label: copy.base, align: "right" },
+            { label: copy.vat, align: "right" },
           ],
           rows: [
             ...Arr.map(view.output, (l) => ({
               cells: [
-                { text: isCs ? "Výstup" : "Output" },
+                { text: copy.output },
                 { text: l.month },
-                { text: l.treatment },
+                { text: copy.treatments[l.treatment] },
                 { money: l.base },
                 { money: l.vat },
               ] satisfies ReadonlyArray<ReportCell>,
             })),
             ...Arr.map(view.input, (l) => ({
               cells: [
-                { text: isCs ? "Vstup" : "Input" },
+                { text: copy.input },
                 { text: l.month },
-                { text: l.treatment },
+                { text: copy.treatments[l.treatment] },
                 { money: l.base },
                 { money: l.vat },
               ] satisfies ReadonlyArray<ReportCell>,
@@ -638,7 +638,7 @@ const reportPdfInputToRenderModel = (
             })),
           ],
         },
-        total: { label: isCs ? "DPH k úhradě" : "VAT payable", value: view.totals.payable },
+        total: { label: copy.vatPayable, value: view.totals.payable },
       };
   }
 };

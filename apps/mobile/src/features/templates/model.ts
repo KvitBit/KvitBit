@@ -2,7 +2,7 @@ import {
   ContactId,
   CurrencyCode,
   IsoDate,
-  type Locale,
+  Locale,
   type PaymentMethod,
   ScheduleId,
   TemplateId,
@@ -81,6 +81,7 @@ const asDate = Fn.flow(Schema.decodeUnknownOption(IsoDate), Option.getOrNull);
 const asTemplateId = Fn.flow(Schema.decodeUnknownOption(TemplateId), Option.getOrNull);
 const asScheduleId = Fn.flow(Schema.decodeUnknownOption(ScheduleId), Option.getOrNull);
 const asContactId = Fn.flow(Schema.decodeUnknownOption(ContactId), Option.getOrNull);
+const decodeLocale = Schema.decodeUnknownOption(Locale);
 const asCurrency = Fn.flow(Schema.decodeUnknownOption(CurrencyCode), Option.getOrNull);
 const asVatTreatment = Fn.flow(
   Schema.decodeUnknownOption(VatTreatment),
@@ -137,7 +138,7 @@ export const decodeTemplate = (view: TemplateView): TemplateViewData | null => {
     kind: input["kind"] === "proforma" ? "proforma" : "invoice",
     contact: asContactId(input["contact"]),
     currency: asCurrency(input["currency"]),
-    language: input["language"] === "cs" || input["language"] === "en" ? input["language"] : null,
+    language: Option.getOrNull(decodeLocale(input["language"])),
     dueInDays: asNumber(due["inDays"]),
     paymentMethod:
       input["paymentMethod"] === "bank_transfer" ||

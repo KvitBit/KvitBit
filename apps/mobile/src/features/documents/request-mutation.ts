@@ -13,6 +13,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useCallback, useRef } from "react";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   fromMobilePromise,
@@ -119,7 +120,7 @@ export function usePaymentMutation(workspaceId: WorkspaceId) {
 
 /** Text for a failed write, including an unresolved write whose safe replay window closed. */
 interface RequestErrorTranslator {
-  readonly local: (copy: typeof requestIntentReconciliationCopy) => string;
+  readonly local: (copy: LocalCopy) => string;
   readonly text: (text: ReturnType<typeof describeError>["text"]) => string;
 }
 

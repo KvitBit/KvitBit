@@ -2,6 +2,7 @@
  * One Effect runtime per signed-in session over ui-port's typed client (ui-port-contracts 7.2,
  * `MobileUiServices`). Screens reach the API only through `useApi`/`useRemote`.
  */
+import type { Locale } from "@kvitbit/domain/contract";
 import {
   type ApiResult,
   attempt,
@@ -44,11 +45,11 @@ export const credentialsFor = (token: string | null): Credentials =>
 type SessionApiRunner = ApiRunner & { readonly dispose: () => Promise<void> };
 
 export const makeApiRunner: {
-  (credentials: Credentials, acceptLanguage: () => string): (origin: string) => SessionApiRunner;
-  (origin: string, credentials: Credentials, acceptLanguage: () => string): SessionApiRunner;
+  (credentials: Credentials, acceptLanguage: () => Locale): (origin: string) => SessionApiRunner;
+  (origin: string, credentials: Credentials, acceptLanguage: () => Locale): SessionApiRunner;
 } = Fn.dual(
   3,
-  (origin: string, credentials: Credentials, acceptLanguage: () => string): SessionApiRunner => {
+  (origin: string, credentials: Credentials, acceptLanguage: () => Locale): SessionApiRunner => {
     const runtime = ManagedRuntime.make(
       layerFetch({ baseUrl: origin, credentials, acceptLanguage }),
     );

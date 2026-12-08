@@ -240,11 +240,14 @@ describe("expenses screens and API/transfer integration", () => {
   let server: ReturnType<typeof Bun.serve>;
   let losePaymentResponse = false;
   let paymentConfirmed = false;
+  let paymentRemoved = false;
+  let rejectPaymentRemoval = false;
   const requests: Array<{
     readonly method: string;
     readonly path: string;
     readonly idempotencyKey: string | null;
     readonly ifMatch: string | null;
+    readonly body: string;
   }> = [];
 
   beforeAll(() => {
@@ -252,101 +255,115 @@ describe("expenses screens and API/transfer integration", () => {
     server = Bun.serve({
       port: 0,
       fetch: (req) =>
-        Effect.sync(() => {
-          const url = new URL(req.url);
-          requests.push({
-            method: req.method,
-            path: url.pathname + url.search,
-            idempotencyKey: req.headers.get("idempotency-key"),
-            ifMatch: req.headers.get("if-match"),
-          });
-          if (Str.endsWith("/get-session")(url.pathname)) {
-            return Response.json({
-              user: { id: "expenses-test-user", email: "expenses@example.test" },
+        Effect.promise(() => req.text()).pipe(
+          Effect.map((body) => {
+            const url = new URL(req.url);
+            requests.push({
+              method: req.method,
+              path: url.pathname + url.search,
+              idempotencyKey: req.headers.get("idempotency-key"),
+              ifMatch: req.headers.get("if-match"),
+              body,
             });
-          }
-          if (Str.endsWith("/expenses")(url.pathname) && req.method === "GET") {
-            return Response.json({
-              items: [
-                {
-                  id: EXP_1,
-                  revision: 3,
-                  status: "complete",
-                  supplierName: "CloudHost s.r.o.",
-                  supplierDocumentNumber: "INV-2026-99",
-                  issuedOn: "2026-11-10",
-                  total: "1210.00",
-                  currency: "CZK",
-                  category: "Hosting",
-                  tags: ["infra"],
-                  attachments: 1,
-                  settlement: "partially_paid",
-                },
-              ],
-              nextCursor: null,
-            });
-          }
-          if (Str.endsWith("/expenses")(url.pathname) && req.method === "POST") {
-            return Response.json({ ...sampleExpenseView, id: EXP_2 }, { status: 201 });
-          }
-          if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "GET") {
-            return Response.json(
-              paymentConfirmed
-                ? {
-                    ...sampleExpenseView,
-                    supplier: { ...sampleExpenseView.supplier, name: "Refreshed supplier" },
-                  }
-                : sampleExpenseView,
-            );
-          }
-          if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "PATCH") {
-            return Response.json({ ...sampleExpenseView, revision: 4, note: "Updated note" });
-          }
-          if (Str.endsWith(`/expenses/${EXP_1}/payments`)(url.pathname) && req.method === "GET") {
-            return Response.json([
-              {
-                id: PAY_1,
-                revision: 1,
-                target: { expense: EXP_1 },
-                amount: { amount: "500.00", currency: "CZK" },
-                paidOn: "2026-11-12",
-                method: "bank_transfer",
-                note: paymentConfirmed ? "Refreshed payments" : "Deposit",
-                taxDocument: null,
-                createdAt: "2026-11-12T09:00:00Z",
-              },
-            ]);
-          }
-          if (Str.endsWith("/payments")(url.pathname) && req.method === "POST") {
-            if (losePaymentResponse) {
-              losePaymentResponse = false;
-              return new Response("{", {
-                status: 201,
-                headers: { "content-type": "application/json" },
+            if (Str.endsWith("/get-session")(url.pathname)) {
+              return Response.json({
+                user: { id: "expenses-test-user", email: "expenses@example.test" },
               });
             }
-            paymentConfirmed = true;
-            return Response.json(
-              {
-                payment: {
-                  id: "01937c7a-0000-7000-8000-000000000302",
+            if (Str.endsWith("/expenses")(url.pathname) && req.method === "GET") {
+              return Response.json({
+                items: [
+                  {
+                    id: EXP_1,
+                    revision: 3,
+                    status: "complete",
+                    supplierName: "CloudHost s.r.o.",
+                    supplierDocumentNumber: "INV-2026-99",
+                    issuedOn: "2026-11-10",
+                    total: "1210.00",
+                    currency: "CZK",
+                    category: "Hosting",
+                    tags: ["infra"],
+                    attachments: 1,
+                    settlement: "partially_paid",
+                  },
+                ],
+                nextCursor: null,
+              });
+            }
+            if (Str.endsWith("/expenses")(url.pathname) && req.method === "POST") {
+              return Response.json({ ...sampleExpenseView, id: EXP_2 }, { status: 201 });
+            }
+            if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "GET") {
+              return Response.json(
+                paymentConfirmed
+                  ? {
+                      ...sampleExpenseView,
+                      supplier: { ...sampleExpenseView.supplier, name: "Refreshed supplier" },
+                    }
+                  : sampleExpenseView,
+              );
+            }
+            if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "PATCH") {
+              return Response.json({ ...sampleExpenseView, revision: 4, note: "Updated note" });
+            }
+            if (Str.endsWith(`/expenses/${EXP_1}/payments`)(url.pathname) && req.method === "GET") {
+              return Response.json([
+                {
+                  id: PAY_1,
                   revision: 1,
                   target: { expense: EXP_1 },
-                  amount: { amount: "710.00", currency: "CZK" },
-                  paidOn: "2026-11-24",
+                  amount: { amount: "500.00", currency: "CZK" },
+                  paidOn: "2026-11-12",
                   method: "bank_transfer",
-                  note: null,
+                  note: paymentNote(),
                   taxDocument: null,
-                  createdAt: "2026-11-24T10:00:00Z",
+                  createdAt: "2026-11-12T09:00:00Z",
                 },
-                settlement: "paid",
-                issued: [],
-              },
-              { status: 201 },
-            );
-          }
-          return Response.json({ _tag: "NotFound", entity: "Expense" }, { status: 404 });
-        }).pipe(Effect.runPromise),
+              ]);
+            }
+            if (Str.endsWith("/payments")(url.pathname) && req.method === "POST") {
+              if (losePaymentResponse) {
+                losePaymentResponse = false;
+                return new Response("{", {
+                  status: 201,
+                  headers: { "content-type": "application/json" },
+                });
+              }
+              paymentConfirmed = true;
+              return Response.json(
+                {
+                  payment: {
+                    id: "01937c7a-0000-7000-8000-000000000302",
+                    revision: 1,
+                    target: { expense: EXP_1 },
+                    amount: { amount: "710.00", currency: "CZK" },
+                    paidOn: "2026-11-24",
+                    method: "bank_transfer",
+                    note: null,
+                    taxDocument: null,
+                    createdAt: "2026-11-24T10:00:00Z",
+                  },
+                  settlement: "paid",
+                  issued: [],
+                },
+                { status: 201 },
+              );
+            }
+            if (Str.endsWith(`/payments/${PAY_1}/remove`)(url.pathname) && req.method === "POST") {
+              if (rejectPaymentRemoval) {
+                return Response.json(
+                  { _tag: "NotFound", entity: "Payment", id: PAY_1 },
+                  { status: 404 },
+                );
+              }
+              paymentRemoved = true;
+              return new Response(null, { status: 204 });
+            }
+            return Response.json({ _tag: "NotFound", entity: "Expense" }, { status: 404 });
+          }),
+          Effect.runPromise,
+        ),
     });
   });
 
@@ -354,6 +371,8 @@ describe("expenses screens and API/transfer integration", () => {
     expenseRouteParams = {};
     losePaymentResponse = false;
     paymentConfirmed = false;
+    paymentRemoved = false;
+    rejectPaymentRemoval = false;
     await root.render(null);
     await tokenStore.clear();
   });
@@ -362,6 +381,11 @@ describe("expenses screens and API/transfer integration", () => {
     server.stop(true);
     mock.module("../../ui", () => realUi);
   });
+
+  const paymentNote = () => {
+    if (paymentRemoved) return "Payment after removal";
+    return paymentConfirmed ? "Refreshed payments" : "Deposit";
+  };
 
   const within = (node: ReactElement, workspace = WORKSPACE, signIn = false) => {
     const content = signIn ? <SignedInFixture>{node}</SignedInFixture> : node;
@@ -466,6 +490,53 @@ describe("expenses screens and API/transfer integration", () => {
     expect(attempts).toHaveLength(2);
     expect(attempts[0]?.idempotencyKey).toBeTruthy();
     expect(attempts[1]?.idempotencyKey).toBe(attempts[0]?.idempotencyKey);
+  });
+
+  const pressRemovePayment = async () => {
+    await waitForScreen(() => Str.includes("Deposit")(root.container().textContent ?? ""));
+    const target = Arr.findFirst(
+      Arr.fromIterable(root.container().querySelectorAll<HTMLElement>('[aria-label="Remove"]')),
+      (button) => Str.includes("Deposit")(button.parentElement?.textContent ?? ""),
+    );
+    if (target._tag === "None") throw new Error("Missing payment remove button");
+    await act(async () => target.value.click());
+  };
+
+  const removalRequests = () =>
+    Arr.filter(
+      requests,
+      ({ path, method }) => Str.endsWith(`/payments/${PAY_1}/remove`)(path) && method === "POST",
+    );
+
+  test("removes an expense payment with the default reason and reloads the payments", async () => {
+    requests.length = 0;
+    await tokenStore.write("expenses-test-session");
+    await root.render(within(<ExpenseDetailScreen expenseId={EXP_1} />, WORKSPACE, true));
+    await pressRemovePayment();
+    await waitForScreen(() =>
+      Str.includes("Payment after removal")(root.container().textContent ?? ""),
+    );
+
+    const attempts = removalRequests();
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]?.body).toBe(`{"reason":"Removed from mobile app"}`);
+  });
+
+  test("keeps the payment and shows the server error when removal fails", async () => {
+    requests.length = 0;
+    rejectPaymentRemoval = true;
+    await tokenStore.write("expenses-test-session");
+    await root.render(within(<ExpenseDetailScreen expenseId={EXP_1} />, WORKSPACE, true));
+    await pressRemovePayment();
+    await waitForScreen(() => removalRequests().length === 1);
+    await waitForScreen(() =>
+      Str.includes("This item does not exist or was removed.")(
+        root.container().querySelector('[role="alert"]')?.textContent ?? "",
+      ),
+    );
+
+    expect(root.container().textContent).toContain("Deposit");
+    expect(root.container().textContent).not.toContain("Payment after removal");
   });
 
   test("entering edit mode preserves the mounted detail screen", async () => {

@@ -4,6 +4,7 @@ import * as Str from "effect/String";
 import { Building2, Search } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
@@ -251,6 +252,10 @@ function AresBanner({ status }: { readonly status: AresStatus }) {
           text={local({
             cs: `ARES: firma má datum zániku (${status.terminatedOn}). Zkontrolujte údaje.`,
             en: `ARES reports this company terminated on ${status.terminatedOn}. Verify details.`,
+            pl: `Według ARES firma zakończyła działalność ${status.terminatedOn}. Sprawdź dane.`,
+            sk: `Podľa ARES firma zanikla ${status.terminatedOn}. Skontrolujte údaje.`,
+            uk: `Згідно з ARES, компанія припинила діяльність ${status.terminatedOn}. Перевірте дані.`,
+            vi: `Theo ARES, công ty này đã chấm dứt hoạt động vào ngày ${status.terminatedOn}. Hãy kiểm tra lại thông tin.`,
           })}
         />
       );
@@ -302,10 +307,7 @@ function TaxStep({ fields, updateField }: StepFields) {
           label={t("common.field.language")}
           value={docLocale}
           onChange={(value) => updateField("docLocale", value)}
-          choices={[
-            { value: "cs", label: t("enum.locale.cs") },
-            { value: "en", label: t("enum.locale.en") },
-          ]}
+          choices={localeChoices(t)}
         />
       </Card>
     </Section>

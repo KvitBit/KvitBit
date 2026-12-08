@@ -15,6 +15,7 @@ import { Building2, Plus, Search, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
@@ -31,7 +32,6 @@ import {
 } from "../../ui";
 import {
   COMMON_COUNTRIES,
-  CONTACT_LANGUAGES,
   CONTACT_PAYMENT_METHODS,
   type ContactFormErrorCode,
   type ContactFormState,
@@ -94,9 +94,23 @@ function contactErrorMessage(
   if (code === undefined) return null;
   switch (code) {
     case "name_required":
-      return local({ cs: "Zadejte název kontaktu.", en: "Enter a contact name." });
+      return local({
+        cs: "Zadejte název kontaktu.",
+        en: "Enter a contact name.",
+        pl: "Wpisz nazwę kontaktu.",
+        sk: "Zadajte názov kontaktu.",
+        uk: "Введіть назву контакту.",
+        vi: "Nhập tên liên hệ.",
+      });
     case "roles_required":
-      return local({ cs: "Vyberte alespoň jednu roli.", en: "Select at least one role." });
+      return local({
+        cs: "Vyberte alespoň jednu roli.",
+        en: "Select at least one role.",
+        pl: "Wybierz co najmniej jedną rolę.",
+        sk: "Vyberte aspoň jednu rolu.",
+        uk: "Виберіть принаймні одну роль.",
+        vi: "Chọn ít nhất một vai trò.",
+      });
     case "ico_format":
       return t("issue.form.ico_format");
     case "ico_checksum":
@@ -105,16 +119,28 @@ function contactErrorMessage(
       return local({
         cs: "Zadejte dvoupísmenný kód země (např. CZ).",
         en: "Enter a 2-letter ISO country code (e.g. CZ).",
+        pl: "Wpisz dwuliterowy kod kraju ISO (np. CZ).",
+        sk: "Zadajte dvojpísmenový kód štátu ISO (napr. CZ).",
+        uk: "Введіть дволітерний код країни ISO (наприклад, CZ).",
+        vi: "Nhập mã quốc gia ISO gồm 2 chữ cái (ví dụ: CZ).",
       });
     case "due_days_invalid":
       return local({
         cs: "Splatnost musí být nezáporné celé číslo.",
         en: "Due days must be a non-negative whole number.",
+        pl: "Termin płatności musi być nieujemną liczbą całkowitą.",
+        sk: "Splatnosť musí byť nezáporné celé číslo.",
+        uk: "Термін оплати має бути цілим невід’ємним числом.",
+        vi: "Hạn thanh toán phải là số nguyên không âm.",
       });
     case "reminder_offsets_invalid":
       return local({
         cs: "Zadejte dny oddělené čárkou (např. 3, 7, 14).",
         en: "Enter comma-separated whole days (e.g. 3, 7, 14).",
+        pl: "Wpisz liczby dni oddzielone przecinkami (np. 3, 7, 14).",
+        sk: "Zadajte dni oddelené čiarkou (napr. 3, 7, 14).",
+        uk: "Введіть цілі числа днів через кому (наприклад, 3, 7, 14).",
+        vi: "Nhập số ngày nguyên, cách nhau bằng dấu phẩy (ví dụ: 3, 7, 14).",
       });
   }
 }
@@ -181,6 +207,10 @@ function ContactEditorNotices(
           text={local({
             cs: "Úprava kontaktu nemění již vystavené doklady.",
             en: "Editing a contact does not change already issued documents.",
+            pl: "Edycja kontaktu nie zmienia już wystawionych dokumentów.",
+            sk: "Úprava kontaktu nemení už vystavené doklady.",
+            uk: "Редагування контакту не змінює вже виставлених документів.",
+            vi: "Việc chỉnh sửa liên hệ không làm thay đổi các chứng từ đã phát hành.",
           })}
         />
       )}
@@ -240,7 +270,14 @@ function ContactCountry({
         }
       />
       <TextField
-        label={local({ cs: "Kód země", en: "Country code" })}
+        label={local({
+          cs: "Kód země",
+          en: "Country code",
+          pl: "Kod kraju",
+          sk: "Kód štátu",
+          uk: "Код країни",
+          vi: "Mã quốc gia",
+        })}
         value={form.country}
         onChangeText={(customCountry) =>
           onChangeForm((prev) => ({
@@ -327,7 +364,18 @@ function ContactIdentityFields({
           testID="contact-name-input"
         />
         <TextField
-          label={czech ? t("common.field.dic") : local({ cs: "DIČ", en: "VAT ID" })}
+          label={
+            czech
+              ? t("common.field.dic")
+              : local({
+                  cs: "DIČ",
+                  en: "VAT ID",
+                  pl: "Numer VAT",
+                  sk: "IČ DPH",
+                  uk: "Номер платника ПДВ",
+                  vi: "Mã số thuế GTGT",
+                })
+          }
           value={form.dic}
           onChangeText={(dic) => onChangeForm((prev) => ({ ...prev, dic }))}
           autoCapitalize="characters"
@@ -335,7 +383,14 @@ function ContactIdentityFields({
           error={fieldError(["dic"])}
         />
         <TextField
-          label={local({ cs: "Právní forma", en: "Legal form" })}
+          label={local({
+            cs: "Právní forma",
+            en: "Legal form",
+            pl: "Forma prawna",
+            sk: "Právna forma",
+            uk: "Організаційно-правова форма",
+            vi: "Loại hình pháp lý",
+          })}
           value={form.legalForm}
           supporting={legalFormHint(form.legalForm, locale)}
           onChangeText={(legalForm) => onChangeForm((prev) => ({ ...prev, legalForm }))}
@@ -427,7 +482,16 @@ function ContactBillingEmails(props: ContactFieldsProps & Pick<ContactEditorView
   const addEmail = () => {
     const trimmed = Str.trim(newEmail);
     if (!isValidEmail(trimmed)) {
-      setEmailError(local({ cs: "Zadejte platný e-mail.", en: "Enter a valid email address." }));
+      setEmailError(
+        local({
+          cs: "Zadejte platný e-mail.",
+          en: "Enter a valid email address.",
+          pl: "Wpisz prawidłowy adres e-mail.",
+          sk: "Zadajte platnú e-mailovú adresu.",
+          uk: "Введіть коректну email-адресу.",
+          vi: "Nhập địa chỉ email hợp lệ.",
+        }),
+      );
       return;
     }
     if (form.billingEmails.includes(trimmed)) {
@@ -496,13 +560,7 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
   );
 
   const languageChoices: ReadonlyArray<Choice<Locale | typeof INHERIT>> = useMemo(
-    () => [
-      { value: INHERIT, label: t("contacts.override.workspaceDefault") },
-      ...Arr.map(CONTACT_LANGUAGES, (lang) => ({
-        value: lang,
-        label: t(enumKey({ name: "locale", value: lang })),
-      })),
-    ],
+    () => [{ value: INHERIT, label: t("contacts.override.workspaceDefault") }, ...localeChoices(t)],
     [t],
   );
 

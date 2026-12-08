@@ -10,6 +10,7 @@ export * from "./currencies";
 export * from "./emailTexts";
 export * from "./errors";
 export * from "./ids";
+export * from "./locale";
 export * from "./modules/audit";
 export * from "./modules/contacts";
 export * from "./modules/documents";

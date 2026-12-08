@@ -1,14 +1,12 @@
+import type { Localized } from "@kvitbit/domain/contract";
 import type { Text } from "@kvitbit/ui-port";
 import { type Locale, type Translator, translate, translator } from "@kvitbit/ui-port/i18n";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { createContext, useContext } from "react";
 
-/** A string the shared catalogues lack (mobile-only chrome), given in both locales. */
-interface LocalCopy {
-  readonly cs: string;
-  readonly en: string;
-}
+/** A string the shared catalogues lack (mobile-only chrome), given in every Locale. */
+export type LocalCopy = Localized<string>;
 
 export interface I18n extends Translator {
   readonly locale: Locale;

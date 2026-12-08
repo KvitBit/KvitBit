@@ -266,6 +266,10 @@ const ENUM_KEYS: EnumKeys = {
   locale: {
     cs: "enum.locale.cs",
     en: "enum.locale.en",
+    pl: "enum.locale.pl",
+    sk: "enum.locale.sk",
+    uk: "enum.locale.uk",
+    vi: "enum.locale.vi",
   },
   reportKind: {
     revenue: "enum.reportKind.revenue",

@@ -167,18 +167,62 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
       />
 
       <SegmentedChoice<DeductibilityMode>
-        label={local({ cs: "Odpočet DPH", en: "VAT deductibility" })}
+        label={local({
+          cs: "Odpočet DPH",
+          en: "VAT deductibility",
+          pl: "Odliczenie VAT",
+          sk: "Odpočet DPH",
+          uk: "Податковий кредит з ПДВ",
+          vi: "Khấu trừ thuế GTGT",
+        })}
         value={form.deductibilityMode}
         choices={[
-          { value: "full", label: local({ cs: "100 %", en: "Full (100%)" }) },
-          { value: "partial", label: local({ cs: "Částečný", en: "Partial %" }) },
-          { value: "none", label: local({ cs: "0 %", en: "None (0%)" }) },
+          {
+            value: "full",
+            label: local({
+              cs: "100 %",
+              en: "Full (100%)",
+              pl: "100 %",
+              sk: "100 %",
+              uk: "100 %",
+              vi: "100 %",
+            }),
+          },
+          {
+            value: "partial",
+            label: local({
+              cs: "Částečný",
+              en: "Partial %",
+              pl: "Częściowe",
+              sk: "Čiastočný",
+              uk: "Частковий",
+              vi: "Một phần",
+            }),
+          },
+          {
+            value: "none",
+            label: local({
+              cs: "0 %",
+              en: "None (0%)",
+              pl: "0 %",
+              sk: "0 %",
+              uk: "0 %",
+              vi: "0 %",
+            }),
+          },
         ]}
         onChange={(deductibilityMode) => setForm((f) => ({ ...f, deductibilityMode }))}
       />
       {form.deductibilityMode === "partial" && (
         <TextField
-          label={local({ cs: "Procento odpočtu (1–99)", en: "Deductible % (1–99)" })}
+          label={local({
+            cs: "Procento odpočtu (1–99)",
+            en: "Deductible % (1–99)",
+            pl: "Procent odliczenia (1–99)",
+            sk: "Percento odpočtu (1–99)",
+            uk: "Відсоток податкового кредиту (1–99)",
+            vi: "Tỷ lệ khấu trừ % (1–99)",
+          })}
           keyboardType="number-pad"
           value={form.deductiblePercent}
           onChangeText={(deductiblePercent) => setForm((f) => ({ ...f, deductiblePercent }))}

@@ -40,6 +40,10 @@ export function EditorPreview({
       {local({
         cs: "Pro náhled vyberte, zda ceny zahrnují DPH.",
         en: "Choose a VAT pricing basis to preview changes.",
+        pl: "Aby zobaczyć podgląd, wybierz, czy ceny zawierają VAT.",
+        sk: "Pre náhľad vyberte, či sú ceny vrátane DPH.",
+        uk: "Щоб переглянути зміни, виберіть, чи ціни включають ПДВ.",
+        vi: "Chọn giá đã gồm hay chưa gồm thuế GTGT để xem trước thay đổi.",
       })}
     </Text>
   );

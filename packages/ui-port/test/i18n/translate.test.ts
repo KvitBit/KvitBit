@@ -3,11 +3,16 @@ import * as Arr from "effect/Array";
 import {
   enumText,
   fallbackPluralCategory,
+  INTL_TAG,
   interpolate,
   issueKey,
   issueText,
+  LOCALES,
+  type Locale,
+  localeFromAcceptLanguage,
   message,
   negotiateLocale,
+  PLURAL_SLOTS,
   parseAcceptLanguage,
   pluralCategory,
   t,
@@ -37,6 +42,18 @@ describe("plural rules", () => {
     expect(t("cs", "dashboard.tile.countInvoices", { count: 0 })).toBe("0 faktur");
   });
 
+  test("Polish, Slovak, Ukrainian and Vietnamese plural messages pick the right form", () => {
+    const days = (locale: Locale): string =>
+      Arr.join(
+        Arr.map([1, 2, 5, 21, 22, 1.5], (count) => t(locale, "common.time.days", { count })),
+        " | ",
+      );
+    expect(days("pl")).toBe("1 dzień | 2 dni | 5 dni | 21 dni | 22 dni | 1,5 dnia");
+    expect(days("sk")).toBe("1 deň | 2 dni | 5 dní | 21 dní | 22 dní | 1,5 dňa");
+    expect(days("uk")).toBe("1 день | 2 дні | 5 днів | 21 день | 22 дні | 1,5 дня");
+    expect(days("vi")).toBe("1 ngày | 2 ngày | 5 ngày | 21 ngày | 22 ngày | 1,5 ngày");
+  });
+
   test("English plural messages", () => {
     expect(t("en", "common.time.days", { count: 1 })).toBe("1 day");
     expect(t("en", "common.time.days", { count: 2 })).toBe("2 days");
@@ -59,10 +76,32 @@ describe("plural rules", () => {
     expect(fallbackPluralCategory("en", 1.0005)).toBe("other");
   });
 
-  test("the PluralRules fallback agrees with Intl for cs and en", () => {
-    for (const locale of ["cs", "en"] as const) {
-      for (const n of [0, 1, 2, 3, 4, 5, 11, 21, 22, 100, 101, 1.5, 0.5, 2.25]) {
-        expect(fallbackPluralCategory(locale, n)).toBe(pluralCategory(locale, n));
+  test("Polish, Ukrainian, Slovak and Vietnamese categories", () => {
+    const sample = [1, 2, 4, 5, 0, 12, 21, 22, 25, 111, 1.5];
+    const categories = (locale: Locale): string =>
+      Arr.join(
+        Arr.map(sample, (n) => pluralCategory(locale, n)),
+        " ",
+      );
+    expect(categories("pl")).toBe("one few few many many many many few many many other");
+    expect(categories("uk")).toBe("one few few many many many one few many many other");
+    expect(categories("sk")).toBe("one few few other other other other other other other many");
+    expect(categories("vi")).toBe(
+      "other other other other other other other other other other other",
+    );
+  });
+
+  test("the PluralRules fallback agrees with Intl for every locale", () => {
+    const counts = [...Arr.range(0, 230), 1001, 1011, 1021, 1.5, 0.5, 2.25, 21.5, 0.001];
+    for (const locale of LOCALES) {
+      for (const n of counts) {
+        expect({ locale, n, category: fallbackPluralCategory(locale, n) }).toEqual({
+          locale,
+          n,
+          category: pluralCategory(locale, n),
+        });
+        const slots: ReadonlyArray<string> = PLURAL_SLOTS[locale];
+        expect(slots).toContain(pluralCategory(locale, n));
       }
     }
   });
@@ -132,11 +171,25 @@ describe("translate", () => {
 });
 
 describe("locale negotiation", () => {
-  test("first supported candidate wins; Slovak reads Czech", () => {
+  test("first supported candidate wins; every Locale is recognised", () => {
     expect(negotiateLocale(["de-DE", "en-US", "cs"])).toBe("en");
-    expect(negotiateLocale(["sk-SK"])).toBe("cs");
+    expect(negotiateLocale(["sk-SK"])).toBe("sk");
     expect(negotiateLocale([undefined, null, "fr"])).toBe("cs");
     expect(negotiateLocale(["fr"], "en")).toBe("en");
+    expect(negotiateLocale("en")(["xx", "PL_pl"])).toBe("pl");
+    for (const locale of LOCALES) {
+      expect(negotiateLocale([INTL_TAG[locale]], locale === "cs" ? "en" : "cs")).toBe(locale);
+    }
+  });
+
+  test("Accept-Language picks the most preferred Locale, honouring q-values", () => {
+    expect(localeFromAcceptLanguage("sk, en;q=0.5")).toBe("sk");
+    expect(localeFromAcceptLanguage("de, uk;q=0.3, pl;q=0.7")).toBe("pl");
+    expect(localeFromAcceptLanguage("en-US;q=0.1, vi-VN")).toBe("vi");
+    expect(localeFromAcceptLanguage("uk-UA,uk;q=0.9,ru;q=0.8")).toBe("uk");
+    expect(localeFromAcceptLanguage("en;q=0, fr")).toBe("cs");
+    expect(localeFromAcceptLanguage("*, zh")).toBe("cs");
+    expect(localeFromAcceptLanguage(null)).toBe("cs");
   });
 
   test("Accept-Language ordering by quality", () => {

@@ -23,7 +23,14 @@ export function DetailParties({
     <Section title={t("documents.editor.section.parties")}>
       <Card>
         <Text variant="labelMedium" color="onSurfaceVariant">
-          {local({ cs: "Dodavatel", en: "Issuer" })}
+          {local({
+            cs: "Dodavatel",
+            en: "Issuer",
+            pl: "Sprzedawca",
+            sk: "Dodávateľ",
+            uk: "Постачальник",
+            vi: "Bên bán",
+          })}
         </Text>
         <Text variant="titleSmall">{issuer.name}</Text>
         <PartyAddressAndTaxIds party={issuer} />

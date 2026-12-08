@@ -8,6 +8,7 @@ import {
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import { copy as copyTable } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import type { Markup } from "../../ui/html";
 import {
@@ -24,6 +25,27 @@ import { ImportMessage, type Wizard } from "./state";
 import { hasImportSelection } from "./update";
 
 type Copy = ReturnType<typeof importCopy>;
+
+const tPreview = copyTable({
+  cs: {
+    newContacts: "Nové kontakty: {count}",
+  },
+  en: {
+    newContacts: "New contacts: {count}",
+  },
+  pl: {
+    newContacts: "Nowe kontakty: {count}",
+  },
+  sk: {
+    newContacts: "Nové kontakty: {count}",
+  },
+  uk: {
+    newContacts: "Нові контакти: {count}",
+  },
+  vi: {
+    newContacts: "Liên hệ mới: {count}",
+  },
+});
 type Preview = Extract<Wizard, { _tag: "Preview" }>;
 
 export const viewPreview = ({
@@ -90,9 +112,7 @@ const categoryOption = ({
       />
       {category === "contacts" && (
         <p class="text-sm text-on-surface-variant">
-          {locale === "cs"
-            ? `Nové kontakty: ${preview.contactsNew}`
-            : `New contacts: ${preview.contactsNew}`}
+          {tPreview(locale, "newContacts", { count: preview.contactsNew })}
           {" · "}
           {copy.matches(preview.contactsMatchedByIco)}
         </p>

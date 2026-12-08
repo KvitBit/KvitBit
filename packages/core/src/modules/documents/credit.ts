@@ -33,6 +33,7 @@ import * as Predicate from "effect/Predicate";
 import * as EffectString from "effect/String";
 import { ZERO } from "../../engines/decimal";
 import { Numbering } from "../../engines/numbering";
+import { LINE_LABELS } from "../../engines/statutory";
 import { VatMath } from "../../engines/vat";
 import { appendAudit } from "../../shared/audit";
 import { newId } from "../../shared/ids";
@@ -307,7 +308,7 @@ const remainderLines = (
       : mergeBuckets(remaining, EffectArray.map(deducted, negateBucket)),
     (b) => !(isZero(b.base) && isZero(b.vat) && isZero(b.gross)),
   );
-  const label = original.language === "cs" ? "Oprava" : "Correction of";
+  const label = LINE_LABELS.correctionOf[original.language];
   const reversed = EffectArray.map(deductions, ({ id: _id, ...l }): CreditLine => {
     const base = deductionBase(original, l);
     return {

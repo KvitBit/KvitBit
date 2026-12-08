@@ -6,6 +6,7 @@
 import {
   Invalid,
   type Locale,
+  type Localized,
   NotFound,
   PushDeviceId,
   type PushPlatform,
@@ -59,9 +60,13 @@ export class PushDevices extends Context.Service<
   }
 >()("@kvitbit/core/modules/notifications/devices/PushDevices") {}
 
-const TEST_TEXT: Readonly<Record<Locale, { readonly title: string; readonly body: string }>> = {
+const TEST_TEXT: Localized<{ readonly title: string; readonly body: string }> = {
   cs: { title: "Kvitbit", body: "Testovací oznámení dorazilo." },
   en: { title: "Kvitbit", body: "Your test notification arrived." },
+  pl: { title: "Kvitbit", body: "Powiadomienie testowe dotarło." },
+  sk: { title: "Kvitbit", body: "Testovacie oznámenie dorazilo." },
+  uk: { title: "Kvitbit", body: "Тестове сповіщення надійшло." },
+  vi: { title: "Kvitbit", body: "Thông báo thử nghiệm đã đến." },
 };
 
 const now = Effect.map(DateTime.now, DateTime.formatIso);

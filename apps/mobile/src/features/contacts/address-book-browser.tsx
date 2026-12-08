@@ -60,8 +60,22 @@ export function AddressBookBrowser({ workspace, onAdopted }: BrowserProps) {
         kind="outlined"
         label={
           open
-            ? local({ en: "Hide address books", cs: "Skrýt adresáře" })
-            : local({ en: "Browse address books", cs: "Procházet adresáře" })
+            ? local({
+                en: "Hide address books",
+                cs: "Skrýt adresáře",
+                pl: "Ukryj książki adresowe",
+                sk: "Skryť adresáre",
+                uk: "Сховати адресні книги",
+                vi: "Ẩn sổ địa chỉ",
+              })
+            : local({
+                en: "Browse address books",
+                cs: "Procházet adresáře",
+                pl: "Przeglądaj książki adresowe",
+                sk: "Prechádzať adresáre",
+                uk: "Переглянути адресні книги",
+                vi: "Duyệt sổ địa chỉ",
+              })
         }
         onPress={() => setOpen((value) => !value)}
       />
@@ -85,7 +99,14 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
             : [
                 {
                   id: setting.addressBookId,
-                  name: local({ en: "Workspace address book", cs: "Adresář pracovního prostoru" }),
+                  name: local({
+                    en: "Workspace address book",
+                    cs: "Adresář pracovního prostoru",
+                    pl: "Książka adresowa przestrzeni roboczej",
+                    sk: "Adresár pracovného priestoru",
+                    uk: "Адресна книга робочого простору",
+                    vi: "Sổ địa chỉ của không gian làm việc",
+                  }),
                 },
               ],
         );
@@ -104,7 +125,14 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
         {(books) =>
           books.length === 0 ? (
             <EmptyState
-              title={local({ en: "No address books available", cs: "Žádné dostupné adresáře" })}
+              title={local({
+                en: "No address books available",
+                cs: "Žádné dostupné adresáře",
+                pl: "Brak dostępnych książek adresowych",
+                sk: "Žiadne dostupné adresáre",
+                uk: "Немає доступних адресних книг",
+                vi: "Không có sổ địa chỉ nào",
+              })}
             />
           ) : (
             <View className="gap-2">
@@ -179,7 +207,14 @@ function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly b
   return (
     <View className="gap-2">
       <TextField
-        label={local({ en: "Search this address book", cs: "Hledat v tomto adresáři" })}
+        label={local({
+          en: "Search this address book",
+          cs: "Hledat v tomto adresáři",
+          pl: "Szukaj w tej książce adresowej",
+          sk: "Hľadať v tomto adresári",
+          uk: "Шукати в цій адресній книзі",
+          vi: "Tìm trong sổ địa chỉ này",
+        })}
         value={query}
         onChangeText={setQuery}
         onSubmitEditing={() => search(Str.trim(query))}
@@ -281,7 +316,14 @@ function SourceCard({ workspace, card, onAdopted }: BrowserProps & { readonly ca
       />
       {contactId === null && canWriteWorkspace(workspace) && (
         <Button
-          label={local({ en: "Adopt contact", cs: "Převzít kontakt" })}
+          label={local({
+            en: "Adopt contact",
+            cs: "Převzít kontakt",
+            pl: "Przejmij kontakt",
+            sk: "Prevziať kontakt",
+            uk: "Перейняти контакт",
+            vi: "Tiếp nhận liên hệ",
+          })}
           kind="outlined"
           busy={busy}
           onPress={adopt}

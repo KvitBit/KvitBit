@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigView, DEVELOPER_DOCS, ReleaseInfo } from "@kvitbit/api-contract";
+import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -9,7 +10,7 @@ import * as Android from "../../src/page/public/android.etsx";
 import * as ErrorPage from "../../src/page/public/error.etsx";
 import * as Landing from "../../src/page/public/landing.etsx";
 import * as Legal from "../../src/page/public/legal.etsx";
-import { anonymous, ctxFor, renderPath, signedIn } from "../support";
+import { anonymous, ctxFor, mainText, renderPath, signedIn } from "../support";
 
 const sampleFailure = (tag = "Unavailable"): Failure => ({
   tag,
@@ -133,16 +134,8 @@ describe("Legal page (Screen 01)", () => {
   });
 });
 
-const mainOpen = /<main\b[^>]*>/;
-const anyTag = /<[^>]*>/g;
-const whitespace = /\s+/g;
-
-/** Visible text of the page's `<main>`, with tags removed and whitespace collapsed. */
-const mainText = (html: string) => {
-  const [, afterOpen = ""] = Str.split(html, mainOpen);
-  const [main = ""] = Str.split(afterOpen, "</main>");
-  return Str.trim(Str.replace(whitespace, " ")(Str.replace(anyTag, " ")(main)));
-};
+const h1Pattern = /<h1[^>]*>([^<]*)<\/h1>/;
+const h1Text = (html: string) => Str.trim(h1Pattern.exec(html)?.[1] ?? "");
 
 describe("Trust pages", () => {
   const cases = [
@@ -152,15 +145,24 @@ describe("Trust pages", () => {
     ["/privacy", { cs: "Ochrana osobních údajů", en: "Privacy policy" }],
   ] as const;
 
-  test("render in cs and en with at least 500 characters and the support address", async () => {
+  test("render in every locale with a heading, at least 500 characters and the support address", async () => {
     for (const [path, titles] of cases) {
-      for (const locale of ["cs", "en"] as const) {
+      const texts = new Set<string>();
+      for (const locale of I18n.LOCALES) {
         const page = await renderPath(path, { locale, session: anonymous });
-        expect(page.title).toContain(titles[locale]);
-        expect(page.html).toContain(`<h1>${titles[locale]}</h1>`);
+        const heading = h1Text(page.html);
+        expect(heading).not.toBe("");
+        expect(page.title).toContain(heading);
         expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
         expect(page.html).toContain('href="mailto:support@kvitbit.com"');
+        texts.add(mainText(page.html));
       }
+      for (const locale of ["cs", "en"] as const) {
+        const page = await renderPath(path, { locale, session: anonymous });
+        expect(h1Text(page.html)).toBe(titles[locale]);
+      }
+      // Each locale has its own copy: no page falls back to another language.
+      expect(texts.size).toBe(I18n.LOCALES.length);
     }
   });
 
@@ -282,6 +284,7 @@ describe("Developer docs", () => {
         ["cs", anonymous],
         ["en", anonymous],
         ["en", signedIn],
+        ["vi", anonymous],
       ] as const) {
         const { html, title } = await renderPath(page.path, { locale, session });
         expect(title).toBe(`${page.title} · Kvitbit`);

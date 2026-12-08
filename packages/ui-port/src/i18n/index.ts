@@ -1,5 +1,5 @@
 /**
- * @kvitbit/ui-port/i18n: cs/en catalogs, the closed `MessageKey` union and the translator.
+ * @kvitbit/ui-port/i18n: per-locale catalogs, the closed `MessageKey` union and the translator.
  * Presenters emit `Text` (see ../text.ts); adapters resolve it with `translate`.
  */
 export {
@@ -11,6 +11,10 @@ export {
   isMessageKey,
   MESSAGE_KEYS,
   type MessageKey,
+  pl,
+  sk,
+  uk,
+  vi,
 } from "./catalog";
 export {
   type AnyIssueCode,
@@ -35,6 +39,7 @@ export {
   isLocale,
   LOCALES,
   type Locale,
+  localeFromAcceptLanguage,
   negotiateLocale,
   parseAcceptLanguage,
 } from "./locale";
@@ -50,13 +55,13 @@ export {
   translate,
   translator,
 } from "./translate";
-export type {
-  AnyMessage,
-  CsMessage,
-  CsPlural,
-  CsSection,
-  EnMessage,
-  EnPlural,
-  EnSection,
-  Placeholders,
+export {
+  type AnyMessage,
+  type EnSection,
+  type LocaleSection,
+  type Message,
+  PLURAL_SLOTS,
+  type Placeholders,
+  type Plural,
+  type PluralSlot,
 } from "./types";

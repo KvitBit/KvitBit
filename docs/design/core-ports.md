@@ -74,7 +74,7 @@ export const WorkspaceSlug = Schema.String.pipe(
 
 export const Role = Schema.Literals(["owner", "admin", "member", "accountant"])
 export const TaxRegime = Schema.Literals(["non_vat_payer", "vat_payer", "identified_person"])
-export const Locale = Schema.Literals(["cs", "en"])
+export const Locale = Schema.Literals(["cs", "en", "pl", "sk", "uk", "vi"]) // LOCALES; data keyed by it is `Localized<T>`
 export const DocumentKind = Schema.Literals(["invoice", "proforma", "payment_tax_document", "credit_note"])
 /** How the buyer is asked to pay; printed on the document and used as the default Payment method. */
 export const PaymentMethod = Schema.Literals(["bank_transfer", "cash", "card", "other"])
@@ -1516,7 +1516,7 @@ A separate package, `packages/api-contract`, defines the `HttpApi` with groups t
 | `If-Match: "<revision>"` / `ETag` | `expectedRevision` / `view.revision`. `If-Match` is required on revisioned writes (428 when missing), and the server maps `Conflict{revision_changed}` to `412 Precondition Failed` (RFC 9110 §13.1.1). 412 and 428 are HTTP-edge errors, not core errors. |
 | Auth middleware (session, bearer, API Key, OAuth) | passes the resolved `Caller` to each core method (section 2.2), with `client` for API Keys and MCP |
 | Error status | the `HttpApiSchema.status` on each error class |
-| `Accept-Language` | `MemberCaller.locale` (the account preference wins) |
+| `Accept-Language` | `MemberCaller.locale`: the account preference wins, else the highest-q tag whose primary subtag is a Locale, else `cs` |
 
 Route names, the full endpoint list and the edge-owned endpoints (API Keys, MCP grants, account preferences, themes) are defined in `http-mcp-contracts.md` section 3.5 under the `/api/v1` prefix; this spec does not repeat them. Examples: `POST {ws}/documents/issue` and `POST {ws}/documents/{id}/issue` for `Documents.issue`, `POST .../lock` and `POST .../unlock`, `GET /api/v1/share/{token}` for `PublicShareLinks.open`. The `{ws}` path segment feeds `Workspaces.enter`; it never reaches a domain method.
 

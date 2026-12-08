@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { auth as en } from "../en/auth";
 
 export const auth = {
@@ -55,4 +55,4 @@ export const auth = {
   "auth.passkey.prompt": "Potvrďte otiskem prstu, obličejem nebo bezpečnostním klíčem.",
   "auth.passkey.unsupported": "Toto zařízení nepodporuje přístupové klíče.",
   "auth.genericError": "Přihlášení se nezdařilo. Zkontrolujte údaje a zkuste to znovu.",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;

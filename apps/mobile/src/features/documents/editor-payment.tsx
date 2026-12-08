@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Card,
@@ -172,7 +173,14 @@ function BankAccountChoice({ draft, setDraft, isLocked, bankAccounts }: BankAcco
 function savedValueChoice(local: ReturnType<typeof useI18n>["local"]) {
   return {
     value: "keep" as const,
-    label: local({ cs: "Ponechat uložené", en: "Keep saved value" }),
+    label: local({
+      cs: "Ponechat uložené",
+      en: "Keep saved value",
+      pl: "Zachowaj zapisaną wartość",
+      sk: "Ponechať uloženú hodnotu",
+      uk: "Залишити збережене значення",
+      vi: "Giữ giá trị đã lưu",
+    }),
   };
 }
 
@@ -265,11 +273,7 @@ function SavedTermsFields({
       <SegmentedChoice
         label={t("documents.editor.language")}
         value={draft.language ?? (hasSavedTerms ? null : "keep")}
-        choices={[
-          ...(!hasSavedTerms ? [keepSaved] : []),
-          { value: "cs", label: t(enumKey({ name: "locale", value: "cs" })) },
-          { value: "en", label: t(enumKey({ name: "locale", value: "en" })) },
-        ]}
+        choices={[...(!hasSavedTerms ? [keepSaved] : []), ...localeChoices(t)]}
         onChange={(language: Locale | "keep") => {
           if (!isLocked) setDraft({ ...draft, language: language === "keep" ? null : language });
         }}
@@ -316,8 +320,28 @@ function VatPricingBasis({
       }
       choices={[
         keepSaved,
-        { value: "inclusive", label: local({ cs: "S DPH", en: "Including VAT" }) },
-        { value: "exclusive", label: local({ cs: "Bez DPH", en: "Excluding VAT" }) },
+        {
+          value: "inclusive",
+          label: local({
+            cs: "S DPH",
+            en: "Including VAT",
+            pl: "Z VAT",
+            sk: "S DPH",
+            uk: "З ПДВ",
+            vi: "Đã gồm thuế GTGT",
+          }),
+        },
+        {
+          value: "exclusive",
+          label: local({
+            cs: "Bez DPH",
+            en: "Excluding VAT",
+            pl: "Bez VAT",
+            sk: "Bez DPH",
+            uk: "Без ПДВ",
+            vi: "Chưa gồm thuế GTGT",
+          }),
+        },
       ]}
       onChange={(basis) => {
         if (!isLocked)

@@ -94,6 +94,49 @@ const local = copy({
     switchAccount: "Sign in with another account",
     joinedNotice: "Joined {workspace}.",
   },
+  pl: {
+    decline: "Odrzuć",
+    declinedNotice:
+      "Zaproszenie zostało odrzucone. Możesz zamknąć tę stronę albo wrócić na stronę główną.",
+    backHome: "Wróć na stronę główną",
+    invitedEmail: "Zaproszony adres e-mail",
+    roleLabel: "Rola",
+    expiresLabel: "Ważne do",
+    switchAccount: "Zaloguj się na inne konto",
+    joinedNotice: "Dołączono do przestrzeni roboczej {workspace}.",
+  },
+  sk: {
+    decline: "Odmietnuť",
+    declinedNotice:
+      "Pozvánku ste odmietli. Toto okno môžete zavrieť alebo sa vrátiť na úvodnú stránku.",
+    backHome: "Späť na úvodnú stránku",
+    invitedEmail: "Pozvaný e-mail",
+    roleLabel: "Rola",
+    expiresLabel: "Platnosť do",
+    switchAccount: "Prihlásiť sa iným účtom",
+    joinedNotice: "Pripojené k pracovnému priestoru {workspace}.",
+  },
+  uk: {
+    decline: "Відхилити",
+    declinedNotice:
+      "Ви відхилили це запрошення. Можете закрити цю сторінку або повернутися на головну.",
+    backHome: "На головну сторінку",
+    invitedEmail: "Запрошена email-адреса",
+    roleLabel: "Роль",
+    expiresLabel: "Діє до",
+    switchAccount: "Увійти з іншим обліковим записом",
+    joinedNotice: "Ви приєдналися до робочого простору {workspace}.",
+  },
+  vi: {
+    decline: "Từ chối",
+    declinedNotice: "Bạn đã từ chối lời mời này. Bạn có thể đóng trang này hoặc quay về trang chủ.",
+    backHome: "Về trang chủ",
+    invitedEmail: "Email được mời",
+    roleLabel: "Vai trò",
+    expiresLabel: "Hết hạn",
+    switchAccount: "Đăng nhập bằng tài khoản khác",
+    joinedNotice: "Đã tham gia {workspace}.",
+  },
 });
 
 const FetchPeek = defineApiCommand({

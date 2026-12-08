@@ -48,6 +48,30 @@ const local = copy({
     createWorkspace: "Create workspace",
     workspacesTitle: "Your workspaces",
   },
+  pl: {
+    backHome: "Wróć na stronę główną",
+    signIn: "Zaloguj się",
+    createWorkspace: "Utwórz przestrzeń roboczą",
+    workspacesTitle: "Twoje przestrzenie robocze",
+  },
+  sk: {
+    backHome: "Späť na úvodnú stránku",
+    signIn: "Prihlásiť sa",
+    createWorkspace: "Vytvoriť pracovný priestor",
+    workspacesTitle: "Vaše pracovné priestory",
+  },
+  uk: {
+    backHome: "На головну сторінку",
+    signIn: "Увійти",
+    createWorkspace: "Створити робочий простір",
+    workspacesTitle: "Ваші робочі простори",
+  },
+  vi: {
+    backHome: "Về trang chủ",
+    signIn: "Đăng nhập",
+    createWorkspace: "Tạo không gian làm việc",
+    workspacesTitle: "Không gian làm việc của bạn",
+  },
 });
 
 const CODE: Readonly<Record<Model["kind"], string>> = {

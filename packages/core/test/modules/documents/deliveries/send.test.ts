@@ -11,6 +11,8 @@ import {
   Forbidden,
   Invalid,
   IsoDate,
+  LOCALES,
+  type Locale,
   NotFound,
   RequestKey,
   ScheduleId,
@@ -487,6 +489,53 @@ describe("DocumentDelivery job steps", () => {
           const expected = kind === "invoice" ? "1769" : "2979";
           expect(preview.body).toBe(`Amount due ${expected} CZK`);
           expect((yield* delivery(deliveryId)).body).toBe(preview.body);
+        }),
+      );
+      expect(exit).toMatchObject({ _tag: "Success" });
+    },
+  );
+
+  // Oracle from the product copy: the subject's kind title and the amount's decimal mark.
+  const DELIVERY_COPY: Readonly<
+    Record<Locale, { readonly title: string; readonly amount: string }>
+  > = {
+    cs: { title: "Faktura", amount: "1768,5 CZK" },
+    en: { title: "Invoice", amount: "1768.5 CZK" },
+    pl: { title: "Faktura", amount: "1768,5 CZK" },
+    sk: { title: "Faktúra", amount: "1768,5 CZK" },
+    uk: { title: "Рахунок-фактура", amount: "1768,5 CZK" },
+    vi: { title: "Hóa đơn", amount: "1768,5 CZK" },
+  };
+
+  test.each(LOCALES)(
+    "%s delivery copy localizes the subject title and amount",
+    async (language) => {
+      const exit = await run(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const fixtures = yield* DocumentFixtures;
+          const id = yield* issueInvoice({ kind: "invoice" });
+          const record = yield* (yield* DocumentsRepo).get(WORKSPACE_A, id);
+          const line = record.lines[0];
+          if (line !== undefined) {
+            yield* docs.correct(caller, id, {
+              reason: "Partial credit",
+              lines: [{ line: line.id, quantity: dec("1") }],
+            });
+          }
+          yield* patchDocument(id, { paidAmount: dec("1.5"), settlement: "partially_paid" });
+          const body = { body: "{amount}" };
+          yield* fixtures.putIssuer({
+            ...issuer("vat_payer")(WORKSPACE_A),
+            emailTexts: {
+              document: { cs: body, en: body, pl: body, sk: body, uk: body, vi: body },
+            },
+          });
+          const preview = yield* docs.previewSend(caller, id, { language });
+          const expected = DELIVERY_COPY[language];
+          expect(preview.body).toBe(expected.amount);
+          expect(EffectString.startsWith(`${expected.title} `)(preview.subject)).toBe(true);
         }),
       );
       expect(exit).toMatchObject({ _tag: "Success" });

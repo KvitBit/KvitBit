@@ -1,4 +1,4 @@
-import type { CsSection } from "../../types";
+import type { LocaleSection } from "../../types";
 import type { records as en } from "../en/records";
 
 export const records = {
@@ -225,4 +225,4 @@ export const records = {
   "reports.tax.portal": "Otevřít MOJE daně",
   "reports.tax.disclaimer":
     "Kvitbit soubor sestaví z vašich záznamů. Za obsah podání odpovídáte vy.",
-} as const satisfies CsSection<typeof en>;
+} as const satisfies LocaleSection<"cs", typeof en>;
