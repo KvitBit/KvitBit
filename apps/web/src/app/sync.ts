@@ -137,27 +137,17 @@ const discardCommand = (intent: SyncIntent): SyncCommand =>
   );
 
 /**
- * The server's current revision of the record a Stale intent edits, so "Keep my change" resends
- * against it. Workspace and account intents resend with the revision they have (`null`).
+ * "Retry" on a Blocked intent resends it unchanged (`null` keeps its revision). Stale intents
+ * only offer discard until the panel can show the user's change beside the server record
+ * (ADR-0014 "Confirmed state and the pending overlay"); resending blind could overwrite.
  */
-const currentRevision = Effect.fn("currentRevision")(function* (intent: SyncIntent) {
-  const store = yield* LocalStore;
-  const { scope, targetId, state } = intent;
-  if (state !== "Stale" || scope._tag !== "Workspace" || targetId === null) return null;
-  const collection = intent.kind === "contacts.update" ? "contacts" : "documents";
-  const got = yield* store.get({ collection, workspaceId: scope.workspaceId, id: targetId });
-  return got.value.revision;
-});
-
 const resolveCommand = (intent: SyncIntent): SyncCommand =>
   shellCommand(
     Message,
     "Sync.Resolve",
-    Effect.gen(function* () {
-      const store = yield* LocalStore;
-      const revision = yield* currentRevision(intent);
-      yield* store.resolve(toScope(intent.scope), intent.intentId, revision);
-    }).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
+    Effect.flatMap(LocalStore, (store) =>
+      store.resolve(toScope(intent.scope), intent.intentId, null),
+    ).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
   );
 
 const serverSignOut = sendAuthRequest({ path: "/sign-out", method: "POST", body: {} }).pipe(
@@ -268,6 +258,33 @@ export const activationFor: {
     next._tag === "SignedIn" && (previous._tag !== "SignedIn" || previous.user.id !== next.user.id)
       ? [activateCommand(next.user.id)]
       : [],
+);
+
+/**
+ * Activation for a settled session: on a user change, or for the same user signing in again
+ * after a 401 paused syncing (`needsSession`).
+ */
+export const activationOnSettle: {
+  (next: SessionState): (model: Model) => ReadonlyArray<SyncCommand>;
+  (model: Model, next: SessionState): ReadonlyArray<SyncCommand>;
+} = Fn.dual(2, (model: Model, next: SessionState): ReadonlyArray<SyncCommand> => {
+  const changed = activationFor(model.session, next);
+  if (changed.length > 0 || next._tag !== "SignedIn" || !model.sync.status.needsSession) {
+    return changed;
+  }
+  return [activateCommand(next.user.id)];
+});
+
+/** The account was deleted: its outbox can never sync, so wipe every local database now. */
+export const accountDeletedCommand: SyncCommand = Command.asNoop(
+  shellCommand(
+    Schema.Undefined,
+    "Sync.AccountDeleted",
+    Effect.flatMap(LocalSession, (session) => session.signOut("discardUnsynced")).pipe(
+      Effect.ignore,
+      Effect.as(undefined),
+    ),
+  ),
 );
 
 /** The session ended without a sign-out (expired or revoked): pause syncing, wipe caches. */

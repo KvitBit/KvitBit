@@ -5,11 +5,14 @@ import type { Intent, LocalSessionShape, LocalStoreShape } from "@kvitbit/ui-por
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model, type SyncIntent } from "../../src/app/root";
 import type { SessionState } from "../../src/app/session";
 import {
+  accountDeletedCommand,
   activationFor,
+  activationOnSettle,
   type SyncReturn,
   sessionLossFor,
   startSignOut,
@@ -65,6 +68,14 @@ const runOnly = (
     throw new Error("Expected one effect command");
   }
   return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi(doubles))));
+};
+
+/** The Effect of a shell command, to run against the test doubles. */
+const runEffect = (
+  command: SyncReturn["commands"] extends ReadonlyArray<infer C> | undefined ? C : never,
+) => {
+  if (command._tag !== "Effect") throw new Error("Expected an effect command");
+  return command.effect;
 };
 
 const intent = (id: string, state: Intent["state"]): Intent => ({
@@ -125,6 +136,29 @@ describe("session activation", () => {
       ),
     );
     expect(activated).toEqual([DEMO_USER.id]);
+  });
+
+  test("the same user signing in again after a 401 reactivates syncing", () => {
+    const paused: Model = {
+      ...boot(),
+      sync: { ...boot().sync, status: { ...boot().sync.status, needsSession: true } },
+    };
+    expect(activationOnSettle(paused, signedIn)).toHaveLength(1);
+    expect(activationOnSettle(boot(), signedIn)).toHaveLength(0);
+    expect(activationOnSettle(paused, anonymous)).toHaveLength(0);
+  });
+
+  test("a deleted account wipes every local database without asking", async () => {
+    const modes: Array<string> = [];
+    await Effect.runPromise(
+      accountDeletedCommand.pipe(
+        runEffect,
+        Effect.provide(
+          testRunApi({ session: { signOut: (mode) => Effect.sync(() => modes.push(mode)) } }),
+        ),
+      ),
+    );
+    expect(modes).toEqual(["discardUnsynced"]);
   });
 
   test("a signed-in session that reloads as anonymous reports a lost session", async () => {
@@ -287,26 +321,34 @@ describe("sync status", () => {
     ]);
   });
 
-  test("resolving a Stale contact edit resends at the server's current revision", async () => {
-    const stale: SyncIntent = {
+  test("Stale rows offer only discard; Blocked rows also offer a retry", async () => {
+    const row = (state: SyncIntent["state"]): SyncIntent => ({
       scope: { _tag: "Workspace", workspaceId: DEMO_WORKSPACE.id },
-      intentId: "b",
+      intentId: state,
       kind: "contacts.update",
-      state: "Stale",
+      state,
       targetId: CONTACT.id,
+    });
+    const status = { ...boot().sync.status, attention: 2 };
+    const base = boot();
+    const model: Model = {
+      ...base,
+      sync: { ...base.sync, status, panelOpen: true, intents: [row("Stale"), row("Blocked")] },
     };
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(() => Promise.resolve(Response.json(CONTACT)), { preconnect: () => undefined }),
-    );
-    const revisions: Array<number | null> = [];
-    try {
-      const resolved = updateSync(boot(), Message.ClickedResolveIntent({ intent: stale }));
-      await runOnly(resolved, {
-        store: { resolve: (_scope, _id, revision) => Effect.sync(() => revisions.push(revision)) },
-      });
-    } finally {
-      fetch.mockRestore();
-    }
-    expect(revisions).toEqual([7]);
+    const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(Str.split(html, ">Discard<")).toHaveLength(3);
+    expect(Str.split(html, ">Try again<")).toHaveLength(2);
+    expect(html).not.toContain('data-slot="sync-hidden"');
+  });
+
+  test("attention in a workspace the session no longer lists is explained, not hidden", async () => {
+    const base = boot();
+    const model: Model = {
+      ...base,
+      sync: { ...base.sync, status: { ...base.sync.status, attention: 1 }, panelOpen: true },
+    };
+    const html = await renderHtml((send) => SyncIndicator({ model, ctx, send }));
+    expect(html).toContain('data-slot="sync-hidden"');
+    expect(html).toContain("a workspace you can no longer open");
   });
 });

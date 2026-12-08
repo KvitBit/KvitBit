@@ -31,9 +31,11 @@ const text = copy({
     panelTitle: "Synchronizace",
     empty: "Žádná změna nečeká na vás.",
     discard: "Zahodit",
-    resolve: "Ponechat moji změnu",
+    resolve: "Zkusit znovu",
+    hidden:
+      "Další změny čekají v pracovním prostoru, ke kterému už nemáte přístup. Při odhlášení je můžete zahodit.",
     close: "Zavřít",
-    Stale: "Záznam se mezitím změnil",
+    Stale: "Záznam se mezitím změnil. Zahoďte změnu a upravte ho znovu.",
     Blocked: "Server změnu odmítl",
     Unconfirmed: "Nevíme, zda server změnu přijal",
     NeedsSignIn: "Přihlaste se znovu",
@@ -53,9 +55,11 @@ const text = copy({
     panelTitle: "Sync",
     empty: "No change is waiting on you.",
     discard: "Discard",
-    resolve: "Keep my change",
+    resolve: "Try again",
+    hidden:
+      "More changes wait in a workspace you can no longer open. You can discard them when you sign out.",
     close: "Close",
-    Stale: "The record changed in the meantime",
+    Stale: "The record changed in the meantime. Discard your change and edit it again.",
     Blocked: "The server refused the change",
     Unconfirmed: "Unknown whether the server applied the change",
     NeedsSignIn: "Sign in again",
@@ -90,6 +94,13 @@ const stateLabel = (intent: SyncIntent, locale: Locale): string => {
   }
 };
 
+/**
+ * The header counts every scope of the user, but the panel lists the workspaces the session
+ * still has; intents of a lost workspace are discarded at sign-out.
+ */
+const hiddenAttention = (model: Model): boolean =>
+  model.sync.status.attention > model.sync.intents.length;
+
 const IntentRow = ({
   intent,
   ctx,
@@ -99,7 +110,7 @@ const IntentRow = ({
     <span class="text-sm font-medium">{intent.kind}</span>
     <span class="text-xs text-on-surface-variant">{stateLabel(intent, ctx.locale)}</span>
     <span class="flex gap-2">
-      {(intent.state === "Stale" || intent.state === "Blocked") &&
+      {intent.state === "Blocked" &&
         Button({
           label: text(ctx.locale, "resolve"),
           variant: "secondary",
@@ -122,15 +133,22 @@ const SyncPanel = ({ model, ctx, send }: Props): Markup =>
     title: text(ctx.locale, "panelTitle"),
     onClose: send(Message.ClosedSyncPanel()),
     body: [
-      model.sync.intents.length === 0 ? (
-        <p class="text-sm text-on-surface-variant">{text(ctx.locale, "empty")}</p>
-      ) : (
-        <ul class="flex flex-col" data-slot="sync-intents">
-          {Arr.map(model.sync.intents, (intent) => (
-            <IntentRow intent={intent} ctx={ctx} send={send} />
-          ))}
-        </ul>
-      ),
+      <div class="flex flex-col gap-3">
+        {hiddenAttention(model) && (
+          <p class="text-sm text-on-surface-variant" data-slot="sync-hidden">
+            {text(ctx.locale, "hidden")}
+          </p>
+        )}
+        {model.sync.intents.length === 0 ? (
+          <p class="text-sm text-on-surface-variant">{text(ctx.locale, "empty")}</p>
+        ) : (
+          <ul class="flex flex-col" data-slot="sync-intents">
+            {Arr.map(model.sync.intents, (intent) => (
+              <IntentRow intent={intent} ctx={ctx} send={send} />
+            ))}
+          </ul>
+        )}
+      </div>,
     ],
     actions: [
       Button({

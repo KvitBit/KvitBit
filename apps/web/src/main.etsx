@@ -37,7 +37,9 @@ import { fetchSession, workspaceBySlug } from "./app/session";
 import { Shell } from "./app/shell.etsx";
 import type { RunShell } from "./app/shell-commands";
 import {
+  accountDeletedCommand,
   activationFor,
+  activationOnSettle,
   initialSync,
   isSyncMessage,
   type SyncMessage,
@@ -250,7 +252,7 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
     model: settled.model,
     commands: [
       ...(settled.commands ?? []),
-      ...activationFor(model.session, session),
+      ...activationOnSettle(model, session),
       ...sessionLossFor(model.session, session),
     ],
   };
@@ -266,8 +268,11 @@ const applyIntent = (model: Model, intent: Intent): UpdateReturn => {
       return setPrefs(model, intent.prefs);
     case "ReloadSession":
       return reloadSession(model, intent.destination ?? model.pendingNav);
-    case "SignedOut":
-      return signedOut(model);
+    case "SignedOut": {
+      // Only account deletion emits this intent; its local data must not outlive it.
+      const out = signedOut(model);
+      return { model: out.model, commands: [...(out.commands ?? []), accountDeletedCommand] };
+    }
   }
 };
 
