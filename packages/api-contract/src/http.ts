@@ -27,7 +27,7 @@ export const entityTag = (revision: number): EntityTag => `"${revision}"`;
  * strong tags (`"42"`, `"42.20261208"`); compare them only for equality.
  */
 export const IfNoneMatchHeaders = Schema.Struct({
-  "if-none-match": Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(1024)))),
+  "if-none-match": Schema.optional(Schema.String),
 });
 
 declare const notModifiedBrand: unique symbol;

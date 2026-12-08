@@ -25,6 +25,7 @@ import {
   type SyncCollection,
 } from "@kvitbit/domain/contract";
 import { RequestOutcome } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -78,27 +79,44 @@ export const setLocation = (path: string) =>
   );
 
 /**
- * Conditional GET (section 3.2) for a list or the change feed: sets `ETag` from the opaque tag
- * value with `Cache-Control: private, no-cache` and `Vary` on every response (304 included),
- * then fails with `NotModified` when `If-None-Match` matches. Lists read the header from the
- * request because declaring it would change their typed client signature.
+ * Conditional GET (section 3.2) for a list or the change feed: on a 200 or 304 sets `ETag` from
+ * the opaque tag value with `Cache-Control: private, no-cache` and adds `Authorization, Cookie`
+ * to `Vary`; then fails with `NotModified` when `If-None-Match` matches. Error responses keep
+ * their own headers. Lists read the header from the request because declaring it would change
+ * their typed client signature.
  */
 export const conditionalGet = Effect.fnUntraced(function* (tag: string) {
   const etag = strongTag(tag);
   yield* HttpEffect.appendPreResponseHandler((_request, response) =>
-    Effect.succeed(
-      HttpServerResponse.setHeaders(response, {
-        etag,
-        "cache-control": "private, no-cache",
-        vary: "authorization, cookie",
-      }),
-    ),
+    Effect.succeed(withConditionalHeaders(response, etag)),
   );
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (ifNoneMatchHits(request.headers["if-none-match"], etag)) {
     return yield* NotModified.make();
   }
 });
+
+const CONDITIONAL_VARY = ["Authorization", "Cookie"];
+
+const withConditionalHeaders = (
+  response: HttpServerResponse.HttpServerResponse,
+  etag: string,
+): HttpServerResponse.HttpServerResponse => {
+  if (response.status !== 200 && response.status !== 304) return response;
+  return HttpServerResponse.setHeaders(response, {
+    etag,
+    "cache-control": "private, no-cache",
+    vary: mergeVary(response.headers["vary"], CONDITIONAL_VARY),
+  });
+};
+
+/** Appends header names to an existing `Vary` value, case-insensitively without duplicates. */
+const mergeVary = (existing: string | undefined, names: ReadonlyArray<string>): string => {
+  const current = existing === undefined ? [] : Arr.map(Str.split(",")(existing), Str.trim);
+  const present = Arr.map(current, Str.toLowerCase);
+  const added = Arr.filter(names, (name) => !present.includes(Str.toLowerCase(name)));
+  return Arr.join(Arr.filter([...current, ...added], Str.isNonEmpty), ", ");
+};
 
 /**
  * `conditionalGet` for a collection list, run before the list query: a write that commits in

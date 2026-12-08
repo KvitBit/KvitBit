@@ -17,6 +17,7 @@ import {
   EdgeGuard,
   FreshSession,
   InvalidBotProof,
+  NotModified,
   OriginRejected,
   PayloadTooLarge,
   PreconditionFailed,
@@ -675,5 +676,21 @@ describe("request codecs on endpoints", () => {
     for (const tag of ['W/"7"', "*", "7", '"07"']) {
       expect(() => decodeHeaders({ "if-match": tag })).toThrow();
     }
+  });
+});
+
+describe("conditional GET declarations", () => {
+  test.each([
+    ["contacts", "search"],
+    ["priceList", "list"],
+    ["expenses", "list"],
+    ["documents", "list"],
+    ["sync", "changes"],
+  ] as const)("%s.%s declares NotModified as its 304", (group, name) => {
+    const r = find(group, name);
+    const notModified = NotModified.make();
+    expect(Arr.some(r.errors.get(304) ?? [], (schema) => Schema.is(schema)(notModified))).toBe(
+      true,
+    );
   });
 });

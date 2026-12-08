@@ -68,15 +68,13 @@ const readFeed = Effect.fnUntraced(function* (
   const watermark = yield* store.changes.watermark(workspaceId, collections);
   const after = yield* resumeAfter(q.cursor, mask, watermark);
   const limit = clampLimit(q.limit);
-  const rows =
-    limit === 0
-      ? []
-      : yield* store.changes.read(workspaceId, {
-          after,
-          upTo: watermark,
-          collections,
-          limit: limit + 1,
-        });
+  if (limit === 0) return probePage(q.cursor === undefined ? watermark : after, mask, watermark);
+  const rows = yield* store.changes.read(workspaceId, {
+    after,
+    upTo: watermark,
+    collections,
+    limit: limit + 1,
+  });
   return toPage(rows, limit, mask, watermark);
 });
 
@@ -104,6 +102,17 @@ const toPage = (
   const nextSeq = Option.match(last, { onNone: () => watermark, onSome: (e) => e.seq });
   return { changes, nextCursor: encodeCursor(mask, nextSeq), hasMore, tag: `${watermark}.${mask}` };
 };
+
+/**
+ * `limit: 0`: no entries. Without a cursor it returns the head (bootstrap); with one it echoes
+ * the cursor and says whether entries follow it, so nothing is skipped.
+ */
+const probePage = (seq: number, mask: number, watermark: number): ChangeFeedPage => ({
+  changes: [],
+  nextCursor: encodeCursor(mask, seq),
+  hasMore: seq < watermark,
+  tag: `${watermark}.${mask}`,
+});
 
 const resumeAfter = (cursor: string | undefined, mask: number, watermark: number) =>
   cursor === undefined
@@ -145,10 +154,13 @@ const decodeCursor = (cursor: string, mask: number, watermark: number): Option.O
 const effectiveCollections = (
   caller: Caller,
   requested: ReadonlyArray<SyncCollection> | undefined,
-): ReadonlyArray<SyncCollection> =>
-  requested !== undefined && requested.length > 0
-    ? normalize(requested)
+): ReadonlyArray<SyncCollection> => {
+  // Unknown names (untyped callers) drop out; nothing left means "every readable collection".
+  const named = normalize(requested ?? []);
+  return named.length > 0
+    ? named
     : EffectArray.filter(SYNC_COLLECTIONS, (c) => can(caller, SYNC_READ_ACTION[c]));
+};
 
 /** Authorizes every collection (the first failing one is `Forbidden`) and returns the Workspace. */
 const authorizeCollections = Effect.fnUntraced(function* (
@@ -166,7 +178,9 @@ const authorizeCollections = Effect.fnUntraced(function* (
 });
 
 const clampLimit = (limit: number | undefined): number =>
-  Math.min(Math.max(limit ?? CHANGE_FEED_LIMIT_DEFAULT, 0), CHANGE_FEED_LIMIT_MAX);
+  limit === undefined || !Number.isInteger(limit)
+    ? CHANGE_FEED_LIMIT_DEFAULT
+    : Math.min(Math.max(limit, 0), CHANGE_FEED_LIMIT_MAX);
 
 /** `YYYYMMDD` of today's Prague date: `overdue` in document lists turns at Prague midnight. */
 const pragueDay = Effect.map(Clock.currentTimeMillis, (now) =>

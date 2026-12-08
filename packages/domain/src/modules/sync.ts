@@ -43,7 +43,10 @@ export interface ChangeFeedQuery {
   readonly cursor?: string;
   /** Absent: every collection the caller may read. Duplicates are ignored. */
   readonly collections?: ReadonlyArray<SyncCollection>;
-  /** 0 returns no entries and the head cursor (bootstrap before a full list fetch). */
+  /**
+   * 0 returns no entries: without a cursor, the head cursor (bootstrap before a full list
+   * fetch); with one, that cursor and whether entries follow it.
+   */
   readonly limit?: number;
 }
 
@@ -52,7 +55,7 @@ export const ChangeFeedPage = Schema.Struct({
   /** Opaque; bound to the page's collection set. Pass it back to continue. */
   nextCursor: Schema.String,
   hasMore: Schema.Boolean,
-  /** Opaque strong-tag value (unquoted) of this page; equal tags mean equal responses. */
+  /** Opaque strong-tag value (unquoted); for one URL, equal tags mean equal responses. */
   tag: Schema.String,
 });
 export type ChangeFeedPage = typeof ChangeFeedPage.Type;

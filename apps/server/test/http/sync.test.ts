@@ -8,6 +8,10 @@ import * as Str from "effect/String";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(ChangeFeedPage), Effect.runSync);
+const decodeRevisioned = Fn.flow(
+  Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, revision: Schema.Int })),
+  Effect.runSync,
+);
 const decodeId = Fn.flow(
   Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String })),
   Effect.runSync,
@@ -63,12 +67,14 @@ describe("collection list conditional GET", () => {
         const etag = first.headers.get("etag") ?? "";
         expect(etag).toMatch(COLLECTION_TAG);
         expect(first.headers.get("cache-control")).toBe("private, no-cache");
-        expect(first.headers.get("vary")).toBe("authorization, cookie");
+        expect(first.headers.get("vary")).toContain("Authorization, Cookie");
 
         const cached = await get(path, { "if-none-match": etag });
         expect(cached.status).toBe(304);
         expect(await cached.text()).toBe("");
         expect(cached.headers.get("etag")).toBe(etag);
+        expect(cached.headers.get("cache-control")).toBe("private, no-cache");
+        expect(cached.headers.get("vary")).toBe(first.headers.get("vary"));
       }
     },
   );
@@ -202,5 +208,74 @@ describe("GET /workspaces/:workspaceId/changes", () => {
       headers: as.mobile(other),
     });
     expect(decodePage(await own.json()).changes).toEqual([]);
+  });
+});
+
+describe("conditional headers", () => {
+  test("an error response keeps its own headers: no collection ETag", async () => {
+    const failed = await get("/changes?cursor=garbage");
+    expect(failed.status).toBe(422);
+    expect(failed.headers.get("etag")).toBeNull();
+    expect(failed.headers.get("cache-control")).not.toBe("private, no-cache");
+  });
+
+  test("Vary keeps the CORS Origin entry", async () => {
+    await h.dispose();
+    const origin = "https://app.example";
+    h = makeHarness({ config: { corsOrigins: [origin] } });
+    owner = h.addUser("Olga");
+    workspaceId = (await h.createWorkspace(owner)).workspaceId;
+    api = `/api/v1/workspaces/${workspaceId}`;
+    const response = await get("/price-list-items", { origin });
+    expect(response.status).toBe(200);
+    const vary = Str.toLowerCase(response.headers.get("vary") ?? "");
+    expect(vary).toContain("origin");
+    expect(vary).toContain("authorization, cookie");
+  });
+});
+
+describe("change feed details", () => {
+  test("limit=0 with a cursor echoes it and reports whether entries follow", async () => {
+    const head = decodePage(await (await get("/changes?limit=0")).json());
+    await createItem("A");
+    const probe = decodePage(
+      await (await get(`/changes?limit=0&cursor=${head.nextCursor}`)).json(),
+    );
+    expect(probe.nextCursor).toBe(head.nextCursor);
+    expect(probe.hasMore).toBe(true);
+    expect(probe.changes).toEqual([]);
+  });
+
+  test("repeated collection parameters select a set, in any order", async () => {
+    const a = decodePage(
+      await (await get("/changes?collection=priceListItems&collection=contacts")).json(),
+    );
+    const b = decodePage(
+      await (
+        await get("/changes?collection=contacts&collection=priceListItems&collection=contacts")
+      ).json(),
+    );
+    expect(Str.startsWith("3.")(a.nextCursor)).toBe(true);
+    expect(b.nextCursor).toBe(a.nextCursor);
+  });
+
+  test("removing an expense records a tombstone with its last revision", async () => {
+    const expenses = `${api}/expenses`;
+    const created = await h.fetch(expenses, {
+      ...json({ status: "incomplete", category: "travel" }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(owner) },
+    });
+    expect(created.status).toBe(201);
+    const view = decodeRevisioned(await created.json());
+    const removed = await h.fetch(`${expenses}/${view.id}`, {
+      method: "DELETE",
+      headers: { ...as.mobile(owner), "if-match": `"${view.revision}"` },
+    });
+    expect(removed.status).toBe(204);
+    const page = decodePage(await (await get("/changes?collection=expenses")).json());
+    const last = page.changes.at(-1);
+    expect([last?.id, last?.op]).toEqual([view.id, "delete"]);
+    expect(last?.revision ?? 0).toBeGreaterThanOrEqual(view.revision);
   });
 });
