@@ -280,7 +280,8 @@ function PasskeysSection({
             <Button
               kind="tonal"
               icon={KeyRound}
-              label={t("account.security.addPasskey")}
+              label={t("common.action.add")}
+              accessibilityLabel={t("account.security.addPasskey")}
               onPress={handleAddPasskey}
               busy={busy}
               testID="passkey-add-btn"

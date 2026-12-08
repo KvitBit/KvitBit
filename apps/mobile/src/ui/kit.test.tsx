@@ -284,4 +284,23 @@ describe("ui kit", () => {
     expect(stretchRows).toHaveLength(0);
     expect(allText(messageText)).toBe("Optional");
   });
+
+  test("Button keeps its label single-line, does not shrink, and forwards accessibilityLabel", () => {
+    const tree = hostTree(
+      <Button
+        kind="tonal"
+        label="Add"
+        accessibilityLabel="Add passkey"
+        onPress={() => undefined}
+        testID="single-line-btn"
+      />,
+      within,
+    );
+    const pressable = find<{ className?: string; accessibilityLabel?: string }>(tree, "Pressable");
+    expect(pressable?.props.className).toContain("shrink-0");
+    expect(pressable?.props.accessibilityLabel).toBe("Add passkey");
+    const labelNode = find<{ numberOfLines?: number; children?: unknown }>(tree, "Text");
+    expect(labelNode?.props.numberOfLines).toBe(1);
+    expect(labelNode?.props.children).toBe("Add");
+  });
 });
