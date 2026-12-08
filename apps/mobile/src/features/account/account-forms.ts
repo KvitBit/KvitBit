@@ -9,6 +9,7 @@ import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
 import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
+import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { runFeatureEffect } from "../ui-effect";
 import { confirmsOwnEmail } from "./account-delete-confirm";
 import type { AccountTab } from "./account-tab";
@@ -39,6 +40,7 @@ export function useAccountForms({
 
 function useAccountFeedback(auth: AuthClient) {
   const { text } = useI18n();
+  const confirmSignOut = useConfirmSignOut();
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const reportError = useCallback(
@@ -65,10 +67,13 @@ function useAccountFeedback(auth: AuthClient) {
   const handleSignOut = () =>
     runFeatureEffect(
       Effect.gen(function* () {
+        const confirmed = yield* confirmSignOut();
+        if (confirmed === false) return;
         setBusy(true);
-        yield* Effect.promise(() => auth.signOut());
-        setBusy(false);
-        navigate({ _tag: "SignIn" }, { replace: true });
+        yield* Effect.promise(() => auth.signOut()).pipe(
+          Effect.tap(() => Effect.sync(() => navigate({ _tag: "SignIn" }, { replace: true }))),
+          Effect.ensuring(Effect.sync(() => setBusy(false))),
+        );
       }),
     );
 

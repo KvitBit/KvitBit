@@ -42,9 +42,9 @@ import {
   Section,
   Text,
   TextField,
-  useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
@@ -208,7 +208,7 @@ export function MoreScreen() {
   const session = useSession();
   const pushEnrollment = usePushEnrollment();
   const { t, locale, setLocale, local } = useI18n();
-  const overlay = useOverlay();
+  const confirmSignOut = useConfirmSignOut();
 
   const [signingOut, setSigningOut] = useState(false);
 
@@ -216,22 +216,7 @@ export function MoreScreen() {
   const handleSignOut = () =>
     forkFeatureEffect(
       Effect.gen(function* () {
-        const confirmed = yield* Effect.promise(() =>
-          overlay.confirm({
-            title: t("common.action.signOut"),
-            body: local({
-              cs: "Opravdu se chcete odhlásit z tohoto zařízení?",
-              en: "Are you sure you want to sign out on this device?",
-              pl: "Czy na pewno chcesz wylogować się na tym urządzeniu?",
-              sk: "Naozaj sa chcete odhlásiť z tohto zariadenia?",
-              uk: "Ви справді хочете вийти на цьому пристрої?",
-              vi: "Bạn có chắc muốn đăng xuất trên thiết bị này không?",
-            }),
-            confirmLabel: t("common.action.signOut"),
-            cancelLabel: t("common.action.cancel"),
-            destructive: true,
-          }),
-        );
+        const confirmed = yield* confirmSignOut();
         if (confirmed === false) return;
         setSigningOut(true);
         yield* pushEnrollment.revokeCurrent().pipe(

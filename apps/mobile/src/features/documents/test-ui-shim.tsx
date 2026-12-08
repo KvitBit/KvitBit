@@ -48,6 +48,7 @@ function IconButton(props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;
+  readonly testID?: string;
 }) {
   return (
     <button
@@ -55,6 +56,7 @@ function IconButton(props: {
       aria-label={props.label}
       disabled={props.disabled === true}
       onClick={props.onPress}
+      data-testid={props.testID}
     >
       {props.label}
     </button>

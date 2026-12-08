@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   EmptyState,
+  IconButton,
   ListRow,
   Loading,
   LocaleSelect,
@@ -65,14 +66,7 @@ export function AccountScreen(props: {
   }, [props.tab, loadPasskeys, loadSessions, setErrorBanner]);
 
   const tabs = {
-    profile: (
-      <AccountProfile
-        form={profile}
-        busy={busy}
-        email={user?.email ?? null}
-        handleSignOut={handleSignOut}
-      />
-    ),
+    profile: <AccountProfile form={profile} busy={busy} email={user?.email ?? null} />,
     appearance: <AccountAppearance />,
     security: (
       <>
@@ -80,12 +74,24 @@ export function AccountScreen(props: {
         <PasswordSection form={password} busy={busy} />
       </>
     ),
-    sessions: <AccountSessions form={sessions} busy={busy} handleSignOut={handleSignOut} />,
+    sessions: <AccountSessions form={sessions} busy={busy} />,
     notifications: <NotificationPreferences />,
     danger: <AccountDanger form={danger} busy={busy} />,
   };
   return (
-    <Screen title={t("account.title")} back={!(isWide && props.inWorkspace === true)}>
+    <Screen
+      title={t("account.title")}
+      back={!(isWide && props.inWorkspace === true)}
+      actions={
+        <IconButton
+          icon={LogOut}
+          label={t("common.action.signOut")}
+          onPress={handleSignOut}
+          disabled={busy}
+          testID="account-sign-out"
+        />
+      }
+    >
       <SegmentedChoice<AccountTab>
         value={props.tab}
         onChange={props.onTabChange}
@@ -110,12 +116,10 @@ function AccountProfile({
   form,
   busy,
   email,
-  handleSignOut,
 }: {
   readonly form: ReturnType<typeof useAccountForms>["profile"];
   readonly busy: boolean;
   readonly email: string | null;
-  readonly handleSignOut: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
   const {
@@ -185,15 +189,6 @@ function AccountProfile({
           />
         </Card>
       </Section>
-
-      <Button
-        kind="danger"
-        icon={LogOut}
-        label={t("common.action.signOut")}
-        onPress={handleSignOut}
-        busy={busy}
-        testID="account-sign-out"
-      />
     </>
   );
 }
@@ -444,11 +439,9 @@ function PasswordSection({
 function AccountSessions({
   form,
   busy,
-  handleSignOut,
 }: {
   readonly form: ReturnType<typeof useAccountForms>["sessions"];
   readonly busy: boolean;
-  readonly handleSignOut: () => void;
 }) {
   const { t } = useI18n();
   const { sessions, handleRevokeSession } = form;
@@ -468,14 +461,6 @@ function AccountSessions({
       <Card>
         <SessionList sessions={sessions} busy={busy} onRevoke={handleRevokeSession} />
       </Card>
-      <Button
-        kind="danger"
-        icon={LogOut}
-        label={t("common.action.signOut")}
-        onPress={handleSignOut}
-        busy={busy}
-        testID="sessions-sign-out"
-      />
     </Section>
   );
 }
