@@ -99,7 +99,7 @@ export const app = {
     many: "{count} рахунків",
     other: "{count} рахунку",
   },
-  "dashboard.overdue.title": "Найбільше прострочені",
+  "dashboard.overdue.title": "Найдовше прострочені",
   "dashboard.overdue.empty": "Немає прострочених рахунків. Чудово.",
   "dashboard.recent.title": "Остання активність",
   "dashboard.recent.empty": "Активності поки немає.",

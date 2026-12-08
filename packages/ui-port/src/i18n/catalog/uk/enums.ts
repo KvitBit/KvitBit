@@ -58,7 +58,7 @@ export const enums = {
   "enum.roleHint.accountant": "Переглядає та завантажує все, нічого не змінює.",
 
   "enum.invitationStatus.pending": "Очікує",
-  "enum.invitationStatus.expired": "Прострочено",
+  "enum.invitationStatus.expired": "Термін дії минув",
   "enum.invitationStatus.revoked": "Відкликано",
   "enum.invitationStatus.accepted": "Прийнято",
 
