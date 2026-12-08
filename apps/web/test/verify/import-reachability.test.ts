@@ -23,20 +23,21 @@ const { dirname, extname, join, relative, resolve, sep } = Path.Path.pipe(
 const CHECKOUT = resolve(import.meta.dirname, "../../../..");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/reachability");
 
-const SOURCES = [
-  "apps/web/src/page",
-  "apps/web/src/ui",
-  "apps/web/src/webmcp",
-  "packages/ui-port/src/local",
-];
 const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local/idb"];
+// Shell commands require the session; pages, UI and WebMCP reach data through LocalStore.
+const CHECKS = [
+  {
+    sources: ["apps/web/src/page", "apps/web/src/ui", "apps/web/src/webmcp"],
+    sinks: [...SINKS, "apps/web/src/app/shell-commands"],
+  },
+  { sources: ["packages/ui-port/src/local"], sinks: SINKS },
+];
 // ADR-0014 lists mobile features as a source, but mobile has not moved to LocalStore yet.
 // Remove this exemption and add the path to SOURCES when it does; the last test fails once
 // mobile features stop reaching a sink, so the exemption cannot outlive the migration.
 const PENDING_MOBILE_MIGRATION = ["apps/mobile/src/features"];
 
-const typeScriptExtensions = [".ts", ".tsx", ".etsx", ".mts", ".cts"];
-const codeExtensions = [...typeScriptExtensions, ".js", ".jsx", ".mjs", ".cjs"];
+const codeExtensions = [".ts", ".tsx", ".etsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const substitutions: Readonly<Record<string, ReadonlyArray<string>>> = {
   ".js": [".ts", ".tsx", ".etsx"],
   ".jsx": [".tsx"],
@@ -45,11 +46,24 @@ const substitutions: Readonly<Record<string, ReadonlyArray<string>>> = {
 };
 // Metro picks one platform file per build, so every variant that exists counts as imported.
 const platforms = [".native", ".ios", ".android", ".web"];
+// Vite loads these as data (a string, URL or parsed value); none of them runs module code.
+const assetExtensions = [".css", ".json", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp"];
+const assetQuery = /(?:^|&)(?:inline|url|raw)(?:[=&]|$)/;
+const WORKSPACE_SCOPE = "@kvitbit/";
+// The first character is kept so a `#subpath` import is not read as an empty path.
+const specifierParts = /^(.[^?#]*)(?:\?([^#]*))?/;
 const directorySpecifier = /(?:\/|(?:^|\/)\.\.?)$/;
 const relativeSpecifier = /^\.\.?(?:\/|$)/;
 const testFile = /\.(?:test|spec)\.[^/]+$/;
 const jsxFile = /\.[ej]?tsx$|\.jsx$/;
 const codeGlob = `*.{${Arr.join(Arr.map(codeExtensions, Str.slice(1)), ",")}}`;
+
+class Unresolved extends Schema.TaggedError<Unresolved, { readonly brand: unique symbol }>()(
+  "Unresolved",
+  {
+    message: Schema.String,
+  },
+) {}
 
 interface Workspace {
   readonly files: ReadonlySet<string>;
@@ -105,7 +119,7 @@ const fileCandidates = (target: string, specifier: string): ReadonlyArray<string
   if (directorySpecifier.test(specifier)) return [];
   const extension = extname(target);
   if (!codeExtensions.includes(extension)) {
-    return Arr.map(typeScriptExtensions, (suffix) => target + suffix);
+    return Arr.map(codeExtensions, (suffix) => target + suffix);
   }
   // An explicit file wins over its TypeScript substitute, as in Bun and Vite.
   const stem = Str.slice(0, -extension.length)(target);
@@ -114,14 +128,14 @@ const fileCandidates = (target: string, specifier: string): ReadonlyArray<string
 
 const resolvePath = (files: ReadonlySet<string>, from: string, specifier: string) => {
   const target = resolve(dirname(from), specifier);
-  const indexes = Arr.map(typeScriptExtensions, (suffix) => join(target, `index${suffix}`));
+  const indexes = Arr.map(codeExtensions, (suffix) => join(target, `index${suffix}`));
   const primary = Arr.findFirst([...fileCandidates(target, specifier), ...indexes], (path) =>
     files.has(path),
   );
   const variants =
     extname(target) === ""
       ? Arr.flatMap(platforms, (platform) =>
-          Arr.map(typeScriptExtensions, (suffix) => target + platform + suffix),
+          Arr.map(codeExtensions, (suffix) => target + platform + suffix),
         )
       : [];
   return [...Option.toArray(primary), ...Arr.filter(variants, (path) => files.has(path))];
@@ -150,19 +164,31 @@ const exportTarget = (exports: Exports, subpath: string): string | undefined => 
   return undefined;
 };
 
-// Packages outside the workspace (and `node:` builtins) are leaves.
+const isAsset = (path: string, query: string): boolean =>
+  assetQuery.test(query) || assetExtensions.includes(extname(path));
+
+const leaf = Option.some<ReadonlyArray<string>>([]);
+const found = (files: ReadonlyArray<string>) =>
+  files.length > 0 ? Option.some(files) : Option.none();
+
+// Assets, third-party packages and `node:` builtins are leaves (`Some([])`). A relative or workspace
+// specifier that resolves to no file is `None`, so the walk fails closed instead of skipping it.
 const resolveSpecifier = (
   workspace: Workspace,
   from: string,
-  specifier: string,
-): ReadonlyArray<string> => {
-  if (relativeSpecifier.test(specifier)) return resolvePath(workspace.files, from, specifier);
+  raw: string,
+): Option.Option<ReadonlyArray<string>> => {
+  const [, specifier = raw, query = ""] = specifierParts.exec(raw) ?? [];
+  if (isAsset(specifier, query)) return leaf;
+  if (relativeSpecifier.test(specifier))
+    return found(resolvePath(workspace.files, from, specifier));
   const name = packageName(specifier);
   const entry = workspace.packages.get(name);
-  const target = entry && exportTarget(entry.exports, `.${Str.slice(name.length)(specifier)}`);
-  return entry === undefined || target === undefined
-    ? []
-    : resolvePath(workspace.files, join(entry.dir, "package.json"), target);
+  if (entry === undefined) return Str.startsWith(WORKSPACE_SCOPE)(name) ? Option.none() : leaf;
+  const target = exportTarget(entry.exports, `.${Str.slice(name.length)(specifier)}`);
+  if (target === undefined) return Option.none();
+  if (isAsset(target, "")) return leaf;
+  return found(resolvePath(workspace.files, join(entry.dir, "package.json"), target));
 };
 
 // --- Workspace -----------------------------------------------------------------------------------
@@ -231,27 +257,44 @@ const loadWorkspace = (root: string, manifests: ReadonlyArray<string>, codeDirs:
 // --- Reachability --------------------------------------------------------------------------------
 
 interface Reachability {
+  readonly root: string;
   readonly workspace: Workspace;
   readonly sources: ReadonlyArray<string>;
   readonly isSink: (file: string) => boolean;
 }
 
-const importsOf = (workspace: Workspace, file: string, code: string): ReadonlyArray<string> =>
-  Arr.sort(
-    Arr.dedupe(Arr.flatMap(specifiers(file, code), (s) => resolveSpecifier(workspace, file, s))),
-    Order.String,
-  );
+const importsOf = (workspace: Workspace, file: string, code: string) => {
+  const resolved = Arr.map(specifiers(file, code), (s) => ({
+    specifier: s,
+    files: resolveSpecifier(workspace, file, s),
+  }));
+  const imports = Arr.flatMap(resolved, ({ files }) => Option.getOrElse(files, () => []));
+  return {
+    imports: Arr.sort(Arr.dedupe(imports), Order.String),
+    missing: Arr.map(
+      Arr.filter(resolved, ({ files }) => Option.isNone(files)),
+      (r) => r.specifier,
+    ),
+  };
+};
 
-const discover = ({ workspace, sources, isSink }: Reachability) =>
+const discover = ({ root, workspace, sources, isSink }: Reachability) =>
   Effect.gen(function* () {
     const edges = new Map<string, ReadonlyArray<string>>();
+    const unresolved: string[] = [];
     const pending = [...sources];
     for (const file of pending) {
       if (edges.has(file) || isSink(file)) continue;
       const code = yield* Effect.promise(() => Bun.file(file).text());
-      const imports = importsOf(workspace, file, code);
+      const { imports, missing } = importsOf(workspace, file, code);
       edges.set(file, imports);
+      unresolved.push(...Arr.map(missing, (specifier) => `${relative(root, file)}: ${specifier}`));
       pending.push(...imports);
+    }
+    if (unresolved.length > 0) {
+      return yield* Unresolved.make({
+        message: `unresolved imports:\n${Arr.join(unresolved, "\n")}`,
+      });
     }
     return edges;
   });
@@ -295,12 +338,18 @@ const violations = (reachability: Reachability) =>
     }),
   );
 
-const under = (root: string, dirs: ReadonlyArray<string>) => (file: string) =>
-  Arr.some(dirs, (dir) => Str.startsWith(join(root, dir) + sep)(file));
+// Each path names a directory or one module: `app/shell-commands` matches `app/shell-commands.etsx`.
+const within = (root: string, paths: ReadonlyArray<string>) => (file: string) => {
+  const stem = Str.slice(0, file.length - extname(file).length)(file);
+  return Arr.some(paths, (path) => {
+    const at = join(root, path);
+    return file === at || stem === at || Str.startsWith(at + sep)(file);
+  });
+};
 
-const sourcesIn = (workspace: Workspace, root: string, dirs: ReadonlyArray<string>) =>
+const sourcesIn = (workspace: Workspace, root: string, paths: ReadonlyArray<string>) =>
   Arr.sort(
-    Arr.filter([...workspace.files], (file) => under(root, dirs)(file) && !testFile.test(file)),
+    Arr.filter([...workspace.files], (file) => within(root, paths)(file) && !testFile.test(file)),
     Order.String,
   );
 
@@ -319,9 +368,10 @@ const check = (
   sinks: ReadonlyArray<string>,
 ) =>
   violations({
+    root,
     workspace,
     sources: sourcesIn(workspace, root, dirs),
-    isSink: under(root, sinks),
+    isSink: within(root, sinks),
   }).pipe(
     Effect.map((chains) => render(root, chains)),
     Effect.runPromise,
@@ -338,14 +388,42 @@ const realWorkspace = () =>
     ),
   );
 
+const fixtureWorkspace = () => Effect.runPromise(loadWorkspace(FIXTURE, [], "."));
+
 describe("import reachability walker (fixtures)", () => {
   test("reports barrel re-exports, relative paths, dynamic and inline-type imports; skips type-only", async () => {
-    const workspace = await Effect.runPromise(loadWorkspace(FIXTURE, [], "."));
+    const workspace = await fixtureWorkspace();
     expect(await check(FIXTURE, workspace, ["page"], ["transport"])).toEqual([
       "page/barrel.ts -> feature/index.ts -> feature/client.ts -> transport/index.ts",
       "page/dynamic.ts -> feature/client.ts -> transport/index.ts",
       "page/inline-type.ts -> transport/index.ts",
       "page/relative.ts -> transport/index.ts",
+    ]);
+  });
+
+  test("fails closed on a relative import that resolves to no file", async () => {
+    const workspace = await fixtureWorkspace();
+    await expect(check(FIXTURE, workspace, ["unresolved"], ["transport"])).rejects.toThrow(
+      "unresolved imports:\nunresolved/missing.js: ../feature/missing",
+    );
+  });
+
+  test("asset imports are leaves, even the `?raw` source of a module that reaches the sink", async () => {
+    const workspace = await fixtureWorkspace();
+    expect(await check(FIXTURE, workspace, ["assets"], ["transport"])).toEqual([]);
+    const from = join(FIXTURE, "assets/styles.ts");
+    const resolved = (specifier: string) => resolveSpecifier(workspace, from, specifier);
+    expect(resolved("../feature/view.css?inline").pipe(Option.getOrUndefined)).toEqual([]);
+    expect(resolved("../feature/client.ts?raw").pipe(Option.getOrUndefined)).toEqual([]);
+    expect(resolved("../transport?v=1#top").pipe(Option.getOrUndefined)).toEqual([
+      join(FIXTURE, "transport/index.ts"),
+    ]);
+  });
+
+  test("a sink can be one module; a module sharing its name prefix is not the sink", async () => {
+    const workspace = await fixtureWorkspace();
+    expect(await check(FIXTURE, workspace, ["sink-file"], ["sink-file/commands"])).toEqual([
+      "sink-file/page.ts -> sink-file/commands.ts",
     ]);
   });
 });
@@ -355,20 +433,30 @@ describe("import reachability (ADR-0014 layer 4)", () => {
     const workspace = await realWorkspace();
     const from = join(CHECKOUT, "apps/web/src/entry.ts");
     const resolved = (specifier: string) =>
-      Arr.map(resolveSpecifier(workspace, from, specifier), (file) => relative(CHECKOUT, file));
+      resolveSpecifier(workspace, from, specifier).pipe(
+        Option.map(Arr.map((file) => relative(CHECKOUT, file))),
+        Option.getOrUndefined,
+      );
     expect(resolved("@kvitbit/ui-port/api/transport")).toEqual([
       "packages/ui-port/src/api/transport/index.ts",
     ]);
     expect(resolved("@kvitbit/ui-port/api")).toEqual(["packages/ui-port/src/api/index.ts"]);
     expect(resolved("@kvitbit/ui-port")).toEqual(["packages/ui-port/src/index.ts"]);
     expect(resolved("effect/Schema")).toEqual([]);
+    expect(resolved("node:path")).toEqual([]);
+    expect(resolved("./runtime/feedback/feedback-overlay.css?inline")).toEqual([]);
+    expect(resolved("@kvitbit/ui-port/no-such-subpath")).toBeUndefined();
+    expect(resolved("@kvitbit/no-such-package")).toBeUndefined();
+    expect(resolved("./no-such-module")).toBeUndefined();
   });
 
-  test("page, UI, WebMCP and LocalStore port code reach neither the transport nor IndexedDB", async () => {
-    const workspace = await realWorkspace();
-    expect(sourcesIn(workspace, CHECKOUT, SOURCES).length).toBeGreaterThan(0);
-    expect(await check(CHECKOUT, workspace, SOURCES, SINKS)).toEqual([]);
-  });
+  for (const { sources, sinks } of CHECKS) {
+    test(`${Arr.join(sources, ", ")} reach none of ${Arr.join(sinks, ", ")}`, async () => {
+      const workspace = await realWorkspace();
+      expect(sourcesIn(workspace, CHECKOUT, sources).length).toBeGreaterThan(0);
+      expect(await check(CHECKOUT, workspace, sources, sinks)).toEqual([]);
+    });
+  }
 
   test("the pending mobile migration exemption is still needed", async () => {
     const workspace = await realWorkspace();
