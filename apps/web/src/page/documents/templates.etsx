@@ -382,7 +382,7 @@ const CopyTable: Copy<
     backToList: "Späť na šablóny",
     emptyTitle: "Zatiaľ žiadne šablóny",
     emptyBody: "Vytvorte šablónu a fakturujte pravidelným odberateľom rýchlejšie.",
-    attentionBanner: "Pravidelné plány, ktoré vyžadujú pozornosť (pozastavené po chybe): {count}",
+    attentionBanner: "Pravidelné plány, ktoré vyžadujú pozornosť (pozastavené po chybe): {count}.",
     useDraft: "Vytvoriť doklad",
     openTemplate: "Upraviť",
     scheduleActive: "Aktívny plán",
