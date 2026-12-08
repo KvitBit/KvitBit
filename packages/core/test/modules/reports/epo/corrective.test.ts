@@ -576,6 +576,7 @@ const dpfo = (revenue: string, expenses: string, c: Partial<EpoCorrection>) =>
     sales: [],
     purchases: [],
     income: { revenue: d(revenue), expenses: d(expenses), incompleteExpenses: 0 },
+    taxProfile: null,
   });
 
 describe("DPFDP7 dodatečné", () => {

@@ -179,6 +179,55 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
     });
   });
 
+  test("DPFDP7 reads the Workspace's Tax Profile and only that Workspace's", async () => {
+    const withProfile = (workspaceId: typeof WORKSPACE_A) =>
+      run(
+        member("accountant"),
+        Effect.andThen(
+          Effect.flatMap(ReportsSourceFake, (fake) =>
+            fake.seed({
+              taxProfiles: [
+                {
+                  workspaceId,
+                  profile: {
+                    workplaceCode: "3001",
+                    defaultExpenseMode: "actual",
+                    czNace: "620100",
+                  },
+                },
+              ],
+            }),
+          ),
+          Effect.flatMap(Reports, (r) =>
+            Effect.andThen(
+              seed(true),
+              r.taxExportPreview(member("accountant"), {
+                form: "DPFDP7",
+                year: 2025,
+                office: "451",
+              }),
+            ),
+          ),
+        ),
+      );
+    const [own, other] = await Promise.all([withProfile(WORKSPACE_A), withProfile(WORKSPACE_B)]);
+    expect(Exit.isSuccess(own) && own.value.taxProfile).toEqual({
+      applied: true,
+      officeCode: undefined,
+      workplaceCode: "3001",
+      expenseMode: "actual",
+    });
+    expect(Exit.isSuccess(own) && EffectArray.map(own.value.warnings, (w) => w.code)).toContain(
+      "dpfo_profile_applied",
+    );
+    expect(Exit.isSuccess(other) && other.value.taxProfile).toEqual({ applied: false });
+  });
+
+  test("VAT forms carry no tax profile use", async () => {
+    const exit = await preview(member("owner"));
+    expect(Exit.isSuccess(exit) && exit.value.taxProfile).toBeUndefined();
+  });
+
   test("tax exports need report.export", async () => {
     const exits = await Promise.all([
       preview(account()),

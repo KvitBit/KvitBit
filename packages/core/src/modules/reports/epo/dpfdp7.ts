@@ -1,20 +1,37 @@
 /**
  * DPFDP7, the personal income tax return (version 01.01.02, tax years 2024 and 2025) for a sole
  * trader whose only income is §7 self-employment, with Příloha č. 1. Income and expenses are
- * the Profit report's CZK figures (net of VAT, by issue date), not cash received. The
- * taxpayer still adds the NACE code, months of activity, advances and other income in EPO.
+ * the Profit report's CZK figures (net of VAT, by issue date), not cash received. The optional
+ * Tax Profile adds deductions, credits, children, advances, CZ-NACE and months of activity;
+ * without it the taxpayer enters them in EPO. Other income is always entered in EPO.
  */
-import type { TaxExportWarning } from "@kvitbit/domain/contract";
+import type {
+  TaxExportProfileUse,
+  TaxExportWarning,
+  TaxSummaryLine,
+} from "@kvitbit/domain/contract";
+import * as BigDecimal from "effect/BigDecimal";
+import { ZERO } from "../../../engines/decimal";
 import { czk } from "../compute";
 import { isCorrective, reasonRecords } from "./correction";
 import { type DpfoDifference, dpfoDifference } from "./dpfdp7Difference";
+import {
+  activityAttrs,
+  benefitAndPaymentAttrs,
+  childRecords,
+  creditRowAttrs,
+  deductionAttrs,
+  type ReliefXml,
+  withProfileTaxpayer,
+} from "./dpfdp7Relief";
+import { type DpfoRelief, dpfoRelief } from "./dpfoRelief";
 import { type Attachment1, attachment1, type DpfoTax, dpfoTax, dpfoYearSupported } from "./dpfoTax";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
 import { dpfoTaxpayerAttrs } from "./party";
 import { amount2, integerText, nonZero, veta, type XmlAttr, type XmlElement } from "./xml";
 
-const vetaD = (ctx: EpoContext, tax: DpfoTax, difference: DpfoDifference): XmlElement => {
-  const afterCredits = integerText(tax.afterCredits);
+const vetaD = (ctx: EpoContext, x: ReliefXml, difference: DpfoDifference): XmlElement => {
+  const { tax } = x;
   return veta("VetaD", [
     ["dokument", "DP7"],
     ["k_uladis", "DPF"],
@@ -27,11 +44,13 @@ const vetaD = (ctx: EpoContext, tax: DpfoTax, difference: DpfoDifference): XmlEl
     ["da_celod13", integerText(tax.taxWhole)],
     ["kc_dztrata", nonZero(tax.loss, integerText)],
     ["kc_op15_1a", integerText(tax.credit)],
-    ["uhrn_slevy35ba", integerText(tax.credit)],
-    ["da_slevy35ba", afterCredits],
-    ["da_slevy35c", afterCredits],
-    ["kc_dan_celk", afterCredits],
-    ["kc_dan_po_db", afterCredits],
+    ...creditRowAttrs(x),
+    ["uhrn_slevy35ba", integerText(tax.credits)],
+    ["da_slevy35ba", integerText(tax.afterCredits)],
+    ["da_slevy35c", integerText(tax.afterChildCredit)],
+    ["kc_dan_celk", integerText(tax.afterChildCredit)],
+    ["kc_dan_po_db", integerText(tax.taxAfterBonus)],
+    ...benefitAndPaymentAttrs(x),
     ...difference.attrs,
   ]);
 };
@@ -44,9 +63,10 @@ const vetaO = (a1: Attachment1, tax: DpfoTax): XmlElement =>
     ["kc_zakldan", integerText(tax.base)],
   ]);
 
-const vetaS = (tax: DpfoTax): XmlElement =>
+const vetaS = (tax: DpfoTax, relief: DpfoRelief): XmlElement =>
   veta("VetaS", [
-    ["kc_zdsniz", integerText(tax.base)],
+    ...deductionAttrs(relief),
+    ["kc_zdsniz", integerText(tax.reduced)],
     ["kc_zdzaokr", integerText(tax.rounded)],
     ["da_dan16", amount2(tax.tax)],
   ]);
@@ -71,8 +91,9 @@ const expenseModeAttrs = (a1: Attachment1): ReadonlyArray<XmlAttr> => {
   ];
 };
 
-const vetaT = (a1: Attachment1): XmlElement =>
+const vetaT = (x: ReliefXml, a1: Attachment1): XmlElement =>
   veta("VetaT", [
+    ...activityAttrs(x),
     ...expenseModeAttrs(a1),
     ["kc_prij7", integerText(a1.revenue)],
     ["kc_vyd7", integerText(a1.expenses)],
@@ -95,19 +116,64 @@ const expenseWarnings = (ctx: EpoContext, a1: Attachment1): ReadonlyArray<TaxExp
     : [];
 };
 
+const reliefWarnings = (tax: DpfoTax, relief: DpfoRelief): ReadonlyArray<TaxExportWarning> => [
+  relief.applied
+    ? { code: "dpfo_profile_applied", severity: "info" }
+    : { code: "dpfo_complete_in_epo", severity: "info" },
+  ...relief.warnings,
+  ...(tax.bonusWithheld ? [{ code: "tax_bonus_income_test", severity: "warning" } as const] : []),
+];
+
+const optionalLine = (key: TaxSummaryLine["key"], value: BigDecimal.BigDecimal) =>
+  BigDecimal.isZero(value) ? [] : [amountLine(key, value)];
+
+/** The profile's headline figures; none without a profile. */
+const reliefSummary = (tax: DpfoTax, relief: DpfoRelief): ReadonlyArray<TaxSummaryLine> =>
+  relief.applied
+    ? [
+        ...optionalLine("deductions", tax.deductions),
+        amountLine("tax_credits", tax.credits),
+        ...optionalLine("child_benefit", tax.childBenefit),
+        ...optionalLine("tax_bonus", tax.bonusAfterTax),
+        ...optionalLine("advances_paid", tax.advances),
+        amountLine("tax_balance", tax.balance),
+      ]
+    : [];
+
+const profileUse = (ctx: EpoContext): TaxExportProfileUse => {
+  const profile = ctx.taxProfile;
+  if (profile === null) return { applied: false };
+  return {
+    applied: true,
+    officeCode: profile.officeCode,
+    workplaceCode: profile.workplaceCode,
+    expenseMode: profile.defaultExpenseMode,
+  };
+};
+
 export const dpfdp7: EpoBuilder = (ctx) => {
   const a1 = attachment1(ctx.income, ctx.query.expenseMode);
-  const tax = dpfoTax(a1.base, ctx.query.period.year);
+  const year = ctx.query.period.year;
+  const relief = dpfoRelief({
+    profile: ctx.taxProfile,
+    year,
+    base: BigDecimal.max(a1.base, ZERO),
+    revenue: a1.revenue,
+  });
+  const tax = dpfoTax({ partialBase: a1.base, year, relief });
+  const x: ReliefXml = { profile: ctx.taxProfile, relief, tax, year };
   const difference = dpfoDifference(ctx, tax);
+  const taxpayer = dpfoTaxpayerAttrs(ctx.taxpayer, ctx.query.workplace);
   return {
     vety: [
-      vetaD(ctx, tax, difference),
-      veta("VetaP", dpfoTaxpayerAttrs(ctx.taxpayer, ctx.query.workplace)),
+      vetaD(ctx, x, difference),
+      veta("VetaP", withProfileTaxpayer(taxpayer, ctx.taxProfile)),
       vetaO(a1, tax),
-      vetaS(tax),
+      vetaS(tax, relief),
+      ...childRecords(relief),
       // kc_zd7 is filled, so Příloha č. 1 (VetaT) and priloha1="1" are required.
       veta("VetaB", [["priloha1", "1"]]),
-      vetaT(a1),
+      vetaT(x, a1),
       ...(isCorrective(ctx) ? reasonRecords(ctx.query.correction.reason) : []),
     ],
     summary: [
@@ -117,14 +183,16 @@ export const dpfdp7: EpoBuilder = (ctx) => {
       amountLine("tax_base_rounded", tax.rounded),
       amountLine("tax", tax.taxWhole),
       amountLine("tax_after_credits", tax.afterCredits),
+      ...reliefSummary(tax, relief),
       ...difference.summary,
     ],
     warnings: [
       ...yearWarnings(ctx),
       { code: "dpfo_accrual_basis", severity: "warning" },
-      { code: "dpfo_complete_in_epo", severity: "info" },
+      ...reliefWarnings(tax, relief),
       ...expenseWarnings(ctx, a1),
       ...difference.warnings,
     ],
+    taxProfile: profileUse(ctx),
   };
 };

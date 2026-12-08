@@ -207,6 +207,14 @@ export const TaxExportWarningCode = Schema.Literals([
   "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only (blocks)
   "dpfo_accrual_basis", // §7 income counted by issue date, not by payment
   "dpfo_complete_in_epo", // CZ-NACE, months of activity, advances and deductions are entered in EPO
+  "dpfo_profile_applied", // the Tax Profile's family, deductions and advances are in the return
+  "dpfo_profile_year_missing", // the Tax Profile has family or disability facts but no months for the year
+  "dpfo_attachment_required", // claims need confirmations attached in EPO; `subject` lists their PP_* codes
+  "gift_deduction_below_minimum", // gifts under 2 % of the base and under 1,000 CZK are not deductible
+  "gift_deduction_capped", // gifts above 30 % of the base were cut to it
+  "mortgage_interest_capped", // housing loan interest above the yearly or monthly cap was cut to it
+  "savings_deduction_capped", // pension, life insurance, DIP and care insurance above 48,000 CZK were cut
+  "tax_bonus_income_test", // §7 revenue under 6× the minimum wage: the child tax bonus is left out
   "flat_rate_cap_applied", // flat-rate expenses hit the statutory cap
   "incomplete_expenses", // incomplete Expenses are left out
   "no_activity", // nothing to report in the period
@@ -264,6 +272,12 @@ export const TaxSummaryKey = Schema.Literals([
   "tax_base_rounded",
   "tax",
   "tax_after_credits",
+  "deductions", // ř.54, from the Tax Profile
+  "tax_credits", // ř.70
+  "child_benefit", // ř.72
+  "tax_bonus", // ř.77a
+  "advances_paid", // ř.84-86
+  "tax_balance", // ř.91: to pay (+) or overpaid (−)
   // Corrective filings
   "vat_difference", // DPHDP3 D/E ř.66
   "sh_storno_rows", // DPHSHV N cancelled rows

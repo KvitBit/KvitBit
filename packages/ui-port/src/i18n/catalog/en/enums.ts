@@ -173,6 +173,12 @@ export const enums = {
   "enum.taxSummary.tax_base_rounded": "Tax base, rounded",
   "enum.taxSummary.tax": "Tax",
   "enum.taxSummary.tax_after_credits": "Tax after credits",
+  "enum.taxSummary.deductions": "Deductions (line 54)",
+  "enum.taxSummary.tax_credits": "Tax credits (line 70)",
+  "enum.taxSummary.child_benefit": "Child tax benefit (line 72)",
+  "enum.taxSummary.tax_bonus": "Tax bonus (line 77a)",
+  "enum.taxSummary.advances_paid": "Advances paid (lines 84–86)",
+  "enum.taxSummary.tax_balance": "Left to pay (+) or overpaid (−) (line 91)",
   "enum.taxSummary.vat_difference": "VAT difference (line 66)",
   "enum.taxSummary.sh_storno_rows": "Cancelled rows",
   "enum.taxSummary.tax_difference": "Tax difference (line 80)",
@@ -194,6 +200,22 @@ export const enums = {
     "The person type doesn't match the business's legal form. Change it to match.",
   "enum.taxWarning.dpfo_complete_in_epo":
     "Before you submit, fill in the CZ-NACE code, months of activity, advances and deductions in EPO.",
+  "enum.taxWarning.dpfo_profile_applied":
+    "Family, deductions, credits and advances come from the tax profile. Add any other income in EPO before you submit.",
+  "enum.taxWarning.dpfo_profile_year_missing":
+    "The tax profile has family or disability details but no months for this tax year, so no credits were claimed. Add the year in Settings → Tax profile.",
+  "enum.taxWarning.dpfo_attachment_required":
+    "Attach these confirmations in EPO before you submit:",
+  "enum.taxWarning.gift_deduction_below_minimum":
+    "Gifts total no more than 2 % of the tax base and less than CZK 1,000, so they can't be deducted.",
+  "enum.taxWarning.gift_deduction_capped":
+    "Gifts were cut to 30 % of the tax base, the most you can deduct.",
+  "enum.taxWarning.mortgage_interest_capped":
+    "Housing loan interest was cut to the cap for the months paid (CZK 150,000 a year, or CZK 300,000 for housing acquired before 2021).",
+  "enum.taxWarning.savings_deduction_capped":
+    "Pension savings, life insurance, the long-term investment product and long-term care insurance together were cut to CZK 48,000.",
+  "enum.taxWarning.tax_bonus_income_test":
+    "Your § 7 income is below 6 times the minimum wage, so the child tax bonus was left out. If you also had employment income, add it in EPO and claim the bonus there.",
   "enum.taxWarning.dpfo_year_unsupported":
     "EPO doesn't accept this tax year for DPFDP7. Choose another tax year.",
   "enum.taxWarning.dpfo_accrual_basis":

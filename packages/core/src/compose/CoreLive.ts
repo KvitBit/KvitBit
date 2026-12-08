@@ -93,6 +93,7 @@ import {
   type ShareLinkKeys,
   type ShareLinksRepo,
 } from "../modules/sharelinks";
+import type { TaxProfilesRepo } from "../modules/taxProfile/repo";
 import {
   type BrandingPreview,
   type InvitationDelivery,
@@ -141,7 +142,8 @@ export type CoreRepos =
   | ContactsBackendRepo
   | FxFixingCache
   | NotificationsRepo
-  | NotificationSettingsRepo;
+  | NotificationSettingsRepo
+  | TaxProfilesRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =

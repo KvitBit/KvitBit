@@ -65,6 +65,7 @@ import {
   epoContext,
   resolveTaxQuery,
   settleSubjectType,
+  withProfileDefaults,
 } from "./epo";
 import {
   type ExportRow,
@@ -468,8 +469,9 @@ const readTaxData = Effect.fnUntraced(function* (
   const regimes = yield* source.taxRegimes(workspaceId);
   const taxpayer = yield* source.taxpayer(workspaceId);
   const incompleteExpenses = yearly ? yield* source.incompleteExpenses(workspaceId) : 0;
+  const taxProfile = yearly ? yield* source.taxProfile(workspaceId) : null;
   const filedOn = yield* today;
-  return { taxpayer, regimes, documents, expenses, incompleteExpenses, filedOn };
+  return { taxpayer, regimes, documents, expenses, incompleteExpenses, filedOn, taxProfile };
 });
 
 const taxExport = Effect.fnUntraced(function* (
@@ -482,7 +484,9 @@ const taxExport = Effect.fnUntraced(function* (
   const query = yield* resolveTaxQuery(q);
   const data = yield* orUnavailable(store.transaction(readTaxData(source, workspaceId, query)));
   const settled = yield* settleSubjectType(q, query, data.taxpayer);
-  return buildTaxExport(epoContext(settled, data));
+  return buildTaxExport(
+    epoContext(withProfileDefaults({ request: q, query: settled, profile: data.taxProfile }), data),
+  );
 });
 
 const XML_CONTENT_TYPE = "application/xml; charset=utf-8";

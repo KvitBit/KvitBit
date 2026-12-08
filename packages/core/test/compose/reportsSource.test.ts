@@ -60,6 +60,7 @@ import type { DateRange, StoredFx } from "../../src/modules/reports/source";
 import { ReportsSource } from "../../src/modules/reports/source";
 import { ShareLinkId } from "../../src/modules/sharelinks/record";
 import { ShareLinksRepo, ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
+import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
 import { WorkspacesTestLayer } from "../../src/modules/workspaces";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
@@ -133,6 +134,7 @@ const layer = ReportsSourceLive.pipe(
       DeliveriesRepoMemory,
       ShareLinksRepoMemory,
       ContactsRepoMemory,
+      TaxProfilesRepoMemory,
     ),
   ),
 );
@@ -677,6 +679,7 @@ describe("ReportsSourceLive", () => {
           ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
           WorkspacesRepoMemory,
           ContactsRepoMemory,
+          TaxProfilesRepoMemory,
         ),
       ),
     );
