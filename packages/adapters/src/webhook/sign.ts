@@ -1,13 +1,21 @@
 /** HMAC-SHA256 webhook signatures (ADR-0011): `X-Kvitbit-Signature: sha256=<hex>` over `<timestamp>.<body>`. */
+import {
+  WEBHOOK_CONTENT_TYPE,
+  WEBHOOK_HEADERS,
+  WEBHOOK_SECRET_BYTES,
+  WEBHOOK_SIGNATURE_PREFIX,
+  WEBHOOK_USER_AGENT,
+  webhookSignedMessage,
+} from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Str from "effect/String";
 import { subtle, utf8 } from "../push/shared";
 
-export const SIGNATURE_HEADER = "x-kvitbit-signature";
-export const TIMESTAMP_HEADER = "x-kvitbit-timestamp";
-export const EVENT_ID_HEADER = "x-kvitbit-event-id";
+export const SIGNATURE_HEADER = WEBHOOK_HEADERS.signature;
+export const TIMESTAMP_HEADER = WEBHOOK_HEADERS.timestamp;
+export const EVENT_ID_HEADER = WEBHOOK_HEADERS.eventId;
 
 const toHex = (mac: ArrayBuffer): string =>
   Arr.join(
@@ -26,7 +34,7 @@ export const signWebhook = Effect.fn("signWebhook")(function* (input: SignInput)
   const key = yield* subtle((c) =>
     c.importKey("raw", utf8(input.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
   );
-  const mac = yield* subtle((c) => c.sign("HMAC", key, utf8(`${input.timestamp}.${input.body}`)));
+  const mac = yield* subtle((c) => c.sign("HMAC", key, utf8(webhookSignedMessage(input))));
   return toHex(mac);
 });
 
@@ -38,15 +46,15 @@ export const signedHeaders = Effect.fn("signedHeaders")(function* (input: {
   const { message, timestamp } = input;
   const signature = yield* signWebhook({ secret: message.secret, timestamp, body: message.body });
   return {
-    "content-type": "application/json",
-    "user-agent": "Kvitbit-Webhooks/1",
+    "content-type": WEBHOOK_CONTENT_TYPE,
+    "user-agent": WEBHOOK_USER_AGENT,
     [EVENT_ID_HEADER]: message.eventId,
     [TIMESTAMP_HEADER]: timestamp,
-    [SIGNATURE_HEADER]: `sha256=${signature}`,
+    [SIGNATURE_HEADER]: `${WEBHOOK_SIGNATURE_PREFIX}${signature}`,
   };
 });
 
 /** A fresh 32-byte signing secret, base64url without padding. */
 export const generateWebhookSecret: Effect.Effect<string> = Effect.sync(() =>
-  Base64Url.encode(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+  Base64Url.encode(globalThis.crypto.getRandomValues(new Uint8Array(WEBHOOK_SECRET_BYTES))),
 );

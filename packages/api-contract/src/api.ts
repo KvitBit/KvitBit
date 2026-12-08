@@ -39,6 +39,7 @@ import {
 import { RATE_LIMITS, rateLimitText } from "./rateLimits";
 import { SchemaErrors } from "./security";
 import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
+import { addWebhooksToOpenApi } from "./webhooks";
 
 export const API_PREFIX = "/api/v1";
 
@@ -117,4 +118,4 @@ export class Api extends HttpApi.make("kvitbit")
     ),
   )
   .annotate(OpenApi.Version, "1.0.0")
-  .annotate(OpenApi.Transform, describeApiErrors) {}
+  .annotate(OpenApi.Transform, (spec) => addWebhooksToOpenApi(describeApiErrors(spec))) {}

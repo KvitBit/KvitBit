@@ -17,6 +17,7 @@ import {
   mobileManifestRoute,
   openApiRoute,
   releaseApkRoute,
+  webhooksSchemaRoute,
 } from "../apiPaths";
 
 const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "QUERY"] as const;
@@ -34,6 +35,7 @@ HttpApi.reflect(Api, {
 for (const [method, path] of [
   openApiRoute,
   apiDocsRoute,
+  webhooksSchemaRoute,
   mobileManifestRoute,
   mobileAssetRoute,
   latestReleaseRoute,

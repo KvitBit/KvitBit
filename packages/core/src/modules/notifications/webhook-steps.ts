@@ -7,7 +7,14 @@
  *   so the workflow retries with backoff (receivers dedupe on the event id).
  * Quiet hours and digests do not apply: webhooks follow the Workspace, not a recipient.
  */
-import type { AlertEventId, WebhookId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  type AlertEventId,
+  WEBHOOK_TEST_TOPIC,
+  WebhookEvent,
+  type WebhookId,
+  WebhookTestEvent,
+  type WorkspaceId,
+} from "@kvitbit/domain/contract";
 import {
   type WebhookNotAccepted,
   WebhookRejected,
@@ -32,7 +39,11 @@ export class WebhookRetry extends Schema.TaggedError<
 
 export type WebhookDeliveryStatus = "delivered" | "rejected" | "skipped";
 
-const WebhookPayload = Schema.Struct({
+/**
+ * A stored event the typed `WebhookEvent` cannot encode: a topic or params version from a newer
+ * build (ADR-0009). It is sent as stored, never dropped.
+ */
+const UnknownWebhookEvent = Schema.Struct({
   eventId: Schema.String,
   workspaceId: Schema.String,
   topic: Schema.String,
@@ -42,29 +53,22 @@ const WebhookPayload = Schema.Struct({
   createdAt: Schema.String,
 });
 
-const WebhookTestPayload = Schema.Struct({
-  eventId: Schema.String,
-  workspaceId: Schema.String,
-  topic: Schema.Literal("webhook.test"),
-  createdAt: Schema.String,
-});
-
-/** JSON text of a payload; params read from storage always encode, so failure is a defect. */
-const encodePayload = <S extends typeof WebhookPayload | typeof WebhookTestPayload>(
-  schema: S,
-  value: S["Type"],
-) => Effect.orDie(Schema.encodeEffect(Schema.fromJsonString(schema))(value));
+const encodeTest = Schema.encodeEffect(Schema.fromJsonString(WebhookTestEvent));
+const encodeEvent = Schema.encodeUnknownEffect(Schema.fromJsonString(WebhookEvent));
+const encodeUnknownEvent = Schema.encodeEffect(Schema.fromJsonString(UnknownWebhookEvent));
 
 /** The body `Webhooks.test` sends: a `webhook.test` event without params. */
 export const testWebhookBody = (fields: {
   readonly eventId: string;
   readonly workspaceId: string;
   readonly createdAt: string;
-}) => encodePayload(WebhookTestPayload, { ...fields, topic: "webhook.test" });
+}) =>
+  // Built from typed fields only, so it always encodes.
+  Effect.orDie(encodeTest({ ...fields, topic: WEBHOOK_TEST_TOPIC }));
 
-/** The signed JSON body: event id, Workspace id, topic, severity, params and resource. */
-export const webhookBody = (event: AlertEventRecord) =>
-  encodePayload(WebhookPayload, {
+/** The signed JSON body, encoded with the public `WebhookEvent` schema. */
+export const webhookBody = Effect.fn("webhookBody")(function* (event: AlertEventRecord) {
+  const value = {
     eventId: event.id,
     workspaceId: event.workspaceId,
     topic: event.topic,
@@ -73,7 +77,12 @@ export const webhookBody = (event: AlertEventRecord) =>
     resource:
       event.resourceType === null ? null : { type: event.resourceType, id: event.resourceId },
     createdAt: event.createdAt,
-  });
+  };
+  // The fallback accepts any stored row, so its failure is a defect.
+  return yield* encodeEvent(value).pipe(
+    Effect.catchTag("SchemaError", () => Effect.orDie(encodeUnknownEvent(value))),
+  );
+});
 
 /** `last_error` text for a failed send; never contains the secret. */
 export const describeFailure = (error: WebhookRejected | WebhookNotAccepted): string =>
