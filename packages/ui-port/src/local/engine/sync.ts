@@ -81,13 +81,17 @@ const defaultQuery = <C extends CachedCollection>(collection: C, cursor: string 
   return collection === "priceListItems" ? {} : paging;
 };
 
-/** One collection's full list read, page by page, into the cache. */
+/**
+ * One collection's full list read, page by page, into the cache. Each page is tagged with the
+ * head cursor: when another tab's feed page moved the checkpoint meanwhile, it lands stale.
+ */
 const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
   function* (
     engine: Engine,
     scope: StorageScope & { readonly _tag: "Workspace" },
     storage: ScopeStorage,
     collection: CachedCollection,
+    head: string,
   ) {
     let cursor: string | null = Option.getOrNull(Option.none<string>());
     for (let page = 0; page < MAX_BOOTSTRAP_PAGES; page++) {
@@ -101,7 +105,9 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
       if (reply._tag !== "Fresh") return;
       const now = yield* engine.clock.now;
       const key = CachePlanner.listKey(query);
-      yield* storage.commitCache(CachePlanner.planList(collection, key, reply, now));
+      yield* storage.commitCache(
+        CachePlanner.readAt(CachePlanner.planList(collection, key, reply, now), head),
+      );
       const next: Option.Option<string> = Option.flatMapNullishOr(
         decodeNextCursor(reply.body),
         (body) => body.nextCursor,
@@ -129,7 +135,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now));
   yield* Effect.forEach(
     CachedCollection.literals,
-    (collection) => rehydrateCollection(engine, scope, storage, collection),
+    (collection) => rehydrateCollection(engine, scope, storage, collection, head.nextCursor),
     { concurrency: 1, discard: true },
   );
   yield* publish(engine, { _tag: "Cache", scope, collections: [] });

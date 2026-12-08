@@ -18,8 +18,9 @@ import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
 
-const { allIntents, openStorage, refreshStatus, storageFailure, userScopes } = EngineContext;
-const { noticeSession, originScopes } = Revoke;
+const { allIntents, openStorage, refreshStatus, storageFailure, userScopes, withAdmission } =
+  EngineContext;
+const { noticeSession, originScopes, wipeCaches } = Revoke;
 
 /** Deletes a scope's cache, or the whole database when its outbox is empty. */
 const retire = (engine: Engine, scope: StorageScope) =>
@@ -95,29 +96,49 @@ const unsynced = (engine: Engine) =>
     onFailure: storageFailure,
   });
 
-const signOut = Effect.fn("LocalEngine.signOut")(function* (
+/**
+ * Counts, then drops the scopes, holding their admission locks so no tab queues an intent in
+ * between, and pausing first so a reply still in flight cannot recreate a dropped cache.
+ */
+const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
   engine: Engine,
   mode: "keepUnsynced" | "discardUnsynced",
+  scopes: ReadonlyArray<StorageScope>,
 ) {
   const count = yield* unsynced(engine);
   if (mode === "keepUnsynced" && count > 0) {
     return yield* Effect.fail<UnsyncedIntents>({ _tag: "UnsyncedIntents", count });
   }
-  const user = yield* Ref.get(engine.user);
-  const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
+  yield* Ref.set(engine.paused, true);
   yield* Effect.forEach(scopes, (scope) => engine.persistence.drop(scope), {
     concurrency: 1,
     discard: true,
   }).pipe(Effect.mapError(storageFailure));
+});
+
+const signOut = Effect.fn("LocalEngine.signOut")(function* (
+  engine: Engine,
+  mode: "keepUnsynced" | "discardUnsynced",
+) {
+  const user = yield* Ref.get(engine.user);
+  const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
+  yield* withAdmission(engine, scopes, dropHeld(engine, mode, scopes));
   yield* Ref.set(engine.user, Option.none());
   yield* Ref.set(engine.active, new Set());
   if (Option.isSome(user)) yield* noticeSession(engine, user.value, "session");
   yield* refreshStatus(engine);
 });
 
-/** Pauses this tab only (a notice from another tab already wiped the caches). */
+/**
+ * Another tab lost or ended the session: pause, then wipe every cache again, since a reply this
+ * tab received before it paused may have landed after the other tab's wipe.
+ */
 const pause = (engine: Engine) =>
-  Ref.set(engine.paused, true).pipe(Effect.andThen(refreshStatus(engine)), Effect.ignore);
+  Ref.set(engine.paused, true).pipe(
+    Effect.andThen(wipeCaches(engine)),
+    Effect.andThen(refreshStatus(engine)),
+    Effect.ignore,
+  );
 
 const encodeIntent = Schema.encodeUnknownEffect(Schema.toCodecJson(Intent));
 const toJson = Schema.decodeUnknownEffect(Schema.Json);

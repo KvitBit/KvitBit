@@ -388,6 +388,8 @@ describe("reads and sync", () => {
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
+        // a read anchored to a checkpoint stores its list (an unanchored one lands stale)
+        yield* tab.session.sync(WS);
         const request = { collection: "contacts", workspaceId: WS, query: {} } as const;
         const first = yield* tab.store.list(request);
         const second = yield* tab.store.list(request);

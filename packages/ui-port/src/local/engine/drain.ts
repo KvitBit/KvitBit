@@ -20,7 +20,7 @@ import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Revoke } from "./revoke";
 
-const { openStorage, publish } = EngineContext;
+const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
 
 /** Bounds one drain so a misbehaving server cannot pin the lock forever. */
 const MAX_STEPS = 200;
@@ -35,23 +35,34 @@ export interface Drained {
 const workspaceOf = (scope: StorageScope): string | null =>
   scope._tag === "Workspace" ? scope.workspaceId : null;
 
+/** The current record after a 412, guarded and tagged like a read (`LocalEngine.refetch`). */
 const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
   function* (engine: Engine, scope: StorageScope, storage: ScopeStorage, intent: Intent) {
     const collection = INTENT_SPECS[intent.kind].collection;
     const workspaceId = workspaceOf(scope);
     if (collection === null || !isGettable(collection) || workspaceId === null) return;
     if (intent.target?._tag !== "Server") return;
+    const readAt = yield* cursorBefore(scope, storage);
     const reply = yield* engine.remote.get(workspaceId, collection, intent.target.id);
     if (reply._tag === "Gone") return;
     const now = yield* engine.clock.now;
-    yield* storage.commitCache(
-      CachePlanner.planRecord(collection, intent.target.id, reply.revision, reply.body, now),
+    const plan = CachePlanner.planRecord(
+      collection,
+      intent.target.id,
+      reply.revision,
+      reply.body,
+      now,
     );
+    yield* guardCache(engine, storage).commitCache(tagRead(plan, readAt));
     yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
   },
   (effect) => Effect.ignore(effect),
 );
 
+/**
+ * Applies one settle effect. A reply's CacheWrite is tagged with the cursor read before the send
+ * (`sentAt`) and dropped once the tab paused, like a read (formal/local-outbox/LocalCache.tla).
+ */
 const runEffect = Effect.fn("LocalEngine.runEffect")(
   function* (
     engine: Engine,
@@ -59,6 +70,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
     storage: ScopeStorage,
     intent: Intent,
     effect: SettleEffect,
+    sentAt: Option.Option<string | null>,
   ) {
     switch (effect._tag) {
       case "CacheWrite": {
@@ -70,7 +82,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
           effect.body,
           now,
         );
-        yield* storage.commitCache(plan);
+        yield* guardCache(engine, storage).commitCache(tagRead(plan, sentAt));
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       }
       case "CacheRemove":
@@ -131,6 +143,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
 ) {
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
+  const sentAt = yield* cursorBefore(scope, storage);
   const sent = yield* boundedSend(engine, intent, targetId);
   const now = yield* engine.clock.now;
   const settled = yield* storage.updateOutbox((rows) => {
@@ -140,7 +153,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,
-    (effect) => runEffect(engine, scope, storage, intent, effect),
+    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt),
     { concurrency: 1, discard: true },
   );
   const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };
