@@ -72,9 +72,23 @@ describe("PriceList page TEA", () => {
 
     const unfiltered: PriceList.Route = { _tag: "PriceList", ws: WS };
     const unfilteredCtx = ctxFor({ route: unfiltered });
-    const idle = PriceList.init(unfiltered, unfilteredCtx).model;
+    let idle = PriceList.init(unfiltered, unfilteredCtx).model;
+    // Toggling archived changes no URL, so a clear of unsubmitted text must not navigate.
+    idle = PriceList.update(
+      idle,
+      PriceList.Message.ToggledIncludeArchived({ checked: true }),
+      unfilteredCtx,
+    ).model;
+    idle = PriceList.update(
+      idle,
+      PriceList.Message.ChangedSearch({ value: "draft" }),
+      unfilteredCtx,
+    ).model;
     const noop = PriceList.update(idle, PriceList.Message.ClearedSearch(), unfilteredCtx);
+    expect(noop.model.search).toBe("");
+    expect(noop.model.includeArchived).toBe(true);
     expect(noop.outMessage).toBeUndefined();
+    expect(noop.commands ?? []).toEqual([]);
   });
 
   test("create/edit validation and save flow updates list optimistically on success", () => {

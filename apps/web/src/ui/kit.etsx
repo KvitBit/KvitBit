@@ -923,7 +923,7 @@ const SearchClearButton = (o: { readonly label: string; readonly onClear: Action
       builder
         .attr("tabindex", "-1")
         .attr("data-search-clear", "")
-        // Keeps focus in the field while the pointer clears it.
+        // A press never moves focus here, so a focused field stays focused.
         .on("mousedown", () => undefined, { preventDefault: "always" })
         .on("click", () => o.onClear)
     }
@@ -974,13 +974,15 @@ export const SearchInput = (o: {
               (element) => element.attr("placeholder", o.placeholder),
               (element) => element.attr("aria-label", o.ariaLabel ?? o.placeholder),
               (element) => element.value(o.value),
-              (element) =>
-                element.on(
-                  "keydown",
-                  ({ key, composing }) =>
-                    key === "Escape" && !composing && o.value !== "" ? clear : undefined,
-                  { preventDefault: true },
-                ),
+              // Only a non-empty field claims Escape, so an empty one leaves it to ancestors.
+              (node) =>
+                o.value === ""
+                  ? node
+                  : node.on(
+                      "keydown",
+                      ({ key, composing }) => (key === "Escape" && !composing ? clear : undefined),
+                      { preventDefault: true },
+                    ),
               (node) => (o.name === undefined ? node : node.attr("name", o.name)),
             ])
           }

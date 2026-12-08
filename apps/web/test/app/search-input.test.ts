@@ -74,8 +74,6 @@ describe("SearchInput", () => {
       scene
         .expect(clearButton)
         .toBeAbsent()
-        .keydown(input, "Escape")
-        .expectIgnored()
         .fireElement(UiInput, Locator.tag("ui-input"), "valuechange", { value: "acme" })
         .expect(clearButton)
         .toHaveAttribute("aria-label", "Clear search")
@@ -102,6 +100,14 @@ describe("SearchInput", () => {
     await expect(steps).resolves.toBeUndefined();
   });
 
+  test("an empty field leaves Escape to its ancestors", async () => {
+    const steps = Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(fixture, { value: "", explicitClear: false });
+      scene.keydown(input, "Escape");
+    }).pipe(Effect.scoped, Effect.runPromise);
+    await expect(steps).rejects.toThrow("keydown");
+  });
+
   test("an explicit onClear replaces the default empty input", async () => {
     const steps = Effect.gen(function* () {
       const scene = yield* HtmlScene.make(fixture, { value: "acme", explicitClear: true });
@@ -111,8 +117,8 @@ describe("SearchInput", () => {
         .toHaveText("1")
         .expect(input)
         .toHaveValue("")
-        .keydown(input, "Escape")
-        .expectIgnored();
+        .expect(clearButton)
+        .toBeAbsent();
     }).pipe(Effect.scoped, Effect.runPromise);
     await expect(steps).resolves.toBeUndefined();
   });

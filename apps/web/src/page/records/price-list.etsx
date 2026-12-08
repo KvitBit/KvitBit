@@ -322,8 +322,12 @@ const listHandlers = (
     ChangedSearch: ({ value }) => ({ model: { ...model, search: value } }),
 
     SubmittedSearch: () => applySearch(model, ctx, route, model.search),
-    // The list follows the URL, so clearing applies at once rather than waiting for Enter.
-    ClearedSearch: () => applySearch(model, ctx, route, ""),
+    // The list follows the URL, so clearing an applied search applies at once; clearing
+    // unsubmitted text only empties the field.
+    ClearedSearch: () =>
+      committedSearch === ""
+        ? { model: { ...model, search: "" } }
+        : applySearch(model, ctx, route, ""),
 
     ToggledIncludeArchived: ({ checked }) => {
       const nextItems = Remote.load(model.items);
@@ -537,13 +541,6 @@ const viewPriceListToolbar = (
         }
       >
         <div class={"relative max-w-sm flex-1 basis-60"}>
-          <span
-            class={
-              "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
-            }
-          >
-            <Icon name={"search"} size={16} />
-          </span>
           <SearchInput
             name={"text"}
             value={model.search}
@@ -554,6 +551,14 @@ const viewPriceListToolbar = (
             inputClassName={"pl-[34px]"}
             onInput={(value) => send(Message.ChangedSearch({ value }))}
           />
+          {/* Both are positioned, so the icon must come later to paint over the field. */}
+          <span
+            class={
+              "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"
+            }
+          >
+            <Icon name={"search"} size={16} />
+          </span>
         </div>
         <Button label={tr.t("common.action.search")} type={"submit"} />
       </form>
