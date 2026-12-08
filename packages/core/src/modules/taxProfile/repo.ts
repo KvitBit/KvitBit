@@ -3,10 +3,16 @@
  * (`workspace_tax_profiles`). The profile holds personal and health data; it is Workspace data
  * and part of the Workspace export.
  */
-import type { Conflict, TaxProfile, WorkspaceId } from "@kvitbit/domain/contract";
+import type { Conflict } from "@kvitbit/domain/contract";
+import { TaxProfile, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { checkRevision } from "../../shared/revision";
 import type { StoreUnavailable } from "../../store/CoreStore";
+import { defineCollection, MemoryTables } from "../../store/tables";
 
 export interface TaxProfileRow {
   readonly workspaceId: WorkspaceId;
@@ -36,3 +42,65 @@ export class TaxProfilesRepo extends Context.Service<
     ) => Effect.Effect<TaxProfileRow, Conflict | StoreUnavailable>;
   }
 >()("@kvitbit/core/modules/taxProfile/repo/TaxProfilesRepo") {}
+
+const MemoryRowSchema = Schema.Struct({
+  id: Schema.String,
+  workspaceId: WorkspaceId,
+  revision: Schema.Int,
+  profile: TaxProfile,
+  updatedAt: Schema.String,
+});
+
+// In memory the singleton is a side table keyed by the Workspace id.
+const MemoryTable = defineCollection({
+  name: "workspace_tax_profiles",
+  entity: "Workspace",
+  schema: MemoryRowSchema,
+});
+
+const toRow = ({ id: _, ...row }: typeof MemoryRowSchema.Type): TaxProfileRow => row;
+
+export const TaxProfilesRepoMemory: Layer.Layer<TaxProfilesRepo, never, MemoryTables> =
+  Layer.effect(
+    TaxProfilesRepo,
+    Effect.gen(function* () {
+      const table = (yield* MemoryTables).collection(MemoryTable);
+      const insertFirst = (workspaceId: WorkspaceId, profile: TaxProfile, updatedAt: string) =>
+        table
+          .insert({ id: workspaceId, workspaceId, revision: 1, profile, updatedAt })
+          .pipe(Effect.catchTag("UniqueViolation", (e) => Effect.die(e)));
+      return {
+        get: Effect.fn("TaxProfilesRepo.get")((workspaceId) =>
+          Effect.map(
+            table.find(workspaceId, workspaceId),
+            Option.match({
+              onNone: () => null,
+              onSome: toRow,
+            }),
+          ),
+        ),
+        save: Effect.fn("TaxProfilesRepo.save")(
+          function* (workspaceId, profile, expectedRevision, updatedAt) {
+            const current = yield* table.find(workspaceId, workspaceId);
+            if (Option.isNone(current)) {
+              yield* checkRevision({ revision: 0 }, expectedRevision);
+              const inserted = yield* insertFirst(workspaceId, profile, updatedAt);
+              return toRow(inserted);
+            }
+            const locked = yield* table
+              .getForUpdate(workspaceId, workspaceId, expectedRevision)
+              .pipe(Effect.catchTag("NotFound", (e) => Effect.die(e)));
+            const next = yield* table
+              .update({ ...locked, profile, updatedAt }, expectedRevision)
+              .pipe(
+                Effect.catchTags({
+                  NotFound: (e) => Effect.die(e),
+                  UniqueViolation: (e) => Effect.die(e),
+                }),
+              );
+            return toRow(next);
+          },
+        ),
+      };
+    }),
+  );
