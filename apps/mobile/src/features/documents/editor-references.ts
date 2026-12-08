@@ -1,5 +1,5 @@
 import type { ContactId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";

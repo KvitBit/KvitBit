@@ -7,7 +7,8 @@ import {
   MoneyMath,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { idempotencyHeaders, type KvitbitApiClient } from "@kvitbit/ui-port/api";
+import { idempotencyHeaders } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

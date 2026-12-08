@@ -1,11 +1,7 @@
 /** Workspace Settings → Notifications: own overrides, and webhooks for owners/admins (ADR-0011). */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import {
-  describeError,
-  inWorkspace,
-  type KvitbitApiClient,
-  type UiError,
-} from "@kvitbit/ui-port/api";
+import { describeError, inWorkspace, type UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import {
   canManageWebhooks,
   notificationChannels,

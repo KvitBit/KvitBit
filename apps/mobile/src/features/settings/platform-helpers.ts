@@ -1,6 +1,7 @@
 import { BRANDING_IMAGE_MAX_BYTES, BRANDING_IMAGE_TYPES } from "@kvitbit/api-contract";
 import { type BrandingImage, ImageRef, type WorkspaceId } from "@kvitbit/domain/contract";
-import { type ApiResult, type Credentials, err, ok, UiError } from "@kvitbit/ui-port/api";
+import { type ApiResult, err, ok, UiError } from "@kvitbit/ui-port/api";
+import type { Credentials } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";

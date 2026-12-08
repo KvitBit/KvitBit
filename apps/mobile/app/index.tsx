@@ -1,5 +1,6 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient, Remote } from "@kvitbit/ui-port/api";
+import type { Remote } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Effect from "effect/Effect";
 import { Redirect } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
