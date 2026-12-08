@@ -62,7 +62,7 @@ export const settings = {
   "settings.branding.pdfPreview": "Xem trước PDF",
 
   "settings.numbering.title": "Dãy đánh số",
-  "settings.numbering.add": "Thêm dãy số",
+  "settings.numbering.add": "Thêm dãy đánh số",
   "settings.numbering.pattern": "Mẫu số",
   "settings.numbering.patternHint": "YYYY năm, YY năm rút gọn, MM tháng, N… các chữ số của bộ đếm.",
   "settings.numbering.token.YYYY": "Năm",
@@ -72,7 +72,7 @@ export const settings = {
   "settings.numbering.default": "Mặc định",
   "settings.numbering.makeDefault": "Đặt làm mặc định",
   "settings.numbering.nextNumbers": "Các số tiếp theo: {numbers}",
-  "settings.numbering.forKind": "Dãy số cho {kind}",
+  "settings.numbering.forKind": "Dãy đánh số cho {kind}",
 
   "settings.documentDefaults.title": "Mặc định chứng từ",
   "settings.documentDefaults.intro":
