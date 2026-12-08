@@ -93,6 +93,41 @@ describe("ui kit", () => {
     expect(forced?.props.className ?? "").toContain("border-b");
   });
 
+  test("a disclosure ListRow swaps the trailing chevron and reports its expanded state", () => {
+    const row = (props: { readonly expanded?: boolean; readonly chevron?: boolean }) => {
+      const tree = hostTree(
+        <ListRow
+          title="Workspace"
+          badge={<Badge label="Read only" tone="warning" />}
+          onPress={() => undefined}
+          {...props}
+        />,
+        within,
+      );
+      return {
+        state: find<{ accessibilityState?: { expanded?: boolean } }>(tree, "Pressable")?.props
+          .accessibilityState,
+        icons: Arr.map(findAll<{ className?: string }>(tree, "Svg"), (svg) => svg.props.className),
+        text: allText(tree),
+      };
+    };
+
+    const collapsed = row({ expanded: false });
+    expect(collapsed.state).toEqual({ expanded: false });
+    expect(collapsed.icons).toEqual(["lucide lucide-chevron-down"]);
+    expect(collapsed.text).toBe("Workspace Read only");
+
+    const open = row({ expanded: true });
+    expect(open.state).toEqual({ expanded: true });
+    expect(open.icons).toEqual(["lucide lucide-chevron-up"]);
+
+    const plain = row({});
+    expect(plain.state).toBeUndefined();
+    expect(plain.icons).toEqual(["lucide lucide-chevron-right"]);
+
+    expect(row({ expanded: true, chevron: false }).icons).toEqual([]);
+  });
+
   test("a badge renders its label", () => {
     expect(allText(hostTree(<Badge label="Paid" tone="success" />, within))).toBe("Paid");
   });

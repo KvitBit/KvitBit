@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
+import { HtmlScene } from "@effect/ui/html/testing";
+import { Locator } from "@effect/ui/testing";
 import { SharedDocumentView, ShareToken } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -11,17 +14,23 @@ import * as Str from "effect/String";
 
 import jsQR from "jsqr";
 import type { Failure } from "../../src/app/api";
+import { LOCALE_NAME } from "../../src/app/locales";
+import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
 import * as Auth from "../../src/page/public/auth.etsx";
 import * as Share from "../../src/page/public/share.etsx";
 import { AuthMethods } from "../../src/ui/auth-methods.etsx";
 import { Icon } from "../../src/ui/icons.etsx";
+import { UiSelect } from "../../src/ui/sdk";
 import { anonymous, ctxFor, DEMO_WORKSPACE, renderPath } from "../support";
 import { mockWire, run } from "./wire";
 
 const downloadLinkPattern = /<a[^>]*\bdownload(?:="")?[^>]*>/;
 const qrViewBoxPattern = /viewBox="0 0 (\d+) \d+"/;
+const pdfLanguageSelectPattern = /<ui-select[^>]*id="share-pdf-language"[^>]*value="en"/;
+const LOADER_LIGHT_SRC = /src="[^"]*\/kvitbit-loader-light[^"/]*\.svg"/;
+const LOADER_DARK_SRC = /src="[^"]*\/kvitbit-loader-dark[^"/]*\.svg"/;
 
 const failureOf = (tag: string, freshBotProof = false): Failure => ({
   tag,
@@ -384,8 +393,8 @@ describe("Auth page (Screen 02)", () => {
 
   test("SSR renders /auth/verify/:token with both Push-Fuse 2:1 brand loader masters", async () => {
     const verifying = await renderPath("/auth/verify/tok-1", { locale: "en", session: anonymous });
-    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-light.svg");
-    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-dark.svg");
+    expect(verifying.html).toMatch(LOADER_LIGHT_SRC);
+    expect(verifying.html).toMatch(LOADER_DARK_SRC);
     expect(verifying.html).toContain('role="status"');
   });
 
@@ -818,3 +827,41 @@ const decodeQrSvg = (svg: string) => {
   }
   return jsQR(pixels, size, size)?.data;
 };
+
+describe("Public Share Link document language", () => {
+  test("renders a ui-select dropdown offering every Locale instead of a button row", async () => {
+    const html = await renderLoadedShare("demo-unpaid-czk");
+    expect(html).toContain('id="share-pdf-language"');
+    expect(html).toMatch(pdfLanguageSelectPattern);
+    expect(html).toContain('aria-label="Document language"');
+    expect(html).not.toContain("<ui-segmented-control");
+    for (const locale of I18n.LOCALES) {
+      expect(html).toContain(`value="${locale}" label="${LOCALE_NAME[locale]}"`);
+    }
+  });
+
+  test("choosing a language sends SelectedPdfLanguage and retargets the PDF link", async () => {
+    const token = "demo-unpaid-czk";
+    const route: Share.Route = { _tag: "Share", token: ShareToken.make(token) };
+    const ctx = ctxFor({ route, locale: "en", session: anonymous, today: "2026-11-26" });
+    const loaded = Share.update(
+      Share.init(route, ctx).model,
+      Share.Message.GotDocument({ seq: 1, token, doc: decodeDemoShare(token) }),
+      ctx,
+    ).model;
+    const SharePage = definePage("Share", Share);
+    const language = Locator.attr("id", "share-pdf-language");
+
+    const steps = Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(SharePage, ctx);
+      scene
+        .given(loaded)
+        .fireElement(UiSelect, language, "valuechange", { value: "pl" })
+        .expect(language)
+        .toHaveAttribute("value", "pl")
+        .expect(Locator.attr("href", `/api/v1/share/${token}/pdf?language=pl`))
+        .toExist();
+    }).pipe(Effect.scoped, Effect.runPromise);
+    await expect(steps).resolves.toBeUndefined();
+  });
+});

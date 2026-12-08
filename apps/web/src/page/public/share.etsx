@@ -18,7 +18,7 @@ import { Failure } from "../../app/api";
 import { defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
-import { localeCodeItems } from "../../app/locales";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -38,7 +38,7 @@ import {
   Card,
   Dl,
   Mono,
-  Segmented,
+  Select,
   Separator,
   Table,
 } from "../../ui/kit.etsx";
@@ -471,12 +471,14 @@ const shareDocumentHeader = (
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
         <span class={cn("font-display text-3xl leading-8.5", ui.num)}>{amountDueDisplay.text}</span>
         <div class={cn(ui.row, "mt-1.5")}>
-          <Segmented
+          <Select
+            id="share-pdf-language"
             label={t.t("share.view.language")}
-            selected={model.pdfLanguage}
-            items={localeCodeItems}
-            onSelect={(id) =>
-              I18n.isLocale(id) ? send(Message.SelectedPdfLanguage({ language: id })) : undefined
+            value={model.pdfLanguage}
+            options={localeOptions}
+            compact={true}
+            onChange={(v) =>
+              I18n.isLocale(v) ? send(Message.SelectedPdfLanguage({ language: v })) : undefined
             }
           />
           <a

@@ -14,7 +14,11 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { type ReactNode, useState } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import { useWindowSizeClass } from "../../ui/layout";
+import type { LocaleSelectProps } from "../../ui/locale-select";
+import { localeSelectModel } from "../../ui/locale-select-model";
 import { useOverlay } from "../../ui/overlay";
 import { RemoteView } from "../../ui/remote-view";
 import { contentMaxWidth, space, touchTarget } from "../../ui/tokens";
@@ -132,6 +136,22 @@ function SearchableSelect<T extends string>(props: {
         onChange={(event) => setQuery(event.target.value)}
       />
     </div>
+  );
+}
+
+/** Runs the real `localeSelectModel` over the shim select, so the "no language" mapping is tested. */
+function LocaleSelect(props: LocaleSelectProps) {
+  const { t } = useI18n();
+  const model = localeSelectModel(localeChoices(t))(props);
+  return (
+    <SearchableSelect
+      label={props.label}
+      value={model.value}
+      options={model.options}
+      onChange={model.onChange}
+      disabled={props.disabled}
+      testID={props.testID}
+    />
   );
 }
 
@@ -477,6 +497,7 @@ export const uiShim = {
   Button,
   CurrencySelect,
   IconButton,
+  LocaleSelect,
   SearchableSelect,
   SegmentedChoice,
   SwitchRow,

@@ -268,6 +268,8 @@ const endpointPolicies: EndpointPolicies = {
     exportFile: download("report.export"),
     taxExportPreview: read("report.export"),
     taxExport: download("report.export"),
+    legacyTaxExportPreview: channel("Deprecated GET alias of taxExportPreview for HTTP clients."),
+    legacyTaxExport: channel("Deprecated GET alias of taxExport for HTTP clients."),
   },
   imports: {
     inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),

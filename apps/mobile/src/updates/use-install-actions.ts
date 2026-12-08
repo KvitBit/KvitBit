@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { AppState } from "react-native";
 import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
-import { getUpgradeRequired, type UpgradeRequired } from "./app-version";
+import { getUpgradeRequired, reportUpgradeRequired, type UpgradeRequired } from "./app-version";
 import { checkNativeRelease, type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
 import {
   apkUrl,
@@ -48,13 +48,13 @@ export function useInstallActions(context: InstallContext) {
     clear: () => setActivity({ kind: "idle" }),
     applyRequiredJs: (ready: ReadyUpdate | undefined) => {
       const current = getUpgradeRequired() ?? requirement;
-      if (current?.reason === "js") return run(reloadRequiredUpdate(Updates, ready));
+      if (current?.reason === "js") return run(applyRequiredJs(context, current, ready));
     },
     accept: (prompt: UpdatePrompt | undefined, ready: ReadyUpdate | undefined) => {
       const current = getUpgradeRequired() ?? requirement;
       if (current?.reason === "native")
         return run(installRequiredNative(context, current, nativeInstall));
-      if (current?.reason === "js") return run(reloadRequiredUpdate(Updates, ready));
+      if (current?.reason === "js") return run(applyRequiredJs(context, current, ready));
       if (prompt?.kind === "native-release") return run(nativeInstall(prompt));
       if (prompt !== undefined) run(reloadIntoUpdate(Updates));
     },
@@ -121,6 +121,35 @@ function useNativeInstall(
 
 const canResume = (offer: NativeUpdateOffer, requirement: UpgradeRequired | undefined) =>
   requirement?.reason !== "js" && offer.versionCode >= (requirement?.minSupportedVersionCode ?? 0);
+
+/**
+ * A JS requirement normally reloads into an OTA update. A native runtime change
+ * publishes later updates only for the new runtime, so when no update reaches
+ * this one, a newer APK raises the requirement to native and the screen offers
+ * that install instead of a retry that cannot succeed.
+ */
+const applyRequiredJs = (
+  context: InstallContext,
+  required: UpgradeRequired,
+  ready: ReadyUpdate | undefined,
+) =>
+  reloadRequiredUpdate(Updates, ready).pipe(
+    Effect.catchTag("RequiredOtaUnavailable", (unavailable) =>
+      findRequiredRelease(context, required).pipe(
+        Effect.flatMap((offer) =>
+          offer === undefined
+            ? Effect.fail(unavailable)
+            : Effect.sync(() =>
+                reportUpgradeRequired({
+                  ...(getUpgradeRequired() ?? required),
+                  minSupportedVersionCode: offer.versionCode,
+                  reason: "native",
+                }),
+              ),
+        ),
+      ),
+    ),
+  );
 
 const installRequiredNative = Effect.fn("installRequiredNative")(function* (
   context: InstallContext,

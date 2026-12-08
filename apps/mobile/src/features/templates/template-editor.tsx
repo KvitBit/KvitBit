@@ -1,16 +1,16 @@
-import type { Locale, PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
+import type { PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { Play, Plus, Send, Trash2 } from "lucide-react-native";
 import type { Dispatch, SetStateAction } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import {
   Button,
   Card,
   type Choice,
   CurrencySelect,
+  LocaleSelect,
   Section,
   SegmentedChoice,
   TextField,
@@ -140,10 +140,10 @@ function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
         value={form.currency}
         onChange={(currency) => setForm((f) => ({ ...f, currency }))}
       />
-      <SegmentedChoice<Locale>
+      <LocaleSelect
         label={t("common.field.language")}
         value={form.language}
-        choices={localeChoices(t)}
+        testID="template-language"
         onChange={(language) => setForm((f) => ({ ...f, language }))}
       />
       <TextField

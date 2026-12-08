@@ -1,9 +1,0 @@
-[Unit]
-Description=Schedule kvitbit-issue-pool
-
-[Timer]
-OnCalendar=*-*-* *:00/5:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target

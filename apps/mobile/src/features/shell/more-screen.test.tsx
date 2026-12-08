@@ -5,20 +5,24 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type { Href } from "expo-router";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
+import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 import {
   filterWorkspaces,
   hiddenTabItems,
   SETTINGS_NAV_ITEMS,
   WEB_ONLY_SETTINGS,
 } from "./more-model";
+
+const TEXT_ARROW = /[▲▼]/u;
 
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
@@ -87,23 +91,27 @@ describe("more-model", () => {
   });
 });
 
+const withMoreProviders =
+  (active: WorkspaceSummary, all: ReadonlyArray<WorkspaceSummary>) => (node: ReactElement) => (
+    <TestProviders locale="en">
+      <SessionProvider origin="http://localhost">
+        <WorkspaceProvider workspace={active} workspaces={all} reload={() => undefined}>
+          <ApiProvider token={null} origin="http://localhost">
+            {node}
+          </ApiProvider>
+        </WorkspaceProvider>
+      </SessionProvider>
+    </TestProviders>
+  );
+
+const root = clientRoot();
+
 describe("MoreScreen", () => {
   const renderMore = (
     active: WorkspaceSummary,
     all: ReadonlyArray<WorkspaceSummary> = [active],
     content = <MoreScreen />,
-  ) =>
-    hostTree(content, (node: ReactElement) => (
-      <TestProviders locale="en">
-        <SessionProvider origin="http://localhost">
-          <WorkspaceProvider workspace={active} workspaces={all} reload={() => undefined}>
-            <ApiProvider token={null} origin="http://localhost">
-              {node}
-            </ApiProvider>
-          </WorkspaceProvider>
-        </SessionProvider>
-      </TestProviders>
-    ));
+  ) => hostTree(content, withMoreProviders(active, all));
 
   test("renders workspace switcher, hidden tabs, all settings sections, account links, and sign out", () => {
     const tree = renderMore(ws());
@@ -200,6 +208,60 @@ describe("MoreScreen", () => {
     expect(pushed).toEqual([
       { pathname: "/w/[ws]/account", params: { ws: "acme", tab: "appearance" } },
     ]);
+  });
+
+  const switcherToggle = (tree: ReturnType<typeof renderMore>) =>
+    Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; accessibilityState?: { expanded?: boolean } }>(
+          tree,
+          "Pressable",
+        ),
+        (row) => row.props.testID === "workspace-switcher-toggle",
+      ),
+    );
+  const iconsOf = (node: ReactElement | undefined) =>
+    Arr.map(findAll<{ className?: string }>(node, "Svg"), (svg) => svg.props.className);
+
+  test("workspace switcher shows the role once and a collapsed chevron instead of a text arrow", () => {
+    const tree = renderMore(ws());
+    const toggle = switcherToggle(tree);
+    expect(toggle?.props.accessibilityState).toEqual({ expanded: false });
+    expect(allText(toggle)).toBe("Acme s.r.o. acme · Your role: Owner");
+    expect(iconsOf(toggle)).toContain("lucide lucide-chevron-down");
+    expect(allText(tree)).not.toMatch(TEXT_ARROW);
+
+    const closed = switcherToggle(renderMore(ws({ closed: true })));
+    expect(allText(closed)).toBe("Acme s.r.o. acme · Your role: Owner Read only");
+  });
+
+  test("pressing the workspace switcher expands and collapses the workspace list", async () => {
+    const active = ws();
+    const other = ws({
+      id: WorkspaceId.make("01937c7a-0000-7000-8000-000000000002"),
+      slug: WorkspaceSlug.make("beta"),
+      name: "Beta",
+    });
+    await root.render(withMoreProviders(active, [active, other])(<MoreScreen />));
+    const toggle = () => root.container().querySelector('[testid="workspace-switcher-toggle"]');
+    const press = () => act(async () => reactEventHandler(toggle(), "onPress")());
+    // The leading Building2 icon is the first svg; the disclosure chevron is the last.
+    const chevron = () =>
+      Arr.last([...(toggle()?.querySelectorAll("svg") ?? [])]).pipe(
+        Option.map((svg) => svg.getAttribute("class")),
+        Option.getOrUndefined,
+      );
+    const optionShown = () =>
+      root.container().querySelector('[testid="workspace-option-beta"]') !== null;
+
+    expect(chevron()).toBe("lucide lucide-chevron-down");
+    expect(optionShown()).toBe(false);
+    await press();
+    expect(chevron()).toBe("lucide lucide-chevron-up");
+    expect(optionShown()).toBe(true);
+    await press();
+    expect(chevron()).toBe("lucide lucide-chevron-down");
+    expect(optionShown()).toBe(false);
   });
 
   test("shows closed workspace warning and read-only badge for member role", () => {

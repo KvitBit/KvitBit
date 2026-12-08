@@ -487,7 +487,7 @@ Downloads:
 
 ### 3.5 Groups
 
-28 groups, 147 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+28 groups, 149 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -1000,6 +1000,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
 | `reports` | `taxExportPreview` | `POST {ws}/tax-exports/{form}/preview` | `Reports.taxExportPreview` | `TaxExportQuery` without `form` (JSON body: corrective filings carry earlier EPO files) | `TaxExportView` | `Invalid` (period, workplace, filing type, corrective field not applicable or malformed) |
 | `reports` | `taxExport` | `POST {ws}/tax-exports/{form}` | `Reports.taxExportFile` | same body | EPO XML bytes (`application/xml; charset=utf-8`, `<FORM>-<period>.xml`) | `Invalid{request.malformed, reason tax_export_blocked}` while the preview has an `error` warning |
+| `reports` | `legacyTaxExportPreview` | `GET {ws}/tax-exports/{form}/preview?year&month&quarter&office&workplace&subjectType&filingType&expenseMode` | `Reports.taxExportPreview` | | `TaxExportView` with only the pre-corrective warning codes and summary keys | as `taxExportPreview`; `Invalid{request.malformed, reason corrective_filing_requires_post}` for filing types D, E and N. Deprecated query-string alias kept for existing clients |
+| `reports` | `legacyTaxExport` | `GET {ws}/tax-exports/{form}?…` (same query) | `Reports.taxExportFile` | | EPO XML bytes | as `taxExport`, and as `legacyTaxExportPreview` for filing types D, E and N. Deprecated query-string alias |
 | `imports` | `inspect` | `POST {ws}/imports/inspect` | import adapter over core services | | `ImportInspectResponse` (dry run) | core errors, `PayloadTooLarge`, `RateLimited` |
 | `imports` | `execute` | `POST {ws}/imports/execute` | import adapter over core services | | `ImportExecuteResponse` | core errors, `PayloadTooLarge`, `RateLimited` |
 

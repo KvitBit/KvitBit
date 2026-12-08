@@ -2,7 +2,6 @@ import {
   type ContactRole,
   type CurrencyCode,
   ISO_CURRENCY_OPTIONS,
-  type Locale,
   type PaymentMethod,
 } from "@kvitbit/domain/contract";
 import { type FieldIssue, issuesAt, partitionIssues } from "@kvitbit/ui-port/api";
@@ -15,7 +14,6 @@ import { Building2, Plus, Search, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
@@ -23,6 +21,7 @@ import {
   type Choice,
   Icon,
   IconButton,
+  LocaleSelect,
   SearchableSelect,
   Section,
   SegmentedChoice,
@@ -559,11 +558,6 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
     [t],
   );
 
-  const languageChoices: ReadonlyArray<Choice<Locale | typeof INHERIT>> = useMemo(
-    () => [{ value: INHERIT, label: t("contacts.override.workspaceDefault") }, ...localeChoices(t)],
-    [t],
-  );
-
   const paymentMethodChoices: ReadonlyArray<Choice<PaymentMethod | typeof INHERIT>> = useMemo(
     () => [
       { value: INHERIT, label: t("contacts.override.workspaceDefault") },
@@ -597,19 +591,24 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
           }
         />
 
-        <SegmentedChoice
+        <LocaleSelect
           label={t("contacts.editor.defaults.language")}
-          value={form.overrides.current.language ?? INHERIT}
-          choices={languageChoices}
-          onChange={(val) =>
+          value={form.overrides.current.language ?? null}
+          testID="contact-language"
+          onChange={(language) =>
             onChangeForm((prev) => ({
               ...prev,
-              overrides:
-                val === INHERIT
-                  ? OverrideForm.clear(prev.overrides, "language")
-                  : OverrideForm.set(prev.overrides, "language", val),
+              overrides: OverrideForm.set(prev.overrides, "language", language),
             }))
           }
+          clear={{
+            label: t("contacts.override.workspaceDefault"),
+            onSelect: () =>
+              onChangeForm((prev) => ({
+                ...prev,
+                overrides: OverrideForm.clear(prev.overrides, "language"),
+              })),
+          }}
         />
 
         <TextField

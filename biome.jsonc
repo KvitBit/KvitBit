@@ -145,6 +145,8 @@
         "!apps/server/src/runtime/analytics.ts",
         "!infra/alchemy/src/mail-forwarder/smtp.ts",
         "!apps/web/src/entry.ts",
+        // The browser entry evaluates the app in stages and then runs it from start.ts.
+        "!apps/web/src/start.ts",
         "!apps/web/src/entry-server.ts",
         "!apps/mobile/src/runtime/request-intent.ts"
       ]

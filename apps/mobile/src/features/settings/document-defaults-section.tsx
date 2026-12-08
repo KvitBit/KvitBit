@@ -13,12 +13,12 @@ import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import { useRemote } from "../../runtime/api-runtime";
 import {
   Button,
   Card,
   CurrencySelect,
+  LocaleSelect,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -112,10 +112,10 @@ function DocumentDefaultsFields({
           value={draft.currency}
           onChange={(currency) => updateChoice({ currency })}
         />
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("settings.documentDefaults.language")}
           value={draft.language}
-          choices={localeChoices(t)}
+          testID="document-defaults-language"
           onChange={(language) => updateChoice({ language })}
         />
         <TextField

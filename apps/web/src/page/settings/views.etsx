@@ -18,7 +18,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 import { textOf, translator } from "../../app/i18n";
-import { localeCodeItems, localeOptions } from "../../app/locales";
+import { localeOptions } from "../../app/locales";
 import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
@@ -36,7 +36,7 @@ import {
   EmptyState,
   Page,
   PageHeader,
-  Segmented,
+  Select,
   SelectField,
   Separator,
   Skeleton,
@@ -940,12 +940,14 @@ const viewBrandingPreview = (
     <CardTitle
       title={t.t("settings.branding.pdfPreview")}
       actions={[
-        <Segmented
+        <Select
+          id="kb-branding-preview-language"
           label={sCopy(ctx.locale, "branding.previewLang")}
-          selected={f.previewLocale}
-          items={localeCodeItems}
-          onSelect={(id) =>
-            I18n.isLocale(id) ? send(Message.SelectedPreviewLocale({ locale: id })) : undefined
+          value={f.previewLocale}
+          options={localeOptions}
+          compact={true}
+          onChange={(v) =>
+            I18n.isLocale(v) ? send(Message.SelectedPreviewLocale({ locale: v })) : undefined
           }
         />,
       ]}

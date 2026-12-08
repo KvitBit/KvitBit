@@ -194,6 +194,7 @@ export const TaxExportQuery = Schema.Struct({
 });
 export type TaxExportQuery = typeof TaxExportQuery.Type;
 
+/** Add a code here also to the api-contract test pinning the GET alias's frozen subset. */
 export const TaxExportWarningCode = Schema.Literals([
   "missing_taxpayer_dic", // VetaP needs the Issuing Entity's DIČ
   "not_vat_payer", // the Tax Regime in the period does not file this VAT form
@@ -248,6 +249,7 @@ export const TaxExportWarning = Schema.Struct({
 });
 export type TaxExportWarning = typeof TaxExportWarning.Type;
 
+/** Add a key here also to the api-contract test pinning the GET alias's frozen subset. */
 export const TaxSummaryKey = Schema.Literals([
   // DPHDP3
   "output_vat",

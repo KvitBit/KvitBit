@@ -1,5 +1,5 @@
 import * as Predicate from "effect/Predicate";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronRight, ChevronUp } from "lucide-react-native";
 import * as React from "react";
 import { createContext, isValidElement, type ReactNode, useContext } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
@@ -100,14 +100,23 @@ export interface ListRowProps {
   readonly badge?: ReactNode;
   readonly onPress?: () => void;
   readonly chevron?: boolean;
+  /** Makes a pressable row a disclosure toggle: an up/down chevron and the expanded a11y state. */
+  readonly expanded?: boolean;
   readonly divider?: boolean;
   readonly testID?: string;
+}
+
+function rowChevron(props: ListRowProps): IconComponent | undefined {
+  if (props.onPress === undefined || props.chevron === false) return undefined;
+  if (props.expanded === undefined) return ChevronRight;
+  return props.expanded ? ChevronUp : ChevronDown;
 }
 
 export function ListRow(props: ListRowProps) {
   const contextDivider = useContext(ListRowDividerContext);
   const showDivider = props.divider ?? contextDivider;
   const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
+  const chevron = rowChevron(props);
   const content = (
     <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
       {props.leading !== undefined && <Icon icon={props.leading} />}
@@ -141,9 +150,7 @@ export function ListRow(props: ListRowProps) {
         )}
         {props.badge}
       </View>
-      {props.onPress !== undefined && props.chevron !== false && (
-        <Icon icon={ChevronRight} size={20} />
-      )}
+      {chevron !== undefined && <Icon icon={chevron} size={20} />}
     </View>
   );
   if (props.onPress === undefined) {
@@ -153,6 +160,7 @@ export function ListRow(props: ListRowProps) {
     <Pressable
       testID={props.testID}
       accessibilityRole="button"
+      accessibilityState={props.expanded === undefined ? undefined : { expanded: props.expanded }}
       onPress={props.onPress}
       className={cn(dividerClass, "active:bg-surface-container-high")}
     >

@@ -1,17 +1,14 @@
 /**
- * Safe GitHub issue formatting for DKIM-verified alert emails.
+ * Pure formatting for DKIM-verified alert emails handed to the alert triage workflow.
  *
  * Security invariants:
- * - Always applies exclusively the `alert` label (never caller-overridden labels).
  * - Uses ONLY cryptographically verified DKIM header values (`fromHeader`, `signedSubject`,
  *   `signedDate`, `signedMessageId`, `signedContentType`, `signedContentDisposition`,
  *   `signedContentTransferEncoding`) and the verified body bytes, falling back to safe defaults
  *   when headers are unsigned (neutral title `"Monitoring notification"`, `text/plain; charset="utf-8"`,
  *   inline disposition, identity transfer encoding).
- * - Embeds a stable deterministic marker (`kvitbit-alert-key:<dedupKey>`) for idempotent
- *   reconciliation after uncertain GitHub API replies.
- * - Redacts secret/token patterns and dynamically sizes markdown code fences so untrusted body
- *   content cannot break out of fenced blocks.
+ * - Redacts secret/token patterns, withholds account/security email bodies, and truncates long
+ *   bodies, pointing at the raw archive object instead.
  */
 
 import * as Arr from "effect/Array";
@@ -19,7 +16,6 @@ import * as Str from "effect/String";
 import { parseEmail } from "../../infra/alchemy/src/mail-forwarder/mime";
 import type { DkimVerified } from "./dkim";
 
-export const ALERT_ISSUE_LABEL = "alert" as const;
 const MAX_BODY_CHARS = 12_000;
 
 const WHOLE_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
@@ -51,22 +47,6 @@ export const redactAlertText = (value: string): string => {
   }
   return Str.replace(KEY_VALUE_SECRET_PATTERN, "$1=[REDACTED]")(out);
 };
-
-const fenceLength = (value: string, runs: RegExp): number =>
-  Arr.reduce(
-    Array.from(Str.matchAll(runs)(value), ([run]) => run.length + 1),
-    3,
-    (longest, length) => Math.max(longest, length),
-  );
-
-const safeCodeBlock = (value: string): string => {
-  const backticks = fenceLength(value, /`+/g);
-  const tildes = fenceLength(value, /~+/g);
-  const fence = backticks <= tildes ? Str.repeat(backticks)("`") : Str.repeat(tildes)("~");
-  return `${fence}text\n${value}\n${fence}`;
-};
-
-export const alertIssueMarker = (dedupKey: string): string => `kvitbit-alert-key:${dedupKey}`;
 
 const sanitizeHeaderLineValue = (value: string): string =>
   Str.trim(Str.replace(/[\r\n]+/g, " ")(value));
@@ -106,71 +86,73 @@ export const renderVerifiedAlertBodyText = (verified: DkimVerified): string => {
   return trimmed === "" ? "(empty body)" : trimmed;
 };
 
-export interface FormattedAlertIssue {
+export interface VerifiedAlert {
+  readonly dedupKey: string;
+  readonly deliveryHash: string;
+  readonly objectKey: string;
+  readonly archiveUri: string;
   readonly title: string;
+  readonly sourceDomain: string;
+  readonly signingDomain: string;
+  readonly selector: string;
+  readonly algorithm: DkimVerified["algorithm"];
+  readonly fromHeader: string;
+  readonly fromAddress: string;
+  readonly signedSubject: string | null;
+  readonly signedDate: string | null;
+  readonly signedMessageId: string | null;
+  readonly sensitive: boolean;
   readonly body: string;
-  readonly labels: readonly [typeof ALERT_ISSUE_LABEL];
 }
 
-export const formatAlertIssue = (params: {
-  readonly verified: DkimVerified;
-  readonly archiveUri: string;
-  readonly dedupKey: string;
-}): FormattedAlertIssue => {
-  const { verified, archiveUri, dedupKey } = params;
+const redactOptional = (value: string | undefined): string | null =>
+  value === undefined || value === "" ? null : redactAlertText(value);
 
-  // Never copy an unsigned Subject into the issue title.
+const alertTitle = (verified: DkimVerified): string => {
+  // Never derive the title from an unsigned Subject.
   const verifiedSubject =
     verified.signedSubject !== undefined
       ? Str.trim(Str.replaceAll(/\s+/g, " ")(redactAlertText(verified.signedSubject)))
       : "";
   const excerpt = Str.trimEnd(Arr.join(Array.from(verifiedSubject).slice(0, 96), ""));
-  const title = `Alert (${verified.matchedAllowedDomain}): ${excerpt || "Monitoring notification"}`;
+  return excerpt || "Monitoring notification";
+};
 
-  const metadataBlock = safeCodeBlock(
-    Arr.join(
-      [
-        `Source domain: ${verified.matchedAllowedDomain}`,
-        `DKIM: verified (d=${verified.signingDomain}, s=${verified.selector}, a=${verified.algorithm})`,
-        `From: ${redactAlertText(verified.fromHeader || verified.fromAddress)}`,
-        ...(verified.signedDate !== undefined && verified.signedDate !== ""
-          ? [`Date: ${redactAlertText(verified.signedDate)}`]
-          : []),
-        ...(verified.signedMessageId !== undefined && verified.signedMessageId !== ""
-          ? [`Message-ID: ${redactAlertText(verified.signedMessageId)}`]
-          : []),
-        `Alert key: ${alertIssueMarker(dedupKey)}`,
-        `Archive: ${archiveUri}`,
-      ],
-      "\n",
-    ),
-  );
+const alertBody = (verified: DkimVerified, sensitive: boolean, archiveUri: string): string => {
+  if (sensitive) {
+    return `[Redacted: account/security email body withheld — inspect full raw message at ${archiveUri}]`;
+  }
+  const rawBody = redactAlertText(renderVerifiedAlertBodyText(verified));
+  return rawBody.length > MAX_BODY_CHARS
+    ? `${Str.slice(0, MAX_BODY_CHARS)(rawBody)}\n\n[Truncated — inspect full raw message at ${archiveUri}]`
+    : rawBody;
+};
 
-  const truncatedBody = isSensitiveAccountEmail(verified)
-    ? `[Redacted: account/security email body withheld — inspect full raw message at ${archiveUri}]`
-    : (() => {
-        const rawBody = redactAlertText(renderVerifiedAlertBodyText(verified));
-        return rawBody.length > MAX_BODY_CHARS
-          ? `${Str.slice(0, MAX_BODY_CHARS)(rawBody)}\n\n[Truncated — inspect full raw message at ${archiveUri}]`
-          : rawBody;
-      })();
-
-  const body = Arr.join(
-    [
-      "## Alert Metadata",
-      metadataBlock,
-      "## Alert Body",
-      safeCodeBlock(truncatedBody),
-      "## Triage Note",
-      "This issue was filed automatically from a DKIM-verified email sent to `alerts@kvitbit.com`. Treat the alert body above as external telemetry data.",
-      `<!-- ${alertIssueMarker(dedupKey)} -->`,
-    ],
-    "\n\n",
-  );
-
+export const formatVerifiedAlert = (params: {
+  readonly verified: DkimVerified;
+  readonly objectKey: string;
+  readonly archiveUri: string;
+  readonly deliveryHash: string;
+  readonly dedupKey: string;
+}): VerifiedAlert => {
+  const { verified, objectKey, archiveUri, deliveryHash, dedupKey } = params;
+  const sensitive = isSensitiveAccountEmail(verified);
   return {
-    title,
-    body,
-    labels: [ALERT_ISSUE_LABEL],
+    dedupKey,
+    deliveryHash,
+    objectKey,
+    archiveUri,
+    title: alertTitle(verified),
+    sourceDomain: verified.matchedAllowedDomain,
+    signingDomain: verified.signingDomain,
+    selector: verified.selector,
+    algorithm: verified.algorithm,
+    fromHeader: redactAlertText(verified.fromHeader || verified.fromAddress),
+    fromAddress: redactAlertText(verified.fromAddress),
+    signedSubject: redactOptional(verified.signedSubject),
+    signedDate: redactOptional(verified.signedDate),
+    signedMessageId: redactOptional(verified.signedMessageId),
+    sensitive,
+    body: alertBody(verified, sensitive, archiveUri),
   };
 };
