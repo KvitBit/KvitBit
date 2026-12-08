@@ -9,7 +9,12 @@ import { Mount } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 
-import { DismissOutside, FocusOnMount, RevealSelected } from "./command-palette-mounts";
+import {
+  DismissOutside,
+  FocusOnMount,
+  FocusOnStep,
+  RevealSelected,
+} from "./command-palette-mounts";
 import type { Markup } from "./html";
 import { Icon } from "./icons.etsx";
 import { ariaKeyshortcuts, formatShortcut } from "./sdk";
@@ -44,37 +49,50 @@ export const CommandDialog = ({
   </dialog>
 );
 
+/**
+ * The palette's field. Over a list it is an ARIA combobox; a parameter step without choices
+ * takes free text, so it is a plain text field named by `label`. `step` changes when the step
+ * does; the field takes focus back then.
+ */
 export const CommandInput = ({
   value,
   placeholder,
-  listId,
-  activeId,
-  labelledBy,
+  step,
+  combobox,
   onInput,
 }: {
   readonly value: string;
   readonly placeholder: string;
-  readonly listId: string;
-  /** The highlighted option's id; `null` when the list is empty. */
-  readonly activeId: string | null;
-  readonly labelledBy: string;
+  readonly step: string;
+  readonly combobox:
+    | {
+        readonly listId: string;
+        /** The highlighted option's id; `null` when the list is empty. */
+        readonly activeId: string | null;
+        readonly labelledBy: string;
+      }
+    | { readonly label: string };
   readonly onInput: (value: string) => Action;
 }): Markup => (
   <div class="flex items-center gap-2 border-b border-outline-variant px-3 text-on-surface-variant">
     <Icon name="search" />
     <input
       type="text"
-      role="combobox"
-      aria-expanded={activeId === null ? "false" : "true"}
-      aria-controls={listId}
-      aria-autocomplete="list"
-      aria-activedescendant={activeId ?? undefined}
-      aria-labelledby={labelledBy}
       placeholder={placeholder}
       class="min-h-12 w-full min-w-0 flex-1 bg-transparent text-base text-on-surface outline-none placeholder:text-on-surface-variant"
       value={value}
-      onMount={FocusOnMount({})}
+      onMount={FocusOnStep({ key: step })}
       onInput={(payload) => onInput(payload.value)}
+      {...("label" in combobox
+        ? { "aria-label": combobox.label }
+        : {
+            role: "combobox",
+            "aria-expanded": combobox.activeId === null ? "false" : "true",
+            "aria-controls": combobox.listId,
+            "aria-autocomplete": "list",
+            "aria-activedescendant": combobox.activeId ?? undefined,
+            "aria-labelledby": combobox.labelledBy,
+          })}
       {...{ autofocus: true, autocomplete: "off", spellcheck: "false" }}
     />
     <kbd class={ui.kbd}>Esc</kbd>
@@ -177,7 +195,8 @@ export const CommandOption = ({
 
 /**
  * A palette step's button. `initial`: focused when it appears (the safe Cancel of a
- * confirmation), since `autofocus` only applies when the dialog opens.
+ * confirmation), since `autofocus` only applies when the dialog opens. `disabled` is
+ * `aria-disabled`: the button keeps focus while a command runs, and the update ignores it.
  */
 export const CommandButton = ({
   label,
@@ -196,9 +215,12 @@ export const CommandButton = ({
 }): Markup => (
   <button
     type="button"
-    class={buttonVariants({ variant })}
+    class={cn(
+      buttonVariants({ variant }),
+      "aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+    )}
     data-variant={variant}
-    disabled={disabled}
+    aria-disabled={disabled ? "true" : undefined}
     aria-busy={busy ? "true" : undefined}
     onMount={initial ? FocusOnMount({}) : undefined}
     onClick={onClick}

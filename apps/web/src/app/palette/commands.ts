@@ -5,17 +5,18 @@
  * directly: reads go through `LocalStore`, keys through `LocalStore.keyValue`.
  */
 
-import type { AccountPreferencesPatch, ThemeSource } from "@kvitbit/api-contract";
+import type { AccountPreferences, AccountPreferencesPatch } from "@kvitbit/api-contract";
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import { Recents, recentsKey, rememberRecent } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { Prefs, ThemeChoice } from "../prefs";
+import type { Locale, Prefs } from "../prefs";
 import { Message } from "../root";
 import { shellCommand } from "../shell-commands";
 import type { RunRequest } from "./run/contract";
@@ -137,12 +138,13 @@ export const rememberEntry = ({
 }) => shellCommand(Message, "Palette.Remember", remember(workspaceId, key));
 
 const runWithKey = Effect.fn("palette.run")(function* (
+  seq: number,
   request: Omit<RunRequest, "requestKey">,
   reuse: string | null,
 ) {
   const requestKey = reuse ?? (yield* Api.uuidV7);
   const outcome = yield* runCommand({ ...request, requestKey });
-  return Message.PaletteRan({ outcome, requestKey });
+  return Message.PaletteRan({ seq, outcome, requestKey });
 });
 
 /**
@@ -150,40 +152,58 @@ const runWithKey = Effect.fn("palette.run")(function* (
  * as `PaletteRan` with the key used.
  */
 export const runInPalette = (options: {
+  readonly seq: number;
   readonly request: Omit<RunRequest, "requestKey">;
   readonly requestKey: string | null;
-}) => shellCommand(Message, "Palette.Run", runWithKey(options.request, options.requestKey));
+}) =>
+  shellCommand(
+    Message,
+    "Palette.Run",
+    runWithKey(options.seq, options.request, options.requestKey),
+  );
 
-const toThemeSource = (choice: ThemeChoice): ThemeSource =>
-  choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
+/** What a palette command changed: only that field goes to the account. */
+export type PreferenceChange =
+  | { readonly _tag: "Locale"; readonly locale: Locale }
+  | { readonly _tag: "Mode"; readonly mode: Prefs["mode"] };
 
-const preferencesPatch = (prefs: Prefs): AccountPreferencesPatch => ({
-  locale: prefs.locale,
-  theme: {
-    mode: prefs.mode,
-    style: prefs.style,
-    contrast: prefs.contrast,
-    dynamicColor: false,
-    source: toThemeSource(prefs.theme),
-  },
-});
+const PREFERENCES = "account.updatePreferences";
 
-const savePreferences = Effect.fn("palette.savePreferences")(function* (prefs: Prefs) {
+/** The account patch for `change`: the other theme fields stay as the account holds them. */
+export const preferencesPatch = ({
+  change,
+  current,
+}: {
+  readonly change: PreferenceChange;
+  readonly current: AccountPreferences;
+}): AccountPreferencesPatch =>
+  change._tag === "Locale"
+    ? { locale: change.locale }
+    : { theme: { ...current.theme, mode: change.mode } };
+
+const savePreferences = Effect.fn("palette.savePreferences")(function* (change: PreferenceChange) {
   const store = yield* LocalStore;
+  // A queued edit from the account page wins; a second write would race its revision.
+  const queued = yield* store.outbox({ _tag: "Account" }).pipe(
+    Effect.map((intents) => Arr.some(intents, (intent) => intent.kind === PREFERENCES)),
+    Effect.orElseSucceed(() => true),
+  );
+  if (queued) return;
   const current = yield* store.online((client) => client.me.getPreferences());
-  yield* store.write("account.updatePreferences", {
+  yield* store.write(PREFERENCES, {
     expectedRevision: current.revision,
-    payload: preferencesPatch(prefs),
+    payload: preferencesPatch({ change, current }),
   });
 });
 
 /**
- * Keeps the account's copy of a theme or language change (signed in only). The browser copy is
- * the shell's `ChangedPrefs`; this one is best effort, like the account page's own save.
+ * Keeps the account's copy of a theme mode or language change (signed in only). The browser
+ * copy is the shell's `ChangedPrefs`; this one is best effort and touches nothing else the
+ * account holds (style, contrast, colour source).
  */
-export const saveAccountPreferences = (prefs: Prefs) =>
+export const saveAccountPreferences = (change: PreferenceChange) =>
   shellCommand(
     Schema.Undefined,
     "Palette.SavePreferences",
-    savePreferences(prefs).pipe(Effect.ignore, Effect.as(undefined)),
+    savePreferences(change).pipe(Effect.ignore, Effect.as(undefined)),
   );

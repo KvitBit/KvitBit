@@ -153,9 +153,10 @@ export const PaletteState = Schema.Struct({
   online: Schema.Boolean,
   status: Schema.NullOr(PaletteStatus),
   retry: Schema.NullOr(PaletteRetry),
-  /** Guards replies of an earlier opening (load) or query (remote search). */
+  /** Guards replies of an earlier opening (load), query (remote search) or run. */
   loadSeq: Schema.Int,
   searchSeq: Schema.Int,
+  runSeq: Schema.Int,
 });
 export type PaletteState = typeof PaletteState.Type;
 
@@ -174,6 +175,7 @@ export const initialPalette: PaletteState = {
   retry: null,
   loadSeq: 0,
   searchSeq: 0,
+  runSeq: 0,
 };
 
 export const PaletteKey = Schema.Literals([
@@ -207,7 +209,7 @@ export const PALETTE_MESSAGE_FIELDS = {
   GotPaletteRemote: { seq: Schema.Int, rows: RemoteRows },
   SavedPaletteRecents: { recents: Schema.Array(Recent) },
   ChangedPaletteOnline: { online: Schema.Boolean },
-  PaletteRan: { outcome: RunOutcome, requestKey: Schema.String },
+  PaletteRan: { seq: Schema.Int, outcome: RunOutcome, requestKey: Schema.String },
 } as const;
 
 export const PALETTE_MESSAGES: ReadonlySet<string> = new Set(Rec.keys(PALETTE_MESSAGE_FIELDS));

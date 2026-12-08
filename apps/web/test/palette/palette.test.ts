@@ -12,9 +12,15 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import type { Failure } from "../../src/app/api";
-import { loadPalette, rememberEntry, searchRemote } from "../../src/app/palette/commands";
-import { paletteRows } from "../../src/app/palette/rows";
-import { done, failed } from "../../src/app/palette/run/contract";
+import { refreshable } from "../../src/app/pages.etsx";
+import {
+  loadPalette,
+  preferencesPatch,
+  rememberEntry,
+  searchRemote,
+} from "../../src/app/palette/commands";
+import { paletteRows, subjectTitle } from "../../src/app/palette/rows";
+import { done, failed, type RunOutcome } from "../../src/app/palette/run/contract";
 import type { PaletteKey, PaletteSnapshot } from "../../src/app/palette/schema";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
@@ -155,6 +161,10 @@ const ranKey = async (result: ReturnType<typeof update>): Promise<string> => {
   if (!isRan(reply)) throw new Error("Expected PaletteRan");
   return reply.requestKey;
 };
+
+/** The reply to the run in flight. */
+const reply = (model: Model, outcome: RunOutcome, requestKey = KEY) =>
+  update(model, Message.PaletteRan({ seq: model.palette.runSeq, outcome, requestKey }));
 
 const drilledIntoAcme = (): Model =>
   pick(`contact:${CONTACT_ID}`)(typed("@acme")(opened(WS_PATH))).model;
@@ -342,10 +352,7 @@ describe("execution", () => {
 
   test("a finished run closes, toasts and refreshes the mounted page", () => {
     const running = archiving();
-    const finished = update(
-      running,
-      Message.PaletteRan({ outcome: done({ toast: "Archived", refresh: true }), requestKey: KEY }),
-    ).model;
+    const finished = reply(running, done({ toast: "Archived", refresh: true })).model;
     expect(finished.palette.open).toBe(false);
     expect(finished.pageRefresh).toBe(running.pageRefresh + 1);
     expect(Arr.map(finished.toasts, (t) => t.text)).toEqual(["Archived"]);
@@ -353,31 +360,23 @@ describe("execution", () => {
 
   test("a failed run stays open with the error and refreshes nothing", () => {
     const running = archiving();
-    const after = update(
-      running,
-      Message.PaletteRan({ outcome: failed(failure), requestKey: KEY }),
-    ).model;
+    const after = reply(running, failed(failure)).model;
     expect(after.palette.open).toBe(true);
     expect(after.palette.status?._tag).toBe("Failed");
     expect(after.pageRefresh).toBe(running.pageRefresh);
+    // Back on the confirmation, ready to try again.
+    expect(after.palette.step._tag).toBe("Confirm");
   });
 
   test("retrying a retryable failure reuses its request key; anything else mints a new one", async () => {
-    const failedOnce = update(
-      archiving(),
-      Message.PaletteRan({ outcome: failed({ ...failure, retryable: true }), requestKey: KEY }),
-    ).model;
+    const failedOnce = reply(archiving(), failed({ ...failure, retryable: true })).model;
     expect(failedOnce.palette.retry?.requestKey).toBe(KEY);
-    const confirmAgain = pick("action:contact.archive")(failedOnce).model;
-    expect(await ranKey(update(confirmAgain, Message.ClickedPaletteConfirm()))).toBe(KEY);
+    expect(failedOnce.palette.step._tag).toBe("Confirm");
+    expect(await ranKey(update(failedOnce, Message.ClickedPaletteConfirm()))).toBe(KEY);
 
-    const notRetryable = update(
-      archiving(),
-      Message.PaletteRan({ outcome: failed(failure), requestKey: KEY }),
-    ).model;
+    const notRetryable = reply(archiving(), failed(failure)).model;
     expect(notRetryable.palette.retry).toBeNull();
-    const fresh = pick("action:contact.archive")(notRetryable).model;
-    expect(await ranKey(update(fresh, Message.ClickedPaletteConfirm()))).not.toBe(KEY);
+    expect(await ranKey(update(notRetryable, Message.ClickedPaletteConfirm()))).not.toBe(KEY);
 
     const reopened = update(
       update(failedOnce, Message.CancelledPalette()).model,
@@ -386,14 +385,52 @@ describe("execution", () => {
     expect(reopened.model.palette.retry).toBeNull();
   });
 
+  test("a failed run with parameters goes back to the last one, values kept", () => {
+    const asking = pick("cmd:contact.fromIco")(typed(">ico")(opened(WS_PATH))).model;
+    const running = press("Enter")(typed("27074358")(asking)).model;
+    const after = reply(running, failed(failure)).model;
+    expect(after.palette.step).toMatchObject({
+      _tag: "Params",
+      command: "contact.fromIco",
+      index: 0,
+    });
+    expect(after.palette.draft).toBe("27074358");
+  });
+
+  test("a running command keeps the palette open; only the latest run's reply counts", () => {
+    const running = archiving();
+    expect(update(running, Message.CancelledPalette()).model.palette.open).toBe(true);
+    expect(update(running, Message.PressedPaletteShortcut()).model.palette.open).toBe(true);
+    expect(press("Escape")(running).model.palette.open).toBe(true);
+    const stale = update(
+      running,
+      Message.PaletteRan({ seq: running.palette.runSeq - 1, outcome: done(), requestKey: KEY }),
+    ).model;
+    expect(stale.palette.step._tag).toBe("Running");
+  });
+
+  test("a reply after the session ended still reports, outside the palette", () => {
+    const running = archiving();
+    const signedOut = update(
+      running,
+      Message.LoadedSession({ state: anonymous, seq: running.sessionSeq }),
+    ).model;
+    expect(signedOut.palette.open).toBe(false);
+    expect(signedOut.palette.snapshot).toBeNull();
+    const after = reply(signedOut, failed(failure)).model;
+    expect(Arr.map(after.toasts, (t) => t.tone)).toContain("error");
+  });
+
+  test("a destructive confirmation names the record it changes", () => {
+    const confirming = pick("action:contact.archive")(drilledIntoAcme()).model;
+    const step = confirming.palette.step;
+    expect(
+      subjectTitle({ model: confirming, subject: step._tag === "Browse" ? null : step.subject }),
+    ).toBe("Acme Corp");
+  });
+
   test("a run that changes memberships navigates only after the session reloads", () => {
-    const result = update(
-      archiving(),
-      Message.PaletteRan({
-        outcome: done({ navigate: "/w/jana-osvc", session: true }),
-        requestKey: KEY,
-      }),
-    );
+    const result = reply(archiving(), done({ navigate: "/w/jana-osvc", session: true }));
     expect(result.model.palette.open).toBe(false);
     expect(navigations(result.commands)).toEqual([]);
     expect(result.model.pendingNav).toEqual({ _tag: "Path", path: "/w/jana-osvc", replace: false });
@@ -409,13 +446,22 @@ describe("execution", () => {
     });
   });
 
-  test("a run reply with no run in flight changes nothing", () => {
-    const model = opened(WS_PATH);
-    const ignored = update(
-      model,
-      Message.PaletteRan({ outcome: done({ refresh: true }), requestKey: KEY }),
-    ).model;
-    expect(ignored.pageRefresh).toBe(model.pageRefresh);
+  test("a finished run that navigates does not also remount the page it leaves", () => {
+    const running = archiving();
+    const result = reply(running, done({ navigate: "/w/acme/contacts", refresh: true })).model;
+    expect(result.pageRefresh).toBe(running.pageRefresh);
+  });
+
+  test("only pages without input remount on refresh", () => {
+    expect(refreshable({ _tag: "Dashboard", ws: WS })).toBe(true);
+    expect(
+      refreshable({ _tag: "Contact", ws: WS, id: ContactId.make(CONTACT_ID), mode: "view" }),
+    ).toBe(true);
+    expect(
+      refreshable({ _tag: "Contact", ws: WS, id: ContactId.make(CONTACT_ID), mode: "edit" }),
+    ).toBe(false);
+    expect(refreshable({ _tag: "ExpenseCapture", ws: WS })).toBe(false);
+    expect(refreshable({ _tag: "Settings", ws: WS, section: "dangerZone" })).toBe(false);
   });
 
   test("fresh-session actions open their settings flow instead of running", () => {
@@ -453,6 +499,27 @@ describe("execution", () => {
     const czech = pick("cmd:ui.locale.cs")(typed("čeština")(openOn("/", null, anonymous)));
     expect(czech.model.prefs.locale).toBe("cs");
     expect(names(czech.commands)).not.toContain("Palette.SavePreferences");
+  });
+
+  test("the account copy of a palette preference change patches only that field", () => {
+    const current = {
+      locale: "cs",
+      theme: {
+        mode: "light",
+        style: "cozy",
+        contrast: "high",
+        dynamicColor: true,
+        source: { _tag: "Preset", id: "forest" },
+      },
+      resolvedTheme: null,
+      revision: 7,
+    } as const;
+    expect(preferencesPatch({ change: { _tag: "Mode", mode: "dark" }, current })).toEqual({
+      theme: { ...current.theme, mode: "dark" },
+    });
+    expect(preferencesPatch({ change: { _tag: "Locale", locale: "en" }, current })).toEqual({
+      locale: "en",
+    });
   });
 
   test("switching Workspace lists the others and navigates to the pick", () => {
@@ -512,7 +579,7 @@ describe("server search", () => {
       text: "globex",
     });
     if (command._tag !== "Effect") throw new Error("Expected an effect command");
-    const reply = await Effect.runPromise(
+    const answer = await Effect.runPromise(
       command.effect.pipe(
         Effect.provide(testRunApi()),
         Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
@@ -525,12 +592,14 @@ describe("server search", () => {
       model,
       Message.PaletteSearchDue({ seq: model.palette.searchSeq }),
     ).model;
-    if (reply._tag !== "GotPaletteRemote") throw new Error("Expected server rows");
+    if (answer._tag !== "GotPaletteRemote") throw new Error("Expected server rows");
     const merged = update(
       searched,
-      Message.GotPaletteRemote({ seq: searched.palette.searchSeq, rows: reply.rows }),
+      Message.GotPaletteRemote({ seq: searched.palette.searchSeq, rows: answer.rows }),
     ).model;
     expect(titles(merged)).toContain("Globex");
+    // Rows answering an earlier query drop out once the query changes.
+    expect(titles(typed("glob")(merged))).not.toContain("Globex");
   });
 });
 
@@ -542,7 +611,7 @@ describe("effects", () => {
     let snapshots = 0;
     const command = loadPalette({ seq: 3, workspaceId: WorkspaceId.make(DEMO_WORKSPACE.id) });
     if (command._tag !== "Effect") throw new Error("Expected an effect command");
-    const reply = await Effect.runPromise(
+    const answer = await Effect.runPromise(
       command.effect.pipe(
         Effect.provide(
           testRunApi({
@@ -563,7 +632,7 @@ describe("effects", () => {
       ),
     );
     expect(snapshots).toBe(1);
-    expect(reply).toMatchObject({
+    expect(answer).toMatchObject({
       _tag: "LoadedPalette",
       seq: 3,
       recents: [{ key: `contact:${CONTACT_ID}`, at: 5 }],

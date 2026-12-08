@@ -18,17 +18,31 @@ export const FocusOnMount = Mount.make("PaletteFocus", { args: {} }, (node: HTML
   }),
 );
 
+/**
+ * Focuses the field on mount and again whenever `key` changes: a step back removes the focused
+ * back button, and focus must not fall to the page behind the modal.
+ */
+export const FocusOnStep = Mount.make(
+  "PaletteFocusOnStep",
+  { args: { key: Schema.String } },
+  // `changes` starts with the current args, so this also focuses on mount.
+  (node: HTMLElement, _initial, changes) =>
+    Stream.runForEach(Stream.changes(Stream.map(changes, ({ key }) => key)), () =>
+      Effect.sync(() => node.focus({ preventScroll: true })),
+    ).pipe(Effect.as(Component.noop)),
+);
+
 const reveal = (list: HTMLElement, id: string): void => {
+  if (id === "") return;
   list.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView({ block: "nearest" });
 };
 
-/** Keeps the selected option visible (`aria-activedescendant` does not scroll). */
+/** Keeps the selected option visible (`aria-activedescendant` does not scroll); `""`: none. */
 export const RevealSelected = Mount.make(
   "PaletteRevealSelected",
   { args: { id: Schema.String } },
-  (node: HTMLElement, initial, changes) =>
-    Effect.sync(() => reveal(node, initial.id)).pipe(
-      Effect.andThen(Stream.runForEach(changes, ({ id }) => Effect.sync(() => reveal(node, id)))),
+  (node: HTMLElement, _initial, changes) =>
+    Stream.runForEach(changes, ({ id }) => Effect.sync(() => reveal(node, id))).pipe(
       Effect.as(Component.noop),
     ),
 );

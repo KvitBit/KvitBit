@@ -37,7 +37,14 @@ import { textOf, translator } from "../i18n";
 import type { Locale } from "../prefs";
 import { Message, type Model } from "../root";
 import { chrome } from "./copy";
-import { type Badge, paletteRows, type Row, type RowGroup } from "./rows";
+import {
+  type Badge,
+  clampSelected,
+  paletteRows,
+  type Row,
+  type RowGroup,
+  subjectTitle,
+} from "./rows";
 import { PaletteKey, type PaletteState, type PaletteStep } from "./schema";
 
 const TITLE_ID = "kb-palette-title";
@@ -139,11 +146,14 @@ const crumbTitle = (locale: Locale, palette: PaletteState): string | null => {
 
 const Confirm = ({
   id,
+  target,
   running,
   locale,
   send,
 }: {
   readonly id: CommandId;
+  /** The record it acts on, so a destructive confirmation names what it changes. */
+  readonly target: string | null;
   readonly running: boolean;
   readonly locale: Locale;
   readonly send: Send<Message>;
@@ -152,6 +162,11 @@ const Confirm = ({
   return (
     <div class="flex flex-col gap-3 px-4 py-4" data-slot="palette-confirm">
       <p class="text-sm text-on-surface">{commandTitle(locale, id)}</p>
+      {target !== null && (
+        <p class="truncate text-base font-semibold text-on-surface" data-slot="palette-target">
+          {target}
+        </p>
+      )}
       {destructive && (
         <p class="text-sm text-error">{text(locale)("palette.confirm.destructive")}</p>
       )}
@@ -228,27 +243,34 @@ const Search = ({
   readonly send: Send<Message>;
 }): Markup => {
   const { palette } = model;
+  const { step } = palette;
   const locale = model.prefs.locale;
   const rows = paletteRows(model);
-  const activeId = rows.rows.length === 0 ? null : rowId(palette.selected);
+  const count = rows.rows.length;
+  const selected = clampSelected({ selected: palette.selected, count });
+  const activeId = count === 0 ? null : rowId(selected);
+  // A parameter step lists choices only for a Workspace; other parameters take free text.
+  const listed = step._tag !== "Params" || step.command === "workspace.switch";
+  const label = paramLabel(locale, step);
   const placeholder =
-    palette.step._tag === "Params"
-      ? chrome(locale)("paramPrompt", { label: paramLabel(locale, palette.step) })
+    step._tag === "Params"
+      ? chrome(locale)("paramPrompt", { label })
       : text(locale)("palette.placeholder");
   return (
     <div class="flex min-h-0 flex-1 flex-col">
       <CommandInput
         value={inputText(palette)}
         placeholder={placeholder}
-        listId={LIST_ID}
-        activeId={activeId}
-        labelledBy={TITLE_ID}
+        step={`${step._tag}:${step._tag === "Params" ? step.index : ""}:${palette.record?.key ?? ""}`}
+        combobox={listed ? { listId: LIST_ID, activeId, labelledBy: TITLE_ID } : { label }}
         onInput={(value) => send(Message.ChangedPaletteInput({ value }))}
       />
-      <CommandList id={LIST_ID} labelledBy={TITLE_ID} activeId={activeId}>
-        {Arr.map(rows.groups, groupView(palette.selected, locale, send))}
-      </CommandList>
-      <Footer palette={palette} locale={locale} count={rows.rows.length} />
+      {listed && (
+        <CommandList id={LIST_ID} labelledBy={TITLE_ID} activeId={activeId}>
+          {Arr.map(rows.groups, groupView(selected, locale, send))}
+        </CommandList>
+      )}
+      <Footer palette={palette} locale={locale} count={count} />
     </div>
   );
 };
@@ -275,6 +297,7 @@ const Body = ({ model, send }: { readonly model: Model; readonly send: Send<Mess
         <div class="flex flex-col">
           <Confirm
             id={asked}
+            target={subjectTitle({ model, subject: palette.step.subject })}
             running={palette.step._tag === "Running"}
             locale={locale}
             send={send}

@@ -293,12 +293,21 @@ function renderPage(
   return page(handle, options);
 }
 
-// A palette refresh remounts the page, except forms whose unsaved input it would drop.
-const EDITORS: ReadonlySet<AppRoute["_tag"]> = new Set([
-  "DocumentNew",
-  "DocumentEdit",
-  "Onboarding",
+// A palette refresh remounts only pages that show data without holding input; a form (an
+// editor, a capture, Settings, Account) would lose what the user typed.
+const READ_ONLY: ReadonlySet<AppRoute["_tag"]> = new Set([
+  "Dashboard",
+  "Documents",
+  "Document",
+  "Templates",
+  "Expenses",
+  "Contacts",
+  "PriceList",
+  "Reports",
 ]);
+
+export const refreshable = (route: AppRoute): boolean =>
+  READ_ONLY.has(route._tag) || (route._tag === "Contact" && route.mode === "view");
 
 // Settings and Documents keep their model across some path changes; every other page remounts.
 const keyOf = (ctx: PageContext, path: string): string => {
@@ -329,7 +338,7 @@ export const RoutePage = <Message,>({
   renderPage(pageOf(ctx.route), handle, {
     props: ctx,
     key:
-      refresh === 0 || EDITORS.has(ctx.route._tag)
+      refresh === 0 || !refreshable(ctx.route)
         ? keyOf(ctx, path)
         : `${keyOf(ctx, path)}#${refresh}`,
     onEmit: onIntent,

@@ -26,6 +26,7 @@ import type { PageContext } from "./app/page";
 import { initialPalette } from "./app/palette/schema";
 import { paletteSubscriptions } from "./app/palette/subscription";
 import {
+  closePalette,
   isPaletteMessage,
   type PaletteMessage,
   type PaletteReturn,
@@ -383,10 +384,25 @@ const fromPalette = (result: PaletteReturn): UpdateReturn =>
     },
   );
 
-function updateImpl(model: Model, message: Message): UpdateReturn {
+function dispatch(model: Model, message: Message): UpdateReturn {
   if (isPaletteMessage(message)) return fromPalette(updatePalette(model, message));
   if (isNotificationMessage(message)) return fromNotifications(updateNotifications(model, message));
   return isSyncMessage(message) ? updateSync(model, message) : updateShell(model, message);
+}
+
+/** The open palette holds the session's records, so a session that ends closes it. */
+const closeOnSessionEnd = (before: Model, next: UpdateReturn): UpdateReturn => {
+  const ended =
+    before.session._tag === "SignedIn" &&
+    next.model.session._tag !== "SignedIn" &&
+    next.model.palette.open;
+  if (!ended) return next;
+  const closed = closePalette(next.model);
+  return { model: closed.model, commands: [...(next.commands ?? []), ...(closed.commands ?? [])] };
+};
+
+function updateImpl(model: Model, message: Message): UpdateReturn {
+  return closeOnSessionEnd(model, dispatch(model, message));
 }
 
 export const update: {

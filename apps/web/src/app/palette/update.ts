@@ -27,6 +27,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { FEEDBACK_OPEN_EVENT } from "../../runtime/feedback/shortcut";
+import type { Failure } from "../api";
+import { textOf, translator } from "../i18n";
 import type { Intent } from "../intent";
 import type { Locale, Prefs } from "../prefs";
 import { Message, type Model } from "../root";
@@ -35,6 +37,7 @@ import { type RunShell, shellCommand } from "../shell-commands";
 import {
   debounceSearch,
   loadPalette,
+  type PreferenceChange,
   rememberEntry,
   runInPalette,
   saveAccountPreferences,
@@ -42,7 +45,7 @@ import {
 } from "./commands";
 import { currentWorkspace, paletteUser, routeAt } from "./context";
 import { chrome } from "./copy";
-import { type PaletteRows, paletteRows, type Row, releaseRows } from "./rows";
+import { clampSelected, type PaletteRows, paletteRows, type Row, releaseRows } from "./rows";
 import type { RunOutcome } from "./run/contract";
 import {
   initialPalette,
@@ -121,6 +124,7 @@ const open = (model: Model): PaletteReturn => {
       recents: model.palette.recents,
       loadSeq,
       searchSeq: model.palette.searchSeq,
+      runSeq: model.palette.runSeq,
     }),
     commands: [loadPalette({ seq: loadSeq, workspaceId: workspaceIdOf(model) })],
   };
@@ -136,10 +140,15 @@ export const closePalette = (model: Model): PaletteReturn =>
           recents: model.palette.recents,
           loadSeq: model.palette.loadSeq,
           searchSeq: model.palette.searchSeq + 1,
+          runSeq: model.palette.runSeq,
         }),
         commands: [release],
       }
     : { model };
+
+/** A running command keeps the palette open until its reply (the dialog shows the progress). */
+const closeUnlessRunning = (model: Model): PaletteReturn =>
+  model.palette.step._tag === "Running" ? { model } : closePalette(model);
 
 const closeWith = (model: Model, follow: ReadonlyArray<Message>): PaletteReturn => {
   const closed = closePalette(model);
@@ -210,20 +219,24 @@ const LOCALES: Partial<Record<CommandId, Locale>> = {
   "ui.locale.vi": "vi",
 };
 
-const nextPrefs = (model: Model, id: CommandId): Prefs | null => {
+const prefsChange = (id: CommandId): PreferenceChange | null => {
   const mode = THEMES[id];
-  if (mode !== undefined) return { ...model.prefs, mode };
+  if (mode !== undefined) return { _tag: "Mode", mode };
   const locale = LOCALES[id];
-  return locale === undefined ? null : { ...model.prefs, locale };
+  return locale === undefined ? null : { _tag: "Locale", locale };
 };
 
-const setPrefs = (model: Model, prefs: Prefs): PaletteReturn => {
+const setPrefs = (model: Model, change: PreferenceChange): PaletteReturn => {
+  const prefs: Prefs =
+    change._tag === "Mode"
+      ? { ...model.prefs, mode: change.mode }
+      : { ...model.prefs, locale: change.locale };
   const closed = closeWith(model, [Message.ChangedPrefs({ prefs })]);
   const signedIn = model.session._tag === "SignedIn";
   return signedIn
     ? {
         ...closed,
-        commands: [...(closed.commands ?? []), Command.asNoop(saveAccountPreferences(prefs))],
+        commands: [...(closed.commands ?? []), Command.asNoop(saveAccountPreferences(change))],
       }
     : closed;
 };
@@ -251,8 +264,8 @@ const shellRun = (model: Model, id: CommandId): PaletteReturn | null => {
   if (id === "help.feedback") return feedback(model);
   if (id === "notifications.open")
     return closeWith(model, model.notifications.inboxOpen ? [] : [Message.ToggledInbox()]);
-  const prefs = nextPrefs(model, id);
-  return prefs === null ? null : setPrefs(model, prefs);
+  const change = prefsChange(id);
+  return change === null ? null : setPrefs(model, change);
 };
 
 const execute = (
@@ -262,13 +275,16 @@ const execute = (
   values: Readonly<Record<string, string>>,
 ): PaletteReturn => {
   const handled = shellRun(model, id);
+  const runSeq = model.palette.runSeq + 1;
   const result: PaletteReturn = handled ?? {
     model: withPalette(model, {
       step: { _tag: "Running", command: id, subject, values },
       status: { _tag: "Info", text: chrome(model.prefs.locale)("running") },
+      runSeq,
     }),
     commands: [
       runInPalette({
+        seq: runSeq,
         request: runRequest(model, id, subject, values),
         requestKey: retryKey(model.palette.retry, { command: id, subject, values }),
       }),
@@ -387,7 +403,7 @@ const pick = (model: Model, row: Row, rows: PaletteRows): PaletteReturn => {
 
 const activate = (model: Model, index: number): PaletteReturn => {
   const rows = paletteRows(model);
-  const row = rows.rows[index];
+  const row = rows.rows[clampSelected({ selected: index, count: rows.rows.length })];
   return row === undefined ? { model } : pick(model, row, rows);
 };
 
@@ -429,7 +445,7 @@ const enter = (model: Model): PaletteReturn => {
 // --- Back ----------------------------------------------------------------------------------------
 
 const paramStep = (
-  step: Extract<PaletteStep, { _tag: "Params" | "Confirm" }>,
+  step: Exclude<PaletteStep, { _tag: "Browse" }>,
   index: number,
 ): { readonly step: PaletteStep; readonly draft: string } => {
   const name = paramsOf(step.command)[index]?.name ?? "";
@@ -550,21 +566,59 @@ const afterRun = (
     : [intent(model, { _tag: "Navigate", path: navigate, replace: false })];
 };
 
-const ran = (model: Model, outcome: RunOutcome, requestKey: string): PaletteReturn => {
+type RunningStep = Extract<PaletteStep, { _tag: "Running" }>;
+
+/** A failed run goes back to its confirmation or last parameter with the values kept. */
+const afterFailure = (step: RunningStep): Partial<PaletteState> => {
+  const confirms = Option.exists(
+    commandSpec(step.command),
+    (spec) => spec.execution._tag === "Run" && spec.execution.confirm !== "none",
+  );
+  if (confirms) return { step: { ...step, _tag: "Confirm" } };
+  const count = paramsOf(step.command).length;
+  return count > 0 ? paramStep(step, count - 1) : { step: browse };
+};
+
+const failedRun = (model: Model, failure: Failure, requestKey: string): PaletteReturn => {
   const step = model.palette.step;
-  if (step._tag !== "Running") return { model };
-  if (outcome._tag === "Failed")
+  // The palette closed meanwhile (sign-out, a route change): say so outside it.
+  if (step._tag !== "Running")
     return {
-      model: withPalette(model, {
-        step: browse,
-        status: { _tag: "Failed", failure: outcome.failure },
-        retry: outcome.failure.retryable
-          ? { command: step.command, subject: step.subject, values: step.values, requestKey }
-          : null,
-      }),
+      model,
+      follow: [
+        intent(model, {
+          _tag: "Toast",
+          text: textOf(translator(model.prefs.locale), failure.text),
+          tone: "error",
+        }),
+      ],
     };
+  return {
+    model: withPalette(model, {
+      ...afterFailure(step),
+      selected: 0,
+      status: { _tag: "Failed", failure },
+      retry: failure.retryable
+        ? { command: step.command, subject: step.subject, values: step.values, requestKey }
+        : null,
+    }),
+  };
+};
+
+/**
+ * A run's reply. Only the latest run counts; it lands even when the palette closed meanwhile.
+ * The page remounts only when it stays: a navigation mounts the next one anyway.
+ */
+const ran = (
+  model: Model,
+  reply: { readonly seq: number; readonly outcome: RunOutcome; readonly requestKey: string },
+): PaletteReturn => {
+  const { seq, outcome, requestKey } = reply;
+  if (seq !== model.palette.runSeq) return { model };
+  if (outcome._tag === "Failed") return failedRun(model, outcome.failure, requestKey);
   const toast = outcome.toast ?? chrome(model.prefs.locale)("done");
-  const refreshed = outcome.refresh ? { ...model, pageRefresh: model.pageRefresh + 1 } : model;
+  const stays = outcome.refresh && outcome.navigate === null;
+  const refreshed = stays ? { ...model, pageRefresh: model.pageRefresh + 1 } : model;
   return closeWith(refreshed, [
     intent(model, { _tag: "Toast", text: toast, tone: "info" }),
     ...afterRun(model, outcome),
@@ -594,7 +648,7 @@ const updateReply = (model: Model, message: PaletteMessage): PaletteReturn => {
     case "ChangedPaletteOnline":
       return { model: withPalette(model, { online: message.online }) };
     case "PaletteRan":
-      return ran(model, message.outcome, message.requestKey);
+      return ran(model, message);
     default:
       return { model };
   }
@@ -603,11 +657,11 @@ const updateReply = (model: Model, message: PaletteMessage): PaletteReturn => {
 const updatePaletteImpl = (model: Model, message: PaletteMessage): PaletteReturn => {
   switch (message._tag) {
     case "PressedPaletteShortcut":
-      return model.palette.open ? closePalette(model) : open(model);
+      return model.palette.open ? closeUnlessRunning(model) : open(model);
     case "ClickedPaletteTrigger":
       return model.palette.open ? { model } : open(model);
     case "CancelledPalette":
-      return closePalette(model);
+      return closeUnlessRunning(model);
     case "ChangedPaletteInput":
       return input(model, message.value);
     case "PressedPaletteKey":

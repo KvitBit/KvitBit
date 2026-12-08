@@ -17,6 +17,7 @@ import {
   type PaletteWorkspace,
   paletteIndex,
   paletteText,
+  parseQuery,
   type Range,
   type RecordAction,
   recordActions,
@@ -27,6 +28,7 @@ import {
   searchPalette,
 } from "@kvitbit/ui-port/commands";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 import type { Model } from "../root";
@@ -83,9 +85,11 @@ export const releaseRows = (): void => {
   memo = null;
 };
 
+/** The device's rows plus the server's, while the server's answer the current query. */
 const merged = (model: Model): PaletteSnapshot | null => {
-  const { snapshot, remote } = model.palette;
+  const { snapshot, remote, query } = model.palette;
   if (snapshot === null) return null;
+  if (remote.query !== parseQuery(query).text) return snapshot;
   return {
     ...snapshot,
     contacts: [...snapshot.contacts, ...remote.contacts],
@@ -93,6 +97,38 @@ const merged = (model: Model): PaletteSnapshot | null => {
     priceListItems: [...snapshot.priceListItems, ...remote.priceListItems],
   };
 };
+
+/** The title of the record a command acts on (shown by its confirmation), when known. */
+export const subjectTitle = ({
+  model,
+  subject,
+}: {
+  readonly model: Model;
+  readonly subject: Subject | null;
+}): string | null => {
+  if (subject === null) return null;
+  const key = `${subject.kind}:${subject.id}`;
+  const focus = model.palette.record;
+  if (focus?.key === key) return focus.title;
+  const snapshot = merged(model);
+  if (snapshot === null) return null;
+  const copy = copyLocale(model.prefs.locale);
+  return Option.getOrNull(
+    Option.map(
+      Arr.findFirst(recordEntries(snapshot, { copy, focus: null }), (e) => e.key === key),
+      (e) => e.title,
+    ),
+  );
+};
+
+/** The selected row's index within `count` rows (a shorter list keeps it in range). */
+export const clampSelected = ({
+  selected,
+  count,
+}: {
+  readonly selected: number;
+  readonly count: number;
+}): number => Math.max(0, Math.min(selected, count - 1));
 
 /** The page's record: from the device's rows (for document facts), else from the route. */
 const pageSubject = (model: Model, snapshot: PaletteSnapshot | null): Subject | null => {
@@ -118,7 +154,9 @@ const buildIndexed = (model: Model): Indexed => {
 
 const indexed = (model: Model): Indexed => {
   const p = model.palette;
-  const keys = [p.snapshot, p.remote, p.online, model.session, model.route, model.prefs.locale];
+  // The server's rows count only for the query they answer (see `merged`).
+  const remote = p.remote.query === parseQuery(p.query).text ? p.remote : null;
+  const keys = [p.snapshot, remote, p.online, model.session, model.route, model.prefs.locale];
   if (memo !== null && sameKeys(memo.keys, keys)) return memo.value;
   const value = buildIndexed(model);
   memo = { keys, value };
