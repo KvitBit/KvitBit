@@ -44,7 +44,14 @@ function TemplateUseActions({
         <Button
           kind="tonal"
           icon={Send}
-          label={local({ cs: "Vystavit nyní", en: "Issue now" })}
+          label={local({
+            cs: "Vystavit nyní",
+            en: "Issue now",
+            pl: "Wystaw teraz",
+            sk: "Vystaviť teraz",
+            uk: "Виставити зараз",
+            vi: "Phát hành ngay",
+          })}
           busy={actionBusy}
           onPress={() => {
             onUse("issued");
@@ -54,7 +61,14 @@ function TemplateUseActions({
         <Button
           kind="outlined"
           icon={Play}
-          label={local({ cs: "Vytvořit koncept", en: "Create draft" })}
+          label={local({
+            cs: "Vytvořit koncept",
+            en: "Create draft",
+            pl: "Utwórz wersję roboczą",
+            sk: "Vytvoriť koncept",
+            uk: "Створити чернетку",
+            vi: "Tạo bản nháp",
+          })}
           disabled={actionBusy}
           onPress={() => {
             onUse("draft");
@@ -239,7 +253,14 @@ function TemplateLinesFields({ form, setForm, errMsg }: TemplateFields) {
   const { t, local } = useI18n();
   return (
     <Section
-      title={local({ cs: "Položky", en: "Lines" })}
+      title={local({
+        cs: "Položky",
+        en: "Lines",
+        pl: "Pozycje",
+        sk: "Položky",
+        uk: "Позиції",
+        vi: "Các mục",
+      })}
       action={
         <Button
           kind="text"

@@ -207,6 +207,10 @@ function useImportActions(state: {
                   local({
                     en: "Couldn’t share the report.",
                     cs: "Přehled se nepodařilo sdílet.",
+                    pl: "Nie udało się udostępnić raportu.",
+                    sk: "Prehľad sa nepodarilo zdieľať.",
+                    uk: "Не вдалося поділитися звітом.",
+                    vi: "Không thể chia sẻ báo cáo.",
                   }),
                 ),
               ),

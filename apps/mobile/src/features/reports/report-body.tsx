@@ -16,15 +16,50 @@ const agingTone = (bucket: AgingBucketKey): BadgeTone => {
 const agingLabel = (local: ReturnType<typeof useI18n>["local"], bucket: AgingBucketKey): string => {
   switch (bucket) {
     case "not_due":
-      return local({ cs: "Před splatností", en: "Not due" });
+      return local({
+        cs: "Před splatností",
+        en: "Not due",
+        pl: "Przed terminem",
+        sk: "Pred splatnosťou",
+        uk: "Термін не настав",
+        vi: "Chưa đến hạn",
+      });
     case "1_30":
-      return local({ cs: "1–30 dní po splatnosti", en: "1–30 days overdue" });
+      return local({
+        cs: "1–30 dní po splatnosti",
+        en: "1–30 days overdue",
+        pl: "1–30 dni po terminie",
+        sk: "1–30 dní po splatnosti",
+        uk: "1–30 днів прострочення",
+        vi: "Quá hạn 1–30 ngày",
+      });
     case "31_60":
-      return local({ cs: "31–60 dní po splatnosti", en: "31–60 days overdue" });
+      return local({
+        cs: "31–60 dní po splatnosti",
+        en: "31–60 days overdue",
+        pl: "31–60 dni po terminie",
+        sk: "31–60 dní po splatnosti",
+        uk: "31–60 днів прострочення",
+        vi: "Quá hạn 31–60 ngày",
+      });
     case "61_90":
-      return local({ cs: "61–90 dní po splatnosti", en: "61–90 days overdue" });
+      return local({
+        cs: "61–90 dní po splatnosti",
+        en: "61–90 days overdue",
+        pl: "61–90 dni po terminie",
+        sk: "61–90 dní po splatnosti",
+        uk: "61–90 днів прострочення",
+        vi: "Quá hạn 61–90 ngày",
+      });
     case "over_90":
-      return local({ cs: "Nad 90 dní po splatnosti", en: "Over 90 days overdue" });
+      return local({
+        cs: "Nad 90 dní po splatnosti",
+        en: "Over 90 days overdue",
+        pl: "Ponad 90 dni po terminie",
+        sk: "Viac ako 90 dní po splatnosti",
+        uk: "Понад 90 днів прострочення",
+        vi: "Quá hạn trên 90 ngày",
+      });
   }
 };
 
@@ -41,6 +76,10 @@ function VatSummaryReportBody({
         text={local({
           cs: "Orientační souhrn DPH v CZK. Nenahrazuje daňové přiznání.",
           en: "Informational VAT summary in CZK. Not a tax filing.",
+          pl: "Orientacyjne zestawienie VAT w CZK. Nie zastępuje deklaracji podatkowej.",
+          sk: "Orientačný prehľad DPH v CZK. Nenahrádza daňové priznanie.",
+          uk: "Довідковий підсумок ПДВ у CZK. Не замінює податкову декларацію.",
+          vi: "Tổng hợp thuế GTGT bằng CZK chỉ để tham khảo. Không thay thế tờ khai thuế.",
         })}
       />
       <View className="flex-row flex-wrap gap-2">
@@ -265,6 +304,10 @@ function AmountsReportBody({
           text={local({
             cs: `Neúplné náklady mimo součet: ${data.incomplete}`,
             en: `Incomplete expenses excluded: ${data.incomplete}`,
+            pl: `Niekompletne wydatki pominięte w sumie: ${data.incomplete}`,
+            sk: `Neúplné náklady mimo súčtu: ${data.incomplete}`,
+            uk: `Неповні витрати не враховано: ${data.incomplete}`,
+            vi: `Chi phí chưa đầy đủ không được tính: ${data.incomplete}`,
           })}
         />
       )}

@@ -278,10 +278,33 @@ function useSyncExpenseForm(
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
   if (code === undefined) return null;
   if (code === "required") return t("common.state.required");
-  if (code === "invalid_date") return local({ cs: "Formát RRRR-MM-DD", en: "Use YYYY-MM-DD" });
+  if (code === "invalid_date")
+    return local({
+      cs: "Formát RRRR-MM-DD",
+      en: "Use YYYY-MM-DD",
+      pl: "Format RRRR-MM-DD",
+      sk: "Formát RRRR-MM-DD",
+      uk: "Формат РРРР-ММ-ДД",
+      vi: "Định dạng YYYY-MM-DD",
+    });
   if (code === "invalid_number")
-    return local({ cs: "Zadejte platné číslo", en: "Enter a valid number" });
-  if (code === "invalid_percent") return local({ cs: "Zadejte 1 až 99 %", en: "Enter 1 to 99%" });
+    return local({
+      cs: "Zadejte platné číslo",
+      en: "Enter a valid number",
+      pl: "Wpisz prawidłową liczbę",
+      sk: "Zadajte platné číslo",
+      uk: "Введіть коректне число",
+      vi: "Nhập số hợp lệ",
+    });
+  if (code === "invalid_percent")
+    return local({
+      cs: "Zadejte 1 až 99 %",
+      en: "Enter 1 to 99%",
+      pl: "Wpisz od 1 do 99 %",
+      sk: "Zadajte 1 až 99 %",
+      uk: "Введіть від 1 до 99 %",
+      vi: "Nhập từ 1 đến 99 %",
+    });
   return code;
 }
 
@@ -591,11 +614,27 @@ const recordExpensePayment = Effect.fn("ExpenseDetail.recordPayment")(function* 
   const result = paymentPayload(expenseId, detail.currency, options);
   switch (result._tag) {
     case "InvalidAmount":
-      setBannerError(local({ cs: "Zadejte platnou částku.", en: "Enter a valid payment amount." }));
+      setBannerError(
+        local({
+          cs: "Zadejte platnou částku.",
+          en: "Enter a valid payment amount.",
+          pl: "Wpisz prawidłową kwotę płatności.",
+          sk: "Zadajte platnú sumu platby.",
+          uk: "Введіть коректну суму платежу.",
+          vi: "Nhập số tiền thanh toán hợp lệ.",
+        }),
+      );
       return;
     case "InvalidDate":
       setBannerError(
-        local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }),
+        local({
+          cs: "Použijte datum RRRR-MM-DD.",
+          en: "Use YYYY-MM-DD date format.",
+          pl: "Użyj formatu daty RRRR-MM-DD.",
+          sk: "Použite formát dátumu RRRR-MM-DD.",
+          uk: "Використовуйте формат дати РРРР-ММ-ДД.",
+          vi: "Dùng định dạng ngày YYYY-MM-DD.",
+        }),
       );
       return;
     case "Valid":
@@ -660,7 +699,14 @@ function useRemoveExpensePayment(
           if (!writable) return;
           const confirmed = yield* fromMobilePromise(() =>
             overlay.confirm({
-              title: local({ cs: "Odebrat platbu?", en: "Remove payment?" }),
+              title: local({
+                cs: "Odebrat platbu?",
+                en: "Remove payment?",
+                pl: "Usunąć płatność?",
+                sk: "Odobrať platbu?",
+                uk: "Видалити платіж?",
+                vi: "Xóa khoản thanh toán?",
+              }),
               body: t("common.confirm.reasonLabel"),
               confirmLabel: t("common.action.remove"),
               cancelLabel: t("common.action.cancel"),
@@ -670,7 +716,14 @@ function useRemoveExpensePayment(
           if (!confirmed) return;
           const reason =
             Str.trim(removeReason) === ""
-              ? local({ cs: "Odebráno z mobilní aplikace", en: "Removed from mobile app" })
+              ? local({
+                  cs: "Odebráno z mobilní aplikace",
+                  en: "Removed from mobile app",
+                  pl: "Usunięto w aplikacji mobilnej",
+                  sk: "Odobrané v mobilnej aplikácii",
+                  uk: "Видалено в мобільному застосунку",
+                  vi: "Đã xóa trên ứng dụng di động",
+                })
               : Str.trim(removeReason);
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
@@ -894,7 +947,14 @@ const uploadExpenseAttachment = Effect.fn("ExpenseDetail.uploadAttachment")(func
   if (invalid !== null) {
     setBannerError(
       invalid === "too_large"
-        ? local({ cs: "Soubor je větší než 20 MB.", en: "File exceeds 20 MB limit." })
+        ? local({
+            cs: "Soubor je větší než 20 MB.",
+            en: "File exceeds 20 MB limit.",
+            pl: "Plik jest większy niż 20 MB.",
+            sk: "Súbor je väčší ako 20 MB.",
+            uk: "Файл більший за 20 МБ.",
+            vi: "Tệp lớn hơn 20 MB.",
+          })
         : t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" }),
     );
     return;
