@@ -53,7 +53,7 @@ const local = copy({
     commandsIntro: "Každý příkaz pracuje s pracovním prostorem, ke kterému patří API klíč.",
     cmdLogin:
       "Přihlásí CLI přes jednorázovou tajnou adresu v prohlížeči nebo neinteraktivně klíčem.",
-    cmdLogout: "Odhlásí CLI smazáním lokálního nastavení.",
+    cmdLogout: "Odhlásí CLI odstraněním uloženého API klíče a UUID pracovního prostoru.",
     cmdConfig: "Uloží, vypíše nebo smaže lokální nastavení.",
     cmdWorkspaces: "Vypíše nastavený pracovní prostor, případně prostor se zadaným ID.",
     cmdRegistry: "Dohledá českou firmu podle IČO v registru ARES.",
@@ -125,7 +125,7 @@ const local = copy({
     commandsTitle: "Commands",
     commandsIntro: "Every command works in the workspace that the API key belongs to.",
     cmdLogin: "Sign in via a secret browser URL, or non-interactively with an API key.",
-    cmdLogout: "Sign out by deleting the local configuration.",
+    cmdLogout: "Sign out by removing the stored API key and workspace id.",
     cmdConfig: "Save, print, or delete the local configuration.",
     cmdWorkspaces: "Show the configured workspace, or the workspace with the given ID.",
     cmdRegistry: "Look up a Czech company by IČO in the ARES register.",

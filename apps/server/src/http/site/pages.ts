@@ -340,7 +340,7 @@ Global flags apply to a single command:
 Every command works in the workspace that the API key belongs to.
 
 - \`kvitbit login\`: Sign in via a secret browser URL, or non-interactively with an API key.
-- \`kvitbit logout\`: Sign out by deleting the local configuration.
+- \`kvitbit logout\`: Sign out by removing the stored API key and workspace id.
 - \`kvitbit config set | show | clear\`: Save, print, or delete the local configuration.
 - \`kvitbit workspaces get [<id>]\`: Show the configured workspace, or the workspace with the given ID.
 - \`kvitbit registry lookup <ico>\`: Look up a Czech company by IČO in the ARES register.
