@@ -2,7 +2,7 @@ import { UiSchema } from "@effect/ui";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 /**
  * Screen 01 — Legal pages (Terms of Service & Privacy Policy).
- * Route kind `terms | privacy`, full bilingual cs/en copy.
+ * Route kind `terms | privacy`, full copy for every Locale.
  */
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -92,6 +92,138 @@ const local = copy({
     privacyS5Title: "5. Contact",
     privacyS5Body:
       "Kvitbit is a personal project with no registered company behind it. Send questions about your data and requests under the GDPR to",
+  },
+  pl: {
+    navLabel: "Dokumenty prawne",
+    updated: "Obowiązuje od 1.11.2026 r.",
+    backHome: "Powrót do strony głównej",
+    termsIntro:
+      "Niniejszy regulamin określa zasady korzystania z usługi fakturowania Kvitbit służącej do zarządzania dokumentami, kontaktami i wydatkami.",
+    termsS1Title: "1. Zakres usługi",
+    termsS1Body:
+      "Kvitbit udostępnia interfejs webowy, mobilny i MCP do wystawiania faktur, faktur proforma, faktur zaliczkowych i faktur korygujących zgodnie z czeskimi i unijnymi przepisami dotyczącymi fakturowania.",
+    termsS2Title: "2. Konta i przestrzenie robocze",
+    termsS2Body:
+      "Za poprawność danych do faktur, wybór reżimu podatkowego i składanie deklaracji podatkowych odpowiada właściciel danej przestrzeni roboczej. Dane logowania, klucze dostępu i klucze API należy chronić przed nieuprawnionym użyciem i zachować w poufności.",
+    termsS3Title: "3. Dostępność i eksport danych",
+    termsS3Body:
+      "Swoje dokumenty, załączniki i raporty możesz w każdej chwili wyeksportować w formatach CSV i PDF. W przypadku instalacji na własnym serwerze (self-hosting) za kopie zapasowe i działanie odpowiada administrator instalacji.",
+    privacyIntro:
+      "Informacja o ochronie danych osobowych zgodnie z rozporządzeniem (UE) 2016/679 (RODO). Przetwarzamy dane w celu prowadzenia Twojego konta i przestrzeni roboczych do fakturowania oraz pomiaru korzystania z usługi.",
+    privacyS1Title: "1. Jakie dane przetwarzamy",
+    privacyS1Body:
+      "Dane identyfikacyjne i kontaktowe konta (e-mail, imię i nazwisko, klucze dostępu), dane przestrzeni roboczej (IČO, DIČ, rachunki bankowe) oraz dokumenty, wydatki i kontakty, które zapisujesz w usłudze.",
+    privacyS2Title: "2. Pliki cookie i pamięć lokalna",
+    privacyS2Body:
+      "Używamy wyłącznie niezbędnych plików cookie do obsługi sesji po zalogowaniu i zapamiętania preferencji interfejsu (język, motyw, kontrast). Nie używamy reklamowych ani śledzących plików cookie.",
+    privacyS3Title: "3. Analityka bez plików cookie",
+    privacyS3Body:
+      "Odwiedziny stron w witrynie i w mobilnej aplikacji webowej mierzymy za pomocą PostHog EU (Frankfurt nad Menem, Niemcy). Do analityki przesyłamy wyłącznie uogólnione adresy stron, bez parametrów i tokenów dostępu. PostHog wykorzystuje adres IP i informacje o przeglądarce do obliczania dziennych statystyk odwiedzin bez użycia plików cookie. Nie przesyłamy do PostHog treści faktur ani danych osobowych Twoich klientów.",
+    privacyS4Title: "4. Linki publiczne i Twoje prawa",
+    privacyS4Body:
+      "Publiczne linki do dokumentów (/i/:token) nie są nigdzie publikowane ani indeksowane przez wyszukiwarki i można je w każdej chwili unieważnić. Masz prawo dostępu do swoich danych, ich sprostowania i eksportu oraz usunięcia konta w sekcji Konto.",
+    privacyS5Title: "5. Kontakt",
+    privacyS5Body:
+      "Kvitbit to osobisty projekt, za którym nie stoi żadna firma. Pytania dotyczące Twoich danych i wnioski na podstawie RODO prosimy kierować na adres",
+  },
+  sk: {
+    navLabel: "Právne dokumenty",
+    updated: "Účinnosť od 1. 11. 2026",
+    backHome: "Späť na úvodnú stránku",
+    termsIntro:
+      "Tieto obchodné podmienky upravujú používanie fakturačnej služby Kvitbit na správu dokladov, kontaktov a nákladov.",
+    termsS1Title: "1. Rozsah služby",
+    termsS1Body:
+      "Kvitbit poskytuje webové, mobilné a MCP rozhranie na vystavovanie faktúr, zálohových faktúr, daňových dokladov k prijatej platbe a opravných daňových dokladov v súlade s českou a európskou legislatívou.",
+    termsS2Title: "2. Účty a pracovné priestory",
+    termsS2Body:
+      "Za správnosť fakturačných údajov, voľbu daňového režimu a podávanie daňových priznaní zodpovedá prevádzkovateľ príslušného pracovného priestoru. Prístupové tokeny, prístupové kľúče a API kľúče chráňte pred zneužitím a uchovávajte ich v tajnosti.",
+    termsS3Title: "3. Dostupnosť a export údajov",
+    termsS3Body:
+      "Svoje doklady, prílohy a prehľady môžete kedykoľvek exportovať vo formátoch CSV a PDF. Pri vlastnom hostingu (self-hosting) zodpovedá za zálohy a prevádzku správca inštalácie.",
+    privacyIntro:
+      "Ochrana osobných údajov podľa nariadenia (EÚ) 2016/679 (GDPR). Údaje spracúvame na prevádzku vášho účtu, fakturáciu a meranie používania služby.",
+    privacyS1Title: "1. Aké údaje spracúvame",
+    privacyS1Body:
+      "Identifikačné a kontaktné údaje účtu (e-mail, meno, prístupové kľúče), údaje pracovného priestoru (IČO, DIČ, bankové účty) a údaje dokladov, nákladov a kontaktov, ktoré do služby uložíte.",
+    privacyS2Title: "2. Súbory cookie a lokálne úložisko",
+    privacyS2Body:
+      "Používame iba technicky nevyhnutné súbory cookie pre prihlásenú reláciu a uloženie predvolieb rozhrania (jazyk, motív, kontrast). Nepoužívame reklamné ani sledovacie súbory cookie.",
+    privacyS3Title: "3. Analytika bez súborov cookie",
+    privacyS3Body:
+      "Na webe a v mobilnej webovej aplikácii meriame návštevy stránok pomocou PostHog EU (Frankfurt nad Mohanom, Nemecko). Do analytiky posielame iba zovšeobecnené adresy stránok bez parametrov a prístupových tokenov. PostHog používa IP adresu a informácie o prehliadači na výpočet dennej štatistiky návštevnosti bez súborov cookie. Obsah faktúr ani osobné údaje vašich zákazníkov do PostHog neposielame.",
+    privacyS4Title: "4. Verejné odkazy a vaše práva",
+    privacyS4Body:
+      "Verejné odkazy na doklady (/i/:token) nie sú nikde zverejnené, vyhľadávače ich neindexujú a môžete ich kedykoľvek zrušiť. Máte právo na prístup k svojim údajom, ich opravu, export a vymazanie účtu v sekcii Účet.",
+    privacyS5Title: "5. Kontakt",
+    privacyS5Body:
+      "Kvitbit je osobný projekt, za ktorým nestojí žiadna firma. Otázky k vašim údajom a žiadosti podľa GDPR posielajte na adresu",
+  },
+  uk: {
+    navLabel: "Юридичні документи",
+    updated: "Діє з 1.11.2026",
+    backHome: "Повернутися на головну",
+    termsIntro:
+      "Ці умови використання регулюють користування сервісом Kvitbit для виставлення рахунків, керування документами, контактами та витратами.",
+    termsS1Title: "1. Обсяг послуг",
+    termsS1Body:
+      "Kvitbit надає вебінтерфейс, мобільний інтерфейс та інтерфейс MCP для виставлення рахунків, рахунків-проформ, податкових документів до отриманих платежів і коригувальних податкових документів відповідно до чеського та європейського законодавства.",
+    termsS2Title: "2. Облікові записи та робочі простори",
+    termsS2Body:
+      "За правильність реквізитів для рахунків, вибір податкового режиму та подання податкових декларацій у робочому просторі відповідає його власник. Токени доступу, ключі доступу (passkey) і ключі API захищайте від зловживання та не розголошуйте.",
+    termsS3Title: "3. Доступність і експорт даних",
+    termsS3Body:
+      "Свої документи, вкладення та звіти ви можете будь-коли експортувати у форматах CSV і PDF. У разі власного хостингу (self-hosting) за резервні копії та роботу сервісу відповідає адміністратор інсталяції.",
+    privacyIntro:
+      "Повідомлення про захист персональних даних відповідно до Регламенту (ЄС) 2016/679 — GDPR (Загальний регламент захисту даних). Ми обробляємо дані для роботи вашого облікового запису, виставлення рахунків і вимірювання використання сервісу.",
+    privacyS1Title: "1. Які дані ми обробляємо",
+    privacyS1Body:
+      "Ідентифікаційні та контактні дані облікового запису (адреса електронної пошти, ім’я, ключі доступу), дані робочого простору (IČO, DIČ, банківські рахунки), а також документи, витрати й контакти, які ви зберігаєте в сервісі.",
+    privacyS2Title: "2. Файли cookie та локальне сховище",
+    privacyS2Body:
+      "Ми використовуємо лише технічно необхідні файли cookie для сеансу після входу та збереження налаштувань інтерфейсу (мова, тема, контраст). Рекламних і відстежувальних файлів cookie ми не використовуємо.",
+    privacyS3Title: "3. Аналітика без файлів cookie",
+    privacyS3Body:
+      "На вебсайті та в мобільному вебзастосунку ми вимірюємо відвідування сторінок за допомогою PostHog EU (Франкфурт-на-Майні, Німеччина). До аналітики ми надсилаємо лише узагальнені адреси сторінок без параметрів і токенів доступу. PostHog використовує IP-адресу та інформацію про браузер, щоб обчислювати щоденну статистику відвідуваності без файлів cookie. Вміст рахунків і персональні дані ваших клієнтів ми до PostHog не надсилаємо.",
+    privacyS4Title: "4. Публічні посилання та ваші права",
+    privacyS4Body:
+      "Публічні посилання на документи (/i/:token) ніде не публікуються, не індексуються пошуковими системами, і ви можете будь-коли їх відкликати. Ви маєте право на доступ до своїх даних, їх виправлення й експорт, а також на видалення облікового запису в розділі «Обліковий запис».",
+    privacyS5Title: "5. Контакт",
+    privacyS5Body:
+      "Kvitbit — особистий проєкт, за яким не стоїть жодна компанія. Запитання щодо ваших даних і запити відповідно до GDPR надсилайте на адресу",
+  },
+  vi: {
+    navLabel: "Văn bản pháp lý",
+    updated: "Có hiệu lực từ ngày 01/11/2026",
+    backHome: "Quay lại trang chủ",
+    termsIntro:
+      "Các điều khoản dịch vụ này quy định việc sử dụng dịch vụ lập hóa đơn Kvitbit để quản lý chứng từ, liên hệ và chi phí.",
+    termsS1Title: "1. Phạm vi dịch vụ",
+    termsS1Body:
+      "Kvitbit cung cấp giao diện web, di động và MCP để phát hành hóa đơn, hóa đơn chiếu lệ, chứng từ thuế cho khoản thanh toán và hóa đơn điều chỉnh theo quy định pháp luật của Cộng hòa Séc và EU.",
+    termsS2Title: "2. Tài khoản và không gian làm việc",
+    termsS2Body:
+      "Chủ sở hữu của từng không gian làm việc chịu trách nhiệm về tính chính xác của thông tin lập hóa đơn, việc lựa chọn chế độ thuế và việc nộp tờ khai thuế theo quy định. Bạn cần giữ bí mật token truy cập, khóa truy cập (passkey) và khóa API để tránh bị lạm dụng.",
+    termsS3Title: "3. Tính sẵn sàng và xuất dữ liệu",
+    termsS3Body:
+      "Bạn có thể xuất chứng từ, tệp đính kèm và báo cáo của mình bất cứ lúc nào ở định dạng CSV và PDF. Với bản cài đặt tự lưu trữ (self-hosting), người quản trị bản cài đặt chịu trách nhiệm sao lưu và duy trì hoạt động.",
+    privacyIntro:
+      "Thông báo về quyền riêng tư theo Quy định (EU) 2016/679 (GDPR). Chúng tôi xử lý dữ liệu để vận hành tài khoản và không gian làm việc lập hóa đơn của bạn, cũng như đo lường mức độ sử dụng dịch vụ.",
+    privacyS1Title: "1. Dữ liệu chúng tôi xử lý",
+    privacyS1Body:
+      "Thông tin định danh và liên hệ của tài khoản (email, tên, khóa truy cập), dữ liệu không gian làm việc (IČO, DIČ, tài khoản ngân hàng) cùng các chứng từ, chi phí và liên hệ mà bạn lưu trong dịch vụ.",
+    privacyS2Title: "2. Cookie và bộ nhớ cục bộ",
+    privacyS2Body:
+      "Chúng tôi chỉ dùng các cookie thực sự cần thiết cho phiên đăng nhập và để lưu tùy chọn giao diện (ngôn ngữ, chủ đề, độ tương phản). Chúng tôi không dùng cookie quảng cáo hay cookie theo dõi.",
+    privacyS3Title: "3. Phân tích không dùng cookie",
+    privacyS3Body:
+      "Chúng tôi đo lượt truy cập trang trên website và ứng dụng web di động bằng PostHog EU (Frankfurt am Main, Đức). Chúng tôi chỉ gửi địa chỉ trang đã được khái quát hóa, đã loại bỏ tham số và token truy cập. PostHog dùng địa chỉ IP và thông tin trình duyệt để tính thống kê lượt truy cập hằng ngày mà không cần cookie. Chúng tôi không gửi nội dung hóa đơn hay dữ liệu cá nhân của khách hàng của bạn tới PostHog.",
+    privacyS4Title: "4. Liên kết công khai và quyền của bạn",
+    privacyS4Body:
+      "Liên kết công khai tới chứng từ (/i/:token) không được công bố ở bất cứ đâu, không được công cụ tìm kiếm lập chỉ mục và có thể thu hồi bất cứ lúc nào. Bạn có quyền truy cập, chỉnh sửa, xuất dữ liệu của mình và xóa tài khoản trong mục Tài khoản.",
+    privacyS5Title: "5. Liên hệ",
+    privacyS5Body:
+      "Kvitbit là dự án cá nhân, không có công ty nào đứng sau. Mọi câu hỏi về dữ liệu của bạn và yêu cầu theo GDPR, vui lòng gửi đến địa chỉ",
   },
 });
 
