@@ -5,7 +5,7 @@ const INSETS = { top: 47, right: 59, bottom: 34, left: 44 };
 
 describe("insetPadding", () => {
   test("adds each window inset to the base padding by default", () => {
-    expect(insetPadding(INSETS, 16)).toEqual({
+    expect(insetPadding({ insets: INSETS, base: 16 })).toEqual({
       paddingTop: 63,
       paddingRight: 75,
       paddingBottom: 50,
@@ -14,7 +14,7 @@ describe("insetPadding", () => {
   });
 
   test("keeps the base padding alone on edges it was not asked to clear", () => {
-    expect(insetPadding(INSETS, 8, ["bottom", "left", "right"])).toEqual({
+    expect(insetPadding({ insets: INSETS, base: 8, edges: ["bottom", "left", "right"] })).toEqual({
       paddingTop: 8,
       paddingRight: 67,
       paddingBottom: 42,
