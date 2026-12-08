@@ -56,6 +56,8 @@ export const ExportRow = Schema.Struct({
   readyAt: Schema.NullOr(Schema.String),
   expiresAt: Schema.NullOr(Schema.String),
   sizeBytes: Schema.NullOr(Schema.Int),
+  /** Whether the archive carries the Tax Profile: its starter held `taxProfile.export`. */
+  includesTaxProfile: Schema.Boolean,
 });
 export type ExportRow = typeof ExportRow.Type;
 

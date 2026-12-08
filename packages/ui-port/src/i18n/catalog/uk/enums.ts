@@ -252,6 +252,8 @@ export const enums = {
     "Додаткова декларація, яка зменшує податок або не змінює його, має містити причини (§ 141 ч. 5 чеського Податкового кодексу).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Рядки 79 і 80 зміняться, коли ви завершите декларацію в EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Ваш доступ не охоплює податковий профіль, тому сім'ю, відрахування, знижки та аванси пропущено. Додайте їх в EPO або попросіть власника чи адміністратора експортувати декларацію.",
   "enum.taxWarningSeverity.error": "Помилка",
   "enum.taxWarningSeverity.warning": "Попередження",
   "enum.taxWarningSeverity.info": "Інформація",

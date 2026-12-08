@@ -405,6 +405,7 @@ const ENUM_KEYS: EnumKeys = {
     last_known_tax_required: "enum.taxWarning.last_known_tax_required",
     supplementary_reason_missing: "enum.taxWarning.supplementary_reason_missing",
     dpfo_difference_provisional: "enum.taxWarning.dpfo_difference_provisional",
+    dpfo_profile_withheld: "enum.taxWarning.dpfo_profile_withheld",
   },
   taxWarningSeverity: {
     error: "enum.taxWarningSeverity.error",

@@ -41,6 +41,7 @@ const spec: TableSpec<ExportRow> = {
       col.instant("ready_at"),
       col.instant("expires_at"),
       "size_bytes",
+      "includes_tax_profile",
     ],
     ", ",
   ),
@@ -58,6 +59,7 @@ const spec: TableSpec<ExportRow> = {
       readyAt: stored.ready_at ?? null,
       expiresAt: stored.expires_at ?? null,
       sizeBytes: Predicate.isNotNullish(row["size_bytes"]) ? Number(row["size_bytes"]) : null,
+      includesTaxProfile: row["includes_tax_profile"] === true,
     };
   }),
   encode: (row) => ({
@@ -69,6 +71,7 @@ const spec: TableSpec<ExportRow> = {
     ready_at: row.readyAt,
     expires_at: row.expiresAt,
     size_bytes: row.sizeBytes,
+    includes_tax_profile: row.includesTaxProfile,
   }),
 };
 

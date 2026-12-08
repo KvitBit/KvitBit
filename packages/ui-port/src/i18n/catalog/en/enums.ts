@@ -248,6 +248,8 @@ export const enums = {
     "A supplementary return that lowers the tax or leaves it unchanged needs the reasons (§ 141(5) of the Tax Code).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Lines 79 and 80 change once you complete the return in EPO.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Your access does not include the tax profile, so family, deductions, credits and advances are left out. Complete them in EPO, or ask an owner or admin to export the return.",
   "enum.taxWarningSeverity.error": "Error",
   "enum.taxWarningSeverity.warning": "Warning",
   "enum.taxWarningSeverity.info": "Info",

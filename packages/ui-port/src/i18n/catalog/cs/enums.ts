@@ -245,6 +245,8 @@ export const enums = {
     "Dodatečné přiznání, které daň snižuje nebo nemění, musí uvádět důvody (§ 141 odst. 5 daňového řádu).",
   "enum.taxWarning.dpfo_difference_provisional":
     "Hodnoty na ř. 79 a 80 se změní, až přiznání v EPO dokončíte.",
+  "enum.taxWarning.dpfo_profile_withheld":
+    "Váš přístup nezahrnuje daňový profil, proto rodina, odčitatelné položky, slevy a zálohy chybí. Doplňte je v EPO, nebo požádejte vlastníka či správce o export přiznání.",
   "enum.taxWarningSeverity.error": "Chyba",
   "enum.taxWarningSeverity.warning": "Upozornění",
   "enum.taxWarningSeverity.info": "Informace",

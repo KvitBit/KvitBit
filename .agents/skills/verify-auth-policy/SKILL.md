@@ -22,7 +22,7 @@ Covered files and guarded symbols:
 - `packages/core/src/internal/system.ts`: `systemCaller`, `isSealedSystem`
 - `packages/domain/src/action.ts` (`Action`), `packages/domain/src/scope.ts` (`SCOPE_AREAS`, `Scope`), `packages/domain/src/caller.ts` (`Caller`, `SystemJob`), `packages/domain/src/vocabulary.ts` (`Role`)
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
-- Oracle source: `docs/design/core-ports.md` lines 157-300 (2.1 Caller, 2.3 table rows 274-287, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1319-1346.
+- Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1319-1346.
 
 If `git diff c603068c -- <those paths>` is non-empty, run the check.
 
@@ -52,12 +52,12 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Bounds (exact counts, asserted in the test)
 
-- 56 Actions, 4 roles, 10 scope areas, 20 scopes, 4 System jobs, 5 Caller kinds. Roles and jobs are compared with the `Role` and `SystemJob` schemas, and the Caller kinds with a compile-checked record of `Caller["_tag"]`, so a new role, job or caller kind fails the run (or typecheck) until the enumeration covers it.
-- `actionScope` equals the spec's area and level for each of the 38 Actions that scopes narrow (session-only and edge-holder Actions ignore scopes).
-- Member, normalized grants: every role × every grant where each area is none, read, or read and write (3^10 = 59,049) plus the session (`"all"`) × every Action: 13,227,200 `can` calls. Also checks that raising one area by one level never removes an Action and that no grant exceeds its role's session.
-- Member, raw scope lists: every role × every pair of areas (45) × all 16 raw states of the pair (none, read, write only, both), each in two fixed orders (area i first with write before read, and that list reversed), plus the all-ten-areas write-only list in both orders, × every Action: 323,008 calls. In the default run this is the only domain that catches a lost write ⇒ read rule, since normalized grants always carry the read.
-- Member, channel and client: each role × session and all twenty scopes × 4 channels × session or MCP client × every Action (3,584 calls) give the same answer.
-- Wide (`KVITBIT_FORMAL_WIDE=1`): every role × every raw scope list, each area none, read, write only, or both (4^10 = 1,048,576 lists) × every Action: 234,881,024 `can` calls. This covers every scope combination; passed at the sync commit.
+- 57 Actions, 4 roles, 10 scope areas, 20 scopes, 4 System jobs, 5 Caller kinds. Roles and jobs are compared with the `Role` and `SystemJob` schemas, and the Caller kinds with a compile-checked record of `Caller["_tag"]`, so a new role, job or caller kind fails the run (or typecheck) until the enumeration covers it.
+- `actionScope` equals the spec's area and level for each of the 39 Actions that scopes narrow (session-only and edge-holder Actions ignore scopes).
+- Member, normalized grants: every role × every grant where each area is none, read, or read and write (3^10 = 59,049) plus the session (`"all"`) × every Action: 13,463,400 `can` calls. Also checks that raising one area by one level never removes an Action and that no grant exceeds its role's session.
+- Member, raw scope lists: every role × every pair of areas (45) × all 16 raw states of the pair (none, read, write only, both), each in two fixed orders (area i first with write before read, and that list reversed), plus the all-ten-areas write-only list in both orders, × every Action: 328,776 calls. In the default run this is the only domain that catches a lost write ⇒ read rule, since normalized grants always carry the read.
+- Member, channel and client: each role × session and all twenty scopes × 4 channels × session or MCP client × every Action (3,648 calls) give the same answer.
+- Wide (`KVITBIT_FORMAL_WIDE=1`): every role × every raw scope list, each area none, read, write only, or both (4^10 = 1,048,576 lists) × every Action: 239,075,328 `can` calls. This covers every scope combination; passed at the sync commit.
 - Non-Member callers: Account, ShareLinkVisitor (with and without `signedInUser`), InvitationHolder, sealed System for each of the 4 jobs, and an unsealed spread copy of each (12 callers) × every Action.
 - `authorizeInWorkspace`: 44 callers (each role with session, all twenty scopes and no scopes, each System job, in Workspace A and B, plus the 12 above) × every Action.
 - `checkMembershipChange`: 36 callers (each role × 6 scope sets, plus the 12 above) × 25 changes (Leave, Invite × 4, Remove × 4, SetRole × 16); a denial must carry the right tag, `Forbidden.action`, `Conflict.reason` (`illegal_transition`) and detail.
@@ -88,6 +88,7 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- Sync commit `535cb148` (updated: the new `taxProfile.export` Action (owner, admin and accountant; `workspace` write; not System) has its own row in core-ports 2.3 (line 283) and R1 names its area. The oracle gained that `SPEC` row and `AREA_OF_NOUN.taxProfile`, its row line numbers now match the table again (they were two lines stale), and the asserted Action count is 57. The three-file check (74 tests) and the wide enumeration (`-t wide`, 64 s) pass on Bun 1.4.4. Able-to-fail: making `taxProfile.export` a read open to every role and System fails `actionScope equals the spec's area and level` (`owner ["workspace:read"] taxProfile.export: can=true`).)
 - Sync commit `51f978db` (in sync: `docs/design/core-ports.md` changed only in 4.9, the Tax Exports paragraph (supplier state, person type, blocking warnings); the oracle's sections 2.1-2.3 (lines 157-300) are unchanged. The three-file check (74 tests) passes on Bun 1.4.4.)
 - Sync commit `0ab600ed` (in sync: `docs/design/http-mcp-contracts.md` gained the `reports.taxExportPreview` and `reports.taxExport` route rows in 3.5.4 and the `reports_tax_export` transfer row in 6.10, both under the existing `report.export` Action; no role, Action or scope cell changed. The three-file check (74 tests) passes on Bun 1.4.4.)
 - Sync commit `cf487945` (in sync: `docs/design/core-ports.md` and `docs/design/http-mcp-contracts.md` changed only outside the oracle content (Foldkit to Effect UI wording at core-ports 21, 44 and 1519; in http-mcp-contracts the edge table, five new endpoint rows in 3.5, the 3.6 Documents row and the capability-audit text). The new rows shift the MCP tool table down; the `1319-1346` reference above was already stale at `8cc335bf`. The three-file check (74 tests) passes on Bun 1.4.4.)

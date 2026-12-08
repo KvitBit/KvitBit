@@ -54,6 +54,8 @@ export const Action = Schema.Literals([
   "contact.setBackend",
   "workspace.transferOwnership",
   "workspace.close",
+  // owner, admin, accountant: the Tax Profile in tax and data exports
+  "taxProfile.export",
   // admin, member, accountant
   "member.leave",
   // any Member role (session only, rule R1d)

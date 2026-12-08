@@ -1263,7 +1263,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "8e90cbefd7bcdbf97f9f19fbc4f972236f746e8bb2cf11f98f034997f9ebdc9b"
+          "sha256": "63646dee87becda803e8b60fa0e3271370d3684d181a9a4b329e139baae03f63"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1399,7 +1399,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "8e90cbefd7bcdbf97f9f19fbc4f972236f746e8bb2cf11f98f034997f9ebdc9b"
+          "sha256": "63646dee87becda803e8b60fa0e3271370d3684d181a9a4b329e139baae03f63"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
@@ -1493,7 +1493,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "8e90cbefd7bcdbf97f9f19fbc4f972236f746e8bb2cf11f98f034997f9ebdc9b"
+          "sha256": "63646dee87becda803e8b60fa0e3271370d3684d181a9a4b329e139baae03f63"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
@@ -2020,7 +2020,7 @@
         },
         {
           "path": "packages/core/src/policy/table.ts",
-          "sha256": "37490d04350954072f2e6506273580518b1938381122e5a41d19d4355f6a28db"
+          "sha256": "5b31a495d8c6502b4a8635a638f7d3d589d7bb81544ffd46369f821c253714b6"
         },
         {
           "path": "packages/core/src/policy/Policy.ts",
@@ -2036,7 +2036,7 @@
         },
         {
           "path": "packages/domain/src/action.ts",
-          "sha256": "182c7d864d0c40879958ce685aab17f1c7432d936eb2c1cafc8f470e454132a5"
+          "sha256": "330ae9341ff1a951c90a925eb77d78cf1d848caff619f529f41643062be973cb"
         },
         {
           "path": "packages/domain/src/scope.ts",
@@ -2052,7 +2052,7 @@
         },
         {
           "path": "packages/core/test/policy/can.property.test.ts",
-          "sha256": "a87c2806240ca5463aaf41ecb0e170f453103a9545fb1eb06b0bfc44d33e8980"
+          "sha256": "ecdad0a8d00522a2c342a9fa1ea7d4535bd53a79177d4c7eb347dfd38da0e607"
         },
         {
           "path": "packages/core/test/store.test.ts",
@@ -2064,11 +2064,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "7ce9691e09c2bf216873873f722e353d3785973e76eee9e84372855241fa533a"
+          "sha256": "d7b82aca2671c3dbdbcffa2729b6aeea5d2b85147d89c94dcc1d1ad7e15f05bb"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "41e74217d00dcd0a077df01642ceab32147468dec674e62ce539f0951dd10966"
+          "sha256": "a7dcb8c713b39613ebb9e18dc2dbeefc3c2c7f64dd37e134438dafa6c4af73ec"
         }
       ],
       "guardedSymbols": [
@@ -2466,7 +2466,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "8e90cbefd7bcdbf97f9f19fbc4f972236f746e8bb2cf11f98f034997f9ebdc9b"
+          "sha256": "63646dee87becda803e8b60fa0e3271370d3684d181a9a4b329e139baae03f63"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",

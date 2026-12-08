@@ -1,0 +1,1 @@
+ALTER TABLE "exports" ADD COLUMN "includes_tax_profile" boolean DEFAULT false NOT NULL;
