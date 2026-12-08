@@ -91,9 +91,8 @@ const setup = () => {
   const fetch = mockFetch(server.respond);
   const idb = fakeIndexedDb();
   const connectivity = new EventTarget();
-  const browserLocks = FakeBrowser.locks();
   const coordination: CoordinationEnvironment = {
-    locks: browserLocks.locks,
+    locks: FakeBrowser.locks().locks,
     channel: undefined,
     onLine: () => server.state.up,
     connectivity,
@@ -119,13 +118,7 @@ const setup = () => {
         Effect.provideService(SiteOrigin, BASE),
       ),
     );
-  // The reconnect drain keeps its lock until its next pick finds nothing; a write sent while
-  // it holds the lock is drained by it and answers `Queued` (the engine's "drain busy" case).
-  const lockFree = Effect.sync(() => browserLocks.held.size).pipe(
-    Effect.repeat({ schedule: Schedule.spaced("5 millis"), until: (size) => size === 0 }),
-    Effect.timeout("3 seconds"),
-  );
-  return { server, calls: fetch.calls, idb, goOnline, lockFree, run };
+  return { server, calls: fetch.calls, idb, goOnline, run };
 };
 
 const outboxEmpty = Effect.gen(function* () {
@@ -138,7 +131,7 @@ const outboxEmpty = Effect.gen(function* () {
 
 describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
   test("queues offline, drains on reconnect, and answers a 412 with Stale", async () => {
-    const { server, calls, goOnline, lockFree, run } = setup();
+    const { server, calls, goOnline, run } = setup();
     const result = await run(
       Effect.gen(function* () {
         const session = yield* LocalSession;
@@ -151,7 +144,6 @@ describe("LocalLive over IndexedDB, Web Locks and the typed client", () => {
         const pending = yield* store.outbox({ _tag: "Workspace", workspaceId });
         yield* goOnline;
         const drained = yield* outboxEmpty;
-        yield* lockFree;
         const stale = yield* store.write("contacts.update", {
           workspaceId,
           contactId: CONTACT,
