@@ -139,6 +139,7 @@ const DocumentEditorPage = definePage("DocumentEditor", {
   update: DocumentEditor.update,
   view: DocumentEditor.view,
   title: DocumentEditor.title,
+  subscriptions: DocumentEditor.subscriptions,
 });
 const DocumentDetailPage = definePage("DocumentDetail", {
   Route: DocumentDetail.Route,

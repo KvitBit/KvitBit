@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Subscription, UiSchema } from "@effect/ui";
 /**
  * Screen 10 — Document Editor (Draft & Issued-edit): split-screen editor with VAT/FX preview
  * via @kvitbit/ui-port ViewModels.calculate, Tax Regime variants, ARES quick-add contact,
@@ -26,21 +26,30 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, ViewModels } from "@kvitbit/ui-port";
-import type { DraftPatch } from "@kvitbit/ui-port/local";
+import { type DraftPatch, type LocalChange, LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
 import { renderSVG } from "uqr";
-import { type Client, cachedGet, Failure, failureOf, queuedWrite } from "../../app/api";
+import {
+  type Client,
+  cachedGet,
+  Failure,
+  failureOf,
+  type PageServices,
+  queuedWrite,
+} from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -50,7 +59,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
-import { PendingEdit, pendingLabels } from "../../app/pending";
+import { PendingEdit, pendingEdits, pendingFor, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { type Markup, svgImage } from "../../ui/html";
@@ -196,6 +205,8 @@ const CopyTable: Copy<
   | "savingDraft"
   | "draftSaved"
   | "issueNeedsSync"
+  | "draftSynced"
+  | "openDocuments"
   | "reloadRevision"
   | "reviewRevision"
   | "changedFields"
@@ -284,6 +295,9 @@ const CopyTable: Copy<
     savingDraft: "Ukládání konceptu…",
     draftSaved: "Koncept uložen.",
     issueNeedsSync: "Koncept je uložen v zařízení. Vystavit ho půjde po synchronizaci.",
+    draftSynced:
+      "Tento editor už koncept neuloží: synchronizoval se, nebo byl zahozen. Pokračujte v seznamu dokladů.",
+    openDocuments: "Otevřít seznam dokladů",
     reloadRevision: "Načíst aktuální verzi",
     reviewRevision: "Zkontrolujte své úpravy před uložením do aktuální verze.",
     changedFields: "Změny v aktuální verzi",
@@ -372,6 +386,9 @@ const CopyTable: Copy<
     savingDraft: "Saving draft…",
     draftSaved: "Draft saved.",
     issueNeedsSync: "The draft is saved on this device. You can issue it once it syncs.",
+    draftSynced:
+      "This editor can no longer save the draft: it has synced or was discarded. Continue from the documents list.",
+    openDocuments: "Open documents list",
     reloadRevision: "Reload latest version",
     reviewRevision: "Review your edits before saving them to the latest version.",
     changedFields: "Changes in the latest version",
@@ -457,6 +474,12 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** Intent id of this draft's queued create while it has no server id. */
   pendingCreate: Schema.NullOr(Schema.String),
+  /** The queued create left the outbox (synced or discarded): no server id, so writing stops. */
+  createSynced: Schema.Boolean,
+  /** Bumped when `pending` grows; an outbox read from before that cannot drop the new edit. */
+  outboxEpoch: Schema.Int,
+  /** Re-reading the draft after its edits drained; writes wait for the confirmed revision. */
+  rereading: Schema.Boolean,
   contactId: Schema.String,
   issuedOn: Schema.String,
   taxableSupplyOn: Schema.String,
@@ -550,6 +573,11 @@ export const Message = UiSchema.TaggedEnum({
   DraftWriteSucceeded: { doc: DocumentView },
   DraftWriteQueued: { edit: PendingEdit },
   DraftWriteFailed: { failure: Failure },
+  /** This Workspace's outbox after it changed (see `subscriptions`). */
+  ReadOutbox: { epoch: Schema.Int, edits: Schema.Array(PendingEdit) },
+  LoadedSyncedDraft: { doc: DocumentView, pending: Schema.Array(PendingEdit) },
+  FailedSyncedDraft: {},
+  RefusedSyncedCreate: {},
   ClickedRetryAutosave: {},
   ClickedReloadRevision: {},
   LoadedRevision: { doc: DocumentView },
@@ -728,6 +756,9 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     savedInput: null,
     pending: [],
     pendingCreate: null,
+    createSynced: false,
+    outboxEpoch: 0,
+    rereading: false,
     contactId: route._tag === "DocumentNew" && route.from?._tag === "Contact" ? route.from.id : "",
     issuedOn: today,
     taxableSupplyOn: today,
@@ -992,6 +1023,7 @@ const canWriteDraft = (
   const doc = model.savedDoc;
   return (
     (model.route._tag === "DocumentNew" || doc !== null) &&
+    !model.createSynced &&
     (doc === null || (doc.status === "draft" && !doc.locked)) &&
     (model.revisionState === "current" ||
       (model.revisionState === "review" && intent !== "autosave")) &&
@@ -1058,17 +1090,45 @@ const queuedDraftCommand = (
           { workspaceId, payload: operation.input, requestKey: operation.key },
           draftWriteHandlers,
         )
-      : queuedWrite(
-          "documents.editDraft",
-          {
-            workspaceId,
-            documentId: operation.id,
-            expectedRevision: operation.revision,
-            payload: draftPatchOf(operation.patch),
-          },
-          draftWriteHandlers,
-        ),
+      : chainedEditWrite(operation, workspaceId),
   );
+
+type EditOperation = Extract<DraftOperation, { readonly _tag: "Edit" }>;
+
+const editDraftWrite = (operation: EditOperation, workspaceId: WorkspaceId) =>
+  queuedWrite(
+    "documents.editDraft",
+    {
+      workspaceId,
+      documentId: operation.id,
+      expectedRevision: operation.revision,
+      payload: draftPatchOf(operation.patch),
+    },
+    draftWriteHandlers,
+  );
+
+/**
+ * An edit chained on a queued create names the create's intent. Once that create has synced, the
+ * ref names nothing and the edit would never drain, so it is refused before it is queued.
+ */
+const chainedEditWrite = (
+  operation: EditOperation,
+  workspaceId: WorkspaceId,
+): Effect.Effect<Message, never, PageServices> => {
+  const ref = operation.id;
+  if (Predicate.isString(ref)) return editDraftWrite(operation, workspaceId);
+  return Effect.flatMap(LocalStore, (store) =>
+    store.outbox({ _tag: "Workspace", workspaceId }),
+  ).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => Effect.succeed(Message.DraftWriteFailed({ failure: failureOf(error) })),
+      onSuccess: (intents) =>
+        Arr.some(intents, (intent) => intent.id === ref.pendingIntentId)
+          ? editDraftWrite(operation, workspaceId)
+          : Effect.succeed(Message.RefusedSyncedCreate()),
+    }),
+  );
+};
 
 /** A queued draft edit carries no number override or party refresh (issued documents only). */
 const draftPatchOf = ({
@@ -1111,7 +1171,13 @@ const startDraftWrite = (
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
   const ws = ctx.workspace;
-  if (ws === null || model.submitting || model.aresBusy || !canWriteDraft(model, intent, ws))
+  if (
+    ws === null ||
+    model.submitting ||
+    model.aresBusy ||
+    model.rereading ||
+    !canWriteDraft(model, intent, ws)
+  )
     return { model };
   const pending = model.draftWrite;
   if (pending !== null) {
@@ -1356,6 +1422,10 @@ const editorWriteHandlers = (
     DraftWriteFailed: (reply) => onDraftWriteFailed(model, ctx, reply),
     ClickedSaveDraft: () => startDraftWrite(model, "save_draft", ctx),
     ClickedIssue: () => startDraftWrite(model, "issue", ctx),
+    RefusedSyncedCreate: () => onRefusedSyncedCreate(model),
+    ReadOutbox: (reply) => onReadOutbox(model, ws, reply),
+    LoadedSyncedDraft: (reply) => onLoadedSyncedDraft(model, ctx, reply),
+    FailedSyncedDraft: () => afterSyncedRead(model, ctx),
     ClickedSaveIssued: () => onClickedSaveIssued(ws, model, ctx),
     SavedDocument: ({ doc }) => (model.submitting ? showSavedDocument(model, doc) : { model }),
     FailedSubmit: (reply) => onFailedSubmit(model, ctx, reply),
@@ -1797,6 +1867,7 @@ const onDraftWriteSucceeded = (
     // Online, the store drained this document's queue before confirming.
     pending: [],
     pendingCreate: null,
+    createSynced: false,
     draftWrite: null,
     dirty: write.seq !== model.previewSeq,
     revisionState: "current",
@@ -1821,6 +1892,114 @@ const onDraftWriteSucceeded = (
     : { model: saved };
 };
 
+/** The chained edit found its create gone from the outbox, so nothing was queued. */
+const onRefusedSyncedCreate = (model: Model): PageReturn<Model, Message> => {
+  const write = model.draftWrite;
+  if (write === null || !write.running) return { model };
+  const pending = Arr.filter(model.pending, (edit) => edit.intentId !== model.pendingCreate);
+  return {
+    model: { ...model, pending, draftWrite: null, createSynced: true, autosaveError: null },
+  };
+};
+
+const isQueued = (edits: ReadonlyArray<PendingEdit>, intentId: string): boolean =>
+  Arr.some(edits, (edit) => edit.intentId === intentId);
+
+/**
+ * The outbox changed: keep the pending edits still in it, with their current state. A queued
+ * create that left it ends this session's writes (see `createSynced`). A confirmed draft whose own
+ * edits all drained re-reads its revision, so the next edit is not a 412 against the user's own
+ * synced change. An edit last seen waiting on the user (Stale, Blocked, NeedsSignIn) skips the
+ * re-read: it may have been discarded, and a later save then goes through the 412 review.
+ */
+const onReadOutbox = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { epoch, edits }: Extract<Message, { readonly _tag: "ReadOutbox" }>,
+): PageReturn<Model, Message> => {
+  if (epoch !== model.outboxEpoch) return { model };
+  const pending = Arr.filter(edits, (edit) => isQueued(model.pending, edit.intentId));
+  const gone = Arr.filter(model.pending, (own) => !isQueued(edits, own.intentId));
+  const createGone = model.pendingCreate !== null && !isQueued(edits, model.pendingCreate);
+  const next: Model = { ...model, pending, createSynced: model.createSynced || createGone };
+  const doc = model.savedDoc;
+  const drained =
+    pending.length === 0 && gone.length > 0 && !Arr.some(gone, (edit) => edit.attention);
+  return ws !== null && doc !== null && drained
+    ? { model: { ...next, rereading: true }, commands: [syncedDraftCommand(ws.id, doc.id)] }
+    : { model: next };
+};
+
+const syncedDraftCommand = (workspaceId: WorkspaceId, id: DocumentView["id"]) =>
+  storeCommand(
+    Message,
+    "ReadSyncedDraft",
+    cachedGet(
+      { collection: "documents", workspaceId, id },
+      (doc, meta): Message => Message.LoadedSyncedDraft({ doc, pending: meta.pending }),
+      (): Message => Message.FailedSyncedDraft(),
+    ),
+  );
+
+/**
+ * Adopts the confirmed revision (and the saved document) after the draft's own edits drained;
+ * the form keeps its input. A newer edit queued meanwhile, here or in another tab, waits again.
+ * A conflict review, a status change or a lock keeps the old revision for the 412 path.
+ */
+const syncedDraft = (model: Model, doc: DocumentView, pending: ReadonlyArray<PendingEdit>) => {
+  const saved = model.savedDoc;
+  if (saved === null || saved.id !== doc.id || model.pending.length > 0) return model;
+  const queued = pendingFor(pending, doc.id);
+  if (queued.length > 0) return { ...model, pending: queued, outboxEpoch: model.outboxEpoch + 1 };
+  const adoptable =
+    model.revisionState === "current" &&
+    doc.status === saved.status &&
+    !doc.locked &&
+    doc.revision > saved.revision;
+  return adoptable ? { ...model, savedDoc: doc } : model;
+};
+
+/** The re-read settled: writes held meanwhile resume (autosave restarts if it was due). */
+const afterSyncedRead = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  if (!model.rereading) return { model };
+  const next: Model = { ...model, rereading: false };
+  return next.dirty && next.autosaveReady && next.draftWrite === null
+    ? startDraftWrite(next, "autosave", ctx)
+    : { model: next };
+};
+
+const onLoadedSyncedDraft = (
+  model: Model,
+  ctx: PageContext,
+  { doc, pending }: Extract<Message, { readonly _tag: "LoadedSyncedDraft" }>,
+): PageReturn<Model, Message> =>
+  model.rereading ? afterSyncedRead(syncedDraft(model, doc, pending), ctx) : { model };
+
+const isWorkspaceOutbox =
+  (workspaceId: WorkspaceId) =>
+  (change: LocalChange): boolean =>
+    change._tag === "Outbox" &&
+    change.scope._tag === "Workspace" &&
+    change.scope.workspaceId === workspaceId;
+
+/**
+ * Reads once on start too: the queue may have drained before the subscription started. The start
+ * read runs alongside the change feed, so a drain committed during that read still yields a read.
+ */
+const outboxMessages = ([workspaceId, epoch]: readonly [WorkspaceId, number]) =>
+  Stream.unwrap(
+    Effect.map(LocalStore, (store) =>
+      Stream.merge(
+        Stream.filter(store.changes, isWorkspaceOutbox(workspaceId)),
+        Stream.succeed(null),
+      ).pipe(
+        Stream.mapEffect(() => Effect.option(store.outbox({ _tag: "Workspace", workspaceId }))),
+        Stream.filter(Option.isSome),
+        Stream.map((read) => Message.ReadOutbox({ epoch, edits: pendingEdits(read.value) })),
+      ),
+    ),
+  );
+
 /** Offline: the write is accepted locally, so the editor settles as after a save and keeps going. */
 const onDraftWriteQueued = (
   model: Model,
@@ -1834,6 +2013,7 @@ const onDraftWriteQueued = (
     ...model,
     savedInput: "input" in operation ? operation.input : model.savedInput,
     pending: [...model.pending, edit],
+    outboxEpoch: model.outboxEpoch + 1,
     pendingCreate: operation._tag === "Create" ? edit.intentId : model.pendingCreate,
     draftWrite: null,
     dirty: write.seq !== model.previewSeq,
@@ -2063,6 +2243,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       />
       {renderEditorError(send, locale, model)}
       {!mayEdit && <Banner text={txt(locale, "readOnly")} tone="info" />}
+      {renderSyncedNotice(locale, model, ws)}
       {renderRevisionNotice(locale, model)}
       {renderDraftStatus(locale, model)}
       {renderRegimeNotice(locale, ws.taxRegime)}
@@ -2080,6 +2261,25 @@ export const view: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, viewImpl);
+
+type EditorSubscriptions = ReadonlyArray<Subscription.Subscription<Message, LocalStore>>;
+
+const subscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscriptions =>
+  ctx.workspace !== null && model.pending.length > 0
+    ? [
+        Subscription.make(
+          "documents-editor-outbox",
+          [ctx.workspace.id, model.outboxEpoch] as const,
+          outboxMessages,
+        ),
+      ]
+    : [];
+
+/** Watches this Workspace's outbox only while the editor has queued edits. */
+export const subscriptions: {
+  (model: Model): (ctx: PageContext) => EditorSubscriptions;
+  (ctx: PageContext, model: Model): EditorSubscriptions;
+} = Fn.dual(2, subscriptionsImpl);
 
 const renderEditorActions = (
   send: Send<Message>,
@@ -2141,6 +2341,7 @@ const renderDraftActions = (
   const blockedFor = (intent: WriteIntent) =>
     retainedSymbol !== undefined ||
     model.aresBusy ||
+    model.rereading ||
     (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
   return [
     ...(canWriteDraft(model, "save_draft", ws)
@@ -2215,6 +2416,28 @@ const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], m
         ]
       : [];
 };
+
+/** After the queued create synced, this session stops writing; the list opens the synced draft. */
+const renderSyncedNotice = (
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+) =>
+  model.createSynced
+    ? [
+        <Banner
+          text={txt(locale, "draftSynced")}
+          tone="info"
+          action={
+            <LinkButton
+              label={txt(locale, "openDocuments")}
+              href={href({ _tag: "Documents", ws: ws.slug, query: {} })}
+              variant="ghost"
+            />
+          }
+        />,
+      ]
+    : [];
 
 const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
   const activeWrite = model.draftWrite?.running === true;
