@@ -671,7 +671,7 @@ describe("ContactDetailView & ContactEditorView", () => {
 
     const fields = Arr.filter(
       findAll<{ className?: string }>(tree, "View"),
-      (element) => element.props.className === "flex-1",
+      (element) => element.props.className === "min-w-0 flex-1",
     );
     for (const value of [current, `${current} → ${proposed}`]) {
       const field = Arr.findFirst(
