@@ -32,7 +32,7 @@ Read any recorded issue-pool Council verdict and implement the chosen solution. 
 
 If you need input or action from the user, ask directly in this T3 Code session. Use the interactive user input tool when available, or ask in the thread so the user can reply here. Use request_secret for credentials or other secrets only the user can provide. Leave this thread open and unsnoozed while waiting for the user.
 
-When your work and any follow-up are complete, settle this thread with t3_thread_organize and action settle.`,
+When your work and any follow-up are complete, submit the structured result, then settle this thread with t3_thread_organize and action settle.`,
   },
   admission: {
     maxWorkers: 2,
