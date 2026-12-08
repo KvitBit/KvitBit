@@ -2,12 +2,12 @@ import * as Arr from "effect/Array";
 import { Check, Search, X } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
-import { type EdgeInsets, useSafeAreaInsets } from "react-native-safe-area-context";
+import type { EdgeInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
-import { EDGE_TO_EDGE_MODAL, insetPadding } from "./safe-area";
+import { EDGE_TO_EDGE_MODAL, insetPadding, useWindowInsets } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -145,7 +145,7 @@ export function FilterSheet(props: {
   readonly testID?: string;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const bottom = props.placement !== "center";
   const radius = theme.shape.panel + 12;
   return (

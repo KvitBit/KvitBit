@@ -7,7 +7,6 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { forkMobileEffect, runMobileEffect } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
 import { Button } from "./button";
@@ -20,7 +19,7 @@ import {
   ReportObstructionContext,
   useBottomOverlayPlacement,
 } from "./overlay-context";
-import { EDGE_TO_EDGE_MODAL, insetPadding } from "./safe-area";
+import { EDGE_TO_EDGE_MODAL, insetPadding, useWindowInsets } from "./safe-area";
 import { Text } from "./text";
 
 interface ToastState {
@@ -133,7 +132,7 @@ function ConfirmDialog(props: {
   readonly onClose: (ok: boolean) => void;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
   const { dialog, onClose } = props;
   return (
     <Modal
