@@ -46,6 +46,8 @@ describe("KvitBit issue-pool config", () => {
     expect(brief).toContain("human-required");
     expect(brief).toContain("role-council");
     expect(brief).toContain("council-consensus");
+    expect(brief).toContain("validate statutory/accounting rules against the primary law text");
+    expect(brief).not.toContain("make a legal or accounting judgment");
     expect(brief).not.toMatch(legacyProtocol);
   });
 

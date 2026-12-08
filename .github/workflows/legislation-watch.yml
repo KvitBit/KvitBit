@@ -1,0 +1,31 @@
+name: Legislation and EPO watch
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: legislation-watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - name: Scan Czech statutes and EPO XSDs
+        run: bun scripts/legislation-watch/scan.ts > "$RUNNER_TEMP/legislation-report.json"
+      - name: File approval-needed tickets for Council validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/legislation-watch/tickets.ts "$RUNNER_TEMP/legislation-report.json" "${{ github.repository }}"
