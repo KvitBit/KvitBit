@@ -1,0 +1,278 @@
+/**
+ * The shell's side of the local-first store (ADR-0014): activates the signed-in user's
+ * databases, shows the unsynced and attention counts, lists intents that wait on the user
+ * (discard or resolve), and signs out only after the user agreed to drop unsynced edits.
+ */
+
+import { Command, type Component, Subscription } from "@effect/ui";
+import { WorkspaceId } from "@kvitbit/domain/contract";
+import { type Intent, LocalSession, LocalStore, type OutboxScope } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { sendAuthRequest } from "./api";
+import { Message, type Model, type SyncIntent, type SyncScope, type SyncState } from "./root";
+import type { SessionState } from "./session";
+import { type RunShell, shellCommand } from "./shell-commands";
+
+export const initialSync: SyncState = {
+  status: { mode: "queueing", unsynced: 0, attention: 0, updatePending: false },
+  panelOpen: false,
+  intents: [],
+  signOut: "idle",
+  unsyncedAtSignOut: 0,
+};
+
+export type SyncMessage = Extract<
+  Message,
+  {
+    readonly _tag:
+      | "GotSyncStatus"
+      | "ToggledSyncPanel"
+      | "ClosedSyncPanel"
+      | "LoadedSyncIntents"
+      | "ClickedDiscardIntent"
+      | "ClickedResolveIntent"
+      | "SettledSyncIntent"
+      | "BlockedSignOut"
+      | "ConfirmedDiscardSignOut"
+      | "CancelledSignOut";
+  }
+>;
+
+const SYNC_TAGS: ReadonlySet<string> = new Set([
+  "GotSyncStatus",
+  "ToggledSyncPanel",
+  "ClosedSyncPanel",
+  "LoadedSyncIntents",
+  "ClickedDiscardIntent",
+  "ClickedResolveIntent",
+  "SettledSyncIntent",
+  "BlockedSignOut",
+  "ConfirmedDiscardSignOut",
+  "CancelledSignOut",
+]);
+
+export const isSyncMessage = (message: Message): message is SyncMessage =>
+  SYNC_TAGS.has(message._tag);
+
+type SyncCommand = Command.Command<Message | Component.Noop, RunShell>;
+
+export interface SyncReturn {
+  readonly model: Model;
+  readonly commands?: ReadonlyArray<SyncCommand>;
+}
+
+const ATTENTION: ReadonlySet<string> = new Set(["Stale", "Blocked", "Unconfirmed", "NeedsSignIn"]);
+
+const toScope = (scope: SyncScope): OutboxScope =>
+  scope._tag === "Account" ? scope : { _tag: "Workspace", workspaceId: scope.workspaceId };
+
+const scopesOf = (session: SessionState): ReadonlyArray<SyncScope> =>
+  session._tag === "SignedIn"
+    ? [
+        ...Arr.map(session.workspaces, (w) => ({
+          _tag: "Workspace" as const,
+          workspaceId: WorkspaceId.make(w.id),
+        })),
+        { _tag: "Account" },
+      ]
+    : [];
+
+const syncIntent = (scope: SyncScope, intent: Intent): SyncIntent => ({
+  scope,
+  intentId: intent.id,
+  kind: intent.kind,
+  state: intent.state._tag,
+  targetId: intent.target?._tag === "Server" ? intent.target.id : null,
+});
+
+// --- Commands ------------------------------------------------------------------------------------
+
+/** Starts syncing the signed-in user's databases (and drops other users' caches). */
+export const activateCommand = (userId: string): SyncCommand =>
+  Command.asNoop(
+    shellCommand(
+      Schema.Undefined,
+      "Sync.Activate",
+      Effect.flatMap(LocalSession, (session) => session.activate(userId)).pipe(
+        Effect.as(undefined),
+      ),
+    ),
+  );
+
+const loadIntents = (scopes: ReadonlyArray<SyncScope>): SyncCommand =>
+  shellCommand(
+    Message,
+    "Sync.Outbox",
+    Effect.flatMap(LocalStore, (store) =>
+      Effect.forEach(
+        scopes,
+        (scope) =>
+          store.outbox(toScope(scope)).pipe(
+            Effect.map(Arr.filter((intent) => ATTENTION.has(intent.state._tag))),
+            Effect.map(Arr.map((intent) => syncIntent(scope, intent))),
+            Effect.orElseSucceed((): ReadonlyArray<SyncIntent> => []),
+          ),
+        { concurrency: 1 },
+      ),
+    ).pipe(Effect.map((lists) => Message.LoadedSyncIntents({ intents: Arr.flatten(lists) }))),
+  );
+
+const discardCommand = (intent: SyncIntent): SyncCommand =>
+  shellCommand(
+    Message,
+    "Sync.Discard",
+    Effect.flatMap(LocalStore, (store) =>
+      store.discard(toScope(intent.scope), intent.intentId),
+    ).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
+  );
+
+/**
+ * The server's current revision of the record a Stale intent edits, so "Keep my change" resends
+ * against it. Workspace and account intents resend with the revision they have (`null`).
+ */
+const currentRevision = Effect.fn("currentRevision")(function* (intent: SyncIntent) {
+  const store = yield* LocalStore;
+  const { scope, targetId, state } = intent;
+  if (state !== "Stale" || scope._tag !== "Workspace" || targetId === null) return null;
+  const collection = intent.kind === "contacts.update" ? "contacts" : "documents";
+  const got = yield* store.get({ collection, workspaceId: scope.workspaceId, id: targetId });
+  return got.value.revision;
+});
+
+const resolveCommand = (intent: SyncIntent): SyncCommand =>
+  shellCommand(
+    Message,
+    "Sync.Resolve",
+    Effect.gen(function* () {
+      const store = yield* LocalStore;
+      const revision = yield* currentRevision(intent);
+      yield* store.resolve(toScope(intent.scope), intent.intentId, revision);
+    }).pipe(Effect.ignore, Effect.as(Message.SettledSyncIntent())),
+  );
+
+const serverSignOut = sendAuthRequest({ path: "/sign-out", method: "POST", body: {} }).pipe(
+  Effect.ignore,
+  Effect.as(Message.CompletedSignOut()),
+);
+
+/**
+ * Wipes the user's local databases, then ends the server session. `keepUnsynced` stops at a
+ * non-empty outbox so the shell can ask; a storage failure still signs out (ADR-0014
+ * invariant 5 drops this user's cache at the next user's activation).
+ */
+export const signOutCommand = (mode: "keepUnsynced" | "discardUnsynced"): SyncCommand =>
+  shellCommand(
+    Message,
+    "SignOut",
+    Effect.flatMap(LocalSession, (session) => session.signOut(mode)).pipe(
+      Effect.match({
+        onSuccess: (): number | null => null,
+        onFailure: (error): number | null =>
+          error._tag === "UnsyncedIntents" ? error.count : null,
+      }),
+      Effect.flatMap(
+        (blocked): Effect.Effect<Message, never, LocalStore> =>
+          blocked === null
+            ? serverSignOut
+            : Effect.succeed(Message.BlockedSignOut({ count: blocked })),
+      ),
+    ),
+  );
+
+// --- Update --------------------------------------------------------------------------------------
+
+const withSync = (model: Model, sync: Partial<SyncState>): Model => ({
+  ...model,
+  sync: { ...model.sync, ...sync },
+});
+
+const updateIntents = (model: Model, message: SyncMessage): SyncReturn | null => {
+  switch (message._tag) {
+    case "ToggledSyncPanel":
+      return model.sync.panelOpen
+        ? { model: withSync(model, { panelOpen: false }) }
+        : {
+            model: withSync(model, { panelOpen: true }),
+            commands: [loadIntents(scopesOf(model.session))],
+          };
+    case "ClosedSyncPanel":
+      return { model: withSync(model, { panelOpen: false }) };
+    case "LoadedSyncIntents":
+      return { model: withSync(model, { intents: message.intents }) };
+    case "ClickedDiscardIntent":
+      return { model, commands: [discardCommand(message.intent)] };
+    case "ClickedResolveIntent":
+      return { model, commands: [resolveCommand(message.intent)] };
+    case "SettledSyncIntent":
+      return { model, commands: [loadIntents(scopesOf(model.session))] };
+    default:
+      return null;
+  }
+};
+
+const updateSignOut = (model: Model, message: SyncMessage): SyncReturn => {
+  switch (message._tag) {
+    case "BlockedSignOut":
+      return {
+        model: withSync(model, { signOut: "confirming", unsyncedAtSignOut: message.count }),
+      };
+    case "ConfirmedDiscardSignOut":
+      return {
+        model: withSync(model, { signOut: "signingOut" }),
+        commands: [signOutCommand("discardUnsynced")],
+      };
+    case "CancelledSignOut":
+      return { model: withSync(model, { signOut: "idle", unsyncedAtSignOut: 0 }) };
+    default:
+      return { model };
+  }
+};
+
+const updateSyncImpl = (model: Model, message: SyncMessage): SyncReturn => {
+  if (message._tag === "GotSyncStatus")
+    return { model: withSync(model, { status: message.status }) };
+  return updateIntents(model, message) ?? updateSignOut(model, message);
+};
+
+export const updateSync: {
+  (message: SyncMessage): (model: Model) => SyncReturn;
+  (model: Model, message: SyncMessage): SyncReturn;
+} = Fn.dual(2, updateSyncImpl);
+
+/** Sign-out starts here: the local wipe runs first and may stop for consent. */
+export const startSignOut = (model: Model): SyncReturn =>
+  model.sync.signOut === "idle"
+    ? {
+        model: withSync(model, { signOut: "signingOut" }),
+        commands: [signOutCommand("keepUnsynced")],
+      }
+    : { model };
+
+/** Activation when the signed-in user changes (sign-in, session load, hydration). */
+export const activationFor: {
+  (next: SessionState): (previous: SessionState) => ReadonlyArray<SyncCommand>;
+  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand>;
+} = Fn.dual(
+  2,
+  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand> =>
+    next._tag === "SignedIn" && (previous._tag !== "SignedIn" || previous.user.id !== next.user.id)
+      ? [activateCommand(next.user.id)]
+      : [],
+);
+
+// --- Subscription --------------------------------------------------------------------------------
+
+export const syncSubscription = ({ session }: Model) =>
+  session._tag === "SignedIn"
+    ? [
+        Subscription.make("sync-status", [session.user.id] as const, () =>
+          Stream.unwrap(Effect.map(LocalSession, (local) => local.status)).pipe(
+            Stream.map((status) => Message.GotSyncStatus({ status })),
+          ),
+        ),
+      ]
+    : [];

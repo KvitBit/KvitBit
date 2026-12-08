@@ -1,7 +1,8 @@
 import { UiSchema } from "@effect/ui";
 import { NotificationView, SystemNoticeView } from "@kvitbit/api-contract";
-import { NotificationId } from "@kvitbit/domain/contract";
+import { NotificationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
+import { IntentKind } from "@kvitbit/ui-port/local";
 import * as Schema from "effect/Schema";
 import { Failure } from "./api";
 import { InitialPageData } from "./initial-data";
@@ -34,6 +35,51 @@ export const NotificationsState = Schema.Struct({
 });
 export type NotificationsState = typeof NotificationsState.Type;
 
+/** An outbox scope (ui-port `OutboxScope`): a Workspace's intents or the account's. */
+export const SyncScope = Schema.Union([
+  Schema.TaggedStruct("Workspace", { workspaceId: WorkspaceId }),
+  Schema.TaggedStruct("Account", {}),
+]);
+export type SyncScope = typeof SyncScope.Type;
+
+export const IntentStateTag = Schema.Literals([
+  "Queued",
+  "InFlight",
+  "Backoff",
+  "NeedsSignIn",
+  "Stale",
+  "Blocked",
+  "Unconfirmed",
+]);
+
+/** An intent that waits on the user, as the sync panel lists it. */
+export const SyncIntent = Schema.Struct({
+  scope: SyncScope,
+  intentId: Schema.String,
+  kind: IntentKind,
+  state: IntentStateTag,
+  targetId: Schema.NullOr(Schema.String),
+});
+export type SyncIntent = typeof SyncIntent.Type;
+
+export const SyncStatus = Schema.Struct({
+  mode: Schema.Literals(["queueing", "readThrough", "readOnly"]),
+  unsynced: Schema.Int,
+  attention: Schema.Int,
+  updatePending: Schema.Boolean,
+});
+
+/** Local-first sync state of the shell (ADR-0014): counts, the attention panel, sign-out. */
+export const SyncState = Schema.Struct({
+  status: SyncStatus,
+  panelOpen: Schema.Boolean,
+  intents: Schema.Array(SyncIntent),
+  /** `confirming`: the outbox is not empty and the user must agree to discard it. */
+  signOut: Schema.Literals(["idle", "signingOut", "confirming"]),
+  unsyncedAtSignOut: Schema.Int,
+});
+export type SyncState = typeof SyncState.Type;
+
 export const Model = Schema.Struct({
   path: Schema.String,
   today: Schema.String,
@@ -49,6 +95,7 @@ export const Model = Schema.Struct({
   toasts: Schema.Array(Toast),
   nextToastId: Schema.Int,
   notifications: NotificationsState,
+  sync: SyncState,
 });
 export type Model = typeof Model.Type;
 
@@ -98,5 +145,15 @@ export const Message = UiSchema.TaggedEnum({
   ClickedNotification: { id: NotificationId },
   ClickedMarkAllRead: {},
   MarkedRead: {},
+  GotSyncStatus: { status: SyncStatus },
+  ToggledSyncPanel: {},
+  ClosedSyncPanel: {},
+  LoadedSyncIntents: { intents: Schema.Array(SyncIntent) },
+  ClickedDiscardIntent: { intent: SyncIntent },
+  ClickedResolveIntent: { intent: SyncIntent },
+  SettledSyncIntent: {},
+  BlockedSignOut: { count: Schema.Int },
+  ConfirmedDiscardSignOut: {},
+  CancelledSignOut: {},
 });
 export type Message = typeof Message.Type;

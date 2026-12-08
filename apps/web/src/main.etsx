@@ -10,8 +10,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { createPageviewTracker } from "./app/analytics";
-import { authFetch, StartupConfig } from "./app/api";
-import { apiCommand, browserCommand, type RunApi } from "./app/commands";
+import { StartupConfig } from "./app/api";
+import { apiCommand, type RunApi } from "./app/commands";
 import type { Intent, PendingNavigation } from "./app/intent";
 import { persistLastWorkspace } from "./app/last-workspace";
 import {
@@ -35,6 +35,16 @@ import {
 } from "./app/routing";
 import { fetchSession, workspaceBySlug } from "./app/session";
 import { Shell } from "./app/shell.etsx";
+import type { RunShell } from "./app/shell-commands";
+import {
+  activationFor,
+  initialSync,
+  isSyncMessage,
+  type SyncMessage,
+  startSignOut,
+  syncSubscription,
+  updateSync,
+} from "./app/sync";
 import { browserDates } from "./app/utc-date";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
 import { matchesShortcut } from "./ui/sdk";
@@ -91,8 +101,8 @@ export class Navigate extends Command.Service<Navigate>()("@kvitbit/web/Navigate
 const navigate = (path: string, replace = false) =>
   Command.asNoop(Navigate.make({ path, replace }));
 
-type ShellMessage = Exclude<Message, NotificationMessage>;
-type ShellCommand = Command.Command<Message | Component.Noop, RunApi | Navigate>;
+type ShellMessage = Exclude<Message, NotificationMessage | SyncMessage>;
+type ShellCommand = Command.Command<Message | Component.Noop, RunApi | RunShell | Navigate>;
 interface UpdateReturn {
   readonly model: Model;
   readonly commands?: ReadonlyArray<ShellCommand>;
@@ -124,7 +134,13 @@ const rememberWorkspace = (model: Model): UpdateReturn => {
   return {
     model: { ...model, lastWorkspace: route.ws },
     commands: [
-      Command.asNoop(browserCommand("PersistLastWorkspace", persistLastWorkspace(route.ws))),
+      Command.asNoop(
+        apiCommand(
+          Schema.Undefined,
+          "PersistLastWorkspace",
+          Effect.as(persistLastWorkspace(route.ws), undefined),
+        ),
+      ),
     ],
   };
 };
@@ -176,7 +192,11 @@ const pushToast = (model: Model, text: string, tone: Toast["tone"]): Model => ({
 
 const setPrefs = (model: Model, prefs: Prefs): UpdateReturn => ({
   model: { ...model, prefs },
-  commands: [Command.asNoop(browserCommand("PersistPrefs", persistPrefs(prefs)))],
+  commands: [
+    Command.asNoop(
+      apiCommand(Schema.Undefined, "PersistPrefs", Effect.as(persistPrefs(prefs), undefined)),
+    ),
+  ],
 });
 
 const signedOut = (model: Model): UpdateReturn => {
@@ -186,6 +206,7 @@ const signedOut = (model: Model): UpdateReturn => {
       ...model,
       session: { _tag: "Anonymous" },
       notifications: initialNotifications,
+      sync: initialSync,
       pendingNav: null,
       sessionSeq: model.sessionSeq + 1,
     },
@@ -202,7 +223,7 @@ const reloadSession = (model: Model, pendingNav: PendingNavigation | null): Upda
   };
 };
 
-const settleSession = (model: Model, session: Model["session"]): UpdateReturn => {
+const settleSessionRoute = (model: Model, session: Model["session"]): UpdateReturn => {
   const pendingNav = model.pendingNav;
   if (session._tag === "Unavailable" && pendingNav !== null) {
     return { model: { ...model, session, waitingForSession: false } };
@@ -221,6 +242,15 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
       };
 };
 
+/** Settles the route for a session and activates the local store when the user changed. */
+const settleSession = (model: Model, session: Model["session"]): UpdateReturn => {
+  const settled = settleSessionRoute(model, session);
+  return {
+    model: settled.model,
+    commands: [...(settled.commands ?? []), ...activationFor(model.session, session)],
+  };
+};
+
 const applyIntent = (model: Model, intent: Intent): UpdateReturn => {
   switch (intent._tag) {
     case "Navigate":
@@ -236,7 +266,7 @@ const applyIntent = (model: Model, intent: Intent): UpdateReturn => {
   }
 };
 
-export const init = (flags: Flags): UpdateReturn => {
+const initRoute = (flags: Flags): UpdateReturn => {
   const initial = mountRoute(
     {
       path: flags.path,
@@ -253,6 +283,7 @@ export const init = (flags: Flags): UpdateReturn => {
       toasts: [],
       nextToastId: 1,
       notifications: initialNotifications,
+      sync: initialSync,
     },
     flags.path,
   );
@@ -269,6 +300,14 @@ export const init = (flags: Flags): UpdateReturn => {
   return flags.session._tag === "Unknown"
     ? { model: initial.model, commands: [...(initial.commands ?? []), loadSession(1)] }
     : initial;
+};
+
+export const init = (flags: Flags): UpdateReturn => {
+  const initial = initRoute(flags);
+  return {
+    model: initial.model,
+    commands: [...(initial.commands ?? []), ...activationFor({ _tag: "Unknown" }, flags.session)],
+  };
 };
 
 const fromNotifications = ({ model, commands = [], navigate: path }: NotificationsReturn) => ({
@@ -307,21 +346,7 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
         ? { model: { ...model, switcherOpen: !model.switcherOpen } }
         : { model };
     case "ClickedSignOut":
-      return {
-        model,
-        commands: [
-          apiCommand(
-            Message,
-            "SignOut",
-            authFetch(
-              "/sign-out",
-              { method: "POST", body: {} },
-              () => Message.CompletedSignOut(),
-              () => Message.CompletedSignOut(),
-            ),
-          ),
-        ],
-      };
+      return startSignOut(model);
     case "CompletedSignOut":
       return signedOut(model);
     case "DismissedToast":
@@ -329,10 +354,10 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
   }
 };
 
-const updateImpl = (model: Model, message: Message): UpdateReturn =>
-  isNotificationMessage(message)
-    ? fromNotifications(updateNotifications(model, message))
-    : updateShell(model, message);
+const updateImpl = (model: Model, message: Message): UpdateReturn => {
+  if (isNotificationMessage(message)) return fromNotifications(updateNotifications(model, message));
+  return isSyncMessage(message) ? updateSync(model, message) : updateShell(model, message);
+};
 
 export const update: {
   (message: Message): (model: Model) => UpdateReturn;
@@ -389,6 +414,7 @@ export const makeApp = (browserTools?: BrowserTools) => {
       changedDate,
       ...feedbackSubscription(model),
       ...notificationsSubscription(model),
+      ...syncSubscription(model),
       ...webMcpSubscriptions({ browser: browserTools, page: contextOf(model) }),
     ],
     view: (h, model) =>

@@ -102,7 +102,7 @@ export const getPublicConfig = (client: Client) =>
     Option.getOrElse(() => fetchConfig(client)),
   );
 
-const settle = <A, E, M>(
+const settleImpl = <A, E, M>(
   effect: Effect.Effect<A, E, PageServices>,
   onSuccess: (a: A) => M,
   onFailure: (f: Failure) => M,
@@ -111,6 +111,22 @@ const settle = <A, E, M>(
     Effect.map(onSuccess),
     Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, onFailure, Effect.succeed)),
   );
+
+/**
+ * Any page operation (`Effect<A, E, PageServices>`) as a never-failing Effect, the same way
+ * `request` settles a single call.
+ */
+export const settle: {
+  <A, M>(
+    onSuccess: (a: A) => M,
+    onFailure: (f: Failure) => M,
+  ): <E>(effect: Effect.Effect<A, E, PageServices>) => Effect.Effect<M, never, PageServices>;
+  <A, E, M>(
+    effect: Effect.Effect<A, E, PageServices>,
+    onSuccess: (a: A) => M,
+    onFailure: (f: Failure) => M,
+  ): Effect.Effect<M, never, PageServices>;
+} = Fn.dual(3, settleImpl);
 
 /**
  * One online-only API call as a never-failing Effect: `onSuccess` and `onFailure` build the

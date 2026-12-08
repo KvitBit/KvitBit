@@ -303,7 +303,7 @@ export const testLocalSession = (
   overrides: Partial<LocalSessionShape> = {},
 ): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
 
-/** `RunApi` and `RunShell` over the doubles: what a page or shell test provides. */
+/** `RunApi`, `RunShell` and the doubles themselves (for subscriptions): what a test provides. */
 export const testRunApi = (
   doubles: {
     readonly store?: Partial<LocalStoreShape>;
@@ -311,5 +311,7 @@ export const testRunApi = (
   } = {},
 ) =>
   Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
-    Layer.provide(Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session))),
+    Layer.provideMerge(
+      Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session)),
+    ),
   );
