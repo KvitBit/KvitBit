@@ -2691,11 +2691,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "f253152d86a0aec30a3e6dfaf258c86ee1ae13ad14f2e92c6d3a071e1c45a357"
+          "sha256": "d5fa9dfd3f2dcc4ce2e1a8b57ded07cdb9b3c36d707e3d888b02a0c551de4b14"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "10975284cf5588b0df874c09914d32cdde5e9707d4cb2d84850e5ec613edd7eb"
+          "sha256": "9db84a9c5080418ad088e7bb4ec121a47647cac8b601b3f87320c04f9be76632"
         }
       ],
       "guardedSymbols": [
