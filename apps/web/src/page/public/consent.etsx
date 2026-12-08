@@ -104,6 +104,42 @@ const local = copy({
     createWorkspace: "Create workspace",
     narrowedHint: "Permissions have been narrowed from what the app originally requested.",
   },
+  pl: {
+    scopeCaption: "Uprawnienia według obszaru",
+    areaColumn: "Obszar",
+    readColumn: "Odczyt",
+    writeColumn: "Zapis",
+    redirecting: "Przekierowanie z powrotem do aplikacji…",
+    createWorkspace: "Utwórz przestrzeń roboczą",
+    narrowedHint: "Uprawnienia zostały zawężone w stosunku do pierwotnego żądania aplikacji.",
+  },
+  sk: {
+    scopeCaption: "Oprávnenia podľa oblasti",
+    areaColumn: "Oblasť",
+    readColumn: "Čítanie",
+    writeColumn: "Zápis",
+    redirecting: "Presmerúvam späť do aplikácie…",
+    createWorkspace: "Vytvoriť pracovný priestor",
+    narrowedHint: "Rozsah oprávnení bol zúžený oproti pôvodnej žiadosti aplikácie.",
+  },
+  uk: {
+    scopeCaption: "Дозволи за областями",
+    areaColumn: "Область",
+    readColumn: "Читання",
+    writeColumn: "Запис",
+    redirecting: "Повертаємо вас до застосунку…",
+    createWorkspace: "Створити робочий простір",
+    narrowedHint: "Дозволи звужено порівняно з тим, що застосунок запитував спочатку.",
+  },
+  vi: {
+    scopeCaption: "Quyền theo từng khu vực",
+    areaColumn: "Khu vực",
+    readColumn: "Đọc",
+    writeColumn: "Ghi",
+    redirecting: "Đang chuyển hướng về ứng dụng…",
+    createWorkspace: "Tạo không gian làm việc",
+    narrowedHint: "Quyền đã được thu hẹp so với yêu cầu ban đầu của ứng dụng.",
+  },
 });
 
 const FetchConsent = defineApiCommand({
