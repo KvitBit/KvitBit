@@ -210,6 +210,394 @@ const local = copy({
     markdown: "Markdown version of this page",
     github: "Kvitbit on GitHub",
   },
+  pl: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Integruj Kvitbit przez REST API, zdalny serwer MCP lub WebMCP.",
+    intro:
+      "Kvitbit to darmowy projekt prywatny. Rejestracja jest samoobsługowa: nie ma pakietów cenowych, formularza sprzedażowego ani płatnego planu.",
+    toc: "Na tej stronie",
+    startTitle: "Pierwsze kroki",
+    startStep1:
+      "Zarejestruj się na /sign-up. Jeśli Kvitbit wyśle Ci link potwierdzający, otwórz go, aby potwierdzić adres e-mail.",
+    startStep2:
+      "Utwórz przestrzeń roboczą. Gdy zalogujesz się, nie mając żadnej przestrzeni, aplikacja otworzy jej konfigurację pod adresem /onboarding.",
+    startStep3:
+      "Utwórz klucz API z ograniczonymi uprawnieniami w Ustawieniach przestrzeni roboczej → Klucze API (/w/<workspace-slug>/settings/api-keys). Klucze tworzą właściciele i administratorzy przestrzeni roboczej w zalogowanej sesji.",
+    startStep4:
+      "Wysyłaj klucz z każdym żądaniem REST w nagłówku Authorization: Bearer <klucz>. Klucz ma postać kvb_<id klucza>_<sekret>.",
+    startSandbox:
+      "Aby przetestować agenta bez ryzyka dla prawdziwych danych, użyj lokalnego sandboxa opisanego poniżej.",
+    startSignUp: "Zarejestruj się",
+    restTitle: "Szybki start: REST API",
+    restIntro:
+      "REST API działa pod /api/v1 i wymienia dane w formacie JSON. Każde żądanie do przestrzeni roboczej jest uwierzytelniane kluczem API.",
+    restStep1: "Utwórz klucz API zgodnie z sekcją Pierwsze kroki.",
+    restStep2: "Wyślij klucz jako token typu bearer i wywołaj endpoint przestrzeni roboczej:",
+    restCaption: "Przykład: lista dokumentów",
+    restStep3:
+      "Zastąp {workspaceId} identyfikatorem przestrzeni roboczej, do której należy klucz. W zalogowanej sesji pobierzesz go przez GET /api/v1/workspaces. Wszystkie endpointy opisuje dokumentacja API.",
+    mcpTitle: "Szybki start: zdalny serwer MCP i WebMCP",
+    mcpIntro:
+      "Klient MCP łączy się z /mcp przez Streamable HTTP i autoryzuje przez OAuth dla wybranej przestrzeni roboczej. Przyznane zakresy decydują o tym, które narzędzia widzi klient.",
+    mcpWeb:
+      "WebMCP działa w obsługiwanej przeglądarce. Narzędzia publiczne działają bez logowania, a narzędzia przestrzeni roboczej pojawiają się po zalogowaniu i wybraniu przestrzeni.",
+    mcpCaption: "Adres URL serwera MCP",
+    keysTitle: "Klucze API",
+    keysIntro:
+      "Klucze API pozwalają skryptom i integracjom działać w Twoim imieniu w granicach wybranych uprawnień. Klucz należy do jednej przestrzeni roboczej i nie może mieć więcej uprawnień niż Twoja rola.",
+    keysPath: "Gdzie je znaleźć:",
+    keysManagers:
+      "Klucze mogą tworzyć i unieważniać tylko właściciele i administratorzy przestrzeni roboczej, i to wyłącznie w zalogowanej sesji: klucz API nie może tworzyć kluczy. Ścieżka w aplikacji zawiera slug przestrzeni roboczej, a ścieżki REST jej ID.",
+    keysAccess: "Tworząc klucz, wybierz jego dostęp:",
+    keysRead: "read (Tylko odczyt): wszystkie zakresy <obszar>:read ({count}).",
+    keysReadWrite: "read_write (Odczyt i zapis): wszystkie zakresy ({count}).",
+    keysCustom: "custom (Niestandardowy): tylko wybrane przez Ciebie zakresy.",
+    keysScopes:
+      "Zakres ma postać <obszar>:<poziom>, na przykład documents:write. Poziom to read lub write, a write obejmuje read. Obszary:",
+    keysSecret:
+      "Sekret jest widoczny tylko raz, przy tworzeniu klucza, więc od razu go zapisz. Unieważniony klucz natychmiast przestaje działać.",
+    keysOpen: "Otwórz klucze API",
+    keysSignIn: "Zaloguj się, aby otworzyć klucze API",
+    authTitle: "Uwierzytelnianie",
+    authKey: "REST API: klucz API w nagłówku Authorization: Bearer kvb_<id klucza>_<sekret>.",
+    authOauth:
+      "Zdalny serwer MCP: OAuth przyznany dla jednej przestrzeni roboczej i zatwierdzony na ekranie zgody.",
+    authSession:
+      "Aplikacja internetowa korzysta z sesji logowania. Integracje powinny zamiast niej używać kluczy API lub OAuth.",
+    limitsTitle: "Limity żądań",
+    limitsKey: "Klucz API: 600 żądań na minutę.",
+    limitsUser: "Zalogowany użytkownik: 1200 żądań na minutę.",
+    limitsMcp: "Dostęp MCP przyznany przez OAuth: 300 żądań na minutę.",
+    limitsPublic:
+      "Publiczna konfiguracja, dokument OpenAPI i dokumentacja API: 120 żądań na minutę z jednego adresu IP.",
+    limitsHeaders:
+      "Odpowiedzi objęte limitem zawierają nagłówki RateLimit i RateLimit-Policy. Przy HTTP 429 nagłówek Retry-After podaje czas oczekiwania w sekundach.",
+    versionTitle: "Wersjonowanie i wycofywanie",
+    versionBody:
+      "Wersja główna jest częścią adresu URL (/api/v1). Zmiany zgodne wstecz, takie jak nowe endpointy i pola opcjonalne, mogą pojawiać się w ramach wersji głównej. Zmiany niezgodne wstecz trafiają do nowej wersji głównej. Przed udostępnieniem ogólnym zmiana niezgodna wstecz może też trafić do bieżącej wersji głównej, ale tylko z jawnym nadpisaniem.",
+    versionNotice:
+      'Kvitbit zapowiada wycofanie endpointu lub wersji głównej z co najmniej 90-dniowym wyprzedzeniem. Wycofywane operacje zawierają nagłówki Deprecation i Sunset oraz link rel="sunset" do wskazówek dotyczących migracji.',
+    versionPolicy: "Pełne zasady wersjonowania i wycofywania",
+    demoTitle: "Lokalny sandbox",
+    demoBody:
+      "Kvitbit nie udostępnia hostowanego API sandboxa do zapisu: klucze API i uprawnienia OAuth na hostowanej instancji zawsze działają na prawdziwej przestrzeni roboczej. Aby bezpiecznie przetestować agenta, uruchom lokalny sandbox Kvitbit za pomocą Docker Compose z repozytorium źródłowego. PostgreSQL, Kvitbit i skrzynka Mailpit działają na Twoim komputerze, więc nic nie trafia do środowiska produkcyjnego.",
+    demoCaption: "Uruchom lokalny sandbox",
+    demoSecret:
+      "Git ignoruje plik .env, a Compose odczytuje go przy każdym poleceniu, więc docker compose logs i docker compose down też widzą BETTER_AUTH_SECRET. docker-compose.yml nie uruchomi się bez BETTER_AUTH_SECRET.",
+    demoEnv:
+      "KVITBIT_ENV=development włącza lokalne ustawienia domyślne: pliki zostają w woluminie Dockera, rejestracja nie ma zabezpieczenia przed botami, a aplikacja działa pod adresem http://localhost:8080. Bez tej zmiennej kontener stosuje reguły produkcyjne i zatrzymuje się, gdy brakuje prawdziwych ustawień poczty e-mail, magazynu plików, HTTPS i ochrony przed botami.",
+    demoOpen:
+      "Ustawienia SMTP kierują e-maile do Mailpit. Otwórz http://localhost:8080/sign-up, a e-mail z potwierdzeniem znajdziesz w skrzynce Mailpit pod adresem http://localhost:8025. Następnie wykonaj kroki z sekcji Pierwsze kroki, używając http://localhost:8080 jako bazowego adresu URL.",
+    demoDatabase:
+      "Nie kopiuj .env.example do .env: jego DATABASE_URL wskazuje localhost, do którego kontenery nie mają dostępu. Nie ustawiaj DATABASE_URL, DATABASE_URL_UNPOOLED ani DATABASE_MIGRATION_URL w .env ani w powłoce, aby sandbox używał dołączonej bazy danych.",
+    demoPort:
+      "Aby użyć innego portu hosta, dodaj do .env KVITBIT_PORT=8081 i APP_ORIGIN=http://localhost:8081.",
+    demoReset:
+      "docker compose logs -f kvitbit śledzi log serwera. Aby usunąć sandbox razem z bazą danych i plikami, uruchom docker rm -f mailpit, a następnie docker compose down -v.",
+    demoHosted:
+      "Nie masz Dockera? Na hostowanej instancji utwórz osobną przestrzeń roboczą, nadaj kluczowi tylko potrzebne zakresy (zacznij od read) i unieważnij go, gdy skończysz.",
+    demoSource: "Repozytorium źródłowe Kvitbit",
+    resourcesTitle: "Zasoby",
+    apiReference: "Interaktywna dokumentacja API",
+    openApi: "Specyfikacja OpenAPI (JSON)",
+    mcpDocs: "Dokumentacja MCP",
+    apiCatalog: "Katalog API",
+    cli: "Kvitbit CLI do pracy w wierszu poleceń",
+    llms: "llms.txt dla agentów",
+    markdown: "Wersja tej strony w formacie Markdown",
+    github: "Kvitbit na GitHubie",
+  },
+  sk: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Integrujte Kvitbit cez REST API, vzdialené MCP alebo WebMCP.",
+    intro:
+      "Kvitbit je bezplatný osobný projekt. Registrácia je samoobslužná: žiadne cenové tarify, žiadny predajný formulár ani platený plán.",
+    toc: "Na tejto stránke",
+    startTitle: "Začíname",
+    startStep1:
+      "Zaregistrujte sa na /sign-up. Ak vám Kvitbit pošle odkaz na potvrdenie e-mailu, otvorte ho.",
+    startStep2:
+      "Vytvorte pracovný priestor. Keď sa prihlásite a žiadny priestor nemáte, aplikácia otvorí jeho založenie na /onboarding.",
+    startStep3:
+      "Vytvorte API kľúč s obmedzenými oprávneniami v Nastaveniach pracovného priestoru → API kľúče (/w/<workspace-slug>/settings/api-keys). Kľúče vytvárajú vlastníci a správcovia pracovného priestoru v prihlásenej relácii.",
+    startStep4:
+      "Ku každej požiadavke REST pošlite kľúč v hlavičke Authorization: Bearer <kľúč>. Kľúč má tvar kvb_<id kľúča>_<tajný kľúč>.",
+    startSandbox:
+      "Ak chcete agenta vyskúšať bez skutočných údajov, použite lokálny sandbox opísaný nižšie.",
+    startSignUp: "Zaregistrovať sa",
+    restTitle: "Rýchly štart: REST API",
+    restIntro:
+      "REST API je pod /api/v1 a posiela a prijíma JSON. Každá požiadavka na pracovný priestor sa overuje API kľúčom.",
+    restStep1: "Vytvorte API kľúč podľa časti Začíname.",
+    restStep2: "Pošlite kľúč ako bearer token a zavolajte koncový bod pracovného priestoru:",
+    restCaption: "Príklad: zoznam dokladov",
+    restStep3:
+      "Namiesto {workspaceId} doplňte ID pracovného priestoru, ku ktorému kľúč patrí. Prihlásená relácia ho vypíše cez GET /api/v1/workspaces. Všetky koncové body nájdete v referenčnej dokumentácii API.",
+    mcpTitle: "Rýchly štart: vzdialené MCP a WebMCP",
+    mcpIntro:
+      "Klient MCP sa pripojí cez Streamable HTTP na /mcp a autorizuje sa cez OAuth pre vybraný pracovný priestor. Udelené rozsahy určujú, ktoré nástroje klient uvidí.",
+    mcpWeb:
+      "WebMCP beží v podporovanom prehliadači. Verejné nástroje fungujú bez prihlásenia, nástroje pracovného priestoru sa zobrazia po prihlásení a výbere priestoru.",
+    mcpCaption: "Adresa servera MCP",
+    keysTitle: "API kľúče",
+    keysIntro:
+      "API kľúče umožňujú skriptom a integráciám konať vo vašom mene v rámci oprávnení, ktoré zvolíte. Kľúč patrí jednému pracovnému priestoru a nemôže mať viac oprávnení než vaša rola.",
+    keysPath: "Cesta v aplikácii:",
+    keysManagers:
+      "Kľúče môžu vytvárať a rušiť iba vlastníci a správcovia pracovného priestoru, a to iba v prihlásenej relácii: API kľúč nové kľúče vytvoriť nemôže. Cesta v aplikácii používa slug pracovného priestoru, cesty REST jeho ID.",
+    keysAccess: "Pri vytváraní kľúča zvoľte prístup:",
+    keysRead: "read (Len čítanie): všetky rozsahy <oblasť>:read (spolu {count}).",
+    keysReadWrite: "read_write (Čítanie aj zápis): všetky rozsahy (spolu {count}).",
+    keysCustom: "custom (Vlastné): iba rozsahy, ktoré vyberiete.",
+    keysScopes:
+      "Rozsah má tvar <oblasť>:<úroveň>, napríklad documents:write. Úroveň je read alebo write a write zahŕňa read. Oblasti:",
+    keysSecret:
+      "Tajný kľúč sa zobrazí iba raz pri vytvorení kľúča, preto si ho hneď uložte. Zrušený kľúč prestane fungovať okamžite.",
+    keysOpen: "Otvoriť API kľúče",
+    keysSignIn: "Prihlásiť sa a otvoriť API kľúče",
+    authTitle: "Overenie",
+    authKey: "REST API: API kľúč v hlavičke Authorization: Bearer kvb_<id kľúča>_<tajný kľúč>.",
+    authOauth:
+      "Vzdialené MCP: OAuth udelený pre jeden pracovný priestor a schválený na obrazovke súhlasu.",
+    authSession:
+      "Webová aplikácia používa prihlasovaciu reláciu. Integrácie by mali namiesto nej používať API kľúče alebo OAuth.",
+    limitsTitle: "Limity požiadaviek",
+    limitsKey: "API kľúč: 600 požiadaviek za minútu.",
+    limitsUser: "Prihlásený používateľ: 1 200 požiadaviek za minútu.",
+    limitsMcp: "Prístup MCP udelený cez OAuth: 300 požiadaviek za minútu.",
+    limitsPublic:
+      "Verejná konfigurácia, dokument OpenAPI a referenčná dokumentácia API: 120 požiadaviek za minútu na IP adresu.",
+    limitsHeaders:
+      "Odpovede podliehajúce limitu obsahujú hlavičky RateLimit a RateLimit-Policy. Pri HTTP 429 udáva Retry-After počet sekúnd čakania.",
+    versionTitle: "Verzie a vyraďovanie",
+    versionBody:
+      "Hlavná verzia je súčasťou URL (/api/v1). Spätne kompatibilné zmeny, napríklad nové koncové body a voliteľné polia, môžu vyjsť v rámci hlavnej verzie. Nekompatibilné zmeny vyjdú v novej hlavnej verzii. Pred všeobecnou dostupnosťou môže nekompatibilná zmena vyjsť aj v rámci hlavnej verzie s výslovným potvrdením.",
+    versionNotice:
+      'Kvitbit oznámi vyradenie koncového bodu alebo hlavnej verzie najmenej 90 dní vopred. Vyraďované operácie nesú hlavičky Deprecation a Sunset a odkaz rel="sunset" na pokyny k migrácii.',
+    versionPolicy: "Úplné pravidlá verzovania a vyraďovania",
+    demoTitle: "Lokálny sandbox",
+    demoBody:
+      "Kvitbit nemá hostované sandboxové API na zápis: API kľúče a oprávnenia OAuth na hostovanej inštancii vždy pracujú so skutočným pracovným priestorom. Agenta bezpečne vyskúšate v lokálnom sandboxe Kvitbit, ktorý spustíte cez Docker Compose zo zdrojového repozitára. PostgreSQL, Kvitbit aj poštová schránka Mailpit pobežia na vašom počítači, takže sa nič nedostane do produkcie.",
+    demoCaption: "Spustenie lokálneho sandboxu",
+    demoSecret:
+      "Git súbor .env ignoruje a Compose ho číta pri každom príkaze, takže BETTER_AUTH_SECRET vidí aj docker compose logs a docker compose down. Bez BETTER_AUTH_SECRET sa docker-compose.yml nespustí.",
+    demoEnv:
+      "KVITBIT_ENV=development zapne lokálne predvolené nastavenia: súbory zostávajú vo zväzku Dockera, registrácia nemá ochranu proti botom a aplikácia beží na http://localhost:8080. Bez tejto premennej kontajner použije produkčné pravidlá a bez skutočného nastavenia e-mailu, úložiska, HTTPS a ochrany proti botom sa zastaví.",
+    demoOpen:
+      "Nastavenia SMTP posielajú e-maily do Mailpitu. Otvorte http://localhost:8080/sign-up, potvrdzovací e-mail nájdete v schránke Mailpitu na http://localhost:8025. Potom postupujte podľa časti Začíname so základnou adresou http://localhost:8080.",
+    demoDatabase:
+      "Nekopírujte .env.example do .env: jeho DATABASE_URL smeruje na localhost, kam sa kontajnery nedostanú. DATABASE_URL, DATABASE_URL_UNPOOLED a DATABASE_MIGRATION_URL nechajte v .env aj v shelli nenastavené, aby sandbox použil pribalenú databázu.",
+    demoPort:
+      "Ak chcete použiť iný port hostiteľa, pridajte do .env KVITBIT_PORT=8081 a APP_ORIGIN=http://localhost:8081.",
+    demoReset:
+      "docker compose logs -f kvitbit sleduje log servera. Sandbox odstránite aj s databázou a súbormi príkazmi docker rm -f mailpit a potom docker compose down -v.",
+    demoHosted:
+      "Nemáte Docker? Na hostovanej inštancii si vytvorte vyhradený pracovný priestor, dajte kľúču iba potrebné rozsahy (začnite s read) a po skončení ho zrušte.",
+    demoSource: "Zdrojový repozitár Kvitbit",
+    resourcesTitle: "Odkazy",
+    apiReference: "Interaktívna referenčná dokumentácia API",
+    openApi: "Špecifikácia OpenAPI (JSON)",
+    mcpDocs: "Dokumentácia MCP",
+    apiCatalog: "Katalóg API",
+    cli: "Kvitbit CLI pre príkazový riadok",
+    llms: "llms.txt pre agentov",
+    markdown: "Verzia tejto stránky v Markdowne",
+    github: "Kvitbit na GitHube",
+  },
+  uk: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Інтегруйте Kvitbit через REST API, віддалений MCP або WebMCP.",
+    intro:
+      "Kvitbit — безкоштовний особистий проєкт. Реєстрація самостійна: немає тарифних планів, форми для звернення до відділу продажів чи платної підписки.",
+    toc: "На цій сторінці",
+    startTitle: "Початок роботи",
+    startStep1:
+      "Зареєструйтеся на /sign-up. Якщо Kvitbit надішле вам посилання для підтвердження, відкрийте його, щоб підтвердити адресу електронної пошти.",
+    startStep2:
+      "Створіть робочий простір. Якщо ви ввійшли, але робочого простору ще немає, застосунок відкриє його налаштування на /onboarding.",
+    startStep3:
+      "Створіть ключ API з обмеженими дозволами в розділі Налаштування робочого простору → Ключі API (/w/<workspace-slug>/settings/api-keys). Ключі створюють власники й адміністратори робочого простору після входу в обліковий запис.",
+    startStep4:
+      "Надсилайте ключ із кожним запитом REST у заголовку Authorization: Bearer <ключ>. Ключ має формат kvb_<id ключа>_<секрет>.",
+    startSandbox:
+      "Щоб випробувати агента, не зачіпаючи реальних даних, скористайтеся локальною пісочницею, описаною нижче.",
+    startSignUp: "Зареєструватися",
+    restTitle: "Швидкий старт: REST API",
+    restIntro:
+      "REST API доступний за адресою /api/v1 і обмінюється даними у форматі JSON. Кожен запит до робочого простору автентифікується ключем API.",
+    restStep1: "Створіть ключ API, як описано в розділі «Початок роботи».",
+    restStep2: "Передайте ключ як bearer-токен і викличте ендпоінт робочого простору:",
+    restCaption: "Приклад: список документів",
+    restStep3:
+      "Замініть {workspaceId} на ID робочого простору, якому належить ключ. Після входу його можна отримати через GET /api/v1/workspaces. Усі ендпоінти описано в довіднику API.",
+    mcpTitle: "Швидкий старт: віддалений MCP і WebMCP",
+    mcpIntro:
+      "MCP-клієнт підключається до /mcp через Streamable HTTP і проходить авторизацію OAuth для вибраного вами робочого простору. Надані області доступу визначають, які інструменти бачить клієнт.",
+    mcpWeb:
+      "WebMCP працює в браузері з його підтримкою. Публічні інструменти доступні без входу, а інструменти робочого простору з’являються після входу та вибору робочого простору.",
+    mcpCaption: "URL сервера MCP",
+    keysTitle: "Ключі API",
+    keysIntro:
+      "Ключі API дозволяють скриптам та інтеграціям діяти від вашого імені в межах вибраних дозволів. Ключ належить одному робочому простору й не може мати більше дозволів, ніж ваша роль.",
+    keysPath: "Де їх знайти:",
+    keysManagers:
+      "Створювати й відкликати ключі можуть лише власники та адміністратори робочого простору і лише після входу: ключ API не може створювати ключі. Шлях у застосунку містить slug робочого простору, а шляхи REST — його ID.",
+    keysAccess: "Під час створення ключа виберіть його доступ:",
+    keysRead: "read (Лише читання): усі області доступу <розділ>:read ({count}).",
+    keysReadWrite: "read_write (Читання і запис): усі області доступу ({count}).",
+    keysCustom: "custom (Власні налаштування): лише вибрані вами області доступу.",
+    keysScopes:
+      "Область доступу має формат <розділ>:<рівень>, наприклад documents:write. Рівень — read або write, і write включає read. Розділи:",
+    keysSecret:
+      "Секрет показується лише один раз, під час створення ключа, тож одразу збережіть його. Відкликаний ключ перестає працювати негайно.",
+    keysOpen: "Відкрити ключі API",
+    keysSignIn: "Увійти, щоб відкрити ключі API",
+    authTitle: "Автентифікація",
+    authKey: "REST API: ключ API в заголовку Authorization: Bearer kvb_<id ключа>_<секрет>.",
+    authOauth:
+      "Віддалений MCP: дозвіл OAuth, наданий для одного робочого простору й підтверджений на екрані згоди.",
+    authSession:
+      "Вебзастосунок використовує сеанс входу. Інтеграціям слід натомість використовувати ключі API або OAuth.",
+    limitsTitle: "Ліміти запитів",
+    limitsKey: "Ключ API: 600 запитів за хвилину.",
+    limitsUser: "Користувач, який увійшов: 1 200 запитів за хвилину.",
+    limitsMcp: "Доступ MCP, наданий через OAuth: 300 запитів за хвилину.",
+    limitsPublic:
+      "Публічна конфігурація, документ OpenAPI та довідник API: 120 запитів за хвилину з однієї IP-адреси.",
+    limitsHeaders:
+      "Відповіді з обмеженням частоти запитів містять заголовки RateLimit і RateLimit-Policy. У разі HTTP 429 заголовок Retry-After вказує час очікування в секундах.",
+    versionTitle: "Версіонування та виведення з використання",
+    versionBody:
+      "Основна версія входить до URL (/api/v1). Зворотно сумісні зміни, як-от нові ендпоінти й необов’язкові поля, можуть виходити в межах основної версії. Несумісні зміни виходять у новій основній версії. До загальної доступності несумісна зміна може вийти й у межах основної версії, але лише з явним перевизначенням.",
+    versionNotice:
+      'Kvitbit попереджає щонайменше за 90 днів про виведення з використання ендпоінта чи основної версії. Застарілі операції містять заголовки Deprecation і Sunset та посилання rel="sunset" на інструкції з міграції.',
+    versionPolicy: "Повна політика версіонування та виведення з використання",
+    demoTitle: "Локальна пісочниця",
+    demoBody:
+      "Kvitbit не має хостованого API пісочниці для запису: ключі API та дозволи OAuth на хостованому екземплярі завжди працюють із реальним робочим простором. Щоб безпечно випробувати агента, запустіть локальну пісочницю Kvitbit за допомогою Docker Compose з репозиторію вихідного коду. PostgreSQL, Kvitbit і поштова скринька Mailpit працюють на вашому комп’ютері, тож ніщо не потрапляє в робоче середовище.",
+    demoCaption: "Запуск локальної пісочниці",
+    demoSecret:
+      "Git ігнорує файл .env, а Compose читає його під час кожної команди, тому docker compose logs і docker compose down також бачать BETTER_AUTH_SECRET. Без BETTER_AUTH_SECRET docker-compose.yml не запуститься.",
+    demoEnv:
+      "KVITBIT_ENV=development вмикає локальні типові налаштування: файли зберігаються в томі Docker, реєстрація не має захисту від ботів, а застосунок працює на http://localhost:8080. Без цієї змінної контейнер застосовує правила робочого середовища й зупиняється, якщо бракує реальних налаштувань електронної пошти, сховища, HTTPS і захисту від ботів.",
+    demoOpen:
+      "Налаштування SMTP надсилають листи в Mailpit. Відкрийте http://localhost:8080/sign-up, а лист із підтвердженням знайдіть у скриньці Mailpit на http://localhost:8025. Далі виконайте кроки з розділу «Початок роботи», використовуючи http://localhost:8080 як базову URL-адресу.",
+    demoDatabase:
+      "Не копіюйте .env.example у .env: його DATABASE_URL вказує на localhost, до якого контейнери не мають доступу. Не задавайте DATABASE_URL, DATABASE_URL_UNPOOLED і DATABASE_MIGRATION_URL ні в .env, ні в оболонці, щоб пісочниця використовувала вбудовану базу даних.",
+    demoPort:
+      "Щоб використати інший порт хоста, додайте в .env KVITBIT_PORT=8081 і APP_ORIGIN=http://localhost:8081.",
+    demoReset:
+      "docker compose logs -f kvitbit виводить журнал сервера в реальному часі. Щоб видалити пісочницю разом із базою даних і файлами, виконайте docker rm -f mailpit, а потім docker compose down -v.",
+    demoHosted:
+      "Немає Docker? На хостованому екземплярі створіть окремий робочий простір, надайте ключу лише потрібні області доступу (почніть із read) і відкличте його, коли закінчите.",
+    demoSource: "Репозиторій вихідного коду Kvitbit",
+    resourcesTitle: "Ресурси",
+    apiReference: "Інтерактивний довідник API",
+    openApi: "Специфікація OpenAPI (JSON)",
+    mcpDocs: "Документація MCP",
+    apiCatalog: "Каталог API",
+    cli: "Kvitbit CLI для командного рядка",
+    llms: "llms.txt для агентів",
+    markdown: "Версія цієї сторінки у форматі Markdown",
+    github: "Kvitbit на GitHub",
+  },
+  vi: {
+    title: "Kvitbit Developers — API & MCP Documentation",
+    subtitle: "Tích hợp Kvitbit qua REST API, MCP từ xa hoặc WebMCP.",
+    intro:
+      "Kvitbit là một dự án cá nhân miễn phí. Bạn tự đăng ký: không có bảng giá theo gói, biểu mẫu liên hệ bán hàng hay gói trả phí.",
+    toc: "Trên trang này",
+    startTitle: "Bắt đầu",
+    startStep1:
+      "Đăng ký tại /sign-up. Nếu Kvitbit gửi cho bạn liên kết xác nhận qua email, hãy mở liên kết đó để xác nhận địa chỉ email.",
+    startStep2:
+      "Tạo không gian làm việc. Nếu bạn đăng nhập khi chưa có không gian làm việc nào, ứng dụng sẽ mở trang thiết lập tại /onboarding.",
+    startStep3:
+      "Tạo khóa API với phạm vi giới hạn trong Cài đặt không gian làm việc → Khóa API (/w/<workspace-slug>/settings/api-keys). Chủ sở hữu và quản trị viên của không gian làm việc tạo khóa trong một phiên đã đăng nhập.",
+    startStep4:
+      "Gửi khóa kèm mọi yêu cầu REST trong header Authorization: Bearer <khóa>. Khóa có dạng kvb_<id khóa>_<khóa bí mật>.",
+    startSandbox:
+      "Để thử nghiệm agent mà không đụng đến dữ liệu thật, hãy dùng sandbox cục bộ được mô tả bên dưới.",
+    startSignUp: "Đăng ký",
+    restTitle: "Bắt đầu nhanh: REST API",
+    restIntro:
+      "REST API nằm dưới /api/v1 và trao đổi dữ liệu dạng JSON. Mọi yêu cầu tới không gian làm việc đều được xác thực bằng khóa API.",
+    restStep1: "Tạo khóa API như mô tả trong phần Bắt đầu.",
+    restStep2: "Gửi khóa dưới dạng bearer token và gọi một endpoint của không gian làm việc:",
+    restCaption: "Ví dụ: liệt kê chứng từ",
+    restStep3:
+      "Thay {workspaceId} bằng ID của không gian làm việc chứa khóa. Khi đã đăng nhập, bạn có thể lấy ID này qua GET /api/v1/workspaces. Tài liệu tham chiếu API mô tả mọi endpoint.",
+    mcpTitle: "Bắt đầu nhanh: MCP từ xa và WebMCP",
+    mcpIntro:
+      "Ứng dụng khách MCP kết nối tới /mcp qua Streamable HTTP và được ủy quyền bằng OAuth cho không gian làm việc bạn chọn. Các phạm vi được cấp quyết định những công cụ mà ứng dụng khách nhìn thấy.",
+    mcpWeb:
+      "WebMCP chạy trong trình duyệt được hỗ trợ. Công cụ công khai hoạt động mà không cần đăng nhập, còn công cụ của không gian làm việc xuất hiện sau khi bạn đăng nhập và chọn không gian làm việc.",
+    mcpCaption: "URL máy chủ MCP",
+    keysTitle: "Khóa API",
+    keysIntro:
+      "Khóa API cho phép script và tích hợp thay mặt bạn thao tác, trong giới hạn quyền mà bạn chọn. Mỗi khóa thuộc về một không gian làm việc và không thể có nhiều quyền hơn vai trò của bạn.",
+    keysPath: "Vị trí:",
+    keysManagers:
+      "Chỉ chủ sở hữu và quản trị viên của không gian làm việc mới có thể tạo hoặc thu hồi khóa, và chỉ từ một phiên đã đăng nhập: khóa API không thể tạo khóa. Đường dẫn trong ứng dụng dùng slug của không gian làm việc, còn đường dẫn REST dùng ID.",
+    keysAccess: "Khi tạo khóa, hãy chọn quyền truy cập của khóa:",
+    keysRead: "read (Chỉ đọc): {count} phạm vi <khu vực>:read.",
+    keysReadWrite: "read_write (Đọc và ghi): toàn bộ {count} phạm vi.",
+    keysCustom: "custom (Tùy chỉnh): chỉ những phạm vi bạn chọn.",
+    keysScopes:
+      "Phạm vi có dạng <khu vực>:<cấp độ>, ví dụ documents:write. Cấp độ là read hoặc write, và write bao gồm read. Các khu vực:",
+    keysSecret:
+      "Khóa bí mật chỉ hiển thị một lần khi bạn tạo khóa, vì vậy hãy lưu lại ngay. Khóa đã thu hồi sẽ ngừng hoạt động ngay lập tức.",
+    keysOpen: "Mở trang Khóa API",
+    keysSignIn: "Đăng nhập để mở trang Khóa API",
+    authTitle: "Xác thực",
+    authKey: "REST API: khóa API trong header Authorization: Bearer kvb_<id khóa>_<khóa bí mật>.",
+    authOauth:
+      "MCP từ xa: OAuth được cấp cho một không gian làm việc và được phê duyệt trên màn hình đồng ý.",
+    authSession:
+      "Ứng dụng web dùng phiên đăng nhập. Các tích hợp nên dùng khóa API hoặc OAuth thay vì phiên này.",
+    limitsTitle: "Giới hạn tần suất",
+    limitsKey: "Khóa API: 600 yêu cầu mỗi phút.",
+    limitsUser: "Người dùng đã đăng nhập: 1.200 yêu cầu mỗi phút.",
+    limitsMcp: "Quyền truy cập MCP cấp qua OAuth: 300 yêu cầu mỗi phút.",
+    limitsPublic:
+      "Cấu hình công khai, tài liệu OpenAPI và tài liệu tham chiếu API: 120 yêu cầu mỗi phút cho mỗi địa chỉ IP.",
+    limitsHeaders:
+      "Phản hồi chịu giới hạn tần suất có các header RateLimit và RateLimit-Policy. Khi gặp HTTP 429, Retry-After cho biết số giây cần chờ.",
+    versionTitle: "Phiên bản và ngừng hỗ trợ",
+    versionBody:
+      "Phiên bản chính là một phần của URL (/api/v1). Các thay đổi tương thích ngược, như endpoint mới và trường tùy chọn, có thể được đưa vào trong cùng một phiên bản chính. Thay đổi phá vỡ tương thích được đưa vào phiên bản chính mới. Trước khi ra mắt chính thức, thay đổi phá vỡ tương thích cũng có thể được đưa vào cùng phiên bản chính, kèm cơ chế ghi đè rõ ràng.",
+    versionNotice:
+      'Kvitbit thông báo ít nhất 90 ngày trước khi ngừng hỗ trợ một endpoint hoặc phiên bản chính. Các thao tác sắp ngừng hỗ trợ có header Deprecation và Sunset cùng liên kết rel="sunset" tới hướng dẫn chuyển đổi.',
+    versionPolicy: "Chính sách đầy đủ về phiên bản và ngừng hỗ trợ",
+    demoTitle: "Sandbox cục bộ",
+    demoBody:
+      "Kvitbit không có API sandbox được lưu trữ cho thao tác ghi: khóa API và quyền OAuth trên bản triển khai được lưu trữ luôn tác động lên không gian làm việc thật. Để thử nghiệm agent an toàn, hãy chạy sandbox Kvitbit cục bộ bằng Docker Compose từ kho mã nguồn. PostgreSQL, Kvitbit và hộp thư Mailpit chạy trên máy của bạn, nên không có gì đến được môi trường production.",
+    demoCaption: "Khởi chạy sandbox cục bộ",
+    demoSecret:
+      "Git bỏ qua .env, còn Compose đọc tệp này ở mọi lệnh, nên docker compose logs và docker compose down cũng thấy BETTER_AUTH_SECRET. docker-compose.yml sẽ không chạy nếu thiếu BETTER_AUTH_SECRET.",
+    demoEnv:
+      "KVITBIT_ENV=development bật các mặc định cục bộ: tệp được lưu trong volume Docker, đăng ký không có kiểm tra chống bot và ứng dụng chạy tại http://localhost:8080. Nếu không có biến này, container áp dụng quy tắc production và dừng lại khi thiếu cấu hình thật cho email, lưu trữ, HTTPS và chống bot.",
+    demoOpen:
+      "Cấu hình SMTP gửi email tới Mailpit. Mở http://localhost:8080/sign-up, sau đó tìm email xác nhận trong hộp thư Mailpit tại http://localhost:8025. Tiếp tục làm theo phần Bắt đầu với URL gốc là http://localhost:8080.",
+    demoDatabase:
+      "Không sao chép .env.example thành .env: DATABASE_URL trong tệp đó trỏ tới localhost, nơi các container không truy cập được. Không thiết lập DATABASE_URL, DATABASE_URL_UNPOOLED và DATABASE_MIGRATION_URL trong .env lẫn shell để sandbox dùng cơ sở dữ liệu đi kèm.",
+    demoPort:
+      "Để dùng cổng host khác, hãy thêm KVITBIT_PORT=8081 và APP_ORIGIN=http://localhost:8081 vào .env.",
+    demoReset:
+      "docker compose logs -f kvitbit theo dõi log máy chủ. Để xóa sandbox cùng cơ sở dữ liệu và tệp, hãy chạy docker rm -f mailpit rồi docker compose down -v.",
+    demoHosted:
+      "Không có Docker? Trên bản triển khai được lưu trữ, hãy tạo một không gian làm việc riêng, chỉ cấp cho khóa những phạm vi cần thiết (bắt đầu với read) và thu hồi khóa khi xong việc.",
+    demoSource: "Kho mã nguồn Kvitbit",
+    resourcesTitle: "Tài nguyên",
+    apiReference: "Tài liệu tham chiếu API tương tác",
+    openApi: "Đặc tả OpenAPI (JSON)",
+    mcpDocs: "Tài liệu MCP",
+    apiCatalog: "Danh mục API",
+    cli: "Kvitbit CLI cho dòng lệnh",
+    llms: "llms.txt cho agent",
+    markdown: "Phiên bản Markdown của trang này",
+    github: "Kvitbit trên GitHub",
+  },
 });
 
 const init = (route: typeof Route.Type) => ({ model: route });
