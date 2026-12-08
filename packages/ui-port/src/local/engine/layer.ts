@@ -1,0 +1,191 @@
+/**
+ * `LocalStore` and `LocalSession` over the five ports (ADR-0014). The layer forks its background
+ * work into its own scope: other tabs' notices, reconnects, persistence events and a periodic
+ * drain and sync of the Workspaces this tab read.
+ */
+
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Reactivity from "effect/reactivity/Reactivity";
+import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import { UiError } from "../../api/errors";
+import {
+  KeyValue,
+  LocalClock,
+  LocalCoordination,
+  LocalPersistence,
+  LocalRemote,
+  type PersistenceEvent,
+  type SiteRequest,
+  type StoreNotice,
+} from "../ports";
+import { scopeFromDatabase } from "../schema";
+import {
+  type LocalChange,
+  LocalSession,
+  type LocalSessionShape,
+  LocalStore,
+  type LocalStoreShape,
+  type SyncStatus,
+} from "../store";
+import { type Engine, EngineContext } from "./context";
+import { Intents } from "./intents";
+import { Reads } from "./reads";
+import { Session } from "./session";
+import { Sync } from "./sync";
+import { Writes } from "./writes";
+
+/** How often a tab retries its drains and follows the feed of the Workspaces it read. */
+const SYNC_EVERY = "30 seconds";
+
+const initialStatus = (locksAvailable: boolean): SyncStatus => ({
+  mode: locksAvailable ? "queueing" : "readThrough",
+  unsynced: 0,
+  attention: 0,
+  updatePending: false,
+  needsSession: false,
+});
+
+/**
+ * Contract writes go through `online` (behind the guard); `site` may only download from
+ * `/api/v1` (GET), so no write reaches the API around the guard.
+ */
+const isContractWrite = (request: SiteRequest): boolean =>
+  request.method !== "GET" &&
+  (request.path === "/api/v1" || Str.startsWith("/api/v1/")(request.path));
+
+const makeStore = (engine: Engine): LocalStoreShape => ({
+  online: (call) => call(engine.remote.online((request) => Intents.guard(engine, request))),
+  list: (request) => Reads.listThrough(engine, request),
+  get: (request) => Reads.getThrough(engine, request),
+  write: (kind, input) => Writes.write(engine, kind, input),
+  outbox: (scope) => Intents.outbox(engine, scope),
+  discard: (scope, intentId) => Intents.discard(engine, scope, intentId),
+  resolve: (scope, intentId, revision) => Intents.resolve(engine, scope, intentId, revision),
+  site: (request) =>
+    isContractWrite(request) ? Effect.fail(UiError.unexpected()) : engine.remote.site(request),
+  keyValue: engine.keyValue,
+  changes: Stream.fromPubSub(engine.changes),
+});
+
+const makeSession = (engine: Engine): LocalSessionShape => ({
+  activate: (userId) => Session.activate(engine, userId),
+  unsynced: Session.unsynced(engine),
+  signOut: (mode) => Session.signOut(engine, mode),
+  onSessionLost: Session.onSessionLost(engine),
+  status: SubscriptionRef.changes(engine.status),
+  sync: (workspaceId) => Sync.syncWorkspace(engine, workspaceId),
+  export: Session.exportIntents(engine),
+});
+
+/** Another tab committed: refresh this tab's subscribers (the notice carries no data). */
+const onNotice = (engine: Engine, notice: StoreNotice) => {
+  if (notice.store === "session") return Session.pause(engine);
+  const scope = scopeFromDatabase(notice.database);
+  if (scope === null) return Effect.void;
+  const change: LocalChange =
+    notice.store === "outbox"
+      ? { _tag: "Outbox", scope }
+      : { _tag: "Cache", scope, collections: [] };
+  return Effect.ignore(EngineContext.announce(engine, change));
+};
+
+const onPersistence = (engine: Engine, event: PersistenceEvent) => {
+  switch (event._tag) {
+    case "UpdatePending":
+      return Ref.set(engine.updatePending, event.pending);
+    case "ReadOnly":
+      return Ref.set(engine.readOnly, true);
+    case "Reopened":
+      return EngineContext.announce(engine, { _tag: "Cache", scope: event.scope, collections: [] });
+  }
+};
+
+/** One periodic pass: drain what is queued, then follow the feeds of the read Workspaces. */
+const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
+  if (!(yield* engine.coordination.online)) return;
+  yield* Session.drainAll(engine);
+  const active = yield* Ref.get(engine.active);
+  yield* Effect.forEach(active, (workspaceId) => Sync.syncWorkspace(engine, workspaceId), {
+    concurrency: 1,
+    discard: true,
+  });
+});
+
+const background = (engine: Engine) =>
+  Effect.all(
+    [
+      Stream.runForEach(engine.coordination.notices, (notice) => onNotice(engine, notice)),
+      Stream.runForEach(engine.coordination.reconnects, () => Session.drainAll(engine)),
+      Stream.runForEach(engine.persistence.events, (event) =>
+        onPersistence(engine, event).pipe(
+          Effect.andThen(EngineContext.refreshStatus(engine)),
+          Effect.ignore,
+        ),
+      ),
+      tick(engine).pipe(Effect.repeat(Schedule.spaced(SYNC_EVERY))),
+    ],
+    { concurrency: "unbounded", discard: true },
+  );
+
+/** The engine state over the ports; `layer` wraps it. Exposed for tests and trace replay. */
+const makeEngine = Effect.gen(function* () {
+  const coordination = yield* LocalCoordination;
+  const fibers = yield* Scope.Scope;
+  const engine: Engine = {
+    persistence: yield* LocalPersistence,
+    coordination,
+    remote: yield* LocalRemote,
+    keyValue: yield* KeyValue,
+    clock: yield* LocalClock,
+    reactivity: yield* Effect.serviceOption(Reactivity.Reactivity),
+    user: yield* Ref.make(Option.none<string>()),
+    paused: yield* Ref.make(false),
+    readOnly: yield* Ref.make(false),
+    updatePending: yield* Ref.make(false),
+    persisted: yield* Ref.make(false),
+    generation: yield* Ref.make(0),
+    active: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    changes: yield* PubSub.unbounded<LocalChange>(),
+    status: yield* SubscriptionRef.make(initialStatus(coordination.locksAvailable)),
+    drainGate: yield* Semaphore.make(1),
+    fibers,
+  };
+  return engine;
+});
+
+/** `LocalStore` and `LocalSession` over the ports; `Reactivity` is used when provided. */
+const layer: Layer.Layer<
+  LocalStore | LocalSession,
+  never,
+  LocalPersistence | LocalCoordination | LocalRemote | KeyValue | LocalClock
+> = Layer.effectContext(
+  Effect.map(
+    Effect.tap(makeEngine, (engine) => Effect.forkIn(background(engine), engine.fibers)),
+    (engine) =>
+      Context.make(LocalStore, makeStore(engine)).pipe(
+        Context.add(LocalSession, makeSession(engine)),
+      ),
+  ),
+);
+
+/** The engine pieces, for tests and the Phase 3 trace replay (no browser, no fibers needed). */
+export const LocalEngine = {
+  layer,
+  makeEngine,
+  makeStore,
+  makeSession,
+  drainAll: Session.drainAll,
+  guard: Intents.guard,
+  tick,
+} as const;

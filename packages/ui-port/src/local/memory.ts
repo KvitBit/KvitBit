@@ -1,0 +1,239 @@
+/**
+ * In-memory bindings of the local ports, for tests, demo mode and trace replay. One `Origin`
+ * stands for the browser origin: tabs made from it share databases, locks and notices, so
+ * multi-tab behaviour runs without a browser. Clock and ids are deterministic.
+ */
+
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
+
+import { CachePlanner, type CacheState, emptyCache } from "./cache";
+import {
+  KeyValue,
+  type KeyValueShape,
+  LocalClock,
+  type LocalClockShape,
+  LocalCoordination,
+  type LocalCoordinationShape,
+  LocalPersistence,
+  type LocalPersistenceShape,
+  type LockOutcome,
+  type PersistenceEvent,
+  type ScopeStorage,
+  StorageAborted,
+  type StorageError,
+  StorageUnavailable,
+  type StoreNotice,
+} from "./ports";
+import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from "./schema";
+
+/** One database: its cache and its outbox. */
+export interface MemoryDatabase {
+  readonly cache: CacheState;
+  readonly outbox: ReadonlyArray<Intent>;
+}
+
+const emptyDatabase: MemoryDatabase = { cache: emptyCache, outbox: [] };
+
+/** The shared state of one simulated origin. */
+export interface Origin {
+  readonly databases: Ref.Ref<ReadonlyMap<string, MemoryDatabase>>;
+  readonly locks: Ref.Ref<ReadonlyMap<string, Semaphore.Semaphore>>;
+  readonly notices: PubSub.PubSub<{ readonly tab: number; readonly notice: StoreNotice }>;
+  readonly events: PubSub.PubSub<PersistenceEvent>;
+  readonly online: Ref.Ref<boolean>;
+  readonly reconnects: PubSub.PubSub<void>;
+  /** `false`: storage cannot open (private mode, no IndexedDB). */
+  readonly available: Ref.Ref<boolean>;
+  readonly tabs: Ref.Ref<number>;
+}
+
+const makeOrigin: Effect.Effect<Origin> = Effect.gen(function* () {
+  return {
+    databases: yield* Ref.make<ReadonlyMap<string, MemoryDatabase>>(new Map()),
+    locks: yield* Ref.make<ReadonlyMap<string, Semaphore.Semaphore>>(new Map()),
+    notices: yield* PubSub.unbounded<{ readonly tab: number; readonly notice: StoreNotice }>(),
+    events: yield* PubSub.unbounded<PersistenceEvent>(),
+    online: yield* Ref.make(true),
+    reconnects: yield* PubSub.unbounded<void>(),
+    available: yield* Ref.make(true),
+    tabs: yield* Ref.make(0),
+  };
+});
+
+const modifyDatabase = <A>(
+  origin: Origin,
+  name: string,
+  f: (database: MemoryDatabase) => readonly [A, MemoryDatabase],
+) =>
+  Ref.modify(origin.databases, (all): readonly [A, ReadonlyMap<string, MemoryDatabase>] => {
+    const [result, next] = f(all.get(name) ?? emptyDatabase);
+    return [result, new Map(all).set(name, next)];
+  });
+
+const readDatabase = (origin: Origin, name: string) =>
+  Effect.map(Ref.get(origin.databases), (all) => all.get(name) ?? emptyDatabase);
+
+/** Runs the caller's outbox function; a throw aborts the write, as an IDB transaction would. */
+const runOutboxUpdate = <A>(
+  f: (current: ReadonlyArray<Intent>) => readonly [ReadonlyArray<Intent>, A],
+  current: ReadonlyArray<Intent>,
+) =>
+  Effect.try({
+    try: () => f(current),
+    catch: () => StorageAborted.make({ reason: "outbox update threw" }),
+  });
+
+const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
+  readRecord: (collection, id) =>
+    Effect.map(readDatabase(origin, name), (db) =>
+      Option.fromNullishOr(db.cache.records.get(CachePlanner.recordKey(collection, id))),
+    ),
+  readList: (collection, key) =>
+    Effect.map(readDatabase(origin, name), (db) =>
+      Option.fromNullishOr(db.cache.lists.get(CachePlanner.recordKey(collection, key))),
+    ),
+  readCheckpoint: Effect.map(readDatabase(origin, name), (db) => db.cache.checkpoint),
+  commitCache: (plan) =>
+    modifyDatabase(origin, name, (db) => [
+      undefined,
+      { ...db, cache: CachePlanner.applyCachePlan(db.cache, plan) },
+    ]),
+  readOutbox: Effect.map(readDatabase(origin, name), (db) => db.outbox),
+  updateOutbox: (f) =>
+    Effect.flatMap(readDatabase(origin, name), (db) =>
+      Effect.flatMap(runOutboxUpdate(f, db.outbox), ([rows, result]) =>
+        modifyDatabase(origin, name, (current) => [result, { ...current, outbox: rows }]),
+      ),
+    ),
+  wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),
+});
+
+const persistence = (origin: Origin): LocalPersistenceShape => ({
+  open: (scope: StorageScope): Effect.Effect<ScopeStorage, StorageError> =>
+    Effect.flatMap(Ref.get(origin.available), (available) =>
+      available
+        ? Effect.succeed(scopeStorage(origin, databaseName(scope)))
+        : Effect.fail(StorageUnavailable.make({ reason: "memory storage disabled" })),
+    ),
+  drop: (scope) =>
+    Ref.update(origin.databases, (all) => {
+      const next = new Map(all);
+      next.delete(databaseName(scope));
+      return next;
+    }),
+  scopes: Effect.map(Ref.get(origin.databases), (all) =>
+    Arr.filter(Arr.map([...all.keys()], scopeFromDatabase), Predicate.isNotNull),
+  ),
+  events: Stream.fromPubSub(origin.events),
+  persist: Effect.void,
+});
+
+type Locks = ReadonlyMap<string, Semaphore.Semaphore>;
+
+const lockFor = (origin: Origin, database: string) =>
+  Effect.flatMap(Semaphore.make(1), (fresh) =>
+    Ref.modify(origin.locks, (all): readonly [Semaphore.Semaphore, Locks] => {
+      const existing = all.get(database);
+      return existing === undefined ? [fresh, new Map(all).set(database, fresh)] : [existing, all];
+    }),
+  );
+
+const acquired = <A>(value: A): LockOutcome<A> => ({ _tag: "Acquired", value });
+
+const busyOr = <A>(held: Option.Option<A>): LockOutcome<A> =>
+  Option.match(held, { onNone: (): LockOutcome<A> => ({ _tag: "Busy" }), onSome: acquired });
+
+const withLock =
+  (origin: Origin, locksAvailable: boolean): LocalCoordinationShape["withLock"] =>
+  <A, E, R>(
+    database: string,
+    options: { readonly wait: boolean },
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<LockOutcome<A>, E, R> => {
+    if (!locksAvailable) return Effect.succeed<LockOutcome<A>>({ _tag: "Unsupported" });
+    return Effect.flatMap(lockFor(origin, database), (lock) =>
+      options.wait
+        ? Effect.map(lock.withPermits(1)(effect), acquired)
+        : Effect.map(lock.withPermitsIfAvailable(1)(effect), busyOr),
+    );
+  };
+
+/** One tab's coordination: its notices reach the other tabs of the origin, not itself. */
+const coordination = (origin: Origin, tabId: number, locksAvailable: boolean) =>
+  ({
+    locksAvailable,
+    withLock: withLock(origin, locksAvailable),
+    notify: (notice) => Effect.asVoid(PubSub.publish(origin.notices, { tab: tabId, notice })),
+    notices: Stream.fromPubSub(origin.notices).pipe(
+      Stream.filter((message) => message.tab !== tabId),
+      Stream.map((message) => message.notice),
+    ),
+    online: Ref.get(origin.online),
+    reconnects: Stream.fromPubSub(origin.reconnects),
+  }) satisfies LocalCoordinationShape;
+
+const keyValue = Effect.map(
+  Ref.make<ReadonlyMap<string, string>>(new Map()),
+  (store): KeyValueShape => ({
+    get: (area, key) =>
+      Effect.map(Ref.get(store), (all) => Option.fromNullishOr(all.get(`${area}:${key}`))),
+    set: (area, key, value) =>
+      Ref.update(store, (all) => new Map(all).set(`${area}:${key}`, value)),
+    remove: (area, key) =>
+      Ref.update(store, (all) => {
+        const next = new Map(all);
+        next.delete(`${area}:${key}`);
+        return next;
+      }),
+  }),
+);
+
+/** A clock tests move by hand, and ids `00000000-…-<n>` in creation order. */
+export interface TestClock extends LocalClockShape {
+  readonly advance: (millis: number) => Effect.Effect<void>;
+}
+
+const testId = (n: number): string =>
+  `00000000-0000-7000-8000-${Str.padStart(12, "0")(n.toString(16))}`;
+
+const clock = Effect.fn("LocalMemory.clock")(function* (start: number) {
+  const now = yield* Ref.make(start);
+  const counter = yield* Ref.make(0);
+  const testClock: TestClock = {
+    now: Ref.get(now),
+    uuid: Effect.map(
+      Ref.updateAndGet(counter, (n) => n + 1),
+      testId,
+    ),
+    advance: (millis) => Ref.update(now, (t) => t + millis),
+  };
+  return testClock;
+});
+
+/** One tab on an origin: persistence, coordination and key-value ports for `LocalEngine.layer`. */
+const tab = Effect.fn("LocalMemory.tab")(function* (
+  origin: Origin,
+  options: { readonly locksAvailable: boolean },
+) {
+  const id = yield* Ref.updateAndGet(origin.tabs, (n) => n + 1);
+  const values = yield* keyValue;
+  return Layer.mergeAll(
+    Layer.succeed(LocalPersistence, persistence(origin)),
+    Layer.succeed(LocalCoordination, coordination(origin, id, options.locksAvailable)),
+    Layer.succeed(KeyValue, values),
+  );
+});
+
+/** A clock layer and its handle, shared by every tab of a test. */
+const clockLayer = (testClock: TestClock) => Layer.succeed(LocalClock, testClock);
+
+export const LocalMemory = { makeOrigin, tab, clock, clockLayer } as const;
