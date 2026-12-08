@@ -10,10 +10,8 @@ import type {
   Caller,
   DeliveryPurpose,
   DocumentId,
-  DocumentKind,
   EmailText,
   Locale,
-  Localized,
   RequestOptions,
   SendOptions,
   SendPreview,
@@ -34,6 +32,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { DELIVERY_KIND_TITLE, REMINDER_PREFIX } from "../../../engines/statutory";
 import { can } from "../../../policy/can";
 import { authorizeInWorkspace } from "../../../policy/Policy";
 import { appendAudit } from "../../../shared/audit";
@@ -57,53 +56,6 @@ import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
 import { DeliveriesRepo } from "./repo";
 
-const KIND_TITLE: Localized<Readonly<Record<DocumentKind, string>>> = {
-  cs: {
-    invoice: "Faktura",
-    proforma: "Zálohová faktura",
-    payment_tax_document: "Daňový doklad k přijaté platbě",
-    credit_note: "Opravný daňový doklad",
-  },
-  en: {
-    invoice: "Invoice",
-    proforma: "Proforma invoice",
-    payment_tax_document: "Tax document for a received payment",
-    credit_note: "Credit note",
-  },
-  pl: {
-    invoice: "Faktura",
-    proforma: "Faktura proforma",
-    payment_tax_document: "Dokument podatkowy do otrzymanej płatności",
-    credit_note: "Faktura korygująca",
-  },
-  sk: {
-    invoice: "Faktúra",
-    proforma: "Zálohová faktúra",
-    payment_tax_document: "Daňový doklad k prijatej platbe",
-    credit_note: "Opravný daňový doklad",
-  },
-  uk: {
-    invoice: "Рахунок-фактура",
-    proforma: "Рахунок-проформа",
-    payment_tax_document: "Податковий документ до отриманого платежу",
-    credit_note: "Коригувальний податковий документ",
-  },
-  vi: {
-    invoice: "Hóa đơn",
-    proforma: "Hóa đơn chiếu lệ",
-    payment_tax_document: "Chứng từ thuế cho khoản thanh toán đã nhận",
-    credit_note: "Hóa đơn điều chỉnh",
-  },
-};
-const REMINDER_PREFIX: Localized<string> = {
-  cs: "Upomínka",
-  en: "Payment reminder",
-  pl: "Przypomnienie o płatności",
-  sk: "Upomienka",
-  uk: "Нагадування про оплату",
-  vi: "Nhắc thanh toán",
-};
-
 /** Subject line: "[Reminder: ]<Kind> <number> – <issuer>". */
 export const subjectOf: {
   (
@@ -122,7 +74,9 @@ export const subjectOf: {
     language: Locale,
     record: Pick<DocumentRecord, "kind" | "number" | "issuer">,
   ): string => {
-    const title = EffectString.trim(`${KIND_TITLE[language][record.kind]} ${record.number ?? ""}`);
+    const title = EffectString.trim(
+      `${DELIVERY_KIND_TITLE[language][record.kind]} ${record.number ?? ""}`,
+    );
     const base = `${title} – ${record.issuer.name}`;
     return purpose === "reminder" ? `${REMINDER_PREFIX[language]}: ${base}` : base;
   },

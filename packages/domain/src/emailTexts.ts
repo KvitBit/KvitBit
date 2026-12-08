@@ -217,7 +217,7 @@ export const emailGreeting = (locale: Locale): string =>
 
 /**
  * The default delivery message. `object` is the document noun as the locale's grammar needs it
- * after the opening verb (Czech, Polish and Slovak accusative, e.g. "fakturu").
+ * after the opening verb (accusative in Czech, Polish, Slovak and Ukrainian, e.g. "fakturu").
  */
 export const defaultDocumentEmailMessage =
   (locale: Locale) =>

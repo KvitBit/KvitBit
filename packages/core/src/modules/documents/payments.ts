@@ -28,7 +28,6 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
-  byLocale,
   Conflict,
   DocumentId as DocumentIdSchema,
   Invalid,
@@ -46,6 +45,7 @@ import * as Result from "effect/Result";
 import * as EffectString from "effect/String";
 import { ZERO } from "../../engines/decimal";
 import { Fx } from "../../engines/fx";
+import { LINE_LABELS } from "../../engines/statutory";
 import { VAT_RATE_TABLE, VatMath } from "../../engines/vat";
 import { appendAudit } from "../../shared/audit";
 import { FxFixings } from "../../shared/fx";
@@ -520,14 +520,7 @@ const preparePaymentTaxDocumentLines = Effect.fnUntraced(function* (
     (b) => !BigDecimal.isZero(b.gross),
   );
   const totals = VatMath.fromBuckets(shares, proforma.currency);
-  const label = byLocale(proforma.language, {
-    cs: "Přijatá záloha k",
-    en: "Advance received for",
-    pl: "Otrzymana zaliczka do",
-    sk: "Prijatá záloha k",
-    uk: "Отриманий аванс за",
-    vi: "Tiền tạm ứng đã nhận cho",
-  });
+  const label = LINE_LABELS.advanceReceived[proforma.language];
   const lines: Array<LineRecord> = [];
   for (const b of shares) {
     lines.push({

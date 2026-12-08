@@ -36,7 +36,11 @@ const EXPECTED: Readonly<
   },
   pl: { advance: "Otrzymana zaliczka do", deduction: "Odliczenie zaliczki", correction: "Korekta" },
   sk: { advance: "Prijatá záloha k", deduction: "Odpočet zálohy", correction: "Oprava" },
-  uk: { advance: "Отриманий аванс за", deduction: "Вирахування авансу", correction: "Коригування" },
+  uk: {
+    advance: "Отриманий аванс за рахунком",
+    deduction: "Залік авансу",
+    correction: "Коригування",
+  },
   vi: {
     advance: "Tiền tạm ứng đã nhận cho",
     deduction: "Khấu trừ tiền tạm ứng",

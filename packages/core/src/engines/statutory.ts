@@ -3,6 +3,8 @@
  * Wording follows docs/research/czech-invoicing-specs.md §1: "Daň odvede zákazník." is the
  * exact §29(2)(c) text and "Reverse charge" the Directive's Art. 226(11a) wording; the other
  * Czech lines are the recommended clarity texts; other languages are product translations.
+ * Also the per-Locale wording the documents and deliveries modules persist or send, kept here so
+ * a wording or Locale change leaves those digest-pinned modules (formal/manifest.json) untouched.
  */
 
 import type {
@@ -51,7 +53,7 @@ const NOTES: Readonly<Record<Exclude<StatutoryCodeValue, "commercial_register">,
   not_vat_payer: {
     cs: "Dodavatel není plátcem DPH.",
     en: "The supplier is not a VAT payer.",
-    pl: "Dostawca nie jest czynnym podatnikiem VAT.",
+    pl: "Sprzedawca nie jest czynnym podatnikiem VAT.",
     sk: "Dodávateľ nie je platiteľom DPH.",
     uk: "Постачальник не є платником ПДВ.",
     vi: "Nhà cung cấp không phải là đối tượng nộp thuế GTGT.",
@@ -59,7 +61,7 @@ const NOTES: Readonly<Record<Exclude<StatutoryCodeValue, "commercial_register">,
   identified_person: {
     cs: "Dodavatel je identifikovanou osobou k DPH; není plátcem DPH.",
     en: "The supplier is an identified person for Czech VAT purposes and is not a VAT payer.",
-    pl: "Dostawca jest osobą zidentyfikowaną do celów czeskiego VAT i nie jest czynnym podatnikiem VAT.",
+    pl: "Sprzedawca jest osobą zidentyfikowaną do celów czeskiego VAT i nie jest czynnym podatnikiem VAT.",
     sk: "Dodávateľ je identifikovanou osobou na účely českej DPH; nie je platiteľom DPH.",
     uk: "Постачальник є ідентифікованою особою для цілей чеського ПДВ і не є платником ПДВ.",
     vi: "Nhà cung cấp là người được định danh cho mục đích thuế GTGT của Séc và không phải là đối tượng nộp thuế GTGT.",
@@ -79,7 +81,7 @@ const NOTES: Readonly<Record<Exclude<StatutoryCodeValue, "commercial_register">,
     pl: "Wewnątrzwspólnotowa dostawa towarów zwolniona z VAT na podstawie art. 138 dyrektywy 2006/112/WE.",
     sk: "Dodanie tovaru do iného členského štátu oslobodené od DPH podľa článku 138 smernice 2006/112/ES.",
     uk: "Звільнене від ПДВ постачання товарів у межах Співтовариства відповідно до статті 138 Директиви 2006/112/ЄС.",
-    vi: "Giao hàng nội Cộng đồng được miễn thuế GTGT theo Điều 138 Chỉ thị 2006/112/EC.",
+    vi: "Cung cấp hàng hóa nội Cộng đồng được miễn thuế GTGT theo Điều 138 Chỉ thị 2006/112/EC.",
   },
 };
 
@@ -162,7 +164,8 @@ const title = (input: {
 
 /**
  * Notes in print order: the Proforma disclaimer, the regime line, one line per non-rated
- * treatment present, then the §435 commercial register line (verbatim, both languages).
+ * treatment present, then the §435 commercial register line (custom wording verbatim, the
+ * standard trade-register line in the document language).
  */
 const notes = (input: {
   readonly kind: DocumentKind;
@@ -187,3 +190,86 @@ const notes = (input: {
 };
 
 export const StatutoryText = { title, notes } as const;
+
+/** Line descriptions the lifecycle persists, each followed by the source document's number. */
+export const LINE_LABELS: Readonly<
+  Record<"advanceDeduction" | "advanceReceived" | "correctionOf", Text>
+> = {
+  /** Final Invoice line deducting a Payment Tax Document or uncovered advance (D8). */
+  advanceDeduction: {
+    cs: "Odpočet zálohy",
+    en: "Advance deduction",
+    pl: "Odliczenie zaliczki",
+    sk: "Odpočet zálohy",
+    uk: "Залік авансу",
+    vi: "Khấu trừ tiền tạm ứng",
+  },
+  /** Payment Tax Document line for an advance paid on a Proforma (P2). */
+  advanceReceived: {
+    cs: "Přijatá záloha k",
+    en: "Advance received for",
+    pl: "Otrzymana zaliczka do",
+    sk: "Prijatá záloha k",
+    uk: "Отриманий аванс за рахунком",
+    vi: "Tiền tạm ứng đã nhận cho",
+  },
+  /** Remainder Credit Note supply line (D7). */
+  correctionOf: {
+    cs: "Oprava",
+    en: "Correction of",
+    pl: "Korekta",
+    sk: "Oprava",
+    uk: "Коригування",
+    vi: "Điều chỉnh",
+  },
+};
+
+/** Document kind in a delivery email subject: "[Reminder: ]<Kind> <number> – <issuer>". */
+export const DELIVERY_KIND_TITLE: Localized<Readonly<Record<DocumentKind, string>>> = {
+  cs: {
+    invoice: "Faktura",
+    proforma: "Zálohová faktura",
+    payment_tax_document: "Daňový doklad k přijaté platbě",
+    credit_note: "Opravný daňový doklad",
+  },
+  en: {
+    invoice: "Invoice",
+    proforma: "Proforma invoice",
+    payment_tax_document: "Tax document for a received payment",
+    credit_note: "Credit note",
+  },
+  pl: {
+    invoice: "Faktura",
+    proforma: "Faktura proforma",
+    payment_tax_document: "Dokument podatkowy do otrzymanej płatności",
+    credit_note: "Faktura korygująca",
+  },
+  sk: {
+    invoice: "Faktúra",
+    proforma: "Zálohová faktúra",
+    payment_tax_document: "Daňový doklad k prijatej platbe",
+    credit_note: "Opravný daňový doklad",
+  },
+  uk: {
+    invoice: "Рахунок-фактура",
+    proforma: "Рахунок-проформа",
+    payment_tax_document: "Податковий документ до отриманого платежу",
+    credit_note: "Коригувальний податковий документ",
+  },
+  vi: {
+    invoice: "Hóa đơn",
+    proforma: "Hóa đơn chiếu lệ",
+    payment_tax_document: "Chứng từ thuế cho khoản thanh toán đã nhận",
+    credit_note: "Hóa đơn điều chỉnh",
+  },
+};
+
+/** Prefix of a payment reminder's subject. */
+export const REMINDER_PREFIX: Localized<string> = {
+  cs: "Upomínka",
+  en: "Payment reminder",
+  pl: "Przypomnienie o płatności",
+  sk: "Upomienka",
+  uk: "Нагадування про оплату",
+  vi: "Nhắc thanh toán",
+};
