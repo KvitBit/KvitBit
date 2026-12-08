@@ -76,7 +76,7 @@ const SCRIPT_LETTERS: Localized<string> = {
   pl: "ąćęłńóśźż",
   sk: "áäčďéíľňóôšťúýž",
   uk: "абвгдеєжзиіїйклмнопрстуфхцчшщьюя",
-  vi: "ăâđêôơưạảấầậắếềểệịọỏốồộớờợụủứừự",
+  vi: "ăâđêôơư",
 };
 
 /** Letters that betray another language left in place (Czech in sk, Russian in uk). */

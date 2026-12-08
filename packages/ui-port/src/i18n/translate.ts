@@ -65,7 +65,12 @@ const pluralRules = new Map<Locale, Intl.PluralRules | null>();
 const rulesFor = (locale: Locale): Intl.PluralRules | null => {
   let rules = pluralRules.get(locale);
   if (rules === undefined) {
-    rules = Predicate.isFunction(Intl.PluralRules) ? new Intl.PluralRules(INTL_TAG[locale]) : null;
+    // Engines without data for the tag (some Hermes builds) would apply root rules instead.
+    rules =
+      Predicate.isFunction(Intl.PluralRules) &&
+      Intl.PluralRules.supportedLocalesOf(INTL_TAG[locale]).length > 0
+        ? new Intl.PluralRules(INTL_TAG[locale])
+        : null;
     pluralRules.set(locale, rules);
   }
   return rules;

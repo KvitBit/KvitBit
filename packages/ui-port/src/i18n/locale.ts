@@ -63,10 +63,13 @@ interface WeightedTag {
 }
 
 const qualityOf = (params: ReadonlyArray<string>): number =>
-  Option.match(Arr.findFirst(Arr.map(params, Str.trim), Str.startsWith("q=")), {
-    onNone: () => 1,
-    onSome: (q) => Number.parseFloat(Str.slice(2)(q)),
-  });
+  Option.match(
+    Arr.findFirst(Arr.map(params, Fn.flow(Str.trim, Str.toLowerCase)), Str.startsWith("q=")),
+    {
+      onNone: () => 1,
+      onSome: (q) => Number.parseFloat(Str.slice(2)(q)),
+    },
+  );
 
 const weighTag = (entry: string, order: number): WeightedTag => {
   const [tag = "", ...params] = Str.split(Str.trim(entry), ";");

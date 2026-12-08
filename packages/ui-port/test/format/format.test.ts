@@ -6,7 +6,6 @@ import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-
 import {
   formatCompactMoney,
   formatDate,
@@ -22,7 +21,9 @@ import {
   moneyDisplay,
   parseIsoDate,
 } from "../../src/format";
+import { INTL_TAG } from "../../src/i18n";
 
+const AFTER_LEADING_DAY = /\D.*$/su;
 const NBSP = " ";
 const spaces = (s: string) => Fn.pipe(s, Str.replace(/[  ]/g, " "));
 
@@ -180,6 +181,28 @@ describe("dates", () => {
     expect(formatDateRange("en", "2026-11-23", "2026-11-23")).toBe("23 Nov 2026");
   });
 
+  const dayWidth = (s: string): number => Str.length(Str.replace(AFTER_LEADING_DAY, "")(s));
+
+  test("ranges assume day-month-year order and match the end date's day width", () => {
+    for (const locale of LOCALES) {
+      const parts = new Intl.DateTimeFormat(INTL_TAG[locale], {
+        day: "numeric",
+        month: locale === "en" ? "short" : "numeric",
+        year: "numeric",
+        timeZone: "UTC",
+      }).formatToParts(Date.UTC(2026, 10, 5));
+      const order = Arr.filter(
+        Arr.map(parts, (p) => p.type),
+        (type) => type !== "literal",
+      );
+      expect({ locale, order }).toEqual({ locale, order: ["day", "month", "year"] });
+      const end = formatDate({ locale, date: "2026-11-05" });
+      const range = formatDateRange(locale, "2026-11-01", "2026-11-05");
+      expect({ locale, width: dayWidth(range) }).toEqual({ locale, width: dayWidth(end) });
+    }
+    expect(formatDateRange("uk", "2026-11-01", "2026-11-05")).toBe("01–05.11.2026");
+  });
+
   test("default dates, times and ranges for every locale", () => {
     const expected: Localized<ReadonlyArray<string>> = {
       cs: [
@@ -213,7 +236,7 @@ describe("dates", () => {
       uk: [
         "23.11.2026",
         "23.11.2026, 14:05",
-        "1–30.11.2026",
+        "01–30.11.2026",
         "01.10 – 23.11.2026",
         "01.12.2025 – 31.01.2026",
       ],

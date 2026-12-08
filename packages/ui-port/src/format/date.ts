@@ -161,7 +161,21 @@ const partial = (locale: Locale, date: CalendarDate, keep: Intl.DateTimeFormatOp
   dateFormat(locale, { ...keep, timeZone: "UTC" }).format(DateTime.toEpochMillis(toUtc(date)));
 
 /**
- * Compact inclusive range, built from Intl pieces so web and Hermes agree (no `formatRange`):
+ * Day width of a range start, matching the locale's `default` date (uk pads: `01.11.2026`).
+ * Ranges drop the start's month and year, so every entry assumes day-month-year order
+ * (pinned per locale by tests): a locale that orders them otherwise needs its own layout.
+ */
+const RANGE_DAY: Localized<"numeric" | "2-digit"> = {
+  cs: "numeric",
+  en: "numeric",
+  pl: "numeric",
+  sk: "numeric",
+  uk: "2-digit",
+  vi: "numeric",
+};
+
+/**
+ * Compact inclusive range from Intl date pieces (no `formatRange`, which older Hermes lacks):
  * cs `1.–23. 11. 2026`, `1. 10. – 23. 11. 2026`, `1. 12. 2025 – 23. 1. 2026`;
  * en `1–23 Nov 2026`, `1 Oct – 23 Nov 2026`, `1 Dec 2025 – 23 Jan 2026`.
  * A single-day range prints one date.
@@ -174,7 +188,8 @@ export const formatDateRange: {
   const b = asDate(to);
   const end = formatDate({ locale, date: b });
   if (a.year !== b.year) return `${formatDate({ locale, date: a })} – ${end}`;
+  const day = byLocale(locale, RANGE_DAY);
   if (a.month !== b.month)
-    return `${partial(locale, a, { day: "numeric", month: monthFor(locale, "default") })} – ${end}`;
-  return a.day === b.day ? end : `${partial(locale, a, { day: "numeric" })}–${end}`;
+    return `${partial(locale, a, { day, month: monthFor(locale, "default") })} – ${end}`;
+  return a.day === b.day ? end : `${partial(locale, a, { day })}–${end}`;
 });
