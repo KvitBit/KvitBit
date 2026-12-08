@@ -21,6 +21,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Section,
   Text,
@@ -393,7 +394,11 @@ function ContactDocuments(
         />
       }
     >
-      <RemoteView state={props.receivables} onRetry={props.onRetryReceivables}>
+      <RemoteView
+        state={props.receivables}
+        onRetry={props.onRetryReceivables}
+        loading={<ListSkeleton rows={1} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(summary) =>
           summary === null ? null : (
             <Card density="list">
@@ -416,7 +421,11 @@ function ContactDocuments(
           )
         }
       </RemoteView>
-      <RemoteView state={props.documents} onRetry={props.onRetryDocuments}>
+      <RemoteView
+        state={props.documents}
+        onRetry={props.onRetryDocuments}
+        loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
+      >
         {(docs) =>
           docs.length === 0 ? (
             <Card>
@@ -464,7 +473,11 @@ function ContactExpenses(
   const ws = props.workspace.slug;
   return (
     <Section title={t("expenses.list.title")}>
-      <RemoteView state={props.expenses} onRetry={props.onRetryExpenses}>
+      <RemoteView
+        state={props.expenses}
+        onRetry={props.onRetryExpenses}
+        loading={<ListSkeleton rows={2} label={t("common.state.loading")} />}
+      >
         {(expenses) =>
           expenses.length === 0 ? (
             <Card>

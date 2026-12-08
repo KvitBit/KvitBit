@@ -12,6 +12,7 @@ import {
   Badge,
   Button,
   Card,
+  FormSectionSkeleton,
   ListRow,
   type Overlay,
   RemoteView,
@@ -290,7 +291,11 @@ export function TaxRegimeSection() {
   } = useTaxRegimeSettings();
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<FormSectionSkeleton fields={4} />}
+    >
       {(raw) => {
         const parsed = parseWorkspaceView(raw);
         return (

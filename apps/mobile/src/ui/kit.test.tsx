@@ -12,7 +12,7 @@ import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
-import { Badge, Card, ListRow, Loading } from "./surface";
+import { Badge, Card, ListRow } from "./surface";
 
 const within = (node: React.ReactElement) => <TestProviders>{node}</TestProviders>;
 
@@ -246,8 +246,8 @@ describe("ui kit", () => {
     expect(find(tree, "ActivityIndicator")).toBeUndefined();
   });
 
-  test("Loading renders the Push-Fuse 2:1 MarkLoader with the active optical master ink", () => {
-    const lightTree = hostTree(<Loading label="Loading" />, within);
+  test("MarkLoader renders the Push-Fuse 2:1 mark with the active optical master ink", () => {
+    const lightTree = hostTree(<MarkLoader master="light" height={36} label="Loading" />, within);
     const svg = find<{ viewBox: string; width: number; height: number }>(lightTree, "Svg");
     const lightGroup = find<{ fill?: string }>(lightTree, "G");
     expect(svg?.props.viewBox).toBe(LOADER_VIEW_BOX);

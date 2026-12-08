@@ -43,6 +43,7 @@ import {
   Button,
   Card,
   cn,
+  FormSectionSkeleton,
   LocaleSelect,
   RemoteView,
   Section,
@@ -104,7 +105,11 @@ export function BrandingSection() {
   return (
     <View className="gap-4">
       <PersonalAppearanceSection />
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<FormSectionSkeleton fields={4} label={t("common.state.loading")} />}
+      >
         {(branding) => (
           <View className="gap-4">
             {!editable && <Banner text={t("settings.readOnly")} tone="info" />}

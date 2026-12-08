@@ -12,7 +12,16 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
-import { Banner, Button, Card, EmptyState, RemoteView, Screen, Text } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  InvitationSkeleton,
+  RemoteView,
+  Screen,
+  Text,
+} from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
 import { runFeatureEffect } from "../ui-effect";
 import type { AuthClient } from "./auth-port";
@@ -51,7 +60,11 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
   const signedInEmail = session.state.status === "signed-in" ? session.state.user.email : null;
   return (
     <Screen title={i18n.t("app.name")} maxWidth="narrow">
-      <RemoteView state={invitation.state} onRetry={invitation.reload}>
+      <RemoteView
+        state={invitation.state}
+        onRetry={invitation.reload}
+        loading={<InvitationSkeleton label={i18n.t("common.state.loading")} />}
+      >
         {(peek) =>
           renderInvitation(peek, i18n, {
             rawToken: props.token,

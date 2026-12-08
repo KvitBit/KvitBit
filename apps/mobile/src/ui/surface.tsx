@@ -4,7 +4,6 @@ import * as React from "react";
 import { createContext, isValidElement, type ReactNode, useContext } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/theme-provider";
-import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { MetaLine } from "./meta-line";
@@ -227,14 +226,6 @@ export function Badge(props: { readonly label: string; readonly tone?: BadgeTone
       <Text variant="labelSmall" className={badgeTextVariants({ tone })}>
         {props.label}
       </Text>
-    </View>
-  );
-}
-
-export function Loading(props: { readonly label?: string }) {
-  return (
-    <View className="items-center justify-center gap-3 p-6">
-      <MarkLoader height={36} label={props.label} />
     </View>
   );
 }

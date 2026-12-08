@@ -21,6 +21,7 @@ import {
   Banner,
   Button,
   Card,
+  CardListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -105,7 +106,11 @@ export function NumberingSection() {
   });
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<CardListSkeleton cards={3} label={t("common.state.loading")} />}
+    >
       {(allSeries) => (
         <View className="gap-4">
           {!editable && <Banner text={t("settings.readOnly")} tone="info" />}

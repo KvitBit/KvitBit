@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import { useMemo } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Banner, RemoteView, Section, SwitchRow, Text } from "../../ui";
+import { Banner, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { NotificationTimingView } from "./notification-timing";
 import { PushDevices } from "./push-devices";
 import {
@@ -120,7 +120,11 @@ function LoadedSettings(props: {
 export function NotificationPreferences() {
   const remote = useRemote(getPreferences);
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ToggleListSkeleton rows={4} />}
+    >
       {({ prefs, push }) => {
         const channels = notificationChannels(push.enabled);
         return (

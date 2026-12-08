@@ -10,7 +10,15 @@ import {
   isRequestIntentExpired,
   requestIntentFailure,
 } from "../../runtime/request-intent";
-import { Banner, Button, Loading, type Overlay, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  Button,
+  DocumentEditorFooterSkeleton,
+  DocumentEditorSkeleton,
+  type Overlay,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { runFeatureEffect } from "../ui-effect";
@@ -61,11 +69,15 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
   }, [api, importSignal, requestOwner, templateId, workspace, writable]);
 
   return (
-    <Screen title={t("documents.editor.titleDraft")} back>
+    <Screen
+      title={t("documents.editor.titleDraft")}
+      back
+      footer={writable && failure === null ? <DocumentEditorFooterSkeleton /> : undefined}
+    >
       {!writable ? (
         <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
       ) : failure === null ? (
-        <Loading label={t("common.state.loading")} />
+        <DocumentEditorSkeleton label={t("common.state.loading")} />
       ) : (
         <>
           <Banner text={requestErrorText(failure, { local, text })} />

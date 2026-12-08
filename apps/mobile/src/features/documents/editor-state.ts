@@ -50,15 +50,35 @@ export interface EditorDraftFields {
   readonly isLocked: boolean;
 }
 
+function initialNewDraft(
+  props: DocumentEditorProps,
+  references: EditorReferences,
+): EditorDraft | null {
+  if (props.mode !== "new" || props.duplicateId !== undefined) return null;
+  const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+  const base = draftForNew({
+    kind: props.kind,
+    workspaceDefaults: references.workspaceDefaults,
+    contact: preselected,
+    bankAccounts: references.bankAccounts,
+    seriesList: references.seriesList,
+  });
+  return preselected === null && props.contactId !== undefined
+    ? { ...base, contactId: props.contactId }
+    : base;
+}
+
 export function useEditorDraft({
+  props,
   references,
   requestOwner,
 }: {
+  readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
 }) {
   const { originalDoc, setCachedTemplate } = references;
-  const [draft, setDraft] = useState<EditorDraft | null>(null);
+  const [draft, setDraft] = useState<EditorDraft | null>(() => initialNewDraft(props, references));
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
   );
@@ -164,77 +184,115 @@ export function useInitializeEditor({
   readonly setDraft: SetEditorDraft;
   readonly controls: EditorControls;
 }) {
+  const readyToInit = editorReferencesReady(references);
+  const isFreshNew = props.mode === "new" && props.duplicateId === undefined;
+  const initialBaseline = useRef<EditorDraft | null>(isFreshNew ? draft : null);
+  const newDefaultsApplied = useRef(isFreshNew && readyToInit);
+  useEffect(() => {
+    if (!readyToInit) return;
+    if (props.mode === "new" && props.duplicateId === undefined) {
+      if (newDefaultsApplied.current) return;
+      newDefaultsApplied.current = true;
+      hydrateNewDraftDefaults(props, references, initialBaseline.current, setDraft);
+      return;
+    }
+    if (draft !== null) return;
+    initializeExistingDraft({ props, references, savedDraft, setDraft, setContactPickerOpen });
+  }, [readyToInit, draft, props, references, savedDraft, setDraft, setContactPickerOpen]);
+}
+
+function hydrateNewDraftDefaults(
+  props: Extract<DocumentEditorProps, { readonly mode: "new" }>,
+  references: EditorReferences,
+  baseline: EditorDraft | null,
+  setDraft: SetEditorDraft,
+) {
+  const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+  const loaded = draftForNew({
+    kind: props.kind,
+    workspaceDefaults: references.workspaceDefaults,
+    contact: preselected,
+    bankAccounts: references.bankAccounts,
+    seriesList: references.seriesList,
+  });
+  setDraft((current) =>
+    current === null || baseline === null ? loaded : mergeLoadedDefaults(current, baseline, loaded),
+  );
+}
+
+function initializeExistingDraft({
+  props,
+  references,
+  savedDraft,
+  setDraft,
+  setContactPickerOpen,
+}: {
+  readonly props: DocumentEditorProps;
+  readonly references: EditorReferences;
+  readonly savedDraft: EditorControls["savedDraft"];
+  readonly setDraft: SetEditorDraft;
+  readonly setContactPickerOpen: EditorControls["setContactPickerOpen"];
+}) {
   const {
+    originalDoc,
     workspaceDefaults,
     bankAccounts,
     seriesList,
-    contacts,
-    originalDoc,
     cachedTemplate,
     templateContactArchived,
     sourceDocRemote,
   } = references;
-  const readyToInit = editorReferencesReady(references);
-  const importedSeed = cachedTemplate?.seed;
-  // Initialize editor state once all reference data has loaded.
-  useEffect(() => {
-    if (!readyToInit || draft !== null) return;
-    if (originalDoc !== null) {
-      const initial = draftFromDocument(originalDoc, {
+  if (originalDoc !== null) {
+    const initial = draftFromDocument(originalDoc, {
+      workspaceDefaults,
+      bankAccounts,
+      seriesList,
+      importedSeed: cachedTemplate?.seed ?? null,
+    });
+    const loaded = templateContactArchived ? { ...initial, contactId: null } : initial;
+    savedDraft.current = { draft: loaded, id: originalDoc.id, revision: originalDoc.revision };
+    setDraft(loaded);
+    if (templateContactArchived) setContactPickerOpen(true);
+    return;
+  }
+  if (
+    props.mode === "new" &&
+    props.duplicateId !== undefined &&
+    sourceDocRemote.state._tag === "Ready"
+  ) {
+    setDraft(
+      draftFromDocument(sourceDocRemote.state.value, {
         workspaceDefaults,
         bankAccounts,
         seriesList,
-        importedSeed: importedSeed ?? null,
-      });
-      const loaded = templateContactArchived ? { ...initial, contactId: null } : initial;
-      savedDraft.current = { draft: loaded, id: originalDoc.id, revision: originalDoc.revision };
-      setDraft(loaded);
-      if (templateContactArchived) setContactPickerOpen(true);
-      return;
-    }
-    if (
-      props.mode === "new" &&
-      props.duplicateId !== undefined &&
-      sourceDocRemote.state._tag === "Ready"
-    ) {
-      setDraft(
-        draftFromDocument(sourceDocRemote.state.value, {
-          workspaceDefaults,
-          bankAccounts,
-          seriesList,
-          duplicate: true,
-        }),
-      );
-      return;
-    }
-    if (props.mode === "new") {
-      const preselected = findEditorContact({ contacts, id: props.contactId });
-      setDraft(
-        draftForNew({
-          kind: props.kind,
-          workspaceDefaults,
-          contact: preselected,
-          bankAccounts,
-          seriesList,
-        }),
-      );
-    }
-  }, [
-    readyToInit,
-    draft,
-    props,
-    sourceDocRemote.state,
-    workspaceDefaults,
-    bankAccounts,
-    seriesList,
-    contacts,
-    originalDoc,
-    importedSeed,
-    savedDraft,
-    setContactPickerOpen,
-    setDraft,
-    templateContactArchived,
-  ]);
+        duplicate: true,
+      }),
+    );
+  }
+}
+
+function mergeLoadedDefaults(
+  current: EditorDraft,
+  baseline: EditorDraft,
+  loaded: EditorDraft,
+): EditorDraft {
+  return {
+    ...current,
+    contactId: current.contactId === baseline.contactId ? loaded.contactId : current.contactId,
+    currency: current.currency === baseline.currency ? loaded.currency : current.currency,
+    dueOn: current.dueOn === baseline.dueOn ? loaded.dueOn : current.dueOn,
+    language: current.language === baseline.language ? loaded.language : current.language,
+    seriesId: current.seriesId === baseline.seriesId ? loaded.seriesId : current.seriesId,
+    bankAccountId:
+      current.bankAccountId === baseline.bankAccountId
+        ? loaded.bankAccountId
+        : current.bankAccountId,
+    paymentMethod:
+      current.paymentMethod === baseline.paymentMethod
+        ? loaded.paymentMethod
+        : current.paymentMethod,
+    note: current.note === baseline.note ? loaded.note : current.note,
+  };
 }
 
 export function useEditorLineActions({

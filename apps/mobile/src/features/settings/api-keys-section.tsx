@@ -25,6 +25,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -444,7 +445,11 @@ function ApiKeyList({
   readonly onRevoke: (key: ApiKeyView) => void;
 }) {
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+    >
       {(keys) =>
         keys.length === 0 ? (
           <EmptyState

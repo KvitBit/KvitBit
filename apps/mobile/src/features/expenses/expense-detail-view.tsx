@@ -15,6 +15,7 @@ import {
   Card,
   IconButton,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -243,7 +244,11 @@ function ExpensePayments({
       }
     >
       {writable && props.showPaymentForm && <ExpensePaymentForm detail={detail} {...props} />}
-      <RemoteView state={paymentsRemote.state} onRetry={paymentsRemote.reload}>
+      <RemoteView
+        state={paymentsRemote.state}
+        onRetry={paymentsRemote.reload}
+        loading={<ListSkeleton rows={2} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(rawPayments) => (
           <ExpensePaymentHistory
             rawPayments={rawPayments}

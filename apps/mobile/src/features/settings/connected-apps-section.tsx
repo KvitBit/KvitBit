@@ -17,6 +17,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   Text,
@@ -52,7 +53,11 @@ export function ConnectedAppsSection() {
         {t("settings.connectedApps.intro")}
       </Text>
 
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(apps) => (
           <ConnectedAppsList
             apps={apps}

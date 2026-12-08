@@ -6,7 +6,17 @@ import { CreditCard, Trash2 } from "lucide-react-native";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
-import { Badge, Banner, Button, Card, EmptyState, ListRow, RemoteView, Section } from "../../ui";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  ListRow,
+  ListSkeleton,
+  RemoteView,
+  Section,
+} from "../../ui";
 import { type PaymentRecordView, parsePaymentView } from "./codecs";
 import type { RemovingPayment } from "./detail-actions";
 import type { DetailRemotes } from "./detail-remotes";
@@ -49,7 +59,11 @@ export function DetailPayments({ doc, paymentsRemote, ...props }: PaymentsProps)
       {doc.kind === "proforma" && doc.status === "issued" && doc.settlement === "unpaid" && (
         <Banner tone="info" text={t("documents.settlement.notPaidYet")} />
       )}
-      <RemoteView state={paymentsRemote.state} onRetry={paymentsRemote.reload}>
+      <RemoteView
+        state={paymentsRemote.state}
+        onRetry={paymentsRemote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(rawPayments) => <PaymentList {...props} rawPayments={rawPayments} />}
       </RemoteView>
     </Section>

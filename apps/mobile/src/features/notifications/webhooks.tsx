@@ -23,6 +23,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   SwitchRow,
@@ -227,7 +228,11 @@ const loadWebhooks = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
 export function WebhooksPanel(props: { readonly workspaceId: WorkspaceId }) {
   const remote = useRemote(useMemo(() => loadWebhooks(props.workspaceId), [props.workspaceId]));
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ListSkeleton rows={3} showLeading={false} />}
+    >
       {(value) => <LoadedWebhooks workspaceId={props.workspaceId} loaded={value.webhooks} />}
     </RemoteView>
   );
