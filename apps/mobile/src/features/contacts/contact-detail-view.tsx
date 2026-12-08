@@ -11,7 +11,7 @@ import {
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import { Archive, FilePlus2, FileText, Pencil, Receipt, RefreshCw } from "lucide-react-native";
+import { FilePlus2, FileText, Receipt, RefreshCw } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -58,9 +58,6 @@ interface ContactDetailViewProps {
   readonly onRetryReceivables: () => void;
   readonly expenses: Remote<ReadonlyArray<ContactExpense>>;
   readonly onRetryExpenses: () => void;
-  readonly onEdit: () => void;
-  readonly onArchive: () => void;
-  readonly archiving: boolean;
   readonly onRefreshAres: () => void;
   readonly refreshingAres: boolean;
   readonly aresDiff: Pick<RegistryPreview, "result" | "items"> | null;
@@ -97,7 +94,6 @@ export function ContactDetailView(props: ContactDetailViewProps) {
       <ContactBillingDefaults defaults={contact.defaults} />
       <ContactDocuments {...props} />
       <ContactExpenses {...props} />
-      {editable && <ContactManagementActions {...props} />}
     </View>
   );
 }
@@ -516,28 +512,5 @@ function ContactExpenses(
         }
       </RemoteView>
     </Section>
-  );
-}
-
-function ContactManagementActions(
-  props: Pick<ContactDetailViewProps, "onEdit" | "archiving" | "onArchive">,
-) {
-  const { t } = useI18n();
-  return (
-    <View className="mt-1 flex-row flex-wrap gap-2">
-      <Button
-        kind="outlined"
-        icon={Pencil}
-        label={t("common.action.edit")}
-        onPress={props.onEdit}
-      />
-      <Button
-        kind="danger"
-        icon={Archive}
-        label={t("common.action.archive")}
-        busy={props.archiving}
-        onPress={props.onArchive}
-      />
-    </View>
   );
 }

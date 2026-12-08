@@ -3,9 +3,10 @@ import { normalizeIco } from "@kvitbit/ui-port/format";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
+import { Archive, Pencil } from "lucide-react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
-import { EmptyState, RemoteView, Screen } from "../../ui";
+import { EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
 import { useContactDetailData } from "./contact-detail-data";
@@ -96,10 +97,12 @@ function WorkspaceContactDetail({
       </Screen>
     );
   }
+  const { archiving, onArchive, ...registry } = requests.detail;
   return (
     <ExistingContactScreen
       data={data}
-      detail={{ workspace, ...requests.detail }}
+      archive={{ archiving, onArchive }}
+      detail={{ workspace, ...registry }}
       draft={draft}
       editor={editor}
     />
@@ -149,18 +152,55 @@ function NewContactEditor({
 
 interface ExistingContactProps {
   readonly data: ContactData;
-  readonly detail: Pick<ContactDetailViewProps, "workspace"> & ContactRequests["detail"];
+  readonly archive: Pick<ContactRequests["detail"], "archiving" | "onArchive">;
+  readonly detail: Pick<ContactDetailViewProps, "workspace"> &
+    Omit<ContactRequests["detail"], "archiving" | "onArchive">;
   readonly draft: ContactDraft;
   readonly editor: EditorProps;
 }
 
+export function ContactDetailActions({
+  archiving,
+  onEdit,
+  onArchive,
+}: {
+  readonly archiving: boolean;
+  readonly onEdit: () => void;
+  readonly onArchive: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      <IconButton icon={Pencil} label={t("common.action.edit")} onPress={onEdit} />
+      <IconButton
+        icon={Archive}
+        label={t("common.action.archive")}
+        disabled={archiving}
+        onPress={onArchive}
+      />
+    </>
+  );
+}
+
 function ExistingContactScreen(props: ExistingContactProps) {
   const { t } = useI18n();
-  const { contactRemote, documentsRemote, receivablesRemote, expensesRemote, record } = props.data;
+  const { contactRemote, documentsRemote, receivablesRemote, expensesRemote, record, editable } =
+    props.data;
+  const editing =
+    props.draft.mode === "edit" && editable && props.draft.form.editingRevision !== null;
   return (
     <Screen
       title={record?.name ?? t("contacts.editor.title")}
       back
+      actions={
+        record !== null && editable && !editing ? (
+          <ContactDetailActions
+            archiving={props.archive.archiving}
+            onEdit={() => props.draft.edit(record)}
+            onArchive={props.archive.onArchive}
+          />
+        ) : null
+      }
       onRefresh={() => {
         contactRemote.reload();
         documentsRemote.reload();
@@ -170,7 +210,7 @@ function ExistingContactScreen(props: ExistingContactProps) {
       refreshing={contactRemote.state._tag === "Loading"}
     >
       <RemoteView state={contactRemote.state} onRetry={contactRemote.reload}>
-        {(contact) => <ExistingContactContent {...props} contact={contact} />}
+        {(contact) => <ExistingContactContent {...props} contact={contact} editing={editing} />}
       </RemoteView>
     </Screen>
   );
@@ -178,14 +218,18 @@ function ExistingContactScreen(props: ExistingContactProps) {
 
 function ExistingContactContent({
   contact,
+  editing,
   data,
   detail,
   draft,
   editor,
-}: ExistingContactProps & { readonly contact: ContactRecord | null }) {
+}: ExistingContactProps & {
+  readonly contact: ContactRecord | null;
+  readonly editing: boolean;
+}) {
   const { t } = useI18n();
   if (contact === null) return <EmptyState title={t("error.notFound")} />;
-  if (draft.mode === "edit" && data.editable && draft.form.editingRevision !== null) {
+  if (editing) {
     return <ContactEditorView {...editor} isNew={false} onCancel={() => draft.cancel(contact)} />;
   }
   return (
@@ -206,7 +250,6 @@ function ExistingContactContent({
         onRetryReceivables={data.receivablesRemote.reload}
         expenses={data.expensesRemote.state}
         onRetryExpenses={data.expensesRemote.reload}
-        onEdit={() => draft.edit(contact)}
         onNavigate={(route) => navigate(route)}
       />
     </>

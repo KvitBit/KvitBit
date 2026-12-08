@@ -54,9 +54,8 @@ mock.module("expo-router", () => expoRouterStandIn());
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
-const { ContactDetailScreen, ContactDetailView, ContactEditorView } = await import(
-  "./contact-detail-screen"
-);
+const { ContactDetailActions, ContactDetailScreen, ContactDetailView, ContactEditorView } =
+  await import("./contact-detail-screen");
 const { ContactsListContent, ContactsListScreen } = await import("./contacts-list-screen");
 
 const workspace: WorkspaceSummary = {
@@ -592,9 +591,6 @@ describe("ContactDetailView & ContactEditorView", () => {
           ),
         )}
         onRetryExpenses={() => undefined}
-        onEdit={() => undefined}
-        onArchive={() => undefined}
-        archiving={false}
         onRefreshAres={() => undefined}
         refreshingAres={false}
         aresDiff={{
@@ -622,6 +618,7 @@ describe("ContactDetailView & ContactEditorView", () => {
     expect(text).toContain("Nová ulice 12");
     expect(text).toContain("terminated");
     expect(text).toContain("Expenses");
+    expect(text).not.toContain("Archive");
     const expenseRow = Option.getOrUndefined(
       Arr.findFirst(findAll<{ onPress?: () => void }>(tree, "Pressable"), (node) =>
         Str.includes("SUP-2026-10")(allText(node)),
@@ -657,9 +654,6 @@ describe("ContactDetailView & ContactEditorView", () => {
           onRetryReceivables={noop}
           expenses={RemoteOps.ready([])}
           onRetryExpenses={noop}
-          onEdit={noop}
-          onArchive={noop}
-          archiving={false}
           onRefreshAres={noop}
           refreshingAres={false}
           aresDiff={{
@@ -733,6 +727,47 @@ describe("ContactDetailView & ContactEditorView", () => {
     );
     reloadBtn?.props.onPress?.();
     expect(reloaded).toBe(1);
+  });
+
+  test("header actions expose Edit and Archive icon buttons and disable Archive while archiving", () => {
+    let edited = 0;
+    let archived = 0;
+    const ready = hostTree(
+      <ContactDetailActions
+        archiving={false}
+        onEdit={() => edited++}
+        onArchive={() => archived++}
+      />,
+      within,
+    );
+    const buttons = findAll<{
+      accessibilityLabel?: string;
+      disabled?: boolean;
+      onPress?: () => void;
+    }>(ready, "Pressable");
+    const editBtn = Option.getOrThrow(
+      Arr.findFirst(buttons, (p) => p.props.accessibilityLabel === "Edit"),
+    );
+    const archiveBtn = Option.getOrThrow(
+      Arr.findFirst(buttons, (p) => p.props.accessibilityLabel === "Archive"),
+    );
+    expect(archiveBtn.props.disabled).toBe(false);
+    editBtn.props.onPress?.();
+    archiveBtn.props.onPress?.();
+    expect(edited).toBe(1);
+    expect(archived).toBe(1);
+
+    const busy = hostTree(
+      <ContactDetailActions archiving onEdit={() => undefined} onArchive={() => undefined} />,
+      within,
+    );
+    const busyArchive = Option.getOrThrow(
+      Arr.findFirst(
+        findAll<{ accessibilityLabel?: string; disabled?: boolean }>(busy, "Pressable"),
+        (p) => p.props.accessibilityLabel === "Archive",
+      ),
+    );
+    expect(busyArchive.props.disabled).toBe(true);
   });
 });
 
