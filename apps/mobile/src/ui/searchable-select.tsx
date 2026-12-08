@@ -6,6 +6,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../i18n/i18n-provider";
@@ -13,6 +14,7 @@ import { useTheme } from "../theme/theme-provider";
 import { Button } from "./button";
 import type { Choice } from "./controls";
 import { TextField } from "./field";
+import { Icon } from "./icon";
 import { fieldBoxVariants } from "./styles";
 import { EmptyState, ListRow } from "./surface";
 import { Text } from "./text";
@@ -26,6 +28,8 @@ export interface SearchableSelectProps<T extends string> {
   readonly searchPlaceholder?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly testID?: string | undefined;
+  /** Keeps the label for screen readers and the picker title but not above the field. */
+  readonly hideLabel?: boolean | undefined;
   /** Shows the filter field. Short lists such as languages turn it off. */
   readonly searchable?: boolean | undefined;
   /**
@@ -76,9 +80,7 @@ function SelectTrigger(props: {
         >
           {props.currentLabel}
         </Text>
-        <Text variant="labelMedium" color="onSurfaceVariant">
-          {props.open ? "▴" : "▾"}
-        </Text>
+        <Icon icon={props.open ? ChevronUp : ChevronDown} size={18} />
       </View>
     </Pressable>
   );
@@ -225,9 +227,11 @@ export function SearchableSelectView<T extends string>(props: SearchableSelectVi
   );
   return (
     <View className="gap-1">
-      <Text variant="labelMedium" color="onSurfaceVariant">
-        {props.label}
-      </Text>
+      {props.hideLabel !== true && (
+        <Text variant="labelMedium" color="onSurfaceVariant">
+          {props.label}
+        </Text>
+      )}
       <SelectTrigger
         label={props.label}
         currentLabel={current?.label ?? props.placeholder ?? ""}
@@ -239,7 +243,7 @@ export function SearchableSelectView<T extends string>(props: SearchableSelectVi
       {props.inline === true ? (
         props.open && (
           <View
-            className="gap-2 bg-surface-container-high p-2"
+            className="gap-2 border border-outline-variant bg-surface-container-lowest p-2"
             style={{ borderRadius: theme.shape.control }}
           >
             {panel(false)}

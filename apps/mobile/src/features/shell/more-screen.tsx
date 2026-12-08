@@ -307,6 +307,7 @@ export function MoreScreen() {
             value={locale}
             onChange={setLocale}
             testID="more-language"
+            hideLabel
           />
         </Card>
       </Section>

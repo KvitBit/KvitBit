@@ -9,6 +9,8 @@ export interface LocaleSelectProps extends LocaleValueProps {
   readonly placeholder?: string | undefined;
   readonly disabled?: boolean | undefined;
   readonly testID?: string | undefined;
+  /** Keeps the label for screen readers only, e.g. under a section already titled "Language". */
+  readonly hideLabel?: boolean | undefined;
   /** Lists the languages under the field; set it inside another Modal (see `SearchableSelect`). */
   readonly inline?: boolean | undefined;
 }
@@ -28,6 +30,7 @@ export function LocaleSelect(props: LocaleSelectProps) {
       disabled={props.disabled}
       testID={props.testID}
       inline={props.inline}
+      hideLabel={props.hideLabel}
       searchable={false}
     />
   );
