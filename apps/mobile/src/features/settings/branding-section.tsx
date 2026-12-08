@@ -31,6 +31,7 @@ import * as Str from "effect/String";
 import { Check, Trash2, Upload } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { localeChoices } from "../../i18n/locale-choices";
 import type { RemoteHandle } from "../../runtime/api-client-runtime";
@@ -357,6 +358,25 @@ function updateBranding(
   );
 }
 
+const brandingImageCopy = {
+  tooLarge: {
+    cs: "Obrázek je příliš velký (max. 2 MB).",
+    en: "Image is too large (max 2 MB).",
+    pl: "Obraz jest za duży (maks. 2 MB).",
+    sk: "Obrázok je príliš veľký (max. 2 MB).",
+    uk: "Зображення завелике (макс. 2 МБ).",
+    vi: "Hình ảnh quá lớn (tối đa 2 MB).",
+  },
+  pickerUnavailable: {
+    cs: "Výběr obrázku není dostupný.",
+    en: "Image picker is unavailable.",
+    pl: "Wybór obrazu jest niedostępny.",
+    sk: "Výber obrázka nie je dostupný.",
+    uk: "Вибір зображення недоступний.",
+    vi: "Không thể chọn hình ảnh.",
+  },
+} satisfies Readonly<Record<string, LocalCopy>>;
+
 function useBrandingImages(
   workspaceId: WorkspaceId,
   editable: boolean,
@@ -377,24 +397,10 @@ function useBrandingImages(
     if (picked._tag === "Invalid") {
       overlay.toast(
         picked.reason === "size"
-          ? local({
-              cs: "Obrázek je příliš velký (max. 2 MB).",
-              en: "Image is too large (max 2 MB).",
-              pl: "Obraz jest za duży (maks. 2 MB).",
-              sk: "Obrázok je príliš veľký (max. 2 MB).",
-              uk: "Зображення завелике (макс. 2 МБ).",
-              vi: "Hình ảnh quá lớn (tối đa 2 MB).",
-            })
+          ? local(brandingImageCopy.tooLarge)
           : picked.reason === "type"
             ? t("settings.branding.uploadHint")
-            : local({
-                cs: "Výběr obrázku není dostupný.",
-                en: "Image picker is unavailable.",
-                pl: "Wybór obrazu jest niedostępny.",
-                sk: "Výber obrázka nie je dostupný.",
-                uk: "Вибір зображення недоступний.",
-                vi: "Không thể chọn hình ảnh.",
-              }),
+            : local(brandingImageCopy.pickerUnavailable),
       );
       return;
     }

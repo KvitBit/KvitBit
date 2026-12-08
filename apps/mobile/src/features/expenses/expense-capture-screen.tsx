@@ -13,7 +13,7 @@ import {
 } from "lucide-react-native";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import type { I18n } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -342,6 +342,25 @@ const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
   );
 });
 
+const discardCaptureCopy = {
+  title: {
+    cs: "Odstranit místní kopie?",
+    en: "Discard local copies?",
+    pl: "Usunąć kopie lokalne?",
+    sk: "Odstrániť lokálne kópie?",
+    uk: "Видалити локальні копії?",
+    vi: "Xóa các bản sao cục bộ?",
+  },
+  body: {
+    cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
+    en: "The queued receipts will be removed from this device.",
+    pl: "Paragony w kolejce zostaną usunięte z tego urządzenia.",
+    sk: "Účtenky v poradí sa z tohto zariadenia odstránia.",
+    uk: "Чеки в черзі буде видалено з цього пристрою.",
+    vi: "Các biên lai đang chờ sẽ bị xóa khỏi thiết bị này.",
+  },
+} satisfies Readonly<Record<string, LocalCopy>>;
+
 const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
   const {
     access,
@@ -355,22 +374,8 @@ const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: C
   if (!access.canWrite() || job === undefined || busy.current) return;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
-      title: local({
-        cs: "Odstranit místní kopie?",
-        en: "Discard local copies?",
-        pl: "Usunąć kopie lokalne?",
-        sk: "Odstrániť lokálne kópie?",
-        uk: "Видалити локальні копії?",
-        vi: "Xóa các bản sao cục bộ?",
-      }),
-      body: local({
-        cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
-        en: "The queued receipts will be removed from this device.",
-        pl: "Paragony w kolejce zostaną usunięte z tego urządzenia.",
-        sk: "Účtenky v poradí sa z tohto zariadenia odstránia.",
-        uk: "Чеки в черзі буде видалено з цього пристрою.",
-        vi: "Các biên lai đang chờ sẽ bị xóa khỏi thiết bị này.",
-      }),
+      title: local(discardCaptureCopy.title),
+      body: local(discardCaptureCopy.body),
       confirmLabel: t("common.action.discard"),
       cancelLabel: t("common.action.cancel"),
       destructive: true,

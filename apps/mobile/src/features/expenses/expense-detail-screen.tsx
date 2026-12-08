@@ -19,7 +19,7 @@ import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { Edit3, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { I18n } from "../../i18n/i18n-context";
+import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
@@ -677,6 +677,25 @@ const submitExpensePayment = Effect.fn("ExpenseDetail.submitPayment")(function* 
   overlay.toast(t("common.toast.saved"));
 });
 
+const removePaymentCopy = {
+  title: {
+    cs: "Odebrat platbu?",
+    en: "Remove payment?",
+    pl: "Usunąć płatność?",
+    sk: "Odobrať platbu?",
+    uk: "Видалити платіж?",
+    vi: "Xóa khoản thanh toán?",
+  },
+  defaultReason: {
+    cs: "Odebráno z mobilní aplikace",
+    en: "Removed from mobile app",
+    pl: "Usunięto w aplikacji mobilnej",
+    sk: "Odobrané v mobilnej aplikácii",
+    uk: "Видалено в мобільному застосунку",
+    vi: "Đã xóa trên ứng dụng di động",
+  },
+} satisfies Readonly<Record<string, LocalCopy>>;
+
 function useRemoveExpensePayment(
   context: ExpenseMutationContext,
   paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
@@ -699,14 +718,7 @@ function useRemoveExpensePayment(
           if (!writable) return;
           const confirmed = yield* fromMobilePromise(() =>
             overlay.confirm({
-              title: local({
-                cs: "Odebrat platbu?",
-                en: "Remove payment?",
-                pl: "Usunąć płatność?",
-                sk: "Odobrať platbu?",
-                uk: "Видалити платіж?",
-                vi: "Xóa khoản thanh toán?",
-              }),
+              title: local(removePaymentCopy.title),
               body: t("common.confirm.reasonLabel"),
               confirmLabel: t("common.action.remove"),
               cancelLabel: t("common.action.cancel"),
@@ -716,14 +728,7 @@ function useRemoveExpensePayment(
           if (!confirmed) return;
           const reason =
             Str.trim(removeReason) === ""
-              ? local({
-                  cs: "Odebráno z mobilní aplikace",
-                  en: "Removed from mobile app",
-                  pl: "Usunięto w aplikacji mobilnej",
-                  sk: "Odobrané v mobilnej aplikácii",
-                  uk: "Видалено в мобільному застосунку",
-                  vi: "Đã xóa trên ứng dụng di động",
-                })
+              ? local(removePaymentCopy.defaultReason)
               : Str.trim(removeReason);
           const res = yield* fromMobilePromise(() =>
             api.run((client) =>
