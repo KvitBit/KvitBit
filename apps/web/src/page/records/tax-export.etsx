@@ -4,6 +4,7 @@
  * Core computes every figure and check; this panel only collects the query and renders the view.
  */
 import { UiSchema, View } from "@effect/ui";
+import { TaxExportXmlBytes } from "@kvitbit/api-contract";
 import {
   IncomeExpenseMode,
   IsoDate,
@@ -661,9 +662,6 @@ export const update: {
     } satisfies MessageHandlers<Message, PageReturn<Model, Message>>),
 );
 
-/** The server's content type for the EPO XML (`TaxExportXmlBytes`). */
-const TAX_EXPORT_XML = "application/xml; charset=utf-8";
-
 /**
  * POSTs the settings through the typed client (the earlier EPO files ride in the body, so the
  * store's same-origin `site` refuses it) and saves the XML under the name the preview reported.
@@ -689,7 +687,11 @@ const downloadCommand = (input: {
         ),
       ).pipe(
         Effect.flatMap((bytes) =>
-          saveBytes({ bytes, filename: input.filename, contentType: TAX_EXPORT_XML }),
+          saveBytes({
+            bytes,
+            filename: input.filename,
+            contentType: TaxExportXmlBytes.contentType,
+          }),
         ),
       ),
       (): Message => Message.CompletedDownload(),

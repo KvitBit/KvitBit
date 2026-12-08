@@ -395,4 +395,22 @@ describe("tax export corrective filings", () => {
       previousFilings: ["<Pisemnost>B</Pisemnost>", "<Pisemnost>D1</Pisemnost>"],
     });
   });
+
+  test("a refused download reports the failure and keeps the panel usable", async () => {
+    const loaded = run([
+      ...filledIn("DPHDP3", "D"),
+      M.SubmittedPreview(),
+      M.LoadedPreview({ seq: 1, result: VIEW }),
+    ]);
+    const download = TaxExport.update(loaded, M.RequestedDownload(), ctx);
+    expect(download.model.downloading).toBe(true);
+    const failed = await runCommand({
+      commands: download.commands,
+      fetch: () => new Response("boom", { status: 500 }),
+    });
+    expect(failed._tag).toBe("FailedDownload");
+    const after = run([failed], download.model);
+    expect(after.downloading).toBe(false);
+    expect(after.downloadError).not.toBeNull();
+  });
 });
