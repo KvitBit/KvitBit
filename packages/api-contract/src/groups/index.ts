@@ -12,4 +12,5 @@ export {
 export * from "./notifications";
 export * from "./public";
 export * from "./records";
+export * from "./taxProfile";
 export * from "./workspace";

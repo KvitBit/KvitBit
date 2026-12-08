@@ -30,6 +30,7 @@ import {
   ReportsGroup,
   TemplatesGroup,
 } from "./groups/records";
+import { TaxProfileGroup } from "./groups/taxProfile";
 import {
   ApiKeysGroup,
   BrandingGroup,
@@ -93,7 +94,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
   .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
   .add(PaymentsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
-  .add(AddressBooksGroup)
+  .add(AddressBooksGroup, TaxProfileGroup)
   .prefix(API_PREFIX)
   .middleware(SchemaErrors)
   // Register the response hook before any middleware can fail the request.

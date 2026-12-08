@@ -279,6 +279,18 @@ export const TaxSummaryLine = Schema.Struct({
 });
 export type TaxSummaryLine = typeof TaxSummaryLine.Type;
 
+/**
+ * DPFDP7 only: whether the Workspace's Tax Profile fed the return, and the filing defaults it
+ * holds (a client may preselect them; omitted query options already fall back to them).
+ */
+export const TaxExportProfileUse = Schema.Struct({
+  applied: Schema.Boolean,
+  officeCode: Schema.optional(TaxOfficeCode),
+  workplaceCode: Schema.optional(Schema.String),
+  expenseMode: Schema.optional(IncomeExpenseMode),
+});
+export type TaxExportProfileUse = typeof TaxExportProfileUse.Type;
+
 export const TaxExportView = Schema.Struct({
   form: TaxForm,
   period: Schema.Struct({
@@ -294,6 +306,7 @@ export const TaxExportView = Schema.Struct({
   warnings: Schema.Array(TaxExportWarning),
   /** True when a warning has severity `error`; the file download then fails Invalid. */
   blocked: Schema.Boolean,
+  taxProfile: Schema.optional(TaxExportProfileUse),
 });
 export type TaxExportView = typeof TaxExportView.Type;
 
