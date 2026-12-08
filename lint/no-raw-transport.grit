@@ -8,7 +8,7 @@ pattern banned_global_member() {
   r"^\[?[\x22'\x60]?(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource)[\x22'\x60]?\]?$"
 }
 
-pattern banned_navigator_member() { r"^\[?[\x22'\x60]?(?:locks|storage)[\x22'\x60]?\]?$" }
+pattern banned_navigator_member() { r"^\[?[\x22'\x60]?(?:locks|storage|sendBeacon)[\x22'\x60]?\]?$" }
 
 pattern global_object_name() {
   r"^\[?[\x22'\x60]?(?:globalThis|window|self|top|parent|frames|navigator)[\x22'\x60]?\]?$"

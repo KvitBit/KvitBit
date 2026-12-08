@@ -805,6 +805,11 @@ const localFirstGuardCases = [
     rules: ["no-raw-transport"],
   },
   {
+    file: "apps/web/src/ui/navigator-beacon-invalid.ts",
+    source: 'export const beacon = () => navigator.sendBeacon("/api/v1/x", "");',
+    rules: ["no-raw-transport"],
+  },
+  {
     file: "apps/web/src/ui/navigator-alias-invalid.ts",
     source: "const { storage } = navigator;\nexport const quota = () => storage;",
     rules: ["no-raw-transport"],

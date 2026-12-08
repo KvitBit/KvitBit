@@ -1053,7 +1053,7 @@ const unwrapExpression = (expression: ts.Expression): ts.Expression =>
     : expression;
 
 const globalObjects = new Set(["globalThis", "window", "self", "top", "parent", "frames"]);
-const navigatorMembers = new Set(["locks", "storage"]);
+const navigatorMembers = new Set(["locks", "storage", "sendBeacon"]);
 const requestBuilders = new Set(["get", "post", "put", "patch", "del", "delete", "make"]);
 
 const bindingNames = (name: ts.BindingName): ReadonlyArray<string> =>

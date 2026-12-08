@@ -52,7 +52,7 @@ globals (`fetch`, `XMLHttpRequest`, `indexedDB`, `caches`, `localStorage`,
 `sessionStorage`, `BroadcastChannel`, `WebSocket`, `EventSource`), the same
 names through `globalThis`, `window`, `self`, `top`, `parent` or `frames` and
 chains of them, aliases and destructuring of those objects, `navigator.locks`,
-`navigator.storage`, and `HttpClientRequest` builders. Effect constructors give
+`navigator.storage`, `navigator.sendBeacon`, and `HttpClientRequest` builders. Effect constructors give
 no exemption for these. Names bound in an enclosing scope, declaration names and
 type positions are not references to the globals.
 
