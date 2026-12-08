@@ -577,6 +577,58 @@ describe("Auth page (Screen 02)", () => {
       expect(model.model.submitting).toBe(false);
       expect(model.model.submitFailure).toBeNull();
       expect(model.model.localError).toBeNull();
+      expect(model.model.botProof._tag).toBe("Solving");
+      expect(model.commands?.length).toBeGreaterThan(0);
+    },
+  );
+
+  test.each(["password", "magic_link"] as const)(
+    "cancelling passkey sign-in restarts bot proof so %s sign-in still submits",
+    (method) => {
+      const route: Auth.Route = { _tag: "SignIn" };
+      const ctx = ctxFor({ route, locale: "en", session: anonymous });
+      let state = Auth.init(route, ctx).model;
+      if (method !== "password") {
+        state = Auth.update(state, Auth.Message.SelectedSignInMethod({ method }), ctx).model;
+      }
+      state = Auth.update(
+        state,
+        Auth.Message.ChangedEmail({ value: "jane@example.com" }),
+        ctx,
+      ).model;
+      if (method === "password") {
+        state = Auth.update(
+          state,
+          Auth.Message.ChangedPassword({ value: "correct-horse-battery" }),
+          ctx,
+        ).model;
+      }
+      const started = Auth.update(state, Auth.Message.ClickedPasskeySignIn(), ctx);
+      const cancelled = Auth.update(
+        started.model,
+        Auth.Message.CancelledPasskeySignIn({ seq: started.model.submitSeq }),
+        ctx,
+      );
+      expect(cancelled.model.botProof).toEqual({
+        _tag: "Solving",
+        seq: cancelled.model.botSeq,
+      });
+      expect(cancelled.commands?.length).toBeGreaterThan(0);
+
+      const solved = Auth.update(
+        cancelled.model,
+        Auth.Message.GotBotProof({
+          seq: cancelled.model.botSeq,
+          status: "solved",
+          header: "proof-after-cancel",
+          reason: null,
+        }),
+        ctx,
+      );
+      const submitted = Auth.update(solved.model, Auth.Message.SubmittedSignIn(), ctx);
+      expect(submitted.model.localError).toBeNull();
+      expect(submitted.model.submitting).toBe(true);
+      expect(submitted.commands?.length).toBeGreaterThan(0);
     },
   );
 
