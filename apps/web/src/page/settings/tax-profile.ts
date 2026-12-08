@@ -17,6 +17,8 @@ import * as Remote from "../../app/remote";
 import { canEditSettings, Message, type Model, type SettingsSection } from "./state";
 import {
   type ChildDraft,
+  type ChildYearDraft,
+  childYearOf,
   draftOf,
   hintsOf,
   initialTaxProfile,
@@ -86,14 +88,23 @@ const editYear = (state: TaxProfileState, edit: (year: YearDraft) => YearDraft):
 
 const addChild = (state: TaxProfileState): Result => {
   const children = state.draft.children;
-  const order = children.length >= 2 ? 3 : children.length === 1 ? 2 : 1;
   const child: ChildDraft = {
     id: nextChildId(children),
-    order,
     person: { firstName: "", lastName: "", title: "", birthDate: "", birthNumber: "" },
   };
   return withDraft(state, { ...state.draft, children: [...children, child] });
 };
+
+/** Edits the child's entry for the shown year; its first edit creates the entry. */
+const editChildYear = (
+  state: TaxProfileState,
+  id: string,
+  edit: (entry: ChildYearDraft) => ChildYearDraft,
+): Result =>
+  editYear(state, (year) => ({
+    ...year,
+    children: { ...year.children, [id]: edit(childYearOf(state.draft.children, year, id)) },
+  }));
 
 /** Drops the child and its months in every year, so no year names an unknown child. */
 const removeChild = (state: TaxProfileState, id: string): Result =>
@@ -110,7 +121,7 @@ const draftHandlers = (state: TaxProfileState) =>
   ({
     ChangedField: ({ field, value }) =>
       withDraft(state, { ...state.draft, fields: { ...state.draft.fields, [field]: value } }),
-    ChangedDisability: ({ disability }) => withDraft(state, { ...state.draft, disability }),
+    ChangedDisability: ({ disability }) => editYear(state, (year) => ({ ...year, disability })),
     ToggledSpouse: ({ enabled }) => withDraft(state, { ...state.draft, hasSpouse: enabled }),
     ChangedSpouse: ({ field, value }) =>
       withDraft(state, { ...state.draft, spouse: { ...state.draft.spouse, [field]: value } }),
@@ -118,7 +129,8 @@ const draftHandlers = (state: TaxProfileState) =>
     RemovedChild: ({ id }) => removeChild(state, id),
     ChangedChild: ({ id, field, value }) =>
       editChild(state, id, (child) => ({ ...child, person: { ...child.person, [field]: value } })),
-    ChangedChildOrder: ({ id, order }) => editChild(state, id, (child) => ({ ...child, order })),
+    ChangedChildOrder: ({ id, order }) =>
+      editChildYear(state, id, (entry) => ({ ...entry, order })),
     SelectedYear: ({ year }) =>
       Str.isNonEmpty(year) ? { model: { ...state, year } } : { model: state },
     ChangedYear: ({ field, value }) =>
@@ -126,13 +138,7 @@ const draftHandlers = (state: TaxProfileState) =>
     ToggledMortgagePre2021: ({ value }) =>
       editYear(state, (year) => ({ ...year, mortgagePre2021: value })),
     ChangedChildMonths: ({ id, field, value }) =>
-      editYear(state, (year) => ({
-        ...year,
-        children: {
-          ...year.children,
-          [id]: { months: "", ztppMonths: "", ...year.children[id], [field]: value },
-        },
-      })),
+      editChildYear(state, id, (entry) => ({ ...entry, [field]: value })),
   }) satisfies Partial<Handlers>;
 
 // --- Load and save ------------------------------------------------------------------------------

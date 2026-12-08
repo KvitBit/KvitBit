@@ -1,13 +1,14 @@
 /**
  * What the Workspace's Tax Profile adds to DPFDP7 for one tax year, under ZDP as in force for
  * 2024 and 2025: §15 deductions (ř. 46-51), §35ba credits (ř. 65a-68), the §35c child benefit
- * (ř. 72 and one `VetaA` per child) and advances paid (ř. 84-86). Whole CZK throughout; a
- * month-based credit is 1/12 of the yearly amount per month.
+ * (ř. 72 and one `VetaA` per child with an entry for the year) and advances paid (ř. 84-86).
+ * Whole CZK throughout; a month-based credit is 1/12 of the yearly amount per month.
  */
 import type {
   TaxAdvances,
   TaxChild,
   TaxChildOrder,
+  TaxChildYear,
   TaxDeductions,
   TaxExportWarning,
   TaxProfile,
@@ -15,6 +16,8 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Option from "effect/Option";
+import * as EffectRecord from "effect/Record";
 import { HUNDRED, ZERO } from "../../../engines/decimal";
 import { czk } from "../compute";
 import { roundWholeDown } from "./xml";
@@ -223,20 +226,20 @@ const spouseCredits = (profile: TaxProfile, facts: TaxProfileYear) => {
   };
 };
 
-const invalidityCredits = (profile: TaxProfile, facts: TaxProfileYear) => {
+const invalidityCredits = (facts: TaxProfileYear) => {
   const count = months(facts.disabilityMonths);
   return {
     invalidity:
-      profile.disability === "degree_1_2" ? monthsCredit(MONTHLY.invalidity, count) : NO_CREDIT,
+      facts.disability === "degree_1_2" ? monthsCredit(MONTHLY.invalidity, count) : NO_CREDIT,
     invalidity3:
-      profile.disability === "degree_3" ? monthsCredit(MONTHLY.invalidity3, count) : NO_CREDIT,
+      facts.disability === "degree_3" ? monthsCredit(MONTHLY.invalidity3, count) : NO_CREDIT,
   };
 };
 
 const creditsOf = (profile: TaxProfile, facts: TaxProfileYear): DpfoCredits => {
   const rows = {
     ...spouseCredits(profile, facts),
-    ...invalidityCredits(profile, facts),
+    ...invalidityCredits(facts),
     ztpp: monthsCredit(MONTHLY.ztpp, months(facts.ztppMonths)),
   };
   const amounts = [rows.spouse, rows.spouseZtpp, rows.invalidity, rows.invalidity3, rows.ztpp];
@@ -245,9 +248,12 @@ const creditsOf = (profile: TaxProfile, facts: TaxProfileYear): DpfoCredits => {
 
 // Children -------------------------------------------------------------------------------------
 
-/** One `VetaA`: a child and its months in its order's columns. */
+/** One `VetaA`: a child with an entry for the year, and its months in its order's columns. */
 export interface ChildClaim {
   readonly child: TaxChild;
+  readonly order: TaxChildOrder;
+  /** Months claimed; 0 for a dependent child without the benefit, still listed. */
+  readonly months: number;
   /** Months without ZTP/P (`vyzdite_pocmes*`) and with it (`vyzdite_ztpp*`). */
   readonly plainMonths: number;
   readonly ztppMonths: number;
@@ -262,21 +268,27 @@ export interface ChildBenefit {
 
 const NO_CHILDREN: ChildBenefit = { claims: [], total: ZERO };
 
-const childClaim = (child: TaxChild, facts: TaxProfileYear): ChildClaim | null => {
-  const claimed = facts.children?.[child.id];
-  const all = months(claimed?.months);
-  if (all === 0) return null;
-  const withCard = Math.min(all, months(claimed?.ztppMonths));
-  const monthly = CHILD_MONTHLY[child.order];
+const childClaim = (child: TaxChild, entry: TaxChildYear): ChildClaim => {
+  const all = months(entry.months);
+  const withCard = Math.min(all, months(entry.ztppMonths));
+  const monthly = CHILD_MONTHLY[entry.order];
   const amount = whole(monthly * (all - withCard) + 2 * monthly * withCard);
-  return { child, plainMonths: all - withCard, ztppMonths: withCard, amount };
+  return {
+    child,
+    order: entry.order,
+    months: all,
+    plainMonths: all - withCard,
+    ztppMonths: withCard,
+    amount,
+  };
 };
 
+/** A child is listed only with an entry for the year; the entry's order sets the benefit. */
 const childBenefitOf = (profile: TaxProfile, facts: TaxProfileYear): ChildBenefit => {
-  const claims = EffectArray.filter(
-    EffectArray.map(profile.children ?? [], (child) => childClaim(child, facts)),
-    (claim): claim is ChildClaim => claim !== null,
-  );
+  const claims = EffectArray.flatMap(profile.children ?? [], (child) => {
+    const entry = Option.getOrUndefined(EffectRecord.get(facts.children ?? {}, child.id));
+    return entry === undefined ? [] : [childClaim(child, entry)];
+  });
   return { claims, total: sum(EffectArray.map(claims, (c) => c.amount)) };
 };
 
@@ -362,7 +374,7 @@ const attachmentWarnings = (
     [positive(d.dip), "PP_INPR"],
     [positive(d.longTermCare), "PP_PECE"],
     [positive(relief.advances.employer), "PP_POTPRIJ"],
-    [relief.children.claims.length > 0, "PP_POTDAZV"],
+    [positive(relief.children.total), "PP_POTDAZV"],
   ];
   const codes = EffectArray.flatMap(needed, ([claimed, code]) => (claimed ? [code] : []));
   return codes.length === 0
@@ -376,12 +388,9 @@ const attachmentWarnings = (
       ];
 };
 
-// Family or disability facts without the year's months claim nothing; say so.
+// Family facts without the year's entry claim nothing; say so.
 const yearMissing = (profile: TaxProfile, facts: TaxProfileYear | undefined) =>
-  facts === undefined &&
-  (profile.spouse !== undefined ||
-    (profile.children ?? []).length > 0 ||
-    (profile.disability ?? "none") !== "none");
+  facts === undefined && (profile.spouse !== undefined || (profile.children ?? []).length > 0);
 
 /** The profile's relief for a year; NO_RELIEF without a profile. */
 export const dpfoRelief = (input: ReliefInput): DpfoRelief => {

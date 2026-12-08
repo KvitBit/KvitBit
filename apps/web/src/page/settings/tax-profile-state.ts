@@ -22,7 +22,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -80,22 +80,28 @@ export type ChildMonthsField = typeof ChildMonthsField.Type;
 
 const PersonDraft = Schema.Record(PersonField, Schema.String);
 export type PersonDraft = typeof PersonDraft.Type;
-const ChildMonthsDraft = Schema.Record(ChildMonthsField, Schema.String);
-type ChildMonthsDraft = typeof ChildMonthsDraft.Type;
 
-const ChildDraft = Schema.Struct({ id: Schema.String, order: TaxChildOrder, person: PersonDraft });
+const ChildDraft = Schema.Struct({ id: Schema.String, person: PersonDraft });
 export type ChildDraft = typeof ChildDraft.Type;
+
+/** A child's entry for one tax year; created with a default order on the first edit. */
+const ChildYearDraft = Schema.Struct({
+  order: TaxChildOrder,
+  months: Schema.String,
+  ztppMonths: Schema.String,
+});
+export type ChildYearDraft = typeof ChildYearDraft.Type;
 
 const YearDraft = Schema.Struct({
   values: Schema.Record(YearField, Schema.String),
+  disability: TaxDisability,
   mortgagePre2021: Schema.Boolean,
-  children: Schema.Record(Schema.String, ChildMonthsDraft),
+  children: Schema.Record(Schema.String, ChildYearDraft),
 });
 export type YearDraft = typeof YearDraft.Type;
 
 const TaxProfileDraft = Schema.Struct({
   fields: Schema.Record(ProfileField, Schema.String),
-  disability: TaxDisability,
   hasSpouse: Schema.Boolean,
   spouse: PersonDraft,
   children: Schema.Array(ChildDraft),
@@ -155,6 +161,7 @@ const yearDraftOf = (year: TaxProfileYear): YearDraft => {
   const d = year.deductions;
   const a = year.advances;
   return {
+    disability: year.disability ?? "none",
     values: {
       activityMonths: text(year.activityMonths),
       spouseMonths: text(year.spouseMonths),
@@ -174,6 +181,7 @@ const yearDraftOf = (year: TaxProfileYear): YearDraft => {
     },
     mortgagePre2021: d?.mortgagePre2021 === true,
     children: Rec.map(year.children ?? {}, (child) => ({
+      order: child.order,
       months: text(child.months),
       ztppMonths: text(child.ztppMonths),
     })),
@@ -195,12 +203,10 @@ const fieldsOf = (profile: TaxProfile | null): TaxProfileDraft["fields"] => ({
 
 export const draftOf = (profile: TaxProfile | null): TaxProfileDraft => ({
   fields: fieldsOf(profile),
-  disability: profile?.disability ?? "none",
   hasSpouse: profile?.spouse !== undefined,
   spouse: personDraftOf(profile?.spouse),
   children: Arr.map(profile?.children ?? [], (child: TaxChild) => ({
     id: child.id,
-    order: child.order,
     person: personDraftOf(child),
   })),
   years: Rec.map(profile?.years ?? {}, yearDraftOf),
@@ -235,6 +241,29 @@ export const yearsOf: {
 
 export const yearDraft = (state: TaxProfileState): YearDraft =>
   state.draft.years[state.year] ?? emptyYear();
+
+/** The order a child gets in a year it has no entry for: first, second, then third and later. */
+export const defaultOrderOf = (index: number): TaxChildOrder =>
+  index === 0 ? 1 : index === 1 ? 2 : 3;
+
+/** The child's entry for the year, or the default one: its order from its place in the children. */
+export const childYearOf: {
+  (children: ReadonlyArray<ChildDraft>, year: YearDraft): (id: string) => ChildYearDraft;
+  (children: ReadonlyArray<ChildDraft>, year: YearDraft, id: string): ChildYearDraft;
+} = Fn.dual(
+  3,
+  (children: ReadonlyArray<ChildDraft>, year: YearDraft, id: string): ChildYearDraft =>
+    Option.getOrElse(Rec.get(year.children, id), () => ({
+      order: defaultOrderOf(
+        Option.getOrElse(
+          Arr.findFirstIndex(children, (child) => child.id === id),
+          () => children.length,
+        ),
+      ),
+      months: "",
+      ztppMonths: "",
+    })),
+);
 
 /** The first free `child-<n>` id, unique within the profile. */
 export const nextChildId = (children: ReadonlyArray<ChildDraft>): string => {
@@ -278,8 +307,13 @@ const personPayload = (person: PersonDraft) =>
     birthNumber: compact(person.birthNumber),
   });
 
-const childMonthsPayload = (months: ChildMonthsDraft) =>
-  nonEmpty(definedOnly({ months: whole(months.months), ztppMonths: whole(months.ztppMonths) }));
+/** A child's entry for the year; left out until its months are typed (Save hints `required`). */
+const childYearPayload = (entry: ChildYearDraft) => {
+  const months = whole(entry.months);
+  return months === undefined
+    ? undefined
+    : definedOnly({ order: entry.order, months, ztppMonths: whole(entry.ztppMonths) });
+};
 
 const pick = <K extends YearField>(year: YearDraft, keys: ReadonlyArray<K>) =>
   definedOnly(Rec.fromEntries(Arr.map(keys, (key) => [key, whole(year.values[key])] as const)));
@@ -290,16 +324,17 @@ const yearPayload = (draft: TaxProfileDraft, year: YearDraft) => {
   const children = definedOnly(
     Rec.map(
       Rec.filter(year.children, (_, id) => ids.has(id)),
-      childMonthsPayload,
+      childYearPayload,
     ),
   );
+  const disabled = year.disability === "none";
   return nonEmpty(
     definedOnly({
       activityMonths: whole(year.values.activityMonths),
       spouseMonths: spouse ? whole(year.values.spouseMonths) : undefined,
       spouseZtppMonths: spouse ? whole(year.values.spouseZtppMonths) : undefined,
-      disabilityMonths:
-        draft.disability === "none" ? undefined : whole(year.values.disabilityMonths),
+      disability: disabled ? undefined : year.disability,
+      disabilityMonths: disabled ? undefined : whole(year.values.disabilityMonths),
       ztppMonths: whole(year.values.ztppMonths),
       children: nonEmpty(children),
       deductions: nonEmpty(
@@ -321,12 +356,10 @@ export const candidateOf = (draft: TaxProfileDraft) =>
       trimmed,
     ),
     birthNumber: compact(draft.fields.birthNumber),
-    disability: draft.disability === "none" ? undefined : draft.disability,
     spouse: draft.hasSpouse ? personPayload(draft.spouse) : undefined,
     children: Arr.isReadonlyArrayNonEmpty(draft.children)
       ? Arr.map(draft.children, (child) => ({
           id: child.id,
-          order: child.order,
           ...personPayload(child.person),
         }))
       : undefined,
@@ -347,7 +380,8 @@ export type HintKey =
   | "futureDate"
   | "months"
   | "czk"
-  | "ztppAboveMonths";
+  | "ztppAboveMonths"
+  | "orderMonthsAbove";
 
 export interface Hint {
   readonly path: string;
@@ -399,6 +433,8 @@ const rangeHint = (
   return value === undefined || (value >= min && value <= max) ? [] : [{ path, hint }];
 };
 
+/** §35c(1): the months of the first, and of the second, children in a year. */
+const ORDER_MONTHS_CAP = 12;
 const MONTHS = [0, 12] as const;
 const SOME_MONTHS = [1, 12] as const;
 const CZK = [0, 99_999_999_999] as const;
@@ -409,17 +445,41 @@ const aboveHint = (path: string, part: string, total: string): ReadonlyArray<Hin
   return ztpp > (whole(total) ?? 0) ? [{ path, hint: "ztppAboveMonths" }] : [];
 };
 
-const childYearHints = (base: string, year: YearDraft, id: string): ReadonlyArray<Hint> => {
-  const months = year.children[id];
-  if (months === undefined) return [];
+/** An entry exists once the child's order or months were edited, so its months are required. */
+const childYearHints = (base: string, entry: ChildYearDraft | undefined, id: string) => {
+  if (entry === undefined) return [];
   const path = `${base}.children.${id}`;
   return [
-    ...(trimmed(months.months) === undefined && trimmed(months.ztppMonths) !== undefined
+    ...(trimmed(entry.months) === undefined
       ? [{ path: `${path}.months`, hint: "required" as const }]
-      : rangeHint(`${path}.months`, months.months, MONTHS, "months")),
-    ...rangeHint(`${path}.ztppMonths`, months.ztppMonths, MONTHS, "months"),
-    ...aboveHint(`${path}.ztppMonths`, months.ztppMonths, months.months),
+      : rangeHint(`${path}.months`, entry.months, MONTHS, "months")),
+    ...rangeHint(`${path}.ztppMonths`, entry.ztppMonths, MONTHS, "months"),
+    ...aboveHint(`${path}.ztppMonths`, entry.ztppMonths, entry.months),
   ];
+};
+
+/**
+ * §35c(1): the first children's months, and the second children's, add up to at most 12 each.
+ * Named in the order of the children, as the server names them.
+ */
+const orderCapHints = (
+  base: string,
+  draft: TaxProfileDraft,
+  year: YearDraft,
+): ReadonlyArray<Hint> => {
+  const totals = new Map<TaxChildOrder, number>();
+  return Arr.flatMap(draft.children, (child): ReadonlyArray<Hint> => {
+    const entry = Option.getOrUndefined(Rec.get(year.children, child.id));
+    const held = entry === undefined ? undefined : whole(entry.months);
+    if (entry === undefined || held === undefined || Number.isNaN(held) || entry.order === 3) {
+      return [];
+    }
+    const running = (totals.get(entry.order) ?? 0) + held;
+    totals.set(entry.order, running);
+    return running > ORDER_MONTHS_CAP
+      ? [{ path: `${base}.children.${child.id}.months`, hint: "orderMonthsAbove" }]
+      : [];
+  });
 };
 
 const yearHints = (draft: TaxProfileDraft, key: string, year: YearDraft): ReadonlyArray<Hint> => {
@@ -434,11 +494,14 @@ const yearHints = (draft: TaxProfileDraft, key: string, year: YearDraft): Readon
           ...aboveHint(`${base}.spouseZtppMonths`, v.spouseZtppMonths, v.spouseMonths),
         ]
       : []),
-    ...(draft.disability === "none"
+    ...(year.disability === "none"
       ? []
       : rangeHint(`${base}.disabilityMonths`, v.disabilityMonths, MONTHS, "months")),
     ...rangeHint(`${base}.ztppMonths`, v.ztppMonths, MONTHS, "months"),
-    ...Arr.flatMap(draft.children, (child) => childYearHints(base, year, child.id)),
+    ...Arr.flatMap(draft.children, (child) =>
+      childYearHints(base, Option.getOrUndefined(Rec.get(year.children, child.id)), child.id),
+    ),
+    ...orderCapHints(base, draft, year),
     ...Arr.flatMap(DEDUCTION_FIELDS, (field) =>
       field === "mortgageMonths"
         ? rangeHint(`${base}.deductions.${field}`, v[field], SOME_MONTHS, "months")

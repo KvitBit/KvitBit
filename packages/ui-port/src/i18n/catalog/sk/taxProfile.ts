@@ -14,14 +14,15 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Daňovník a predvolené údaje pre podanie",
   "settings.taxProfile.taxpayer.intro":
-    "Ak meno nevyplníte, použije sa meno vašej firmy. Predvolené údaje sa predvyplnia v exporte pre finančný úrad.",
+    "Ak meno nevyplníte, použije sa meno vašej firmy. Predvolené územné pracovisko a režim výdavkov sa predvyplnia v exporte; finančný úrad v ňom vyberiete vy.",
   "settings.taxProfile.field.firstName": "Meno",
   "settings.taxProfile.field.lastName": "Priezvisko",
   "settings.taxProfile.field.title": "Titul",
   "settings.taxProfile.field.birthDate": "Dátum narodenia",
   "settings.taxProfile.field.birthNumber": "Rodné číslo",
   "settings.taxProfile.field.birthNumberHint": "9 alebo 10 číslic; lomka je nepovinná.",
-  "settings.taxProfile.field.office": "Predvolený finančný úrad",
+  "settings.taxProfile.field.birthDateHint": "Len ak rodné číslo nebolo pridelené.",
+  "settings.taxProfile.field.office": "Finančný úrad",
   "settings.taxProfile.field.workplace": "Predvolené územné pracovisko",
   "settings.taxProfile.field.workplaceHint": "4 číslice, napr. 2001.",
   "settings.taxProfile.field.expenseMode": "Predvolený spôsob uplatnenia výdavkov",
@@ -35,12 +36,11 @@ export const taxProfile = {
   "settings.taxProfile.spouse.legend": "Manželka/manžel",
   "settings.taxProfile.children.legend": "Deti",
   "settings.taxProfile.children.hint":
-    "Vyživované deti v spoločnej domácnosti. Poradie určuje výšku daňového zvýhodnenia na dieťa: prvé, druhé, tretie a ďalšie.",
+    "Vyživované deti v spoločnej domácnosti. Poradie a počet mesiacov zadávate za každé zdaňovacie obdobie nižšie.",
   "settings.taxProfile.children.empty": "Nie sú pridané žiadne deti.",
   "settings.taxProfile.children.add": "Pridať dieťa",
   "settings.taxProfile.children.remove": "Odobrať dieťa",
   "settings.taxProfile.children.heading": "Dieťa {number}",
-  "settings.taxProfile.children.order": "Poradie",
   "settings.taxProfile.children.order1": "Prvé dieťa",
   "settings.taxProfile.children.order2": "Druhé dieťa",
   "settings.taxProfile.children.order3": "Tretie a ďalšie dieťa",
@@ -64,13 +64,14 @@ export const taxProfile = {
   "settings.taxProfile.year.disabilityMonths": "Počet mesiacov invalidného dôchodku",
   "settings.taxProfile.year.ztppMonths": "Počet mesiacov, keď ste mali preukaz ZTP/P",
   "settings.taxProfile.year.childMonths": "{name}: mesiacov v spoločnej domácnosti",
+  "settings.taxProfile.year.childOrder": "{name}: poradie",
   "settings.taxProfile.year.childZtppMonths": "{name}: z toho mesiacov so ZTP/P",
   "settings.taxProfile.year.unnamedChild": "Dieťa {number}",
 
   "settings.taxProfile.deductions.legend": "Nezdaniteľné časti základu dane (§ 15)",
   "settings.taxProfile.deductions.giftsCzk": "Dary (CZK)",
   "settings.taxProfile.deductions.giftsHint":
-    "Dajú sa odpočítať, ak dary dosiahnu aspoň 2 % základu dane alebo 1 000 CZK; najviac 30 % základu dane.",
+    "Dajú sa odpočítať, ak dary dosiahnu viac než 2 % základu dane alebo aspoň 1 000 CZK; najviac 30 % základu dane.",
   "settings.taxProfile.deductions.mortgageInterestCzk": "Úroky z úveru na bývanie (CZK)",
   "settings.taxProfile.deductions.mortgageMonths": "Počet mesiacov platenia úrokov",
   "settings.taxProfile.deductions.mortgagePre2021": "Bývanie obstarané pred rokom 2021",
@@ -90,9 +91,12 @@ export const taxProfile = {
 
   "settings.taxProfile.hint.invalid": "Skontrolujte formát.",
   "settings.taxProfile.hint.required": "Povinný údaj.",
-  "settings.taxProfile.hint.birthNeeded": "Zadajte dátum narodenia alebo rodné číslo.",
+  "settings.taxProfile.hint.birthNeeded":
+    "Zadajte rodné číslo, a ak nebolo pridelené, dátum narodenia.",
   "settings.taxProfile.hint.futureDate": "Dátum nesmie byť v budúcnosti.",
   "settings.taxProfile.hint.months": "Zadajte celý počet mesiacov, najviac 12.",
   "settings.taxProfile.hint.czk": "Zadajte celé koruny.",
   "settings.taxProfile.hint.ztppAboveMonths": "Nesmie prekročiť počet mesiacov vyššie.",
+  "settings.taxProfile.hint.orderMonthsAbove":
+    "Deti rovnakého poradia majú spolu viac než 12 mesiacov.",
 } as const satisfies LocaleSection<"sk", typeof en>;

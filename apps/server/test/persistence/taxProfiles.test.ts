@@ -13,17 +13,21 @@ const second = "2026-12-02T11:30:00.250Z";
 const profile: TaxProfile = {
   firstName: "Jana",
   lastName: "Nováková",
-  disability: "degree_3",
   children: [
     {
       id: "c1",
-      order: 1,
       firstName: "Petr",
       lastName: "Novák",
       birthDate: IsoDate.make("2019-04-01"),
     },
   ],
-  years: { "2025": { children: { c1: { months: 12 } }, deductions: { pensionCzk: 24_000 } } },
+  years: {
+    "2025": {
+      disability: "degree_3",
+      children: { c1: { order: 1, months: 12 } },
+      deductions: { pensionCzk: 24_000 },
+    },
+  },
 };
 
 const repoFor = <A, E>(

@@ -14,14 +14,15 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Poplatník a výchozí údaje pro podání",
   "settings.taxProfile.taxpayer.intro":
-    "Když jméno nevyplníte, použije se jméno vaší firmy. Výchozí údaje se předvyplní v exportu pro finanční úřad.",
+    "Když jméno nevyplníte, použije se jméno vaší firmy. Výchozí územní pracoviště a režim výdajů se předvyplní v exportu; finanční úřad v něm vyberete vy.",
   "settings.taxProfile.field.firstName": "Jméno",
   "settings.taxProfile.field.lastName": "Příjmení",
   "settings.taxProfile.field.title": "Titul",
   "settings.taxProfile.field.birthDate": "Datum narození",
   "settings.taxProfile.field.birthNumber": "Rodné číslo",
   "settings.taxProfile.field.birthNumberHint": "9 nebo 10 číslic; lomítko je nepovinné.",
-  "settings.taxProfile.field.office": "Výchozí finanční úřad",
+  "settings.taxProfile.field.birthDateHint": "Jen pokud rodné číslo nebylo přiděleno.",
+  "settings.taxProfile.field.office": "Finanční úřad",
   "settings.taxProfile.field.workplace": "Výchozí územní pracoviště",
   "settings.taxProfile.field.workplaceHint": "4 číslice, např. 2001.",
   "settings.taxProfile.field.expenseMode": "Výchozí způsob uplatnění výdajů",
@@ -35,12 +36,11 @@ export const taxProfile = {
   "settings.taxProfile.spouse.legend": "Manželka/manžel",
   "settings.taxProfile.children.legend": "Děti",
   "settings.taxProfile.children.hint":
-    "Vyživované děti ve společné domácnosti. Pořadí určuje výši daňového zvýhodnění na dítě: první, druhé, třetí a další.",
+    "Vyživované děti ve společné domácnosti. Pořadí a počet měsíců zadáváte za každé zdaňovací období níže.",
   "settings.taxProfile.children.empty": "Žádné děti nejsou přidány.",
   "settings.taxProfile.children.add": "Přidat dítě",
   "settings.taxProfile.children.remove": "Odebrat dítě",
   "settings.taxProfile.children.heading": "Dítě {number}",
-  "settings.taxProfile.children.order": "Pořadí",
   "settings.taxProfile.children.order1": "První dítě",
   "settings.taxProfile.children.order2": "Druhé dítě",
   "settings.taxProfile.children.order3": "Třetí a další dítě",
@@ -64,13 +64,14 @@ export const taxProfile = {
   "settings.taxProfile.year.disabilityMonths": "Počet měsíců invalidního důchodu",
   "settings.taxProfile.year.ztppMonths": "Počet měsíců, kdy jste byli držitelem průkazu ZTP/P",
   "settings.taxProfile.year.childMonths": "{name}: měsíců ve společné domácnosti",
+  "settings.taxProfile.year.childOrder": "{name}: pořadí",
   "settings.taxProfile.year.childZtppMonths": "{name}: z toho měsíců se ZTP/P",
   "settings.taxProfile.year.unnamedChild": "Dítě {number}",
 
   "settings.taxProfile.deductions.legend": "Nezdanitelné části základu daně (§ 15)",
   "settings.taxProfile.deductions.giftsCzk": "Dary (Kč)",
   "settings.taxProfile.deductions.giftsHint":
-    "Lze odečíst, pokud dary dosáhnou alespoň 2 % základu daně nebo 1 000 Kč; nejvýše 30 % základu daně.",
+    "Lze odečíst, pokud dary dosáhnou více než 2 % základu daně nebo alespoň 1 000 Kč; nejvýše 30 % základu daně.",
   "settings.taxProfile.deductions.mortgageInterestCzk": "Úroky z úvěru na bydlení (Kč)",
   "settings.taxProfile.deductions.mortgageMonths": "Počet měsíců placení úroků",
   "settings.taxProfile.deductions.mortgagePre2021": "Bydlení pořízené před rokem 2021",
@@ -90,9 +91,12 @@ export const taxProfile = {
 
   "settings.taxProfile.hint.invalid": "Zkontrolujte formát.",
   "settings.taxProfile.hint.required": "Povinný údaj.",
-  "settings.taxProfile.hint.birthNeeded": "Zadejte datum narození nebo rodné číslo.",
+  "settings.taxProfile.hint.birthNeeded":
+    "Zadejte rodné číslo, a pokud nebylo přiděleno, datum narození.",
   "settings.taxProfile.hint.futureDate": "Datum nesmí být v budoucnosti.",
   "settings.taxProfile.hint.months": "Zadejte celý počet měsíců, nejvýše 12.",
   "settings.taxProfile.hint.czk": "Zadejte celé koruny.",
   "settings.taxProfile.hint.ztppAboveMonths": "Nesmí překročit počet měsíců výše.",
+  "settings.taxProfile.hint.orderMonthsAbove":
+    "Děti se stejným pořadím mají dohromady více než 12 měsíců.",
 } as const satisfies LocaleSection<"cs", typeof en>;

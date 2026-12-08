@@ -12,6 +12,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 
 type Path = ReadonlyArray<string | number>;
@@ -21,9 +22,13 @@ export type TaxProfileRule =
   | "birth_date_in_future"
   | "child_id_duplicate"
   | "child_unknown"
+  | "child_order_months_exceed"
   | "ztpp_months_exceed_months"
   | "spouse_required"
   | "disability_required";
+
+/** §35c(1): the months of all first children, and of all second children, in a year. */
+const ORDER_MONTHS_CAP = 12;
 
 const issue = (path: Path, rule: TaxProfileRule): Issue => ({
   path: [...path],
@@ -74,6 +79,28 @@ const childMonthIssues = (
     ];
   });
 
+/**
+ * The first and second children's months add up to at most 12 each in a year. Each child whose
+ * running total goes over the cap is named, in the order of `children`; third and later are
+ * uncapped. Looks entries up by own key, so an id such as `constructor` has no entry by default.
+ */
+const orderCapIssues = (
+  year: string,
+  facts: TaxProfileYear,
+  children: ReadonlyArray<TaxChild>,
+): ReadonlyArray<Issue> => {
+  const totals = new Map<number, number>();
+  return EffectArray.flatMap(children, (child) => {
+    const entry = Option.getOrUndefined(EffectRecord.get(facts.children ?? {}, child.id));
+    if (entry === undefined || entry.order === 3) return [];
+    const running = (totals.get(entry.order) ?? 0) + entry.months;
+    totals.set(entry.order, running);
+    return running > ORDER_MONTHS_CAP
+      ? [issue(["years", year, "children", child.id, "months"], "child_order_months_exceed")]
+      : [];
+  });
+};
+
 const yearIssues = (
   profile: TaxProfile,
   year: string,
@@ -82,14 +109,17 @@ const yearIssues = (
 ): ReadonlyArray<Issue> => {
   const path = ["years", year];
   const spouseMonths = facts.spouseMonths ?? 0;
-  const issues = [...childMonthIssues(year, facts.children ?? {}, childIds)];
+  const issues = [
+    ...childMonthIssues(year, facts.children ?? {}, childIds),
+    ...orderCapIssues(year, facts, profile.children ?? []),
+  ];
   if ((facts.spouseZtppMonths ?? 0) > spouseMonths) {
     issues.push(issue([...path, "spouseZtppMonths"], "ztpp_months_exceed_months"));
   }
   if (spouseMonths > 0 && profile.spouse === undefined) {
     issues.push(issue([...path, "spouseMonths"], "spouse_required"));
   }
-  if ((facts.disabilityMonths ?? 0) > 0 && (profile.disability ?? "none") === "none") {
+  if ((facts.disabilityMonths ?? 0) > 0 && (facts.disability ?? "none") === "none") {
     issues.push(issue([...path, "disabilityMonths"], "disability_required"));
   }
   return issues;
