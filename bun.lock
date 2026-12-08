@@ -19,7 +19,7 @@
         "altcha-lib": "2.10.0",
         "crapload": "github:totalolage/crapload",
         "effect": "4.2.0",
-        "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher",
+        "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher#9e7f3378e6993ec1069c494ab2692ba4ff1e4ea8",
         "jsqr": "1.4.0",
         "knip": "6.48.0",
         "pg": "8.23.1",
@@ -1578,7 +1578,7 @@
 
     "isexe": ["isexe@2.0.0", "", {}, "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw=="],
 
-    "issue-pool-dispatcher": ["issue-pool-dispatcher@github:totalolage/issue-pool-dispatcher#950db19", { "dependencies": { "@effect/platform-bun": "4.2.0", "effect": "4.2.0" }, "bin": { "issue-pool": "./bin/issue-pool.ts" } }, "totalolage-issue-pool-dispatcher-950db19", "sha512-B3qRBvwzSJBqXjxQhE44YXEsxph/H9lydXQC09HgFacCUYuaXUHewWGEP/l69pd9LQCdvtMMdSqqDJQEjpeYSg=="],
+    "issue-pool-dispatcher": ["issue-pool-dispatcher@github:totalolage/issue-pool-dispatcher#9e7f337", { "bin": { "issue-pool": "./bin/issue-pool.ts" } }, "totalolage-issue-pool-dispatcher-9e7f337", "sha512-9qA5FRPo1vvNTNmWwuASK7CpAdvMPvyZDk7eZHY6qYMkSttGLozP4mCGVd5bLJy7hghYmv2pRyGkbmKF44+5Qg=="],
 
     "jest-get-type": ["jest-get-type@29.6.3", "", {}, "sha512-zrteXnqYxfQh7l5FHyL38jL39di8H8rHoecLH3JNxH3BwOrBsNeabdap5e0I23lD4HHI8W5VFBZqG4Eaq5LNcw=="],
 

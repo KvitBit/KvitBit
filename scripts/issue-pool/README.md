@@ -1,61 +1,41 @@
 # Kvitbit issue pool
 
-The user timer runs a dispatcher pass every five minutes. Open issues with
+`issue-pool.config.ts` defines the pool, and `issue-pool-dispatcher` runs it as
+three T3 Code workflows: `kvitbit-issue-pool-intake`, `-approval` and
+`-worker`. The intake runs every five minutes. Open issues with
 `visual-feedback`, `alert`, `dependency-upgrade`, or `planned` can get an
-implementation worker. `approval-needed` takes precedence and starts a decision worker. It records
-the classification and reason on the issue. Design and product choices that
-agents can settle go to the T3 Council. The dispatcher checks the Council
-speaker's T3 lineage, completed member tasks, and final reply for the current
-approval event. It records the verdict and task ID on the issue before it adds
-`planned` and removes `approval-needed`. The implementation worker follows
-the recorded decision.
-The dispatcher uses `pool:claimed` to mark issues it has picked up.
+implementation worker, `dependency-security` issues first. `approval-needed`
+takes precedence and starts a decision agent. The pool marks issues it has
+picked up with `pool:claimed`.
 
-For work that needs Filip, the decision worker leaves a brief in T3 and the
-dispatcher adds `awaiting-approval`. Filip answers in that thread. When he
-approves, the worker ends its reply with `ISSUE_POOL_HUMAN_APPROVED` and the
-decision. The dispatcher accepts it only after a message Filip typed
-(`createdBy: "user"`) that follows the brief. Briefs and retries arrive as
-`agent`. It then posts the decision on the issue, adds `planned`, and removes
-both approval labels. If a finished worker leaves no usable handoff, the
-dispatcher retries in the same T3 thread up to twice. It then parks the
-issue and points Filip at the thread.
+The decision agent submits a typed verdict. Design and product choices that
+agents can settle go to the T3 Council. The pool records a Council consensus on
+the issue, adds `planned`, and removes `approval-needed`. Anything else becomes
+a T3 question for Filip (approve, reject or defer) on the Workflows page or in
+`t3 workflow questions --kind approval`. The implementation worker follows the
+recorded decision. To ask again after a decision, remove and re-add
+`approval-needed`.
 
-Every worker brief ends by asking the worker to schedule a pool pass 60
-seconds out with `systemd-run`. The dispatcher skips threads with an active
-run, so a pass started inside the turn would see nothing. The five-minute
-timer remains the fallback.
+Workers and decision agents share two agent places. Each admission also needs
+8192 MiB of `MemAvailable`, a one-minute load below 75% of the available CPUs,
+and 30720 MiB free on the T3 volume, which leaves room for interactive work
+and worker dev servers on the 12-CPU, 27-GiB host.
 
-`bunx issue-pool approve EVENT_ID --apply --state ...` remains for operators. It authorizes a parked
-event without a thread reply and uses the service's state file and lock.
-Configuration lives in `issue-pool.config.ts` and runs via `issue-pool-dispatcher`.
-If someone removes the approval label before a verified handoff, re-add
-`approval-needed` to queue a fresh decision.
+## Install
 
-T3 records the actual provider, the prompt and the task lineage. It does
-not attest to the original role selector. Workers also share the host's
-GitHub identity. The dispatcher can reject label-only release and a verdict
-copied into a worker reply. A worker with access to the underlying host state
-or role inputs shares the dispatcher's trust boundary.
+From the checkout T3 Code should run the pool from:
 
-The service serializes passes with its state-directory lock. Use the same
-lock for manual apply passes. The dispatcher counts earlier runs, including
-queued Council delegates and their members, before each admission. A launch
-reservation with no matching T3 worker appears in the pass output and journal.
-After ten minutes the pool sends Filip a T3 notice. It can reclaim one
-reserved slot if the local branch is absent and the notice was delivered. It keeps the reservation so it can adopt a late worker without
-starting the same issue twice. A late start can temporarily occupy the
-reclaimed slot as well as a slot granted to another issue.
+```sh
+bunx issue-pool workflow install
+```
 
-Each apply admission logs its outcome to the systemd journal. Deferred
-issues remain eligible for a later pass.
+It loads the generated workflow under plain Node before it writes
+`~/.t3/workflows/kvitbit-issue-pool.ts`. That file imports this checkout's
+`issue-pool.config.ts` and `node_modules/issue-pool-dispatcher/dist/index.js`,
+and T3 does not reload imported modules: restart the T3 Code server after
+changing the config or upgrading the package. Before an upgrade that changes
+the workflow version, answer or cancel the pool's waiting and paused runs
+(`t3 workflow list`, `t3 workflow cancel <run>`).
 
-The CLI defaults leave room for interactive work and worker dev servers on
-the 12-CPU, 27-GiB dispatcher host.
-
-| Flag | Default |
-| --- | --- |
-| `--max-workers` | 2 workers |
-| `--min-memory-mib` | 8192 MiB of Linux `MemAvailable` |
-| `--max-load-per-cpu-percent` | One-minute load below 75% of available CPUs |
-| `--min-disk-mib` | 30720 MiB free on the T3 worktree volume |
+`gh` reads the GitHub App credentials from
+`/home/dev/.config/issue-pool/issue-pool.env`.
