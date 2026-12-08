@@ -98,6 +98,8 @@ export interface ListRowProps {
   readonly trailingSub?: string;
   readonly leading?: IconComponent;
   readonly badge?: ReactNode;
+  /** An inline control (a row button) at the trailing edge; it keeps its width and never wraps. */
+  readonly action?: ReactNode;
   readonly onPress?: () => void;
   readonly chevron?: boolean;
   /** Makes a pressable row a disclosure toggle: an up/down chevron and the expanded a11y state. */
@@ -112,6 +114,46 @@ function rowChevron(props: ListRowProps): IconComponent | undefined {
   return props.expanded ? ChevronUp : ChevronDown;
 }
 
+function RowSubtitle(props: Pick<ListRowProps, "subtitle" | "wrapSubtitle">) {
+  if (props.subtitle === undefined) return null;
+  if (!Predicate.isString(props.subtitle)) return <MetaLine parts={props.subtitle} />;
+  return (
+    <Text
+      variant="meta"
+      color="onSurfaceVariant"
+      numberOfLines={props.wrapSubtitle === true ? 0 : 2}
+    >
+      {props.subtitle}
+    </Text>
+  );
+}
+
+/** The right-aligned value column; absent when empty so it adds no gap before an action. */
+function RowTrailing(props: Pick<ListRowProps, "trailing" | "trailingSub" | "badge">) {
+  if (
+    props.trailing === undefined &&
+    props.trailingSub === undefined &&
+    props.badge === undefined
+  ) {
+    return null;
+  }
+  return (
+    <View className="items-end gap-0.5">
+      {props.trailing !== undefined && (
+        <Text variant="row" numeric>
+          {props.trailing}
+        </Text>
+      )}
+      {props.trailingSub !== undefined && (
+        <Text variant="meta" color="onSurfaceVariant" numeric>
+          {props.trailingSub}
+        </Text>
+      )}
+      {props.badge}
+    </View>
+  );
+}
+
 export function ListRow(props: ListRowProps) {
   const contextDivider = useContext(ListRowDividerContext);
   const showDivider = props.divider ?? contextDivider;
@@ -120,41 +162,24 @@ export function ListRow(props: ListRowProps) {
   const content = (
     <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
       {props.leading !== undefined && <Icon icon={props.leading} />}
-      <View className="flex-1">
+      {/* min-w-0 lets long titles truncate on web instead of pushing the trailing edge out. */}
+      <View className="min-w-0 flex-1">
         <Text variant="row" numberOfLines={1}>
           {props.title}
         </Text>
-        {props.subtitle !== undefined &&
-          (Predicate.isString(props.subtitle) ? (
-            <Text
-              variant="meta"
-              color="onSurfaceVariant"
-              numberOfLines={props.wrapSubtitle === true ? 0 : 2}
-            >
-              {props.subtitle}
-            </Text>
-          ) : (
-            <MetaLine parts={props.subtitle} />
-          ))}
+        <RowSubtitle {...props} />
       </View>
-      <View className="items-end gap-0.5">
-        {props.trailing !== undefined && (
-          <Text variant="row" numeric>
-            {props.trailing}
-          </Text>
-        )}
-        {props.trailingSub !== undefined && (
-          <Text variant="meta" color="onSurfaceVariant" numeric>
-            {props.trailingSub}
-          </Text>
-        )}
-        {props.badge}
-      </View>
+      <RowTrailing {...props} />
+      {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
       {chevron !== undefined && <Icon icon={chevron} size={20} />}
     </View>
   );
   if (props.onPress === undefined) {
-    return <View className={dividerClass ?? ""}>{content}</View>;
+    return (
+      <View testID={props.testID} className={dividerClass ?? ""}>
+        {content}
+      </View>
+    );
   }
   return (
     <Pressable
