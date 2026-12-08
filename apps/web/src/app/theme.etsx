@@ -25,9 +25,12 @@ export const resolveChoice = (choice: ThemeChoice) =>
 
 const cache = new Map<string, string>();
 
+const themeKey = (choice: ThemeChoice, style: Prefs["style"]) =>
+  `${choice._tag === "Preset" ? choice.id : choice.hex}|${style}`;
+
 /** The full stylesheet for a theme choice and style (memoized: the view runs on every Message). */
 const themeCssImpl = (choice: ThemeChoice, style: Prefs["style"]): string => {
-  const key = `${choice._tag === "Preset" ? choice.id : choice.hex}|${style}`;
+  const key = themeKey(choice, style);
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   const css = Theme.themeStylesheet(resolveChoice(choice), style, THEME_ROOT) + googleButtonTokens;
@@ -35,6 +38,19 @@ const themeCssImpl = (choice: ThemeChoice, style: Prefs["style"]): string => {
   cache.set(key, css);
   return css;
 };
+
+/**
+ * Seeds the memo with the stylesheet the server rendered for `prefs`, so hydration reuses it
+ * instead of resolving every tonal scheme again on the main thread.
+ */
+const adoptThemeCssImpl = (prefs: Prefs, css: string): void => {
+  cache.set(themeKey(prefs.theme, prefs.style), css);
+};
+
+export const adoptThemeCss: {
+  (css: string): (prefs: Prefs) => void;
+  (prefs: Prefs, css: string): void;
+} = Fn.dual(2, adoptThemeCssImpl);
 
 export const themeCss: {
   (style: Prefs["style"]): (choice: ThemeChoice) => string;

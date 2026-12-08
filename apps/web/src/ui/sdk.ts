@@ -6,31 +6,96 @@ import { ariaKeyshortcuts, formatShortcut } from "@ui-sdk/core/shortcuts";
 import { createToaster } from "@ui-sdk/web";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Queue from "effect/Queue";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 
 export { ariaKeyshortcuts, bindPersistentLayer, formatShortcut, matchesShortcut };
 
-export const registerUiSdk = Effect.all(
-  [
-    Effect.promise(() => import("@ui-sdk/web/alert-dialog")),
-    Effect.promise(() => import("@ui-sdk/web/button")),
-    Effect.promise(() => import("@ui-sdk/web/checkbox")),
-    Effect.promise(() => import("@ui-sdk/web/dialog")),
-    Effect.promise(() => import("@ui-sdk/web/field")),
-    Effect.promise(() => import("@ui-sdk/web/input")),
-    Effect.promise(() => import("@ui-sdk/web/menu")),
-    Effect.promise(() => import("@ui-sdk/web/segmented-control")),
-    Effect.promise(() => import("@ui-sdk/web/select")),
-    Effect.promise(() => import("@ui-sdk/web/separator")),
-    Effect.promise(() => import("@ui-sdk/web/tabs")),
-    Effect.promise(() => import("@ui-sdk/web/textarea")),
-    Effect.promise(() => import("@ui-sdk/web/toast")),
-    Effect.promise(() => import("@ui-sdk/web/toggle")),
-  ],
-  { concurrency: "unbounded", discard: true },
+// One dynamic import per element family, so Vite gives each its own chunk and a page fetches
+// only the families it renders.
+const UI_SDK_ENTRIES = {
+  "alert-dialog": () => import("@ui-sdk/web/alert-dialog"),
+  button: () => import("@ui-sdk/web/button"),
+  checkbox: () => import("@ui-sdk/web/checkbox"),
+  dialog: () => import("@ui-sdk/web/dialog"),
+  field: () => import("@ui-sdk/web/field"),
+  input: () => import("@ui-sdk/web/input"),
+  menu: () => import("@ui-sdk/web/menu"),
+  "segmented-control": () => import("@ui-sdk/web/segmented-control"),
+  select: () => import("@ui-sdk/web/select"),
+  separator: () => import("@ui-sdk/web/separator"),
+  tabs: () => import("@ui-sdk/web/tabs"),
+  textarea: () => import("@ui-sdk/web/textarea"),
+  toast: () => import("@ui-sdk/web/toast"),
+  toggle: () => import("@ui-sdk/web/toggle"),
+};
+
+type UiSdkEntry = keyof typeof UI_SDK_ENTRIES;
+
+// Longest first, so `ui-alert-dialog-*` resolves to alert-dialog rather than dialog.
+const ENTRY_NAMES: ReadonlyArray<UiSdkEntry> = Arr.sort(
+  Rec.keys(UI_SDK_ENTRIES),
+  Order.mapInput(Order.Number, (name: string) => -name.length),
 );
+
+/** The element family that defines `tag`, as `select` for `<ui-select-trigger>`. */
+export const uiSdkEntryOf = (tag: string): Option.Option<UiSdkEntry> =>
+  Arr.findFirst(ENTRY_NAMES, (name) => tag === `ui-${name}` || Str.startsWith(`ui-${name}-`)(tag));
+
+/** The families of `root` and its descendants that the page renders but hasn't defined yet. */
+const undefinedEntries = (root: Element): ReadonlyArray<UiSdkEntry> =>
+  Arr.dedupe(
+    Arr.flatMap([root, ...root.querySelectorAll(":not(:defined)")], (element) =>
+      customElements.get(element.localName) === undefined
+        ? Option.toArray(uiSdkEntryOf(element.localName))
+        : [],
+    ),
+  );
+
+const addedElements = Stream.callback<Element>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof Element) Queue.offerUnsafe(queue, node);
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      return observer;
+    }),
+    (observer) => Effect.sync(() => observer.disconnect()),
+  ),
+);
+
+/**
+ * Defines the UI SDK elements the document renders now, then each family the first time one of
+ * its elements is added, so the landing page never loads dialogs, menus or form controls.
+ */
+export const registerUiSdk = Effect.gen(function* () {
+  const requested = new Set<UiSdkEntry>();
+  const define = (entries: ReadonlyArray<UiSdkEntry>) =>
+    Effect.forEach(
+      Arr.filter(entries, (entry) => !requested.has(entry)),
+      (entry) => {
+        requested.add(entry);
+        return Effect.promise(UI_SDK_ENTRIES[entry]);
+      },
+      { concurrency: "unbounded", discard: true },
+    );
+  yield* define(undefinedEntries(document.documentElement));
+  yield* addedElements.pipe(
+    Stream.takeUntil(() => requested.size === ENTRY_NAMES.length),
+    Stream.runForEach((element) => define(undefinedEntries(element))),
+    Effect.forkDetach,
+  );
+});
 
 const ActionDetail = Schema.Struct({});
 const OpenChangeDetail = Schema.Struct({ value: Schema.Boolean });
