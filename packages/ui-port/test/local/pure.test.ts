@@ -133,6 +133,45 @@ describe("CachePlanner.guardPlan", () => {
   });
 });
 
+describe("checkpoint compare-and-set", () => {
+  const page = {
+    _tag: "Page",
+    changes: [{ seq: 3, collection: "contacts", id: "c-1", op: "delete", revision: 2 }],
+    nextCursor: "3",
+    hasMore: false,
+    tag: "f3",
+  } as const;
+
+  test("a feed page read after cursor 2 advances a stored cursor 2", () => {
+    const state = {
+      ...emptyCache,
+      checkpoint: Option.some({ cursor: "2", tag: "f2", syncedAt: T0 }),
+    };
+    const applied = CachePlanner.applyCachePlan(state, CachePlanner.planChanges(page, "2", T0));
+    expect(Option.map(applied.checkpoint, (c) => c.cursor)).toEqual(Option.some("3"));
+  });
+
+  test("a page fetched before a wipe applies its rows but stores no checkpoint", () => {
+    const applied = CachePlanner.applyCachePlan(
+      emptyCache,
+      CachePlanner.planChanges(page, "2", T0),
+    );
+    expect(applied.checkpoint).toEqual(Option.none());
+  });
+
+  test("a head cursor commits only onto an empty checkpoint", () => {
+    const head = CachePlanner.planCheckpoint("9", null, T0);
+    const fresh = CachePlanner.applyCachePlan(emptyCache, head);
+    expect(Option.isSome(fresh.checkpoint)).toBe(true);
+    const taken = {
+      ...emptyCache,
+      checkpoint: Option.some({ cursor: "4", tag: null, syncedAt: T0 }),
+    };
+    const kept = CachePlanner.applyCachePlan(taken, head);
+    expect(Option.map(kept.checkpoint, (c) => c.cursor)).toEqual(Option.some("4"));
+  });
+});
+
 describe("touchedAggregates (fail closed)", () => {
   test("any write touches its Workspace plus every id in the request", () => {
     const touched = touchedAggregates({

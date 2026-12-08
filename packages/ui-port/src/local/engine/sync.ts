@@ -60,9 +60,10 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
   scope: StorageScope & { readonly _tag: "Workspace" },
   storage: ScopeStorage,
   page: FeedPage,
+  after: string,
 ) {
   const now = yield* engine.clock.now;
-  yield* storage.commitCache(CachePlanner.planChanges(page, now));
+  yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
   const refs = CachePlanner.upsertedRefs(page);
   yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
     concurrency: 4,
@@ -146,7 +147,7 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
     const reply = yield* engine.remote.changes(scope.workspaceId, cursor, FEED_PAGE_LIMIT, tag);
     if (reply._tag === "NotModified") return;
     if (reply._tag === "CursorMismatch") return yield* rehydrate(engine, scope, storage);
-    yield* applyPage(engine, scope, storage, reply);
+    yield* applyPage(engine, scope, storage, reply, cursor);
     if (!reply.hasMore) return;
   }
 });

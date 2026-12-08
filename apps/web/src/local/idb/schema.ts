@@ -1,0 +1,46 @@
+/**
+ * The scope database layout. Rows are the ui-port schemas' JSON forms and decode on every read.
+ * Upgrades branch on `oldVersion` (ADR-0014 invariant 2): add a `version < n` step, never edit
+ * an earlier one, because a database may skip any number of versions.
+ */
+
+export const SCOPE_VERSION = 1;
+
+export const STORES = {
+  /** `CachedRecord`, keyed `[collection, id]`. */
+  records: "records",
+  /** `CachedList`, keyed `[collection, key]`, indexed by `collection`. */
+  lists: "lists",
+  /** The `Checkpoint`, under `CHECKPOINT_KEY`. */
+  meta: "meta",
+  /** `Intent`, keyed `id`. Never wiped with the cache. */
+  outbox: "outbox",
+} as const;
+
+export type StoreName = (typeof STORES)[keyof typeof STORES];
+
+export const CACHE_STORES: ReadonlyArray<StoreName> = [STORES.records, STORES.lists, STORES.meta];
+export const CHECKPOINT_KEY = "checkpoint";
+export const LISTS_BY_COLLECTION = "collection";
+
+const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
+  if (oldVersion < 1) {
+    db.createObjectStore(STORES.records, { keyPath: ["collection", "id"] });
+    const lists = db.createObjectStore(STORES.lists, { keyPath: ["collection", "key"] });
+    lists.createIndex(LISTS_BY_COLLECTION, "collection");
+    db.createObjectStore(STORES.meta);
+    db.createObjectStore(STORES.outbox, { keyPath: "id" });
+  }
+};
+
+/** Database names when `indexedDB.databases()` is missing (older Firefox, some WebViews). */
+export const REGISTRY_NAME = "kvitbit-web-registry";
+export const REGISTRY_VERSION = 1;
+export const REGISTRY_STORE = "databases";
+
+const upgradeRegistry = (db: IDBDatabase, oldVersion: number): void => {
+  if (oldVersion < 1) db.createObjectStore(REGISTRY_STORE, { keyPath: "name" });
+};
+
+/** `onupgradeneeded` steps per database. */
+export const Upgrades = { scope: upgradeScope, registry: upgradeRegistry } as const;

@@ -1,0 +1,217 @@
+/**
+ * `LocalCoordination` on Web Locks, BroadcastChannel and the connectivity events (ADR-0014
+ * invariant 3). Without Web Locks the client fails closed: `locksAvailable` is false and
+ * `withLock` answers `Unsupported`, so no intent is persisted that no tab could drain. The
+ * channel carries post-commit notices, never data.
+ */
+
+import {
+  LocalCoordination,
+  type LocalCoordinationShape,
+  type LockOutcome,
+  type StoreNotice,
+} from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+/** The `navigator.locks.request` overload the drainer uses. */
+export interface LockRequester {
+  readonly request: (
+    name: string,
+    options: LockOptions,
+    callback: (lock: Lock | null) => Promise<void> | undefined,
+  ) => Promise<unknown>;
+}
+
+export interface NoticeChannel {
+  readonly postMessage: (message: StoreNotice) => void;
+  readonly addEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+  readonly removeEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+  readonly close: () => void;
+}
+
+export interface ConnectivityTarget {
+  readonly addEventListener: (type: "online", listener: () => void) => void;
+  readonly removeEventListener: (type: "online", listener: () => void) => void;
+}
+
+/** The browser objects coordination uses; tests pass fakes. */
+export interface CoordinationEnvironment {
+  readonly locks: LockRequester | undefined;
+  readonly channel: (() => NoticeChannel) | undefined;
+  readonly onLine: () => boolean;
+  readonly connectivity: ConnectivityTarget | undefined;
+}
+
+export const NOTICE_CHANNEL = "kvitbit-web:store-notices";
+
+export const browserCoordinationEnvironment = (): CoordinationEnvironment => {
+  const navigator: Navigator | undefined = globalThis.navigator;
+  const Channel: typeof BroadcastChannel | undefined = globalThis.BroadcastChannel;
+  const target: ConnectivityTarget | undefined = globalThis.window;
+  return {
+    locks: navigator?.locks,
+    channel: Channel === undefined ? undefined : () => new Channel(NOTICE_CHANNEL),
+    onLine: () => navigator?.onLine ?? true,
+    connectivity: target,
+  };
+};
+
+const StoreNoticeSchema = Schema.Struct({
+  database: Schema.String,
+  store: Schema.Literals(["cache", "outbox", "session"]),
+  generation: Schema.Int,
+});
+const decodeNotice = Schema.decodeUnknownOption(StoreNoticeSchema);
+
+/**
+ * The release of a granted lock. `granted` stores it synchronously and `withLockOn` runs it
+ * from a finalizer outside the interruptible region, so no interruption between the grant and
+ * the caller's effect can leak the lock.
+ */
+interface Held {
+  release: (() => void) | null;
+  finished: boolean;
+}
+
+/**
+ * Waits for (or, with `wait: false`, tries) the exclusive lock. The lock stays held until
+ * `held.release` runs. An interrupted wait aborts the request; a grant that arrives after the
+ * fiber left is released at once.
+ */
+const acquire = (locks: LockRequester, name: string, wait: boolean, held: Held) =>
+  Effect.callback<LockOutcome<void>>((resume, signal) => {
+    const options: LockOptions = wait
+      ? { mode: "exclusive", signal }
+      : { mode: "exclusive", ifAvailable: true };
+    const granted = (lock: Lock | null): Promise<void> | undefined => {
+      if (lock === null) {
+        resume(Effect.succeed({ _tag: "Busy" }));
+        return undefined;
+      }
+      if (signal.aborted || held.finished) return undefined;
+      // @effect-diagnostics-next-line newPromise:off -- Web Locks holds the lock until this promise settles.
+      return new Promise<void>((release) => {
+        held.release = release;
+        resume(Effect.succeed({ _tag: "Acquired", value: undefined }));
+      });
+    };
+    // A rejected request (aborted wait, SecurityError) never granted the lock: fail closed.
+    locks
+      .request(name, options, granted)
+      .then(undefined, () => resume(Effect.succeed({ _tag: "Unsupported" })));
+  });
+
+const releaseHeld = (held: Held) =>
+  Effect.sync(() => {
+    held.finished = true;
+    held.release?.();
+    held.release = null;
+  });
+
+/** Runs `effect` while the lock is held; a missing lock passes through. */
+const holding =
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  (outcome: LockOutcome<void>): Effect.Effect<LockOutcome<A>, E, R> =>
+    outcome._tag === "Acquired"
+      ? Effect.map(effect, (value): LockOutcome<A> => ({ _tag: "Acquired", value }))
+      : Effect.succeed(outcome);
+
+const withLockOn =
+  (locks: LockRequester) =>
+  <A, E, R>(
+    database: string,
+    options: { readonly wait: boolean },
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<LockOutcome<A>, E, R> =>
+    Effect.suspend(() => {
+      const held: Held = { release: null, finished: false };
+      return Effect.uninterruptibleMask((restore) =>
+        restore(acquire(locks, database, options.wait, held)).pipe(
+          Effect.flatMap(holding(restore(effect))),
+          Effect.ensuring(releaseHeld(held)),
+        ),
+      );
+    });
+
+const noticesFrom = (channel: NoticeChannel): Stream.Stream<StoreNotice> =>
+  Stream.callback<StoreNotice>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = (event: MessageEvent) =>
+          Option.map(decodeNotice(event.data), (notice) => Queue.offerUnsafe(queue, notice));
+        channel.addEventListener("message", listener);
+        return listener;
+      }),
+      (listener) => Effect.sync(() => channel.removeEventListener("message", listener)),
+    ),
+  );
+
+const reconnectsFrom = (target: ConnectivityTarget): Stream.Stream<void> =>
+  Stream.callback<void>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = () => {
+          Queue.offerUnsafe(queue, undefined);
+        };
+        target.addEventListener("online", listener);
+        return listener;
+      }),
+      (listener) => Effect.sync(() => target.removeEventListener("online", listener)),
+    ),
+  );
+
+const make = Effect.fn("LocalCoordination.browser")(function* (
+  environment: CoordinationEnvironment,
+) {
+  const notices = yield* noticeBoard(environment.channel);
+  const coordination: LocalCoordinationShape = {
+    ...locking(environment.locks),
+    ...notices,
+    online: Effect.sync(environment.onLine),
+    reconnects: reconnectsOf(environment.connectivity),
+  };
+  return coordination;
+});
+
+const locking = (
+  locks: LockRequester | undefined,
+): Pick<LocalCoordinationShape, "locksAvailable" | "withLock"> =>
+  locks === undefined
+    ? { locksAvailable: false, withLock: () => Effect.succeed({ _tag: "Unsupported" }) }
+    : { locksAvailable: true, withLock: withLockOn(locks) };
+
+/** One channel per layer, closed with it; posting on a closed channel is dropped. */
+const noticeBoard = Effect.fn("LocalCoordination.notices")(function* (
+  open: (() => NoticeChannel) | undefined,
+) {
+  if (open === undefined) {
+    const silent: Pick<LocalCoordinationShape, "notify" | "notices"> = {
+      notify: () => Effect.void,
+      notices: Stream.empty,
+    };
+    return silent;
+  }
+  const channel = yield* Effect.acquireRelease(Effect.sync(open), (opened) =>
+    Effect.sync(() => opened.close()),
+  );
+  const board: Pick<LocalCoordinationShape, "notify" | "notices"> = {
+    notify: (notice) =>
+      Effect.ignore(Effect.try({ try: () => channel.postMessage(notice), catch: () => "closed" })),
+    notices: noticesFrom(channel),
+  };
+  return board;
+});
+
+const reconnectsOf = (target: ConnectivityTarget | undefined): Stream.Stream<void> =>
+  target === undefined ? Stream.empty : reconnectsFrom(target);
+
+/** `LocalCoordination` over the given (default: the browser's) Web Locks and channel. */
+export const layer = (environment?: CoordinationEnvironment): Layer.Layer<LocalCoordination> =>
+  Layer.effect(LocalCoordination)(
+    Effect.suspend(() => make(environment ?? browserCoordinationEnvironment())),
+  );
