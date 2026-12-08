@@ -2068,7 +2068,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "2e33cd69207c2805b7a371f7a1d8e2fc8bd4af6d36d04c858afc1fbc6a8a04a7"
+          "sha256": "10975284cf5588b0df874c09914d32cdde5e9707d4cb2d84850e5ec613edd7eb"
         }
       ],
       "guardedSymbols": [
