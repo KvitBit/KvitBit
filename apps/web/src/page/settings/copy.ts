@@ -74,7 +74,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Automaticky odesílat daňový doklad k platbě",
     "reminders.proformas": "Odesílat upomínky i k zálohovým fakturám",
     "reminders.maxNote": "Nejvíce {max} upomínek na jeden doklad (aktuálně {count}).",
-    "reminders.daysAfter": "+{days} dnů",
     "reminders.newOffsetPlaceholder": "Počet dnů po splatnosti",
     "reminders.autoSendPtd": "Automaticky odesílat daňový doklad k přijaté platbě",
     "reminders.autoSendPtdHint":
@@ -212,7 +211,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Auto-send payment tax document",
     "reminders.proformas": "Also send reminders for proforma invoices",
     "reminders.maxNote": "At most {max} reminders per document (currently {count}).",
-    "reminders.daysAfter": "+{days} days",
     "reminders.newOffsetPlaceholder": "Days after due date",
     "reminders.autoSendPtd": "Auto-send payment tax document on receipt",
     "reminders.autoSendPtdHint":
@@ -351,7 +349,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Automatycznie wysyłaj fakturę zaliczkową",
     "reminders.proformas": "Wysyłaj przypomnienia także do faktur proforma",
     "reminders.maxNote": "Limit przypomnień na dokument: {max} (obecnie {count}).",
-    "reminders.daysAfter": "+{days} dni",
     "reminders.newOffsetPlaceholder": "Liczba dni po terminie płatności",
     "reminders.autoSendPtd": "Automatycznie wysyłaj fakturę zaliczkową po otrzymaniu płatności",
     "reminders.autoSendPtdHint":
@@ -492,7 +489,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Automaticky odosielať daňový doklad k prijatej platbe",
     "reminders.proformas": "Posielať upomienky aj k zálohovým faktúram",
     "reminders.maxNote": "Najviac upomienok na jeden doklad: {max} (aktuálne {count}).",
-    "reminders.daysAfter": "+{days} d",
     "reminders.newOffsetPlaceholder": "Počet dní po splatnosti",
     "reminders.autoSendPtd": "Automaticky odosielať daňový doklad k prijatej platbe",
     "reminders.autoSendPtdHint":
@@ -632,7 +628,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Автоматично надсилати податковий документ до отриманого платежу",
     "reminders.proformas": "Надсилати нагадування також щодо рахунків-проформ",
     "reminders.maxNote": "Максимум нагадувань на документ: {max} (зараз {count}).",
-    "reminders.daysAfter": "+{days} дн.",
     "reminders.newOffsetPlaceholder": "Кількість днів після терміну оплати",
     "reminders.autoSendPtd": "Автоматично надсилати податковий документ після отримання платежу",
     "reminders.autoSendPtdHint":
@@ -771,7 +766,6 @@ const TABLE = {
     "defaults.autoSendPtd": "Tự động gửi chứng từ thuế cho khoản thanh toán",
     "reminders.proformas": "Gửi nhắc thanh toán cả cho hóa đơn chiếu lệ",
     "reminders.maxNote": "Tối đa {max} lần nhắc cho mỗi chứng từ (hiện có {count}).",
-    "reminders.daysAfter": "+{days} ngày",
     "reminders.newOffsetPlaceholder": "Số ngày sau hạn thanh toán",
     "reminders.autoSendPtd": "Tự động gửi chứng từ thuế khi nhận được thanh toán",
     "reminders.autoSendPtdHint":

@@ -1381,7 +1381,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
         <div class="flex flex-wrap items-center gap-1.5">
           {Arr.map(f.offsetsDays, (day) => (
             <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
-              <span class={ui.mono}>{sCopy(ctx.locale, "reminders.daysAfter", { days: day })}</span>
+              <span>{t.t("settings.reminders.offset", { count: day })}</span>
               {editable && (
                 <ActionButton
                   look="removeChip"
