@@ -208,7 +208,9 @@ const numbered = (
   }>,
 ): ReadonlyArray<RowGroup> => {
   let next = 0;
-  return Arr.map(groups, (group) => ({
+  // A group with no rows would leave a heading over nothing.
+  const filled = Arr.filter(groups, (group) => group.build.length > 0);
+  return Arr.map(filled, (group) => ({
     key: group.key,
     heading: group.heading,
     rows: Arr.map(group.build, (build) => build(next++)),

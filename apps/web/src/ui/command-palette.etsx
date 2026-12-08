@@ -141,7 +141,8 @@ export const CommandGroup = ({
 
 /** A matched part of an option's text. */
 export const Match = ({ children }: { readonly children?: string }): Markup => (
-  <mark class="bg-transparent font-semibold text-primary">{children}</mark>
+  // The text keeps the row's colour (contrast on a selected row); weight and an underline mark it.
+  <mark class="bg-transparent font-semibold">{children}</mark>
 );
 
 export const CommandOption = ({
