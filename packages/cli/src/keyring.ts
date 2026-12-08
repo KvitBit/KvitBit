@@ -273,7 +273,8 @@ export const KeyringLive: Layer.Layer<Keyring, never, ChildProcessSpawner.ChildP
 
 /**
  * Writes the key and reads it back. On any failure the entry is removed, so a stale key never
- * outlives a login that fell back to the config file.
+ * outlives a login that fell back to the config file. `account` must belong to this login alone:
+ * on a shared account the removal deletes the entry a concurrent login's pointer names.
  */
 export const storeInKeyring = Effect.fn("cli.keyring.store")(function* (
   account: string,

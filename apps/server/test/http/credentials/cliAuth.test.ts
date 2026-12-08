@@ -257,6 +257,55 @@ describe("cliAuth group", () => {
     expect(polled.scopes).toEqual(READ_SCOPES);
   });
 
+  const approveAs = async (token: string, user: TestUser) => {
+    const res = await h.fetch(`/api/v1/cli-auth/sessions/${token}`, {
+      ...json({
+        _tag: "Approve",
+        workspace: ownerCaller.workspaceId,
+        name: "Unpolled CLI",
+        grant: { access: "read" },
+      }),
+      method: "POST",
+      headers: { "content-type": "application/json", ...as.mobile(user) },
+    });
+    return res.status;
+  };
+
+  const cliKeyCount = () =>
+    h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{ n: number }>`
+          select count(*)::int as n from auth.apikey where name = 'Unpolled CLI'
+        `;
+        return rows[0]?.n ?? 0;
+      }),
+    );
+
+  test("a poll after expiry deletes the key of an approval nobody received", async () => {
+    const started = await startLogin();
+    expect(await approveAs(started.token, owner)).toBe(200);
+    expect(await cliKeyCount()).toBe(1);
+
+    await h.run(TestClock.adjust(Duration.minutes(11)));
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+    expect(await cliKeyCount()).toBe(0);
+    expect(await cliSessionRowCount()).toBe(0);
+  });
+
+  test("the start purge deletes the key of an expired, unpolled approval", async () => {
+    const started = await startLogin();
+    expect(await approveAs(started.token, owner)).toBe(200);
+    expect(await cliKeyCount()).toBe(1);
+
+    await h.run(TestClock.adjust(Duration.minutes(11)));
+    const next = await startLogin();
+    expect(await cliKeyCount()).toBe(0);
+    expect(await cliSessionRowCount()).toBe(1);
+    expect(await pollLogin(started.pollToken)).toEqual({ _tag: "Expired" });
+    expect(await pollLogin(next.pollToken)).toEqual({ _tag: "Pending" });
+  });
+
   test("advertises each workspace's grantable scopes from the same role cap approval enforces", async () => {
     const started = await startLogin();
     const adminView = decodeSession(

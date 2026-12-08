@@ -69,6 +69,8 @@ const StoredSession = Schema.Union([
   Schema.TaggedStruct("Pending", { deviceName: Schema.String }),
   Schema.TaggedStruct("Denied", {}),
   Schema.TaggedStruct("Approved", {
+    // Not secret: lets expiry delete a key nobody polled without the sealing key.
+    keyId: ApiKeyId,
     iv: Schema.String,
     ciphertext: Schema.String,
   }),
@@ -125,6 +127,7 @@ const sealPayload = Effect.fn("cliAuth.sealPayload")(function* (
   });
   return {
     _tag: "Approved" as const,
+    keyId: payload.keyId,
     iv: Buffer.from(iv).toString("base64url"),
     ciphertext: Buffer.from(encrypted).toString("base64url"),
   };
@@ -183,11 +186,20 @@ const decodeStoredSession = (raw: string) =>
 
 const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_NOT_FOUND_ID });
 
-// Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
-// of abandoned Pending/Denied/Approved rows.
-// SKIP LOCKED leaves rows a concurrent poll or purge holds, so two purges never deadlock.
-const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
-  sql`
+// An Approved row that expires unpolled holds the only copy of its key, so the key goes with it.
+const deleteUnpolledKey = Effect.fn("cliAuth.deleteUnpolledKey")(function* (
+  sql: SqlClient.SqlClient,
+  state: Option.Option<StoredSession>,
+) {
+  if (Option.isNone(state) || state.value._tag !== "Approved") return;
+  yield* sql`delete from auth.apikey where id = ${state.value.keyId}`;
+});
+
+const purgeExpiredRows = Effect.fn("cliAuth.purgeExpiredRows")(function* (
+  sql: SqlClient.SqlClient,
+  now: Date,
+) {
+  const purged = yield* sql<{ readonly value: string }>`
     delete from auth.verification
     where id in (
       select id from auth.verification
@@ -195,7 +207,21 @@ const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
       limit ${EXPIRED_PURGE_BATCH}
       for update skip locked
     )
-  `.pipe(
+    returning value
+  `;
+  for (const row of purged) {
+    const state = yield* decodeStoredSession(row.value);
+    yield* deleteUnpolledKey(sql, state);
+  }
+});
+
+// Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
+// of abandoned Pending/Denied/Approved rows.
+// SKIP LOCKED leaves rows a concurrent poll or purge holds, so two purges never deadlock.
+const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
+  purgeExpiredRows(sql, now).pipe(
+    transactionWithRetry,
+    Effect.provideService(SqlClient.SqlClient, sql),
     Effect.tapError(() => Effect.logWarning("cliAuth: expired session purge failed")),
     Effect.ignore,
   );
@@ -249,7 +275,6 @@ const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   sql: SqlClient.SqlClient,
   config: HttpConfigShape,
   ident: string,
-  nowMs: number,
 ) {
   const rows = yield* sql<VerificationRow>`
     select id, value, expires_at
@@ -260,13 +285,12 @@ const consumePollRow = Effect.fn("cliAuth.consumePollRow")(function* (
   `;
   const row = rows[0];
   if (row === undefined) return { _tag: "Expired" as const };
-  if (toEpochMs(row.expires_at) <= nowMs) {
-    yield* sql`delete from auth.verification where id = ${row.id}`;
-    return { _tag: "Expired" as const };
-  }
+  // Read after the lock, so a poll that waited on it never delivers past `expires_at`.
+  const nowMs = yield* Clock.currentTimeMillis;
   const decoded = yield* decodeStoredSession(row.value);
-  if (Option.isNone(decoded)) {
+  if (toEpochMs(row.expires_at) <= nowMs || Option.isNone(decoded)) {
     yield* sql`delete from auth.verification where id = ${row.id}`;
+    yield* deleteUnpolledKey(sql, decoded);
     return { _tag: "Expired" as const };
   }
   const state = decoded.value;
@@ -293,8 +317,7 @@ const pollHandler = (
         { name: "cli-auth-poll", rule: RATE_LIMITS.cliAuthPoll },
         clientIp(request, config),
       );
-      const nowMs = yield* Clock.currentTimeMillis;
-      return yield* consumePollRow(sql, config, pollIdentifier(payload.pollToken), nowMs).pipe(
+      return yield* consumePollRow(sql, config, pollIdentifier(payload.pollToken)).pipe(
         transactionWithRetry,
         Effect.provideService(SqlClient.SqlClient, sql),
         dbUnavailable,
@@ -375,6 +398,31 @@ const insertCliApiKey = Effect.fnUntraced(function* (
   });
 });
 
+const lockPendingRow = Effect.fn("cliAuth.lockPendingRow")(function* (
+  sql: SqlClient.SqlClient,
+  rowId: string,
+) {
+  const rows = yield* sql<VerificationRow>`
+    select id, value, expires_at
+    from auth.verification
+    where id = ${rowId}
+    limit 1
+    for update
+  `;
+  const row = rows[0];
+  if (row === undefined) return yield* sessionNotFound();
+  const decoded = yield* decodeStoredSession(row.value);
+  if (Option.isNone(decoded) || decoded.value._tag !== "Pending") return yield* sessionNotFound();
+  return row;
+});
+
+// Call after the decision's last lock: a decide that waited on a lock never acts past `expires_at`.
+const liveNow = Effect.fn("cliAuth.liveNow")(function* (row: VerificationRow) {
+  const nowMs = yield* Clock.currentTimeMillis;
+  if (toEpochMs(row.expires_at) <= nowMs) return yield* sessionNotFound();
+  return DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
+});
+
 type DecidePayload = HttpApiEndpoint.Request<typeof Api.groups.cliAuth.endpoints.decide>["payload"];
 
 const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
@@ -384,26 +432,13 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   readonly caller: Caller;
   readonly channel: "web" | "mobile" | "api" | "mcp";
   readonly rowId: string;
-  readonly nowMs: number;
-  readonly now: Date;
   readonly payload: DecidePayload;
 }) {
-  const { sql, workspaces, config, caller, channel, rowId, nowMs, now, payload } = params;
-  const notFound = sessionNotFound();
-
-  const rows = yield* sql<VerificationRow>`
-    select id, value, expires_at
-    from auth.verification
-    where id = ${rowId}
-    limit 1
-    for update
-  `;
-  const row = rows[0];
-  if (row === undefined || toEpochMs(row.expires_at) <= nowMs) return yield* notFound;
-  const decoded = yield* decodeStoredSession(row.value);
-  if (Option.isNone(decoded) || decoded.value._tag !== "Pending") return yield* notFound;
+  const { sql, workspaces, config, caller, channel, rowId, payload } = params;
+  const row = yield* lockPendingRow(sql, rowId);
 
   if (payload._tag === "Deny") {
+    const now = yield* liveNow(row);
     const deniedJson = yield* Schema.encodeEffect(StoredSessionJson)({ _tag: "Denied" }).pipe(
       Effect.orDie,
     );
@@ -419,7 +454,8 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
     for update
   `;
   const ws = wsRows[0];
-  if (ws === undefined) return yield* notFound;
+  if (ws === undefined) return yield* sessionNotFound();
+  const now = yield* liveNow(row);
 
   const member = yield* workspaces.enter(caller, payload.workspace, { scopes: "all", channel });
   if (!can(member, "apiKey.manage")) return yield* Forbidden.make({ action: "apiKey.manage" });
@@ -474,8 +510,6 @@ const decideHandler = (
     Effect.fnUntraced(function* ({ params, payload }) {
       const caller = yield* RequestCaller;
       const principal = yield* CurrentPrincipal;
-      const nowMs = yield* Clock.currentTimeMillis;
-      const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
 
       if (payload._tag === "Approve") {
         const trimmedName = Str.trim(payload.name);
@@ -491,8 +525,6 @@ const decideHandler = (
         caller,
         channel: principal.channel,
         rowId: sessionRowId(params.token),
-        nowMs,
-        now,
         payload,
       }).pipe(transactionWithRetry, Effect.provideService(SqlClient.SqlClient, sql), dbUnavailable);
 

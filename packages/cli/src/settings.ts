@@ -152,17 +152,18 @@ const pathTag = (text: string): string => {
 };
 
 /**
- * One keyring entry per server origin and config file, so logins against different servers or
- * `XDG_CONFIG_HOME` directories never overwrite each other's key.
+ * One keyring entry per login, named for its origin and config file. Concurrent logins never
+ * share an entry, so one login's failed write cannot remove the entry another login's pointer names.
  */
-const keyringAccountFor = (baseUrl: string, file: string): string => {
-  const origin = URL.canParse(baseUrl) ? new URL(baseUrl).origin : baseUrl;
-  return `api-key@${origin}#${pathTag(file)}`;
-};
+const keyringAccountFor = (baseUrl: string, file: string) =>
+  Effect.sync(() => {
+    const origin = URL.canParse(baseUrl) ? new URL(baseUrl).origin : baseUrl;
+    return `api-key@${origin}#${pathTag(file)}#${SecureRandom.uuidV4Unsafe()}`;
+  });
 
 /**
  * Saves the key in the keyring (verified by reading it back) or, failing that, in the file, and
- * records which one in `keyringAccount`. A previous entry under another account is removed.
+ * records which one in `keyringAccount`. The previous login's entry is removed.
  */
 export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
   file: string,
@@ -171,8 +172,8 @@ export const persistApiKey = Effect.fn("cli.persistApiKey")(function* (
   baseUrl: string,
 ) {
   const { apiKey: _key, keyringAccount: previousAccount, ...rest } = previous;
-  const account = keyringAccountFor(baseUrl, file);
-  if (previousAccount !== undefined && previousAccount !== account) {
+  const account = yield* keyringAccountFor(baseUrl, file);
+  if (previousAccount !== undefined) {
     const keyring = yield* Keyring;
     yield* keyring.remove(previousAccount);
   }

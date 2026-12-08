@@ -296,6 +296,28 @@ describe("kvitbit login & logout", () => {
     expect(shown.json).toMatchObject({ apiKey: { source: "config" } });
   });
 
+  test("each login writes its own keyring entry and removes the previous one", async () => {
+    const keyring = new Map<string, string>();
+    const options = () => ({
+      keyring,
+      stdin: `${API_KEY}\n`,
+      replies: [{ status: 200, body: whoami() }],
+    });
+    const first = await runCli(["login", "--api-key-stdin", "--json"], options());
+    const [firstAccount] = [...keyring.keys()];
+    const second = await runCli(["login", "--api-key-stdin", "--json"], {
+      ...options(),
+      configDir: first.configDir,
+    });
+    expect(second.json).toMatchObject({ storage: "keychain" });
+    const [secondAccount] = [...keyring.keys()];
+    expect(keyring.size).toBe(1);
+    expect(secondAccount).not.toBe(firstAccount);
+    expect(parseJson(await files.read(files.configFile(first.configDir)))).toMatchObject({
+      keyringAccount: secondAccount,
+    });
+  });
+
   test("login to the default server drops an older custom base URL; logout keeps settings", async () => {
     const custom = await runCli(
       ["login", "--api-key-stdin", "--json", "--base-url", "https://eu.kvitbit.example"],
