@@ -328,6 +328,50 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-retention": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-resume": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-signins": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:tlc:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -440,6 +484,21 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:replay:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession_witness*.cfg",
+        "formal/local-outbox/localSession.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
+        "packages/ui-port/src/**",
+        "packages/ui-port/test/local/support.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -517,6 +576,10 @@
         "//#formal:tlc:idempotency",
         "//#formal:tlc:local-outbox",
         "//#formal:tlc:local-cache",
+        "//#formal:tlc:local-session",
+        "//#formal:tlc:local-retention",
+        "//#formal:tlc:local-resume",
+        "//#formal:tlc:local-signins",
         "//#formal:tlc:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -526,6 +589,7 @@
         "//#formal:replay:idempotency",
         "//#formal:replay:local-outbox",
         "//#formal:replay:local-cache",
+        "//#formal:replay:local-session",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:tlc:cli-auth",
         "//#formal:replay:cli-auth"
@@ -598,6 +662,39 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:local-retention": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:local-resume": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -635,6 +732,10 @@
         "//#formal:wide:idempotency",
         "//#formal:wide:local-outbox",
         "//#formal:wide:local-cache",
+        "//#formal:wide:local-session",
+        "//#formal:wide:local-retention",
+        "//#formal:wide:local-resume",
+        "//#formal:tlc:local-signins",
         "//#formal:wide:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -644,6 +745,7 @@
         "//#formal:replay:idempotency",
         "//#formal:replay:local-outbox",
         "//#formal:replay:local-cache",
+        "//#formal:replay:local-session",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:wide:cli-auth",
         "//#formal:replay:cli-auth"
