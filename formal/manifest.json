@@ -2064,7 +2064,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "b92c82128830500135d3414835ad4346adb28394a4bfaaed059a7d57581bc0b0"
+          "sha256": "7ce9691e09c2bf216873873f722e353d3785973e76eee9e84372855241fa533a"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
@@ -2378,7 +2378,7 @@
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "2c84cc0568788576ad08106cf5d189a789919bdadb99bf4f52fe037bdc92f812"
+          "sha256": "911d248d2d8a56fe58c572d41d8b668d63b6b00ac82a907d1aaa75ac982b0a0c"
         }
       ],
       "guardedSymbols": [
