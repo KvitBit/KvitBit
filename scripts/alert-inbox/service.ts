@@ -28,7 +28,12 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type DkimVerified, DnsTxtResolverLive, verifyAlertDkim } from "./dkim";
-import { formatVerifiedAlert, renderVerifiedAlertBodyText, type VerifiedAlert } from "./format";
+import {
+  formatVerifiedAlert,
+  renderVerifiedAlertBodyText,
+  SENSITIVE_ACCOUNT_SUBJECT_PATTERNS,
+  type VerifiedAlert,
+} from "./format";
 import { exportLegacySqlite, type LegacyAlertKeys } from "./legacy";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -84,10 +89,7 @@ export const checkGitHubLoopGuard = (verified: DkimVerified): string | null => {
 };
 
 const TRANSACTIONAL_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
-  /\b(?:invited to join|invitation to join|you['’]?ve been invited|you are invited|accept(?:ing)? your invite|team invite|organization invite)\b/i,
-  /\b(?:verify your email|confirm your email|email verification|verify your address|confirm your account|activate your account)\b/i,
-  /\b(?:reset your password|password reset|forgot your password|recover your password|change your password)\b/i,
-  /\b(?:sign[- ]?in code|login code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|confirm your sign[- ]?in)\b/i,
+  ...SENSITIVE_ACCOUNT_SUBJECT_PATTERNS,
   /\b(?:welcome (?:to|aboard|back)|you['’]?re in|you are in|saved you a seat|get(?:ting)? started|quick[- ]?start|tips to get started|how to get the most out of|show you around|thanks for signing up|thank you for signing up|your account (?:has been|is) created)\b/i,
   /\b(?:your receipt|payment receipt|receipt from|receipt for|thank you for your payment|order confirmation)\b/i,
 ];
