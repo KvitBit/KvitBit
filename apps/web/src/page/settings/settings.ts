@@ -88,18 +88,29 @@ const parseBankAccounts = Fn.compose(
   Option.getOrElse(() => []),
 );
 
+/** Re-reads queued edits when a section that badges them opens; returns the read's sequence. */
+const startPendingLoad = (
+  commands: Array<PageCommand<Message>>,
+  seq: number,
+  wsId: WorkspaceId | undefined,
+  section: SettingsSection | undefined,
+): number => {
+  if (wsId === undefined || section === undefined || !PENDING_SECTIONS.has(section)) return seq;
+  commands.push(cmdLoadPending(wsId, seq + 1));
+  return seq + 1;
+};
+
 const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const section = ctx.route._tag === "Settings" ? ctx.route.section : undefined;
   const reads = section === undefined ? [] : settingsReads(section);
   const commands: Array<PageCommand<Message>> = [];
   const wsId = workspaceIdOf(ctx);
   const start = startSettingsLoad(commands, wsId);
-  if (wsId !== undefined && section !== undefined && PENDING_SECTIONS.has(section)) {
-    commands.push(cmdLoadPending(wsId));
-  }
+  const pendingSeq = startPendingLoad(commands, model.pendingSeq, wsId, section);
   return {
     model: {
       ...model,
+      pendingSeq,
       ...AddressBooks.startLoads({ start, model, section, ctx }),
       workspace: start(
         model.workspace,
@@ -435,19 +446,29 @@ const PENDING_SECTIONS: ReadonlySet<SettingsSection> = new Set([
   "reminders",
 ]);
 
-const cmdLoadPending = (workspaceId: WorkspaceId) =>
+const cmdLoadPending = (workspaceId: WorkspaceId, seq: number) =>
   cmd(
     Message,
     "Settings.LoadPending",
     Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Workspace", workspaceId })).pipe(
       Effect.map((intents) =>
         Message.GotPending({
+          seq,
           pending: Arr.filter(pendingEdits(intents), (edit) => PENDING_KINDS.includes(edit.kind)),
         }),
       ),
-      Effect.orElseSucceed(() => Message.GotPending({ pending: [] })),
+      Effect.orElseSucceed(() => Message.GotPending({ seq, pending: null })),
     ),
   );
+
+/** Re-reads the queued edits after a save settles; older reads in flight are then dropped. */
+const rereadPending = (model: Model, wsId: WorkspaceId | undefined): PageReturn<Model, Message> =>
+  wsId === undefined
+    ? { model }
+    : {
+        model: { ...model, pendingSeq: model.pendingSeq + 1 },
+        commands: [cmdLoadPending(wsId, model.pendingSeq + 1)],
+      };
 
 const cmdSaveBankAccount = (
   workspaceId: WorkspaceId,
@@ -988,6 +1009,7 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   overrides: Remote.idle,
   webhooks: Remote.idle,
   pending: [],
+  pendingSeq: 0,
   ...initialSettingsForms(ctx),
 });
 
@@ -1051,6 +1073,19 @@ const openSection = (
 // --- Update -------------------------------------------------------------------------------------
 
 const workspaceRevision = (model: Model): number => Remote.dataOf(model.workspace)?.revision ?? 1;
+
+// Defaults and Reminders both edit the auto-send flag. Each sends it only when it differs from
+// the confirmed value, so one form's save never reverts the other's queued change.
+const autoSendChange = (
+  model: Model,
+  value: boolean,
+): { readonly paymentTaxDocumentAutoSend?: boolean } =>
+  Remote.dataOf(model.workspace)?.defaults.paymentTaxDocumentAutoSend === value
+    ? {}
+    : { paymentTaxDocumentAutoSend: value };
+
+const remindersDefaults = (change: { readonly paymentTaxDocumentAutoSend?: boolean }) =>
+  change.paymentTaxDocumentAutoSend === undefined ? {} : { defaults: change };
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
@@ -1300,22 +1335,25 @@ const issuingEntityHandlers = (
       };
     },
     SavedWorkspace: ({ data, submitted }) => ({
-      model: {
-        ...reconcileWorkspaceForms(model, data, submitted),
-        workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
-        refreshFailures: { ...model.refreshFailures, workspace: null },
-      },
+      ...rereadPending(
+        {
+          ...reconcileWorkspaceForms(model, data, submitted),
+          workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
+          refreshFailures: { ...model.refreshFailures, workspace: null },
+        },
+        wsId,
+      ),
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
     QueuedWorkspace: ({ edit, form }) => ({
-      model: {
-        ...model,
-        [form]: { ...model[form], saving: false },
-        pending: [...model.pending, edit],
-      },
+      ...rereadPending(
+        { ...model, [form]: { ...model[form], saving: false }, pending: [...model.pending, edit] },
+        wsId,
+      ),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
     }),
-    GotPending: ({ pending }) => ({ model: { ...model, pending } }),
+    GotPending: ({ seq, pending }) =>
+      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
   }) satisfies Partial<UpdateHandlers>;
 
 const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
@@ -1564,20 +1602,26 @@ const brandingSaveHandlers = (
       };
     },
     SavedBranding: ({ data }) => ({
-      model: {
-        ...model,
-        branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
-        refreshFailures: { ...model.refreshFailures, branding: null },
-        brandingForm: { ...model.brandingForm, saving: false },
-      },
+      ...rereadPending(
+        {
+          ...model,
+          branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
+          refreshFailures: { ...model.refreshFailures, branding: null },
+          brandingForm: { ...model.brandingForm, saving: false },
+        },
+        wsId,
+      ),
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
     QueuedBranding: ({ edit }) => ({
-      model: {
-        ...model,
-        brandingForm: { ...model.brandingForm, saving: false },
-        pending: [...model.pending, edit],
-      },
+      ...rereadPending(
+        {
+          ...model,
+          brandingForm: { ...model.brandingForm, saving: false },
+          pending: [...model.pending, edit],
+        },
+        wsId,
+      ),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
     }),
     ClickedPreviewPdf: () => {
@@ -1697,7 +1741,9 @@ const brandingImageHandlers = (
       settleBrandingImage(model, kind, sha256, { _tag: "Failed", sha256 }),
     ClickedRetryBrandingImage: ({ kind }) => {
       const slot = model.brandingImages[kind];
-      if (wsId === undefined || slot._tag !== "Failed") return { model };
+      const ref = storedImageRef(model, kind);
+      if (wsId === undefined || slot._tag !== "Failed" || ref === null || ref === undefined)
+        return { model };
       return {
         model: {
           ...model,
@@ -1707,10 +1753,7 @@ const brandingImageHandlers = (
           },
         },
         commands: [
-          cmdLoadBrandingImage(wsId, kind, {
-            sha256: slot.sha256,
-            contentType: storedImageRef(model, kind)?.contentType ?? "application/octet-stream",
-          }),
+          cmdLoadBrandingImage(wsId, kind, { sha256: slot.sha256, contentType: ref.contentType }),
         ],
       };
     },
@@ -1981,7 +2024,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
                 paymentMethod: f.paymentMethod,
                 paymentRounding: f.paymentRounding,
                 defaultNote: Str.trim(f.defaultNote) || null,
-                paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
+                ...autoSendChange(model, f.paymentTaxDocumentAutoSend),
               },
             },
             "defaultsForm",
@@ -2048,9 +2091,7 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
                 proformas: f.proformas,
                 offsetsDays: [...f.offsetsDays],
               },
-              defaults: {
-                paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
-              },
+              ...remindersDefaults(autoSendChange(model, f.paymentTaxDocumentAutoSend)),
             },
             "remindersForm",
           ),

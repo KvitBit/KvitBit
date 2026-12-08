@@ -200,6 +200,8 @@ export const Model = Schema.Struct({
   actionFailure: Schema.NullOr(Failure),
   /** Queued preference edits; `preferences` stays the confirmed read. */
   pending: Schema.Array(PendingEdit),
+  /** The latest outbox read; a `GotPendingPreferences` for an older read is dropped. */
+  pendingSeq: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -211,7 +213,11 @@ export const Message = UiSchema.TaggedEnum({
   SavedPreferences: { data: AccountPreferences },
   QueuedPreferences: { edit: PendingEdit },
   FailedSavePreferences: { failure: Failure },
-  GotPendingPreferences: { pending: Schema.Array(PendingEdit) },
+  /** `pending` is `null` when the outbox read failed; the last good list stays. */
+  GotPendingPreferences: {
+    seq: Schema.Int,
+    pending: PendingEdit.pipe(Schema.Array, Schema.NullOr),
+  },
   // Notifications
   GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
   FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
@@ -474,20 +480,21 @@ const cmdSavePreferences = (prefs: Prefs, revision: number) => {
 };
 
 // Queued edits outlive the page instance, so a fresh visit reads them back from the outbox.
-const cmdLoadPendingPreferences = () =>
+const cmdLoadPendingPreferences = (seq: number) =>
   cmd(
     Message,
     "Account.LoadPendingPreferences",
     Effect.flatMap(LocalStore, (store) => store.outbox({ _tag: "Account" })).pipe(
       Effect.map((intents) =>
         Message.GotPendingPreferences({
+          seq,
           pending: Arr.filter(
             pendingEdits(intents),
             (edit) => edit.kind === "account.updatePreferences",
           ),
         }),
       ),
-      Effect.orElseSucceed(() => Message.GotPendingPreferences({ pending: [] })),
+      Effect.orElseSucceed(() => Message.GotPendingPreferences({ seq, pending: null })),
     ),
   );
 
@@ -812,6 +819,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
     },
     actionFailure: null,
     pending: [],
+    pendingSeq: 0,
   };
 };
 
@@ -837,8 +845,8 @@ export const init: {
   if (route.tab === "profile" || route.tab === "appearance") {
     const preferences = Remote.load(model.preferences);
     return {
-      model: { ...model, preferences },
-      commands: [cmdLoadPreferences(Remote.seqOf(preferences)), cmdLoadPendingPreferences()],
+      model: { ...model, preferences, pendingSeq: 1 },
+      commands: [cmdLoadPreferences(Remote.seqOf(preferences)), cmdLoadPendingPreferences(1)],
     };
   }
   if (route.tab === "notifications") return loadNotificationPrefs(model);
@@ -879,7 +887,26 @@ const canRemovePasskey = (security: Model["security"], id: string): boolean =>
     ) ||
     security.passkeys.data.length > 1);
 
-const currentRevision = (model: Model): number => Remote.dataOf(model.preferences)?.revision ?? 1;
+// A save before the first read would guess the revision, and a queued intent would then go
+// Stale on drain; the save waits for confirmed preferences instead.
+const confirmedRevision = (model: Model): number | undefined =>
+  Remote.dataOf(model.preferences)?.revision;
+
+/** Re-reads the queued edits after a save settles; older reads in flight are then dropped. */
+const rereadPending = (model: Model): PageReturn<Model, Message> => ({
+  model: { ...model, pendingSeq: model.pendingSeq + 1 },
+  commands: [cmdLoadPendingPreferences(model.pendingSeq + 1)],
+});
+
+// A 412 means another device changed the preferences: reload them so the next save can win.
+const reloadStalePreferences = (model: Model, failure: Failure): PageReturn<Model, Message> => {
+  if (!failure.staleRevision) return { model };
+  const preferences = Remote.load(model.preferences);
+  return {
+    model: { ...model, preferences },
+    commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+  };
+};
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
@@ -891,38 +918,41 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
     FailedPreferences: ({ seq, failure }) => ({
       model: { ...model, preferences: Remote.fail(model.preferences, seq, failure) },
     }),
-    ClickedSaveAppearance: () => ({
-      model: {
-        ...model,
-        appearance: { ...model.appearance, saving: true },
-        actionFailure: null,
-      },
-      commands: [cmdSavePreferences(ctx.prefs, currentRevision(model))],
-    }),
+    ClickedSaveAppearance: () => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      return {
+        model: {
+          ...model,
+          appearance: { ...model.appearance, saving: true },
+          actionFailure: null,
+        },
+        commands: [cmdSavePreferences(ctx.prefs, revision)],
+      };
+    },
     SavedPreferences: ({ data }) => ({
-      model: {
+      ...rereadPending({
         ...model,
         preferences: { _tag: "Loaded", seq: Remote.seqOf(model.preferences) + 1, data },
         appearance: { ...model.appearance, saving: false, dirty: false },
-      },
+      }),
       outMessage: Intent_.toast(sCopy(ctx.locale, "account.appearance.saved")),
     }),
     QueuedPreferences: ({ edit }) => ({
-      model: {
+      ...rereadPending({
         ...model,
         appearance: { ...model.appearance, saving: false, dirty: false },
         pending: [...model.pending, edit],
-      },
+      }),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
     }),
-    FailedSavePreferences: ({ failure }) => ({
-      model: {
-        ...model,
-        appearance: { ...model.appearance, saving: false },
-        actionFailure: failure,
-      },
-    }),
-    GotPendingPreferences: ({ pending }) => ({ model: { ...model, pending } }),
+    FailedSavePreferences: ({ failure }) =>
+      reloadStalePreferences(
+        { ...model, appearance: { ...model.appearance, saving: false }, actionFailure: failure },
+        failure,
+      ),
+    GotPendingPreferences: ({ seq, pending }) =>
+      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
   }) satisfies Partial<UpdateHandlers>;
 
 /** Replaces loaded preferences in place; a toggle before the first load does nothing. */
@@ -1113,9 +1143,10 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
     }),
     ChangedLocale: ({ locale }) => {
       const nextPrefs: Prefs = { ...ctx.prefs, locale };
+      const revision = confirmedRevision(model);
       return {
         model,
-        commands: [cmdSavePreferences(nextPrefs, currentRevision(model))],
+        commands: revision === undefined ? [] : [cmdSavePreferences(nextPrefs, revision)],
         outMessage: Intent_.setPrefs(nextPrefs),
       };
     },
@@ -1782,6 +1813,7 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
         <CardTitle
           title={t.t("account.profile.title")}
           actions={[
+            ...pendingBadge(model.pending, ctx.locale),
             <Button
               label={sCopy(ctx.locale, "account.profile.save")}
               variant="primary"

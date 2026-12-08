@@ -269,6 +269,8 @@ export const Model = Schema.Struct({
   actionFailure: Schema.NullOr(Failure),
   /** Queued Workspace settings and branding edits; the confirmed reads stay unmerged. */
   pending: Schema.Array(PendingEdit),
+  /** The latest outbox read; a `GotPending` for an older read is dropped. */
+  pendingSeq: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -392,7 +394,8 @@ export const Message = UiSchema.TaggedEnum({
   ClickedSaveEntity: {},
   SavedWorkspace: { data: WorkspaceDetail, submitted: Schema.optionalKey(WorkspaceSubmission) },
   QueuedWorkspace: { edit: PendingEdit, form: Schema.Literals(["defaultsForm", "remindersForm"]) },
-  GotPending: { pending: Schema.Array(PendingEdit) },
+  /** `pending` is `null` when the outbox read failed; the last good list stays. */
+  GotPending: { seq: Schema.Int, pending: PendingEdit.pipe(Schema.Array, Schema.NullOr) },
 
   // Tax Regime
   ChangedTaxRegime: {

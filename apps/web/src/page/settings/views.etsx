@@ -728,7 +728,8 @@ const viewBankAccounts = (model: Model, ctx: PageContext, send: Send<Message>): 
   );
 };
 
-// Workspace settings and branding edits have no record id, so they are matched by kind.
+// Workspace settings and branding edits have no record id, so they are matched by kind. Defaults
+// and Reminders both send workspace.updateSettings, so a queued edit badges both sections.
 const pendingBadge = (
   ctx: PageContext,
   pending: ReadonlyArray<PendingEdit>,

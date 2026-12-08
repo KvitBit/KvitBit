@@ -2,6 +2,7 @@ import { describe, expect, it as test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { AccountPreferences } from "@kvitbit/api-contract";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { Api } from "@kvitbit/ui-port";
 import type { Intent, IntentKind, LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -224,6 +225,7 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
     });
     expect(reply).toEqual(
       Settings.Message.GotPending({
+        seq: started.model.pendingSeq,
         pending: [
           { intentId: "a", kind: "workspace.updateSettings", targetId: null, attention: false },
           { intentId: "c", kind: "branding.updateBranding", targetId: null, attention: false },
@@ -232,6 +234,77 @@ describe("Settings queued writes (workspace.updateSettings)", () => {
     );
     const issuing = loadedSettings("issuingEntity").started.commands ?? [];
     expect(Arr.some(issuing, (c) => operationName(c) === "Settings.LoadPending")).toBe(false);
+  });
+
+  test("an outbox read older than a queued save, or a failed read, keeps the pending list", async () => {
+    const { ctx, model } = loadedSettings("reminders");
+    const staleSeq = model.pendingSeq;
+    const saving = Settings.update(model, Settings.Message.ClickedSaveReminders(), ctx);
+    const reply = await runWithStore(saving.commands ?? [], queuingStore([]));
+    const queued = Settings.update(saving.model, reply, ctx);
+    expect(queued.model.pendingSeq).toBe(staleSeq + 1);
+    expect(
+      Arr.some(queued.commands ?? [], (c) => operationName(c) === "Settings.LoadPending"),
+    ).toBe(true);
+    const late = Settings.update(
+      queued.model,
+      Settings.Message.GotPending({ seq: staleSeq, pending: [] }),
+      ctx,
+    );
+    expect(late.model.pending).toEqual(queued.model.pending);
+
+    const failedRead = await runWithStore(commandNamed(queued.commands, "Settings.LoadPending"), {
+      outbox: () => Effect.fail(Api.UiError.offline),
+    });
+    expect(failedRead).toEqual(
+      Settings.Message.GotPending({ seq: queued.model.pendingSeq, pending: null }),
+    );
+    expect(Settings.update(queued.model, failedRead, ctx).model.pending).toEqual(
+      queued.model.pending,
+    );
+
+    const drained = Settings.update(
+      queued.model,
+      Settings.Message.GotPending({ seq: queued.model.pendingSeq, pending: [] }),
+      ctx,
+    );
+    expect(drained.model.pending).toEqual([]);
+  });
+
+  test("a sibling form's save never reverts a queued auto-send change", async () => {
+    const { ctx, model } = loadedSettings("documentDefaults");
+    const confirmed = workspace.defaults.paymentTaxDocumentAutoSend;
+    const toggled = Settings.update(
+      model,
+      Settings.Message.ToggledDefaultAutoSendPtd({ checked: !confirmed }),
+      ctx,
+    ).model;
+    const recorded: Array<Recorded> = [];
+    const saving = Settings.update(toggled, Settings.Message.ClickedSaveDefaults(), ctx);
+    const queued = Settings.update(
+      saving.model,
+      await runWithStore(saving.commands ?? [], queuingStore(recorded)),
+      ctx,
+    ).model;
+    const reminders = Settings.update(queued, Settings.Message.ClickedSaveReminders(), ctx);
+    await runWithStore(reminders.commands ?? [], queuingStore(recorded));
+    const unchanged = Settings.update(model, Settings.Message.ClickedSaveDefaults(), ctx);
+    await runWithStore(unchanged.commands ?? [], queuingStore(recorded));
+    expect(Arr.map(recorded, ({ input }) => input)).toEqual([
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          defaults: expect.objectContaining({ paymentTaxDocumentAutoSend: !confirmed }),
+        }),
+      }),
+      expect.objectContaining({
+        payload: expect.not.objectContaining({ defaults: expect.anything() }),
+      }),
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          defaults: expect.not.objectContaining({ paymentTaxDocumentAutoSend: expect.anything() }),
+        }),
+      }),
+    ]);
   });
 });
 
@@ -327,6 +400,58 @@ describe("Settings queued writes (branding.updateBranding)", () => {
       Settings.Message.FailedBrandingImage({ kind: "logo", sha256: "sha-new" }),
     );
   });
+
+  test("an upload while branding edits are queued is refused through the failure path", async () => {
+    const { ctx, model } = loadedSettings("branding");
+    const file = new File([new Uint8Array([1])], "logo.png", { type: "image/png" });
+    const reply = await runWithStore(
+      Settings.update(model, Settings.Message.SelectedBrandingImage({ kind: "logo", file }), ctx)
+        .commands ?? [],
+      { online: () => Effect.fail(Api.UiError.pendingSync) },
+    );
+    expect(reply._tag).toBe("FailedAction");
+    const failed = Settings.update(model, reply, ctx);
+    expect(failed.model.brandingForm.uploading).toBeNull();
+    expect(failed.model.actionFailure).not.toBeNull();
+  });
+
+  test("a failed image retries only while its stored ref is known", () => {
+    const { ctx, model } = loadedSettings("branding");
+    const failed: Settings.Model = {
+      ...model,
+      brandingImages: { ...model.brandingImages, logo: { _tag: "Failed", sha256: "gone" } },
+    };
+    const withoutRef: Settings.Model = {
+      ...failed,
+      branding: { _tag: "Loaded", seq: 9, data: { ...branding, logo: null } },
+    };
+    expect(
+      Settings.update(withoutRef, Settings.Message.ClickedRetryBrandingImage({ kind: "logo" }), ctx)
+        .commands ?? [],
+    ).toEqual([]);
+    const withRef: Settings.Model = {
+      ...failed,
+      branding: {
+        _tag: "Loaded",
+        seq: 9,
+        data: {
+          ...branding,
+          logo: {
+            contentType: "image/png",
+            bytes: 1,
+            sha256: "gone",
+            updatedAt: "2026-12-01T00:00:00Z",
+          },
+        },
+      },
+    };
+    const retried = Settings.update(
+      withRef,
+      Settings.Message.ClickedRetryBrandingImage({ kind: "logo" }),
+      ctx,
+    );
+    expect(Arr.map(retried.commands ?? [], operationName)).toEqual(["Settings.LoadBrandingImage"]);
+  });
 });
 
 describe("Account queued writes (account.updatePreferences)", () => {
@@ -372,6 +497,61 @@ describe("Account queued writes (account.updatePreferences)", () => {
     expect(html).toContain("data-pending");
   });
 
+  test("a stale revision reloads the preferences", async () => {
+    const reply = await runCommand({
+      commands: saveCommand,
+      fetch: () =>
+        Response.json(
+          { _tag: "PreconditionFailed", currentRevision: preferences.revision + 1 },
+          { status: 412 },
+        ),
+    });
+    expect(reply._tag).toBe("FailedSavePreferences");
+    const failed = Account.update(saving.model, reply, ctx);
+    expect(Arr.map(failed.commands ?? [], operationName)).toEqual(["Account.LoadPreferences"]);
+    expect(failed.model.preferences._tag).not.toBe("Loaded");
+  });
+
+  test("never saves before the preferences are read", () => {
+    expect(Account.update(started.model, Account.Message.ClickedSaveAppearance(), ctx)).toEqual({
+      model: started.model,
+    });
+    const profileRoute: Account.Route = { _tag: "Account", tab: "profile" };
+    const profileCtx = ctxFor({ route: profileRoute, locale: "en", session: signedIn });
+    const unread = Account.init(profileRoute, profileCtx).model;
+    const changed = Account.update(
+      unread,
+      Account.Message.ChangedLocale({ locale: "cs" }),
+      profileCtx,
+    );
+    expect(changed.commands).toEqual([]);
+    expect(changed.outMessage).toBeDefined();
+  });
+
+  test("an offline locale change on the Profile tab shows as pending", async () => {
+    const profileRoute: Account.Route = { _tag: "Account", tab: "profile" };
+    const profileCtx = ctxFor({ route: profileRoute, locale: "en", session: signedIn });
+    const profile = Account.update(
+      Account.init(profileRoute, profileCtx).model,
+      Account.Message.GotPreferences({ seq: 1, data: preferences }),
+      profileCtx,
+    ).model;
+    const changed = Account.update(
+      profile,
+      Account.Message.ChangedLocale({ locale: "cs" }),
+      profileCtx,
+    );
+    const recorded: Array<Recorded> = [];
+    const reply = await runWithStore(
+      commandNamed(changed.commands, "Account.SavePreferences"),
+      queuingStore(recorded),
+    );
+    expect(recorded[0]?.input).toMatchObject({ payload: { locale: "cs" } });
+    const queued = Account.update(profile, reply, profileCtx);
+    expect(queued.model.pending).toHaveLength(1);
+    expect(await renderAccount(queued.model, profileCtx)).toContain("data-pending");
+  });
+
   test("rejected keeps the appearance draft and reports the failure", async () => {
     const reply = await runCommand({ commands: saveCommand, fetch: rejecting });
     expect(reply._tag).toBe("FailedSavePreferences");
@@ -393,6 +573,7 @@ describe("Account queued writes (account.updatePreferences)", () => {
     );
     expect(reply).toEqual(
       Account.Message.GotPendingPreferences({
+        seq: 1,
         pending: [
           { intentId: "p", kind: "account.updatePreferences", targetId: null, attention: false },
         ],
