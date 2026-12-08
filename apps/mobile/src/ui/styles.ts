@@ -8,7 +8,7 @@ import { cn, cva, type VariantProps } from "@kvitbit/ui-port/style";
 export { cn, cva, type VariantProps };
 
 export const buttonVariants = cva(
-  "min-h-12 justify-center rounded-control px-5 active:opacity-85",
+  "min-h-12 shrink-0 justify-center rounded-control px-5 active:opacity-85",
   {
     variants: {
       kind: {

@@ -97,7 +97,7 @@ describe("AccountScreen", () => {
       ),
     );
     expect(securityText).toContain("Passkeys");
-    expect(securityText).toContain("Add passkey");
+    expect(securityText).toContain("Passkey name");
     expect(securityText).toContain("Change password");
 
     const sessionsText = allText(
@@ -136,9 +136,10 @@ describe("AccountScreen", () => {
           Arr.some(findAll(view, "TextInput"), (el) => el.props.testID === "passkey-name-input"),
       ),
     );
-    expect(Arr.map(findAll(row, "Pressable"), (el) => el.props.testID)).toEqual([
-      "passkey-add-btn",
-    ]);
+    const buttons = findAll<{ testID?: string; accessibilityLabel?: string }>(row, "Pressable");
+    expect(Arr.map(buttons, (el) => el.props.testID)).toEqual(["passkey-add-btn"]);
+    expect(allText(buttons[0])).toBe("Add");
+    expect(buttons[0]?.props.accessibilityLabel).toBe("Add passkey");
   });
 
   test("renders Sign out as a danger button on the profile and sessions tabs", () => {
