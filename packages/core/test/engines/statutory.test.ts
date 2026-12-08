@@ -117,6 +117,7 @@ describe("StatutoryText in every Locale", () => {
     ["invoice", false, "sk", "Faktúra"],
     ["proforma", true, "uk", "Рахунок-проформа"],
     ["payment_tax_document", true, "vi", "Chứng từ thuế cho khoản thanh toán đã nhận"],
+    ["payment_tax_document", true, "pl", "Faktura zaliczkowa"],
     ["credit_note", true, "pl", "Faktura korygująca"],
     ["credit_note", true, "sk", "Opravný daňový doklad"],
   ] as const)("%s (tax %s) in %s: %s", (kind, taxDocument, language, expected) => {

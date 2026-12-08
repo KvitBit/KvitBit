@@ -77,7 +77,7 @@ const TITLES: Readonly<Record<TitleKey, Texts>> = {
   payment_tax_document_tax: {
     cs: "Daňový doklad k přijaté platbě",
     en: "Payment tax document",
-    pl: "Dokument podatkowy do otrzymanej płatności",
+    pl: "Faktura zaliczkowa",
     sk: "Daňový doklad k prijatej platbe",
     uk: "Податковий документ до отриманого платежу",
     vi: "Chứng từ thuế cho khoản thanh toán đã nhận",

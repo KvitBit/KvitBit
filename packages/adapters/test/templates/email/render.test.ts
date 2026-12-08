@@ -816,6 +816,7 @@ describe("document kinds in E05", () => {
     ["credit_note", "cs", "Opravný daňový doklad 2026-0042", "Zobrazit opravný daňový doklad:"],
     ["credit_note", "en", "Credit note 2026-0042", "Credit amount"],
     ["proforma", "pl", "Faktura proforma 2026-0042", "Wyświetl fakturę proforma i kod QR"],
+    ["payment_tax_document", "pl", "Faktura zaliczkowa 2026-0042", "Otrzymana płatność"],
     ["credit_note", "pl", "Faktura korygująca 2026-0042", "Wyświetl fakturę korygującą:"],
     ["proforma", "sk", "Zálohová faktúra 2026-0042", "Zobraziť zálohovú faktúru a QR kód"],
     ["payment_tax_document", "sk", "Daňový doklad k prijatej platbe 2026-0042", "Prijatá platba"],

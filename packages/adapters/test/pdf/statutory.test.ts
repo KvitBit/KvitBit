@@ -90,6 +90,17 @@ describe("statutoryNotes", () => {
 describe("every Locale", () => {
   const kinds = ["invoice", "proforma", "payment_tax_document", "credit_note"] as const;
 
+  test("pl calls the payment tax document a Faktura zaliczkowa", () => {
+    expect(
+      statutoryTitle({
+        kind: "payment_tax_document",
+        taxDocument: true,
+        final: false,
+        language: "pl",
+      }),
+    ).toBe("Faktura zaliczkowa");
+  });
+
   test("has a title for each kind, tax flag and final flag", () => {
     for (const language of LOCALES)
       for (const kind of kinds)

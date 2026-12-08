@@ -307,7 +307,7 @@ export const LABELS: Localized<Labels> = {
     refSettlement: (proformas, ptds) =>
       ptds === ""
         ? `Faktura końcowa z odliczeniem zapłaconej zaliczki nr ${proformas}.`
-        : `Faktura końcowa z odliczeniem zapłaconej zaliczki nr ${proformas} (dokument podatkowy do płatności nr ${ptds}).`,
+        : `Faktura końcowa z odliczeniem zapłaconej zaliczki nr ${proformas} (faktura zaliczkowa nr ${ptds}).`,
     fxDisclosure: (date, pair) =>
       date === null
         ? `Przeliczono dla celów czeskiego VAT po kursie ustalonym przez sprzedawcę: ${pair}.`

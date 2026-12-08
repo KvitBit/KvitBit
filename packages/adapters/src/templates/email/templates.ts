@@ -420,9 +420,9 @@ const KIND_COPY: Localized<Readonly<Record<DocumentKind, KindCopy>>> = {
       amountLabel: "Kwota do zapłaty",
     },
     payment_tax_document: {
-      name: "Dokument podatkowy do otrzymanej płatności",
-      object: "dokument podatkowy do otrzymanej płatności",
-      of: "dokumentu podatkowego",
+      name: "Faktura zaliczkowa",
+      object: "fakturę zaliczkową",
+      of: "faktury zaliczkowej",
       amountLabel: "Otrzymana płatność",
     },
     credit_note: {

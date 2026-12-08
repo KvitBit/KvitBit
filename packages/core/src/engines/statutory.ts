@@ -117,7 +117,7 @@ const TITLES: Readonly<Record<DocumentKind, { readonly tax: Text; readonly plain
     tax: {
       cs: "Daňový doklad k přijaté platbě",
       en: "Tax document for a received payment",
-      pl: "Dokument podatkowy do otrzymanej płatności",
+      pl: "Faktura zaliczkowa",
       sk: "Daňový doklad k prijatej platbe",
       uk: "Податковий документ до отриманого платежу",
       vi: "Chứng từ thuế cho khoản thanh toán đã nhận",
@@ -241,7 +241,7 @@ export const DELIVERY_KIND_TITLE: Localized<Readonly<Record<DocumentKind, string
   pl: {
     invoice: "Faktura",
     proforma: "Faktura proforma",
-    payment_tax_document: "Dokument podatkowy do otrzymanej płatności",
+    payment_tax_document: "Faktura zaliczkowa",
     credit_note: "Faktura korygująca",
   },
   sk: {
