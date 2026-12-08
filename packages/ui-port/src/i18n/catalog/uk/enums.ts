@@ -186,7 +186,7 @@ export const enums = {
   "enum.entity.Attachment": "Вкладення",
   "enum.entity.Template": "Шаблон",
   "enum.entity.Schedule": "Розклад регулярних рахунків",
-  "enum.entity.NumberingSeries": "Нумераційна серія",
+  "enum.entity.NumberingSeries": "Серія нумерації",
   "enum.entity.BankAccount": "Банківський рахунок",
   "enum.entity.ShareLink": "Посилання для спільного доступу",
   "enum.entity.BrandingImage": "Зображення брендингу",
