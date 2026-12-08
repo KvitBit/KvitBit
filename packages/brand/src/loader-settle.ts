@@ -55,15 +55,17 @@ const mod = (value: number, cycle: number): number => ((value % cycle) + cycle) 
 const toUnitIndex = (n: number): 0 | 1 | 2 => (n === 1 ? 1 : n === 2 ? 2 : 0);
 
 /**
- * While the intro still holds the fused bit and no divot has reached the stem, the stem eases back
- * to the rest it just left instead of punching a whole notch through with no strike.
+ * While the intro still holds the fused bit, the stem eases back to the rest it just left instead
+ * of punching a whole notch through with no strike, provided its overshoot (the Hermite carry term
+ * peaks at 4/27 of span × rate) stays clear of the divot reaching the stem.
  */
 const stemPlan = (
   clock: LoaderClock,
   held: boolean,
 ): Pick<LoaderSettlePlan, "stemInMs" | "stemSpanMs"> => {
   const sinceRest = mod(clock.stemMs - LOADER_STEM_REST_MS, LOADER_BEAT_MS);
-  if (held && sinceRest < DIVOT_REACHES_STEM_MS) {
+  const overshoot = (4 / 27) * UNCOCK_MS * clock.stemRate;
+  if (held && sinceRest + overshoot < DIVOT_REACHES_STEM_MS) {
     return { stemInMs: -sinceRest, stemSpanMs: UNCOCK_MS };
   }
   const stemInMs = mod(LOADER_STEM_REST_MS - clock.stemMs, LOADER_BEAT_MS);

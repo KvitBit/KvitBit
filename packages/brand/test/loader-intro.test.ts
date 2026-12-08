@@ -6,6 +6,7 @@ import {
   LOADER_SETTLE_MS,
   type LoaderFrame,
   loaderLoopClock,
+  loaderMasters,
   loaderRunClock,
   type MarkMaster,
   planLoaderSettleFrom,
@@ -25,6 +26,16 @@ const channels = (frame: LoaderFrame): readonly number[] => [
   ...Arr.flatMap(frame.notches, (p) => [p.x, p.y]),
   ...Arr.flatMap(frame.units, (u) => [u.rideX, u.half1X, u.half2X]),
 ];
+
+/** Whether a divot (mask rect) overlaps the stem rect, i.e. bites the stem's silhouette. */
+const divotOnStem = (master: MarkMaster, frame: LoaderFrame): boolean => {
+  const m = loaderMasters[master];
+  return Arr.some(frame.divots, (d) => {
+    const x = m.stemRight - 7 + d.x;
+    const y = 92 + d.y;
+    return x < m.stemRight && x + 28 > m.stemX && y < 224 && y + 44 > 32;
+  });
+};
 
 const runTrace = (master: MarkMaster, untilMs: number): readonly LoaderFrame[] =>
   Arr.makeBy(untilMs + 1, (runMs) => sampleLoaderRunFrame({ master, runMs }));
@@ -165,16 +176,24 @@ describe("loader intro", () => {
     }
   });
 
-  test("an early settle eases the stem back to the rest it just left", () => {
-    for (const runMs of Arr.makeBy(97, (i) => i + 1)) {
+  test("an early settle eases the stem back to the rest it just left, clear of the divots", () => {
+    // Returns while sinceRest + overshoot stays below the divot reaching the stem: runMs <= 70.
+    for (const runMs of Arr.makeBy(70, (i) => i + 1)) {
       const plan = planLoaderSettleFrom({ master: "light", clock: loaderRunClock(runMs) });
       expect(plan.stemInMs).toBeLessThanOrEqual(0);
       expect(plan.stemStartMs + plan.stemInMs).toBeCloseTo(loaderRunClock(0).stemMs, 9);
+      const bites = Arr.filter(
+        Arr.makeBy(LOADER_SETTLE_MS + 1, (settleMs) => settleMs),
+        (settleMs) => divotOnStem("light", sampleLoaderSettleFrame({ plan, settleMs })),
+      );
+      expect({ runMs, bites }).toEqual({ runMs, bites: [] });
     }
-    // Once a divot bites the stem, the settle carries on forward to the next rest.
-    expect(
-      planLoaderSettleFrom({ master: "light", clock: loaderRunClock(120) }).stemInMs,
-    ).toBeGreaterThan(0);
+    // Past that, the settle carries on forward to the next rest.
+    for (const runMs of [72, 98, 120]) {
+      expect(
+        planLoaderSettleFrom({ master: "light", clock: loaderRunClock(runMs) }).stemInMs,
+      ).toBeGreaterThan(0);
+    }
   });
 
   test("settling from any intro instant starts on the running frame and ends on the mark", () => {

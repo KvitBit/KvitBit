@@ -290,8 +290,11 @@ describe("MarkLoader runtime behavior", () => {
   );
 
   test("settles from the middle of the intro onto the canonical mark", async () => {
-    const timingSpy = spyOn(Animated, "timing").mockImplementation(() => ({
-      start: () => undefined,
+    let loopStarted = false;
+    const loopSpy = spyOn(Animated, "loop").mockImplementation(() => ({
+      start: () => {
+        loopStarted = true;
+      },
       stop: () => undefined,
       reset: () => undefined,
     }));
@@ -328,9 +331,21 @@ describe("MarkLoader runtime behavior", () => {
         }),
       );
       expect(settledCalls).toEqual(["settled"]);
+
+      // The settle stopped the intro: stepping past its end applies nothing and starts no loop.
+      const appliedSoFar = Arr.reduce(
+        Arr.fromIterable(recorded.values()),
+        0,
+        (n, c) => n + c.length,
+      );
+      frames.step(Math.ceil(LOADER_INTRO_MS / 16), 16);
+      expect(loopStarted).toBe(false);
+      expect(Arr.reduce(Arr.fromIterable(recorded.values()), 0, (n, c) => n + c.length)).toBe(
+        appliedSoFar,
+      );
     } finally {
       frames.restore();
-      timingSpy.mockRestore();
+      loopSpy.mockRestore();
       await root.render(null);
     }
   });
