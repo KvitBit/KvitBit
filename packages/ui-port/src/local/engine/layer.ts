@@ -39,6 +39,7 @@ import {
   type SyncStatus,
 } from "../store";
 import { type Engine, EngineContext } from "./context";
+import type { Drained } from "./drain";
 import { Intents } from "./intents";
 import { Reads } from "./reads";
 import { Session } from "./session";
@@ -156,6 +157,7 @@ const makeEngine = Effect.gen(function* () {
     persisted: yield* Ref.make(false),
     generation: yield* Ref.make(0),
     active: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    settled: yield* Ref.make<ReadonlyMap<string, Drained>>(new Map()),
     changes: yield* PubSub.unbounded<LocalChange>(),
     status: yield* SubscriptionRef.make(initialStatus(coordination.locksAvailable)),
     drainGate: yield* Semaphore.make(1),

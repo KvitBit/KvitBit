@@ -2,8 +2,9 @@
 name: verify-web-tea
 description: >-
   Run the Tier 2 checks for Kvitbit's Effect UI web adapter. Use before merging
-  changes to apps/web/src, the web entry or build configuration, or
-  packages/ui-port/src/theme.
+  changes to apps/web/src, the web entry or build configuration,
+  packages/ui-port/src/theme, packages/ui-port/src/local, or the ADR-0014
+  transport guards in biome.jsonc and lint/.
 metadata:
   sync_commit: "c603068c79569b1ebd3a7557a80d499431cf16c8"
   bun: "1.4.4"
@@ -38,9 +39,32 @@ The TypeScript syntax scan inspects web code and tests for forbidden
 dependencies and the page modules for imperative DOM access. It checks
 static and dynamic imports, property access, and string-keyed access. It
 is limited to the syntax in each file. Page side effects run in Commands
-through Effect services. The Send leak test checks that exports and function
-returns keep `Send` local to rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
+through Effect services. DOM reads inside Effect constructors are allowed. The
+Send leak test checks that exports and function returns keep `Send` local to
+rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
 for the lint and runtime guards.
+
+The same scan covers every module under `apps/web/src` outside the
+[ADR-0014](../../../docs/adr/0014-local-first-indexeddb-state.md) transport
+allowlist (`transportAllowlist` in `tea-invariants.test.ts`; a parity test fails
+when it differs from the `biome.jsonc` guards). It rejects transport and storage
+globals (`fetch`, `XMLHttpRequest`, `indexedDB`, `caches`, `localStorage`,
+`sessionStorage`, `BroadcastChannel`, `WebSocket`, `EventSource`), the same
+names through `globalThis`, `window`, `self`, `top`, `parent` or `frames` and
+chains of them, aliases and destructuring of those objects, `navigator.locks`,
+`navigator.storage`, `navigator.sendBeacon`, and `HttpClientRequest` builders. Effect constructors give
+no exemption for these. Names bound in an enclosing scope, declaration names and
+type positions are not references to the globals.
+
+`import-reachability.test.ts` walks runtime imports through relative paths,
+workspace `exports`, barrels and `import()`, skipping `import type` and
+`export type` and treating assets as leaves. An import it cannot resolve fails
+the walk. It fails when a module under `apps/web/src/{page,ui,webmcp}` or
+`packages/ui-port/src/local` reaches `packages/ui-port/src/api/transport` or
+`apps/web/src/local/idb` (and, for the web sources, `app/shell-commands`), and
+prints the import chain. `apps/mobile/src/features` is exempt until mobile
+moves to `LocalStore`; a companion test fails once the exemption is no longer
+needed. Fixtures prove a barrel re-export is caught.
 
 `HtmlServer` smoke tests under `apps/web/test` render route groups in cs and
 en.

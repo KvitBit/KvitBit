@@ -10,10 +10,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
-import type { UiError } from "../../api/errors";
+import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { type IntentOutcome, OutboxReducer, type SettleEffect } from "../outbox";
-import type { LockOutcome, ScopeStorage } from "../ports";
+import type { LockOutcome, ScopeStorage, SendResult } from "../ports";
 import { databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
@@ -101,6 +101,27 @@ const pick = (engine: Engine, storage: ScopeStorage) =>
     }),
   );
 
+/** How long one send may take before it counts as a network failure (resent later, same key). */
+const SEND_TIMEOUT = "30 seconds";
+
+const timedOut: SendResult = { reply: { _tag: "Network" }, error: UiError.timeout };
+
+const boundedSend = (engine: Engine, intent: Intent, targetId: string | null) =>
+  engine.remote
+    .send(intent, targetId)
+    .pipe(Effect.timeoutOption(SEND_TIMEOUT), Effect.map(Option.getOrElse(() => timedOut)));
+
+/** Keeps the latest results for writes whose drain another drain ran. */
+const SETTLED_KEPT = 64;
+
+const remember = (engine: Engine, drained: Drained) =>
+  Ref.update(engine.settled, (all) => {
+    const next = new Map(all).set(drained.intentId, drained);
+    const overflow = next.size - SETTLED_KEPT;
+    for (const key of Arr.take([...next.keys()], Math.max(overflow, 0))) next.delete(key);
+    return next;
+  });
+
 const step = Effect.fn("LocalEngine.step")(function* (
   engine: Engine,
   scope: StorageScope,
@@ -109,7 +130,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
 ) {
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
-  const sent = yield* engine.remote.send(intent, targetId);
+  const sent = yield* boundedSend(engine, intent, targetId);
   const now = yield* engine.clock.now;
   const settled = yield* storage.updateOutbox((rows) => {
     const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
@@ -149,6 +170,7 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
     const picked = yield* pick(engine, storage);
     if (Option.isNone(picked)) break;
     const { drained, halt } = yield* step(engine, scope, storage, picked.value);
+    yield* remember(engine, drained);
     results.push(drained);
     if (halt) break;
   }
@@ -170,4 +192,4 @@ const drainScope = (
     )
     .pipe(Effect.orElseSucceed((): LockOutcome<ReadonlyArray<Drained>> => ({ _tag: "Busy" })));
 
-export const Drainer = { drainScope } as const;
+export const Drainer = { drainScope, boundedSend } as const;

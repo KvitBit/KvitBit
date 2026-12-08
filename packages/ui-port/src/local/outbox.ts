@@ -94,6 +94,26 @@ const onAggregate = (outbox: Outbox, aggregate: string): Outbox =>
 const hasUndrained = (outbox: Outbox, aggregates: ReadonlyArray<string>): boolean =>
   Arr.some(outbox, (intent) => aggregates.includes(intent.aggregate));
 
+/** Whether a new intent may join the outbox (checked in the enqueue transaction). */
+export type Admission =
+  /** A create retried with the caller's key: the queued intent stands for it. */
+  | { readonly _tag: "Duplicate"; readonly intent: Intent }
+  /** The pending create it targets is no longer queued (confirmed or discarded). */
+  | { readonly _tag: "Orphan" }
+  | { readonly _tag: "Admitted" };
+
+const admit = (outbox: Outbox, draft: NewIntent): Admission => {
+  const duplicate = isCreateKind(draft.kind)
+    ? Arr.findFirst(outbox, (row) => row.kind === draft.kind && row.requestKey === draft.requestKey)
+    : Option.none();
+  if (Option.isSome(duplicate)) return { _tag: "Duplicate", intent: duplicate.value };
+  const target = draft.target;
+  if (target?._tag === "Pending" && !Arr.some(outbox, (row) => row.id === target.intentId)) {
+    return { _tag: "Orphan" };
+  }
+  return { _tag: "Admitted" };
+};
+
 /**
  * Appends an intent in creation order. An update behind an undrained intent on its aggregate
  * waits for that intent's confirmed revision (chaining): it never sends one the server has not
@@ -403,6 +423,7 @@ const needsAttention = (intent: Intent): boolean =>
 
 export const OutboxReducer = {
   hasUndrained,
+  admit,
   enqueue,
   heads,
   next: nextIntent,

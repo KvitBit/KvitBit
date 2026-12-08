@@ -28,6 +28,7 @@ import type {
 } from "../ports";
 import { databaseName, type Intent, type StorageScope } from "../schema";
 import type { LocalChange, SyncStatus } from "../store";
+import type { Drained } from "./drain";
 
 export interface Engine {
   readonly persistence: LocalPersistenceShape;
@@ -45,6 +46,8 @@ export interface Engine {
   readonly generation: Ref.Ref<number>;
   /** Workspaces this tab read since sign-in; the periodic sync follows them. */
   readonly active: Ref.Ref<ReadonlySet<string>>;
+  /** Recent drain results by intent id, so a write drained by another drain still answers. */
+  readonly settled: Ref.Ref<ReadonlyMap<string, Drained>>;
   readonly changes: PubSub.PubSub<LocalChange>;
   readonly status: SubscriptionRef.SubscriptionRef<SyncStatus>;
   /** One drain at a time in this tab; Web Locks serialise across tabs. */
