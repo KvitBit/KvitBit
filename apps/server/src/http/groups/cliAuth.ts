@@ -185,15 +185,20 @@ const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_N
 
 // Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
 // of abandoned Pending/Denied/Approved rows.
+// SKIP LOCKED leaves rows a concurrent poll or purge holds, so two purges never deadlock.
 const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
-  Effect.ignore(sql`
+  sql`
     delete from auth.verification
     where id in (
       select id from auth.verification
       where id like 'cli-auth:%' and expires_at <= ${now}
       limit ${EXPIRED_PURGE_BATCH}
+      for update skip locked
     )
-  `);
+  `.pipe(
+    Effect.tapError(() => Effect.logWarning("cliAuth: expired session purge failed")),
+    Effect.ignore,
+  );
 
 const startHandler = (
   sql: SqlClient.SqlClient,

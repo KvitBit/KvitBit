@@ -11,6 +11,7 @@ import {
 } from "@kvitbit/api-contract";
 import type { MemberCaller } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -278,15 +279,36 @@ describe("cliAuth group", () => {
     expect(accountantView.workspaces).toEqual([]);
   });
 
-  test("starting a session purges expired abandoned sessions", async () => {
+  test("starting a session purges only expired CLI sessions", async () => {
     const abandoned = await startLogin("abandoned");
     await startLogin("also-abandoned");
-    expect(await cliSessionRowCount()).toBe(2);
+    await h.run(TestClock.adjust(Duration.minutes(6)));
+    const survivor = await startLogin("survivor");
+    expect(await cliSessionRowCount()).toBe(3);
+    // An expired row owned by Better Auth, not by the CLI flow.
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const past = DateTime.toDateUtc(DateTime.makeUnsafe(TEST_NOW));
+        yield* sql`
+          insert into auth.verification (id, identifier, value, expires_at, created_at, updated_at)
+          values ('other-flow', 'other-flow', 'x', ${past}, ${past}, ${past})
+        `;
+      }),
+    );
 
-    await h.run(TestClock.adjust(Duration.minutes(11)));
+    await h.run(TestClock.adjust(Duration.minutes(5)));
     const fresh = await startLogin("fresh");
-    expect(await cliSessionRowCount()).toBe(1);
+    expect(await cliSessionRowCount()).toBe(2);
+    const otherRows = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql`select id from auth.verification where id = 'other-flow'`;
+      }),
+    );
+    expect(otherRows).toHaveLength(1);
     expect(await pollLogin(abandoned.pollToken)).toEqual({ _tag: "Expired" });
+    expect(await pollLogin(survivor.pollToken)).toEqual({ _tag: "Pending" });
     expect(await pollLogin(fresh.pollToken)).toEqual({ _tag: "Pending" });
   });
 });

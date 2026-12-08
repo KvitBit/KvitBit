@@ -273,7 +273,7 @@ describe("server logging", () => {
         callback: "/auth/magic/private-magic-callback",
         consent: "/api/v1/oauth/consents/private-consent",
         cliSession: "/api/v1/cli-auth/sessions/private-cli-session",
-        cliAuthorize: "/cli/authorize?token=private-cli-authorize",
+        cliAuthorize: "/cli/authorize?private-cli-authorize",
         state: "/sign-in?state=private-oauth-state",
         stdoutError: { response: "private-smtp-response" },
       },

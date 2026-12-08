@@ -177,11 +177,7 @@ const applyPicker = (model: Model, picker: ViewModels.ScopePickerState): Model =
 const initPickerForWorkspace = (ws: CliAuthWorkspace | undefined): ViewModels.ScopePickerState => {
   if (ws === undefined) return { mode: "custom", selected: new Set(), grantable: new Set() };
   // Offer the whole role ceiling but preselect the narrowest grant.
-  const offered = ViewModels.ScopePicker.forConsent(
-    { access: "read_write", scopes: ws.grantableScopes },
-    ws.grantableScopes,
-  );
-  return ViewModels.ScopePicker.choosePreset(offered, "read");
+  return ViewModels.ScopePicker.init(ws.grantableScopes, { access: "read" });
 };
 
 const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
@@ -481,6 +477,13 @@ const workspaceCard = (
   </Card>
 );
 
+// A preset is offered only when its scopes fit the Workspace's grantable ceiling.
+const presetItems = (model: Model) =>
+  Arr.filter(
+    ["read", "read_write", "custom"] as const,
+    (m) => m === "custom" || ViewModels.presetAvailable(pickerFromModel(model), m),
+  );
+
 const permissionsCard = (
   model: Model,
   ctx: PageContext,
@@ -508,7 +511,7 @@ const permissionsCard = (
       <Segmented
         label={t.t("mcp.consent.permissions")}
         selected={model.accessMode}
-        items={Arr.map(["read", "read_write", "custom"] as const, (m) => ({
+        items={Arr.map(presetItems(model), (m) => ({
           id: m,
           label: t.translate(I18n.enumText({ name: "accessMode", value: m })),
         }))}
