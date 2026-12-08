@@ -63,7 +63,7 @@ Nothing in a `Caller` comes from a request body or a client-chosen field (core r
 
 | Credential | Wire form | Issued by | Accepted on | Channel | Scopes passed to `Workspaces.enter` | Workspace binding |
 |---|---|---|---|---|---|---|
-| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`) | Better Auth | `/api/v1/*`, `/api/auth/*`, Effect UI SSR | `web` | `"all"` | Any Workspace the user is a Member of |
+| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`). A shared-device sign-in (header `x-kvitbit-shared-device: 1` on the sign-in start; ADR-0014 "Retention and shared devices") gets a session-only cookie and a one-day session that refreshes never extend; `get-session` reports `sharedDevice` | Better Auth | `/api/v1/*`, `/api/auth/*`, Effect UI SSR | `web` | `"all"` | Any Workspace the user is a Member of |
 | Mobile session | `Authorization: Bearer <session token>` (Better Auth `bearer` plugin; the Expo client keeps the token in SecureStore) | Better Auth | `/api/v1/*`, `/api/auth/*` | `mobile` | `"all"` | Any Workspace the user is a Member of |
 | API Key | `Authorization: Bearer kvb_<key id>_<secret>` | `POST /api/v1/workspaces/{ws}/api-keys` (Better Auth `apiKey` plugin storage, hashed secret) | `/api/v1/workspaces/{ws}/*` only | `api` | The key's stored scope list | Exactly the Workspace the key was created in |
 | MCP access token | `Authorization: Bearer <opaque token>` with audience `https://<host>/mcp` | Better Auth OAuth 2.1 server after P16 consent | `/mcp` only | `mcp` | Expanded from the grant (section 6.3) | Exactly the Workspace picked at consent |
