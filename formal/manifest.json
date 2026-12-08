@@ -2749,6 +2749,254 @@
       "toolVersions": {
         "bun": "1.4.2"
       }
+    },
+    {
+      "id": "cli-auth.session",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "33810b3e",
+      "spec": "formal/cli-auth/CliAuthSession.tla",
+      "config": "formal/cli-auth/CliAuthSession.cfg",
+      "wideConfig": "formal/cli-auth/CliAuthSession_wide.cfg",
+      "mutants": [
+        {
+          "name": "clock-before-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_clock_before_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoApproveAfterExpiry"
+          },
+          "description": "decide and poll check expiry against a clock read before their transaction, so a call that waited on the row lock acts past expires_at"
+        },
+        {
+          "name": "poll-clock-before-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_poll_clock_before_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoDeliveryAfterExpiry"
+          },
+          "description": "only poll checks expiry against a clock read before its transaction, so a poll that waited on the lock delivers past expires_at"
+        },
+        {
+          "name": "no-lock",
+          "config": "formal/cli-auth/CliAuthSession_mutant_no_lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoKeyAfterDeny"
+          },
+          "description": "decide and poll take no row lock (no for update), so a deny and an approve both commit"
+        },
+        {
+          "name": "no-lock-double-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_no_lock_double_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AtMostOneKey"
+          },
+          "description": "decide and poll take no row lock, so two authorized approvers both mint a key"
+        },
+        {
+          "name": "poll-keeps-row",
+          "config": "formal/cli-auth/CliAuthSession_mutant_poll_keeps_row.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "AtMostOneDelivery"
+          },
+          "description": "an Approved poll keeps the row and enables the key without the enabled = false guard, so the key is handed out twice"
+        },
+        {
+          "name": "approve-any-status",
+          "config": "formal/cli-auth/CliAuthSession_mutant_approve_any_status.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoKeyAfterDeny"
+          },
+          "description": "approve accepts a decided row, so a deny can be followed by a key"
+        },
+        {
+          "name": "unauthorized-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_unauthorized_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ApproveOnlyAuthorized"
+          },
+          "description": "approve skips the apiKey.manage check"
+        },
+        {
+          "name": "key-enabled-at-approve",
+          "config": "formal/cli-auth/CliAuthSession_mutant_key_enabled_at_approve.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoLiveUndeliveredKey"
+          },
+          "description": "pre-fix lifecycle: approve inserts the key enabled and poll hands it out without enabling it, so a key nobody received is usable (and survives a Better Auth sweep of its row)"
+        },
+        {
+          "name": "reclaim-any-key",
+          "config": "formal/cli-auth/CliAuthSession_mutant_reclaim_any_key.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DeliveredKeyLive"
+          },
+          "description": "the start reclaim deletes an expired session's key whether or not a poll enabled it, so a delivered key is lost"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 900,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/http/groups/cliAuth.ts",
+          "sha256": "f24cf8f15bd8a629f69ea103d7feb9de11e41e64bf560a61fcb484d135eb3772"
+        },
+        {
+          "path": "packages/adapters/src/sql/transaction.ts",
+          "sha256": "c759b763bb495c26bb33ea55800a0937ebab8933fcc908b098139983d7363fe2"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession.tla",
+          "sha256": "d73eab62c170c159bb28f13d492032e9221104f2271297347f2c7625f90989e1"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession.cfg",
+          "sha256": "71c7435ccad1639d1454c4f32e4380301cfe194b9f1a83165900c745e7a9a92a"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_wide.cfg",
+          "sha256": "9d6ffc2de584eb40a1a520e148af7354776bc3442db031ce9a4593a644aabc87"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_clock_before_lock.cfg",
+          "sha256": "39af291bf551e9c54c045ff3c8fc33d5b13b6c9272d7911863e33c2953233f5a"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_poll_clock_before_lock.cfg",
+          "sha256": "0b4f5b7e874f3ec32624807a8a9053d3ef5d858e17d587ae682d12bf514cc000"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_no_lock.cfg",
+          "sha256": "09239e9eaaaf9a183a398f6f5bfaef046a52f36f75819a7afd9d333a5e4f0a74"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_no_lock_double_approve.cfg",
+          "sha256": "a6464e767b07cad2fb18b56ebf86d786853505535f4e8267831688ae94596929"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_poll_keeps_row.cfg",
+          "sha256": "6db77a8433efad906b77d3751da1cf89e3a556850b66ee6351b7ff5febccc450"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_approve_any_status.cfg",
+          "sha256": "46aa7a7aec327b484f21ffa5de2b8c57ec6142a698d281618dc78954497ab5b5"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_unauthorized_approve.cfg",
+          "sha256": "25ff57a1bb68b44a23d012440eae0d76fb0ef07e233b491674eaf1a521f95be5"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_key_enabled_at_approve.cfg",
+          "sha256": "6058b1fc9f3011696c859ee79fb642361b0195c102f7e3c046039c745c1dfb73"
+        },
+        {
+          "path": "formal/cli-auth/CliAuthSession_mutant_reclaim_any_key.cfg",
+          "sha256": "5787d131e5a5215a0c779f1e6b49c31de7dc52f155dd4807b1b3426f96c4b614"
+        }
+      ],
+      "guardedSymbols": [
+        "startHandler",
+        "purgeExpiredSessions",
+        "pollHandler",
+        "consumePollRow",
+        "decideHandler",
+        "applyDecision",
+        "lockPendingRow",
+        "liveNow",
+        "insertCliApiKey",
+        "StoredSession",
+        "transactionWithRetry"
+      ],
+      "bounds": "One session row and its key. Base: TTL 2 ticks, MaxTime 3; approves a1, a2 (authorized) and a3 (unauthorized); deny d1; polls p1, p2; Sweep, Reclaim and Revoke at any time. Wide: TTL 3, MaxTime 4, polls p1-p3.",
+      "assumptions": [
+        "One row lock stands for the verification row lock and, on Approve, the workspace row lock taken before liveNow; a regression that reads the clock between the two locks is not caught by the model (F3, the membership race, is argued by reading)",
+        "Each decide or poll is one transaction split at its lock: the lock step makes every check, the commit step writes; a failed check rolls back; a commit can land after expires_at because approvedAt/deliveredAt record the clock at the lock",
+        "Sweep stands for both the start purge of expired cli-auth rows (skip locked) and Better Auth's verification cleanup (deletes any expired row, waits for the lock holder); either may run at any time",
+        "Reclaim is the start's separate statement deleting disabled keys whose expires_at (the session's) has passed; the poll's enable update and Reclaim are each atomic",
+        "Revoke stands for member removal deleting the key (revokeCredentials); deliberate revocation fails closed",
+        "The model clock is one counter; Snap is the request entering the handler and reads the clock only in the stale-clock mutants",
+        "apiKey.manage is a Boolean per Approve; the policy table itself belongs to verify-auth-policy",
+        "Lose models a reply lost after COMMIT; the server counts that key as handed out and keeps it enabled (NoLiveUndeliveredKey, DeliveredKeyLive)",
+        "Cleanup is eventual and not verified: an undelivered key stays disabled until a later start reclaims it",
+        "Key secrecy, sealing and the HTTP layer are not modelled; the replay covers the handlers"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "cli-auth.session-replay",
+      "skill": "verify-cli-auth",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "33810b3e",
+      "replay": ["formal/cli-auth/cliAuthSession.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "apps/server/src/http/groups/cliAuth.ts",
+          "sha256": "f24cf8f15bd8a629f69ea103d7feb9de11e41e64bf560a61fcb484d135eb3772"
+        },
+        {
+          "path": "packages/adapters/src/sql/transaction.ts",
+          "sha256": "c759b763bb495c26bb33ea55800a0937ebab8933fcc908b098139983d7363fe2"
+        },
+        {
+          "path": "packages/api-contract/src/cliAuth.ts",
+          "sha256": "41a046e5b501dcedd65f4cd0e4c0903843a4c781bd3541a7a841a3a687ded6de"
+        },
+        {
+          "path": "packages/api-contract/src/groups/cliAuth.ts",
+          "sha256": "e2cb77a8c4e1a90c9e68c8b9b4ba2103c02ab3d8311dc51f2123f5622c7d72d7"
+        },
+        {
+          "path": "apps/server/test/http/harness.ts",
+          "sha256": "78e396228de9e6da8692ba12bef15868a17447e5f1e6d3541707d53f910dc185"
+        },
+        {
+          "path": "formal/cli-auth/cliAuthSession.replay.test.ts",
+          "sha256": "cf851eabcfb9b4ec9d519c3ab5d96f11f1a3a9d23efb578cf4dc4557000020a1"
+        }
+      ],
+      "guardedSymbols": [
+        "startHandler",
+        "purgeExpiredSessions",
+        "pollHandler",
+        "consumePollRow",
+        "decideHandler",
+        "applyDecision",
+        "liveNow",
+        "insertCliApiKey",
+        "CliAuthGroupLive"
+      ],
+      "bounds": "Nine sequential traces S1-S8 on the real CliAuthGroupLive through makeHarness (PGlite, TestClock), including the exact expires_at millisecond on decide, poll and the start purge, a Better Auth sweep and a revoked key. No interleaving.",
+      "assumptions": [
+        "Requests run one at a time, so no call waits on a lock; lock-wait and stale-clock interleavings belong to the model",
+        "Sweep and Revoke are simulated with direct deletes on auth.verification and auth.apikey",
+        "The harness fakes API key authentication; key use is asserted on the stored row (enabled, expires_at, apiKeyMatches), not by calling the API",
+        "Key secrecy and TLS are not exercised"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      }
     }
   ]
 }
