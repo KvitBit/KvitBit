@@ -1,6 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { TextInput, type TextInputProps, View } from "react-native";
 import { useTheme } from "../theme/theme-provider";
+import { useKeyboardFocus } from "./keyboard";
 import { fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -29,11 +30,13 @@ export function TextField({
 }: TextFieldProps) {
   const theme = useTheme();
   const [focused, setFocused] = useState<boolean>(false);
+  const containerRef = useRef<ComponentRef<typeof View>>(null);
+  const keyboardFocus = useKeyboardFocus(containerRef);
   const c = theme.colors;
   const hasError: boolean = (error ?? "").length > 0;
   const state = hasError ? "error" : focused === true ? "focused" : "idle";
   return (
-    <View className="gap-1">
+    <View ref={containerRef} className="gap-1">
       {labelAction === undefined ? (
         <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
           {label}
@@ -53,10 +56,12 @@ export function TextField({
           editable={disabled !== true}
           onFocus={(e) => {
             setFocused(true);
+            keyboardFocus.onFocus();
             input.onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
+            keyboardFocus.onBlur();
             input.onBlur?.(e);
           }}
           placeholderTextColor={c.onSurfaceVariant}

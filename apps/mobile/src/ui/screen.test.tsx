@@ -1,6 +1,7 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import type { ReactElement } from "react";
+import { Keyboard } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { findAll, hostTree } from "../testing/element-tree";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
@@ -144,5 +145,50 @@ describe("Screen without the dock (wide layout, keyboard up, outside the workspa
       </Screen>,
     );
     expect(paddedViews(tree, 12)).toHaveLength(1);
+  });
+});
+
+describe("Screen keyboard avoidance", () => {
+  const spies: Array<{ mockRestore: () => void }> = [];
+
+  afterEach(() => {
+    for (const spy of spies.splice(0)) spy.mockRestore();
+  });
+
+  test("pads the outer SafeAreaView by the keyboard inset and drops redundant bottom inset padding", () => {
+    spies.push(
+      spyOn(Keyboard, "isVisible").mockReturnValue(true),
+      spyOn(Keyboard, "metrics").mockReturnValue({
+        screenX: 0,
+        screenY: 600,
+        width: 800,
+        height: 320,
+      }),
+    );
+
+    const tree = render(
+      NO_TAB_BAR,
+      <Screen title="GoodData s.r.o.">
+        <Text>form</Text>
+      </Screen>,
+      BUTTON_NAV,
+    );
+
+    const safeArea = findAll<PaddedProps>(tree, "SafeAreaView")[0];
+    expect(safeArea?.props.style?.paddingBottom).toBe(320 + 48);
+    expect(contentPad(tree)).toBe(32);
+
+    const withFooter = render(
+      NO_TAB_BAR,
+      <Screen title="Edit" footer={<Text>Save</Text>}>
+        <Text>form</Text>
+      </Screen>,
+      BUTTON_NAV,
+    );
+    expect(findAll<PaddedProps>(withFooter, "SafeAreaView")[0]?.props.style?.paddingBottom).toBe(
+      320 + 48,
+    );
+    expect(paddedViews(withFooter, 12)).toHaveLength(1);
+    expect(paddedViews(withFooter, 48 + 12)).toHaveLength(0);
   });
 });
