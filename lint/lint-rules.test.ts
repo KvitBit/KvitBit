@@ -837,16 +837,19 @@ const localFirstGuardCases = [
   },
   {
     file: "apps/web/src/ui/raw-transport-branches-invalid.ts",
-    source: [
-      "export const chained = window.window.fetch;",
-      "export const keyed = globalThis[`indexedDB`];",
-      "const picked = ready ? window : fallback;",
-      "export const defaulted = (scope = globalThis) => scope;",
-      "const { ...everything } = self;",
-      "let assigned;",
-      "assigned = navigator;",
-      "export { picked, everything, assigned };",
-    ].join("\n"),
+    source: Arr.join(
+      [
+        "export const chained = window.window.fetch;",
+        "export const keyed = globalThis[`indexedDB`];",
+        "const picked = ready ? window : fallback;",
+        "export const defaulted = (scope = globalThis) => scope;",
+        "const { ...everything } = self;",
+        "let assigned;",
+        "assigned = navigator;",
+        "export { picked, everything, assigned };",
+      ],
+      "\n",
+    ),
     rules: Arr.replicate("no-raw-transport", 6),
   },
   {
@@ -863,15 +866,18 @@ const localFirstGuardCases = [
   },
   {
     file: "apps/web/src/app/lookup-branches-invalid.ts",
-    source: [
-      'import * as Ctx from "effect/Context";',
-      effectImport,
-      "export const read = (ctx: Context) => Ctx.get(ctx, Api.KvitbitApi);",
-      "export const wrapped = Effect.gen(function* () {",
-      "  return yield* (Ports.LocalRemote as never);",
-      "});",
-      "export const option = Effect.serviceOption(LocalPersistence);",
-    ].join("\n"),
+    source: Arr.join(
+      [
+        'import * as Ctx from "effect/Context";',
+        effectImport,
+        "export const read = (ctx: Context) => Ctx.get(ctx, Api.KvitbitApi);",
+        "export const wrapped = Effect.gen(function* () {",
+        "  return yield* (Ports.LocalRemote as never);",
+        "});",
+        "export const option = Effect.serviceOption(LocalPersistence);",
+      ],
+      "\n",
+    ),
     rules: Arr.replicate("no-transport-lookup", 3),
   },
   {
@@ -1018,8 +1024,8 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     );
     const actual = Arr.map(guarded, ({ category, severity, message, location }) => {
       expect(severity).toBe("error");
-      if (category.startsWith("lint/style/noRestricted")) {
-        return `${location.path} ${category.slice("lint/style/".length)}`;
+      if (Str.startsWith("lint/style/noRestricted")(category)) {
+        return `${location.path} ${Str.slice("lint/style/".length)(category)}`;
       }
       expect(category).toBe("plugin");
       const rule = ruleLabel.exec(message)?.[1];

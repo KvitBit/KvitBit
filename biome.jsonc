@@ -757,8 +757,8 @@
                   },
                   {
                     "group": ["**/app/browser", "**/app/browser.*"],
-                    "importNamePattern": "(?:fetchBrowser|fetchBrowserOk|downloadFile|readSessionStorage|writeSessionStorage)",
-                    "message": "Browser transport and storage helpers are shell-only; pages use LocalStore (ADR-0014)."
+                    "importNamePattern": "(?:fetchBrowser|fetchBrowserOk|readSessionStorage|writeSessionStorage)",
+                    "message": "Browser transport and storage helpers are shell-only; pages use LocalStore (ADR-0014). downloadFile is allowed: it runs over LocalStore.site."
                   }
                 ]
               }
