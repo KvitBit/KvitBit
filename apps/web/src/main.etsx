@@ -41,6 +41,7 @@ import {
   initialSync,
   isSyncMessage,
   type SyncMessage,
+  sessionLossFor,
   startSignOut,
   syncSubscription,
   updateSync,
@@ -247,7 +248,11 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
   const settled = settleSessionRoute(model, session);
   return {
     model: settled.model,
-    commands: [...(settled.commands ?? []), ...activationFor(model.session, session)],
+    commands: [
+      ...(settled.commands ?? []),
+      ...activationFor(model.session, session),
+      ...sessionLossFor(model.session, session),
+    ],
   };
 };
 

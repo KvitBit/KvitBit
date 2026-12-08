@@ -27,6 +27,7 @@ const text = copy({
     readOnly: "Jen pro čtení: zavřete starší karty aplikace",
     readThrough: "Bez offline režimu: změny se ukládají přímo na server",
     updatePending: "Aktualizace čeká na zavření ostatních karet",
+    needsSession: "Pro synchronizaci se znovu přihlaste",
     panelTitle: "Synchronizace",
     empty: "Žádná změna nečeká na vás.",
     discard: "Zahodit",
@@ -48,6 +49,7 @@ const text = copy({
     readOnly: "Read-only: close older tabs of the app",
     readThrough: "No offline mode: changes save straight to the server",
     updatePending: "An update waits for other tabs to close",
+    needsSession: "Sign in again to sync",
     panelTitle: "Sync",
     empty: "No change is waiting on you.",
     discard: "Discard",
@@ -68,6 +70,7 @@ const text = copy({
 /** One line of state for the header button's label, or `null` when everything is in sync. */
 const statusLine = (model: Model, locale: Locale): string | null => {
   const { status } = model.sync;
+  if (status.needsSession) return text(locale, "needsSession");
   if (status.attention > 0) return text(locale, "attention", { count: status.attention });
   if (status.unsynced > 0) return text(locale, "unsynced", { count: status.unsynced });
   if (status.mode === "readOnly") return text(locale, "readOnly");

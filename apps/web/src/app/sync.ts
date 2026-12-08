@@ -18,7 +18,13 @@ import type { SessionState } from "./session";
 import { type RunShell, shellCommand } from "./shell-commands";
 
 export const initialSync: SyncState = {
-  status: { mode: "queueing", unsynced: 0, attention: 0, updatePending: false },
+  status: {
+    mode: "queueing",
+    unsynced: 0,
+    attention: 0,
+    updatePending: false,
+    needsSession: false,
+  },
   panelOpen: false,
   intents: [],
   signOut: "idle",
@@ -262,6 +268,25 @@ export const activationFor: {
     next._tag === "SignedIn" && (previous._tag !== "SignedIn" || previous.user.id !== next.user.id)
       ? [activateCommand(next.user.id)]
       : [],
+);
+
+/** The session ended without a sign-out (expired or revoked): pause syncing, wipe caches. */
+const sessionLostCommand: SyncCommand = Command.asNoop(
+  shellCommand(
+    Schema.Undefined,
+    "Sync.SessionLost",
+    Effect.flatMap(LocalSession, (session) => session.onSessionLost).pipe(Effect.as(undefined)),
+  ),
+);
+
+/** A signed-in session that a reload finds anonymous was lost (sign-out goes elsewhere). */
+export const sessionLossFor: {
+  (next: SessionState): (previous: SessionState) => ReadonlyArray<SyncCommand>;
+  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand>;
+} = Fn.dual(
+  2,
+  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand> =>
+    previous._tag === "SignedIn" && next._tag === "Anonymous" ? [sessionLostCommand] : [],
 );
 
 // --- Subscription --------------------------------------------------------------------------------

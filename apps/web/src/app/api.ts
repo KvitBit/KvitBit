@@ -7,6 +7,7 @@
  */
 
 import { ALTCHA_HEADER } from "@kvitbit/api-contract";
+import { WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
 import {
   type CachedCollection,
@@ -16,13 +17,16 @@ import {
   type ListRequest,
   type ListValue,
   LocalStore,
+  type LocalStoreShape,
   type OnlineClient,
+  type OutboxScope,
   type ReadSource,
   type RecordValue,
   type SiteRequest,
   type SiteResponse,
   type WriteInput,
   type WriteValue,
+  type Written,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
@@ -216,16 +220,37 @@ export interface WriteHandlers<K extends IntentKind, M> {
   readonly confirmed: (value: WriteValue<K>) => M;
   /** Offline or busy: the edit is queued and shows as pending until it drains. */
   readonly queued: (edit: PendingEdit) => M;
-  /** The server refused it (today's failure); the page keeps the user's input. */
+  /** The server refused it or its revision is stale (today's failure); the input stays. */
   readonly failed: (f: Failure) => M;
 }
+
+/**
+ * A write the server answered with a refusal or a 412 while the user is on the form: the page
+ * shows today's failure and keeps the input, so the intent leaves the outbox (ADR-0014: the
+ * engine never withdraws one itself). A drained intent that fails later stays for the shell.
+ */
+const withdrawn = <K extends IntentKind>(
+  store: LocalStoreShape,
+  written: Written<K>,
+): Effect.Effect<Written<K>> => {
+  if (written._tag !== "Stale" && written._tag !== "Rejected") return Effect.succeed(written);
+  const intent = written.intent;
+  if (intent === null) return Effect.succeed(written);
+  const scope: OutboxScope =
+    intent.scope._tag === "Account"
+      ? { _tag: "Account" }
+      : { _tag: "Workspace", workspaceId: WorkspaceId.make(intent.scope.workspaceId) };
+  return store.discard(scope, intent.id).pipe(Effect.ignore, Effect.as(written));
+};
 
 const queuedWriteImpl = <K extends IntentKind, M>(
   kind: K,
   input: WriteInput<K>,
   on: WriteHandlers<K, M>,
 ): Effect.Effect<M, never, PageServices> =>
-  Effect.flatMap(LocalStore, (store) => store.write(kind, input)).pipe(
+  Effect.flatMap(LocalStore, (store) =>
+    Effect.flatMap(store.write(kind, input), (written) => withdrawn(store, written)),
+  ).pipe(
     Effect.map(
       (written): M =>
         written._tag === "Confirmed"

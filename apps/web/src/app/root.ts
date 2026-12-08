@@ -67,6 +67,8 @@ export const SyncStatus = Schema.Struct({
   unsynced: Schema.Int,
   attention: Schema.Int,
   updatePending: Schema.Boolean,
+  /** A 401 or a lost session paused syncing until the user signs in again. */
+  needsSession: Schema.Boolean,
 });
 
 /** Local-first sync state of the shell (ADR-0014): counts, the attention panel, sign-out. */
