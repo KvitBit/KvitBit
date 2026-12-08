@@ -54,7 +54,7 @@ export const app = {
   "onboarding.wizard.title": "Skonfiguruj przestrzeń roboczą",
   "onboarding.wizard.stepOf": "Krok {step} z {steps}",
   "onboarding.wizard.step.entity": "Dane firmy",
-  "onboarding.wizard.step.tax": "Forma opodatkowania",
+  "onboarding.wizard.step.tax": "Status VAT",
   "onboarding.wizard.step.bank": "Rachunek bankowy",
   "onboarding.wizard.step.numbering": "Numeracja",
   "onboarding.wizard.entity.intro": "Podaj IČO, a pobierzemy Twoje dane z ARES.",
@@ -70,8 +70,7 @@ export const app = {
     "Na przykład: wpisana do rejestru prowadzonego przez Sąd Miejski w Pradze, sekcja C, pozycja 12345.",
   "onboarding.wizard.entity.workspaceName": "Nazwa przestrzeni roboczej",
   "onboarding.wizard.entity.slug": "Adres przestrzeni roboczej",
-  "onboarding.wizard.tax.intro":
-    "Forma opodatkowania decyduje o tym, co muszą zawierać Twoje faktury.",
+  "onboarding.wizard.tax.intro": "Twój status VAT decyduje o tym, co muszą zawierać Twoje faktury.",
   "onboarding.wizard.tax.effectiveFrom": "Obowiązuje od",
   "onboarding.wizard.bank.intro":
     "Na ten rachunek trafiają płatności. Pojawia się też w kodzie QR.",

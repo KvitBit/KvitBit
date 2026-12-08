@@ -5,7 +5,7 @@ export const settings = {
   "settings.title": "Ustawienia",
   "settings.readOnly": "Te ustawienia mogą zmieniać tylko właściciele i administratorzy.",
   "settings.nav.issuingEntity": "Dane firmy",
-  "settings.nav.taxRegime": "Reżim podatkowy",
+  "settings.nav.taxRegime": "Status VAT",
   "settings.nav.bankAccounts": "Rachunki bankowe",
   "settings.nav.branding": "Identyfikacja wizualna",
   "settings.nav.numbering": "Numeracja",
@@ -26,14 +26,15 @@ export const settings = {
   "settings.issuingEntity.registerEntryHint":
     "Wymagany na dokumentach spółek wpisanych do rejestru.",
 
-  "settings.taxRegime.title": "Reżim podatkowy",
-  "settings.taxRegime.current": "Obecny reżim: {regime}",
-  "settings.taxRegime.change": "Zmień reżim",
+  "settings.taxRegime.title": "Status VAT",
+  "settings.taxRegime.current": "Obecny status: {regime}",
+  "settings.taxRegime.change": "Zmień status",
   "settings.taxRegime.effectiveFrom": "Obowiązuje od",
   "settings.taxRegime.keepsOld":
-    "Dokumenty wystawione przed tą datą zachowują swój pierwotny reżim.",
-  "settings.taxRegime.confirmTitle": "Zmienić reżim podatkowy na {regime}?",
-  "settings.taxRegime.confirmBody": "Od {date} nowe dokumenty będą podlegać nowemu reżimowi.",
+    "Dokumenty wystawione przed tą datą zachowują swój pierwotny status VAT.",
+  "settings.taxRegime.confirmTitle": "Zmienić status VAT na {regime}?",
+  "settings.taxRegime.confirmBody":
+    "Od {date} nowe dokumenty są wystawiane według nowego statusu VAT.",
 
   "settings.bankAccounts.title": "Rachunki bankowe",
   "settings.bankAccounts.add": "Dodaj rachunek bankowy",

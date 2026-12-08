@@ -4,7 +4,7 @@ import type { issues as en } from "../en/issues";
 export const issues = {
   "issue.ico.checksum": "Ten numer IČO jest nieprawidłowy. Sprawdź cyfry.",
   "issue.vat.not_allowed_for_regime":
-    "Ten sposób rozliczenia VAT nie jest dostępny dla Twojego reżimu podatkowego.",
+    "Ten sposób rozliczenia VAT nie jest dostępny dla Twojego statusu VAT.",
   "issue.document.buyer_vat_id_required":
     "Dla tego sposobu rozliczenia VAT wymagany jest numer VAT klienta.",
   "issue.document.lines_required": "Dodaj co najmniej jedną pozycję.",

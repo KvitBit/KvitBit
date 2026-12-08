@@ -113,7 +113,8 @@ export const documents = {
     "Ta pozycja cennika ma cenę w walucie {currency}. Sprawdź cenę.",
   "documents.editor.warning.total_below_payments":
     "Nowa kwota razem jest niższa niż już otrzymane płatności.",
-  "documents.editor.warning.reverse_charge_needs_vat_id": "Odwrotne obciążenie wymaga DIČ nabywcy.",
+  "documents.editor.warning.reverse_charge_needs_vat_id":
+    "Odwrotne obciążenie wymaga numeru VAT nabywcy.",
   "documents.editor.warning.qr_invalid": "Z tymi danymi płatności nie można wygenerować kodu QR.",
   "documents.editor.quickStart": "Zacznij od szablonu",
   "documents.detail.tab.overview": "Przegląd",

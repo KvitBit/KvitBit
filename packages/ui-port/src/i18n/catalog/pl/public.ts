@@ -26,7 +26,7 @@ export const publicScreens = {
   "public.landing.cta.signIn": "Mam już konto",
   "public.landing.feature.compliance.title": "Zgodność z przepisami czeskimi i unijnymi",
   "public.landing.feature.compliance.body":
-    "Wszystkie trzy reżimy podatkowe, adnotacje wymagane przez prawo, faktury korygujące i faktury zaliczkowe.",
+    "Wszystkie trzy statusy VAT, adnotacje wymagane przez prawo, faktury korygujące i faktury zaliczkowe.",
   "public.landing.feature.ares.title": "Wyszukiwanie w ARES",
   "public.landing.feature.ares.body": "Wpisz IČO, a dane firmy uzupełnią się same.",
   "public.landing.feature.qr.title": "Płatności QR",
