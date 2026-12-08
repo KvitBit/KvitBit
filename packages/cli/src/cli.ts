@@ -2,6 +2,7 @@
  * The full command tree and the exit-code contract. `run` never fails: it prints the failure
  * (text, or JSON on stderr with `--json`) and returns the exit code.
  */
+import { CLI_EXIT_CODE } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
@@ -19,7 +20,7 @@ import { contacts } from "./commands/contacts";
 import { documents } from "./commands/documents";
 import { expenses } from "./commands/expenses";
 import { registry, workspaces } from "./commands/workspaces";
-import { type CliFailure, describeFailure, ExitCode, usageError } from "./errors";
+import { type CliFailure, describeFailure, usageError } from "./errors";
 import { jsonLine } from "./output";
 import { root } from "./root";
 
@@ -62,7 +63,7 @@ const report = (json: boolean) =>
     const failure = json && reported.code === "help" ? missingSubcommand : reported;
     // Without --json, the CLI has already printed help and the parse errors.
     const printed = !json && CliError.isCliError(cause);
-    if (failure.exitCode !== ExitCode.ok && !printed) {
+    if (failure.exitCode !== CLI_EXIT_CODE.ok && !printed) {
       yield* Console.error(json ? errorJson(failure) : `Error: ${failure.message}`);
     }
     return failure.exitCode;
@@ -89,7 +90,7 @@ export const run = Effect.fn("cli.run")(function* (args: ReadonlyArray<string>) 
   return yield* (
     json ? Effect.provideService(program, CliOutput.Presenter, jsonPresenter) : program
   ).pipe(
-    Effect.as(ExitCode.ok),
+    Effect.as(CLI_EXIT_CODE.ok),
     Effect.catchCause((cause) => cause.pipe(Cause.squash, report(json))),
   );
 });

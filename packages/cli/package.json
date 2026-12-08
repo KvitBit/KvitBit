@@ -18,7 +18,7 @@
     "url": "https://github.com/KvitBit/KvitBit.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://kvitbit.com/cli",
+  "homepage": "https://kvitbit.com/docs/cli",
   "publishConfig": {
     "access": "public"
   },
@@ -27,6 +27,8 @@
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test",
+    "test:docs-parity": "bun test parity",
+    "readme:generate": "bun scripts/readme.ts",
     "test:suite": ":",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/cli"
   },

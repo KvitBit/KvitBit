@@ -1,4 +1,5 @@
 /** `kvitbit expenses list|get|create|update|delete`. */
+import { CLI_GROUPS } from "@kvitbit/api-contract";
 import {
   ExpenseId,
   ExpenseInput,
@@ -8,12 +9,11 @@ import {
   Page,
 } from "@kvitbit/domain/contract";
 import * as Command from "effect/cli/Command";
-import * as Flag from "effect/cli/Flag";
 import * as Effect from "effect/Effect";
 import { decodeId } from "../api";
 import { decodeInput, readJson } from "../input";
+import { switchFlag, textArgument } from "../spec";
 import {
-  idArgument,
   idempotencyHeaders,
   idempotencyKeyFlag,
   ifMatchFlag,
@@ -24,16 +24,14 @@ import {
   pageQuery,
 } from "./common";
 
+const { commands: spec } = CLI_GROUPS.expenses;
 const expenseId = decodeId(ExpenseId);
-const expenseArgument = idArgument("Expense id");
+const expenseArgument = textArgument(spec.get.args.id);
 
 const list = Command.make(
-  "list",
+  spec.list.name,
   {
-    incomplete: Flag.Boolean("incomplete").pipe(
-      Flag.withDescription("Only expenses still missing details"),
-      Flag.withDefault(false),
-    ),
+    incomplete: switchFlag(spec.list.flags.incomplete),
     ...pageFlags,
   },
   Effect.fn("cli.expenses.list")(function* (flags) {
@@ -45,10 +43,10 @@ const list = Command.make(
     });
     yield* print.value(Page(ExpenseSummary))(page);
   }),
-).pipe(Command.withDescription("List expenses."));
+).pipe(Command.withDescription(spec.list.description));
 
 const get = Command.make(
-  "get",
+  spec.get.name,
   { id: expenseArgument },
   Effect.fn("cli.expenses.get")(function* ({ id }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -56,10 +54,10 @@ const get = Command.make(
     const expense = yield* client.expenses.get({ params: { workspaceId, expenseId: decoded } });
     yield* print.value(ExpenseView)(expense);
   }),
-).pipe(Command.withDescription("Show an expense."));
+).pipe(Command.withDescription(spec.get.description));
 
 const create = Command.make(
-  "create",
+  spec.create.name,
   { input: inputFlag, idempotencyKey: idempotencyKeyFlag },
   Effect.fn("cli.expenses.create")(function* ({ input, idempotencyKey }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -73,10 +71,10 @@ const create = Command.make(
     });
     yield* print.value(ExpenseView)(expense);
   }),
-).pipe(Command.withDescription("Record an expense from JSON."));
+).pipe(Command.withDescription(spec.create.description));
 
 const update = Command.make(
-  "update",
+  spec.update.name,
   { id: expenseArgument, input: inputFlag, ifMatch: ifMatchFlag },
   Effect.fn("cli.expenses.update")(function* ({ id, input, ifMatch }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -91,10 +89,10 @@ const update = Command.make(
     });
     yield* print.value(ExpenseView)(expense);
   }),
-).pipe(Command.withDescription("Change the fields given in --input; others keep their value."));
+).pipe(Command.withDescription(spec.update.description));
 
 const remove = Command.make(
-  "delete",
+  spec.delete.name,
   { id: expenseArgument, ifMatch: ifMatchFlag },
   Effect.fn("cli.expenses.delete")(function* ({ id, ifMatch }) {
     const { print, client, workspaceId } = yield* inWorkspace();
@@ -103,9 +101,9 @@ const remove = Command.make(
     yield* client.expenses.remove({ params: { workspaceId, expenseId: decoded }, headers });
     yield* print.done({ id: decoded, deleted: true }, `Deleted expense ${decoded}`);
   }),
-).pipe(Command.withDescription("Delete an expense."));
+).pipe(Command.withDescription(spec.delete.description));
 
-export const expenses = Command.make("expenses").pipe(
-  Command.withDescription("Record and manage expenses."),
+export const expenses = Command.make(CLI_GROUPS.expenses.name).pipe(
+  Command.withDescription(CLI_GROUPS.expenses.description),
   Command.withSubcommands([list, get, create, update, remove]),
 );

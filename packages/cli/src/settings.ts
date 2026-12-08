@@ -3,6 +3,7 @@
  * environment, then the config file, then the built-in default.
  */
 import * as os from "node:os";
+import { CLI_CONFIG_FILE, CLI_DEFAULT_BASE_URL, CLI_ENV } from "@kvitbit/api-contract";
 import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -13,10 +14,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { usageError, usageFailure } from "./errors";
 
-export const DEFAULT_BASE_URL = "https://kvitbit.com";
-
 /** The config file stays readable by its owner only: it holds an API key. */
-const FILE_MODE = 0o600;
+const FILE_MODE = CLI_CONFIG_FILE.mode;
 const DIRECTORY_MODE = 0o700;
 
 export const StoredConfig = Schema.Struct({
@@ -66,13 +65,14 @@ const pick = (
 export const configPath = Effect.fn("cli.configPath")(function* () {
   const path = yield* Path.Path;
   const xdg = yield* envValue("XDG_CONFIG_HOME");
-  if (Option.isSome(xdg)) return path.join(xdg.value, "kvitbit", "config.json");
+  if (Option.isSome(xdg))
+    return path.join(xdg.value, CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
   // os.homedir() throws when neither HOME nor the user database names one.
   const home = yield* Effect.try({
     try: () => os.homedir(),
     catch: () => usageError("Cannot find the home directory. Set XDG_CONFIG_HOME."),
   });
-  return path.join(home, ".config", "kvitbit", "config.json");
+  return path.join(home, ".config", CLI_CONFIG_FILE.directory, CLI_CONFIG_FILE.file);
 });
 
 export const readStored = Effect.fn("cli.readStored")(function* (file: string) {
@@ -120,9 +120,9 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
   const path = yield* configPath();
   const stored = yield* readStored(path);
   const env = {
-    apiKey: yield* envValue("KVITBIT_API_KEY"),
-    workspaceId: yield* envValue("KVITBIT_WORKSPACE_ID"),
-    baseUrl: yield* envValue("KVITBIT_BASE_URL"),
+    apiKey: yield* envValue(CLI_ENV.apiKey),
+    workspaceId: yield* envValue(CLI_ENV.workspaceId),
+    baseUrl: yield* envValue(CLI_ENV.baseUrl),
   };
   const fromFile = (value: string | undefined) => nonEmpty(Option.fromUndefinedOr(value));
   return {
@@ -141,7 +141,7 @@ export const resolveSettings = Effect.fn("cli.resolveSettings")(function* (flags
       [nonEmpty(flags.baseUrl), "flag"],
       [env.baseUrl, "env"],
       [fromFile(stored.baseUrl), "config"],
-      [Option.some(DEFAULT_BASE_URL), "default"],
+      [Option.some(CLI_DEFAULT_BASE_URL), "default"],
     ]),
   } satisfies Settings;
 });
