@@ -9,7 +9,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type Client, type Failure, request, type WebServices } from "../../app/api";
+import { type Client, type Failure, type PageServices, request } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import type { Translator } from "../../app/i18n";
 import type { Markup } from "../../ui/html";
@@ -64,18 +64,19 @@ const callApiImpl = <A, E, M1, M2>(
   call: (client: Client) => Effect.Effect<A, E>,
   onSuccess: (a: A) => M1,
   onFailure: (f: Failure) => M2,
-): Effect.Effect<M1 | M2, never, WebServices> => request<A, E, M1 | M2>(call, onSuccess, onFailure);
+): Effect.Effect<M1 | M2, never, PageServices> =>
+  request<A, E, M1 | M2>(call, onSuccess, onFailure);
 
 export const callApi: {
   <A, E, M1, M2>(
     onSuccess: (a: A) => M1,
     onFailure: (f: Failure) => M2,
-  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M1 | M2, never, WebServices>;
+  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M1 | M2, never, PageServices>;
   <A, E, M1, M2>(
     call: (client: Client) => Effect.Effect<A, E>,
     onSuccess: (a: A) => M1,
     onFailure: (f: Failure) => M2,
-  ): Effect.Effect<M1 | M2, never, WebServices>;
+  ): Effect.Effect<M1 | M2, never, PageServices>;
 } = Fn.dual(3, callApiImpl);
 
 /** Renders a `Failure` to a plain user-facing message via the ui-port catalog. */

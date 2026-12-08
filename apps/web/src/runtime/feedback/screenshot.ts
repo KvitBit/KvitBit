@@ -6,12 +6,12 @@ import {
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { fetchBrowser } from "../../app/browser";
+import { siteOk } from "../../app/api";
 
 export interface AreaPoint {
   readonly x: number;
@@ -92,7 +92,8 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
   return globalThis.btoa(binary);
 };
 
-const resolveSameOriginUrl = (rawUrl: string, baseUrl: string): string | undefined => {
+/** The same-origin path (with query) an asset URL resolves to, else `undefined`. */
+const resolveSameOriginPath = (rawUrl: string, baseUrl: string): `/${string}` | undefined => {
   const trimmed = Str.trim(rawUrl);
   if (
     trimmed === "" ||
@@ -106,38 +107,31 @@ const resolveSameOriginUrl = (rawUrl: string, baseUrl: string): string | undefin
   if (Result.isFailure(parsed)) return undefined;
   const resolved = parsed.success;
   if (resolved.protocol !== "https:" && resolved.protocol !== "http:") return undefined;
-  return resolved.origin === globalThis.location.origin ? resolved.href : undefined;
+  return resolved.origin === globalThis.location.origin
+    ? `/${Str.slice(1)(resolved.pathname)}${resolved.search}`
+    : undefined;
 };
 
-const fetchSameOriginDataUrl = Effect.fn("fetchSameOriginDataUrl")(function* (
+/** A same-origin asset as a data URL (fetched over `LocalStore.site`), else `undefined`. */
+export const fetchSameOriginDataUrl = Effect.fn("fetchSameOriginDataUrl")(function* (
   rawUrl: string,
   baseUrl: string,
 ) {
-  const href = resolveSameOriginUrl(rawUrl, baseUrl);
-  if (href === undefined) return;
-  const cached = assetDataUrlCache.get(href);
+  const path = resolveSameOriginPath(rawUrl, baseUrl);
+  if (path === undefined) return;
+  const cached = assetDataUrlCache.get(path);
   if (cached !== undefined) return cached;
 
-  const asset = yield* fetchBrowser({
-    request: HttpClientRequest.get(href),
-    options: { redirect: "error" },
-  }).pipe(
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap((response) =>
-      response.arrayBuffer.pipe(
-        Effect.map((buffer) => ({
-          buffer,
-          contentType: response.headers["content-type"] ?? "application/octet-stream",
-        })),
-      ),
-    ),
-    Effect.orElseSucceed(() => undefined),
-  );
-  if (asset === undefined || asset.buffer.byteLength === 0) return;
+  const asset = yield* siteOk({ method: "GET", path }).pipe(Effect.option);
+  if (Option.isNone(asset) || asset.value.body.byteLength === 0) return;
 
-  const contentType = Str.trim(Str.split(asset.contentType, ";")[0]);
-  const dataUrl = `data:${contentType};base64,${bytesToBase64(new Uint8Array(asset.buffer))}`;
-  assetDataUrlCache.set(href, dataUrl);
+  const header = Option.getOrElse(
+    Rec.get(asset.value.headers, "content-type"),
+    () => "application/octet-stream",
+  );
+  const contentType = Str.trim(Str.split(header, ";")[0]);
+  const dataUrl = `data:${contentType};base64,${bytesToBase64(asset.value.body)}`;
+  assetDataUrlCache.set(path, dataUrl);
   return dataUrl;
 });
 

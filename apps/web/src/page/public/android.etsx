@@ -4,16 +4,17 @@ import { UiSchema } from "@effect/ui";
  */
 import { ReleaseInfo } from "@kvitbit/api-contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Format } from "@kvitbit/ui-port";
+import { Api, Format } from "@kvitbit/ui-port";
+import type { SiteResponse } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { Failure, failureFromUnknown } from "../../app/api";
-import { browserOrigin, fetchBrowser } from "../../app/browser";
+import { Failure, failureFromUnknown, responseText, site } from "../../app/api";
+import { browserOrigin } from "../../app/browser";
 import { defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -136,16 +137,20 @@ const local = copy({
 const OBTAINIUM_MARK_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/><path d="M9 14l3 3 3-3"/></svg>';
 
-const decodeRelease = HttpClientResponse.schemaBodyJson(ReleaseInfo);
+const decodeRelease = Schema.decodeEffect(Schema.fromJsonString(ReleaseInfo));
+/** The latest release; a 404 means none has been published yet. */
+const releaseOf = Effect.fn("releaseOf")(function* (response: SiteResponse) {
+  if (response.status === 404) return null;
+  if (response.status < 200 || response.status >= 300) {
+    const requestId = Option.getOrNull(Rec.get(response.headers, "x-request-id"));
+    return yield* Effect.fail(Api.UiError.unexpected(response.status, requestId));
+  }
+  return yield* decodeRelease(responseText(response));
+});
+
 const fetchLatestRelease = (seq: Remote.Seq) =>
-  fetchBrowser({
-    request: HttpClientRequest.get(`${browserOrigin()}/api/mobile/releases/latest`),
-  }).pipe(
-    Effect.flatMap((response) =>
-      response.status === 404
-        ? Effect.succeed<ReleaseInfo | null>(null)
-        : HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap(decodeRelease)),
-    ),
+  site({ method: "GET", path: "/api/mobile/releases/latest" }).pipe(
+    Effect.flatMap(releaseOf),
     Effect.match({
       onSuccess: (release) =>
         release === null ? Message.NoRelease({ seq }) : Message.GotRelease({ seq, release }),

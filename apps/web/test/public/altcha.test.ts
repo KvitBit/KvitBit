@@ -10,9 +10,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { WebServicesLive } from "../../src/app/api";
 import { fetchAndSolveBotProof } from "../../src/page/public/_altcha";
 import { solveAltchaChallenge } from "../../src/page/public/_altcha-solver";
+import { testLocalStore } from "../support/local-store";
 import { mockWire } from "./wire";
 
 test("an invalid worker reply falls back and interruption terminates a pending worker", async () => {
@@ -36,7 +36,7 @@ test("an invalid worker reply falls back and interruption terminates a pending w
   );
   // FetchHttpClient.Fetch caches the first globalThis.fetch it sees, which may be an earlier file's spy.
   const solve = fetchAndSolveBotProof("sign_in", (result) => result).pipe(
-    Effect.provide(WebServicesLive),
+    Effect.provide(testLocalStore()),
     Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
   );
   try {
