@@ -25,7 +25,6 @@ export const settings = {
   "settings.about.title": "Giới thiệu",
   "settings.about.app": "Ứng dụng",
   "settings.about.version": "Phiên bản",
-  "settings.about.build": "Bản dựng",
   "settings.about.platform": "Nền tảng",
   "settings.about.runtimeVersion": "Phiên bản runtime",
   "settings.about.update": "Cập nhật",

@@ -2297,7 +2297,6 @@ const viewAbout = (_model: Model, ctx: PageContext) => {
   const rows = [
     { label: t.t("settings.about.app"), value: "Kvitbit" },
     { label: t.t("settings.about.platform"), value: "Web" },
-    { label: t.t("settings.about.environment"), value: t.t("settings.about.envProduction") },
   ];
   return (
     <Card>
@@ -2305,8 +2304,8 @@ const viewAbout = (_model: Model, ctx: PageContext) => {
       <dl class="m-0 grid gap-3">
         {Arr.map(rows, (row) => (
           <div class="grid gap-0.5">
-            <dt class="text-[length:var(--kb-text-xs)] text-[var(--kb-muted)]">{row.label}</dt>
-            <dd class="m-0 text-[length:var(--kb-text-sm)] text-[var(--kb-fg)]">{row.value}</dd>
+            <dt class="text-xs text-on-surface-variant">{row.label}</dt>
+            <dd class="m-0 text-sm text-on-surface">{row.value}</dd>
           </div>
         ))}
       </dl>

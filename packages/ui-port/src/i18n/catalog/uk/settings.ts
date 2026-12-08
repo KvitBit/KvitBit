@@ -24,7 +24,6 @@ export const settings = {
   "settings.about.title": "Про застосунок",
   "settings.about.app": "Застосунок",
   "settings.about.version": "Версія",
-  "settings.about.build": "Збірка",
   "settings.about.platform": "Платформа",
   "settings.about.runtimeVersion": "Версія runtime",
   "settings.about.update": "Оновлення",

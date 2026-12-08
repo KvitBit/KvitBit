@@ -24,7 +24,6 @@ export const settings = {
   "settings.about.title": "About",
   "settings.about.app": "App",
   "settings.about.version": "Version",
-  "settings.about.build": "Build",
   "settings.about.platform": "Platform",
   "settings.about.runtimeVersion": "Runtime version",
   "settings.about.update": "Update",

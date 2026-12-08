@@ -16,9 +16,8 @@ interface AboutRow {
 
 const formatUpdateValue = (
   info: AppAboutInfo,
-  labels: { readonly embedded: string; readonly ota: string; readonly unknown: string },
+  labels: { readonly embedded: string; readonly ota: string },
 ): string => {
-  if (info.updateKind === null && info.updateId === null) return labels.unknown;
   const kind = info.updateKind === "ota" ? labels.ota : labels.embedded;
   return info.updateId === null ? kind : `${kind} · ${info.updateId}`;
 };
@@ -55,7 +54,6 @@ const buildAboutRows = (
       : formatUpdateValue(info, {
           embedded: t("settings.about.updateEmbedded"),
           ota: t("settings.about.updateOta"),
-          unknown,
         });
 
   return Arr.filter(

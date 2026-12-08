@@ -24,7 +24,6 @@ export const settings = {
   "settings.about.title": "O aplikaci",
   "settings.about.app": "Aplikace",
   "settings.about.version": "Verze",
-  "settings.about.build": "Sestavení",
   "settings.about.platform": "Platforma",
   "settings.about.runtimeVersion": "Verze runtime",
   "settings.about.update": "Aktualizace",
