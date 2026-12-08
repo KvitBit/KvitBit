@@ -39,8 +39,8 @@ import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
 import { renderSVG } from "uqr";
-import { Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { type Client, cachedGet, Failure, queuedWrite } from "../../app/api";
+import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -49,6 +49,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
+import { PendingEdit, pendingLabels } from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { type Markup, svgImage } from "../../ui/html";
@@ -65,6 +66,7 @@ import {
   Mono,
   Page,
   PageHeader,
+  PendingBadge,
   Segmented,
   Select,
   SelectField,
@@ -88,9 +90,11 @@ import {
   fmtMoney,
   fmtNum,
   fmtVatRate,
+  getStrict,
   idempotencyHeaders,
   ifMatch,
   isIsoDateString,
+  listStrict,
   mintRequestKeyCommand,
   PriceListOptionData,
   parseDecimalText,
@@ -103,6 +107,7 @@ import {
   readPriceList,
   readTemplates,
   readWorkspaceInfo,
+  requestStrict,
   sharedCopy,
   sourceBadge,
   TemplateViewData,
@@ -189,6 +194,7 @@ const CopyTable: Copy<
   | "regimeIdentified"
   | "savingDraft"
   | "draftSaved"
+  | "issueNeedsSync"
   | "reloadRevision"
   | "reviewRevision"
   | "changedFields"
@@ -276,6 +282,7 @@ const CopyTable: Copy<
     regimeIdentified: "Identifikovaná osoba — u tuzemských plnění se DPH neúčtuje.",
     savingDraft: "Ukládání konceptu…",
     draftSaved: "Koncept uložen.",
+    issueNeedsSync: "Koncept je uložen v zařízení. Vystavit ho půjde po synchronizaci.",
     reloadRevision: "Načíst aktuální verzi",
     reviewRevision: "Zkontrolujte své úpravy před uložením do aktuální verze.",
     changedFields: "Změny v aktuální verzi",
@@ -363,6 +370,7 @@ const CopyTable: Copy<
     regimeIdentified: "Identified person — domestic supplies carry no VAT.",
     savingDraft: "Saving draft…",
     draftSaved: "Draft saved.",
+    issueNeedsSync: "The draft is saved on this device. You can issue it once it syncs.",
     reloadRevision: "Reload latest version",
     reviewRevision: "Review your edits before saving them to the latest version.",
     changedFields: "Changes in the latest version",
@@ -402,15 +410,20 @@ const LookupsData = Schema.Struct({
   bankAccounts: Schema.Array(BankAccountData),
   templates: Schema.Array(TemplateViewData),
   existingDoc: Schema.NullOr(DocumentView),
+  existingPending: Schema.Array(PendingEdit),
 });
+
+/** A confirmed document id, or the queued create a follow-up edit chains on (ADR-0014). */
+const DocumentRef = Schema.Union([DocumentId, Schema.Struct({ pendingIntentId: Schema.String })]);
 
 const WriteIntent = Schema.Literals(["save_draft", "issue", "autosave"]);
 type WriteIntent = typeof WriteIntent.Type;
 
 const DraftOperation = Schema.Union([
-  Schema.TaggedStruct("Create", { input: DocumentInput, key: Schema.NullOr(Schema.String) }),
+  // The store mints the request key of a draft create and sends If-Match for an edit.
+  Schema.TaggedStruct("Create", { input: DocumentInput }),
   Schema.TaggedStruct("Edit", {
-    id: DocumentId,
+    id: DocumentRef,
     revision: Schema.Int,
     input: DocumentInput,
     patch: DocumentPatch,
@@ -422,6 +435,7 @@ const DraftOperation = Schema.Union([
     key: Schema.NullOr(Schema.String),
   }),
 ]);
+type DraftOperation = typeof DraftOperation.Type;
 const DraftWrite = Schema.Struct({
   intent: WriteIntent,
   seq: Remote.Seq,
@@ -437,6 +451,10 @@ export const Model = Schema.Struct({
   kind: Schema.Literals(["invoice", "proforma"]),
   savedDoc: Schema.NullOr(DocumentView),
   savedInput: Schema.NullOr(DocumentInput),
+  /** Queued edits of this document; `savedDoc` stays the confirmed value. */
+  pending: Schema.Array(PendingEdit),
+  /** Intent id of this draft's queued create while it has no server id. */
+  pendingCreate: Schema.NullOr(Schema.String),
   contactId: Schema.String,
   issuedOn: Schema.String,
   taxableSupplyOn: Schema.String,
@@ -528,6 +546,7 @@ export const Message = UiSchema.TaggedEnum({
   AutosaveDue: { seq: Remote.Seq },
   GotRequestKey: { key: Schema.String },
   DraftWriteSucceeded: { doc: DocumentView },
+  DraftWriteQueued: { edit: PendingEdit },
   DraftWriteFailed: { failure: Failure },
   ClickedRetryAutosave: {},
   ClickedReloadRevision: {},
@@ -537,6 +556,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedIssue: {},
   ClickedSaveIssued: {},
   SavedDocument: { doc: DocumentView },
+  SavedDocumentQueued: { edit: PendingEdit },
   FailedSubmit: { failure: Failure },
   ClickedRetry: {},
 });
@@ -557,43 +577,63 @@ const loadLookupsCommand = (
   route: Route,
   seq: Remote.Seq,
 ): PageCommand<Message> =>
-  apiCommand(
+  storeCommand(
     Message,
     "LoadEditorLookups",
-    (c) =>
-      Effect.all(
-        {
-          workspace: c.workspace.current({ params: { workspaceId } }).pipe(Effect.option),
-          contacts: c.contacts.search({ params: { workspaceId }, query: { limit: 100 } }),
-          priceList: c.priceList.list({ params: { workspaceId }, query: {} }),
-          series: c.workspace.listSeries({ params: { workspaceId } }),
-          bankAccounts: c.workspace.listBankAccounts({ params: { workspaceId } }),
-          templates: c.templates.list({ params: { workspaceId } }),
-          existingDoc:
-            route._tag === "DocumentEdit"
-              ? c.documents.get({ params: { workspaceId, documentId: route.id } })
-              : route.from?._tag === "Duplicate"
-                ? c.documents.get({ params: { workspaceId, documentId: route.from.id } })
-                : Effect.succeed(null),
-        },
-        { concurrency: 1 },
-      ),
-    (res): Message =>
-      Message.LoadedLookups({
-        seq,
-        data: {
-          workspace:
-            res.workspace._tag === "Some" ? (readWorkspaceInfo(res.workspace.value) ?? null) : null,
-          contacts: readContacts(res.contacts.items),
-          priceList: readPriceList(res.priceList),
-          series: res.series,
-          bankAccounts: readBankAccounts(res.bankAccounts),
-          templates: readTemplates(res.templates),
-          existingDoc: res.existingDoc,
-        },
+    Effect.all(
+      {
+        online: requestStrict((c: Client) =>
+          Effect.all(
+            {
+              workspace: c.workspace.current({ params: { workspaceId } }).pipe(Effect.option),
+              series: c.workspace.listSeries({ params: { workspaceId } }),
+              bankAccounts: c.workspace.listBankAccounts({ params: { workspaceId } }),
+              templates: c.templates.list({ params: { workspaceId } }),
+            },
+            { concurrency: 1 },
+          ),
+        ),
+        contacts: listStrict({ collection: "contacts", workspaceId, query: { limit: 100 } }),
+        priceList: listStrict({ collection: "priceListItems", workspaceId, query: {} }),
+        existingDoc: loadSourceDocument(workspaceId, route),
+      },
+      { concurrency: 1 },
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ online, contacts, priceList, existingDoc }): Message =>
+          Message.LoadedLookups({
+            seq,
+            data: {
+              workspace:
+                online.workspace._tag === "Some"
+                  ? (readWorkspaceInfo(online.workspace.value) ?? null)
+                  : null,
+              contacts: readContacts(contacts.value.items),
+              priceList: readPriceList(priceList.value),
+              series: online.series,
+              bankAccounts: readBankAccounts(online.bankAccounts),
+              templates: readTemplates(online.templates),
+              existingDoc: existingDoc?.value ?? null,
+              existingPending: existingDoc?.pending ?? [],
+            },
+          }),
+        onFailure: (failure): Message => Message.FailedLookups({ seq, failure }),
       }),
-    (failure): Message => Message.FailedLookups({ seq, failure }),
+    ),
   );
+
+/** The edited document, or the one a duplicate starts from; `null` for a fresh draft. */
+const loadSourceDocument = (workspaceId: WorkspaceId, route: Route) => {
+  const id =
+    route._tag === "DocumentEdit"
+      ? route.id
+      : route.from?._tag === "Duplicate"
+        ? route.from.id
+        : null;
+  return id === null
+    ? Effect.succeed(null)
+    : getStrict({ collection: "documents", workspaceId, id });
+};
 
 const loadFxCommand = (
   workspaceId: WorkspaceId,
@@ -685,6 +725,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     kind: route._tag === "DocumentNew" ? route.kind : "invoice",
     savedDoc: null,
     savedInput: null,
+    pending: [],
+    pendingCreate: null,
     contactId: route._tag === "DocumentNew" && route.from?._tag === "Contact" ? route.from.id : "",
     issuedOn: today,
     taxableSupplyOn: today,
@@ -957,19 +999,23 @@ const canWriteDraft = (
   );
 };
 
+const runningWrite = (model: Model, write: DraftWrite): Model => ({
+  ...model,
+  draftWrite: { ...write, running: true },
+  ...(write.intent === "autosave" ? { autosaveError: null } : { submitError: null }),
+});
+
 const runDraftWrite = (
   model: Model,
   write: DraftWrite,
   workspaceId: WorkspaceId,
 ): PageReturn<Model, Message> => {
   const operation = write.operation;
-  const key = operation._tag === "Edit" ? undefined : operation.key;
-  const next = {
-    ...model,
-    draftWrite: { ...write, running: true },
-    ...(write.intent === "autosave" ? { autosaveError: null } : { submitError: null }),
-  };
-  if (key === null) {
+  const next = runningWrite(model, write);
+  if (operation._tag === "Create" || operation._tag === "Edit") {
+    return { model: next, commands: [queuedDraftCommand(operation, workspaceId)] };
+  }
+  if (operation.key === null) {
     return {
       model: next,
       commands: [
@@ -979,51 +1025,67 @@ const runDraftWrite = (
       ],
     };
   }
-  const headers = key === undefined ? {} : idempotencyHeaders(key);
   return {
     model: next,
-    commands: [draftWriteCommand(operation, workspaceId, headers)],
+    commands: [issueCommand(operation, workspaceId, idempotencyHeaders(operation.key))],
   };
 };
 
-const draftWriteCommand = (
-  operation: typeof DraftOperation.Type,
+const draftWriteHandlers = {
+  confirmed: (doc: DocumentView): Message => Message.DraftWriteSucceeded({ doc }),
+  queued: (edit: PendingEdit): Message => Message.DraftWriteQueued({ edit }),
+  failed: (failure: Failure): Message => Message.DraftWriteFailed({ failure }),
+};
+
+/** Draft creates and edits may be written offline (ADR-0014): the store queues them. */
+const queuedDraftCommand = (
+  operation: Extract<DraftOperation, { readonly _tag: "Create" | "Edit" }>,
   workspaceId: WorkspaceId,
-  headers: Partial<ReturnType<typeof idempotencyHeaders>>,
+) =>
+  storeCommand(
+    Message,
+    "WriteDraft",
+    operation._tag === "Create"
+      ? queuedWrite(
+          "documents.createDraft",
+          { workspaceId, payload: operation.input },
+          draftWriteHandlers,
+        )
+      : queuedWrite(
+          "documents.edit",
+          {
+            workspaceId,
+            documentId: operation.id,
+            expectedRevision: operation.revision,
+            payload: operation.patch,
+          },
+          draftWriteHandlers,
+        ),
+  );
+
+/** Issuing is online only (ADR-0014): it needs the server's numbering transaction. */
+const issueCommand = (
+  operation: Extract<DraftOperation, { readonly _tag: "IssueNew" | "IssueDraft" }>,
+  workspaceId: WorkspaceId,
+  headers: ReturnType<typeof idempotencyHeaders>,
 ) =>
   apiCommand(
     Message,
     "WriteDraft",
-    (c) => {
-      switch (operation._tag) {
-        case "Edit":
-          return c.documents.edit({
-            params: { workspaceId, documentId: operation.id },
-            headers: ifMatch(operation.revision),
-            payload: operation.patch,
-          });
-        case "Create":
-          return c.documents.createDraft({
-            params: { workspaceId },
-            headers,
-            payload: operation.input,
-          });
-        case "IssueNew":
-          return c.documents.issueFromInput({
+    (c) =>
+      operation._tag === "IssueNew"
+        ? c.documents.issueFromInput({
             params: { workspaceId },
             headers,
             payload: { input: operation.input },
-          });
-        case "IssueDraft":
-          return c.documents.issueDraft({
+          })
+        : c.documents.issueDraft({
             params: { workspaceId, documentId: operation.id },
             headers: { ...headers, ...ifMatch(operation.revision) },
             payload: {},
-          });
-      }
-    },
-    (doc): Message => Message.DraftWriteSucceeded({ doc }),
-    (failure): Message => Message.DraftWriteFailed({ failure }),
+          }),
+    draftWriteHandlers.confirmed,
+    draftWriteHandlers.failed,
   );
 
 const retainedVariableSymbol = (model: Model): string | undefined =>
@@ -1062,23 +1124,35 @@ const startDraftWrite = (
   if (!built.ok) {
     return { model: intent === "autosave" ? model : { ...model, submitError: built.error } };
   }
-  const operation: DraftWrite["operation"] =
-    doc !== null
-      ? {
-          _tag: "Edit",
-          id: doc.id,
-          revision: doc.revision,
-          input: built.input,
-          patch: buildDraftPatch(built.input, model.savedInput),
-        }
-      : intent === "issue"
-        ? { _tag: "IssueNew", key: null, input: built.input }
-        : { _tag: "Create", key: null, input: built.input };
+  // A queued create has no server id to issue; issuing it now would make a second document.
+  if (doc === null && model.pendingCreate !== null && intent === "issue") {
+    return { model: { ...model, submitError: txt(ctx.locale, "issueNeedsSync") } };
+  }
+  const operation = draftOperation(model, intent, built.input);
   return runDraftWrite(
     { ...model, autosaveReady: false },
     { intent, seq: model.previewSeq, running: true, operation },
     ws.id,
   );
+};
+
+const draftOperation = (
+  model: Model,
+  intent: WriteIntent,
+  input: DocumentInput,
+): DraftOperation => {
+  const doc = model.savedDoc;
+  const ref =
+    doc !== null
+      ? { id: doc.id, revision: doc.revision }
+      : model.pendingCreate !== null
+        ? // A chained edit takes its revision from the create's reply, so this one is unused.
+          { id: { pendingIntentId: model.pendingCreate }, revision: 0 }
+        : null;
+  if (ref !== null) {
+    return { _tag: "Edit", ...ref, input, patch: buildDraftPatch(input, model.savedInput) };
+  }
+  return intent === "issue" ? { _tag: "IssueNew", key: null, input } : { _tag: "Create", input };
 };
 
 const writeFreezesForm = (model: Model): boolean =>
@@ -1109,6 +1183,21 @@ const changedDocumentFields = (
     ([label]) => txt(locale, label),
   );
 };
+
+// TODO(lf-page-wiring #3086): an issued document's edit is online only; until LocalStore can refuse
+// to queue it, a queued one settles the form and shows as pending.
+const onSavedDocumentQueued = (model: Model, edit: PendingEdit): PageReturn<Model, Message> =>
+  model.submitting
+    ? {
+        model: {
+          ...model,
+          pending: [...model.pending, edit],
+          dirty: false,
+          submitting: false,
+          submitError: null,
+        },
+      }
+    : { model };
 
 const showSavedDocument = (model: Model, doc: DocumentView): PageReturn<Model, Message> => ({
   model: {
@@ -1263,11 +1352,13 @@ const editorWriteHandlers = (
     ClickedRetryAutosave: () => onClickedRetryAutosave(model, ctx),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, reply),
     DraftWriteSucceeded: (reply) => onDraftWriteSucceeded(model, ws, ctx, reply),
+    DraftWriteQueued: (reply) => onDraftWriteQueued(model, ctx, reply),
     DraftWriteFailed: (reply) => onDraftWriteFailed(model, ctx, reply),
     ClickedSaveDraft: () => startDraftWrite(model, "save_draft", ctx),
     ClickedIssue: () => startDraftWrite(model, "issue", ctx),
     ClickedSaveIssued: () => onClickedSaveIssued(ws, model, ctx),
     SavedDocument: ({ doc }) => (model.submitting ? showSavedDocument(model, doc) : { model }),
+    SavedDocumentQueued: ({ edit }) => onSavedDocumentQueued(model, edit),
     FailedSubmit: (reply) => onFailedSubmit(model, ctx, reply),
     ClickedReloadRevision: () => onClickedReloadRevision(model, ws),
     LoadedRevision: (reply) => onLoadedRevision(model, ctx, reply),
@@ -1397,7 +1488,7 @@ const onLoadedLookups = (
   let next: Model = { ...model, lookups };
   if (lookups === model.lookups) return { model };
   if (route._tag === "DocumentEdit" && data.existingDoc !== null) {
-    next = hydrateFromDocument(next, data.existingDoc, true);
+    next = { ...hydrateFromDocument(next, data.existingDoc, true), pending: data.existingPending };
     const input = buildDocumentInput(next, ctx.locale);
     if (input.ok) next = { ...next, savedInput: input.input };
   } else if (
@@ -1687,7 +1778,9 @@ const onGotRequestKey = (
   const write = model.draftWrite;
   if (ws === null || write === null || !write.running) return { model };
   const operation = write.operation;
-  if (operation._tag === "Edit" || operation.key !== null) return { model };
+  if (operation._tag === "Edit" || operation._tag === "Create" || operation.key !== null) {
+    return { model };
+  }
   if (!canWriteDraft(model, write.intent, ws)) return { model: { ...model, draftWrite: null } };
   return runDraftWrite(model, { ...write, operation: { ...operation, key } }, ws.id);
 };
@@ -1704,6 +1797,9 @@ const onDraftWriteSucceeded = (
     ...model,
     savedDoc: doc,
     savedInput: "input" in write.operation ? write.operation.input : model.savedInput,
+    // Online, the store drained this document's queue before confirming.
+    pending: [],
+    pendingCreate: null,
     draftWrite: null,
     dirty: write.seq !== model.previewSeq,
     revisionState: "current",
@@ -1726,6 +1822,31 @@ const onDraftWriteSucceeded = (
   return saved.dirty && saved.autosaveReady
     ? startDraftWrite(saved, "autosave", ctx)
     : { model: saved };
+};
+
+/** Offline: the write is accepted locally, so the editor settles as after a save and keeps going. */
+const onDraftWriteQueued = (
+  model: Model,
+  ctx: PageContext,
+  { edit }: Extract<Message, { readonly _tag: "DraftWriteQueued" }>,
+): PageReturn<Model, Message> => {
+  const write = model.draftWrite;
+  if (write === null || !write.running) return { model };
+  const operation = write.operation;
+  const queued: Model = {
+    ...model,
+    savedInput: "input" in operation ? operation.input : model.savedInput,
+    pending: [...model.pending, edit],
+    pendingCreate: operation._tag === "Create" ? edit.intentId : model.pendingCreate,
+    draftWrite: null,
+    dirty: write.seq !== model.previewSeq,
+    autosaveError: null,
+    // Issuing needs the server; the queued draft is issued once it syncs.
+    submitError: write.intent === "issue" ? txt(ctx.locale, "issueNeedsSync") : null,
+  };
+  return write.intent === "autosave" && queued.dirty && queued.autosaveReady
+    ? startDraftWrite(queued, "autosave", ctx)
+    : { model: queued };
 };
 
 const onDraftWriteFailed = (
@@ -1778,17 +1899,18 @@ const onClickedSaveIssued = (ws: PageContext["workspace"], model: Model, ctx: Pa
   return {
     model: { ...model, submitting: true, submitError: null },
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "SaveIssuedEdit",
-        (c) =>
-          c.documents.edit({
-            params: { workspaceId: ws.id, documentId: editId },
-            headers: ifMatch(editRev),
-            payload: patch,
-          }),
-        (doc): Message => Message.SavedDocument({ doc }),
-        (failure): Message => Message.FailedSubmit({ failure }),
+        queuedWrite(
+          "documents.edit",
+          { workspaceId: ws.id, documentId: editId, expectedRevision: editRev, payload: patch },
+          {
+            confirmed: (doc): Message => Message.SavedDocument({ doc }),
+            queued: (edit): Message => Message.SavedDocumentQueued({ edit }),
+            failed: (failure): Message => Message.FailedSubmit({ failure }),
+          },
+        ),
       ),
     ],
   };
@@ -1803,12 +1925,14 @@ const onClickedReloadRevision = (
   return {
     model: { ...model, revisionState: "loading" },
     commands: [
-      apiCommand(
+      storeCommand(
         Message,
         "ReloadDocumentRevision",
-        (c) => c.documents.get({ params: { workspaceId: ws.id, documentId: doc.id } }),
-        (loadedDoc): Message => Message.LoadedRevision({ doc: loadedDoc }),
-        (failure): Message => Message.FailedRevision({ failure }),
+        cachedGet(
+          { collection: "documents", workspaceId: ws.id, id: doc.id },
+          (loadedDoc): Message => Message.LoadedRevision({ doc: loadedDoc }),
+          (failure): Message => Message.FailedRevision({ failure }),
+        ),
       ),
     ],
   };
@@ -2099,13 +2223,14 @@ const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
       : !model.dirty && model.savedDoc?.status === "draft" && model.revisionState === "current"
         ? txt(locale, "draftSaved")
         : "";
-  return draftStatus === ""
-    ? []
-    : [
-        <p class={cn(ui.small, ui.muted)} role="status">
-          {draftStatus}
-        </p>,
-      ];
+  const badge = <PendingBadge edits={model.pending} {...pendingLabels(locale)} />;
+  if (draftStatus === "") return model.pending.length === 0 ? [] : [badge];
+  return [
+    <p class={cn(ui.row, ui.small, ui.muted)} role="status">
+      {draftStatus}
+      {badge}
+    </p>,
+  ];
 };
 
 const renderRegimeNotice = (locale: PageContext["locale"], regime: TaxRegime) =>

@@ -36,7 +36,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       initial,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc, payments, history: [], shareViews },
+        data: { doc, payments, history: [], shareViews, pending: [] },
       }),
     );
     return { model, update, ctx };
@@ -74,7 +74,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 7,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [] },
+        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
       }),
       ctx,
     );
@@ -84,7 +84,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       stale.model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [] },
+        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
       }),
       ctx,
     );
@@ -101,7 +101,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [] },
+        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
       }),
       ctx,
     );

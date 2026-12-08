@@ -48,7 +48,7 @@ describe("Documents list page (Screen 09)", () => {
       model,
       Documents.Message.Loaded({
         seq: 42,
-        data: { items, nextCursor: "c1" },
+        data: { items, nextCursor: "c1", pending: [] },
         append: false,
       }),
       ctx,
@@ -59,7 +59,7 @@ describe("Documents list page (Screen 09)", () => {
       stale.model,
       Documents.Message.Loaded({
         seq: 1,
-        data: { items, nextCursor: "c1" },
+        data: { items, nextCursor: "c1", pending: [] },
         append: false,
       }),
       ctx,
@@ -74,7 +74,7 @@ describe("Documents list page (Screen 09)", () => {
       more.model,
       Documents.Message.Loaded({
         seq: 2,
-        data: { items, nextCursor: null },
+        data: { items, nextCursor: null, pending: [] },
         append: true,
       }),
       ctx,
@@ -110,7 +110,11 @@ describe("Documents list page (Screen 09)", () => {
     const { model } = Documents.init(route, ctx);
     const loaded = Documents.update(
       model,
-      Documents.Message.Loaded({ seq: 1, data: { items: [], nextCursor: null }, append: false }),
+      Documents.Message.Loaded({
+        seq: 1,
+        data: { items: [], nextCursor: null, pending: [] },
+        append: false,
+      }),
       ctx,
     );
     const fixture = Html.component({

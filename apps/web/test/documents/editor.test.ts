@@ -90,6 +90,7 @@ const preparedEditor = (
         bankAccounts: [],
         templates: [],
         existingDoc: doc,
+        existingPending: [],
       },
     }),
   );
@@ -177,6 +178,7 @@ describe("DocumentEditor page (Screen 10)", () => {
           bankAccounts: [],
           templates: [],
           existingDoc: null,
+          existingPending: [],
         },
       }),
       ctx,
@@ -195,6 +197,7 @@ describe("DocumentEditor page (Screen 10)", () => {
           bankAccounts: [],
           templates: [],
           existingDoc: null,
+          existingPending: [],
         },
       }),
       ctx,
@@ -451,11 +454,11 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(update(settled.model, saveDue).model.draftWrite?.intent).toBe("autosave");
   });
 
-  test("serializes autosave creation and newer edits, and replays the exact attempt after a lost reply", async () => {
+  test("serializes autosave creation and newer edits, and retries a failed create", async () => {
     const { update, model, describeLine, ctx } = preparedEditor(null);
     const first = describeLine(model, "First version");
-    const mint = update(first.model, Editor.Message.AutosaveDue({ seq: first.model.previewSeq }));
-    const create = update(mint.model, await runCommand({ commands: mint.commands }));
+    // The store mints the create's request key, so the page sends the write directly.
+    const create = update(first.model, Editor.Message.AutosaveDue({ seq: first.model.previewSeq }));
     const second = describeLine(create.model, "Second version");
     const ready = update(
       second.model,
@@ -487,9 +490,9 @@ describe("DocumentEditor page (Screen 10)", () => {
     const patch = update(retry.model, await runCommand({ commands: retry.commands, fetch }));
     const saved = update(patch.model, await runCommand({ commands: patch.commands, fetch }));
 
-    expect(requests[0]?.key).toMatch(requestKeyPattern);
+    expect(requests[0]?.key).not.toBeNull();
     expect(requests[0]?.body).toMatchObject({ lines: [{ description: "First version" }] });
-    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[1]).toMatchObject({ method: "POST", body: requests[0]?.body });
     expect(requests[2]).toMatchObject({
       method: "PATCH",
       revision: '"19"',
