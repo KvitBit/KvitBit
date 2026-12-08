@@ -2292,6 +2292,28 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
   );
 };
 
+const viewAbout = (_model: Model, ctx: PageContext) => {
+  const t = translator(ctx.locale);
+  const rows = [
+    { label: t.t("settings.about.app"), value: "Kvitbit" },
+    { label: t.t("settings.about.platform"), value: "Web" },
+    { label: t.t("settings.about.environment"), value: t.t("settings.about.envProduction") },
+  ];
+  return (
+    <Card>
+      <CardTitle title={t.t("settings.about.title")} />
+      <dl class="m-0 grid gap-3">
+        {Arr.map(rows, (row) => (
+          <div class="grid gap-0.5">
+            <dt class="text-[length:var(--kb-text-xs)] text-[var(--kb-muted)]">{row.label}</dt>
+            <dd class="m-0 text-[length:var(--kb-text-sm)] text-[var(--kb-fg)]">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+};
+
 // --- Page Entrypoint ----------------------------------------------------------------------------
 
 const sectionViews = {
@@ -2315,6 +2337,7 @@ const sectionViews = {
       send: (message) => send(Message.Import({ message })),
     }),
   dangerZone: viewDangerZone,
+  about: viewAbout,
 };
 
 const sectionFailure = (

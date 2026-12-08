@@ -5,6 +5,7 @@ import { Banner, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
+import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
 import { BankAccountsSection } from "./bank-accounts-section";
@@ -68,6 +69,8 @@ const renderSection = (section: SettingsSection) => {
       return <ImportWizard />;
     case "dangerZone":
       return <DangerZoneSection />;
+    case "about":
+      return <AboutSection />;
   }
 };
 
