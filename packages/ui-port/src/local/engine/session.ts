@@ -22,7 +22,12 @@ import { Revoke } from "./revoke";
 
 const { allIntents, refreshStatus, storageFailure, userScopes, withAdmission } = EngineContext;
 const {
+  clearOtherResumed,
+  clearResumed,
+  isCurrentForUser,
+  isLiveForUser,
   markBoundary,
+  markResumed,
   noticeSession,
   originScopes,
   stampScopes,
@@ -129,7 +134,8 @@ const adopt = Effect.fn("LocalEngine.adopt")(function* (
   ephemeral: boolean,
 ) {
   yield* Ref.set(engine.paused, true);
-  yield* markBoundary(engine);
+  const epoch = yield* markBoundary(engine);
+  yield* ephemeral ? clearOtherResumed(engine, userId) : markResumed(engine, userId, epoch);
   const previous = yield* Ref.get(engine.user);
   if (!Option.contains(previous, userId)) yield* forgetUser(engine);
   yield* Ref.set(engine.user, Option.some(userId));
@@ -187,13 +193,21 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
   engine: Engine,
   userId: string,
   ephemeral: boolean,
+  noticeEpoch?: number,
 ) {
   const user = yield* Ref.get(engine.user);
-  if (Option.isNone(user)) return;
+  if (Option.isNone(user)) {
+    if (!ephemeral && (yield* isLiveForUser(engine, userId, noticeEpoch))) {
+      yield* resumeUser(engine, userId);
+    }
+    return;
+  }
   if (user.value !== userId) {
     yield* Ref.set(engine.paused, true);
     yield* forgetUser(engine);
-    yield* stampUser(engine, user.value);
+    if (yield* isCurrentForUser(engine, user.value, noticeEpoch)) {
+      yield* stampUser(engine, user.value);
+    }
     return yield* refreshStatus(engine);
   }
   yield* Ref.set(engine.ephemeral, ephemeral);
@@ -244,6 +258,7 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
   const scopes = yield* userScopes(engine).pipe(Effect.mapError(storageFailure));
   yield* withAdmission(engine, scopes, dropHeld(engine, mode, scopes));
   yield* markBoundary(engine);
+  yield* clearResumed(engine);
   if (Option.isSome(user) && (yield* Ref.get(engine.ephemeral)))
     yield* stampUser(engine, user.value);
   yield* forgetUser(engine);
@@ -256,12 +271,14 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
  * tab received before it paused may have landed after the other tab's wipe.
  */
 const pause = Effect.fn("LocalEngine.pause")(
-  function* (engine: Engine) {
+  function* (engine: Engine, noticeEpoch?: number) {
     yield* Ref.set(engine.paused, true);
-    yield* wipeCaches(engine);
-    // an intent this tab queued before hearing it created a database the loss never stamped
     const user = yield* Ref.get(engine.user);
-    if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
+      yield* wipeCaches(engine);
+      // an intent this tab queued before hearing it created a database the loss never stamped
+      if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    }
     yield* refreshStatus(engine);
   },
   (effect) => Effect.ignore(effect),
@@ -273,12 +290,14 @@ const pause = Effect.fn("LocalEngine.pause")(
  * intent it queued before hearing the notice recreated a database: stamping it lets it expire.
  */
 const onSignedOut = Effect.fn("LocalEngine.onSignedOut")(
-  function* (engine: Engine) {
+  function* (engine: Engine, noticeEpoch?: number) {
     yield* Ref.set(engine.paused, true);
     const user = yield* Ref.get(engine.user);
     yield* forgetUser(engine);
-    yield* wipeCaches(engine);
-    if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
+      yield* wipeCaches(engine);
+      if (Option.isSome(user)) yield* stampUser(engine, user.value);
+    }
     yield* refreshStatus(engine);
   },
   (effect) => Effect.ignore(effect),
@@ -309,11 +328,11 @@ const freshNotice = Effect.fn("LocalEngine.freshNotice")(function* (
 });
 
 const applyNotice = (engine: Engine, notice: SessionNotice) => {
-  if (notice.store === "session") return pause(engine);
-  if (notice.store === "signedOut") return onSignedOut(engine);
+  if (notice.store === "session") return pause(engine, notice.epoch);
+  if (notice.store === "signedOut") return onSignedOut(engine, notice.epoch);
   const scope = scopeFromDatabase(notice.database);
   if (scope === null) return Effect.void;
-  return onActivated(engine, scope.userId, notice.store === "activatedEphemeral");
+  return onActivated(engine, scope.userId, notice.store === "activatedEphemeral", notice.epoch);
 };
 
 /**

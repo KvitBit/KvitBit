@@ -670,4 +670,48 @@ describe("council fixes", () => {
     );
     expect(result).toEqual({ during: true, after: true });
   });
+
+  test("a paused stored tab refuses writes when storage fails to open", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, origin, server } = yield* setup();
+        yield* tab.session.onSessionLost;
+        yield* Ref.set(origin.available, false);
+        const error = yield* tab.store
+          .write("contacts.create", create("Blocked"))
+          .pipe(Effect.flip);
+        return { error, sent: server.sent.length };
+      }),
+    );
+    expect(result.sent).toBe(0);
+    expect(result.error).toMatchObject({ _tag: "Unauthorized" });
+  });
+
+  test("a lagging tab hearing signedOut after re-activation does not stamp the live outbox", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab: a, origin, server, clock } = yield* setup();
+        yield* goOffline(origin, server);
+        yield* a.store.write("contacts.create", create("Live"));
+        const b = yield* Fake.openTab(origin, server, clock);
+        yield* b.session.activate(USER, { ephemeral: true });
+        yield* a.session.signOut("discardUnsynced").pipe(Effect.ignore);
+        // Re-create the queued intent on a fresh stored sign-in of USER.
+        yield* a.session.activate(USER);
+        yield* a.store.write("contacts.create", create("LiveAgain"));
+        // Tab b now hears the earlier signedOut notice (epoch older than a's latest activate).
+        yield* LocalEngine.onNotice(b.engine, {
+          database: `kvitbit-web:${USER}:account`,
+          store: "signedOut",
+          generation: 1,
+          epoch: (yield* Ref.get(a.engine.sessionAt)) - 1,
+        });
+        yield* clock.advance(8 * 24 * HOUR);
+        yield* LocalEngine.tick(b.engine);
+        const db = yield* database(origin);
+        return { lostAt: db?.lostAt, outbox: db?.outbox.length };
+      }),
+    );
+    expect(result).toEqual({ lostAt: Option.none(), outbox: 1 });
+  });
 });

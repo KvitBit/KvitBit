@@ -203,7 +203,10 @@ const queued = <K extends IntentKind>(
   Effect.gen(function* () {
     const admitted = yield* enqueueIntent(engine, kind, input, scope);
     if (admitted._tag === "SignedOut") return yield* UiError.signedOut;
-    if (admitted._tag === "Direct") return yield* sendDirect(engine, kind, input, scope);
+    if (admitted._tag === "Direct") {
+      if (yield* Ref.get(engine.paused)) return yield* UiError.signedOut;
+      return yield* sendDirect(engine, kind, input, scope);
+    }
     // the pending create it names already left the outbox: the page re-reads the record
     if (admitted._tag === "Orphan") {
       return { _tag: "Rejected", intent: null, error: UiError.pendingSync };

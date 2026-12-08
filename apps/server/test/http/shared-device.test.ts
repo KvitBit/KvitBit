@@ -280,4 +280,28 @@ describe("shared-device sign-in", () => {
     expect(started.ok).toBe(false);
     expect(setCookies(started, MARKER_COOKIE)).toEqual([]);
   });
+
+  test("a personal magic-link sign-in clears a stale dont_remember cookie from an earlier shared session", async () => {
+    const email = "personal-after-shared@example.cz";
+    expect(await verifiedUser(email)).toBe(200);
+    const sharedSignIn = await post("/sign-in/email", { email, password }, shared);
+    expect(sharedSignIn.status).toBe(200);
+    const dontRemember = cookieValue(setCookies(sharedSignIn, DONT_REMEMBER_COOKIE)[0] ?? "");
+    expect(dontRemember).toContain(`${DONT_REMEMBER_COOKIE}=`);
+
+    const started = await post("/sign-in/magic-link", { email, callbackURL: "/" });
+    expect(started.status).toBe(200);
+    const token = await magicLinkToken(email);
+
+    const verified = await request("GET", `/magic-link/verify?token=${token}&callbackURL=%2F`, {
+      cookie: dontRemember,
+    });
+    expect(verified.status).toBe(302);
+    const sessions = setCookies(verified, SESSION_COOKIE);
+    expect(sessions).toHaveLength(1);
+    expect(persistent(sessions[0] ?? "")).toBe(true);
+    const clearedDontRemember = setCookies(verified, DONT_REMEMBER_COOKIE);
+    expect(clearedDontRemember).toHaveLength(1);
+    expect(cleared(clearedDontRemember[0] ?? "")).toBe(true);
+  });
 });

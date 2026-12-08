@@ -57,11 +57,71 @@ const noticeSession = Effect.fn("LocalEngine.noticeSession")(function* (
     generation,
     epoch,
   });
+  return epoch;
 });
+
+const RESUMED_KEY = "kvitbit.session-resumed";
+
+const parseResumed = (stored: Option.Option<string>): { userId: string; epoch: number } | null => {
+  if (Option.isNone(stored)) return null;
+  const sep = stored.value.lastIndexOf(":");
+  if (sep <= 0) return null;
+  const epoch = Number(stored.value.slice(sep + 1));
+  return Number.isSafeInteger(epoch) && epoch > 0
+    ? { userId: stored.value.slice(0, sep), epoch }
+    : null;
+};
+
+/** Records the monotonic epoch at which `userId` became live (stored) on this origin. */
+const markResumed = (engine: Engine, userId: string, epoch: number) =>
+  Effect.flatMap(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
+    const prev = parseResumed(stored);
+    const keep = prev !== null && prev.userId === userId && prev.epoch >= epoch;
+    return engine.keyValue
+      .set("local", RESUMED_KEY, `${userId}:${epoch}`)
+      .pipe(Effect.when(Effect.succeed(!keep)), Effect.asVoid);
+  });
+
+/** Drops the origin's live-stored-user marker when the session ends or another user signs in. */
+const clearResumed = (engine: Engine) => engine.keyValue.remove("local", RESUMED_KEY);
+
+/** Drops the marker if it belongs to another user (an ephemeral sign-in keeps its own user's). */
+const clearOtherResumed = (engine: Engine, userId: string) =>
+  Effect.flatMap(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
+    const prev = parseResumed(stored);
+    return engine.keyValue
+      .remove("local", RESUMED_KEY)
+      .pipe(Effect.when(Effect.succeed(prev !== null && prev.userId !== userId)), Effect.asVoid);
+  });
+
+/** Whether a notice's epoch is at or after the last stored activation of `userId`. */
+const isCurrentForUser = (
+  engine: Engine,
+  userId: string,
+  noticeEpoch: number | undefined,
+): Effect.Effect<boolean> => {
+  if (noticeEpoch === undefined) return Effect.succeed(true);
+  return Effect.map(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
+    const prev = parseResumed(stored);
+    return prev === null || prev.userId !== userId || noticeEpoch >= prev.epoch;
+  });
+};
+
+/** Whether `userId` is currently the origin's live stored user at or before `noticeEpoch`. */
+const isLiveForUser = (
+  engine: Engine,
+  userId: string,
+  noticeEpoch: number | undefined,
+): Effect.Effect<boolean> =>
+  Effect.map(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
+    const prev = parseResumed(stored);
+    if (prev === null || prev.userId !== userId) return false;
+    return noticeEpoch === undefined || noticeEpoch >= prev.epoch;
+  });
 
 /** This tab crossed a session boundary now: notices posted before it are stale here. */
 const markBoundary = (engine: Engine) =>
-  Effect.flatMap(nextEpoch(engine), (epoch) => Ref.set(engine.sessionAt, epoch));
+  Effect.flatMap(nextEpoch(engine), (epoch) => Effect.as(Ref.set(engine.sessionAt, epoch), epoch));
 
 /**
  * Runs `use` on `scope`'s storage holding its admission lock, and only while the origin still
@@ -180,6 +240,7 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
   yield* Ref.set(engine.paused, true);
+  yield* clearResumed(engine);
   yield* wipeCaches(engine);
   const scopes = yield* originScopes(engine);
   yield* stampScopes(engine, scopes);
@@ -193,6 +254,11 @@ export const Revoke = {
   originScopes,
   noticeSession,
   markBoundary,
+  markResumed,
+  clearResumed,
+  clearOtherResumed,
+  isCurrentForUser,
+  isLiveForUser,
   withListed,
   wipeCaches,
   stampScopes,

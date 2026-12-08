@@ -728,14 +728,15 @@ const dropSetCookies = (headers: Headers | undefined, names: ReadonlyArray<strin
 };
 
 /**
- * Re-issues a shared-device session's cookie without Max-Age. The endpoint already queued a
- * persistent one; it is dropped so no entry on the wire outlives the browser session. Better
- * Auth's signed `dont_remember` cookie then keeps later refreshes session-only.
+ * Re-issues a session's cookie with the requested `dontRemember` setting, dropping any earlier
+ * queued session cookies so a shared-device session stays session-only and a personal sign-in
+ * clears a stale `dont_remember` cookie left by an un-signed-out shared session.
  */
-const setSessionOnlyCookie = (
+const reissueSessionCookie = (
   ctx: EndpointContext,
   fresh: NewSession,
   queued: Headers | undefined,
+  dontRemember: boolean,
 ) => {
   const cookies = ctx.context.authCookies;
   dropSetCookies(queued, [
@@ -743,7 +744,15 @@ const setSessionOnlyCookie = (
     cookies.sessionData.name,
     cookies.dontRememberToken.name,
   ]);
-  return authPromise(() => setSessionCookie(ctx, fresh, true));
+  return authPromise(() => setSessionCookie(ctx, fresh, dontRemember));
+};
+
+const hasDontRememberCookie = (ctx: EndpointContext): boolean => {
+  const name = ctx.context.authCookies.dontRememberToken.name;
+  const reqCookie = ctx.request?.headers.get("cookie") ?? "";
+  if (reqCookie.includes(`${name}=`)) return true;
+  const queued = ctx.context.responseHeaders?.getSetCookie() ?? [];
+  return Arr.some(queued, (entry) => Str.startsWith(`${name}=`)(entry));
 };
 
 const sharedSession = (ctx: EndpointContext) =>
@@ -829,8 +838,12 @@ const sharedDeviceHook = (requests: SharedDeviceRequests): AfterHook => ({
     const failed = ctx.context.returned instanceof APIError;
     return runAuthPromise(
       Effect.gen(function* () {
-        if (fresh !== null && fresh.session["sharedDevice"] === true) {
-          yield* setSessionOnlyCookie(ctx, fresh, ctx.context.responseHeaders);
+        if (fresh !== null) {
+          if (fresh.session["sharedDevice"] === true) {
+            yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, true);
+          } else if (hasDontRememberCookie(ctx)) {
+            yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, false);
+          }
         }
         yield* updateSharedDeviceMarker(ctx, createdShared, marked, failed);
       }),
