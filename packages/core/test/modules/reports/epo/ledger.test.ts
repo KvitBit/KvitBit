@@ -4,7 +4,7 @@ import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import { purchasesOf, salesOf, total } from "../../../../src/modules/reports/epo/ledger";
 import { periodOf } from "../../../../src/modules/reports/epo/period";
-import { bucket, d, docId, document, EUR, expense, fx, s } from "../fixtures";
+import { bucket, docId, document, EUR, expense, fx, s } from "../fixtures";
 
 const NOV = periodOf({ year: 2026, month: 11 });
 const payer = (): TaxRegime => "vat_payer";
@@ -49,7 +49,7 @@ describe("sales", () => {
     expect(eu?.limitGross.pipe(s)).toBe("2500");
   });
 
-  test("a Final Invoice nets its advances; a Credit Note is limited by its original", () => {
+  test("a Final Invoice nets its advances; a Credit Note is limited by its own value", () => {
     const [fi, cn] = salesOf(
       [
         document(1, {
@@ -60,7 +60,7 @@ describe("sales", () => {
         document(2, {
           kind: "credit_note",
           buckets: [bucket("standard", "21", "-1000", "-210")],
-          corrects: { id: docId(9), number: "2026-0009", gross: d("24200") },
+          corrects: { id: docId(9), number: "2026-0009" },
         }),
       ],
       NOV,
@@ -69,7 +69,7 @@ describe("sales", () => {
     expect(fi?.standard.vat.pipe(s)).toBe("1050");
     expect(fi?.limitGross.pipe(s)).toBe("24200");
     expect(cn?.standard.base.pipe(s)).toBe("-1000");
-    expect(cn?.limitGross.pipe(s)).toBe("24200");
+    expect(cn?.limitGross.pipe(s)).toBe("1210");
     expect(cn?.label).toBe("2026-0002");
   });
 });

@@ -91,9 +91,7 @@ const relatedDocument = (
 };
 
 const correctedRef = (corrected: DocumentRecord | null): ReportDocument["corrects"] =>
-  corrected === null
-    ? null
-    : { id: corrected.id, number: corrected.number, gross: corrected.totals.gross.amount };
+  corrected === null ? null : { id: corrected.id, number: corrected.number };
 
 const toReportDocument = (
   row: Reportable,

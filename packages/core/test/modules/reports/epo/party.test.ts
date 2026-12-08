@@ -31,6 +31,7 @@ describe("VAT identifiers", () => {
     expect(parseVatId("CZ 123 456 78", "CZ")).toEqual({ country: "CZ", number: "12345678" });
     expect(parseVatId("de123456789", "CZ")).toEqual({ country: "DE", number: "123456789" });
     expect(parseVatId("EL-094259216", "GR")).toEqual({ country: "EL", number: "094259216" });
+    expect(parseVatId("GR094259216", "GR")).toEqual({ country: "EL", number: "094259216" });
     expect(parseVatId("12345678", "SK")).toEqual({ country: "SK", number: "12345678" });
     expect(parseVatId("094259216", "GR")).toEqual({ country: "EL", number: "094259216" });
     expect(parseVatId("  ", "CZ")).toBeNull();

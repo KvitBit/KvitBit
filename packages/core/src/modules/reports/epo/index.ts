@@ -38,12 +38,16 @@ const BUILDERS: Readonly<Record<TaxForm, EpoBuilder>> = {
   DPFDP7: dpfdp7,
 };
 
-/** Filing types each form codes; the first is the default (řádné). */
+/**
+ * Filing types each form supports; the first is the default (řádné). Only full-period filings:
+ * dodatečné (D, E) and následné (N) filings carry differences against an earlier filing and
+ * `d_zjist`, which Tax Exports do not compute.
+ */
 export const FILING_TYPES: Readonly<Record<TaxForm, ReadonlyArray<TaxFilingType>>> = {
-  DPHDP3: ["B", "O", "D", "E"],
-  DPHKH1: ["B", "O", "N", "E"],
-  DPHSHV: ["R", "N"],
-  DPFDP7: ["B", "O", "D", "E"],
+  DPHDP3: ["B", "O"],
+  DPHKH1: ["B", "O"],
+  DPHSHV: ["R"],
+  DPFDP7: ["B", "O"],
 };
 
 const WORKPLACE = /^[0-9]{4}$/u;
@@ -77,6 +81,10 @@ const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   }
   if (q.filingType !== undefined && !FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
+  }
+  // §101e: only a natural person on quarterly VAT may file the control statement quarterly.
+  if (q.form === "DPHKH1" && q.subjectType === "P" && q.quarter !== undefined) {
+    issues.push({ path: "quarter", reason: "monthly_for_legal_person" });
   }
   return issues;
 };

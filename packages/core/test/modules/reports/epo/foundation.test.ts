@@ -49,6 +49,6 @@ describe("EPO XML writer", () => {
   });
 
   test("lists the filing types each form codes", () => {
-    expect(Epo.FILING_TYPES.DPHSHV).toEqual(["R", "N"]);
+    expect(Epo.FILING_TYPES.DPHSHV).toEqual(["R"]);
   });
 });

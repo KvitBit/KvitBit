@@ -41,8 +41,8 @@ export interface EpoSale {
   /** Outside the scope of Czech VAT (e.g. services to a non-EU customer). */
   readonly outsideScope: BigDecimal.BigDecimal;
   /**
-   * CZK incl. VAT that the KH 10,000 CZK limit compares, as a magnitude: the document's gross,
-   * or for a Credit Note the corrected document's gross (corrections follow their original).
+   * CZK incl. VAT that the KH 10,000 CZK limit compares, as a magnitude. A Credit Note (§42
+   * correction) is judged by the absolute value of the correction itself (KH methodology 2024).
    */
   readonly limitGross: BigDecimal.BigDecimal;
 }
@@ -100,8 +100,7 @@ const sumWhere = (
       };
 };
 
-const saleLimit = (d: ReportDocument) =>
-  abs(toCzk(d.corrects?.gross ?? d.totals.gross.amount, d.currency, d.fx));
+const saleLimit = (d: ReportDocument) => abs(toCzk(d.totals.gross.amount, d.currency, d.fx));
 
 const toSale = (d: ReportDocument, taxPoint: IsoDate): EpoSale => {
   const buckets = taxableBucketsCzk(d);

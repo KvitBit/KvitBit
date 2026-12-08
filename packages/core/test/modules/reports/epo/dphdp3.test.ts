@@ -1,6 +1,6 @@
 import { describe, expect, it as test } from "bun:test";
 import * as EffectArray from "effect/Array";
-import { bucket, d, docId, document, expense } from "../fixtures";
+import { bucket, docId, document, expense } from "../fixtures";
 import { single, summaryOf, vatExport } from "./vatExport";
 import { vety } from "./xsd";
 
@@ -63,7 +63,7 @@ describe("DPHDP3 VAT return", () => {
         document(1, { buckets: [bucket("standard", "21", "10000", "2100")] }),
         document(2, {
           kind: "credit_note",
-          corrects: { id: docId(1), number: "2026-0001", gross: d("12100") },
+          corrects: { id: docId(1), number: "2026-0001" },
           buckets: [bucket("standard", "21", "-2000", "-420")],
         }),
       ],

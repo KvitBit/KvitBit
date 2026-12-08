@@ -1,7 +1,7 @@
 import { describe, expect, it as test } from "bun:test";
 import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
-import { bucket, d, docId, document, expense, expenseId, s } from "../fixtures";
+import { bucket, docId, document, expense, expenseId, s } from "../fixtures";
 import { records, summaryOf, TAXPAYER, vatExport } from "./vatExport";
 import { vety } from "./xsd";
 
@@ -68,21 +68,26 @@ describe("DPHKH1 control statement", () => {
     expect(result.view.warnings).toEqual([]);
   });
 
-  test("a credit note follows its original over the limit into A4", () => {
+  test("a credit note is judged by the absolute value of the correction itself", () => {
     const { xml, errors } = kh({
       documents: [
         document(2, {
           kind: "credit_note",
-          corrects: { id: docId(1), number: "2026-0001", gross: d("12100") },
+          corrects: { id: docId(1), number: "2026-0001" },
           buckets: [bucket("standard", "21", "-1000", "-210")],
+        }),
+        document(3, {
+          kind: "credit_note",
+          corrects: { id: docId(1), number: "2026-0001" },
+          buckets: [bucket("standard", "21", "-10000", "-2100")],
         }),
       ],
     });
     expect(errors).toEqual([]);
     expect(records(xml)("VetaA4")).toMatchObject([
-      { c_evid_dd: "2026-0002", zakl_dane1: "-1000.00", dan1: "-210.00" },
+      { c_evid_dd: "2026-0003", zakl_dane1: "-10000.00", dan1: "-2100.00" },
     ]);
-    expect(vety(xml, "VetaA5")).toEqual([]);
+    expect(records(xml)("VetaA5")).toMatchObject([{ zakl_dane1: "-1000.00", dan1: "-210.00" }]);
   });
 
   test("warns about a domestic buyer over the limit without a DIČ and aggregates it", () => {

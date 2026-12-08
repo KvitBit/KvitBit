@@ -51,12 +51,8 @@ export interface ReportDocument {
   readonly contact: { readonly id: ContactId | null; readonly name: string };
   /** The buyer's tax identity as printed on the document (KH, SH). */
   readonly counterparty: ReportCounterparty;
-  /** Credit Notes: the corrected document (its gross in the shared currency); null otherwise. */
-  readonly corrects: {
-    readonly id: DocumentId;
-    readonly number: string | null;
-    readonly gross: BigDecimal.BigDecimal;
-  } | null;
+  /** Credit Notes: the corrected document; null otherwise. */
+  readonly corrects: { readonly id: DocumentId; readonly number: string | null } | null;
   readonly currency: CurrencyCode;
   readonly issuedOn: IsoDate;
   /** DUZP; null for a Proforma (not a tax document). */

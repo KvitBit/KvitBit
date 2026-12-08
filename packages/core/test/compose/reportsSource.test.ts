@@ -488,7 +488,6 @@ describe("ReportsSourceLive", () => {
     // The corrected document travels with it (KH files corrections with their original).
     expect(cn.corrects?.id).toBe(id(ids.credited));
     expect(cn.corrects?.number).toBe(ids.credited.number);
-    cn.corrects?.gross.pipe(str, expect).toBe("2980");
     expect(doc(ids.inv).corrects).toBeNull();
     // The buyer's tax identity as printed on the document.
     expect(doc(ids.inv).counterparty).toMatchObject({ country: "CZ" });

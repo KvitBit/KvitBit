@@ -85,7 +85,7 @@ export const parseVatId: {
   if (compact === "") return null;
   const prefixed = VAT_PREFIXED.exec(compact);
   if (prefixed?.[1] !== undefined && prefixed[2] !== undefined) {
-    return { country: prefixed[1], number: prefixed[2] };
+    return { country: vatPrefixOf(prefixed[1]), number: prefixed[2] };
   }
   return { country: vatPrefixOf(fallbackCountry), number: compact };
 });

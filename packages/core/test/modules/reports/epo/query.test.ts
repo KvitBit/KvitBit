@@ -91,7 +91,12 @@ describe("tax export query", () => {
     expect(reasons({ ...base, year: 1999 })).toEqual(["out_of_range"]);
     expect(reasons({ ...base, workplace: "123" })).toEqual(["four_digits"]);
     expect(reasons({ ...base, filingType: "R" })).toEqual(["not_supported"]);
-    expect(reasons({ ...base, form: "DPHKH1", filingType: "N" })).toEqual([]);
+    expect(reasons({ ...base, filingType: "D" })).toEqual(["not_supported"]);
+    expect(reasons({ ...base, form: "DPHKH1", filingType: "N" })).toEqual(["not_supported"]);
+    expect(reasons({ ...base, form: "DPHKH1", filingType: "O" })).toEqual([]);
+    const quarterly: TaxExportQuery = { ...base, form: "DPHKH1", month: undefined, quarter: 2 };
+    expect(reasons({ ...quarterly, subjectType: "P" })).toEqual(["monthly_for_legal_person"]);
+    expect(reasons({ ...quarterly, subjectType: "F" })).toEqual([]);
   });
 
   test("file names carry the form and the period", () => {
