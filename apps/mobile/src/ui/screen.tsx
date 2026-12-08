@@ -81,8 +81,9 @@ export function Screen(props: ScreenProps) {
   const clearance = useTabBarClearance();
   const dockPad = clearance > 0 ? { paddingBottom: clearance } : undefined;
   const contentPad = props.footer === undefined ? dockPad : undefined;
+  // The dock's clearance already covers the bottom inset.
   const edges =
-    verticalAlign === "top"
+    verticalAlign === "top" || clearance > 0
       ? (["top", "left", "right"] as const)
       : (["top", "bottom", "left", "right"] as const);
   const body =

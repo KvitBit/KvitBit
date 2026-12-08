@@ -155,8 +155,11 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
   const theme = useTheme();
   const { t } = useI18n();
   const { geometry } = props;
+  // Every layer is a direct child of the full-screen tab container: Android only
+  // delivers touches inside a parent's bounds, so the menu must not overflow one.
   return (
     <>
+      <DockFade height={geometry.clearance} color={theme.colors.surface} />
       {props.menuOpen && (
         <Pressable
           testID="create-menu-scrim"
@@ -166,53 +169,50 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
           style={[StyleSheet.absoluteFill, { backgroundColor: `${theme.colors.scrim}66` }]}
         />
       )}
-      <View pointerEvents="box-none" style={styles.anchor}>
-        <DockFade height={geometry.clearance} color={theme.colors.surface} />
-        {props.menuOpen && (
-          <CreateMenu
-            actions={props.actions}
-            onPress={props.onPressAction}
-            theme={theme}
-            position={{ right: geometry.side, bottom: geometry.bottom + DOCK_HEIGHT + DOCK_GAP }}
-          />
-        )}
+      {props.menuOpen && (
+        <CreateMenu
+          actions={props.actions}
+          onPress={props.onPressAction}
+          theme={theme}
+          position={{ right: geometry.side, bottom: geometry.bottom + DOCK_HEIGHT + DOCK_GAP }}
+        />
+      )}
+      <View
+        testID="floating-tab-bar"
+        style={[styles.row, { left: geometry.side, right: geometry.side, bottom: geometry.bottom }]}
+      >
         <View
-          testID="floating-tab-bar"
-          style={[styles.row, { marginHorizontal: geometry.side, marginBottom: geometry.bottom }]}
+          accessibilityRole="tablist"
+          className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1"
+          style={styles.dock}
         >
-          <View
-            accessibilityRole="tablist"
-            className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1"
-            style={styles.dock}
-          >
-            {Arr.map(props.tabs, (tab) => (
-              <DockItem
-                key={tab.route}
-                tab={tab}
-                focused={tab.route === props.active}
-                theme={theme}
-                onPress={() => props.onPressTab(tab.route)}
-              />
-            ))}
-          </View>
-          {props.actions.length > 0 && (
-            <Pressable
-              testID="create-menu-toggle"
-              accessibilityRole="button"
-              accessibilityLabel={props.menuOpen ? t("common.action.close") : t("shell.fab.label")}
-              accessibilityState={{ expanded: props.menuOpen }}
-              onPress={props.onToggleMenu}
-              className="items-center justify-center rounded-panel bg-primary active:opacity-85"
-              style={styles.create}
-            >
-              {props.menuOpen ? (
-                <X size={24} color={theme.colors.onPrimary} strokeWidth={2.25} />
-              ) : (
-                <Plus size={24} color={theme.colors.onPrimary} strokeWidth={2.25} />
-              )}
-            </Pressable>
-          )}
+          {Arr.map(props.tabs, (tab) => (
+            <DockItem
+              key={tab.route}
+              tab={tab}
+              focused={tab.route === props.active}
+              theme={theme}
+              onPress={() => props.onPressTab(tab.route)}
+            />
+          ))}
         </View>
+        {props.actions.length > 0 && (
+          <Pressable
+            testID="create-menu-toggle"
+            accessibilityRole="button"
+            accessibilityLabel={props.menuOpen ? t("common.action.close") : t("shell.fab.label")}
+            accessibilityState={{ expanded: props.menuOpen }}
+            onPress={props.onToggleMenu}
+            className="items-center justify-center rounded-panel bg-primary active:opacity-85"
+            style={styles.create}
+          >
+            {props.menuOpen ? (
+              <X size={24} color={theme.colors.onPrimary} strokeWidth={2.25} />
+            ) : (
+              <Plus size={24} color={theme.colors.onPrimary} strokeWidth={2.25} />
+            )}
+          </Pressable>
+        )}
       </View>
     </>
   );
@@ -300,7 +300,7 @@ function CreateMenu({
     <View
       testID="create-menu"
       accessibilityRole="menu"
-      className="absolute w-56 overflow-hidden rounded-panel border border-outline-variant bg-surface-container"
+      className="absolute min-w-56 max-w-xs overflow-hidden rounded-panel border border-outline-variant bg-surface-container"
       style={position}
     >
       {Arr.map(actions, (action, index) => {
@@ -317,7 +317,7 @@ function CreateMenu({
             )}
           >
             <Glyph size={18} color={theme.colors.onSurfaceVariant} />
-            <Text variant="bodyLarge" numberOfLines={1} className="flex-1">
+            <Text variant="bodyLarge" numberOfLines={2} className="shrink">
               {t(CREATE_LABEL_KEY[action.id])}
             </Text>
           </Pressable>
@@ -346,8 +346,7 @@ function DockFade({ height, color }: { readonly height: number; readonly color: 
 }
 
 const styles = StyleSheet.create({
-  anchor: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  row: { flexDirection: "row", gap: DOCK_GAP },
+  row: { position: "absolute", flexDirection: "row", gap: DOCK_GAP },
   dock: { minHeight: DOCK_HEIGHT },
   create: { width: DOCK_HEIGHT, minHeight: DOCK_HEIGHT },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
