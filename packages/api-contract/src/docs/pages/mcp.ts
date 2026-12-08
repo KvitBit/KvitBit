@@ -7,7 +7,7 @@ import {
   MCP_RESOURCES,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
 } from "../../mcp";
-import { mcpToolDiscovery } from "../../mcpDiscovery";
+import { httpEndpointPolicies, httpMcpToolName, mcpToolDiscovery } from "../../mcpDiscovery";
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from "../../oauth";
 import { RATE_LIMITS, rateLimitText } from "../../rateLimits";
 import { c, type DocPage, list, p, section, table } from "../model";
@@ -29,6 +29,18 @@ const toolModes: Readonly<Record<string, string>> = {
   two_step_when_issued: "Preview, then confirm when issuing",
 };
 const toolMode = (mode: string) => toolModes[mode] ?? mode;
+
+/** Permission actions per HTTP-derived tool; a tool admitting several lists each one. */
+const toolActions = new Map(
+  Arr.flatMap(Arr.fromIterable(httpEndpointPolicies), ([id, policy]) =>
+    "action" in policy ? [[httpMcpToolName(id), policy.anyOf ?? [policy.action]] as const] : [],
+  ),
+);
+
+const toolNeeds = (tool: (typeof mcpToolDiscovery)[number]) =>
+  "scope" in tool
+    ? c(tool.scope)
+    : Arr.join(Arr.map(toolActions.get(tool.name) ?? [tool.action], c), " or ");
 
 const codes = (values: ReadonlyArray<string>) => Arr.join(Arr.map(values, c), ", ");
 
@@ -58,13 +70,12 @@ export const mcpDoc: DocPage = {
       ),
     ]),
     section("Tools", [
+      p(
+        "The Needs column gives either an OAuth scope area and level, such as `documents:read`, or a permission action, such as `document.issue`. A permission action needs the matching scope and a workspace role that allows the action.",
+      ),
       table(
         ["Tool", "Needs", "Calls"],
-        Arr.map(mcpToolDiscovery, (tool) => [
-          c(tool.name),
-          c("scope" in tool ? tool.scope : tool.action),
-          toolMode(tool.mode),
-        ]),
+        Arr.map(mcpToolDiscovery, (tool) => [c(tool.name), toolNeeds(tool), toolMode(tool.mode)]),
       ),
     ]),
     section("Resources", [

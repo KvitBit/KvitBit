@@ -14,9 +14,14 @@ const errorExample = `{
   "hint": "Reload the resource and retry."
 }`;
 
-const writeExample = `curl -X PATCH "$KVITBIT_BASE_URL/api/v1/workspaces/$WORKSPACE_ID/contacts/$CONTACT_ID" \\
+const updateExample = `curl -X PUT "$KVITBIT_BASE_URL/api/v1/workspaces/$WORKSPACE_ID/contacts/$CONTACT_ID" \\
   -H "Authorization: Bearer $KVITBIT_API_KEY" \\
   -H 'If-Match: "3"' \\
+  -H "Content-Type: application/json" \\
+  -d @contact.json`;
+
+const createExample = `curl -X POST "$KVITBIT_BASE_URL/api/v1/workspaces/$WORKSPACE_ID/contacts" \\
+  -H "Authorization: Bearer $KVITBIT_API_KEY" \\
   -H "Idempotency-Key: $(uuidgen)" \\
   -H "Content-Type: application/json" \\
   -d @contact.json`;
@@ -43,7 +48,7 @@ export const apiDoc: DocPage = {
     ]),
     section("Requests and responses", [
       list([
-        "Request bodies and query strings are strict: an unknown field fails with HTTP 400.",
+        `Request bodies and query strings are strict: an unknown or malformed field fails with HTTP 422 and the ${c("Invalid")} error, which lists each failing path.`,
         "Responses can gain fields within a major version. Ignore fields you do not know.",
         `Workspace paths take the workspace ID, for example ${c(`${API_PREFIX}/workspaces/<workspace id>/documents`)}. The app's ${c("/w/<workspace-slug>")} paths use the slug instead.`,
       ]),
@@ -57,10 +62,11 @@ export const apiDoc: DocPage = {
       p(
         `Records with a ${c("revision")} return it in the ${c("ETag")} header, for example ${c('"3"')}. Send it back in ${c("If-Match")} to update, delete, or issue the record. If someone changed the record since you read it, the write fails with HTTP 412 and nothing is overwritten. Operations that require ${c("If-Match")} answer HTTP 428 without it.`,
       ),
+      code("sh", updateExample),
       p(
         `A create or issue request can carry ${c("Idempotency-Key")}: 8 to 128 letters, digits, ${c("-")} or ${c("_")}, such as a UUID. Repeat the request with the same key within 24 hours, and the server answers with the first result instead of acting again.`,
       ),
-      code("sh", writeExample),
+      code("sh", createExample),
     ]),
     section("Errors", [
       p(
@@ -70,7 +76,7 @@ export const apiDoc: DocPage = {
     ]),
     section("Rate limits", [
       p(
-        "Each counter allows its limit in any trailing window. Rate-limited responses carry `RateLimit` and `RateLimit-Policy` headers with the tightest applicable quota. A rejected request also carries `Retry-After`, the wait in seconds.",
+        "Each counter allows its limit in any trailing window. REST API responses carry `RateLimit` and `RateLimit-Policy` headers with the tightest applicable quota, and a rejected REST request also carries `Retry-After`, the wait in seconds. A rejected CardDAV request gets HTTP 503 with `Retry-After`.",
       ),
       table(
         ["Requests", "Limit", "Counted per", "Rejected with"],

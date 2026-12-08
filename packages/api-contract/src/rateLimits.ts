@@ -23,7 +23,7 @@ export const RATE_LIMITS = {
     max: 120,
     windowSeconds: 60,
     per: "IP address",
-    applies: "Public config, the OpenAPI document and the API reference",
+    applies: "Public config, the OpenAPI document, the webhook JSON Schema and the API reference",
     status: 429,
   },
   apiKey: {

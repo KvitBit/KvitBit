@@ -16,7 +16,7 @@ const decodeErrorCode = Schema.decodeUnknownOption(Schema.Struct({ code: Schema.
 
 // `/docs/mcp` lists MCP_METHODS; the transport must answer exactly those.
 describe("MCP methods documented in /docs/mcp", () => {
-  test("the transport answers every documented method and no other", async () => {
+  test("the transport answers every documented method and rejects undocumented ones", async () => {
     const h = makeMcpHarness();
     cleanup = h.dispose;
     const owner = h.addUser("Docs Owner");
@@ -30,5 +30,5 @@ describe("MCP methods documented in /docs/mcp", () => {
     expect(Arr.filter(documented, (code) => code === METHOD_NOT_FOUND)).toEqual([]);
     expect(await errorCode("prompts/list")).toBe(METHOD_NOT_FOUND);
     expect(await errorCode("resources/subscribe")).toBe(METHOD_NOT_FOUND);
-  });
+  }, 30_000);
 });

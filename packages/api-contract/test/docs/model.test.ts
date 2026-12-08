@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import {
   DEVELOPER_DOCS,
@@ -60,6 +61,10 @@ describe("doc model", () => {
 
   test("registry pages have unique paths, mirrors and section anchors", () => {
     expect(DEVELOPER_DOCS[0]?.id).toBe("developers");
+    expect(DEVELOPER_DOCS).toEqual(Arr.map(DEVELOPER_DOCS, (page) => DOC_PAGES[page.id]));
+    expect(new Set(Arr.map(DEVELOPER_DOCS, (page) => page.id)).size).toBe(
+      Rec.keys(DOC_PAGES).length,
+    );
     expect(new Set(Arr.map(DEVELOPER_DOCS, (page) => page.path)).size).toBe(DEVELOPER_DOCS.length);
     for (const page of DEVELOPER_DOCS) {
       expect(page.mirror).toBe(`${page.path}.md`);

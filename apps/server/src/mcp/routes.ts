@@ -6,7 +6,12 @@
  * - `GET /mcp` and `DELETE /mcp` (405 Method Not Allowed, `Allow: POST`)
  * - `GET /mcp/downloads/pdf` and `GET|POST|PUT /mcp/transfers` (signed links, section 6.10)
  */
-import { MCP_PATH, MCP_PDF_DOWNLOAD_PATH, MCP_TRANSFER_PATH } from "@kvitbit/api-contract";
+import {
+  MCP_PATH,
+  MCP_PDF_DOWNLOAD_PATH,
+  MCP_TRANSFER_PATH,
+  OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
+} from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -47,8 +52,12 @@ export const McpRoutesLive = HttpRouter.use(
       }),
     );
 
-    yield* router.add("GET", "/.well-known/oauth-protected-resource", metadataResponse);
-    yield* router.add("GET", "/.well-known/oauth-protected-resource/mcp", metadataResponse);
+    yield* router.add("GET", OAUTH_PROTECTED_RESOURCE_METADATA_PATH, metadataResponse);
+    yield* router.add(
+      "GET",
+      `${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${MCP_PATH}`,
+      metadataResponse,
+    );
     yield* router.add("GET", MCP_PATH, Effect.succeed(methodNotAllowed));
     yield* router.add("DELETE", MCP_PATH, Effect.succeed(methodNotAllowed));
     // The router erases individual endpoint error types. Normalize them at this boundary.

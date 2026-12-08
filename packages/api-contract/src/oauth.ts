@@ -15,6 +15,6 @@ export const OAUTH_REFRESH_TOKEN_SECONDS = 30 * 24 * 60 * 60;
 /** Parallel refreshes within this many seconds get the same tokens (section 6.2 step 6). */
 export const OAUTH_REFRESH_REUSE_SECONDS = 10;
 
-/** RFC 8414 and RFC 9728 metadata documents. */
+/** RFC 8414 and RFC 9728 metadata documents; Better Auth serves the first, the MCP routes the second. */
 export const OAUTH_AUTHORIZATION_SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server";
 export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
