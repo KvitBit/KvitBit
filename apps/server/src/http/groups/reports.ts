@@ -3,8 +3,10 @@
  * EPO tax exports.
  */
 
-import { Api, RequestCaller } from "@kvitbit/api-contract";
+import { Api, LegacyTaxExportView, RequestCaller } from "@kvitbit/api-contract";
 import {
+  Invalid,
+  isCorrectiveFiling,
   Reports,
   type TaxExportQuery,
   type TaxForm,
@@ -13,6 +15,7 @@ import {
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Schema from "effect/Schema";
 import { Analytics } from "../../runtime/analytics";
 import { compact, fileDownload, requestOptions } from "../conventions";
 import { jsonizeReport } from "./records/json";
@@ -23,19 +26,40 @@ interface TaxExportParams {
 }
 type TaxExportInput = Omit<TaxExportQuery, "form">;
 
+/** The GET aliases cannot carry corrective fields, so corrective filing types need the POST. */
+const rejectCorrective = <A, E, R>(
+  input: TaxExportInput,
+  run: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | Invalid, R> =>
+  input.filingType !== undefined && isCorrectiveFiling(input.filingType)
+    ? Effect.fail(
+        Invalid.make({
+          issues: [
+            {
+              path: ["filingType"],
+              code: "request.malformed",
+              params: { reason: "corrective_filing_requires_post" },
+            },
+          ],
+        }),
+      )
+    : run;
+
+const isLegacyTaxExportView = Schema.is(LegacyTaxExportView);
+
 /**
- * `taxExportPreview` and `taxExport` (XML download, captured for Member callers), shared by
- * the POST endpoints and their deprecated GET query-string aliases.
+ * `taxExportPreview` and `taxExport` (XML download, captured for Member callers), and their
+ * deprecated GET query-string aliases.
  */
 const taxExportHandlers = (
   reports: Context.Service.Shape<typeof Reports>,
   analytics: Context.Service.Shape<typeof Analytics>,
-) => ({
-  preview: (params: TaxExportParams, input: TaxExportInput) =>
+) => {
+  const preview = (params: TaxExportParams, input: TaxExportInput) =>
     Effect.flatMap(RequestCaller, (caller) =>
       reports.taxExportPreview(caller, { ...input, form: params.form }),
-    ),
-  file: (params: TaxExportParams, input: TaxExportInput) =>
+    );
+  const file = (params: TaxExportParams, input: TaxExportInput) =>
     Effect.flatMap(RequestCaller, (caller) =>
       reports.taxExportFile(caller, { ...input, form: params.form }).pipe(
         Effect.tap(
@@ -50,10 +74,20 @@ const taxExportHandlers = (
             }
           }),
         ),
-        Effect.map((file) => fileDownload(file)),
+        Effect.map((download) => fileDownload(download)),
       ),
-    ),
-});
+    );
+  const legacyPreview = (params: TaxExportParams, input: TaxExportInput) =>
+    rejectCorrective(
+      input,
+      Effect.filterOrElse(preview(params, input), isLegacyTaxExportView, () =>
+        Effect.die(new Error("A regular tax export preview used a corrective code.")),
+      ),
+    );
+  const legacyFile = (params: TaxExportParams, input: TaxExportInput) =>
+    rejectCorrective(input, file(params, input));
+  return { preview, file, legacyPreview, legacyFile };
+};
 
 export const ReportsGroupLive = HttpApiBuilder.group(
   Api,
@@ -114,8 +148,8 @@ export const ReportsGroupLive = HttpApiBuilder.group(
       )
       .handle("taxExportPreview", ({ params, payload }) => tax.preview(params, payload))
       .handle("taxExport", ({ params, payload }) => tax.file(params, payload))
-      .handle("legacyTaxExportPreview", ({ params, query }) => tax.preview(params, query))
-      .handle("legacyTaxExport", ({ params, query }) => tax.file(params, query))
+      .handle("legacyTaxExportPreview", ({ params, query }) => tax.legacyPreview(params, query))
+      .handle("legacyTaxExport", ({ params, query }) => tax.legacyFile(params, query))
       .handle("fxRate", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           reports.fxRate(caller, { currency: params.currency, on: query.on }),

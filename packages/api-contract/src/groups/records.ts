@@ -40,7 +40,11 @@ import {
   ScheduleRule,
   TaxExportQuery,
   TaxExportView,
+  TaxExportWarning,
+  TaxExportWarningCode,
   TaxForm,
+  TaxSummaryKey,
+  TaxSummaryLine,
   TemplateId,
   TemplateInput,
   TemplateView,
@@ -538,6 +542,63 @@ const LegacyTaxExportQuery = Struct.omit(TaxExportFields, [
 ]);
 const LEGACY_TAX_EXPORT = deprecateEndpoint({ deprecatedAt: "2026-12-08T00:00:00Z" });
 
+/**
+ * The GET preview's response: `TaxExportView` with the warning codes and summary keys it had
+ * before corrective filings. Frozen, because widening a response enum breaks existing clients.
+ */
+export const LegacyTaxExportView = Schema.Struct({
+  ...TaxExportView.fields,
+  summary: Schema.Array(
+    Schema.Struct({
+      ...TaxSummaryLine.fields,
+      key: TaxSummaryKey.pick([
+        "output_vat",
+        "input_vat",
+        "vat_payable",
+        "excess_deduction",
+        "kh_a1_rows",
+        "kh_a2_rows",
+        "kh_a4_rows",
+        "kh_a5_base",
+        "kh_b1_rows",
+        "kh_b2_rows",
+        "kh_b3_base",
+        "sh_rows",
+        "sh_goods",
+        "sh_services",
+        "income",
+        "expenses",
+        "tax_base",
+        "tax_base_rounded",
+        "tax",
+        "tax_after_credits",
+      ]),
+    }),
+  ),
+  warnings: Schema.Array(
+    Schema.Struct({
+      ...TaxExportWarning.fields,
+      code: TaxExportWarningCode.pick([
+        "missing_taxpayer_dic",
+        "not_vat_payer",
+        "missing_counterparty_dic",
+        "reverse_charge_code_assumed",
+        "missing_supplier_document_number",
+        "missing_eu_vat_id",
+        "invalid_eu_vat_id",
+        "unknown_supplier_origin",
+        "subject_type_mismatch",
+        "dpfo_year_unsupported",
+        "dpfo_accrual_basis",
+        "dpfo_complete_in_epo",
+        "flat_rate_cap_applied",
+        "incomplete_expenses",
+        "no_activity",
+      ]),
+    }),
+  ),
+});
+
 export class ReportsGroup extends HttpApiGroup.make("reports")
   .add(
     HttpApiEndpoint.get("dashboard", "/reports/dashboard", {
@@ -583,7 +644,7 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
     HttpApiEndpoint.get("legacyTaxExportPreview", "/tax-exports/:form/preview", {
       params: { ...WorkspaceParams, form: TaxForm },
       query: LegacyTaxExportQuery,
-      success: TaxExportView,
+      success: LegacyTaxExportView,
       error: [Invalid.schema, Unavailable.schema],
     })
       .annotate(OpenApi.Summary, "Preview an EPO tax export from a query string")

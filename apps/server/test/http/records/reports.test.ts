@@ -479,6 +479,19 @@ describe("reports group", () => {
 
       const bad = await get("DPHDP3/preview?year=2026&month=11&quarter=4&office=451");
       expect(bad.status).toBe(422);
+
+      // Corrective filings carry earlier files and dates only in the POST body.
+      const corrective = await Promise.all(
+        ["DPHSHV/preview", "DPHSHV"].map((path) =>
+          get(`${path}?year=2026&month=11&office=451&filingType=N`),
+        ),
+      );
+      expect(corrective.map((res) => res.status)).toEqual([422, 422]);
+      const issue = {
+        code: "request.malformed",
+        params: { reason: "corrective_filing_requires_post" },
+      };
+      expect(await Promise.all(corrective.map(issueCode))).toMatchObject([issue, issue]);
     });
   });
 });
