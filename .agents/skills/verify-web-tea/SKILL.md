@@ -38,7 +38,25 @@ The TypeScript syntax scan inspects web code and tests for forbidden
 dependencies and the page modules for imperative DOM access. It checks
 static and dynamic imports, property access, and string-keyed access. It
 is limited to the syntax in each file. Page side effects run in Commands
-through Effect services. The Send leak test checks that exports and function
+through Effect services. DOM reads inside Effect constructors are allowed.
+
+The same scan covers every module under `apps/web/src` outside the
+[ADR-0014](../../../docs/adr/0014-local-first-indexeddb-state.md) transport
+allowlist (`transportAllowlist` in `tea-invariants.test.ts`, kept in step with
+`biome.jsonc`). It rejects transport and storage globals (`fetch`,
+`XMLHttpRequest`, `indexedDB`, `caches`, `localStorage`, `sessionStorage`,
+`BroadcastChannel`, `WebSocket`, `EventSource`), the same names through
+`globalThis`, `window` or `self`, `navigator.locks`, `navigator.storage`, and
+`HttpClientRequest` builders. Effect constructors give no exemption for these.
+A name declared anywhere in the file counts as local.
+
+`import-reachability.test.ts` walks runtime imports through relative paths,
+workspace `exports`, barrels and `import()`, skipping `import type` and
+`export type`. It fails when a module under `apps/web/src/{page,ui,webmcp}` or
+`packages/ui-port/src/local` reaches `packages/ui-port/src/api/transport` or
+`apps/web/src/local/idb`, and prints the import chain. `apps/mobile/src/features`
+is exempt until mobile moves to `LocalStore`; a companion test fails once the
+exemption is no longer needed. Fixtures prove a barrel re-export is caught. The Send leak test checks that exports and function
 returns keep `Send` local to rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
 for the lint and runtime guards.
 
