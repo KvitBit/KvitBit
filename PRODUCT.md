@@ -36,7 +36,7 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 - Facturoid permissive editing: drafts freely editable/deletable; issued documents editable with full audit history until manually locked; never hard-deleted (Credit Note / Storno); soft-delete Workspace/account for 10-year tax retention.
 - Zero third-party SaaS CAPTCHA: self-hosted ALTCHA PoW v2 behind `BotProtection`.
 - Components built on `@ui-sdk/core` (+ `@foldkit/ui` on web, native React Native primitives on Expo).
-- Out of scope in v1: Fio Bank automatic payment matching, quotes/estimates, Czech accounting XML exports (ISDOC, Pohoda, DPH/KH XML), paid subscriptions/Stripe, OCR/email-inbox expense ingestion, per-workspace custom Resend domains.
+- Out of scope in v1: Fio Bank automatic payment matching, quotes/estimates, Czech accounting XML exports (ISDOC, Pohoda), electronic submission of tax filings (ISDS, EPO web service, eID); Reports export EPO XML files for DPH, KH, SH and DPFO for the user to upload to MOJE daně, paid subscriptions/Stripe, OCR/email-inbox expense ingestion, per-workspace custom Resend domains.
 - Far-out roadmap candidates (post-v1): optional local/self-hosted receipt and invoice extraction (e.g., GLM-OCR behind an extraction port) to prefill Expense fields from uploaded attachments.
 
 ## Brand Commitments

@@ -986,6 +986,12 @@ export class Reports extends Context.Service<Reports, {
   /** CNB fixing for a currency on a date, through the fx_fixings cache (report.run). */
   readonly fxRate: (caller: Caller, q: { readonly currency: CurrencyCode; readonly on: IsoDate }) =>
     Effect.Effect<FxRateView, Invalid | Unavailable | Forbidden>
+  /** Tax Export preview: headline figures and warnings for one EPO form and period (report.export). */
+  readonly taxExportPreview: (caller: Caller, q: TaxExportQuery) =>
+    Effect.Effect<TaxExportView, Invalid | Unavailable | Forbidden>
+  /** The EPO XML file; Invalid{request.malformed, reason tax_export_blocked} when the preview has an `error` warning. */
+  readonly taxExportFile: (caller: Caller, q: TaxExportQuery) =>
+    Effect.Effect<FileDownload, Invalid | Unavailable | Forbidden>
 
   // Full data export (report.export): ZIP of document PDFs, Expense attachments and CSVs of every table.
   /** Starts the DataExport workflow. Returns the running job when one is already running. */
@@ -1026,6 +1032,8 @@ export const ExportJobView = Schema.Struct({
 ```
 
 `report` is a closed union; new reports add members rather than free-form query parameters. `cashflow` is Payments in versus Payments out per month by payment date, with a net line (flow 9.4). The separate dashboard method uses the same queries as `revenue`, `receivables`, `expenses` and `cashflow` for its figures. `fxRate` for a currency the fixing lacks is `Invalid{fx.rate_missing}`. Export jobs are kept 7 days after `readyAt`, then `Housekeeping` deletes the row and the blob; one job runs per Workspace at a time. Every report includes CZK totals computed from the fixings stored on each document and expense, never from today's rate. `vat_summary` groups by tax point and rate bucket and includes Credit Notes and Payment Tax Documents, with Final Invoice deductions netted. Exports stream rows. Reports are read-only and not audited, except `startExport`, which writes one audit entry on subject `Export` (a full data export is a disclosure worth recording).
+
+Tax Exports (`packages/core/src/modules/reports/epo/`) are pure: the service reads `ReportsSource` once in a transaction, `ledger.ts` classifies issued tax documents (VAT forms, by tax point, advances netted, Credit Notes negative) and complete Expenses into CZK figures, and one builder per form maps them onto the form's `Veta*` records. DPFDP7 takes the Profit report's yearly revenue and expenses (by issue date). The structure versions, fixed values and facets follow the official EPO2 XSDs (`adisspr.mfcr.cz/adis/jepo/schema/<form>_epo2.xsd`); tests check every generated file against an element/attribute digest of those XSDs. VAT return rows round to whole CZK half away from zero before totals; KH amounts keep two decimals; SH values round up; the DPFO base rounds down to hundreds and the tax rounds up. Warnings with severity `error` (no taxpayer DIČ) block the file. Kvitbit never submits a Tax Export: the user uploads it to MOJE daně.
 
 `overdueDocuments` contains up to five open receivables past their due date as of today in Prague. Rows sort by days overdue descending, then by number and ID ascending. `recentActivity` contains up to five workspace events through the current time, ordered by timestamp and ID descending. Each event includes its ID, timestamp, kind, and the document's ID, kind, number, and contact. Sent events use successful document deliveries, viewed events use share views, and paid events use live document payments. Both lists are independent of the selected period. Callers with `report.run` receive the dashboard figures. Both detail arrays are empty unless the caller also has `document.read`.
 
