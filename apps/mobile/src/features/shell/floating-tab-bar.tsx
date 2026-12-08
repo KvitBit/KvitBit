@@ -18,6 +18,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import type { IconComponent } from "../../ui/icon";
+import { useOverlayObstruction } from "../../ui/overlay-context";
 import { cn } from "../../ui/styles";
 import { Text } from "../../ui/text";
 import { textStyle } from "../../ui/text-style";
@@ -100,6 +101,7 @@ export function FloatingTabBar({
   readonly geometry: DockGeometry;
 }) {
   const { workspace } = useWorkspace();
+  useOverlayObstruction({ bottom: geometry.bottom + DOCK_HEIGHT, left: 0 });
   const actions = useMemo(() => createMenuActions(workspace), [workspace]);
   // The menu belongs to the tab it was opened on: any tab switch closes it for good.
   const [openOn, setOpenOn] = useState<number | null>(null);

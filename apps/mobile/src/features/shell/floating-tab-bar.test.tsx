@@ -12,6 +12,7 @@ import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { type OverlayObstruction, ReportObstructionContext } from "../../ui/overlay-context";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import {
@@ -250,6 +251,23 @@ describe("FloatingTabBar", () => {
   };
   const query = (id: string) => root.container().querySelector(`[testid="${id}"]`);
   const press = (id: string) => act(async () => reactEventHandler(query(id), "onPress")());
+
+  test("reports the dock's top edge so bottom toasts and banners clear it", async () => {
+    const reports: Array<OverlayObstruction | undefined> = [];
+    const report = (_id: string, obstruction: OverlayObstruction | undefined) => {
+      reports.push(obstruction);
+    };
+    await root.render(
+      <ReportObstructionContext.Provider value={report}>
+        {harness().element(0)}
+      </ReportObstructionContext.Provider>,
+    );
+    expect(Arr.last(reports)).toEqual(
+      Option.some({ bottom: geometry.bottom + DOCK_HEIGHT, left: 0 }),
+    );
+    await root.render(null);
+    expect(Arr.last(reports)).toEqual(Option.some(undefined));
+  });
 
   test("tab presses emit tabPress and switch only to another tab", async () => {
     const h = harness();

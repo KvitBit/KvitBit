@@ -1,9 +1,8 @@
 import { View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { Button } from "../ui/button";
+import { useBottomOverlayPlacement } from "../ui/overlay-context";
 import { Banner } from "../ui/surface";
-import { space } from "../ui/tokens";
 import { updateCopy, updateStatus } from "./update-copy";
 import type { UpdatePrompt } from "./update-prompt";
 import { type UpdateActionProps, UpdateProgress } from "./update-status";
@@ -15,7 +14,7 @@ export function UpdateBannerView(
   },
 ) {
   const { local, t } = useI18n();
-  const insets = useSafeAreaInsets();
+  const placement = useBottomOverlayPlacement();
   if (props.prompt === undefined) return null;
 
   const kind = props.activity?.kind ?? "idle";
@@ -26,14 +25,7 @@ export function UpdateBannerView(
       : undefined;
 
   return (
-    <View
-      className="pointer-events-box-none absolute gap-2"
-      style={{
-        bottom: insets.bottom + 88,
-        left: insets.left + space.lg,
-        right: insets.right + space.lg,
-      }}
-    >
+    <View className="pointer-events-box-none absolute gap-2" style={placement}>
       <Banner
         tone={kind === "error" ? "error" : "info"}
         text={message === undefined ? t("shell.updateAvailable") : local(message)}
