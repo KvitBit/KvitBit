@@ -1,12 +1,6 @@
 import type { RequestKey, WorkspaceId } from "@kvitbit/domain/contract";
-import {
-  type ApiResult,
-  describeError,
-  err,
-  type KvitbitApiClient,
-  UiError,
-  uuidV7,
-} from "@kvitbit/ui-port/api";
+import { type ApiResult, describeError, err, UiError, uuidV7 } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";

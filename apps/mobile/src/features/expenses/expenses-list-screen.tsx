@@ -1,5 +1,5 @@
 import type { ExpenseId, ExpenseSummary, WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";

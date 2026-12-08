@@ -5,7 +5,8 @@ import {
   type TemplateView,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient, Remote } from "@kvitbit/ui-port/api";
+import type { Remote } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { Archive } from "lucide-react-native";

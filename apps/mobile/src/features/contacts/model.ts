@@ -13,13 +13,8 @@ import {
   type WorkspaceId,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import {
-  ifMatchHeaders,
-  inWorkspace,
-  type KvitbitApiClient,
-  Paged,
-  type Paged as PagedState,
-} from "@kvitbit/ui-port/api";
+import { ifMatchHeaders, inWorkspace, Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { normalizeIco, normalizeVatId, validateIco } from "@kvitbit/ui-port/format";
 import { OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";

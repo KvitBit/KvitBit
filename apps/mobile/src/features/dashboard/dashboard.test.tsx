@@ -10,7 +10,8 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { Remote as RemoteOps, sessionCookie, UiError } from "@kvitbit/ui-port/api";
+import { Remote as RemoteOps, UiError } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import {
   formatCompactMoney,
   formatMoney,

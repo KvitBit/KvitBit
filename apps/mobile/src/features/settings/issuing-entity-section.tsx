@@ -1,6 +1,6 @@
 import { IssuingEntityPatch, type WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
