@@ -16,6 +16,7 @@ import {
 import { router } from "expo-router";
 import { openAuthSessionAsync } from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { toBase64Url } from "../../platform/passkeys/passkey-codec";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -83,10 +84,7 @@ const PROVIDER_NAMES: Readonly<Record<OAuthProviderId, string>> = {
   chatgpt: "ChatGPT",
 };
 
-const errorCopyFor = (
-  provider: OAuthProviderId,
-  error: OAuthMobileError,
-): { readonly en: string; readonly cs: string } => {
+const errorCopyFor = (provider: OAuthProviderId, error: OAuthMobileError): LocalCopy => {
   const name = PROVIDER_NAMES[provider];
   switch (error) {
     case "google_email_not_authoritative":

@@ -19,7 +19,7 @@ import {
   type IssuerSnapshot,
   LineId,
   type LineView,
-  type Locale,
+  Locale,
   type Money,
   MoneyMath,
   NumberingSeriesId,
@@ -55,6 +55,7 @@ const readDecimal = Schema.decodeUnknownOption(
   Schema.Union([Schema.BigDecimal, Schema.String, Schema.Finite]),
 );
 const readCurrency = Schema.decodeUnknownOption(CurrencyCode);
+const decodeLocale = Schema.decodeUnknownOption(Locale);
 const readSeriesId = Schema.decodeUnknownOption(NumberingSeriesId);
 const readVatTreatment = Schema.decodeUnknownOption(VatTreatment);
 
@@ -413,7 +414,7 @@ export const parseWorkspaceDefaults: {
       () => fallbackRegime,
     ),
     currency: currencyOrCzk(defaults["currency"]),
-    language: defaults["language"] === "en" ? "en" : "cs",
+    language: Option.getOrElse(decodeLocale(defaults["language"]), () => "cs"),
     dueDays: Option.getOrElse(readNumber(defaults["dueDays"]), () => 14),
     paymentMethod: Option.getOrElse(
       Schema.decodeUnknownOption(PaymentMethod)(defaults["paymentMethod"]),

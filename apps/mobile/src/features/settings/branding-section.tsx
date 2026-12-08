@@ -32,6 +32,7 @@ import { Check, Trash2, Upload } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import type { RemoteHandle } from "../../runtime/api-client-runtime";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useAppTheme, useTheme } from "../../theme/theme-provider";
@@ -65,7 +66,6 @@ const PDF_TEMPLATES: ReadonlyArray<PdfTemplate> = ["classic", "modern_minimal"];
 const THEME_MODES: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
 const THEME_STYLES: ReadonlyArray<ThemeStyle> = ["elegant", "cozy"];
 const THEME_CONTRASTS: ReadonlyArray<ThemeContrast> = ["standard", "medium", "high"];
-const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -250,10 +250,7 @@ function PersonalAppearanceSection() {
         <SegmentedChoice<Locale>
           label={t("account.profile.language")}
           value={locale}
-          choices={Arr.map(LOCALES, (l) => ({
-            value: l,
-            label: t(`enum.locale.${l}`),
-          }))}
+          choices={localeChoices(t)}
           onChange={(nextLocale) =>
             forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
           }

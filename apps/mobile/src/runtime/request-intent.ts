@@ -8,6 +8,7 @@ import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
+import type { LocalCopy } from "../i18n/i18n-context";
 import {
   executeRequestIntent,
   makeRequestIntentStore,
@@ -86,7 +87,7 @@ const expiredRequest = UiError.unexpected(409, null);
 
 export const isRequestIntentExpired = (error: UiError): boolean => error === expiredRequest;
 
-export const requestIntentReconciliationCopy = {
+export const requestIntentReconciliationCopy: LocalCopy = {
   en: "This change may already have been saved. Check the original result before starting another change.",
   cs: "Tato změna se už mohla uložit. Než ji provedete znovu, zkontrolujte původní výsledek.",
 };

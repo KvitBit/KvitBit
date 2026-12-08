@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Card,
@@ -265,11 +266,7 @@ function SavedTermsFields({
       <SegmentedChoice
         label={t("documents.editor.language")}
         value={draft.language ?? (hasSavedTerms ? null : "keep")}
-        choices={[
-          ...(!hasSavedTerms ? [keepSaved] : []),
-          { value: "cs", label: t(enumKey({ name: "locale", value: "cs" })) },
-          { value: "en", label: t(enumKey({ name: "locale", value: "en" })) },
-        ]}
+        choices={[...(!hasSavedTerms ? [keepSaved] : []), ...localeChoices(t)]}
         onChange={(language: Locale | "keep") => {
           if (!isLocked) setDraft({ ...draft, language: language === "keep" ? null : language });
         }}

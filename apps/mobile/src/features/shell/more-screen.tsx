@@ -28,6 +28,7 @@ import {
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
@@ -293,14 +294,7 @@ export function MoreScreen() {
 
       <Section title={t("account.profile.language")}>
         <Card>
-          <SegmentedChoice<Locale>
-            value={locale}
-            choices={[
-              { value: "cs", label: t("enum.locale.cs") },
-              { value: "en", label: t("enum.locale.en") },
-            ]}
-            onChange={setLocale}
-          />
+          <SegmentedChoice<Locale> value={locale} choices={localeChoices(t)} onChange={setLocale} />
         </Card>
       </Section>
 

@@ -5,6 +5,7 @@ import { Play, Plus, Send, Trash2 } from "lucide-react-native";
 import type { Dispatch, SetStateAction } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Button,
   Card,
@@ -128,10 +129,7 @@ function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
       <SegmentedChoice<Locale>
         label={t("common.field.language")}
         value={form.language}
-        choices={[
-          { value: "cs", label: t("enum.locale.cs") },
-          { value: "en", label: t("enum.locale.en") },
-        ]}
+        choices={localeChoices(t)}
         onChange={(language) => setForm((f) => ({ ...f, language }))}
       />
       <TextField

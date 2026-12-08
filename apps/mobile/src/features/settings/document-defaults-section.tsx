@@ -13,6 +13,7 @@ import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import { useRemote } from "../../runtime/api-runtime";
 import {
   Button,
@@ -33,7 +34,6 @@ import { type PaymentRounding, parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 import { useWorkspaceSettingsSave } from "./workspace-settings-save";
 
-const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = ["bank_transfer", "cash", "card", "other"];
 const ROUNDINGS: ReadonlyArray<PaymentRounding> = ["none", "whole_unit"];
 
@@ -115,7 +115,7 @@ function DocumentDefaultsFields({
         <SegmentedChoice<Locale>
           label={t("settings.documentDefaults.language")}
           value={draft.language}
-          choices={Arr.map(LOCALES, (l) => ({ value: l, label: t(`enum.locale.${l}`) }))}
+          choices={localeChoices(t)}
           onChange={(language) => updateChoice({ language })}
         />
         <TextField

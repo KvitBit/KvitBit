@@ -7,6 +7,7 @@ import { KeyRound, LogOut, MonitorSmartphone, ShieldAlert, Trash2 } from "lucide
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
@@ -143,10 +144,7 @@ function AccountProfile({
             label={t("account.profile.language")}
             value={locale}
             onChange={setLocale}
-            choices={[
-              { value: "cs", label: t("enum.locale.cs") },
-              { value: "en", label: t("enum.locale.en") },
-            ]}
+            choices={localeChoices(t)}
           />
         </Card>
       </Section>

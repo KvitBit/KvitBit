@@ -23,6 +23,7 @@ import * as Str from "effect/String";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import { useTheme } from "../../theme/theme-provider";
 import { Banner, Button, SegmentedChoice, SwitchRow, Text, TextField } from "../../ui";
 import {
@@ -350,10 +351,7 @@ export function SendEmailModal(props: {
       <SegmentedChoice
         label={t("documents.send.language")}
         value={language}
-        choices={[
-          { value: "cs", label: t(enumKey({ name: "locale", value: "cs" })) },
-          { value: "en", label: t(enumKey({ name: "locale", value: "en" })) },
-        ]}
+        choices={localeChoices(t)}
         onChange={setLanguage}
       />
       <SegmentedChoice

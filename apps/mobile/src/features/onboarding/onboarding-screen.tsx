@@ -4,6 +4,7 @@ import * as Str from "effect/String";
 import { Building2, Search } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
@@ -302,10 +303,7 @@ function TaxStep({ fields, updateField }: StepFields) {
           label={t("common.field.language")}
           value={docLocale}
           onChange={(value) => updateField("docLocale", value)}
-          choices={[
-            { value: "cs", label: t("enum.locale.cs") },
-            { value: "en", label: t("enum.locale.en") },
-          ]}
+          choices={localeChoices(t)}
         />
       </Card>
     </Section>
