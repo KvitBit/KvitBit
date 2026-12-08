@@ -89,3 +89,17 @@
   unicode-range:
     U+0100-02AF, U+0304, U+0308, U+0329, U+1E00-1EFF, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
 }
+
+/*
+ * The brand faces and the JetBrains subsets above cover Latin only. Ukrainian (Cyrillic) and
+ * Vietnamese (stacked diacritics) would otherwise mix brand and system glyphs inside one word,
+ * so those languages use system families with full coverage for every role. `:root:lang()`
+ * outranks the `:root` rule in #kb-theme-vars; entry.ts keeps <html lang> in sync.
+ */
+:root:lang(uk),
+:root:lang(vi) {
+  --kb-font-display: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --kb-font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --kb-font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Consolas, "Noto Sans Mono", "DejaVu Sans Mono", monospace;
+}

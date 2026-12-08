@@ -131,3 +131,13 @@ _Avoid_: SEPA QR, GiroCode, euro QR
 **Exchange Rate Fixing**:
 The Czech National Bank daily rate valid on a document's tax point, stored on the document and used to state VAT in CZK.
 _Avoid_: FX rate, conversion rate, kurz
+
+### Language and locale
+
+**Locale**:
+One of the languages Kvitbit speaks: Czech (`cs`), English (`en`), Polish (`pl`), Slovak (`sk`), Ukrainian (`uk`), and Vietnamese (`vi`). It sets the UI language of a viewer and, separately, the Document Language. Every Locale is complete; none falls back to another.
+_Avoid_: Language code, translation, culture
+
+**Document Language**:
+The Locale a document prints, shares, and emails in, resolved Document → Contact → Workspace default. It is independent of the issuer's and recipient's UI Locale; statutory wording stays Czech law rendered in that language.
+_Avoid_: PDF language, print locale

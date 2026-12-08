@@ -26,13 +26,13 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 
 - **Desktop web**: Daily ledger management, multi-line invoice and expense editing, numbering series, templates and recurring schedules, VAT and cashflow reports, team/settings administration.
 - **Phone (Expo Android APK + `/app/` PWA)**: Full feature parity, with phone-first speed for receipt camera/PDF expense capture, quick invoicing from templates, payment recording, Public Share Link sharing, Workspace switching, and passkey sign-in.
-- **Public web**: Fast SSR landing, Czech and English Terms/Privacy Policy, `/android` APK/Obtainium download page, and phone-first tokenized Public Share Link invoice view.
+- **Public web**: Fast SSR landing, Terms/Privacy Policy in every supported language, `/android` APK/Obtainium download page, and phone-first tokenized Public Share Link invoice view.
 - **MCP**: Two-step preview-then-confirm issuing/sending and single-call reads, drafts, lookups, and payment logging.
 
 ## Capabilities and Constraints
 
 - `1 Workspace = 1 Issuing Entity` with fast Workspace switching and four roles (`owner`, `admin`, `member`, `accountant`).
-- All three Czech tax regimes (`non_vat_payer`, `vat_payer`, `identified_person`), multi-currency with CNB daily FX rates, per-rate-bucket VAT rounding, and Czech + English UI, PDFs, and emails.
+- All three Czech tax regimes (`non_vat_payer`, `vat_payer`, `identified_person`), multi-currency with CNB daily FX rates, per-rate-bucket VAT rounding, and UI, PDFs, and emails in Czech, English, Polish, Slovak, Ukrainian, and Vietnamese.
 - Facturoid permissive editing: drafts freely editable/deletable; issued documents editable with full audit history until manually locked; never hard-deleted (Credit Note / Storno); soft-delete Workspace/account for 10-year tax retention.
 - Zero third-party SaaS CAPTCHA: self-hosted ALTCHA PoW v2 behind `BotProtection`.
 - Components built on `@ui-sdk/core` (+ `@foldkit/ui` on web, native React Native primitives on Expo).
@@ -45,7 +45,7 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 - Provisioned infra IDs: GitHub repo `KvitBit/KvitBit` (transferred from `totalolage/kvitbit`, repository ID `1467990305`), GCP project `kvitbit-prod`, Neon project `hidden-hall-00717862` (display name `invoicarr`, kept; see ADR 0003).
 - Visual identity is locked: N2 Dual-Bit Notch mark, Clash Display Semibold wordmark, T4 Micro-Glyph Graph pattern. The full brand kit is in `assets/brand/`, `assets/icon.svg` is the N2 light mark, and the rules are in `DESIGN.md` (Brand Identity).
 - Full light and dark mode support required, with crisp tabular numerals for Czech/EU monetary values.
-- Full bilingual Czech and English copy.
+- Full copy in all six locales (`cs`, `en`, `pl`, `sk`, `uk`, `vi`); a new locale fails typecheck until every surface translates it.
 
 ## Evidence on Hand
 
@@ -60,7 +60,7 @@ Combines full Czech/EU statutory invoicing compliance (all three Czech tax regim
 1. **Numbers first, never ambiguous**: Monetary totals, VAT recaps, currencies, FX rates, due dates, and payment states must scan instantly with tabular alignment and zero visual clutter.
 2. **Full parity, context-aware ergonomics**: Desktop and mobile share the exact same domain capabilities (`packages/ui-port`), while phone flows optimize capture, sharing, and quick actions for thumb reach.
 3. **Permissive speed with auditable safety**: Issuing and editing stay fast like Facturoid, while audit history, manual Document Lock, and two-step MCP confirmation protect accounting integrity.
-4. **Honest bilingual craft**: Czech and English are co-equal first-class locales across UI, PDFs, and emails, respecting longer Czech labels and Czech statutory wording.
+4. **Honest multilingual craft**: Czech, English, Polish, Slovak, Ukrainian, and Vietnamese are co-equal first-class locales across UI, PDFs, and emails, respecting longer labels and Czech statutory wording rendered faithfully in each language.
 
 ## Accessibility & Inclusion
 
