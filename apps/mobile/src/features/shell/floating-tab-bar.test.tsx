@@ -75,6 +75,7 @@ describe("floating-tab-bar-model", () => {
   test("lifts the dock 8 dp above the bottom inset and never onto a bare edge", () => {
     expect(dockGeometry({ bottom: 34, left: 0, right: 0 })).toEqual({
       bottom: 42,
+      top: 42 + DOCK_HEIGHT,
       side: 12,
       clearance: 42 + DOCK_HEIGHT + 24,
     });

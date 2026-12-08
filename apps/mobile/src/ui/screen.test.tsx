@@ -5,7 +5,7 @@ import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { findAll, hostTree } from "../testing/element-tree";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 import { TestProviders } from "../testing/providers";
-import { TabBarClearance } from "./tab-bar-clearance";
+import { NO_TAB_BAR, TabBarClearance, type TabBarMetrics } from "./tab-bar-clearance";
 import { Text } from "./text";
 
 mock.module("expo-router", () => expoRouterStandIn());
@@ -22,12 +22,13 @@ const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 // iPhone home indicator and an Android 3-button navigation bar.
 const HOME_INDICATOR = { top: 59, right: 0, bottom: 34, left: 0 };
 const BUTTON_NAV = { top: 24, right: 0, bottom: 48, left: 0 };
+const DOCKED: TabBarMetrics = { dockTop: 86, content: 110 };
 
-const render = (clearance: number, screen: ReactElement, insets = NO_INSETS) =>
+const render = (tabBar: TabBarMetrics, screen: ReactElement, insets = NO_INSETS) =>
   hostTree(
     <TestProviders locale="en">
       <SafeAreaInsetsContext.Provider value={insets}>
-        <TabBarClearance.Provider value={clearance}>{screen}</TabBarClearance.Provider>
+        <TabBarClearance.Provider value={tabBar}>{screen}</TabBarClearance.Provider>
       </SafeAreaInsetsContext.Provider>
     </TestProviders>,
   );
@@ -45,7 +46,7 @@ const paddedViews = (tree: ReturnType<typeof render>, paddingBottom: number) =>
 describe("Screen dock clearance", () => {
   test("pads scroll content by the dock clearance and leaves the bottom inset to it", () => {
     const tree = render(
-      110,
+      DOCKED,
       <Screen title="List" verticalAlign="center">
         <Text>row</Text>
       </Screen>,
@@ -59,9 +60,9 @@ describe("Screen dock clearance", () => {
     ]);
   });
 
-  test("pads the footer instead of the content when a footer is pinned", () => {
+  test("pads a pinned footer by dockTop + 12 dp so its bottom gap matches its top padding", () => {
     const tree = render(
-      110,
+      DOCKED,
       <Screen title="Edit" footer={<Text>Save</Text>}>
         <Text>form</Text>
       </Screen>,
@@ -69,23 +70,19 @@ describe("Screen dock clearance", () => {
     expect(
       findAll<PaddedProps>(tree, "ScrollView")[0]?.props.contentContainerStyle,
     ).toBeUndefined();
-    const padded = Arr.filter(
-      findAll<PaddedProps>(tree, "View"),
-      (v) => v.props.style?.paddingBottom === 110,
-    );
-    expect(padded).toHaveLength(1);
+    expect(paddedViews(tree, 86 + 12)).toHaveLength(1);
   });
 
-  test("leaves the bottom inset to the dock clearance instead of adding it again", () => {
+  test("leaves the bottom inset to the dock instead of adding it again", () => {
     const tree = render(
-      110,
+      DOCKED,
       <Screen title="Edit" footer={<Text>Save</Text>}>
         <Text>form</Text>
       </Screen>,
       HOME_INDICATOR,
     );
-    expect(paddedViews(tree, 110)).toHaveLength(1);
-    expect(paddedViews(tree, 144)).toHaveLength(0);
+    expect(paddedViews(tree, 86 + 12)).toHaveLength(1);
+    expect(paddedViews(tree, 86 + 12 + 34)).toHaveLength(0);
     expect(edges(tree)).toEqual(["top", "left", "right"]);
   });
 });
@@ -93,7 +90,7 @@ describe("Screen dock clearance", () => {
 describe("Screen without the dock (wide layout, keyboard up, outside the workspace tabs)", () => {
   test("keeps a top-aligned screen's pinned footer above the home indicator", () => {
     const tree = render(
-      0,
+      NO_TAB_BAR,
       <Screen title="Capture receipt" footer={<Text>Upload</Text>}>
         <Text>form</Text>
       </Screen>,
@@ -107,7 +104,7 @@ describe("Screen without the dock (wide layout, keyboard up, outside the workspa
 
   test("lets top-aligned scroll content end above a 3-button navigation bar", () => {
     const tree = render(
-      0,
+      NO_TAB_BAR,
       <Screen title="Account">
         <Text>last row</Text>
       </Screen>,
@@ -118,7 +115,7 @@ describe("Screen without the dock (wide layout, keyboard up, outside the workspa
 
   test("pads a screen that hosts its own list by the bottom inset", () => {
     const tree = render(
-      0,
+      NO_TAB_BAR,
       <Screen title="Documents" scroll={false}>
         <Text>list</Text>
       </Screen>,
@@ -129,7 +126,7 @@ describe("Screen without the dock (wide layout, keyboard up, outside the workspa
 
   test("keeps centred content clear of the bottom inset", () => {
     const tree = render(
-      0,
+      NO_TAB_BAR,
       <Screen title="Sign in" verticalAlign="center">
         <Text>form</Text>
       </Screen>,
@@ -141,7 +138,7 @@ describe("Screen without the dock (wide layout, keyboard up, outside the workspa
 
   test("keeps the base padding when the system reports no bottom inset", () => {
     const tree = render(
-      0,
+      NO_TAB_BAR,
       <Screen title="Edit" footer={<Text>Save</Text>}>
         <Text>form</Text>
       </Screen>,

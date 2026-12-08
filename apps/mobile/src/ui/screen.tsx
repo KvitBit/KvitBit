@@ -85,13 +85,21 @@ const CONTENT_PAD = { top: space.xxl, center: space.lg, fill: space.lg } as cons
  * Docked, the dock's clearance already covers the system bar. Undocked (wide layout, keyboard up,
  * outside the workspace tabs), content ends `base` dp above the system bar and may scroll under it.
  */
-const bottomPad = (clearance: number, inset: number, base: number) => ({
+const contentBottomPad = (clearance: number, inset: number, base: number) => ({
   paddingBottom: clearance > 0 ? clearance : inset + base,
+});
+
+/**
+ * Keeps the gap below footer actions equal to the footer's top padding (`FOOTER_PAD`),
+ * measured above the dock when docked or above the bottom system inset when undocked.
+ */
+const footerBottomPad = (dockTop: number, inset: number) => ({
+  paddingBottom: (dockTop > 0 ? dockTop : inset) + FOOTER_PAD,
 });
 
 export function Screen(props: ScreenProps) {
   const verticalAlign = props.verticalAlign ?? "top";
-  const clearance = useTabBarClearance();
+  const tabBar = useTabBarClearance();
   const inset = useSafeAreaInsets().bottom;
   const contentBase = props.scroll === false ? 0 : CONTENT_PAD[verticalAlign];
   return (
@@ -103,10 +111,14 @@ export function Screen(props: ScreenProps) {
       <ScreenBody
         {...props}
         verticalAlign={verticalAlign}
-        pad={props.footer === undefined ? bottomPad(clearance, inset, contentBase) : undefined}
+        pad={
+          props.footer === undefined
+            ? contentBottomPad(tabBar.content, inset, contentBase)
+            : undefined
+        }
       />
       {props.footer !== undefined && (
-        <ScreenFooter pad={bottomPad(clearance, inset, FOOTER_PAD)}>{props.footer}</ScreenFooter>
+        <ScreenFooter pad={footerBottomPad(tabBar.dockTop, inset)}>{props.footer}</ScreenFooter>
       )}
     </SafeAreaView>
   );
