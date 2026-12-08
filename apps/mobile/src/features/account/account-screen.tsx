@@ -29,6 +29,7 @@ import {
 import type { AuthClient, PasskeyView, SessionView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
+import { AutosaveStatus } from "../shared/autosave-status";
 import { forkFeatureEffect } from "../ui-effect";
 import { useAccountForms } from "./account-forms";
 import type { AccountTab } from "./account-tab";
@@ -114,15 +115,8 @@ function AccountProfile({
   readonly handleSignOut: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
-  const {
-    name,
-    setName,
-    newEmail,
-    setNewEmail,
-    emailChangeSent,
-    handleSaveName,
-    handleChangeEmail,
-  } = form;
+  const { name, setName, nameAutosave, newEmail, setNewEmail, emailChangeSent, handleChangeEmail } =
+    form;
   return (
     <>
       <Section title={t("account.profile.title")}>
@@ -131,15 +125,11 @@ function AccountProfile({
             label={t("account.profile.name")}
             value={name}
             onChangeText={setName}
+            onBlur={nameAutosave.flush}
             disabled={busy}
             testID="account-name"
           />
-          <Button
-            label={t("common.action.save")}
-            onPress={handleSaveName}
-            busy={busy}
-            testID="account-save-name"
-          />
+          <AutosaveStatus state={nameAutosave.state} onRetry={nameAutosave.retry} />
           <LocaleSelect
             label={t("account.profile.language")}
             value={locale}
@@ -321,29 +311,24 @@ function PasskeyRow({
     renamingId,
     renameText,
     setRenameText,
+    renameAutosave,
     startRename,
-    cancelRename,
-    handleRenamePasskey,
+    finishRename,
     handleRemovePasskey,
   } = form;
   return (
     <View className="gap-1">
       {renamingId === pk.id ? (
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("account.security.passkeyName")}
-              value={renameText}
-              onChangeText={setRenameText}
-              disabled={busy}
-            />
-          </View>
-          <Button
-            label={t("common.action.save")}
-            onPress={() => handleRenamePasskey(pk.id)}
-            busy={busy}
+        <View className="gap-1">
+          <TextField
+            label={t("account.security.passkeyName")}
+            value={renameText}
+            onChangeText={setRenameText}
+            onBlur={finishRename}
+            disabled={busy}
+            testID="passkey-rename-input"
           />
-          <Button kind="text" label={t("common.action.cancel")} onPress={() => cancelRename()} />
+          <AutosaveStatus state={renameAutosave.state} onRetry={renameAutosave.retry} />
         </View>
       ) : (
         <>

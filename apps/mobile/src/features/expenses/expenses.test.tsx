@@ -549,7 +549,8 @@ describe("expenses screens and API/transfer integration", () => {
 
     await act(async () => edit?.click());
 
-    expect(element("expense-save")).not.toBeNull();
+    expect(element("expense-save")).toBeNull();
+    expect(element("expense-total")).not.toBeNull();
     expect(root.container().querySelector("h1")?.parentElement === screen).toBe(true);
   });
 

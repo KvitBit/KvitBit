@@ -9,6 +9,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
@@ -197,34 +198,45 @@ describe("PriceListContent", () => {
   });
 
   test("renders inline editor with stale revision reload and saves", () => {
-    let saved = 0;
     let reloaded = 0;
+    const noop = () => undefined;
     const tree = hostTree(
       <PriceListContent
         workspace={workspace}
         searchText=""
-        onChangeSearchText={() => undefined}
+        onChangeSearchText={noop}
         includeArchived={false}
-        onChangeIncludeArchived={() => undefined}
+        onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
         visibleItems={[sampleItem]}
-        onRetry={() => undefined}
+        onRetry={noop}
         editor={{
           form: priceListFormFromItem(sampleItem),
-          onChangeForm: () => undefined,
+          onChangeForm: noop,
+          onBlur: noop,
+          autosave: {
+            state: Autosave.init(),
+            markDirty: noop,
+            commitNow: noop,
+            flush: noop,
+            retry: noop,
+            markReloaded: noop,
+            recordIntent: noop,
+            needsLeaveGuard: false,
+          },
           clientErrors: {},
           serverIssues: [],
           bannerError: null,
           staleRevision: true,
           onReload: () => reloaded++,
-          onSave: () => saved++,
-          onCancel: () => undefined,
+          onSave: noop,
+          onClose: noop,
           saving: false,
         }}
-        onStartCreate={() => undefined}
-        onStartEdit={() => undefined}
-        onArchive={() => undefined}
-        onClearFilters={() => undefined}
+        onStartCreate={noop}
+        onStartEdit={noop}
+        onArchive={noop}
+        onClearFilters={noop}
       />,
       within,
     );
@@ -234,14 +246,67 @@ describe("PriceListContent", () => {
     expect(text).toContain("Reload");
 
     const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    Option.getOrUndefined(
-      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-save-button"),
-    )?.props.onPress?.();
+    expect(
+      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-save-button").pipe(
+        Option.getOrUndefined,
+      ),
+    ).toBeUndefined();
     Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => Str.includes("Reload")(allText(p))),
     )?.props.onPress?.();
-    expect(saved).toBe(1);
     expect(reloaded).toBe(1);
+  });
+
+  test("renders explicit Add button without Cancel for new price list items", () => {
+    let added = 0;
+    const noop = () => undefined;
+    const tree = hostTree(
+      <PriceListContent
+        workspace={workspace}
+        searchText=""
+        onChangeSearchText={noop}
+        includeArchived={false}
+        onChangeIncludeArchived={noop}
+        itemsRemote={RemoteOps.ready([sampleItem])}
+        visibleItems={[sampleItem]}
+        onRetry={noop}
+        editor={{
+          form: emptyPriceListForm(),
+          onChangeForm: noop,
+          onBlur: noop,
+          autosave: {
+            state: Autosave.init(),
+            markDirty: noop,
+            commitNow: noop,
+            flush: noop,
+            retry: noop,
+            markReloaded: noop,
+            recordIntent: noop,
+            needsLeaveGuard: false,
+          },
+          clientErrors: {},
+          serverIssues: [],
+          bannerError: null,
+          staleRevision: false,
+          onReload: noop,
+          onSave: () => added++,
+          onClose: noop,
+          saving: false,
+        }}
+        onStartCreate={noop}
+        onStartEdit={noop}
+        onArchive={noop}
+        onClearFilters={noop}
+      />,
+      within,
+    );
+
+    const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
+    Option.getOrUndefined(
+      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-add-button"),
+    )?.props.onPress?.();
+    expect(added).toBe(1);
+    expect(allText(tree)).not.toContain("Cancel");
   });
 
   test("shows empty state and hides write actions when workspace is closed", () => {

@@ -1,8 +1,9 @@
 import type { IsoDate } from "@kvitbit/domain/contract";
 import { formatDate } from "@kvitbit/ui-port/format";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
-import { type Dispatch, type SetStateAction, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -79,12 +80,15 @@ function ScheduleStatus({ schedule }: { readonly schedule: ScheduleViewData | nu
   );
 }
 
+export type ScheduleFormUpdater = (form: ScheduleFormState) => ScheduleFormState;
+
 interface ScheduleFieldsProps {
   readonly scheduleForm: ScheduleFormState;
-  readonly setScheduleForm: Dispatch<SetStateAction<ScheduleFormState>>;
+  readonly onScheduleChange: (updater: ScheduleFormUpdater, input?: AutosaveInput) => void;
+  readonly onBlur: () => void;
 }
 
-function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) {
+function ScheduleFields({ scheduleForm, onScheduleChange, onBlur }: ScheduleFieldsProps) {
   const { t } = useI18n();
   return (
     <Section title={t("templates.schedule.every")}>
@@ -94,7 +98,8 @@ function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) 
             label="#"
             keyboardType="number-pad"
             value={scheduleForm.count}
-            onChangeText={(count) => setScheduleForm((s) => ({ ...s, count }))}
+            onChangeText={(count) => onScheduleChange((s) => ({ ...s, count }), "text")}
+            onBlur={onBlur}
             testID="schedule-count"
           />
         </View>
@@ -106,7 +111,7 @@ function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) 
               { value: "months", label: t("enum.cadenceUnit.months") },
               { value: "years", label: t("enum.cadenceUnit.years") },
             ]}
-            onChange={(unit) => setScheduleForm((s) => ({ ...s, unit }))}
+            onChange={(unit) => onScheduleChange((s) => ({ ...s, unit }), "discrete")}
           />
         </View>
       </View>
@@ -114,13 +119,15 @@ function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) 
         label={t("templates.schedule.start")}
         placeholder="YYYY-MM-DD"
         value={scheduleForm.startOn}
-        onChangeText={(startOn) => setScheduleForm((s) => ({ ...s, startOn }))}
+        onChangeText={(startOn) => onScheduleChange((s) => ({ ...s, startOn }), "text")}
+        onBlur={onBlur}
       />
       <TextField
         label={t("templates.schedule.end")}
         placeholder="YYYY-MM-DD"
         value={scheduleForm.endOn}
-        onChangeText={(endOn) => setScheduleForm((s) => ({ ...s, endOn }))}
+        onChangeText={(endOn) => onScheduleChange((s) => ({ ...s, endOn }), "text")}
+        onBlur={onBlur}
       />
       <SegmentedChoice<"invoice" | "proforma">
         label={t("templates.schedule.issueAs")}
@@ -129,12 +136,12 @@ function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) 
           { value: "invoice", label: t("enum.issueAs.invoice") },
           { value: "proforma", label: t("enum.issueAs.proforma") },
         ]}
-        onChange={(issueAs) => setScheduleForm((s) => ({ ...s, issueAs }))}
+        onChange={(issueAs) => onScheduleChange((s) => ({ ...s, issueAs }), "discrete")}
       />
       <SwitchRow
         label={t("templates.schedule.autoSend")}
         value={scheduleForm.autoSend}
-        onChange={(autoSend) => setScheduleForm((s) => ({ ...s, autoSend }))}
+        onChange={(autoSend) => onScheduleChange((s) => ({ ...s, autoSend }), "discrete")}
       />
     </Section>
   );
@@ -158,39 +165,28 @@ function SchedulePreview({ dates }: { readonly dates: ReadonlyArray<IsoDate> }) 
 }
 
 interface ScheduleActionProps {
-  readonly saving: boolean;
   readonly actionBusy: boolean;
-  readonly onSave: () => void;
   readonly onDetach: () => void;
 }
 
 function ScheduleActions({
-  saving,
   actionBusy,
   canDetach,
-  onSave,
   onDetach,
 }: ScheduleActionProps & {
   readonly canDetach: boolean;
 }) {
   const { t } = useI18n();
+  if (!canDetach) return null;
   return (
     <View className="flex-row flex-wrap gap-2">
       <Button
-        label={t("common.action.save")}
-        busy={saving}
-        onPress={onSave}
-        testID="schedule-save"
+        kind="danger"
+        label={t("templates.schedule.detach")}
+        busy={actionBusy}
+        onPress={onDetach}
+        testID="schedule-detach"
       />
-      {canDetach && (
-        <Button
-          kind="danger"
-          label={t("templates.schedule.detach")}
-          busy={actionBusy}
-          onPress={onDetach}
-          testID="schedule-detach"
-        />
-      )}
     </View>
   );
 }
@@ -215,19 +211,27 @@ export function TemplateSchedule({
   schedule,
   onResume,
   scheduleForm,
-  setScheduleForm,
+  onScheduleChange,
+  onBlur,
+  autosaveStatus,
   ...actions
 }: ScheduleFieldsProps &
   ScheduleActionProps & {
     readonly schedule: ScheduleViewData | null;
     readonly onResume: () => void;
+    readonly autosaveStatus: ReactNode;
   }) {
   const dates = useMemo(() => upcomingDates(scheduleForm), [scheduleForm]);
   return (
     <>
+      {autosaveStatus}
       <PausedSchedule schedule={schedule} onResume={onResume} />
       <ScheduleStatus schedule={schedule} />
-      <ScheduleFields scheduleForm={scheduleForm} setScheduleForm={setScheduleForm} />
+      <ScheduleFields
+        scheduleForm={scheduleForm}
+        onScheduleChange={onScheduleChange}
+        onBlur={onBlur}
+      />
       <SchedulePreview dates={dates} />
       <ScheduleActions canDetach={schedule !== null} {...actions} />
     </>
