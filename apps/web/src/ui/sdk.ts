@@ -13,6 +13,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { replayHeldClicks } from "./early-clicks";
 
 export { ariaKeyshortcuts, bindPersistentLayer, formatShortcut, matchesShortcut };
 
@@ -66,6 +67,7 @@ export const registerUiSdk = Effect.gen(function* () {
   // A family whose chunk fails to load is forgotten, so its next element retries the import.
   const load = (entry: UiSdkEntry) =>
     Effect.promise(UI_SDK_ENTRIES[entry]).pipe(
+      Effect.andThen(Effect.sync(replayHeldClicks)),
       Effect.catchCause(() => Effect.sync(() => requested.delete(entry))),
     );
   const define = (entries: ReadonlyArray<UiSdkEntry>) =>

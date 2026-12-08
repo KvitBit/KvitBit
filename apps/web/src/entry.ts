@@ -1,11 +1,17 @@
 import "./styles/index.css";
 import * as Effect from "effect/Effect";
+import { holdEarlyClicks } from "./ui/early-clicks";
 
 // A browser evaluates a module and its static imports in one task that input cannot interrupt.
 // The app loads in layers, each imported after the one before has run, so no single task
 // evaluates the whole graph.
 const evaluate = <A>(load: () => Promise<A>) =>
   Effect.andThen(Effect.yieldNow, Effect.promise(load));
+
+// Registered before the first stage, so a tap on a server-rendered UI SDK button, checkbox,
+// select, menu, tab, toggle or segmented control is replayed rather than lost while the layers
+// load. Plain controls and typing before hydration stay unhandled, as before (ui/early-clicks.ts).
+holdEarlyClicks(globalThis);
 
 Effect.gen(function* () {
   // The typed API client is the largest layer: domain schemas, the HTTP modules, the contract's

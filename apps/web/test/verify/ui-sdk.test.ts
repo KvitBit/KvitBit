@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Window } from "happy-dom";
+import { holdEarlyClicks } from "../../src/ui/early-clicks";
 import {
   Button,
   Checkbox,
@@ -332,6 +333,70 @@ describe("@ui-sdk/core and @ui-sdk/web integration", () => {
     expect(matchesShortcut(ev, "mod+k")).toBe(true);
     const plain = new KeyboardEvent("keydown", { key: "k" });
     expect(matchesShortcut(plain, "mod+k")).toBe(false);
+  });
+
+  // Runs before any test defines a UI SDK family: the staged boot lets a tap reach a hydrated
+  // control whose element is not defined yet, and that tap must still apply exactly once.
+  test("replays a click that reaches a control before its family is defined", async () => {
+    const rendered = await Effect.runPromise(HtmlServer.renderToHtml(Harness, {}));
+    const container = document.createElement("div");
+    container.append(document.createRange().createContextualFragment(rendered.html));
+    document.body.appendChild(container);
+    const outside = document.createElement("button");
+    let outsideClicks = 0;
+    outside.addEventListener("click", () => {
+      outsideClicks += 1;
+    });
+    container.appendChild(outside);
+    const release = holdEarlyClicks(document);
+    const control = <E extends Element>(selector: string, text: string) =>
+      Arr.findFirst(container.querySelectorAll<E>(selector), (element) =>
+        Str.includes(text)(element.textContent ?? ""),
+      ).pipe(Option.getOrThrowWith(() => new Error(`Expected the SSR control ${text}`)));
+
+    try {
+      await Effect.gen(function* () {
+        const root = yield* HtmlHydrate.hydrateEffect(Harness, {}, container, rendered.state);
+        yield* root.adopted;
+        const cozy = control<HTMLElement>("ui-segmented-control-item", "Cozy");
+        const save = control<HTMLElement>("ui-button > button", "Save changes");
+        const chip = control<HTMLElement>("ui-toggle > button", "Unpaid only");
+        const archivedLabel = control<HTMLElement>("label span", "Show archived");
+        expect(customElements.get("ui-segmented-control-item")).toBeUndefined();
+        expect(customElements.get("ui-button")).toBeUndefined();
+
+        cozy.click();
+        save.click();
+        // A modified click keeps its native meaning and is never replayed.
+        save.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+        chip.click();
+        chip.click();
+        archivedLabel.click();
+        outside.click();
+        yield* Effect.sleep(25);
+        expect(outsideClicks).toBe(1);
+        expect(root.model()).toMatchObject({
+          mode: "elegant",
+          clicks: 0,
+          chipOn: false,
+          archived: false,
+        });
+
+        yield* registerUiSdk;
+        yield* Effect.sleep(30);
+        // Repeated taps on one control before it loads count once.
+        expect(root.model()).toMatchObject({
+          mode: "cozy",
+          clicks: 1,
+          chipOn: true,
+          archived: true,
+        });
+        expect(outsideClicks).toBe(1);
+      }).pipe(Effect.scoped, Effect.runPromise);
+    } finally {
+      release();
+      container.remove();
+    }
   });
 
   test("hydrates SSR custom elements in place and upgrades them without node replacement", async () => {
