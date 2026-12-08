@@ -6,17 +6,16 @@ import { Command, type Component, Subscription } from "@effect/ui";
 import { API_PREFIX, UnreadCountView } from "@kvitbit/api-contract";
 import type { NotificationId } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { request } from "./api";
-import { browserOrigin, fetchBrowser, readSessionStorage, writeSessionStorage } from "./browser";
-import { apiCommand, browserCommand, type RunApi } from "./commands";
+import { request, responseText, site } from "./api";
+import { apiCommand, type RunApi } from "./commands";
 import * as Remote from "./remote";
 import { Message, type Model, type NotificationsState } from "./root";
 import { href } from "./routing";
@@ -85,17 +84,16 @@ const decodeCount = Schema.decodeUnknownEffect(Schema.fromJsonString(UnreadCount
 /** The typed client drops non-revision ETags, so the conditional poll reads the header itself. */
 export const fetchUnread = Effect.fn("fetchUnread")(
   function* (etag: string | null) {
-    const base = HttpClientRequest.get(
-      `${browserOrigin()}${API_PREFIX}/notifications/unread-count`,
-    );
-    const response = yield* fetchBrowser({
-      request: etag === null ? base : HttpClientRequest.setHeader(base, "if-none-match", etag),
+    const response = yield* site({
+      method: "GET",
+      path: `${API_PREFIX}/notifications/unread-count`,
+      headers: etag === null ? {} : { "if-none-match": etag },
     });
     const { etag: fresh } = response.headers;
     const next = fresh ?? etag;
     if (response.status === 304) return Message.PolledUnread({ count: null, etag: next });
     if (response.status !== 200) return Message.PolledUnread({ count: null, etag });
-    const body = yield* Effect.flatMap(response.text, decodeCount);
+    const body = yield* decodeCount(responseText(response));
     return Message.PolledUnread({ count: body.count, etag: next });
   },
   (effect, etag) => Effect.orElseSucceed(effect, () => Message.PolledUnread({ count: null, etag })),
@@ -107,9 +105,8 @@ const cmdPollUnread = (etag: string | null) =>
 export const dismissedKey = (key: string): string => `kvitbit.systemNotice.dismissed:${key}`;
 
 const isDismissed = (key: string) =>
-  readSessionStorage(dismissedKey(key)).pipe(
-    Effect.map((value) => value === "1"),
-    Effect.orElseSucceed(() => false),
+  Effect.flatMap(LocalStore, (store) => store.keyValue.get("session", dismissedKey(key))).pipe(
+    Effect.map((value) => Option.contains(value, "1")),
   );
 
 const cmdLoadNotices = () =>
@@ -124,7 +121,7 @@ const cmdLoadNotices = () =>
       ),
       Option.match({
         onNone: (): Effect.Effect<Message> => Effect.succeed(Message.FailedSystemNotices()),
-        onSome: (notices): Effect.Effect<Message> =>
+        onSome: (notices): Effect.Effect<Message, never, LocalStore> =>
           Effect.map(
             Effect.forEach(
               Arr.map(notices, ViewModels.systemNoticeKey),
@@ -172,9 +169,12 @@ const cmdMarkAllRead = () =>
 
 const cmdPersistDismissed = (key: string) =>
   Command.asNoop(
-    browserCommand(
+    apiCommand(
+      Schema.Undefined,
       "Notifications.PersistDismissed",
-      writeSessionStorage({ key: dismissedKey(key), value: "1" }).pipe(Effect.ignore),
+      Effect.flatMap(LocalStore, (store) =>
+        store.keyValue.set("session", dismissedKey(key), "1"),
+      ).pipe(Effect.as(undefined)),
     ),
   );
 

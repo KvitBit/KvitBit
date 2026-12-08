@@ -1,23 +1,39 @@
 /**
- * API seam for Commands. `WebServices` is the runtime `resources` layer (KvitbitApi over fetch,
- * same-origin session cookie, ui-port-contracts 7.1). `request` runs one endpoint call and turns
- * every failure into a Schema-typed `Failure`, so Commands never fail and Messages stay codecs.
+ * The page seam to server data (ADR-0014 guarding layer 1). Pages reach the server only through
+ * `LocalStore`: cached reads (`cachedList`, `cachedGet`), queued writes (`queuedWrite`), the
+ * online-only typed client (`request`) and same-origin requests outside the contract (`site`).
+ * Every helper turns failures into a Schema-typed `Failure`, so Commands never fail. This module
+ * must not import the transport at runtime: pages import it (import-reachability test).
  */
 
 import { ALTCHA_HEADER } from "@kvitbit/api-contract";
 import { Api } from "@kvitbit/ui-port";
+import {
+  type CachedCollection,
+  type GetRequest,
+  type GettableCollection,
+  type IntentKind,
+  type ListRequest,
+  type ListValue,
+  LocalStore,
+  type OnlineClient,
+  type ReadSource,
+  type RecordValue,
+  type SiteRequest,
+  type SiteResponse,
+  type WriteInput,
+  type WriteValue,
+} from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import type * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { browserOrigin, fetchBrowser } from "./browser";
+import { type PendingEdit, pendingEdit, pendingEdits } from "./pending";
 
 const TextSchema = Schema.Struct({
   key: Schema.String,
@@ -39,7 +55,7 @@ export const Failure = Schema.Struct({
 });
 export type Failure = typeof Failure.Type;
 
-const failureOf = (error: Api.UiError): Failure => {
+export const failureOf = (error: Api.UiError): Failure => {
   const v = Api.describeError(error);
   return {
     tag: error._tag,
@@ -58,70 +74,190 @@ const failureOf = (error: Api.UiError): Failure => {
 
 export const failureFromUnknown = Fn.flow(Api.toUiError, failureOf);
 
-const currentLanguage = (): string => {
-  if (globalThis.document === undefined) return "cs";
-  return (
-    document.querySelector<HTMLElement>(".kb-root")?.lang || document.documentElement.lang || "cs"
-  );
-};
+/** Everything a page operation may require. Shell services live in `shell-commands.ts`. */
+export type PageServices = LocalStore;
 
-export type WebServices = Api.KvitbitApi | HttpClient.HttpClient;
-
-export const WebServicesLive: Layer.Layer<WebServices> = Layer.suspend(() =>
-  Api.layer({
-    baseUrl: browserOrigin(),
-    credentials: Api.sessionCookie,
-    acceptLanguage: currentLanguage,
-  }).pipe(Layer.provideMerge(FetchHttpClient.layer)),
-);
-
-export type Client = Api.KvitbitApiClient;
+/** The typed client a page may use (store-owned endpoints removed). */
+export type Client = OnlineClient;
 
 const fetchConfig = (client: Client) => client.config.getConfig();
+type ConfigCall = ReturnType<typeof fetchConfig>;
+type ConfigEffect = Effect.Effect<
+  Effect.Success<ConfigCall>,
+  Effect.Error<ConfigCall> | Api.UiError
+>;
 
-export class StartupConfig extends Context.Service<StartupConfig, ReturnType<typeof fetchConfig>>()(
+export class StartupConfig extends Context.Service<StartupConfig, ConfigEffect>()(
   "@kvitbit/web/app/api/StartupConfig",
 ) {
   static readonly layer = Layer.effect(this)(
-    Effect.flatMap(Api.KvitbitApi, (client) => Effect.cached(fetchConfig(client))),
+    Effect.flatMap(LocalStore, (store) => Effect.cached(store.online(fetchConfig))),
   );
 }
 
-/** Browser analytics and the landing page share the startup config request. */
+/** Browser analytics, the landing page and sign-in share the startup config request. */
 export const getPublicConfig = (client: Client) =>
   Effect.flatMap(
     Effect.serviceOption(StartupConfig),
     Option.getOrElse(() => fetchConfig(client)),
   );
 
+const settle = <A, E, M>(
+  effect: Effect.Effect<A, E, PageServices>,
+  onSuccess: (a: A) => M,
+  onFailure: (f: Failure) => M,
+): Effect.Effect<M, never, PageServices> =>
+  effect.pipe(
+    Effect.map(onSuccess),
+    Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, onFailure, Effect.succeed)),
+  );
+
 /**
- * One API call as a never-failing Effect: `onSuccess` and `onFailure` build the result Message.
- * Defects and transport errors are mapped through ui-port `toUiError`.
+ * One online-only API call as a never-failing Effect: `onSuccess` and `onFailure` build the
+ * result Message. Runs through `LocalStore.online`, which refuses a write on an aggregate with
+ * queued edits (`PendingSync`, rendered as any other failure).
  */
 const requestImpl = <A, E, M>(
   call: (client: Client) => Effect.Effect<A, E>,
   onSuccess: (a: A) => M,
   onFailure: (f: Failure) => M,
-): Effect.Effect<M, never, WebServices> =>
-  Effect.gen(function* () {
-    const client = yield* Api.KvitbitApi;
-    return yield* call(client);
-  }).pipe(
-    Effect.map(onSuccess),
-    Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, onFailure, Effect.succeed)),
+): Effect.Effect<M, never, PageServices> =>
+  settle(
+    Effect.flatMap(LocalStore, (store) => store.online(call)),
+    onSuccess,
+    onFailure,
   );
 
 export const request: {
   <A, E, M>(
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M, never, WebServices>;
+  ): (call: (client: Client) => Effect.Effect<A, E>) => Effect.Effect<M, never, PageServices>;
   <A, E, M>(
     call: (client: Client) => Effect.Effect<A, E>,
     onSuccess: (a: A) => M,
     onFailure: (f: Failure) => M,
-  ): Effect.Effect<M, never, WebServices>;
+  ): Effect.Effect<M, never, PageServices>;
 } = Fn.dual(3, requestImpl);
+
+/** How a cached read was answered, and the queued edits to show over it. */
+export interface ReadMeta {
+  readonly source: ReadSource;
+  readonly pending: ReadonlyArray<PendingEdit>;
+}
+
+const cachedListImpl = <C extends CachedCollection, M>(
+  read: ListRequest<C>,
+  onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
+  onFailure: (f: Failure) => M,
+): Effect.Effect<M, never, PageServices> =>
+  settle(
+    Effect.flatMap(LocalStore, (store) => store.list(read)),
+    (listed) =>
+      onSuccess(listed.value, { source: listed.source, pending: pendingEdits(listed.pending) }),
+    onFailure,
+  );
+
+/** A cached collection read (`LocalStore.list`): served from the server, else the cache. */
+export const cachedList: {
+  <C extends CachedCollection, M>(
+    onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
+    onFailure: (f: Failure) => M,
+  ): (read: ListRequest<C>) => Effect.Effect<M, never, PageServices>;
+  <C extends CachedCollection, M>(
+    read: ListRequest<C>,
+    onSuccess: (value: ListValue<C>, meta: ReadMeta) => M,
+    onFailure: (f: Failure) => M,
+  ): Effect.Effect<M, never, PageServices>;
+} = Fn.dual(3, cachedListImpl);
+
+const cachedGetImpl = <C extends GettableCollection, M>(
+  read: GetRequest<C>,
+  onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
+  onFailure: (f: Failure) => M,
+): Effect.Effect<M, never, PageServices> =>
+  settle(
+    Effect.flatMap(LocalStore, (store) => store.get(read)),
+    (got) => onSuccess(got.value, { source: got.source, pending: pendingEdits(got.pending) }),
+    onFailure,
+  );
+
+/** A cached record read (`LocalStore.get`). */
+export const cachedGet: {
+  <C extends GettableCollection, M>(
+    onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
+    onFailure: (f: Failure) => M,
+  ): (read: GetRequest<C>) => Effect.Effect<M, never, PageServices>;
+  <C extends GettableCollection, M>(
+    read: GetRequest<C>,
+    onSuccess: (value: RecordValue<C>, meta: ReadMeta) => M,
+    onFailure: (f: Failure) => M,
+  ): Effect.Effect<M, never, PageServices>;
+} = Fn.dual(3, cachedGetImpl);
+
+export interface WriteHandlers<K extends IntentKind, M> {
+  /** The server confirmed the write (today's success). */
+  readonly confirmed: (value: WriteValue<K>) => M;
+  /** Offline or busy: the edit is queued and shows as pending until it drains. */
+  readonly queued: (edit: PendingEdit) => M;
+  /** The server refused it (today's failure); the page keeps the user's input. */
+  readonly failed: (f: Failure) => M;
+}
+
+const queuedWriteImpl = <K extends IntentKind, M>(
+  kind: K,
+  input: WriteInput<K>,
+  on: WriteHandlers<K, M>,
+): Effect.Effect<M, never, PageServices> =>
+  Effect.flatMap(LocalStore, (store) => store.write(kind, input)).pipe(
+    Effect.map(
+      (written): M =>
+        written._tag === "Confirmed"
+          ? on.confirmed(written.value)
+          : written._tag === "Queued"
+            ? on.queued(pendingEdit(written.intent))
+            : on.failed(failureOf(written.error)),
+    ),
+    Effect.catchCause((cause) => cause.pipe(Api.fromCause, failureOf, on.failed, Effect.succeed)),
+  );
+
+/** An offline-safe write (`LocalStore.write`, ADR-0014 "What may be written offline"). */
+export const queuedWrite: {
+  <K extends IntentKind, M>(
+    input: WriteInput<K>,
+    on: WriteHandlers<K, M>,
+  ): (kind: K) => Effect.Effect<M, never, PageServices>;
+  <K extends IntentKind, M>(
+    kind: K,
+    input: WriteInput<K>,
+    on: WriteHandlers<K, M>,
+  ): Effect.Effect<M, never, PageServices>;
+} = Fn.dual(3, queuedWriteImpl);
+
+/** A same-origin request outside the typed contract (`LocalStore.site`); online only. */
+export const site = Effect.fn("site")(function* (siteRequest: SiteRequest) {
+  const store = yield* LocalStore;
+  return yield* store.site(siteRequest);
+});
+
+const isOk = (response: SiteResponse) => response.status >= 200 && response.status < 300;
+
+/** `site`, failing with `Unexpected` (carrying the status) on a non-2xx response. */
+export const siteOk = (siteRequest: SiteRequest) =>
+  site(siteRequest).pipe(
+    Effect.filterOrFail(isOk, (response) => Api.UiError.unexpected(response.status)),
+  );
+
+const decoder = new TextDecoder();
+export const responseText = (response: SiteResponse): string => decoder.decode(response.body);
+
+const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
+
+/** The response body as JSON, or `null` when the server did not send JSON. */
+export const responseJson = (response: SiteResponse) =>
+  Option.exists(Rec.get(response.headers, "content-type"), Str.includes("json"))
+    ? decodeJson(responseText(response))
+    : Effect.succeed(null);
 
 class AuthResponseError extends Schema.TaggedError<
   AuthResponseError,
@@ -138,41 +274,31 @@ interface AuthRequest {
 }
 
 interface AuthCall extends AuthRequest {
-  readonly path: string;
+  readonly path: `/${string}`;
 }
 
-const decodeAuthJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
-
+/** A Better Auth route under `/api/auth`; fails `AuthResponseError` on a non-2xx status. */
 export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: AuthCall) {
-  const authRequest = HttpClientRequest.make(init.method ?? "GET")(
-    `${browserOrigin()}/api/auth${init.path}`,
+  const base: SiteRequest = {
+    method: init.method ?? "GET",
+    path: `/api/auth${init.path}`,
+    headers: init.altchaHeader === undefined ? {} : { [ALTCHA_HEADER]: init.altchaHeader },
+  };
+  const response = yield* site(
+    init.body === undefined ? base : { ...base, body: { _tag: "Json", value: init.body } },
   );
-  const requestWithProof =
-    init.altchaHeader === undefined
-      ? authRequest
-      : HttpClientRequest.setHeader(authRequest, ALTCHA_HEADER, init.altchaHeader);
-  const prepared =
-    init.body === undefined
-      ? requestWithProof
-      : yield* HttpClientRequest.bodyJson(requestWithProof, init.body);
-  const response = yield* fetchBrowser({ request: prepared });
-  const type = response.headers["content-type"] ?? "";
-  const json = Str.includes("json")(type)
-    ? yield* response.text.pipe(Effect.flatMap(decodeAuthJson))
-    : null;
-  if (response.status < 200 || response.status >= 300) {
-    return yield* AuthResponseError.make({ status: response.status, json });
-  }
+  const json = yield* responseJson(response);
+  if (!isOk(response)) return yield* AuthResponseError.make({ status: response.status, json });
   return json;
 });
 
 /** Same-origin JSON call outside the typed contract (Better Auth routes under /api/auth). */
 const authFetchImpl = <M, F = M>(
-  path: string,
+  path: `/${string}`,
   init: AuthRequest,
   onSuccess: (json: Schema.Json) => M,
   onFailure: (failure: Failure) => F,
-): Effect.Effect<M | F, never, HttpClient.HttpClient> =>
+): Effect.Effect<M | F, never, PageServices> =>
   sendAuthRequest({ ...init, path }).pipe(
     Effect.match({ onSuccess, onFailure: (error) => onFailure(failureFromUnknown(error)) }),
   );
@@ -182,11 +308,11 @@ export const authFetch: {
     init: AuthRequest,
     onSuccess: (json: Schema.Json) => M,
     onFailure: (failure: Failure) => F,
-  ): (path: string) => Effect.Effect<M | F, never, HttpClient.HttpClient>;
+  ): (path: `/${string}`) => Effect.Effect<M | F, never, PageServices>;
   <M, F = M>(
-    path: string,
+    path: `/${string}`,
     init: AuthRequest,
     onSuccess: (json: Schema.Json) => M,
     onFailure: (failure: Failure) => F,
-  ): Effect.Effect<M | F, never, HttpClient.HttpClient>;
+  ): Effect.Effect<M | F, never, PageServices>;
 } = Fn.dual(4, authFetchImpl);

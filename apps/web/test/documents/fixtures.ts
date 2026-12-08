@@ -7,8 +7,9 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import { type PageCommand, RunApi } from "../../src/app/commands";
+import type { PageCommand } from "../../src/app/commands";
 import { DEMO_WORKSPACES, signedIn } from "../support";
+import { testRunApi } from "../support/local-store";
 
 export const DOC_ID = Effect.runSync(
   Schema.decodeEffect(DocumentId)("0193a000-0000-7000-8000-000000000602"),
@@ -97,7 +98,7 @@ export const runCommand = <Msg>({
   readonly commands: ReadonlyArray<PageCommand<Msg>> | undefined;
   readonly fetch?: (request: Request) => Response | Promise<Response>;
 }): Promise<Msg> => {
-  const effect = commandEffect(commands).pipe(Effect.provide(RunApi.layer));
+  const effect = commandEffect(commands).pipe(Effect.provide(testRunApi()));
   return Effect.runPromise(
     fetch === undefined
       ? effect

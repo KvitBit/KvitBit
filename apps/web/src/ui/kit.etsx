@@ -482,6 +482,29 @@ export const Checkbox = (o: {
 
 export type BadgeTone = "neutral" | "paid" | "proforma" | "overdue" | "draft" | "error" | "outline";
 
+/**
+ * Queued edits on a record (ADR-0014 pending overlay): nothing when there are none, a neutral
+ * "waiting to sync" chip, or an error chip when one waits on the user.
+ */
+export const PendingBadge = ({
+  edits,
+  label,
+  attentionLabel,
+}: {
+  readonly edits: ReadonlyArray<{ readonly attention: boolean }>;
+  readonly label: string;
+  readonly attentionLabel: string;
+}): Markup | null => {
+  if (edits.length === 0) return null;
+  const attention = Arr.some(edits, (edit) => edit.attention);
+  return (
+    <span class={badgeVariants({ tone: attention ? "error" : "outline" })} data-pending="">
+      <Icon name={attention ? "alert" : "upload"} />
+      {attention ? attentionLabel : label}
+    </span>
+  );
+};
+
 /** With `onClear`, a small × chip overlays the badge corner; it shows on hover, focus, or touch. */
 export const Badge = ({
   label,

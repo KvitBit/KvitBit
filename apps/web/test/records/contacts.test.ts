@@ -5,11 +5,11 @@ import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import { failureFromUnknown } from "../../src/app/api";
-import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
 import { type ContactRecord, normalizeContact } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const SAMPLE_CONTACT: ContactRecord = {
   id: "0193a000-0000-7000-8000-000000000201",
@@ -119,7 +119,7 @@ describe("Contacts page TEA", () => {
       init: () => ({ model }),
     });
     const { html } = await Effect.runPromise(
-      HtmlServer.renderToHtml(fixture, ctx).pipe(Effect.provide(RunApi.layer)),
+      HtmlServer.renderToHtml(fixture, ctx).pipe(Effect.provide(testRunApi())),
     );
     expect(html).toContain("All contacts loaded");
 
@@ -166,7 +166,7 @@ describe("Contacts page TEA", () => {
     });
     const { html } = await Effect.runPromise(
       HtmlServer.renderToHtml(page, ctxFor({ route, locale: "cs" })).pipe(
-        Effect.provide(RunApi.layer),
+        Effect.provide(testRunApi()),
       ),
     );
     expect(html).toContain("Adresář neobsahuje žádné kontakty");
@@ -346,7 +346,7 @@ describe("Contacts page TEA", () => {
       ctxFor({ route: { ...detailRoute, mode: "edit" }, locale: "en" }),
     );
     const rendered = await Effect.runPromise(
-      Effect.all([list, detail, edit], { concurrency: 2 }).pipe(Effect.provide(RunApi.layer)),
+      Effect.all([list, detail, edit], { concurrency: 2 }).pipe(Effect.provide(testRunApi())),
     );
     expect(rendered[0]?.html).toContain("Limited liability company (s.r.o.)");
     expect(rendered[1]?.html).toContain("Společnost s ručením omezeným");

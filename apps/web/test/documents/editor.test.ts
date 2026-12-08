@@ -11,10 +11,10 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import { RunApi } from "../../src/app/commands";
 import * as Editor from "../../src/page/documents/editor.etsx";
 import { ContactOptionData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 import {
   commandEffect,
   DOC_ID,
@@ -413,7 +413,7 @@ describe("DocumentEditor page (Screen 10)", () => {
         expect(saveFiber.pollUnsafe()).toBeUndefined();
         yield* TestClock.adjust(1);
         return [preview, yield* Fiber.join(saveFiber)] as const;
-      }).pipe(Effect.provide([TestClock.layer(), RunApi.layer])),
+      }).pipe(Effect.provide([TestClock.layer(), testRunApi()])),
     );
     expect(
       update(edited.model, Editor.Message.DebouncedPreview({ seq: first.model.previewSeq }))

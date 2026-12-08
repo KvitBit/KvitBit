@@ -4,7 +4,6 @@ import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ExpenseId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
-import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
@@ -13,6 +12,7 @@ import {
   type ExpenseViewRecord,
 } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const SAMPLE_SUMMARY: ExpenseSummaryRecord = {
   id: "0193a000-0000-7000-8000-000000000401",
@@ -308,13 +308,13 @@ describe("Expenses page TEA", () => {
     });
     const list = await Effect.runPromise(
       HtmlServer.renderToHtml(page, ctxFor({ route: listRoute })).pipe(
-        Effect.provide(RunApi.layer),
+        Effect.provide(testRunApi()),
       ),
     );
     expect(list.html).toContain("2026-ALZ-1");
     const detail = await Effect.runPromise(
       HtmlServer.renderToHtml(page, ctxFor({ route: detailRoute })).pipe(
-        Effect.provide(RunApi.layer),
+        Effect.provide(testRunApi()),
       ),
     );
     expect(detail.html).toContain('id="pay-amount"');

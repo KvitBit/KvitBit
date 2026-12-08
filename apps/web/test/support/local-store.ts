@@ -1,0 +1,315 @@
+/**
+ * A pass-through `LocalStore` for page tests: no cache and no outbox. `list`/`get` call the
+ * collection's endpoint, `write` sends the intent's endpoint and returns `Confirmed` or
+ * `Rejected`, and `online`/`site` reach the mocked `fetch`. Tests that need a `Queued` write or
+ * pending rows pass `overrides`.
+ */
+
+import { ContactId, DocumentId, ExpenseId } from "@kvitbit/domain/contract";
+import { Api } from "@kvitbit/ui-port";
+import {
+  KvitbitApi,
+  type KvitbitApiClient,
+  layerFetch,
+  sessionCookie,
+} from "@kvitbit/ui-port/api/transport";
+import {
+  type CachedCollection,
+  type GetRequest,
+  type GettableCollection,
+  type IntentKind,
+  type ListRequest,
+  type ListValue,
+  LocalSession,
+  type LocalSessionShape,
+  LocalStore,
+  type LocalStoreShape,
+  type RecordRef,
+  type RecordValue,
+  type SiteRequest,
+  type SiteResponse,
+  type SyncStatus,
+  type WriteInput,
+  type WriteValue,
+} from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Stream from "effect/Stream";
+
+import { RunApi } from "../../src/app/commands";
+import { RunShell } from "../../src/app/shell-commands";
+
+const ORIGIN = "http://localhost";
+
+type AnyListRequest = { readonly [C in CachedCollection]: ListRequest<C> }[CachedCollection];
+type AnyGetRequest = { readonly [C in GettableCollection]: GetRequest<C> }[GettableCollection];
+
+const ui = Effect.mapError(Api.toUiError);
+
+function listFrom<C extends CachedCollection>(
+  client: KvitbitApiClient,
+  request: ListRequest<C>,
+): Effect.Effect<ListValue<C>, Api.UiError>;
+function listFrom(
+  client: KvitbitApiClient,
+  request: AnyListRequest,
+): Effect.Effect<unknown, Api.UiError> {
+  const params = { workspaceId: request.workspaceId };
+  switch (request.collection) {
+    case "contacts":
+      return ui(client.contacts.search({ params, query: request.query }));
+    case "priceListItems":
+      return ui(client.priceList.list({ params, query: request.query }));
+    case "expenses":
+      return ui(client.expenses.list({ params, query: request.query }));
+    case "documents":
+      return ui(client.documents.list({ params, query: request.query }));
+  }
+}
+
+function getFrom<C extends GettableCollection>(
+  client: KvitbitApiClient,
+  request: GetRequest<C>,
+): Effect.Effect<RecordValue<C>, Api.UiError>;
+function getFrom(
+  client: KvitbitApiClient,
+  request: AnyGetRequest,
+): Effect.Effect<unknown, Api.UiError> {
+  const workspaceId = request.workspaceId;
+  switch (request.collection) {
+    case "contacts":
+      return ui(
+        client.contacts.get({ params: { workspaceId, contactId: ContactId.make(request.id) } }),
+      );
+    case "expenses":
+      return ui(
+        client.expenses.get({ params: { workspaceId, expenseId: ExpenseId.make(request.id) } }),
+      );
+    case "documents":
+      return ui(
+        client.documents.get({ params: { workspaceId, documentId: DocumentId.make(request.id) } }),
+      );
+  }
+}
+
+/** The double has no outbox, so a queued create's placeholder never reaches the server. */
+const serverId = (ref: RecordRef<string>): string =>
+  Predicate.isString(ref) ? ref : `pending-${ref.pendingIntentId}`;
+
+const ifMatch = (revision: number) => ({ "if-match": `"${revision}"` });
+
+type Writers = {
+  readonly [K in IntentKind]: (
+    client: KvitbitApiClient,
+    requestKey: string,
+    input: WriteInput<K>,
+  ) => Effect.Effect<WriteValue<K>, Api.UiError>;
+};
+
+const writers: Writers = {
+  "contacts.create": (client, requestKey, input) =>
+    ui(
+      client.contacts.create({
+        params: { workspaceId: input.workspaceId },
+        headers: Api.idempotencyHeaders(requestKey),
+        payload: input.payload,
+      }),
+    ),
+  "contacts.update": (client, _requestKey, input) =>
+    ui(
+      client.contacts.update({
+        params: {
+          workspaceId: input.workspaceId,
+          contactId: ContactId.make(serverId(input.contactId)),
+        },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "documents.createDraft": (client, requestKey, input) =>
+    ui(
+      client.documents.createDraft({
+        params: { workspaceId: input.workspaceId },
+        headers: Api.idempotencyHeaders(requestKey),
+        payload: input.payload,
+      }),
+    ),
+  "documents.edit": (client, _requestKey, input) =>
+    ui(
+      client.documents.edit({
+        params: {
+          workspaceId: input.workspaceId,
+          documentId: DocumentId.make(serverId(input.documentId)),
+        },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "documents.discardDraft": (client, _requestKey, input) =>
+    ui(
+      client.documents.discardDraft({
+        params: {
+          workspaceId: input.workspaceId,
+          documentId: DocumentId.make(serverId(input.documentId)),
+        },
+        headers: ifMatch(input.expectedRevision),
+      }),
+    ).pipe(Effect.as(null)),
+  "workspace.updateSettings": (client, _requestKey, input) =>
+    ui(
+      client.workspace.updateSettings({
+        params: { workspaceId: input.workspaceId },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "branding.updateBranding": (client, _requestKey, input) =>
+    ui(
+      client.branding.updateBranding({
+        params: { workspaceId: input.workspaceId },
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+  "account.updatePreferences": (client, _requestKey, input) =>
+    ui(
+      client.me.updatePreferences({
+        headers: ifMatch(input.expectedRevision),
+        payload: input.payload,
+      }),
+    ),
+};
+
+const siteBody = (request: SiteRequest) => (base: HttpClientRequest.HttpClientRequest) => {
+  const body = request.body;
+  if (body === undefined) return Effect.succeed(base);
+  if (body._tag === "Json") return HttpClientRequest.bodyJson(base, body.value);
+  const form = new FormData();
+  for (const part of body.parts) {
+    if ("bytes" in part) {
+      form.append(
+        part.name,
+        new Blob([Uint8Array.from(part.bytes)], { type: part.contentType }),
+        part.fileName,
+      );
+    } else {
+      form.append(part.name, part.value);
+    }
+  }
+  return Effect.succeed(HttpClientRequest.bodyFormData(base, form));
+};
+
+/** `site` over the platform fetch (or a test's `FetchHttpClient.Fetch` override). */
+const siteFetch = (request: SiteRequest): Effect.Effect<SiteResponse, Api.UiError> =>
+  HttpClientRequest.make(request.method)(`${ORIGIN}${request.path}`).pipe(
+    HttpClientRequest.setHeaders(request.headers ?? {}),
+    siteBody(request),
+    Effect.flatMap(HttpClient.execute),
+    Effect.flatMap((response) =>
+      Effect.map(response.arrayBuffer, (buffer) => ({
+        status: response.status,
+        headers: response.headers,
+        body: new Uint8Array(buffer),
+      })),
+    ),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.mapError(Api.toUiError),
+  );
+
+const memory = new Map<string, string>();
+let requestKeys = 0;
+
+const read = <A>(value: A) => ({ value, source: "server" as const, pending: [] });
+
+const makeTestLocalStoreImpl = (
+  client: KvitbitApiClient,
+  overrides: Partial<LocalStoreShape>,
+): LocalStoreShape => ({
+  online: (call) => call(client),
+  list: (request) => Effect.map(listFrom(client, request), read),
+  get: (request) => Effect.map(getFrom(client, request), read),
+  write: (kind, input) => {
+    requestKeys += 1;
+    const intentId = `test-intent-${requestKeys}`;
+    return writers[kind](client, intentId, input).pipe(
+      Effect.match({
+        onSuccess: (value) => ({ _tag: "Confirmed" as const, intentId, value }),
+        onFailure: (error) => ({ _tag: "Rejected" as const, error }),
+      }),
+    );
+  },
+  outbox: () => Effect.succeed([]),
+  discard: () => Effect.void,
+  resolve: () => Effect.void,
+  site: siteFetch,
+  keyValue: {
+    get: (area, key) => Effect.sync(() => Option.fromNullishOr(memory.get(`${area}:${key}`))),
+    set: (area, key, value) =>
+      Effect.sync(() => {
+        memory.set(`${area}:${key}`, value);
+      }),
+    remove: (area, key) =>
+      Effect.sync(() => {
+        memory.delete(`${area}:${key}`);
+      }),
+  },
+  changes: Stream.empty,
+  ...overrides,
+});
+
+export const makeTestLocalStore: {
+  (overrides: Partial<LocalStoreShape>): (client: KvitbitApiClient) => LocalStoreShape;
+  (client: KvitbitApiClient, overrides: Partial<LocalStoreShape>): LocalStoreShape;
+} = Fn.dual(2, makeTestLocalStoreImpl);
+
+/** `LocalStore` over the typed client and the (mocked) global `fetch`. */
+export const testLocalStore = (overrides: Partial<LocalStoreShape> = {}): Layer.Layer<LocalStore> =>
+  Layer.effect(LocalStore)(
+    Effect.map(KvitbitApi, (client) => makeTestLocalStore(client, overrides)),
+  ).pipe(
+    Layer.provide(
+      Layer.suspend(() =>
+        layerFetch({ baseUrl: ORIGIN, credentials: sessionCookie, acceptLanguage: () => "cs" }),
+      ),
+    ),
+  );
+
+const idleStatus: SyncStatus = {
+  mode: "queueing",
+  unsynced: 0,
+  attention: 0,
+  updatePending: false,
+};
+
+export const makeTestLocalSession = (
+  overrides: Partial<LocalSessionShape> = {},
+): LocalSessionShape => ({
+  activate: () => Effect.void,
+  unsynced: Effect.succeed(0),
+  signOut: () => Effect.void,
+  status: Stream.make(idleStatus),
+  sync: () => Effect.void,
+  export: Effect.succeed([]),
+  ...overrides,
+});
+
+export const testLocalSession = (
+  overrides: Partial<LocalSessionShape> = {},
+): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
+
+/** `RunApi` and `RunShell` over the doubles: what a page or shell test provides. */
+export const testRunApi = (
+  doubles: {
+    readonly store?: Partial<LocalStoreShape>;
+    readonly session?: Partial<LocalSessionShape>;
+  } = {},
+) =>
+  Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
+    Layer.provide(Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session))),
+  );

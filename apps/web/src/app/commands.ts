@@ -1,23 +1,23 @@
 import { Command } from "@effect/ui";
-import { Api } from "@kvitbit/ui-port";
-import * as Context from "effect/Context";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
-import * as HttpClient from "effect/http/HttpClient";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { StartupConfig, type WebServices, WebServicesLive } from "./api";
+import { type PageServices, StartupConfig } from "./api";
 
 class ApiOperation {
-  readonly effect: Effect.Effect<unknown, never, WebServices>;
+  readonly effect: Effect.Effect<unknown, never, PageServices>;
 
-  constructor(effect: Effect.Effect<unknown, never, WebServices>) {
+  constructor(effect: Effect.Effect<unknown, never, PageServices>) {
     this.effect = effect;
   }
 }
 
-/** Runs page API effects with the client supplied by the app's transport layer. */
+/**
+ * Runs page operations with `LocalStore` (and the startup config when the app has one) and
+ * nothing else: a page cannot reach the transport (ADR-0014 guarding layer 1).
+ */
 export class RunApi extends Command.Service<RunApi>()("@kvitbit/web/RunApi", {
   args: { name: Schema.String, operation: Schema.instanceOf(ApiOperation) },
   group: ["name"],
@@ -25,19 +25,16 @@ export class RunApi extends Command.Service<RunApi>()("@kvitbit/web/RunApi", {
 }) {
   static readonly fromClient = this.toLayer(
     Effect.gen(function* () {
-      const services = yield* Effect.context<WebServices>().pipe(
-        Effect.map(Context.pick(Api.KvitbitApi, HttpClient.HttpClient)),
-      );
+      const store = yield* LocalStore;
       const config = yield* Effect.serviceOption(StartupConfig);
       return ({ operation }) => {
-        const effect = Effect.provideContext(operation.effect, services);
+        const effect = Effect.provideService(operation.effect, LocalStore, store);
         return Option.isSome(config)
           ? Effect.provideService(effect, StartupConfig, config.value)
           : effect;
       };
     }),
   );
-  static readonly layer = this.fromClient.pipe(Layer.provide(WebServicesLive));
 }
 
 export type PageCommand<Message> = Command.Command<Message, RunApi>;
@@ -45,7 +42,7 @@ export type PageCommand<Message> = Command.Command<Message, RunApi>;
 const apiCommandImpl = <Message>(
   message: Schema.Codec<Message, unknown, never, never>,
   name: string,
-  effect: Effect.Effect<NoInfer<Message>, never, WebServices>,
+  effect: Effect.Effect<NoInfer<Message>, never, PageServices>,
 ) => {
   const decode = Schema.decodeUnknownOption(Schema.toType(message));
   return Command.map(RunApi.make({ name, operation: new ApiOperation(effect) }), (result) =>
@@ -56,14 +53,14 @@ const apiCommandImpl = <Message>(
 export const apiCommand: {
   <Message>(
     name: string,
-    effect: Effect.Effect<NoInfer<Message>, never, WebServices>,
+    effect: Effect.Effect<NoInfer<Message>, never, PageServices>,
   ): (
     message: Schema.Codec<Message, unknown, never, never>,
   ) => ReturnType<typeof apiCommandImpl<Message>>;
   <Message>(
     message: Schema.Codec<Message, unknown, never, never>,
     name: string,
-    effect: Effect.Effect<NoInfer<Message>, never, WebServices>,
+    effect: Effect.Effect<NoInfer<Message>, never, PageServices>,
   ): ReturnType<typeof apiCommandImpl<Message>>;
 } = Fn.dual(3, apiCommandImpl);
 
@@ -87,7 +84,7 @@ export const defineApiCommand =
     readonly args: Fields;
     readonly execute: (
       args: Schema.Struct<Fields>["Type"],
-    ) => Effect.Effect<NoInfer<Message>, never, WebServices>;
+    ) => Effect.Effect<NoInfer<Message>, never, PageServices>;
   }) =>
   (args: Schema.Struct<Fields>["Type"]) =>
     apiCommand(options.message, options.name, options.execute(args));

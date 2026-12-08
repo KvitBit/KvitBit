@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { HtmlServer } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
-import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list.etsx";
 import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
+import { testRunApi } from "../support/local-store";
 
 const SAMPLE_ITEM: PriceListItemRecord = {
   id: "0193a000-0000-7000-8000-000000000301",
@@ -148,7 +148,7 @@ describe("PriceList page TEA", () => {
     });
     const renderContext = ctxFor({ route: { _tag: "PriceList", ws: WS } });
     const { html } = await Effect.runPromise(
-      HtmlServer.renderToHtml(page, renderContext).pipe(Effect.provide(RunApi.layer)),
+      HtmlServer.renderToHtml(page, renderContext).pipe(Effect.provide(testRunApi())),
     );
     expect(html).toContain("UX &amp; produktový design");
     expect(html).toContain('id="pli-price"');
