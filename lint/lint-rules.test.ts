@@ -831,6 +831,50 @@ const localFirstGuardCases = [
     rules: ["no-transport-lookup"],
   },
   {
+    file: "apps/web/src/ui/raw-transport-branches-invalid.ts",
+    source: [
+      "export const chained = window.window.fetch;",
+      "export const keyed = globalThis[`indexedDB`];",
+      "const picked = ready ? window : fallback;",
+      "export const defaulted = (scope = globalThis) => scope;",
+      "const { ...everything } = self;",
+      "let assigned;",
+      "assigned = navigator;",
+      "export { picked, everything, assigned };",
+    ].join("\n"),
+    rules: Arr.replicate("no-raw-transport", 6),
+  },
+  {
+    file: "apps/web/src/ui/raw-transport-branches-valid.ts",
+    source:
+      "const { clipboard: storage } = navigator;\nexport const top = (window = { fetch: 1 }) => window.fetch;\nexport { storage };",
+    rules: [],
+  },
+  {
+    file: "apps/web/src/ui/raw-transport-jsx-invalid.tsx",
+    source:
+      'export const view = () => <img alt="" src={window.localStorage.getItem("k") ?? ""} />;',
+    rules: ["no-raw-transport"],
+  },
+  {
+    file: "apps/web/src/app/lookup-branches-invalid.ts",
+    source: [
+      'import * as Ctx from "effect/Context";',
+      effectImport,
+      "export const read = (ctx: Context) => Ctx.get(ctx, Api.KvitbitApi);",
+      "export const wrapped = Effect.gen(function* () {",
+      "  return yield* (Ports.LocalRemote as never);",
+      "});",
+      "export const option = Effect.serviceOption(LocalPersistence);",
+    ].join("\n"),
+    rules: Arr.replicate("no-transport-lookup", 3),
+  },
+  {
+    file: "packages/ui-port/src/local/port-lookup-valid.ts",
+    source: `${effectImport}\nexport const remote = Effect.gen(function* () {\n  return yield* LocalRemote;\n});`,
+    rules: [],
+  },
+  {
     file: "apps/web/src/local/lookup-valid.ts",
     source: `${effectImport}\nexport const client = Effect.serviceOption(Api.KvitbitApi);`,
     rules: [],

@@ -185,15 +185,45 @@ pattern shadow_scope($local) {
 }
 
 pattern lookup_name() {
-  r"^[\x22']?(?:service|serviceOption|context|provideService|provideServiceEffect)[\x22']?$"
+  r"^[\x22']?(?:service|serviceOption|context|contextWith|provideService|provideServiceEffect|updateService)[\x22']?$"
 }
 
-pattern transport_tag() { r"^(?:\w+\.)*(?:KvitbitApi|HttpClient)$" }
+pattern context_read() { r"^[\x22']?(?:get|getOption|getUnsafe|getOrElse|getOrUndefined|unsafeGet)[\x22']?$" }
 
-pattern names_transport() { r"(?s).*\b(?:KvitbitApi|HttpClient)\b(?:[^.\w].*)?.*" }
+// The port tags are the engine's own inputs inside packages/ui-port/src/local.
+pattern lookup_tag() {
+  or {
+    r"^(?:\w+\.)*(?:KvitbitApi|HttpClient)$",
+    r"^(?:\w+\.)*(?:LocalRemote|LocalPersistence|LocalCoordination)$" where {
+      not $filename <: r"(?s).*packages/ui-port/src/local/.*"
+    }
+  }
+}
+
+pattern unwrapped_tag() { contains lookup_tag() until not transparent_expression() }
+
+pattern names_tag() {
+  or {
+    r"(?s).*\b(?:KvitbitApi|HttpClient)\b(?:[^.\w].*|\z)",
+    r"(?s).*\b(?:LocalRemote|LocalPersistence|LocalCoordination)\b(?:[^.\w].*|\z)" where {
+      not $filename <: r"(?s).*packages/ui-port/src/local/.*"
+    }
+  }
+}
+
+pattern context_namespace() {
+  or {
+    r"^Context$",
+    JsIdentifierExpression() as $namespace where {
+      $program <: contains module_namespace(local=$namespace, source=$source) where {
+        $source <: r"^[\x22']effect/Context[\x22']$"
+      }
+    }
+  }
+}
 
 file($name, $body) where {
-  $body <: r"(?s).*\b(?:KvitbitApi|HttpClient)\b.*",
+  $body <: r"(?s).*\b(?:KvitbitApi|HttpClient|LocalRemote|LocalPersistence|LocalCoordination)\b.*",
   $body <: contains bubble {
     or {
       JsCallExpression(callee=$callee, type_arguments=$types, arguments=$arguments) as $use where {
@@ -201,7 +231,12 @@ file($name, $body) where {
           or {
             JsStaticMemberExpression(object=$receiver, member=$method),
             JsComputedMemberExpression(object=$receiver, member=$method)
-          } where { $method <: lookup_name(), $receiver <: effect_receiver() },
+          } where {
+            or {
+              and { $method <: lookup_name(), $receiver <: effect_receiver() },
+              and { $method <: context_read(), $receiver <: context_namespace() }
+            }
+          },
           JsIdentifierExpression() as $local where {
             not $local <: within shadow_scope($local),
             $program <: contains or {
@@ -218,15 +253,16 @@ file($name, $body) where {
           }
         },
         or {
-          $types <: names_transport(),
-          $arguments <: JsCallArguments(args=$args) where { $args <: some transport_tag() }
+          $types <: names_tag(),
+          $arguments <: JsCallArguments(args=$args) where { $args <: some unwrapped_tag() }
         }
       },
-      JsYieldExpression() as $use where {
-        $use <: r"(?s)^yield\s*\*\s*(?:\w+\.)*(?:KvitbitApi|HttpClient)$"
+      JsYieldExpression(argument=JsYieldArgument(expression=$tag)) as $use where {
+        $use <: r"(?s)^yield\s*\*.*",
+        $tag <: unwrapped_tag()
       }
     } where {
-      register_diagnostic(span=$use, message="[no-transport-lookup] Pages use LocalStore; only composition roots and apps/web/src/local look up the transport (ADR-0014).", severity="error")
+      register_diagnostic(span=$use, message="[no-transport-lookup] Pages use LocalStore; only apps/web/src/local and the composition roots look up the transport or the local-store ports (ADR-0014).", severity="error")
     }
   }
 }

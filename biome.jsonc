@@ -184,17 +184,13 @@
     {
       "path": "./lint/no-transport-lookup.grit",
       "resolutionKind": "config",
+      // Shell modules get LocalStore and LocalSession too; only the adapter and roots look up tags.
       "includes": [
         "apps/web/src/**",
         "packages/ui-port/src/local/**",
         "!apps/web/src/local/**",
         "!apps/web/src/entry.ts",
-        "!apps/web/src/entry-server.ts",
-        "!apps/web/src/app/api.ts",
-        "!apps/web/src/app/browser.ts",
-        "!apps/web/src/app/notifications.ts",
-        "!apps/web/src/demo/**",
-        "!apps/web/src/runtime/altcha.worker.ts"
+        "!apps/web/src/entry-server.ts"
       ]
     },
     {
@@ -766,6 +762,11 @@
                   {
                     "group": ["**/app/shell-commands", "**/app/shell-commands.*"],
                     "message": "Shell commands need the session; pages, UI and WebMCP use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/app/browser", "**/app/browser.*"],
+                    "importNamePattern": "(?:fetchBrowser|fetchBrowserOk|downloadFile|readSessionStorage|writeSessionStorage)",
+                    "message": "Browser transport and storage helpers are shell-only; pages use LocalStore (ADR-0014)."
                   }
                 ]
               }
@@ -805,6 +806,22 @@
                     "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
                   }
                 ]
+              }
+            },
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Network calls go through LocalStore, LocalStore.site or the shell transport (ADR-0014).",
+                  "XMLHttpRequest": "Network calls go through LocalStore (ADR-0014).",
+                  "WebSocket": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "EventSource": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "indexedDB": "IndexedDB belongs to apps/web/src/local (ADR-0014).",
+                  "caches": "The Cache API belongs to apps/web/src/local (ADR-0014).",
+                  "BroadcastChannel": "Cross-tab coordination belongs to apps/web/src/local (ADR-0014).",
+                  "localStorage": "Browser storage goes through the KeyValue port (ADR-0014).",
+                  "sessionStorage": "Browser storage goes through the KeyValue port (ADR-0014)."
+                }
               }
             }
           }

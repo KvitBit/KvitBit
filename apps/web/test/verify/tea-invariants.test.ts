@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Rec from "effect/Record";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
@@ -1040,115 +1041,192 @@ const transportGlobals = new Set([
   "WebSocket",
   "EventSource",
 ]);
-const globalObjects = new Set(["globalThis", "window", "self"]);
+const trailingGlob = /\*\*$/;
+const globalObjects = new Set(["globalThis", "window", "self", "top", "parent", "frames"]);
 const navigatorMembers = new Set(["locks", "storage"]);
 const requestBuilders = new Set(["get", "post", "put", "patch", "del", "delete", "make"]);
 
-interface TransportScope {
-  readonly declared: ReadonlySet<string>;
-  readonly requestModules: ReadonlySet<string>;
-}
+const bindingNames = (name: ts.BindingName): ReadonlyArray<string> =>
+  ts.isIdentifier(name)
+    ? [name.text]
+    : Arr.flatMap(name.elements, (element) =>
+        ts.isOmittedExpression(element) ? [] : bindingNames(element.name),
+      );
 
-const declaredName = (node: ts.Node): string | undefined => {
-  if (
-    ts.isVariableDeclaration(node) ||
-    ts.isParameter(node) ||
-    ts.isBindingElement(node) ||
-    ts.isFunctionDeclaration(node) ||
-    ts.isClassDeclaration(node) ||
-    ts.isImportSpecifier(node) ||
-    ts.isNamespaceImport(node) ||
-    ts.isImportClause(node)
-  ) {
-    return node.name !== undefined && ts.isIdentifier(node.name) ? node.name.text : undefined;
+const importNames = ({ importClause }: ts.ImportDeclaration): ReadonlyArray<string> => {
+  const bindings = importClause?.namedBindings;
+  const named =
+    bindings === undefined
+      ? []
+      : ts.isNamespaceImport(bindings)
+        ? [bindings.name.text]
+        : Arr.map(bindings.elements, (element) => element.name.text);
+  return importClause?.name === undefined ? named : [importClause.name.text, ...named];
+};
+
+const statementNames = (statement: ts.Statement): ReadonlyArray<string> => {
+  if (ts.isVariableStatement(statement)) {
+    return Arr.flatMap(statement.declarationList.declarations, ({ name }) => bindingNames(name));
   }
-  return undefined;
+  if (ts.isImportDeclaration(statement)) return importNames(statement);
+  const named =
+    ts.isFunctionDeclaration(statement) ||
+    ts.isClassDeclaration(statement) ||
+    ts.isEnumDeclaration(statement);
+  return named && statement.name !== undefined ? [statement.name.text] : [];
 };
 
-// A file-wide approximation of scope: a name declared anywhere in the file is not the global.
-const transportScope = (file: ts.SourceFile): TransportScope => {
-  const declared = new Set<string>();
-  const requestModules = new Set(["HttpClientRequest"]);
-  const visit = (node: ts.Node) => {
-    const name = declaredName(node);
-    if (name !== undefined) declared.add(name);
-    if (
-      ts.isNamespaceImport(node) &&
-      literal(node.parent.parent.moduleSpecifier) === "effect/http/HttpClientRequest"
-    ) {
-      requestModules.add(node.name.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return { declared, requestModules };
+const loopNames = (node: ts.Node): ReadonlyArray<string> => {
+  const loop = ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node);
+  const initializer = loop ? node.initializer : undefined;
+  return initializer !== undefined && ts.isVariableDeclarationList(initializer)
+    ? Arr.flatMap(initializer.declarations, ({ name }) => bindingNames(name))
+    : [];
 };
+
+// Names a node binds for its own subtree: block statements, parameters, catch and loop variables.
+const scopeNames = (node: ts.Node): ReadonlyArray<string> => {
+  if (ts.isSourceFile(node) || ts.isBlock(node) || ts.isModuleBlock(node)) {
+    return Arr.flatMap(node.statements, statementNames);
+  }
+  if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+    return Arr.flatMap(node.statements, statementNames);
+  }
+  if (ts.isFunctionLike(node)) {
+    const own = ts.isFunctionExpression(node) && node.name !== undefined ? [node.name.text] : [];
+    return [...own, ...Arr.flatMap(node.parameters, ({ name }) => bindingNames(name))];
+  }
+  if (ts.isCatchClause(node) && node.variableDeclaration !== undefined) {
+    return bindingNames(node.variableDeclaration.name);
+  }
+  return loopNames(node);
+};
+
+// TypeScript types `parent` as present; the source file's is missing at runtime.
+const ancestors = (node: ts.Node): ReadonlyArray<ts.Node> => {
+  const parent: ts.Node | undefined = node.parent;
+  return parent === undefined ? [] : [parent, ...ancestors(parent)];
+};
+
+const shadowed = (node: ts.Identifier): boolean =>
+  Arr.some(ancestors(node), (scope) => scopeNames(scope).includes(node.text));
+
+const inTypeNode = (node: ts.Node): boolean =>
+  Arr.some(
+    ancestors(node),
+    (ancestor) => ts.isTypeNode(ancestor) && !ts.isExpressionWithTypeArguments(ancestor),
+  );
 
 const isValueReference = (node: ts.Identifier): boolean => {
   const parent = node.parent;
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
-  if (ts.isBindingElement(parent)) return false;
-  if (
-    ts.isPropertyAssignment(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isMethodDeclaration(parent)
-  ) {
-    return parent.name !== node;
-  }
-  return !(
+  if (ts.isBindingElement(parent)) return parent.initializer === node;
+  if (ts.isShorthandPropertyAssignment(parent)) return !inTypeNode(node);
+  if ("name" in parent && parent.name === node) return false;
+  const nonValue =
     ts.isQualifiedName(parent) ||
-    ts.isTypeQueryNode(parent) ||
-    ts.isTypeReferenceNode(parent) ||
-    ts.isPropertySignature(parent) ||
     ts.isImportSpecifier(parent) ||
-    ts.isExportSpecifier(parent)
-  );
+    ts.isExportSpecifier(parent) ||
+    ts.isLabeledStatement(parent) ||
+    ts.isBreakOrContinueStatement(parent);
+  return !(nonValue || inTypeNode(node));
 };
 
-const globalReceiver = (expression: ts.Expression, scope: TransportScope): string | undefined => {
+// `window`, `globalThis.self`, `window.window`; `navigator` directly or through them.
+const globalReceiver = (expression: ts.Expression): string | undefined => {
   const inner = ts.skipOuterExpressions(expression);
-  if (ts.isIdentifier(inner) && !scope.declared.has(inner.text)) return inner.text;
+  if (ts.isIdentifier(inner)) {
+    const global = globalObjects.has(inner.text) || inner.text === "navigator";
+    return global && !shadowed(inner) ? inner.text : undefined;
+  }
   const access = member(inner);
-  const object = access === undefined ? undefined : globalReceiver(access.receiver, scope);
-  return object !== undefined && globalObjects.has(object) && access?.name === "navigator"
-    ? "navigator"
+  const object = access === undefined ? undefined : globalReceiver(access.receiver);
+  const name = access?.name;
+  if (object === undefined || !globalObjects.has(object) || name === undefined) return undefined;
+  return globalObjects.has(name) || name === "navigator" ? name : undefined;
+};
+
+// An alias may pick the global through `a ? window : b` or `window ?? b`.
+const aliasSources = (expression: ts.Expression): ReadonlyArray<ts.Expression> => {
+  const inner = ts.skipOuterExpressions(expression);
+  if (ts.isConditionalExpression(inner)) {
+    return [...aliasSources(inner.whenTrue), ...aliasSources(inner.whenFalse)];
+  }
+  const logical =
+    ts.isBinaryExpression(inner) &&
+    [
+      ts.SyntaxKind.BarBarToken,
+      ts.SyntaxKind.QuestionQuestionToken,
+      ts.SyntaxKind.AmpersandAmpersandToken,
+    ].includes(inner.operatorToken.kind);
+  return logical ? [...aliasSources(inner.left), ...aliasSources(inner.right)] : [inner];
+};
+
+const aliasedGlobal = (expression: ts.Expression): string | undefined =>
+  Arr.findFirst(aliasSources(expression), (source) =>
+    Option.fromUndefinedOr(globalReceiver(source)),
+  ).pipe(Option.getOrUndefined);
+
+const propertyKey = (element: ts.BindingElement): string | undefined => {
+  const key = element.propertyName ?? element.name;
+  if (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) return key.text;
+  return ts.isComputedPropertyName(key) ? literal(key.expression) : undefined;
+};
+
+const destructuredKey = (pattern: ts.ObjectBindingPattern, receiver: string) => {
+  const allowed =
+    receiver === "navigator" ? navigatorMembers : new Set([...transportGlobals, "navigator"]);
+  return Arr.findFirst(pattern.elements, (element) => {
+    const key = element.dotDotDotToken === undefined ? propertyKey(element) : "...";
+    const hit =
+      key === "..." || (key !== undefined && (allowed.has(key) || globalObjects.has(key)));
+    return hit ? Option.some(key) : Option.none();
+  }).pipe(Option.getOrUndefined);
+};
+
+const aliasTarget = (node: ts.Node): readonly [ts.Node, ts.Expression] | undefined => {
+  if ((ts.isVariableDeclaration(node) || ts.isParameter(node)) && node.initializer !== undefined) {
+    return [node.name, node.initializer];
+  }
+  return ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+    ? [node.left, node.right]
     : undefined;
 };
 
-const destructuredTransport = (node: ts.Node, scope: TransportScope): string | undefined => {
-  if (!ts.isVariableDeclaration(node) || node.initializer === undefined) return undefined;
-  if (!ts.isObjectBindingPattern(node.name)) return undefined;
-  const receiver = globalReceiver(node.initializer, scope);
-  const allowed =
-    receiver === "navigator"
-      ? navigatorMembers
-      : receiver !== undefined && globalObjects.has(receiver)
-        ? new Set([...transportGlobals, "navigator"])
-        : undefined;
-  const names = Arr.map(node.name.elements, (element) =>
-    (element.propertyName ?? element.name).getText(),
-  );
-  const hit = allowed === undefined ? undefined : Arr.findFirst(names, (name) => allowed.has(name));
-  return hit === undefined || Option.isNone(hit) ? undefined : `${receiver}.${hit.value}`;
+const aliasTransport = (node: ts.Node): string | undefined => {
+  const target = aliasTarget(node);
+  const receiver = target === undefined ? undefined : aliasedGlobal(target[1]);
+  if (target === undefined || receiver === undefined) return undefined;
+  if (!ts.isObjectBindingPattern(target[0])) return `alias of ${receiver}`;
+  const key = destructuredKey(target[0], receiver);
+  return key === undefined ? undefined : `${receiver}.${key}`;
 };
 
-const transportAccess = (node: ts.Node, scope: TransportScope): string | undefined => {
+const requestModules = (file: ts.SourceFile): ReadonlySet<string> =>
+  new Set([
+    "HttpClientRequest",
+    ...Arr.flatMap(file.statements, (statement) =>
+      ts.isImportDeclaration(statement) &&
+      literal(statement.moduleSpecifier) === "effect/http/HttpClientRequest" &&
+      statement.importClause?.namedBindings !== undefined &&
+      ts.isNamespaceImport(statement.importClause.namedBindings)
+        ? [statement.importClause.namedBindings.name.text]
+        : [],
+    ),
+  ]);
+
+const transportAccess = (node: ts.Node, modules: ReadonlySet<string>): string | undefined => {
   if (ts.isIdentifier(node)) {
-    return transportGlobals.has(node.text) &&
-      !scope.declared.has(node.text) &&
-      isValueReference(node)
-      ? node.text
-      : undefined;
+    const bare = transportGlobals.has(node.text) && isValueReference(node) && !shadowed(node);
+    return bare ? node.text : undefined;
   }
   const access = member(node);
-  if (access?.name === undefined) return destructuredTransport(node, scope);
-  const module = access.receiver.getText();
-  if (scope.requestModules.has(module) && requestBuilders.has(access.name)) {
-    return `${module}.${access.name}`;
-  }
-  const receiver = globalReceiver(access.receiver, scope);
-  if (receiver === undefined) return undefined;
+  if (access?.name === undefined) return aliasTransport(node);
+  const module = ts.skipOuterExpressions(access.receiver).getText();
+  if (modules.has(module) && requestBuilders.has(access.name)) return `${module}.${access.name}`;
+  const receiver = globalReceiver(access.receiver);
   const used = `${receiver}.${access.name}`;
+  if (receiver === undefined) return undefined;
   if (globalObjects.has(receiver) && transportGlobals.has(access.name)) return used;
   return receiver === "navigator" && navigatorMembers.has(access.name) ? used : undefined;
 };
@@ -1173,7 +1251,7 @@ const sourceViolations = (
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
     violations.push(`${filename}:${line + 1} ${reason}`);
   };
-  const scope = transportScope(file);
+  const modules = requestModules(file);
   const visit = (node: ts.Node, deferred: boolean) => {
     let imported: string | undefined;
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
@@ -1204,7 +1282,7 @@ const sourceViolations = (
     const access = member(node);
     if (access?.name !== undefined && Str.toLowerCase(access.name) === "innerhtml")
       record(node, "accesses raw HTML");
-    const transportUse = transport ? transportAccess(node, scope) : undefined;
+    const transportUse = transport ? transportAccess(node, modules) : undefined;
     if (transportUse !== undefined) record(node, `uses ${transportUse} outside the adapter`);
     if (page && !deferred && access !== undefined && transportUse === undefined) {
       const receiver = access.receiver.getText(file);
@@ -1213,8 +1291,9 @@ const sourceViolations = (
         globalMember?.receiver.getText(file) === "globalThis" &&
         globalMember.name !== undefined &&
         browserGlobals.has(globalMember.name);
+      const localReceiver = ts.isIdentifier(access.receiver) && shadowed(access.receiver);
       if (
-        browserGlobals.has(receiver) ||
+        (browserGlobals.has(receiver) && !localReceiver) ||
         explicitGlobal ||
         (receiver === "history" &&
           ["pushState", "replaceState", "go", "back", "forward"].includes(access.name ?? "")) ||
@@ -1269,6 +1348,14 @@ describe("static architecture invariants", () => {
         'const g = Req.get("/api");',
         "const { fetch: h } = window;",
         "const i = new BroadcastChannel(name);",
+        "const j = window.window.fetch;",
+        "const k = window[`caches`];",
+        "const l = ready ? window : fallback;",
+        "const m = (w = globalThis) => w;",
+        "const { ...n } = self;",
+        "const { o = fetch } = options;",
+        "type P = (fetch: number) => void;",
+        "const q = fetch;",
       ],
       "\n",
     );
@@ -1283,10 +1370,17 @@ describe("static architecture invariants", () => {
       "fixture.ts:8 uses Req.get outside the adapter",
       "fixture.ts:9 uses window.fetch outside the adapter",
       "fixture.ts:10 uses BroadcastChannel outside the adapter",
+      "fixture.ts:11 uses window.fetch outside the adapter",
+      "fixture.ts:12 uses window.caches outside the adapter",
+      "fixture.ts:13 uses alias of window outside the adapter",
+      "fixture.ts:14 uses alias of globalThis outside the adapter",
+      "fixture.ts:15 uses self.... outside the adapter",
+      "fixture.ts:16 uses fetch outside the adapter",
+      "fixture.ts:18 uses fetch outside the adapter",
     ]);
   });
 
-  test("ignores local bindings, property names and deferred DOM reads", () => {
+  test("ignores local bindings, declarations, types and deferred DOM reads", () => {
     const source = Arr.join(
       [
         "const load = (fetch: () => number) => fetch();",
@@ -1294,16 +1388,63 @@ describe("static architecture invariants", () => {
         "const width = store.caches + window.innerWidth + navigator.language;",
         "type Fetch = typeof fetch;",
         "const title = Effect.sync(() => document.title);",
+        "interface Client { fetch(): void; get caches(): number }",
+        "class Cache { get caches() { return 1; } fetch() { return 2; } }",
+        "const { clipboard: storage } = navigator;",
+        "const view = <Image fetch={1} />;",
+        "function run() { const window = { fetch: 1 }; return window.fetch; }",
       ],
       "\n",
     );
-    expect(sourceViolations("fixture.ts", source, true, true)).toEqual([
-      "fixture.ts:3 accesses browser state or mutates DOM outside an Effect",
+    expect(sourceViolations("fixture.tsx", source, true, true)).toEqual([
+      "fixture.tsx:3 accesses browser state or mutates DOM outside an Effect",
     ]);
     expect(transportGuarded("src/page/records/contacts.etsx")).toBe(true);
     expect(transportGuarded("src/local/idb/database.ts")).toBe(false);
     expect(transportGuarded("src/entry.ts")).toBe(false);
     expect(transportGuarded("test/local/database.test.ts")).toBe(false);
+  });
+
+  test("the transport allowlist matches the biome.jsonc guards", async () => {
+    const includes = Schema.optional(Schema.Array(Schema.String));
+    const BiomeGuards = Schema.Struct({
+      plugins: Schema.Array(Schema.Unknown),
+      overrides: Schema.Array(Schema.Struct({ includes })),
+    });
+    const config = Schema.decodeUnknownSync(BiomeGuards)(
+      Bun.JSONC.parse(await Bun.file(resolve(WEB_SRC, "../../../biome.jsonc")).text()),
+    );
+    const plugins = Arr.getSomes(
+      Arr.map(
+        config.plugins,
+        Schema.decodeUnknownOption(Schema.Struct({ path: Schema.String, includes })),
+      ),
+    );
+    const exclusions = (globs: ReadonlyArray<string> | undefined) =>
+      Arr.filterMap(globs ?? [], (glob) =>
+        Str.startsWith("!apps/web/src/")(glob)
+          ? Result.succeed(Str.replace(trailingGlob, "")(glob.slice("!apps/web/".length)))
+          : Result.failVoid,
+      );
+    const pluginExclusions = (name: string) =>
+      Arr.findFirst(plugins, (entry) => entry.path === name).pipe(
+        Option.map((entry) => exclusions(entry.includes)),
+        Option.getOrElse(() => []),
+      );
+    const sorted = (paths: ReadonlyArray<string>) => Arr.sort(paths, Order.String);
+    expect(sorted(pluginExclusions("./lint/no-raw-transport.grit"))).toEqual(
+      sorted(transportAllowlist),
+    );
+    expect(sorted(pluginExclusions("./lint/no-transport-lookup.grit"))).toEqual(
+      sorted(["src/local/", "src/entry.ts", "src/entry-server.ts"]),
+    );
+    const guarded = Arr.filter(config.overrides, ({ includes: globs }) =>
+      Arr.some(globs ?? [], Str.startsWith("!apps/web/src/")),
+    );
+    expect(guarded.length).toBe(1);
+    expect(sorted(Arr.flatMap(guarded, ({ includes: globs }) => exclusions(globs)))).toEqual(
+      sorted(transportAllowlist),
+    );
   });
 
   test("scans JSX expressions in .etsx files", () => {

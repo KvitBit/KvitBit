@@ -5,10 +5,14 @@ language js(typescript, jsx)
 // and aliasing through the global objects. A local binding with the same name is not a global.
 
 pattern banned_global_member() {
-  r"^[\x22']?(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource)[\x22']?$"
+  r"^\[?[\x22'\x60]?(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource)[\x22'\x60]?\]?$"
 }
 
-pattern banned_navigator_member() { r"^[\x22']?(?:locks|storage)[\x22']?$" }
+pattern banned_navigator_member() { r"^\[?[\x22'\x60]?(?:locks|storage)[\x22'\x60]?\]?$" }
+
+pattern global_object_name() {
+  r"^\[?[\x22'\x60]?(?:globalThis|window|self|top|parent|frames|navigator)[\x22'\x60]?\]?$"
+}
 
 pattern transparent_expression() {
   or {
@@ -89,11 +93,21 @@ pattern shadow_scope($local) {
   }
 }
 
+// `window`, `globalThis.self`, `window.window` and so on.
 pattern global_object() {
-  contains ( JsIdentifierExpression() as $local where {
-    $local <: r"^(?:globalThis|window|self)$",
-    not $local <: within shadow_scope($local)
-  }) until not transparent_expression()
+  contains or {
+    JsIdentifierExpression() as $local where {
+      $local <: r"^(?:globalThis|window|self|top|parent|frames)$",
+      not $local <: within shadow_scope($local)
+    },
+    or {
+      JsStaticMemberExpression(object=$object, member=$property),
+      JsComputedMemberExpression(object=$object, member=$property)
+    } where {
+      $property <: r"^[\x22'\x60]?(?:globalThis|window|self|top|parent|frames)[\x22'\x60]?$",
+      $object <: global_object()
+    }
+  } until not transparent_expression()
 }
 
 pattern navigator_object() {
@@ -105,8 +119,62 @@ pattern navigator_object() {
     or {
       JsStaticMemberExpression(object=$object, member=$property),
       JsComputedMemberExpression(object=$object, member=$property)
-    } where { $object <: global_object(), $property <: r"^[\x22']?navigator[\x22']?$" }
+    } where { $object <: global_object(), $property <: r"^[\x22'\x60]?navigator[\x22'\x60]?$" }
   } until not transparent_expression()
+}
+
+// An alias may pick the global through `a ? window : b` or `window ?? b`.
+pattern global_alias() {
+  contains global_object() until not or {
+    transparent_expression(),
+    JsConditionalExpression(),
+    JsLogicalExpression()
+  }
+}
+
+pattern navigator_alias() {
+  contains navigator_object() until not or {
+    transparent_expression(),
+    JsConditionalExpression(),
+    JsLogicalExpression()
+  }
+}
+
+pattern destructured_key($key) {
+  or {
+    JsObjectBindingPatternShorthandProperty(identifier=$key),
+    JsObjectAssignmentPatternShorthandProperty(identifier=$key),
+    JsObjectBindingPatternProperty(member=$key),
+    JsObjectAssignmentPatternProperty(member=$key)
+  }
+}
+
+pattern global_destructure() {
+  or {
+    JsObjectBindingPattern(properties=$properties),
+    JsObjectAssignmentPattern(properties=$properties)
+  } where {
+    $properties <: some or {
+      JsObjectBindingPatternRest(),
+      JsObjectAssignmentPatternRest(),
+      destructured_key($key) where {
+        $key <: or { banned_global_member(), global_object_name() }
+      }
+    }
+  }
+}
+
+pattern navigator_destructure() {
+  or {
+    JsObjectBindingPattern(properties=$properties),
+    JsObjectAssignmentPattern(properties=$properties)
+  } where {
+    $properties <: some or {
+      JsObjectBindingPatternRest(),
+      JsObjectAssignmentPatternRest(),
+      destructured_key($key) where { $key <: banned_navigator_member() }
+    }
+  }
 }
 
 file($name, $body) where {
@@ -123,35 +191,16 @@ file($name, $body) where {
       },
       or {
         JsVariableDeclarator(id=$target, initializer=JsInitializerClause(expression=$source)) as $use,
-        JsAssignmentExpression(left=$target, right=$source) as $use
+        JsAssignmentExpression(left=$target, right=$source) as $use,
+        JsFormalParameter(binding=$target, initializer=JsInitializerClause(expression=$source)) as $use
       } where {
         or {
           and {
-            $target <: or {
-              JsIdentifierBinding(),
-              JsIdentifierAssignment()
-            },
-            $source <: or {
-              global_object(),
-              navigator_object()
-            }
+            $target <: or { JsIdentifierBinding(), JsIdentifierAssignment() },
+            $source <: or { global_alias(), navigator_alias() }
           },
-          and {
-            $target <: or {
-              JsObjectBindingPattern(),
-              JsObjectAssignmentPattern()
-            },
-            $source <: global_object(),
-            $target <: r"(?s).*\b(?:fetch|XMLHttpRequest|indexedDB|caches|localStorage|sessionStorage|BroadcastChannel|WebSocket|EventSource|navigator)\b.*"
-          },
-          and {
-            $target <: or {
-              JsObjectBindingPattern(),
-              JsObjectAssignmentPattern()
-            },
-            $source <: navigator_object(),
-            $target <: r"(?s).*\b(?:locks|storage)\b.*"
-          }
+          and { $target <: global_destructure(), $source <: global_alias() },
+          and { $target <: navigator_destructure(), $source <: navigator_alias() }
         }
       }
     } where {
