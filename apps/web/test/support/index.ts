@@ -7,6 +7,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Str from "effect/String";
 
 import { RunApi } from "../../src/app/commands";
 import type { PageContext, Route } from "../../src/app/page";
@@ -95,3 +96,14 @@ export const renderPath: {
     );
   },
 );
+
+const mainOpen = /<main\b[^>]*>/;
+const anyTag = /<[^>]*>/g;
+const whitespace = /\s+/g;
+
+/** Visible text of the page's `<main>`, with tags removed and whitespace collapsed. */
+export const mainText = (html: string) => {
+  const [, afterOpen = ""] = Str.split(html, mainOpen);
+  const [main = ""] = Str.split(afterOpen, "</main>");
+  return Str.trim(Str.replace(whitespace, " ")(Str.replace(anyTag, " ")(main)));
+};

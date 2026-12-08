@@ -19,7 +19,7 @@ import {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Format, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -32,6 +32,7 @@ import { Failure, request } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   canManageWorkspaceSettings,
   type MessageHandlers,
@@ -147,6 +148,11 @@ const tLocal = copy({
     updated: "Kontakt byl aktualizován.",
     not_modified: "Kontakt je aktuální.",
     missing: "Kontakt ve zdrojovém adresáři chybí.",
+    archivedBadge: "Archivovaný",
+    emailDocSubjectLabel: "Předmět e-mailu dokladu",
+    emailDocBodyLabel: "Text e-mailu dokladu",
+    emailRemSubjectLabel: "Předmět e-mailu upomínky",
+    emailRemBodyLabel: "Text e-mailu upomínky",
   },
   en: {
     subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
@@ -194,6 +200,227 @@ const tLocal = copy({
     updated: "Contact updated.",
     not_modified: "Contact is up to date.",
     missing: "The contact is missing from its source address book.",
+    archivedBadge: "Archived",
+    emailDocSubjectLabel: "Document email subject",
+    emailDocBodyLabel: "Document email text",
+    emailRemSubjectLabel: "Reminder email subject",
+    emailRemBodyLabel: "Reminder email text",
+  },
+  pl: {
+    subtitle:
+      "Klienci i dostawcy z wyszukiwaniem w rejestrze ARES i własnymi ustawieniami fakturowania dla każdego kontaktu.",
+    colName: "Nazwa",
+    colRoles: "Role",
+    colIds: "IČO / DIČ",
+    colLocation: "Siedziba",
+    colEmail: "E-mail do faktur",
+    allRoles: "Wszystkie",
+    customers: "Klienci",
+    suppliers: "Dostawcy",
+    legalForm: "Forma prawna",
+    registrySynced: "Zsynchronizowano z ARES",
+    backToList: "Wróć do kontaktów",
+    archiveTitle: "Zarchiwizować kontakt?",
+    archiveBody: "Kontakt {name} zniknie z list wyboru. Istniejące dokumenty pozostaną bez zmian.",
+    noDocuments: "Ten kontakt nie ma jeszcze dokumentów.",
+    noExpenses: "Ten kontakt nie ma jeszcze wydatków.",
+    docNumber: "Numer",
+    docDate: "Data",
+    docTotal: "Razem",
+    docStatus: "Status",
+    nameRequired: "Podaj nazwę kontaktu.",
+    roleRequired: "Wybierz co najmniej jedną rolę (klient lub dostawca).",
+    icoInvalid: "Wpisz prawidłowy 8-cyfrowy czeski numer IČO.",
+    aresFound: "Dane pobrano z ARES.",
+    staleNotice:
+      "Ten kontakt został zmieniony w innym miejscu. Wczytaj go ponownie, aby zobaczyć najnowszą wersję.",
+    overrideClear: "Użyj domyślnej wartości przestrzeni",
+    daysUnit: "{days} dni",
+    remindersDisabled: "Wyłączone",
+    remindersCustom: "Po {offsets} dniach",
+    remindersInherit: "Domyślne ustawienie przestrzeni (7, 14 dni)",
+    reminderOffsetsPlaceholder: "np. 7, 14, 30",
+    countLabel: "Kontakty: {count}",
+    browseBooks: "Przeglądaj książki adresowe",
+    activeBook: "Książka adresowa przestrzeni roboczej",
+    noBooks: "Brak dostępnych książek adresowych",
+    noCards: "Ta książka adresowa jest pusta",
+    moreCards: "Wczytaj więcej kontaktów",
+    allCardsLoaded: "Wczytano wszystkie kontakty",
+    adoptCard: "Dodaj kontakt",
+    adoptedCard: "Otwórz kontakt",
+    refreshSource: "Odśwież z książki adresowej",
+    source: "Źródło: zewnętrzna książka adresowa",
+    updated: "Kontakt zaktualizowany.",
+    not_modified: "Kontakt jest aktualny.",
+    missing: "Tego kontaktu nie ma już w źródłowej książce adresowej.",
+    archivedBadge: "Zarchiwizowany",
+    emailDocSubjectLabel: "Temat e-maila z dokumentem",
+    emailDocBodyLabel: "Treść e-maila z dokumentem",
+    emailRemSubjectLabel: "Temat e-maila z przypomnieniem",
+    emailRemBodyLabel: "Treść e-maila z przypomnieniem",
+  },
+  sk: {
+    subtitle:
+      "Odberatelia a dodávatelia s vyhľadávaním v registri ARES a vlastnými fakturačnými údajmi pre každý kontakt.",
+    colName: "Názov",
+    colRoles: "Roly",
+    colIds: "IČO / IČ DPH",
+    colLocation: "Sídlo",
+    colEmail: "Fakturačný e-mail",
+    allRoles: "Všetky",
+    customers: "Odberatelia",
+    suppliers: "Dodávatelia",
+    legalForm: "Právna forma",
+    registrySynced: "Načítané z ARES",
+    backToList: "Späť na kontakty",
+    archiveTitle: "Archivovať kontakt?",
+    archiveBody:
+      "Kontakt {name} sa skryje z aktívnych výberov. Existujúce doklady zostanú nedotknuté.",
+    noDocuments: "Pre tento kontakt zatiaľ nie sú žiadne doklady.",
+    noExpenses: "Pre tento kontakt zatiaľ nie sú žiadne náklady.",
+    docNumber: "Číslo",
+    docDate: "Dátum",
+    docTotal: "Spolu",
+    docStatus: "Stav",
+    nameRequired: "Zadajte názov kontaktu.",
+    roleRequired: "Vyberte aspoň jednu rolu (odberateľ alebo dodávateľ).",
+    icoInvalid: "Zadajte platné 8-miestne české IČO.",
+    aresFound: "Údaje načítané z ARES.",
+    staleNotice: "Kontakt bol medzitým upravený. Načítajte aktuálnu verziu.",
+    overrideClear: "Použiť predvolenú hodnotu priestoru",
+    daysUnit: "{days} dní",
+    remindersDisabled: "Vypnuté",
+    remindersCustom: "Po {offsets} dňoch",
+    remindersInherit: "Predvolená hodnota priestoru (7, 14 dní)",
+    reminderOffsetsPlaceholder: "napr. 7, 14, 30",
+    countLabel: "Počet kontaktov: {count}",
+    browseBooks: "Prehliadať adresáre",
+    activeBook: "Adresár pracovného priestoru",
+    noBooks: "Žiadne dostupné adresáre",
+    noCards: "Adresár neobsahuje žiadne kontakty",
+    moreCards: "Načítať ďalšie kontakty",
+    allCardsLoaded: "Všetky kontakty sú načítané",
+    adoptCard: "Pridať kontakt",
+    adoptedCard: "Otvoriť kontakt",
+    refreshSource: "Aktualizovať z adresára",
+    source: "Zdroj: externý adresár",
+    updated: "Kontakt bol aktualizovaný.",
+    not_modified: "Kontakt je aktuálny.",
+    missing: "Kontakt v zdrojovom adresári chýba.",
+    archivedBadge: "Archivovaný",
+    emailDocSubjectLabel: "Predmet e-mailu s dokladom",
+    emailDocBodyLabel: "Text e-mailu s dokladom",
+    emailRemSubjectLabel: "Predmet e-mailu s upomienkou",
+    emailRemBodyLabel: "Text e-mailu s upomienkou",
+  },
+  uk: {
+    subtitle:
+      "Клієнти й постачальники з пошуком у реєстрі ARES і власними типовими налаштуваннями рахунків.",
+    colName: "Назва",
+    colRoles: "Ролі",
+    colIds: "IČO / DIČ",
+    colLocation: "Місцезнаходження",
+    colEmail: "Email для рахунків",
+    allRoles: "Усі",
+    customers: "Клієнти",
+    suppliers: "Постачальники",
+    legalForm: "Організаційно-правова форма",
+    registrySynced: "Синхронізовано з ARES",
+    backToList: "Назад до контактів",
+    archiveTitle: "Архівувати контакт?",
+    archiveBody:
+      "Контакт {name} буде приховано зі списків вибору. Наявні документи залишаться без змін.",
+    noDocuments: "Для цього контакту ще немає документів.",
+    noExpenses: "Для цього контакту ще немає витрат.",
+    docNumber: "Номер",
+    docDate: "Дата",
+    docTotal: "Разом",
+    docStatus: "Статус",
+    nameRequired: "Введіть назву контакту.",
+    roleRequired: "Виберіть щонайменше одну роль (клієнт або постачальник).",
+    icoInvalid: "Введіть дійсний 8-значний чеський IČO.",
+    aresFound: "Реквізити завантажено з ARES.",
+    staleNotice:
+      "Цей контакт змінено в іншому місці. Перезавантажте, щоб отримати актуальну версію.",
+    overrideClear: "Типове значення робочого простору",
+    daysUnit: "{days} дн.",
+    remindersDisabled: "Вимкнено",
+    remindersCustom: "Через {offsets} дн.",
+    remindersInherit: "Як у робочому просторі (7, 14 днів)",
+    reminderOffsetsPlaceholder: "напр. 7, 14, 30",
+    countLabel: "Контактів: {count}",
+    browseBooks: "Переглянути адресні книги",
+    activeBook: "Адресна книга робочого простору",
+    noBooks: "Немає доступних адресних книг",
+    noCards: "Ця адресна книга порожня",
+    moreCards: "Завантажити ще контакти",
+    allCardsLoaded: "Усі контакти завантажено",
+    adoptCard: "Додати контакт",
+    adoptedCard: "Відкрити контакт",
+    refreshSource: "Оновити з адресної книги",
+    source: "Джерело: зовнішня адресна книга",
+    updated: "Контакт оновлено.",
+    not_modified: "Контакт актуальний.",
+    missing: "Контакт відсутній у вихідній адресній книзі.",
+    archivedBadge: "Архівований",
+    emailDocSubjectLabel: "Тема листа з документом",
+    emailDocBodyLabel: "Текст листа з документом",
+    emailRemSubjectLabel: "Тема листа-нагадування",
+    emailRemBodyLabel: "Текст листа-нагадування",
+  },
+  vi: {
+    subtitle:
+      "Khách hàng và nhà cung cấp, tra cứu từ sổ đăng ký ARES và mặc định lập hóa đơn riêng cho từng liên hệ.",
+    colName: "Tên",
+    colRoles: "Vai trò",
+    colIds: "IČO / DIČ",
+    colLocation: "Trụ sở",
+    colEmail: "Email nhận hóa đơn",
+    allRoles: "Tất cả",
+    customers: "Khách hàng",
+    suppliers: "Nhà cung cấp",
+    legalForm: "Loại hình pháp lý",
+    registrySynced: "Đã đồng bộ từ ARES",
+    backToList: "Quay lại danh sách liên hệ",
+    archiveTitle: "Lưu trữ liên hệ?",
+    archiveBody: "{name} sẽ bị ẩn khỏi danh sách chọn. Các chứng từ hiện có vẫn được giữ nguyên.",
+    noDocuments: "Chưa có chứng từ nào cho liên hệ này.",
+    noExpenses: "Chưa có chi phí nào cho liên hệ này.",
+    docNumber: "Số",
+    docDate: "Ngày",
+    docTotal: "Tổng cộng",
+    docStatus: "Trạng thái",
+    nameRequired: "Nhập tên liên hệ.",
+    roleRequired: "Chọn ít nhất một vai trò (khách hàng hoặc nhà cung cấp).",
+    icoInvalid: "Nhập IČO Séc hợp lệ gồm 8 chữ số.",
+    aresFound: "Đã tải thông tin từ ARES.",
+    staleNotice: "Liên hệ này đã được thay đổi ở nơi khác. Tải lại để xem phiên bản mới nhất.",
+    overrideClear: "Dùng mặc định của không gian làm việc",
+    daysUnit: "{days} ngày",
+    remindersDisabled: "Đã tắt",
+    remindersCustom: "Sau {offsets} ngày",
+    remindersInherit: "Mặc định của không gian làm việc (7, 14 ngày)",
+    reminderOffsetsPlaceholder: "vd. 7, 14, 30",
+    countLabel: "{count} liên hệ",
+    browseBooks: "Duyệt sổ địa chỉ",
+    activeBook: "Sổ địa chỉ của không gian làm việc",
+    noBooks: "Không có sổ địa chỉ nào",
+    noCards: "Sổ địa chỉ này trống",
+    moreCards: "Tải thêm liên hệ",
+    allCardsLoaded: "Đã tải tất cả liên hệ",
+    adoptCard: "Thêm liên hệ",
+    adoptedCard: "Mở liên hệ",
+    refreshSource: "Cập nhật từ sổ địa chỉ",
+    source: "Nguồn: sổ địa chỉ bên ngoài",
+    updated: "Đã cập nhật liên hệ.",
+    not_modified: "Liên hệ đã là bản mới nhất.",
+    missing: "Liên hệ không còn trong sổ địa chỉ nguồn.",
+    archivedBadge: "Đã lưu trữ",
+    emailDocSubjectLabel: "Tiêu đề email gửi chứng từ",
+    emailDocBodyLabel: "Nội dung email gửi chứng từ",
+    emailRemSubjectLabel: "Tiêu đề email nhắc thanh toán",
+    emailRemBodyLabel: "Nội dung email nhắc thanh toán",
   },
 });
 
@@ -567,7 +794,7 @@ const buildOptionalEmailTexts = (ed: ContactEditor) => {
   const doc = buildEmailTextEntry(ed.emailDocSubject, ed.emailDocBody);
   const rem = buildEmailTextEntry(ed.emailRemSubject, ed.emailRemBody);
   if (doc === undefined && rem === undefined) return undefined;
-  const lang = ed.languageOverride === "en" ? "en" : "cs";
+  const lang = I18n.isLocale(ed.languageOverride) ? ed.languageOverride : I18n.DEFAULT_LOCALE;
   if (doc !== undefined && rem !== undefined) {
     return { emailTexts: { document: { [lang]: doc }, reminder: { [lang]: rem } } };
   }
@@ -592,9 +819,7 @@ const billingOverridesFromEditor = (ed: ContactEditor) => {
     ...(ed.currencyOverride === ""
       ? undefined
       : { currency: CurrencyCode.make(ed.currencyOverride) }),
-    ...(ed.languageOverride === "cs" || ed.languageOverride === "en"
-      ? ({ language: ed.languageOverride } as const)
-      : undefined),
+    ...(I18n.isLocale(ed.languageOverride) ? { language: ed.languageOverride } : undefined),
     ...(Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined),
     ...(Schema.is(PaymentMethod)(ed.paymentMethodOverride)
       ? { paymentMethod: ed.paymentMethodOverride }
@@ -746,13 +971,17 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
     paymentMethodOverride: textOrEmpty(c.defaults.paymentMethod),
     defaultNoteOverride: textOrEmpty(c.defaults.defaultNote),
     emailDocSubject: textOrEmpty(
-      c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.subject,
+      c.defaults.emailTexts?.document?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.subject,
     ),
-    emailDocBody: textOrEmpty(c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.body),
+    emailDocBody: textOrEmpty(
+      c.defaults.emailTexts?.document?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.body,
+    ),
     emailRemSubject: textOrEmpty(
-      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.subject,
+      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.subject,
     ),
-    emailRemBody: textOrEmpty(c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.body),
+    emailRemBody: textOrEmpty(
+      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.body,
+    ),
     reminderMode: rp.mode,
     reminderOffsets:
       rp.mode === "custom" ? Arr.join(Arr.map(rp.offsetsDays, String), ", ") : "7, 14",
@@ -1581,9 +1810,7 @@ const viewContactListBody = (
                   />
                 ),
               )}
-              {c.archived && (
-                <Badge label={ctx.locale === "cs" ? "Archivovaný" : "Archived"} tone={"outline"} />
-              )}
+              {c.archived && <Badge label={tLocal(ctx.locale, "archivedBadge")} tone={"outline"} />}
             </div>
           ),
         },
@@ -2025,8 +2252,7 @@ const viewContactEditBilling = (
         value={ed.languageOverride}
         options={[
           { value: "", label: tr.t("contacts.override.workspaceDefault") },
-          { value: "cs", label: enumLabel(tr, "locale", "cs") },
-          { value: "en", label: enumLabel(tr, "locale", "en") },
+          ...localeOptions,
         ]}
         onChange={(value) => send(Message.ChangedEditorField({ field: "languageOverride", value }))}
       />
@@ -2175,25 +2401,25 @@ const viewContactEditBilling = (
     />
     <TextField
       id="contact-def-email-doc-subject"
-      label={ctx.locale === "cs" ? "Předmět e-mailu dokladu" : "Document email subject"}
+      label={tLocal(ctx.locale, "emailDocSubjectLabel")}
       value={ed.emailDocSubject}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailDocSubject", value }))}
     />
     <TextArea
       id="contact-def-email-doc-body"
-      label={ctx.locale === "cs" ? "Text e-mailu dokladu" : "Document email text"}
+      label={tLocal(ctx.locale, "emailDocBodyLabel")}
       value={ed.emailDocBody}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailDocBody", value }))}
     />
     <TextField
       id="contact-def-email-rem-subject"
-      label={ctx.locale === "cs" ? "Předmět e-mailu upomínky" : "Reminder email subject"}
+      label={tLocal(ctx.locale, "emailRemSubjectLabel")}
       value={ed.emailRemSubject}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemSubject", value }))}
     />
     <TextArea
       id="contact-def-email-rem-body"
-      label={ctx.locale === "cs" ? "Text e-mailu upomínky" : "Reminder email text"}
+      label={tLocal(ctx.locale, "emailRemBodyLabel")}
       value={ed.emailRemBody}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemBody", value }))}
     />
@@ -2672,7 +2898,7 @@ const viewContactDetail = (
     contact: toDomainContactDefaults(contact.defaults),
     workspace: {
       currency: CurrencyCode.make("CZK"),
-      language: "cs",
+      language: I18n.DEFAULT_LOCALE,
       dueDays: 14,
       paymentMethod: "bank_transfer",
     },
@@ -2711,9 +2937,7 @@ const viewContactDetail = (
             />
           ),
         )}
-        {contact.archived && (
-          <Badge label={ctx.locale === "cs" ? "Archivovaný" : "Archived"} tone={"outline"} />
-        )}
+        {contact.archived && <Badge label={tLocal(ctx.locale, "archivedBadge")} tone={"outline"} />}
       </div>
       <div
         class={

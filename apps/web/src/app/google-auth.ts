@@ -1,4 +1,5 @@
 import { OAuthProviderId } from "@kvitbit/api-contract";
+import { byLocale, type Localized } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -174,55 +175,102 @@ export type OAuthCopyKey =
   | "unlinkFailed"
   | "lastMethod";
 
+type OAuthCopy = Readonly<Record<OAuthCopyKey, (name: string) => string>>;
+
+const OAUTH_COPY: Localized<OAuthCopy> = {
+  cs: {
+    continue: (name) => `Pokračovat přes ${name}`,
+    failed: (name) => `Přihlášení přes ${name} se nezdařilo. Zkuste to znovu.`,
+    nonAuthoritativeEmail: () =>
+      "K přihlášení přes Google potřebujete adresu Gmail nebo Google Workspace. Pokud u Googlu používáte jinou adresu, nejdřív se přihlaste e-mailem a pak propojte Google v části Účet → Zabezpečení.",
+    invitationEmailMismatch: (name) =>
+      `E-mailová adresa vašeho účtu ${name} se neshoduje s adresou v pozvánce. Použijte e-mail, na který vám přišla pozvánka.`,
+    emailNotVerified: (name) =>
+      `Váš účet ${name} nemá ověřenou e-mailovou adresu. Ověřte ji u poskytovatele nebo se přihlaste e-mailem.`,
+    unlink: (name) => `Odpojit účet ${name}`,
+    linkFailed: (name) => `Účet ${name} se nepodařilo propojit. Zkuste to znovu.`,
+    unlinkFailed: (name) => `Účet ${name} se nepodařilo odpojit. Zkuste to znovu.`,
+    lastMethod: (name) => `Před odpojením účtu ${name} nastavte jiný způsob přihlášení.`,
+  },
+  en: {
+    continue: (name) => `Continue with ${name}`,
+    failed: (name) => `${name} sign-in failed. Try again.`,
+    nonAuthoritativeEmail: () =>
+      "Google sign-in requires a Gmail or Google Workspace address. If you use another address with Google, sign in with email first, then link Google under Account → Security.",
+    invitationEmailMismatch: (name) =>
+      `Your ${name} account email does not match the invitation. Use the email address the invitation was sent to.`,
+    emailNotVerified: (name) =>
+      `Your ${name} account does not have a verified email address. Verify it with ${name} or sign in with email.`,
+    unlink: (name) => `Unlink ${name} account`,
+    linkFailed: (name) => `Could not link your ${name} account. Try again.`,
+    unlinkFailed: (name) => `Could not unlink your ${name} account. Try again.`,
+    lastMethod: (name) => `Set up another sign-in method before unlinking ${name}.`,
+  },
+  pl: {
+    continue: (name) => `Kontynuuj przez ${name}`,
+    failed: (name) => `Logowanie przez ${name} nie powiodło się. Spróbuj ponownie.`,
+    nonAuthoritativeEmail: () =>
+      "Logowanie przez Google wymaga adresu Gmail lub Google Workspace. Jeśli w Google używasz innego adresu, najpierw zaloguj się e-mailem, a potem połącz Google w sekcji Konto → Bezpieczeństwo.",
+    invitationEmailMismatch: (name) =>
+      `Adres e-mail Twojego konta ${name} nie zgadza się z adresem w zaproszeniu. Użyj adresu e-mail, na który wysłano zaproszenie.`,
+    emailNotVerified: (name) =>
+      `Twoje konto ${name} nie ma zweryfikowanego adresu e-mail. Zweryfikuj go w serwisie ${name} lub zaloguj się e-mailem.`,
+    unlink: (name) => `Odłącz konto ${name}`,
+    linkFailed: (name) => `Nie udało się połączyć konta ${name}. Spróbuj ponownie.`,
+    unlinkFailed: (name) => `Nie udało się odłączyć konta ${name}. Spróbuj ponownie.`,
+    lastMethod: (name) => `Zanim odłączysz konto ${name}, skonfiguruj inną metodę logowania.`,
+  },
+  sk: {
+    continue: (name) => `Pokračovať cez ${name}`,
+    failed: (name) => `Prihlásenie cez ${name} sa nepodarilo. Skúste to znova.`,
+    nonAuthoritativeEmail: () =>
+      "Na prihlásenie cez Google potrebujete adresu Gmail alebo Google Workspace. Ak v Google používate inú adresu, najprv sa prihláste e-mailom a potom prepojte Google v časti Účet → Zabezpečenie.",
+    invitationEmailMismatch: (name) =>
+      `E-mailová adresa vášho účtu ${name} sa nezhoduje s adresou v pozvánke. Použite e-mail, na ktorý vám prišla pozvánka.`,
+    emailNotVerified: (name) =>
+      `Váš účet ${name} nemá overenú e-mailovú adresu. Overte ju u poskytovateľa alebo sa prihláste e-mailom.`,
+    unlink: (name) => `Odpojiť účet ${name}`,
+    linkFailed: (name) => `Účet ${name} sa nepodarilo prepojiť. Skúste to znova.`,
+    unlinkFailed: (name) => `Účet ${name} sa nepodarilo odpojiť. Skúste to znova.`,
+    lastMethod: (name) => `Pred odpojením účtu ${name} nastavte iný spôsob prihlásenia.`,
+  },
+  uk: {
+    continue: (name) => `Продовжити через ${name}`,
+    failed: (name) => `Не вдалося увійти через ${name}. Спробуйте ще раз.`,
+    nonAuthoritativeEmail: () =>
+      "Для входу через Google потрібна адреса Gmail або Google Workspace. Якщо в Google ви використовуєте іншу адресу, спершу увійдіть через електронну пошту, а потім під’єднайте Google у розділі Обліковий запис → Безпека.",
+    invitationEmailMismatch: (name) =>
+      `Email-адреса вашого облікового запису ${name} не збігається з адресою в запрошенні. Використайте адресу, на яку надійшло запрошення.`,
+    emailNotVerified: (name) =>
+      `Ваш обліковий запис ${name} не має підтвердженої email-адреси. Підтвердьте її в ${name} або увійдіть через електронну пошту.`,
+    unlink: (name) => `Від’єднати обліковий запис ${name}`,
+    linkFailed: (name) => `Не вдалося під’єднати обліковий запис ${name}. Спробуйте ще раз.`,
+    unlinkFailed: (name) => `Не вдалося від’єднати обліковий запис ${name}. Спробуйте ще раз.`,
+    lastMethod: (name) =>
+      `Перш ніж від’єднати обліковий запис ${name}, налаштуйте інший спосіб входу.`,
+  },
+  vi: {
+    continue: (name) => `Tiếp tục với ${name}`,
+    failed: (name) => `Đăng nhập bằng ${name} thất bại. Vui lòng thử lại.`,
+    nonAuthoritativeEmail: () =>
+      "Để đăng nhập bằng Google, bạn cần địa chỉ Gmail hoặc Google Workspace. Nếu bạn dùng địa chỉ khác với Google, hãy đăng nhập bằng email trước, sau đó liên kết Google trong Tài khoản → Bảo mật.",
+    invitationEmailMismatch: (name) =>
+      `Email của tài khoản ${name} không khớp với lời mời. Hãy dùng địa chỉ email đã nhận lời mời.`,
+    emailNotVerified: (name) =>
+      `Tài khoản ${name} của bạn chưa có địa chỉ email đã xác minh. Hãy xác minh email với ${name} hoặc đăng nhập bằng email.`,
+    unlink: (name) => `Hủy liên kết tài khoản ${name}`,
+    linkFailed: (name) => `Không thể liên kết tài khoản ${name}. Vui lòng thử lại.`,
+    unlinkFailed: (name) => `Không thể hủy liên kết tài khoản ${name}. Vui lòng thử lại.`,
+    lastMethod: (name) =>
+      `Hãy thiết lập phương thức đăng nhập khác trước khi hủy liên kết ${name}.`,
+  },
+};
+
 export const oauthCopy = (input: {
   locale: Locale;
   provider: OAuthProviderId;
   key: OAuthCopyKey;
-}): string => {
-  const name = PROVIDER_NAMES[input.provider];
-  if (input.locale === "cs") {
-    switch (input.key) {
-      case "continue":
-        return `Pokračovat přes ${name}`;
-      case "failed":
-        return `Přihlášení přes ${name} se nezdařilo. Zkuste to znovu.`;
-      case "nonAuthoritativeEmail":
-        return "K přihlášení přes Google potřebujete adresu Gmail nebo Google Workspace. Pokud u Googlu používáte jinou adresu, nejdřív se přihlaste e-mailem a pak propojte Google v části Účet → Zabezpečení.";
-      case "invitationEmailMismatch":
-        return `E-mailová adresa vašeho účtu ${name} se neshoduje s adresou v pozvánce. Použijte e-mail, na který vám přišla pozvánka.`;
-      case "emailNotVerified":
-        return `Váš účet ${name} nemá ověřenou e-mailovou adresu. Ověřte ji u poskytovatele nebo se přihlaste e-mailem.`;
-      case "unlink":
-        return `Odpojit účet ${name}`;
-      case "linkFailed":
-        return `Účet ${name} se nepodařilo propojit. Zkuste to znovu.`;
-      case "unlinkFailed":
-        return `Účet ${name} se nepodařilo odpojit. Zkuste to znovu.`;
-      case "lastMethod":
-        return `Před odpojením účtu ${name} nastavte jiný způsob přihlášení.`;
-    }
-  }
-  switch (input.key) {
-    case "continue":
-      return `Continue with ${name}`;
-    case "failed":
-      return `${name} sign-in failed. Try again.`;
-    case "nonAuthoritativeEmail":
-      return "Google sign-in requires a Gmail or Google Workspace address. If you use another address with Google, sign in with email first, then link Google under Account → Security.";
-    case "invitationEmailMismatch":
-      return `Your ${name} account email does not match the invitation. Use the email address the invitation was sent to.`;
-    case "emailNotVerified":
-      return `Your ${name} account does not have a verified email address. Verify it with ${name} or sign in with email.`;
-    case "unlink":
-      return `Unlink ${name} account`;
-    case "linkFailed":
-      return `Could not link your ${name} account. Try again.`;
-    case "unlinkFailed":
-      return `Could not unlink your ${name} account. Try again.`;
-    case "lastMethod":
-      return `Set up another sign-in method before unlinking ${name}.`;
-  }
-};
+}): string => byLocale(input.locale, OAUTH_COPY)[input.key](PROVIDER_NAMES[input.provider]);
 
 export const googleCopy = (input: { locale: Locale; key: OAuthCopyKey }) =>
   oauthCopy({ locale: input.locale, provider: "google", key: input.key });

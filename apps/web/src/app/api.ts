@@ -5,7 +5,7 @@
  */
 
 import { ALTCHA_HEADER } from "@kvitbit/api-contract";
-import { Api } from "@kvitbit/ui-port";
+import { Api, I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -59,9 +59,11 @@ const failureOf = (error: Api.UiError): Failure => {
 export const failureFromUnknown = Fn.flow(Api.toUiError, failureOf);
 
 const currentLanguage = (): string => {
-  if (globalThis.document === undefined) return "cs";
+  if (globalThis.document === undefined) return I18n.DEFAULT_LOCALE;
   return (
-    document.querySelector<HTMLElement>(".kb-root")?.lang || document.documentElement.lang || "cs"
+    document.querySelector<HTMLElement>(".kb-root")?.lang ||
+    document.documentElement.lang ||
+    I18n.DEFAULT_LOCALE
   );
 };
 

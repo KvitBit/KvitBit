@@ -1,6 +1,5 @@
 /**
- * Tier 2 SSR / hydration smoke checks for every major route group in both Czech (`cs`) and
- * English (`en`). Asserts structural and contract invariants rather than stub placeholder copy so
+ * Tier 2 SSR / hydration smoke checks for every major route group in every Locale. Asserts structural and contract invariants rather than stub placeholder copy so
  * the suite stays valid both on the base scaffold and after all page groups merge.
  */
 import { describe, expect, test } from "bun:test";
@@ -12,11 +11,11 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { Locale } from "../src/app/prefs";
+import { defaultPrefs, type Locale, serializePrefs } from "../src/app/prefs";
 import { BootstrapJson } from "../src/app/root";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../src/demo/shell";
 import { renderSsrEffect } from "../src/entry-server";
-import { anonymous, renderPath, signedIn, WS } from "./support";
+import { anonymous, mainText, renderPath, signedIn, WS } from "./support";
 
 const LOCALES = I18n.LOCALES;
 
@@ -87,7 +86,7 @@ const inspectSsr = (
   title: Str.trim(title),
 });
 
-describe("server render smoke (all route groups × cs/en)", () => {
+describe("server render smoke (all route groups × every locale)", () => {
   test("discloses cookieless product analytics in Czech and English", async () => {
     const { html: cs } = await renderPath("/legal/privacy", { locale: "cs", session: anonymous });
     const { html: en } = await renderPath("/legal/privacy", { locale: "en", session: anonymous });
@@ -120,9 +119,62 @@ describe("server render smoke (all route groups × cs/en)", () => {
     }
   });
 
-  test("covers all 27 route cases across both locales", () => {
+  test("covers all 27 route cases across every locale", () => {
     expect(ROUTE_GROUPS.length).toBe(27);
-    expect(LOCALES).toEqual(["cs", "en"]);
+    expect(LOCALES).toEqual(["cs", "en", "pl", "sk", "uk", "vi"]);
+  });
+
+  test.each([
+    ["pl-PL,pl;q=0.9,en;q=0.8", "pl"],
+    ["sk-SK,sk;q=0.9,cs;q=0.8", "sk"],
+    ["uk-UA,uk;q=0.9,ru;q=0.8", "uk"],
+    ["vi-VN,vi;q=0.9,en-US;q=0.8", "vi"],
+    ["en;q=0.5, sk;q=0.9", "sk"],
+    ["de-DE,de;q=0.9", "cs"],
+  ] as const)("Accept-Language %s renders the %s UI", async (acceptLanguage, expected) => {
+    const rendered = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/sign-in",
+        today: "2026-11-29",
+        acceptLanguage,
+        session: anonymous,
+      }),
+    );
+    expect(rendered.locale).toBe(expected);
+    expect(rendered.html).toContain(`lang="${expected}"`);
+  });
+
+  test("a stored language preference wins over Accept-Language", async () => {
+    const cookie = encodeURIComponent(serializePrefs(defaultPrefs("uk")));
+    const rendered = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/sign-in",
+        today: "2026-11-29",
+        cookieHeader: `kb_prefs=${cookie}`,
+        acceptLanguage: "pl",
+        session: anonymous,
+      }),
+    );
+    expect(rendered.locale).toBe("uk");
+  });
+
+  test.each([
+    "/legal/terms",
+    "/legal/privacy",
+    "/about",
+    "/contact",
+    "/developers",
+    "/cli",
+    "/android",
+    "/sign-in",
+  ])("%s has its own visible text in every locale", async (path) => {
+    const texts = await Promise.all(
+      Arr.map(LOCALES, (locale) =>
+        renderPath(path, { locale, session: anonymous }).then(({ html }) => mainText(html)),
+      ),
+    );
+    for (const text of texts) expect(text).not.toBe("");
+    expect(new Set(texts).size).toBe(LOCALES.length);
   });
 
   for (const locale of LOCALES) {

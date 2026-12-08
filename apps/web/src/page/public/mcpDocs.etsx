@@ -29,6 +29,46 @@ const local = copy({
     signUpLink: "Sign up",
     guideLink: "Step-by-step setup and the local sandbox",
   },
+  pl: {
+    startTitle: "Pierwsze kroki",
+    free: "Kvitbit to darmowy projekt prywatny. Rejestracja jest samoobsługowa: nie ma pakietów cenowych, formularza sprzedażowego ani płatnego planu.",
+    signUp:
+      "Zarejestruj się, utwórz przestrzeń roboczą, a potem połącz z nią klienta MCP. Do REST API utwórz klucz API z ograniczonymi uprawnieniami w Ustawieniach przestrzeni roboczej → Klucze API i wysyłaj go w nagłówku Authorization: Bearer <klucz>.",
+    sandbox:
+      "Kvitbit nie udostępnia hostowanego API sandboxa do zapisu: klucze API i uprawnienia OAuth na hostowanej instancji zawsze działają na prawdziwej przestrzeni roboczej. Aby bezpiecznie przetestować agenta, uruchom lokalny sandbox w Dockerze i połącz klienta z tą instancją.",
+    signUpLink: "Zarejestruj się",
+    guideLink: "Konfiguracja krok po kroku i lokalny sandbox",
+  },
+  sk: {
+    startTitle: "Začíname",
+    free: "Kvitbit je bezplatný osobný projekt. Registrácia je samoobslužná: žiadne cenové tarify, žiadny predajný formulár ani platený plán.",
+    signUp:
+      "Zaregistrujte sa, vytvorte pracovný priestor a potom k nemu pripojte klienta MCP. Pre REST API vytvorte API kľúč s obmedzenými oprávneniami v Nastaveniach pracovného priestoru → API kľúče a posielajte ho v hlavičke Authorization: Bearer <kľúč>.",
+    sandbox:
+      "Kvitbit nemá hostované sandboxové API na zápis: API kľúče a oprávnenia OAuth na hostovanej inštancii vždy pracujú so skutočným pracovným priestorom. Agenta bezpečne vyskúšate v lokálnom sandboxe v Dockeri a klienta pripojíte k tejto inštancii.",
+    signUpLink: "Zaregistrovať sa",
+    guideLink: "Postup krok za krokom a lokálny sandbox",
+  },
+  uk: {
+    startTitle: "Початок роботи",
+    free: "Kvitbit — безкоштовний особистий проєкт. Реєстрація самостійна: немає тарифних планів, форми для звернення до відділу продажів чи платної підписки.",
+    signUp:
+      "Зареєструйтеся, створіть робочий простір і підключіть до нього MCP-клієнт. Для REST API створіть ключ API з обмеженими дозволами в розділі Налаштування робочого простору → Ключі API і надсилайте його в заголовку Authorization: Bearer <ключ>.",
+    sandbox:
+      "Kvitbit не має хостованого API пісочниці для запису: ключі API та дозволи OAuth на хостованому екземплярі завжди працюють із реальним робочим простором. Щоб безпечно випробувати агента, запустіть локальну пісочницю в Docker і підключіть клієнт до цього екземпляра.",
+    signUpLink: "Зареєструватися",
+    guideLink: "Покрокове налаштування та локальна пісочниця",
+  },
+  vi: {
+    startTitle: "Bắt đầu",
+    free: "Kvitbit là một dự án cá nhân miễn phí. Bạn tự đăng ký: không có bảng giá theo gói, biểu mẫu liên hệ bán hàng hay gói trả phí.",
+    signUp:
+      "Đăng ký, tạo không gian làm việc rồi kết nối ứng dụng khách MCP với không gian đó. Với REST API, hãy tạo khóa API với phạm vi giới hạn trong Cài đặt không gian làm việc → Khóa API và gửi khóa trong header Authorization: Bearer <khóa>.",
+    sandbox:
+      "Kvitbit không có API sandbox được lưu trữ cho thao tác ghi: khóa API và quyền OAuth trên bản triển khai được lưu trữ luôn tác động lên không gian làm việc thật. Để thử nghiệm agent an toàn, hãy chạy sandbox Docker cục bộ và kết nối ứng dụng khách với bản triển khai đó.",
+    signUpLink: "Đăng ký",
+    guideLink: "Hướng dẫn thiết lập từng bước và sandbox cục bộ",
+  },
 });
 
 const startCard = (locale: PageContext["locale"]): Markup => (

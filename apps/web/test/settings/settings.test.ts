@@ -23,7 +23,7 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { ViewModels } from "@kvitbit/ui-port";
+import { I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -125,10 +125,10 @@ const sampleWorkspace: WorkspaceDetail = {
 };
 
 describe("Settings page (Screens 18-21 & More hub)", () => {
-  test("initializes and renders every Settings section in cs and en", async () => {
+  test("initializes and renders every Settings section in every locale", async () => {
     const renders = await Promise.all(
       Arr.flatMap(Settings.SETTINGS_SECTIONS, (section) =>
-        Arr.map(["cs", "en"] as const, async (locale) => {
+        Arr.map(I18n.LOCALES, async (locale) => {
           const route: Settings.Route = { _tag: "Settings", ws: WS, section };
           const ctx = ctxFor({ route, locale });
           const { model } = Settings.init(route, ctx);

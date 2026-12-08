@@ -42,6 +42,7 @@ import {
 } from "../../app/google-auth";
 import { textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import { enrollWebPush } from "../../app/notifications";
 import {
   type MessageHandlers,
@@ -49,7 +50,7 @@ import {
   type PageReturn,
   RouteCases,
 } from "../../app/page";
-import type { Locale, Prefs, ThemeChoice } from "../../app/prefs";
+import { Locale, type Prefs, type ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { performPasskeyRegistration } from "../../app/webauthn";
@@ -243,7 +244,7 @@ export const Message = UiSchema.TaggedEnum({
   FailedPushEnroll: { failure: Failure },
   // Profile
   ChangedName: { value: Schema.String },
-  ChangedLocale: { locale: Schema.Literals(["cs", "en"]) },
+  ChangedLocale: { locale: Locale },
   ClickedSaveProfile: {},
   SavedProfile: {},
   FailedAction: { failure: Failure },
@@ -1763,14 +1764,9 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
             id="kb-account-language"
             label={t.t("account.profile.language")}
             value={ctx.prefs.locale}
-            options={[
-              { value: "cs", label: "Čeština" },
-              { value: "en", label: "English" },
-            ]}
+            options={localeOptions}
             onChange={(value) =>
-              value === "en" || value === "cs"
-                ? send(Message.ChangedLocale({ locale: value }))
-                : undefined
+              I18n.isLocale(value) ? send(Message.ChangedLocale({ locale: value })) : undefined
             }
           />
         </div>
