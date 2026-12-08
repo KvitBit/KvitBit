@@ -1,0 +1,626 @@
+/**
+ * Publishes the `Kvitbit Contraction Soak` commit status on a PR head: pending until every
+ * schema contraction prerequisite in the PR has served in production for 24 hours.
+ *
+ *   bun scripts/check-contraction-soak.ts --pr <number>
+ *   bun scripts/check-contraction-soak.ts --sweep
+ *
+ * The deploy-time preflight (infra/alchemy/src/release/contraction.ts) stays authoritative.
+ */
+import { parseArgs } from "node:util";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as BunServices from "@effect/platform-bun/BunServices";
+import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
+import * as Console from "effect/Console";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import {
+  contractionSourceRefs,
+  migrationRoot,
+} from "../infra/alchemy/src/release/migration-contracts";
+import { runCommand } from "./check-migration-compat";
+
+class SoakError extends Schema.TaggedError<SoakError, { readonly brand: unique symbol }>()(
+  "SoakError",
+  { message: Schema.String },
+) {}
+
+export const statusContext = "Kvitbit Contraction Soak";
+export const soakingLabel = "contraction:soaking";
+const productionEnvironment = "kvitbit-production-backend";
+const soakMillis = 24 * 60 * 60 * 1000;
+const descriptionLimit = 140;
+const migrationPath = /^packages\/db\/drizzle\/[^/]+\/migration\.sql$/;
+const fullSha = /^[0-9a-f]{40}$/;
+const usage = "Usage: bun scripts/check-contraction-soak.ts (--pr <number> | --sweep)";
+
+const fail = (message: string) => Effect.fail(SoakError.make({ message }));
+
+export interface CommandResult {
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number;
+}
+
+export interface GitHubRequest {
+  readonly method: "GET" | "POST" | "DELETE";
+  readonly path: string;
+  readonly body?: unknown;
+}
+
+export interface GitHubResponse {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+export interface SoakPorts {
+  readonly git: (args: readonly string[]) => Effect.Effect<CommandResult, SoakError>;
+  readonly github: (request: GitHubRequest) => Effect.Effect<GitHubResponse, SoakError>;
+}
+
+export interface RunContext {
+  readonly repository: string;
+  readonly targetUrl: string | undefined;
+}
+
+const PullRequest = Schema.Struct({
+  number: Schema.Finite,
+  state: Schema.String,
+  base: Schema.Struct({ sha: Schema.String, ref: Schema.String }),
+  head: Schema.Struct({
+    sha: Schema.String,
+    repo: Schema.NullOr(Schema.Struct({ full_name: Schema.String })),
+  }),
+  labels: Schema.Array(Schema.Struct({ name: Schema.String })),
+});
+export type PullRequest = typeof PullRequest.Type;
+
+const Deployment = Schema.Struct({ id: Schema.Finite, sha: Schema.String });
+export type Deployment = typeof Deployment.Type;
+
+const DeploymentStatus = Schema.Struct({
+  state: Schema.String,
+  created_at: Schema.String,
+  description: Schema.String.pipe(Schema.NullOr, Schema.optional),
+});
+export type DeploymentStatus = typeof DeploymentStatus.Type;
+
+const LabeledIssue = Schema.Struct({
+  number: Schema.Finite,
+  pull_request: Schema.optional(Schema.Unknown),
+});
+
+export interface Promotion {
+  readonly sha: string;
+  readonly promotedAt: number;
+}
+
+export type Prerequisite =
+  | { readonly kind: "unresolved"; readonly ref: string }
+  | { readonly kind: "unpromoted"; readonly ref: string; readonly sha: string }
+  | {
+      readonly kind: "promoted";
+      readonly ref: string;
+      readonly sha: string;
+      readonly promotedAt: number;
+    };
+
+export interface Decision {
+  readonly state: "success" | "pending" | "failure";
+  readonly description: string;
+  readonly soaking: boolean;
+}
+
+export type Mode = { readonly kind: "pr"; readonly number: number } | { readonly kind: "sweep" };
+
+export const migrationPaths = (diff: string) =>
+  Arr.filter(Str.split(diff, "\0"), (path) => migrationPath.test(path));
+
+export const formatInstant = (millis: number) =>
+  `${Str.slice(DateTime.formatIso(DateTime.makeUnsafe(millis)), 0, 16)}Z`;
+
+export const truncate = (text: string) =>
+  text.length <= descriptionLimit ? text : `${Str.slice(text, 0, descriptionLimit - 1)}…`;
+
+const short = (sha: string) => Str.slice(sha, 0, 7);
+
+const soaked = (prerequisite: Prerequisite, now: number) =>
+  prerequisite.kind === "promoted" && now - prerequisite.promotedAt >= soakMillis;
+
+const waitingFor = (prerequisite: Prerequisite) =>
+  prerequisite.kind === "promoted"
+    ? `Waiting for 24h soak of ${short(prerequisite.sha)} (eligible ${formatInstant(prerequisite.promotedAt + soakMillis)})`
+    : `Waiting for production deploy of ${short(prerequisite.kind === "unpromoted" ? prerequisite.sha : prerequisite.ref)}`;
+
+const elapsedFor = (prerequisite: Prerequisite) =>
+  prerequisite.kind === "promoted"
+    ? `${short(prerequisite.sha)} (since ${formatInstant(prerequisite.promotedAt)})`
+    : prerequisite.ref;
+
+export const decide = ({
+  prerequisites,
+  now,
+}: {
+  readonly prerequisites: readonly Prerequisite[];
+  readonly now: number;
+}): Decision => {
+  if (prerequisites.length === 0) {
+    return { state: "success", description: "No schema contractions", soaking: false };
+  }
+  const unresolved = Arr.filter(
+    prerequisites,
+    (prerequisite) => prerequisite.kind === "unresolved",
+  );
+  if (unresolved.length > 0) {
+    const refs = Arr.join(
+      Arr.map(unresolved, (prerequisite) => prerequisite.ref),
+      ", ",
+    );
+    return {
+      state: "failure",
+      description: truncate(`Unknown contraction prerequisite ${refs}`),
+      soaking: false,
+    };
+  }
+  const waiting = Arr.filter(prerequisites, (prerequisite) => !soaked(prerequisite, now));
+  if (waiting.length > 0) {
+    return {
+      state: "pending",
+      description: truncate(Arr.join(Arr.map(waiting, waitingFor), "; ")),
+      soaking: true,
+    };
+  }
+  return {
+    state: "success",
+    description: truncate(`Soak elapsed for ${Arr.join(Arr.map(prerequisites, elapsedFor), ", ")}`),
+    soaking: false,
+  };
+};
+
+// The deploy workflow records the serving source SHA as the success description. The
+// deployment ref is the workflow SHA, which differs from it for maintenance operations, so
+// a success status without a full SHA is not a promotion.
+export const promotionOf = (statuses: readonly DeploymentStatus[]): Promotion | undefined => {
+  const promotions = Arr.filter(
+    Arr.map(
+      Arr.filter(statuses, (status) => status.state === "success"),
+      (status) => ({
+        sha: Str.trim(status.description ?? ""),
+        promotedAt: Date.parse(status.created_at),
+      }),
+    ),
+    ({ sha, promotedAt }) => fullSha.test(sha) && Number.isFinite(promotedAt),
+  );
+  return Arr.sort(
+    promotions,
+    Order.mapInput(Order.Number, ({ promotedAt }: Promotion) => promotedAt),
+  )[0];
+};
+
+export const parseMode = (args: readonly string[]) =>
+  Effect.try({
+    try: () =>
+      parseArgs({
+        args: [...args],
+        options: { pr: { type: "string" }, sweep: { type: "boolean" } },
+      }).values,
+    catch: (error) => SoakError.make({ message: `${String(error)}\n${usage}` }),
+  }).pipe(
+    Effect.flatMap((values): Effect.Effect<Mode, SoakError> => {
+      if ((values.pr === undefined) === (values.sweep !== true)) return fail(usage);
+      if (values.sweep === true) return Effect.succeed({ kind: "sweep" });
+      const number = Number(values.pr);
+      return Number.isSafeInteger(number) && number > 0
+        ? Effect.succeed({ kind: "pr", number })
+        : fail(usage);
+    }),
+  );
+
+export const runUrl = ({
+  server,
+  repository,
+  runId,
+}: {
+  readonly server: string;
+  readonly repository: string;
+  readonly runId: Option.Option<string>;
+}) =>
+  Option.getOrUndefined(Option.map(runId, (id) => `${server}/${repository}/actions/runs/${id}`));
+
+const gitOutput = Effect.fn("ContractionSoak.gitOutput")(function* (
+  ports: SoakPorts,
+  args: readonly string[],
+) {
+  const result = yield* ports.git(args);
+  if (result.exitCode !== 0) {
+    return yield* fail(`git ${args[0]} failed: ${Str.trim(result.stderr)}`);
+  }
+  return result.stdout;
+});
+
+const expectStatus = (response: GitHubResponse, request: GitHubRequest, accepted: number[]) =>
+  Arr.contains(accepted, response.status)
+    ? Effect.succeed(response)
+    : fail(`GitHub ${request.method} ${request.path} returned ${response.status}`);
+
+const githubJson = Effect.fn("ContractionSoak.githubJson")(function* <S extends Schema.Top>(
+  ports: SoakPorts,
+  path: string,
+  schema: S & Schema.Decoder<unknown>,
+) {
+  const request: GitHubRequest = { method: "GET", path };
+  const response = yield* Effect.flatMap(ports.github(request), (result) =>
+    expectStatus(result, request, [200]),
+  );
+  return yield* Schema.decodeUnknownEffect(schema)(response.body).pipe(
+    Effect.mapError(() => SoakError.make({ message: `Unexpected GitHub response for ${path}` })),
+  );
+});
+
+const isAncestor = Effect.fn("ContractionSoak.isAncestor")(function* (
+  ports: SoakPorts,
+  ancestor: string,
+  descendant: string,
+) {
+  if (ancestor === descendant) return true;
+  // Exit 1 means not an ancestor; 128 means an unknown commit, which cannot contain it either.
+  const result = yield* ports.git(["merge-base", "--is-ancestor", ancestor, descendant]);
+  return result.exitCode === 0;
+});
+
+export interface ProductionHistory {
+  /** Newest first. */
+  readonly deployments: Effect.Effect<readonly Deployment[], SoakError>;
+  readonly promotion: (deployment: Deployment) => Effect.Effect<Promotion | undefined, SoakError>;
+}
+
+// Only the newest 100 deployments are read; when all of them serve the prerequisite, the soak
+// is measured from the oldest listed one, which can only delay it.
+export const makeProductionHistory = Effect.fn("ContractionSoak.history")(function* (
+  ports: SoakPorts,
+  repository: string,
+) {
+  const deployments = yield* Effect.cached(
+    githubJson(
+      ports,
+      `repos/${repository}/deployments?environment=${productionEnvironment}&per_page=100`,
+      Schema.Array(Deployment),
+    ),
+  );
+  const promotions = new Map<number, Promotion | undefined>();
+  const promotion = Effect.fn("ContractionSoak.promotion")(function* (deployment: Deployment) {
+    if (promotions.has(deployment.id)) return promotions.get(deployment.id);
+    const statuses = yield* githubJson(
+      ports,
+      `repos/${repository}/deployments/${deployment.id}/statuses?per_page=100`,
+      Schema.Array(DeploymentStatus),
+    );
+    const found = promotionOf(statuses);
+    promotions.set(deployment.id, found);
+    return found;
+  });
+  return { deployments, promotion } satisfies ProductionHistory;
+});
+
+// Walks promotions newest first. The soak starts at the oldest promotion of the unbroken run
+// that serves the prerequisite: a later promotion without it (a rollback) restarts the soak,
+// as the release ledger drops promotion times on rollback.
+const servingSince = Effect.fn("ContractionSoak.servingSince")(function* (
+  ports: SoakPorts,
+  history: ProductionHistory,
+  prerequisite: string,
+  now: number,
+) {
+  let since: number | undefined;
+  for (const deployment of yield* history.deployments) {
+    const promotion = yield* history.promotion(deployment);
+    if (promotion === undefined) continue;
+    if (!(yield* isAncestor(ports, prerequisite, promotion.sha))) break;
+    since = promotion.promotedAt;
+    if (now - since >= soakMillis) break;
+  }
+  return since;
+});
+
+interface ResolvedRef {
+  readonly ref: string;
+  readonly sha: string | undefined;
+}
+
+const resolveRef = Effect.fn("ContractionSoak.resolveRef")(function* (
+  ports: SoakPorts,
+  ref: string,
+) {
+  const resolved = yield* ports.git([
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${ref}^{commit}`,
+  ]);
+  const sha = resolved.exitCode === 0 ? Str.trim(resolved.stdout) : undefined;
+  return { ref, sha } satisfies ResolvedRef;
+});
+
+const classify = Effect.fn("ContractionSoak.classify")(function* (
+  ports: SoakPorts,
+  history: ProductionHistory,
+  { ref, sha }: ResolvedRef,
+  now: number,
+) {
+  if (sha === undefined) return { kind: "unresolved", ref } satisfies Prerequisite;
+  const promotedAt = yield* servingSince(ports, history, sha, now);
+  return promotedAt === undefined
+    ? ({ kind: "unpromoted", ref, sha } satisfies Prerequisite)
+    : ({ kind: "promoted", ref, sha, promotedAt } satisfies Prerequisite);
+});
+
+const contractionRefs = Effect.fn("ContractionSoak.contractionRefs")(function* (
+  ports: SoakPorts,
+  pr: PullRequest,
+) {
+  // Base and head may postdate the checkout; fetch both before diffing.
+  yield* gitOutput(ports, [
+    "fetch",
+    "--no-tags",
+    "--quiet",
+    "origin",
+    `refs/heads/${pr.base.ref}`,
+    `refs/pull/${pr.number}/head`,
+  ]);
+  const diff = yield* gitOutput(ports, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "--diff-filter=AM",
+    "-z",
+    `${pr.base.sha}...${pr.head.sha}`,
+    "--",
+    migrationRoot,
+  ]);
+  const refs = new Set<string>();
+  for (const path of migrationPaths(diff)) {
+    const sql = yield* gitOutput(ports, ["show", `${pr.head.sha}:${path}`]);
+    for (const ref of contractionSourceRefs(sql)) refs.add(ref);
+  }
+  return [...refs];
+});
+
+const addLabel = Effect.fn("ContractionSoak.addLabel")(function* (
+  ports: SoakPorts,
+  repository: string,
+  pr: PullRequest,
+) {
+  const add: GitHubRequest = {
+    method: "POST",
+    path: `repos/${repository}/issues/${pr.number}/labels`,
+    body: { labels: [soakingLabel] },
+  };
+  const added = yield* ports.github(add);
+  if (added.status !== 404 && added.status !== 422) {
+    return yield* expectStatus(added, add, [200]);
+  }
+  const create: GitHubRequest = {
+    method: "POST",
+    path: `repos/${repository}/labels`,
+    body: {
+      name: soakingLabel,
+      color: "fbca04",
+      description: "Schema contraction waiting for its 24h production soak",
+    },
+  };
+  // 422 here means another run created the label first.
+  yield* Effect.flatMap(ports.github(create), (result) => expectStatus(result, create, [201, 422]));
+  return yield* Effect.flatMap(ports.github(add), (result) => expectStatus(result, add, [200]));
+});
+
+const removeLabel = (ports: SoakPorts, repository: string, pr: PullRequest) => {
+  const request: GitHubRequest = {
+    method: "DELETE",
+    path: `repos/${repository}/issues/${pr.number}/labels/${encodeURIComponent(soakingLabel)}`,
+  };
+  return Effect.flatMap(ports.github(request), (result) =>
+    expectStatus(result, request, [200, 404]),
+  );
+};
+
+const CombinedStatus = Schema.Struct({
+  statuses: Schema.Array(
+    Schema.Struct({
+      context: Schema.String,
+      state: Schema.String,
+      description: Schema.String.pipe(Schema.NullOr, Schema.optional),
+    }),
+  ),
+});
+
+// GitHub caps statuses per SHA and context, and the sweep re-evaluates every 15 minutes.
+const statusUnchanged = Effect.fn("ContractionSoak.statusUnchanged")(function* (
+  ports: SoakPorts,
+  repository: string,
+  sha: string,
+  decision: Decision,
+) {
+  const combined = yield* githubJson(
+    ports,
+    `repos/${repository}/commits/${sha}/status?per_page=100`,
+    CombinedStatus,
+  );
+  return Arr.some(
+    combined.statuses,
+    (status) =>
+      status.context === statusContext &&
+      status.state === decision.state &&
+      status.description === decision.description,
+  );
+});
+
+const publish = Effect.fn("ContractionSoak.publish")(function* (
+  ports: SoakPorts,
+  context: RunContext,
+  pr: PullRequest,
+  decision: Decision,
+) {
+  const request: GitHubRequest = {
+    method: "POST",
+    path: `repos/${context.repository}/statuses/${pr.head.sha}`,
+    body: {
+      state: decision.state,
+      context: statusContext,
+      description: decision.description,
+      target_url: context.targetUrl ?? null,
+    },
+  };
+  if (!(yield* statusUnchanged(ports, context.repository, pr.head.sha, decision))) {
+    yield* Effect.flatMap(ports.github(request), (result) => expectStatus(result, request, [201]));
+  }
+  const labeled = Arr.some(pr.labels, (label) => label.name === soakingLabel);
+  if (decision.soaking && !labeled) yield* addLabel(ports, context.repository, pr);
+  if (!decision.soaking && labeled) yield* removeLabel(ports, context.repository, pr);
+});
+
+export const evaluatePullRequest = Effect.fn("ContractionSoak.evaluatePullRequest")(function* (
+  ports: SoakPorts,
+  context: RunContext,
+  history: ProductionHistory,
+  pr: PullRequest,
+) {
+  if (pr.state !== "open" || pr.head.repo?.full_name !== context.repository) {
+    yield* Console.log(`PR #${pr.number} is closed or from a fork; skipping`);
+    return;
+  }
+  const refs = yield* contractionRefs(ports, pr);
+  const resolved = yield* Effect.forEach(refs, (ref) => resolveRef(ports, ref), {
+    concurrency: 1,
+  });
+  // Different abbreviations of one commit are one prerequisite.
+  const unique = Arr.dedupeWith(resolved, (a, b) => a.sha !== undefined && a.sha === b.sha);
+  const now = yield* Clock.currentTimeMillis;
+  const prerequisites = yield* Effect.forEach(unique, (ref) => classify(ports, history, ref, now), {
+    concurrency: 1,
+  });
+  const decision = decide({ prerequisites, now });
+  yield* publish(ports, context, pr, decision);
+  yield* Console.log(`PR #${pr.number}: ${decision.state}: ${decision.description}`);
+  return decision;
+});
+
+const pullRequest = (ports: SoakPorts, repository: string, number: number) =>
+  githubJson(ports, `repos/${repository}/pulls/${number}`, PullRequest);
+
+const soakingPullRequests = Effect.fn("ContractionSoak.soakingPullRequests")(function* (
+  ports: SoakPorts,
+  repository: string,
+) {
+  const issues = yield* githubJson(
+    ports,
+    `repos/${repository}/issues?state=open&labels=${encodeURIComponent(soakingLabel)}&per_page=100`,
+    Schema.Array(LabeledIssue),
+  );
+  return Arr.map(
+    Arr.filter(issues, (issue) => issue.pull_request !== undefined),
+    (issue) => issue.number,
+  );
+});
+
+// Returns the number of PRs that could not be evaluated.
+export const run = Effect.fn("ContractionSoak.run")(function* (
+  ports: SoakPorts,
+  context: RunContext,
+  mode: Mode,
+) {
+  const history = yield* makeProductionHistory(ports, context.repository);
+  const numbers =
+    mode.kind === "pr" ? [mode.number] : yield* soakingPullRequests(ports, context.repository);
+  if (numbers.length === 0) yield* Console.log("No pull requests are soaking");
+  const failures = yield* Effect.forEach(
+    numbers,
+    (number) =>
+      pullRequest(ports, context.repository, number).pipe(
+        Effect.flatMap((pr) => evaluatePullRequest(ports, context, history, pr)),
+        Effect.as(0),
+        Effect.catch((error: SoakError) =>
+          Effect.as(Console.error(`PR #${number}: ${error.message}`), 1),
+        ),
+      ),
+    { concurrency: 1 },
+  );
+  return Arr.reduce(failures, 0, (total, failed) => total + failed);
+});
+
+const livePorts = Effect.gen(function* () {
+  const token = yield* Config.Redacted("GITHUB_TOKEN");
+  const api = yield* Config.String("GITHUB_API_URL").pipe(
+    Config.withDefault("https://api.github.com"),
+  );
+  const client = yield* HttpClient.HttpClient;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const decodeJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
+  const github = Effect.fn("ContractionSoak.github")(function* (request: GitHubRequest) {
+    const base = HttpClientRequest.make(request.method)(`${api}/${request.path}`).pipe(
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.setHeaders({
+        accept: "application/vnd.github+json",
+        "user-agent": "kvitbit-contraction-soak",
+        "x-github-api-version": "2022-11-28",
+      }),
+    );
+    const outgoing =
+      request.body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, request.body);
+    const failed = () =>
+      SoakError.make({ message: `GitHub ${request.method} ${request.path} failed` });
+    const response = yield* client
+      .execute(outgoing)
+      .pipe(Effect.timeout("30 seconds"), Effect.mapError(failed));
+    const text = yield* Effect.mapError(response.text, failed);
+    const body: unknown =
+      text === "" ? undefined : yield* Effect.mapError(decodeJson(text), failed);
+    return { status: response.status, body } satisfies GitHubResponse;
+  });
+  const git = (args: readonly string[]) =>
+    runCommand("git", [...args]).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.mapError(() => SoakError.make({ message: `Could not run git ${args[0]}` })),
+    );
+  return { git, github } satisfies SoakPorts;
+});
+
+const liveContext = Effect.gen(function* () {
+  const repository = yield* Config.String("GITHUB_REPOSITORY");
+  const server = yield* Config.String("GITHUB_SERVER_URL").pipe(
+    Config.withDefault("https://github.com"),
+  );
+  const runId = yield* Config.option(Config.String("GITHUB_RUN_ID"));
+  return { repository, targetUrl: runUrl({ server, repository, runId }) } satisfies RunContext;
+});
+
+const main = Effect.fn("ContractionSoak.main")(function* (args: readonly string[]) {
+  const mode = yield* parseMode(args);
+  const ports = yield* livePorts;
+  const context = yield* liveContext;
+  const failed = yield* run(ports, context, mode);
+  return failed > 0 ? 1 : 0;
+});
+
+if (import.meta.main) {
+  main(Bun.argv.slice(2)).pipe(
+    Effect.catch((error) => Effect.as(Console.error(String(error.message)), 2)),
+    Effect.tap((exitCode) =>
+      Effect.sync(() => {
+        process.exitCode = exitCode;
+      }),
+    ),
+    Effect.provide([BunServices.layer, FetchHttpClient.layer]),
+    BunRuntime.runMain,
+  );
+}

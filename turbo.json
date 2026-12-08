@@ -500,6 +500,8 @@
         "scripts/check-ts-directives.test.ts",
         "scripts/crapload-config.test.ts",
         "scripts/check-migration-compat*.ts",
+        "scripts/check-contraction-soak*.ts",
+        "infra/alchemy/src/release/migration-contracts.ts",
         "scripts/check-openapi-compat*.ts",
         "scripts/check-schema-backcompat.ts",
         "packages/api-contract/src/**",
