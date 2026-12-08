@@ -20,6 +20,7 @@ import {
   type CliCommandSpec,
   type CliFlagSpec,
   type CliGroupSpec,
+  cliExitCodeHttp,
   cliSynopsis,
   cliTakesFlag,
 } from "../../cliSpec";
@@ -112,7 +113,7 @@ export const cliDoc: DocPage = {
     "Install the kvitbit command from npm or Homebrew and manage contacts, documents, and expenses from the terminal, with JSON output and structured exit codes.",
   blocks: [
     p(
-      `The ${c(CLI_BINARY)} command calls the [Kvitbit REST API](/docs/api) with a workspace API key. Use it in shell scripts, CI jobs, or for quick work in a terminal. It lists and creates contacts, documents, and expenses, issues invoices, and looks up Czech companies in ARES.`,
+      `The ${c(CLI_BINARY)} command calls the [Kvitbit REST API](/docs/api) with a workspace API key. Use it in shell scripts, CI jobs, or for quick work in a terminal. It lists and creates contacts, documents, and expenses, issues invoices, and looks up Czech companies in ARES. Like the rest of Kvitbit, it is free.`,
     ),
     section("Install", [
       p(
@@ -152,7 +153,7 @@ export const cliDoc: DocPage = {
           ]),
         ),
         p(
-          `Every request carries the API key, so the base URL must use ${c("https://")}. Plain ${c("http://")} works only for this machine, such as ${c("http://localhost:8080")} for the [local sandbox](/developers#local-sandbox).`,
+          `Change the base URL for a self-hosted server or a local sandbox. Every request carries the API key, so the base URL must use ${c("https://")}. Plain ${c("http://")} works only for this machine, such as ${c("http://localhost:8080")} for the [local sandbox](/developers#local-sandbox).`,
         ),
       ]),
       section("Global flags", [
@@ -175,12 +176,12 @@ export const cliDoc: DocPage = {
           `${flagLabel(input)} takes the request body in the API's JSON format, inline or as ${c("@path/to/file.json")}. The CLI checks it against the API schema before sending anything, and rejects fields the API does not know. Contact field flags such as ${c("--name")} or ${c("--city")} override the same fields from ${c("--input")}.`,
         ),
         p(
-          `${c("documents issue <id>")} issues a draft. Without an id, ${c("--input")} takes a new document, the same JSON as ${c("documents create")}, and issues it in one step. Pass ${c('{"input": <document>, "send": {...}}')} to email it as well.`,
+          `${c("documents issue <id>")} issues a draft and assigns its document number; ${c('--input {"send": {...}}')} emails it as well. Without an id, ${c("--input")} takes a new document, the same JSON as ${c("documents create")}, and issues it in one step. Pass ${c('{"input": <document>, "send": {...}}')} to email it as well.`,
         ),
       ]),
       section("Revisions", [
         p(
-          `Updates, deletes, and issuing a draft need ${flagLabel(ifMatch)} with the record's current ${c("revision")}, which the matching ${c("get")} command prints. If someone changed the record since you read it, the write fails with exit code ${c(String(CLI_EXIT_CODE.notFound))} and nothing is overwritten. These commands take it: ${commandList(ifMatch)}.`,
+          `Updates, deletes, and issuing a draft need ${flagLabel(ifMatch)} with the record's current ${c("revision")}, which the matching ${c("get")} command prints. If someone changed the record since you read it, the write fails with exit code ${c(String(CLI_EXIT_CODE.notFound))}, the message names the new revision, and nothing is overwritten. These commands take it: ${commandList(ifMatch)}.`,
         ),
       ]),
       section("Retries", [
@@ -207,7 +208,7 @@ export const cliDoc: DocPage = {
       p("The exit code tells a script what failed:"),
       table(
         ["Code", "Meaning", "HTTP status"],
-        Arr.map(CLI_EXIT_CODES, (row) => [c(String(row.code)), row.meaning, row.http]),
+        Arr.map(CLI_EXIT_CODES, (row) => [c(String(row.code)), row.meaning, cliExitCodeHttp(row)]),
       ),
     ]),
     section("Examples", [

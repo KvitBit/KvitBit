@@ -7,6 +7,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
+import * as Str from "effect/String";
 import { ContactRole } from "./groups/records";
 
 export const CLI_BINARY = "kvitbit";
@@ -365,8 +366,8 @@ export interface CliExitCodeSpec {
   readonly statuses: ReadonlyArray<number>;
   /** Unlisted statuses in this class map here too. */
   readonly statusClass: Option.Option<"4xx" | "5xx">;
-  /** Wording for the HTTP column in docs. */
-  readonly http: string;
+  /** What else leads here, beyond HTTP statuses, such as `no response`. */
+  readonly otherwise: Option.Option<string>;
 }
 
 export const CLI_EXIT_CODES: ReadonlyArray<CliExitCodeSpec> = [
@@ -375,42 +376,42 @@ export const CLI_EXIT_CODES: ReadonlyArray<CliExitCodeSpec> = [
     meaning: "Success",
     statuses: [],
     statusClass: Option.none(),
-    http: "2xx",
+    otherwise: Option.some("2xx"),
   },
   {
     code: CLI_EXIT_CODE.internal,
     meaning: "Unexpected error, such as a response the CLI does not understand",
     statuses: [],
     statusClass: Option.none(),
-    http: "Any other",
+    otherwise: Option.some("any other"),
   },
   {
     code: CLI_EXIT_CODE.usage,
     meaning: "Bad usage, invalid input, or a missing API key or workspace",
     statuses: [],
     statusClass: Option.some("4xx"),
-    http: "Other 4xx, or no request sent",
+    otherwise: Option.some("no request sent"),
   },
   {
     code: CLI_EXIT_CODE.auth,
     meaning: "Authentication or permission failure",
     statuses: [401, 403],
     statusClass: Option.none(),
-    http: "401, 403",
+    otherwise: Option.none(),
   },
   {
     code: CLI_EXIT_CODE.notFound,
     meaning: "Not found, conflict, or a changed revision",
     statuses: [404, 409, 412, 428],
     statusClass: Option.none(),
-    http: "404, 409, 412, 428",
+    otherwise: Option.none(),
   },
   {
     code: CLI_EXIT_CODE.unavailable,
     meaning: "Rate limited, server error, or network failure",
     statuses: [429],
     statusClass: Option.some("5xx"),
-    http: "429, 5xx, or no response",
+    otherwise: Option.some("no response"),
   },
 ];
 
@@ -432,6 +433,26 @@ export const cliExitCodeForStatus = (status: number): CliExitCode => {
       onSome: (entry) => entry.code,
     },
   );
+};
+
+const listedClasses = Arr.getSomes(
+  Arr.flatMap(CLI_EXIT_CODES, (entry) => Arr.map(entry.statuses, statusClassOf)),
+);
+
+/** The HTTP column of the exit code table: listed statuses, the status class, then the rest. */
+export const cliExitCodeHttp = (entry: CliExitCodeSpec): string => {
+  const classText = Option.map(entry.statusClass, (statusClass) =>
+    Arr.contains(listedClasses, statusClass) ? `other ${statusClass}` : statusClass,
+  );
+  const parts = [...Arr.map(entry.statuses, String), ...Option.toArray(classText)];
+  const joined = Arr.join(
+    Option.match(entry.otherwise, {
+      onNone: () => parts,
+      onSome: (rest) => (parts.length === 0 ? [rest] : [...parts, `or ${rest}`]),
+    }),
+    ", ",
+  );
+  return Str.capitalize(joined);
 };
 
 /** With `--json`, a failure prints `{"error": {...}}` with these fields on stderr. */

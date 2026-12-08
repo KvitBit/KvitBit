@@ -4,7 +4,7 @@
 
 Install the kvitbit command from npm or Homebrew and manage contacts, documents, and expenses from the terminal, with JSON output and structured exit codes. The guide is also at https://kvitbit.com/docs/cli.
 
-The `kvitbit` command calls the [Kvitbit REST API](https://kvitbit.com/docs/api) with a workspace API key. Use it in shell scripts, CI jobs, or for quick work in a terminal. It lists and creates contacts, documents, and expenses, issues invoices, and looks up Czech companies in ARES.
+The `kvitbit` command calls the [Kvitbit REST API](https://kvitbit.com/docs/api) with a workspace API key. Use it in shell scripts, CI jobs, or for quick work in a terminal. It lists and creates contacts, documents, and expenses, issues invoices, and looks up Czech companies in ARES. Like the rest of Kvitbit, it is free.
 
 ## Install
 
@@ -38,7 +38,7 @@ Each setting is read from, in order, its flag, its environment variable, the con
 | Workspace UUID | `--workspace <uuid>` | `KVITBIT_WORKSPACE_ID` | None |
 | Server origin | `--base-url <url>` | `KVITBIT_BASE_URL` | `https://kvitbit.com` |
 
-Every request carries the API key, so the base URL must use `https://`. Plain `http://` works only for this machine, such as `http://localhost:8080` for the [local sandbox](https://kvitbit.com/developers#local-sandbox).
+Change the base URL for a self-hosted server or a local sandbox. Every request carries the API key, so the base URL must use `https://`. Plain `http://` works only for this machine, such as `http://localhost:8080` for the [local sandbox](https://kvitbit.com/developers#local-sandbox).
 
 ### Global flags
 
@@ -220,11 +220,11 @@ kvitbit expenses delete <id> --if-match <revision>
 
 `--input <json|@file>` takes the request body in the API's JSON format, inline or as `@path/to/file.json`. The CLI checks it against the API schema before sending anything, and rejects fields the API does not know. Contact field flags such as `--name` or `--city` override the same fields from `--input`.
 
-`documents issue <id>` issues a draft. Without an id, `--input` takes a new document, the same JSON as `documents create`, and issues it in one step. Pass `{"input": <document>, "send": {...}}` to email it as well.
+`documents issue <id>` issues a draft and assigns its document number; `--input {"send": {...}}` emails it as well. Without an id, `--input` takes a new document, the same JSON as `documents create`, and issues it in one step. Pass `{"input": <document>, "send": {...}}` to email it as well.
 
 ### Revisions
 
-Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4` and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`.
+Updates, deletes, and issuing a draft need `--if-match <revision>` with the record's current `revision`, which the matching `get` command prints. If someone changed the record since you read it, the write fails with exit code `4`, the message names the new revision, and nothing is overwritten. These commands take it: `kvitbit contacts update`, `kvitbit documents issue`, `kvitbit expenses update`, `kvitbit expenses delete`.
 
 ### Retries
 
