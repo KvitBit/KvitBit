@@ -114,7 +114,10 @@ export const decorateExport = Effect.fn("MobilePwa.decorate")(function* ({
   }
   // Every static artifact, lazy chunks included: a page booted from this shell must be able to
   // load any of them after the next deployment removed them from the server.
-  const precache = Arr.filter(Rec.keys(integrity), (url) => url !== `${APP_BASE}index.html`);
+  const precache = Arr.filter(
+    Rec.keys(integrity),
+    (url) => url !== `${APP_BASE}index.html` && !Str.endsWith(".map")(url),
+  );
   yield* fs.writeFileString(
     path.join(dist, "sw.js"),
     serviceWorkerSource({ version: exportVersion(shell), precache, integrity }),

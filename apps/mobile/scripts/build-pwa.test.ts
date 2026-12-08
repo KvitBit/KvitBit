@@ -13,7 +13,7 @@ import appJson from "../app.json" with { type: "json" };
 import { decorateExport, exportVersion, pwaEntryFiles } from "./build-pwa";
 import { assetUrls, injectPwaHead, staticAssetUrls, urlsOutsideBase } from "./pwa/html";
 import { appleTouchIcon, pwaIcons, pwaManifest, pwaThemeColors } from "./pwa/manifest";
-import { CACHE_PREFIX, serviceWorkerSource } from "./pwa/service-worker";
+import { CACHE_PREFIX, STATE_CACHE, serviceWorkerSource } from "./pwa/service-worker";
 import { BOOT_SPLASH_ID, bootSplashMarkup, bootSplashStyle, injectBootSplash } from "./pwa/splash";
 
 const { fs, path } = Effect.runSync(
@@ -236,7 +236,28 @@ describe("worker registration script", () => {
   );
 
   /** Runs the inline registration script against a stand-in page. */
-  const bootPage = (page: { controlled: boolean; splash: boolean; readyState: string }) => {
+  /** sessionStorage shared by the documents of one tab; `blocked` throws like a locked-down browser. */
+  const tabSession = (blocked = false) => {
+    const items = new Map<string, string>();
+    const guard = () => {
+      if (blocked) throw new DOMException("blocked", "SecurityError");
+    };
+    return {
+      getItem: (key: string) => {
+        guard();
+        return items.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        guard();
+        items.set(key, value);
+      },
+    };
+  };
+
+  const bootPage = (
+    page: { controlled: boolean; splash: boolean; readyState: string },
+    session = tabSession(),
+  ) => {
     const listeners = new Map<string, () => void>();
     const registrations: unknown[] = [];
     const counts = { reloads: 0, updates: 0 };
@@ -275,10 +296,11 @@ describe("worker registration script", () => {
         counts.reloads += 1;
       },
     };
-    new Function("navigator", "location", "document", "addEventListener", script)(
+    new Function("navigator", "location", "document", "sessionStorage", "addEventListener", script)(
       navigator,
       location,
       document,
+      session,
       (type: string, listener: () => void) => listeners.set(`window:${type}`, listener),
     );
     const fire = (key: string) => listeners.get(key)?.();
@@ -318,6 +340,21 @@ describe("worker registration script", () => {
     const firstVisit = bootPage({ controlled: false, splash: true, readyState: "interactive" });
     firstVisit.fire("sw:controllerchange");
     expect(firstVisit.counts.reloads).toBe(0);
+  });
+
+  test("caps takeover reloads across the documents of a tab", () => {
+    const booting = { controlled: true, splash: true, readyState: "interactive" };
+    const session = tabSession();
+    const first = bootPage(booting, session);
+    first.fire("sw:controllerchange");
+    expect(first.counts.reloads).toBe(1);
+    const reloaded = bootPage(booting, session);
+    reloaded.fire("sw:controllerchange");
+    expect(reloaded.counts.reloads).toBe(0);
+
+    const locked = bootPage(booting, tabSession(true));
+    locked.fire("sw:controllerchange");
+    expect(locked.counts.reloads).toBe(0);
   });
 });
 
@@ -414,13 +451,26 @@ describe("service worker", () => {
       return Promise.resolve(current(pathname, request));
     };
     const entries = (name: string) => [...(storage.get(name)?.keys() ?? [])];
+    const versionedCaches = () =>
+      EffectArray.filter([...storage.keys()], EffectString.startsWith(CACHE_PREFIX));
     const setOnline = (value: boolean) => {
       online = value;
     };
     const deploy = (next: Server) => {
       current = next;
     };
-    return { caches, deploy, entries, fetch, network, requests, setOnline, storage, WorkerRequest };
+    return {
+      caches,
+      deploy,
+      entries,
+      versionedCaches,
+      fetch,
+      network,
+      requests,
+      setOnline,
+      storage,
+      WorkerRequest,
+    };
   };
 
   type Origin = ReturnType<typeof makeOrigin>;
@@ -635,7 +685,7 @@ describe("service worker", () => {
 
     await v2.activate();
     expect(v2.lifecycle.claimed).toBe(true);
-    expect([...origin.storage.keys()]).toEqual([`${CACHE_PREFIX}v1`, `${CACHE_PREFIX}v2`]);
+    expect(origin.versionedCaches()).toEqual([`${CACHE_PREFIX}v1`, `${CACHE_PREFIX}v2`]);
     // The claimed v1 page still gets v1's bundle; v1's shell is never served again.
     origin.network.length = 0;
     expect(await v2.dispatch(`${ORIGIN}${bundleOf("v1")}`)).toBe("bundle v1");
@@ -648,7 +698,7 @@ describe("service worker", () => {
     const v3 = loadWorker(origin, workerSource("v3"));
     await v3.install();
     await v3.activate();
-    expect([...origin.storage.keys()]).toEqual([`${CACHE_PREFIX}v2`, `${CACHE_PREFIX}v3`]);
+    expect(origin.versionedCaches()).toEqual([`${CACHE_PREFIX}v2`, `${CACHE_PREFIX}v3`]);
     expect(await v3.navigate("/app/w/acme")).toBe("shell v3");
     expect(await v3.dispatch(`${ORIGIN}${bundleOf("v2")}`)).toBe("bundle v2");
     expect(await v3.dispatch(`${ORIGIN}${bundleOf("v1")}`)).toBe("missing");
@@ -676,20 +726,51 @@ describe("service worker", () => {
     expect(await retry.navigate("/app/")).toBe("shell v2");
   });
 
-  test("drops caches left by the network-first worker", async () => {
+  test("keeps the active cache when a failed install is followed by the next version", async () => {
+    const origin = makeOrigin(deployment("v1"));
+    const v1 = loadWorker(origin, workerSource("v1"));
+    await v1.install();
+    await v1.activate();
+
+    origin.deploy(deployment("v2"));
+    origin.setOnline(false);
+    await expect(loadWorker(origin, workerSource("v2")).install()).rejects.toThrow("offline");
+    origin.setOnline(true);
+    expect(origin.versionedCaches()).toEqual([`${CACHE_PREFIX}v1`, `${CACHE_PREFIX}v2`]);
+
+    origin.deploy(deployment("v3"));
+    const v3 = loadWorker(origin, workerSource("v3"));
+    await v3.install();
+    await v3.activate();
+    expect(origin.versionedCaches()).toEqual([`${CACHE_PREFIX}v1`, `${CACHE_PREFIX}v3`]);
+    expect(await v3.dispatch(`${ORIGIN}${bundleOf("v1")}`)).toBe("bundle v1");
+  });
+
+  test("keeps the replaced cache across a rollback", async () => {
+    const origin = makeOrigin(deployment("v1"));
+    for (const version of ["v1", "v2", "v1"]) {
+      origin.deploy(deployment(version));
+      const worker = loadWorker(origin, workerSource(version));
+      await worker.install();
+      await worker.activate();
+    }
+    expect(origin.versionedCaches()).toEqual([`${CACHE_PREFIX}v1`, `${CACHE_PREFIX}v2`]);
+    const v1 = loadWorker(origin, workerSource("v1"));
+    expect(await v1.navigate("/app/")).toBe("shell v1");
+    expect(await v1.dispatch(`${ORIGIN}${bundleOf("v2")}`)).toBe("bundle v2");
+  });
+
+  test("never serves from and drops the pre-SRI legacy caches", async () => {
     const origin = makeOrigin(deployment("v2"));
-    await origin.caches.open("kvitbit-app-0123456789ab");
-    await origin.caches.open(`${CACHE_PREFIX}v0`);
-    await origin.caches.open(`${CACHE_PREFIX}v1`);
+    const legacy = await origin.caches.open("kvitbit-app-0123456789ab");
+    await legacy.put(bundleOf("v1"), new Response("unverified legacy bundle"));
     await origin.caches.open("other-app");
     const v2 = loadWorker(origin, workerSource("v2"));
     await v2.install();
+    expect(await v2.dispatch(`${ORIGIN}${bundleOf("v1")}`)).toBe("missing");
+
     await v2.activate();
-    expect([...origin.storage.keys()]).toEqual([
-      `${CACHE_PREFIX}v1`,
-      "other-app",
-      `${CACHE_PREFIX}v2`,
-    ]);
+    expect([...origin.storage.keys()]).toEqual(["other-app", `${CACHE_PREFIX}v2`, STATE_CACHE]);
   });
 });
 
@@ -744,6 +825,16 @@ describe("decorateExport", () => {
     const worker = await Bun.file(join(dist, "sw.js")).text();
     expect(worker).toContain(
       'const PRECACHE = ["/app/_expo/static/js/web/__common-ef16.js","/app/_expo/static/js/web/index-fc40.js","/app/_expo/static/js/web/lazy-0a1b.js"];',
+    );
+  });
+
+  test("leaves source maps out of the precache", async () => {
+    await Bun.write(join(dist, "_expo/static/js/web/index-fc40.js.map"), "{}");
+    await decorate(brandWebAssets);
+    const worker = await Bun.file(join(dist, "sw.js")).text();
+    expect(worker).toContain('"/app/_expo/static/js/web/index-fc40.js.map":"sha256-');
+    expect(worker).toContain(
+      'const PRECACHE = ["/app/_expo/static/js/web/__common-ef16.js","/app/_expo/static/js/web/index-fc40.js"];',
     );
   });
 

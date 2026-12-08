@@ -21,16 +21,32 @@ const DEFAULT_VIEWPORT =
  * returning to the app check for a new worker. A page that booted under an older worker
  * reloads once if a newer one takes control before the app mounts (the splash is still in
  * `#root`), so a stale cached shell never outlives the launch that found the update.
+ * A sessionStorage timestamp caps those reloads across documents.
  */
 const APP_PATH_NO_SLASH = EffectString.slice(0, -1)(APP_BASE);
+const RELOAD_KEY = "kvitbit-sw-reload";
+const RELOAD_GAP_MS = 60_000;
 const serviceWorkerRegistration = `<script>
 if ("serviceWorker" in navigator && (location.pathname === ${jsonLiteral(APP_PATH_NO_SLASH)} || location.pathname.startsWith(${jsonLiteral(APP_BASE)}))) {
   const workers = navigator.serviceWorker;
   const bootedUnderWorker = workers.controller !== null;
   let reloading = false;
+  // At most one takeover reload per tab per minute, so workers that alternate (e.g. replicas
+  // serving different sw.js bytes) cannot loop. Without sessionStorage there is no reload.
+  const reloadAllowed = () => {
+    try {
+      const last = Number(sessionStorage.getItem(${jsonLiteral(RELOAD_KEY)}));
+      if (Date.now() - last < ${RELOAD_GAP_MS}) return false;
+      sessionStorage.setItem(${jsonLiteral(RELOAD_KEY)}, String(Date.now()));
+      return true;
+    } catch {
+      return false;
+    }
+  };
   workers.addEventListener("controllerchange", () => {
     if (!bootedUnderWorker || reloading) return;
     if (document.readyState !== "loading" && document.getElementById(${jsonLiteral(BOOT_SPLASH_ID)}) === null) return;
+    if (!reloadAllowed()) return;
     reloading = true;
     location.reload();
   });
