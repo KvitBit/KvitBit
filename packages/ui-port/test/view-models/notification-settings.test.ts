@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WebhookView } from "@kvitbit/api-contract";
-import { WebhookId } from "@kvitbit/domain/contract";
+import { LOCALES, WebhookId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { translate } from "../../src/i18n";
@@ -67,9 +67,9 @@ describe("digest", () => {
     ).toBe(true);
   });
 
-  test("labels translate in both locales", () => {
+  test("labels translate in every locale", () => {
     for (const mode of DIGEST_MODES)
-      for (const locale of ["cs", "en"] as const)
+      for (const locale of LOCALES)
         expect(translate(locale, digestModeLabel(mode))).not.toContain("account.");
   });
 });

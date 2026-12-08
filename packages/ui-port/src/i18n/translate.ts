@@ -1,3 +1,4 @@
+import { byLocale, type Localized } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
@@ -16,13 +17,48 @@ export type ParamsArg<K extends MessageKey> = [ParamNames<EnCatalog[K]>] extends
   ? []
   : [params: MessageParams<K>];
 
-/** CLDR rules for the two UI locales, used where `Intl.PluralRules` is missing (older Hermes). */
-const fallbackPlural = (locale: Locale, n: number): Intl.LDMLPluralRule => {
-  if (!Number.isInteger(n)) return locale === "cs" ? "many" : "other";
+type PluralRule = (n: number) => Intl.LDMLPluralRule;
+
+const inRange = (value: number, min: number, max: number): boolean => value >= min && value <= max;
+
+/** 2-4, 22-24, 32-34... but not 12-14 (Polish and Ukrainian `few`). */
+const slavicFew = (n: number): boolean => inRange(n % 10, 2, 4) && !inRange(n % 100, 12, 14);
+
+const czechSlovak: PluralRule = (n) => {
+  if (!Number.isInteger(n)) return "many";
   if (n === 1) return "one";
-  if (locale === "cs" && n >= 2 && n <= 4) return "few";
-  return "other";
+  return inRange(n, 2, 4) ? "few" : "other";
 };
+
+const english: PluralRule = (n) => (n === 1 ? "one" : "other");
+
+const polish: PluralRule = (n) => {
+  if (!Number.isInteger(n)) return "other";
+  if (n === 1) return "one";
+  return slavicFew(n) ? "few" : "many";
+};
+
+const ukrainian: PluralRule = (n) => {
+  if (!Number.isInteger(n)) return "other";
+  if (n % 10 === 1 && n % 100 !== 11) return "one";
+  return slavicFew(n) ? "few" : "many";
+};
+
+/**
+ * CLDR cardinal rules for non-negative counts, used where `Intl.PluralRules` is missing (older
+ * Hermes). Tests check each against Intl.
+ */
+const FALLBACK_RULES: Localized<PluralRule> = {
+  cs: czechSlovak,
+  en: english,
+  pl: polish,
+  sk: czechSlovak,
+  uk: ukrainian,
+  vi: () => "other",
+};
+
+const fallbackPlural = (locale: Locale, n: number): Intl.LDMLPluralRule =>
+  byLocale(locale, FALLBACK_RULES)(n);
 
 const pluralRules = new Map<Locale, Intl.PluralRules | null>();
 
@@ -41,7 +77,7 @@ const PARAM_FRACTION_DIGITS = 3;
 const shown = (n: number): number =>
   Number.isFinite(n) ? Number(roundedDecimal(n, 0, PARAM_FRACTION_DIGITS)) : n;
 
-/** Plural category of `count` in `locale` (cs: one, few, many, other; en: one, other). */
+/** Plural category of `count` in `locale`; one of `PLURAL_SLOTS[locale]`. */
 export const pluralCategory: {
   (count: number): (locale: Locale) => Intl.LDMLPluralRule;
   (locale: Locale, count: number): Intl.LDMLPluralRule;

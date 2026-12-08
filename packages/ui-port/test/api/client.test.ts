@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ContactId, WorkspaceId } from "@kvitbit/domain/contract";
+import { ContactId, LOCALES, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -310,10 +310,19 @@ describe("client configuration", () => {
     let locale = "cs";
     const mock = mockFetch(() => json({ status: 200, body: { items: [], nextCursor: null } }));
     const config: KvitbitApiConfig = { ...cookieConfig, acceptLanguage: () => locale };
-    await run(search, mock.fetch, config);
-    locale = "en";
-    await run(search, mock.fetch, config);
-    expect(Arr.map(mock.calls, (c) => c.headers.get("accept-language"))).toEqual(["cs", "en"]);
+    // Sequential on purpose: each request must read the locale set just before it.
+    await Effect.runPromise(
+      Effect.forEach(
+        LOCALES,
+        (next) =>
+          Effect.promise(() => {
+            locale = next;
+            return run(search, mock.fetch, config);
+          }),
+        { concurrency: 1, discard: true },
+      ),
+    );
+    expect(Arr.map(mock.calls, (c) => c.headers.get("accept-language"))).toEqual([...LOCALES]);
   });
 
   test("cookie mode keeps the adapter's RequestInit options", async () => {

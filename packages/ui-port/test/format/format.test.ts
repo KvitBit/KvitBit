@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { LOCALES, type Localized } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
@@ -110,6 +112,27 @@ describe("numbers, quantities, percent", () => {
     expect(formatPercent("cs", "12.5")).toBe(`12,5${NBSP}%`);
     expect(formatPercent("12.5")("cs")).toBe(`12,5${NBSP}%`);
   });
+
+  test("percent spacing for every locale, data-first and data-last", () => {
+    const expected: Localized<string> = {
+      cs: `12,5${NBSP}%`,
+      en: "12.5%",
+      pl: "12,5%",
+      sk: `12,5${NBSP}%`,
+      uk: `12,5${NBSP}%`,
+      vi: "12,5%",
+    };
+    for (const locale of LOCALES) {
+      expect(formatPercent(locale, "12.5")).toBe(expected[locale]);
+      expect(formatPercent("12.5")(locale)).toBe(expected[locale]);
+      expect(formatPercent("12.5", { maxFractionDigits: 0 })(locale)).toBe(
+        Str.replace("12,5", "13")(Str.replace("12.5", "13")(expected[locale])),
+      );
+      expect(formatVatRate(locale, 21)).toBe(
+        Str.replace("12,5", "21")(Str.replace("12.5", "21")(expected[locale])),
+      );
+    }
+  });
 });
 
 describe("dates", () => {
@@ -155,6 +178,70 @@ describe("dates", () => {
     expect(formatDateRange("en", "2026-10-01", "2026-11-23")).toBe("1 Oct – 23 Nov 2026");
     expect(formatDateRange("en", "2025-12-01", "2026-01-31")).toBe("1 Dec 2025 – 31 Jan 2026");
     expect(formatDateRange("en", "2026-11-23", "2026-11-23")).toBe("23 Nov 2026");
+  });
+
+  test("default dates, times and ranges for every locale", () => {
+    const expected: Localized<ReadonlyArray<string>> = {
+      cs: [
+        "23. 11. 2026",
+        "23. 11. 2026 14:05",
+        "1.–30. 11. 2026",
+        "1. 10. – 23. 11. 2026",
+        "1. 12. 2025 – 31. 1. 2026",
+      ],
+      en: [
+        "23 Nov 2026",
+        "23 Nov 2026, 14:05",
+        "1–30 Nov 2026",
+        "1 Oct – 23 Nov 2026",
+        "1 Dec 2025 – 31 Jan 2026",
+      ],
+      pl: [
+        "23.11.2026",
+        "23.11.2026, 14:05",
+        "1–30.11.2026",
+        "1.10 – 23.11.2026",
+        "1.12.2025 – 31.01.2026",
+      ],
+      sk: [
+        "23. 11. 2026",
+        "23. 11. 2026 14:05",
+        "1.–30. 11. 2026",
+        "1. 10. – 23. 11. 2026",
+        "1. 12. 2025 – 31. 1. 2026",
+      ],
+      uk: [
+        "23.11.2026",
+        "23.11.2026, 14:05",
+        "1–30.11.2026",
+        "01.10 – 23.11.2026",
+        "01.12.2025 – 31.01.2026",
+      ],
+      vi: [
+        "23/11/2026",
+        "23/11/2026 14:05",
+        "1–30/11/2026",
+        "1/10 – 23/11/2026",
+        "1/12/2025 – 31/1/2026",
+      ],
+    };
+    for (const locale of LOCALES) {
+      expect(
+        Arr.map(
+          [
+            formatDate({ locale, date: "2026-11-23" }),
+            formatDateTime({ locale, instant: "2026-11-23T13:05:00Z" }),
+            formatDateRange(locale, "2026-11-01", "2026-11-30"),
+            formatDateRange(locale, "2026-10-01", "2026-11-23"),
+            formatDateRange("2025-12-01", "2026-01-31")(locale),
+          ],
+          spaces,
+        ),
+      ).toEqual([...expected[locale]]);
+      expect(formatDateRange(locale, "2026-11-23", "2026-11-23")).toBe(
+        formatDate({ locale, date: "2026-11-23" }),
+      );
+    }
   });
 
   test("months for report buckets and short chart labels", () => {

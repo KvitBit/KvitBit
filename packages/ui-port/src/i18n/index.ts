@@ -39,6 +39,7 @@ export {
   isLocale,
   LOCALES,
   type Locale,
+  localeFromAcceptLanguage,
   negotiateLocale,
   parseAcceptLanguage,
 } from "./locale";

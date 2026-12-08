@@ -1,3 +1,4 @@
+import { byLocale, type Localized } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -5,7 +6,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { INTL_TAG, type Locale } from "../i18n/locale";
+import { INTL_TAG, isLocale, type Locale } from "../i18n/locale";
 import { stringifyJson } from "../json";
 
 const LEADING_ZEROES = /^0+(?=\d)/;
@@ -230,6 +231,16 @@ export const formatQuantity = ({
   return unit === undefined || unit === "" ? n : `${n} ${unit}`;
 };
 
+/** Space before `%`: a no-break space where local typography sets one (cs, sk, uk). */
+const PERCENT_SPACE: Localized<string> = {
+  cs: "\u00a0",
+  en: "",
+  pl: "",
+  sk: "\u00a0",
+  uk: "\u00a0",
+  vi: "",
+};
+
 /** Percentage given in percent units (21 means 21 %): cs `21 %`, en `21%`. */
 export const formatPercent: {
   (
@@ -242,7 +253,7 @@ export const formatPercent: {
     options?: { readonly maxFractionDigits?: number },
   ): string;
 } = Fn.dual(
-  (args) => args.length > 1 && (args[0] === "cs" || args[0] === "en"),
+  (args) => Predicate.isString(args[0]) && isLocale(args[0]),
   (
     locale: Locale,
     percent: DecimalInput,
@@ -254,7 +265,7 @@ export const formatPercent: {
       maxFractionDigits: options.maxFractionDigits ?? 2,
       grouping: false,
     });
-    return locale === "cs" ? `${n} %` : `${n}%`;
+    return `${n}${byLocale(locale, PERCENT_SPACE)}%`;
   },
 );
 
