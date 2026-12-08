@@ -112,7 +112,8 @@ export interface LocalStoreShape {
   ) => Effect.Effect<void, UiError>;
   /**
    * A same-origin request outside the typed contract (Better Auth, release manifest, feedback);
-   * online only. Refuses `/api/v1/*`: contract endpoints go through `online`, including multipart.
+   * online only. Refuses non-GET `/api/v1/*`: contract writes, multipart included, go through
+   * `online` behind its guard; GET downloads (attachments, exports) may use `site`.
    */
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
   /** Preferences and small keys (ui-port-contracts 5.4). */

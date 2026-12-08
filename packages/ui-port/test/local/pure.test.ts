@@ -1,0 +1,168 @@
+import { describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+
+import {
+  CachePlanner,
+  emptyCache,
+  type Intent,
+  OutboxReducer,
+  REPLAY_WINDOW_MS,
+  touchedAggregates,
+} from "../../src/local";
+import { USER, WS } from "./support";
+
+const scope = { _tag: "Workspace", userId: USER, workspaceId: WS } as const;
+const T0 = 1_700_000_000_000;
+
+const draft = (id: string, kind: Intent["kind"], aggregate: string | null) => ({
+  id,
+  kind,
+  scope,
+  aggregate,
+  target: kind === "contacts.create" ? null : ({ _tag: "Server", id: "c-1" } as const),
+  requestKey: `key-${id}`,
+  expectedRevision: kind === "contacts.create" ? null : 1,
+  payload: {},
+});
+
+const enqueue = (outbox: ReadonlyArray<Intent>, d: ReturnType<typeof draft>) =>
+  OutboxReducer.enqueue(outbox, d, T0).outbox;
+
+describe("OutboxReducer", () => {
+  test("only an aggregate's head drains; the follower waits behind it", () => {
+    const outbox = enqueue(
+      enqueue([], draft("a", "contacts.update", "contact:c-1")),
+      draft("b", "contacts.update", "contact:c-1"),
+    );
+    const next = OutboxReducer.next(outbox, T0);
+    expect(Option.map(next, (intent) => intent.id)).toEqual(Option.some("a"));
+    const inFlight = OutboxReducer.begin(outbox, "a", T0);
+    expect(OutboxReducer.next(inFlight, T0)).toEqual(Option.none());
+  });
+
+  test("a create sent 22h ago and not in flight becomes Unconfirmed, never resent", () => {
+    const sent = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
+    const recovered = OutboxReducer.recover(sent);
+    const late = OutboxReducer.expire(recovered, T0 + REPLAY_WINDOW_MS);
+    expect(late[0]?.state._tag).toBe("Unconfirmed");
+    expect(OutboxReducer.next(late, T0 + REPLAY_WINDOW_MS)).toEqual(Option.none());
+    const early = OutboxReducer.expire(recovered, T0 + REPLAY_WINDOW_MS - 1);
+    expect(early[0]?.state._tag).toBe("Queued");
+  });
+
+  test("a 412 marks the head Stale and asks for the current record", () => {
+    const outbox = OutboxReducer.begin(
+      enqueue([], draft("a", "contacts.update", "contact:c-1")),
+      "a",
+      T0,
+    );
+    const settled = OutboxReducer.settle(
+      outbox,
+      "a",
+      { _tag: "Http", status: 412, code: null, lostWorkspace: false },
+      T0,
+    );
+    expect(settled.outbox[0]?.state._tag).toBe("Stale");
+    expect(Arr.map(settled.effects, (effect) => effect._tag)).toContain("FetchCurrent");
+  });
+
+  test("a 404 for the Workspace blocks the whole scope and wipes its cache", () => {
+    const outbox = OutboxReducer.begin(
+      enqueue(
+        enqueue([], draft("a", "contacts.update", "contact:c-1")),
+        draft("b", "contacts.create", null),
+      ),
+      "a",
+      T0,
+    );
+    const settled = OutboxReducer.settle(
+      outbox,
+      "a",
+      { _tag: "Http", status: 404, code: "not_found", lostWorkspace: true },
+      T0,
+    );
+    expect(Arr.map(settled.outbox, (intent) => intent.state._tag)).toEqual(["Blocked", "Blocked"]);
+    expect(Arr.map(settled.effects, (effect) => effect._tag)).toContain("WipeCache");
+  });
+
+  test("an in-flight intent cannot be discarded", () => {
+    const outbox = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
+    expect(OutboxReducer.discard(outbox, "a")._tag).toBe("InFlight");
+  });
+});
+
+describe("CachePlanner.guardPlan", () => {
+  const record = {
+    collection: "contacts",
+    id: "c-1",
+    revision: 3,
+    body: {},
+    stale: false,
+    storedAt: T0,
+  } as const;
+  const plan = CachePlanner.readAt(
+    { ...CachePlanner.planRemove("contacts", "x"), putRecords: [record] },
+    "5",
+  );
+
+  test("a read that raced a feed page lands stale and drops its lists", () => {
+    const moved = Option.some({ cursor: "6", tag: "t", syncedAt: T0 });
+    const guarded = CachePlanner.guardPlan(moved, plan);
+    expect(guarded.putRecords[0]?.stale).toBe(true);
+    expect(guarded.putLists).toEqual([]);
+  });
+
+  test("a read at the current checkpoint lands fresh", () => {
+    const same = Option.some({ cursor: "5", tag: "t", syncedAt: T0 });
+    expect(CachePlanner.guardPlan(same, plan).putRecords[0]?.stale).toBe(false);
+    const applied = CachePlanner.applyCachePlan({ ...emptyCache, checkpoint: same }, plan);
+    expect(applied.records.get("contacts/c-1")?.stale).toBe(false);
+  });
+
+  test("a cached revision is never lowered", () => {
+    const newer = CachePlanner.applyCachePlan(emptyCache, {
+      ...CachePlanner.planRemove("contacts", "x"),
+      putRecords: [{ ...record, revision: 5 }],
+    });
+    const after = CachePlanner.applyCachePlan(newer, {
+      ...CachePlanner.planRemove("contacts", "x"),
+      putRecords: [record],
+    });
+    expect(after.records.get("contacts/c-1")?.revision).toBe(5);
+  });
+});
+
+describe("touchedAggregates (fail closed)", () => {
+  test("any write touches its Workspace plus every id in the request", () => {
+    const touched = touchedAggregates({
+      group: "somethingNew",
+      endpoint: "doIt",
+      method: "POST",
+      request: { params: { workspaceId: WS }, payload: { lines: [{ documentId: "d-1" }] } },
+    });
+    expect(touched.workspaceId).toBe(WS);
+    expect(touched.aggregates).toEqual(["workspace", "document:d-1"]);
+  });
+
+  test("reads and previews touch nothing; account writes touch the account", () => {
+    const base = { group: "documents", request: {} };
+    expect(touchedAggregates({ ...base, endpoint: "get", method: "GET" }).aggregates).toEqual([]);
+    expect(
+      touchedAggregates({ ...base, endpoint: "previewPdf", method: "POST" }).aggregates,
+    ).toEqual([]);
+    expect(
+      touchedAggregates({ group: "me", endpoint: "update", method: "PATCH", request: {} }),
+    ).toEqual({ workspaceId: null, aggregates: ["account"] });
+  });
+
+  test("a multipart body still guards the ids in its params", () => {
+    const touched = touchedAggregates({
+      group: "expenses",
+      endpoint: "attach",
+      method: "POST",
+      request: { params: { workspaceId: WS, contactId: "c-1" }, payload: new Uint8Array([1]) },
+    });
+    expect(touched.aggregates).toEqual(["workspace", "contact:c-1"]);
+  });
+});

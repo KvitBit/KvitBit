@@ -1,0 +1,134 @@
+/**
+ * The user's handling of queued intents (ADR-0014 "Outbox"): list, discard, resolve, and the
+ * online-only guard that refuses a write while its document or Workspace has undrained intents.
+ */
+
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+
+import { UiError } from "../../api/errors";
+import { type OnlineCall, touchedAggregates } from "../online";
+import { OutboxReducer } from "../outbox";
+import type { ScopeStorage } from "../ports";
+import type { Intent, StorageScope } from "../schema";
+import type { OutboxScope } from "../store";
+import { type Engine, EngineContext } from "./context";
+import { Drainer } from "./drain";
+
+const { openStorage, publish, storageFailure } = EngineContext;
+
+/** The storage scope a page names, for the signed-in user; none when signed out. */
+const storageScope = (engine: Engine, scope: OutboxScope) =>
+  Effect.map(
+    Ref.get(engine.user),
+    Option.map(
+      (userId): StorageScope =>
+        scope._tag === "Account"
+          ? { _tag: "Account", userId }
+          : { _tag: "Workspace", userId, workspaceId: scope.workspaceId },
+    ),
+  );
+
+const withStorage = <A>(
+  engine: Engine,
+  scope: OutboxScope,
+  onNone: A,
+  use: (scope: StorageScope, storage: ScopeStorage) => Effect.Effect<A, UiError>,
+): Effect.Effect<A, UiError> =>
+  Effect.flatMap(storageScope(engine, scope), (found) =>
+    Option.match(found, {
+      onNone: () => Effect.succeed(onNone),
+      onSome: (resolved) =>
+        openStorage(engine, resolved).pipe(
+          Effect.mapError(storageFailure),
+          Effect.flatMap((storage) => use(resolved, storage)),
+        ),
+    }),
+  );
+
+const outbox = (engine: Engine, scope: OutboxScope) =>
+  withStorage(engine, scope, Arr.empty<Intent>(), (_resolved, storage) =>
+    Effect.mapError(storage.readOutbox, storageFailure),
+  );
+
+/** Drains a scope in the background after the user changed its outbox. */
+const drainLater = (engine: Engine, scope: StorageScope) =>
+  Effect.forkIn(Drainer.drainScope(engine, scope, { wait: false }), engine.fibers).pipe(
+    Effect.asVoid,
+  );
+
+const discard = (engine: Engine, scope: OutboxScope, intentId: string) =>
+  withStorage(engine, scope, undefined, (resolved, storage) =>
+    storage
+      .updateOutbox((rows) => {
+        const result = OutboxReducer.discard(rows, intentId);
+        return [result._tag === "Discarded" ? result.outbox : rows, result._tag] as const;
+      })
+      .pipe(
+        Effect.mapError(storageFailure),
+        Effect.filterOrFail(
+          (tag) => tag !== "InFlight",
+          () => UiError.pendingSync,
+        ),
+        Effect.andThen(publish(engine, { _tag: "Outbox", scope: resolved })),
+        Effect.andThen(drainLater(engine, resolved)),
+      ),
+  );
+
+const resolveIn = Effect.fn("LocalEngine.resolve")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  storage: ScopeStorage,
+  intentId: string,
+  revision: number | null,
+) {
+  const requestKey = yield* engine.clock.uuid;
+  const changed = yield* storage
+    .updateOutbox((rows) => {
+      const next = OutboxReducer.resolve(rows, intentId, { revision, requestKey });
+      return [Option.getOrElse(next, () => rows), Option.isSome(next)] as const;
+    })
+    .pipe(Effect.mapError(storageFailure));
+  if (!changed) return;
+  yield* publish(engine, { _tag: "Outbox", scope });
+  yield* drainLater(engine, scope);
+});
+
+const resolve = (engine: Engine, scope: OutboxScope, intentId: string, revision: number | null) =>
+  withStorage(engine, scope, undefined, (resolved, storage) =>
+    resolveIn(engine, resolved, storage, intentId, revision),
+  );
+
+/** Whether an intent in `scope` collides with what the call touches. */
+const collides = (
+  scope: StorageScope,
+  touched: ReturnType<typeof touchedAggregates>,
+  intents: ReadonlyArray<Intent>,
+): boolean => {
+  const inScope =
+    scope._tag === "Account" ||
+    touched.workspaceId === null ||
+    touched.workspaceId === scope.workspaceId;
+  return inScope && OutboxReducer.hasUndrained(intents, touched.aggregates);
+};
+
+/**
+ * The online-only guard (fail closed): any intent of the user on an aggregate the call touches
+ * refuses the call with `PendingSync`. Unreadable outboxes count as undrained.
+ */
+const guard = Effect.fn("LocalEngine.guard")(function* (engine: Engine, call: OnlineCall) {
+  const touched = touchedAggregates(call);
+  if (touched.aggregates.length === 0) return;
+  const scopes = yield* EngineContext.userScopes(engine);
+  for (const scope of scopes) {
+    const rows = yield* openStorage(engine, scope).pipe(
+      Effect.flatMap((storage) => storage.readOutbox),
+      Effect.mapError(() => UiError.pendingSync),
+    );
+    if (collides(scope, touched, rows)) return yield* Effect.fail(UiError.pendingSync);
+  }
+});
+
+export const Intents = { storageScope, outbox, discard, resolve, guard, drainLater } as const;

@@ -164,6 +164,35 @@
         "!apps/mobile/src/config/env.ts"
       ]
     },
+    // ADR-0014 transport allowlist; keep in step with the apps/web overrides below.
+    {
+      "path": "./lint/no-raw-transport.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/**",
+        "packages/ui-port/src/local/**",
+        "!apps/web/src/local/**",
+        "!apps/web/src/entry.ts",
+        "!apps/web/src/entry-server.ts",
+        "!apps/web/src/app/api.ts",
+        "!apps/web/src/app/browser.ts",
+        "!apps/web/src/app/notifications.ts",
+        "!apps/web/src/demo/**",
+        "!apps/web/src/runtime/altcha.worker.ts"
+      ]
+    },
+    {
+      "path": "./lint/no-transport-lookup.grit",
+      "resolutionKind": "config",
+      // Shell modules get LocalStore and LocalSession too; only the adapter and roots look up tags.
+      "includes": [
+        "apps/web/src/**",
+        "packages/ui-port/src/local/**",
+        "!apps/web/src/local/**",
+        "!apps/web/src/entry.ts",
+        "!apps/web/src/entry-server.ts"
+      ]
+    },
     {
       "path": "./lint/no-throw-in-effect-modules.grit",
       "resolutionKind": "config",
@@ -503,6 +532,296 @@
                     "message": "Surface adapters use the core user port."
                   }
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // ADR-0014 guarding layer 3. An override replaces a rule's options, so the apps/web
+    // overrides repeat the core bans of the apps/** override above. The allowlist below
+    // matches the no-raw-transport plugin includes and the tea-invariants scan.
+    {
+      "includes": ["apps/web/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": [
+                      "effect/eventlog",
+                      "effect/eventlog/**",
+                      "effect/rpc",
+                      "effect/rpc/**",
+                      "effect/socket",
+                      "effect/socket/**"
+                    ],
+                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/ui-port/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {},
+                "patterns": [
+                  {
+                    "group": [
+                      "effect/eventlog",
+                      "effect/eventlog/**",
+                      "effect/rpc",
+                      "effect/rpc/**",
+                      "effect/socket",
+                      "effect/socket/**"
+                    ],
+                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/web/src/**",
+        "!apps/web/src/local/**",
+        "!apps/web/src/entry.ts",
+        "!apps/web/src/entry-server.ts",
+        "!apps/web/src/app/api.ts",
+        "!apps/web/src/app/browser.ts",
+        "!apps/web/src/app/notifications.ts",
+        "!apps/web/src/demo/**",
+        "!apps/web/src/runtime/altcha.worker.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": [
+                      "effect/eventlog",
+                      "effect/eventlog/**",
+                      "effect/rpc",
+                      "effect/rpc/**",
+                      "effect/socket",
+                      "effect/socket/**"
+                    ],
+                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/web/src/local use the transport; pages use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/local/idb", "**/local/idb/**"],
+                    "message": "IndexedDB stays inside apps/web/src/local; import its index exports (ADR-0014)."
+                  },
+                  {
+                    "group": ["effect/http", "effect/http/**"],
+                    "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  },
+                  {
+                    "group": ["effect/http-api", "effect/http-api/**"],
+                    "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  }
+                ]
+              }
+            },
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Network calls go through LocalStore, LocalStore.site or the shell transport (ADR-0014).",
+                  "XMLHttpRequest": "Network calls go through LocalStore (ADR-0014).",
+                  "WebSocket": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "EventSource": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "indexedDB": "IndexedDB belongs to apps/web/src/local (ADR-0014).",
+                  "caches": "The Cache API belongs to apps/web/src/local (ADR-0014).",
+                  "BroadcastChannel": "Cross-tab coordination belongs to apps/web/src/local (ADR-0014).",
+                  "localStorage": "Browser storage goes through the KeyValue port (ADR-0014).",
+                  "sessionStorage": "Browser storage goes through the KeyValue port (ADR-0014)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    // Same bans plus the shell-only command module; listed last so it wins for these paths.
+    {
+      "includes": ["apps/web/src/{page,ui,webmcp}/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
+                  {
+                    "group": [
+                      "effect/eventlog",
+                      "effect/eventlog/**",
+                      "effect/rpc",
+                      "effect/rpc/**",
+                      "effect/socket",
+                      "effect/socket/**"
+                    ],
+                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/web/src/local use the transport; pages use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/local/idb", "**/local/idb/**"],
+                    "message": "IndexedDB stays inside apps/web/src/local; import its index exports (ADR-0014)."
+                  },
+                  {
+                    "group": ["effect/http", "effect/http/**"],
+                    "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  },
+                  {
+                    "group": ["effect/http-api", "effect/http-api/**"],
+                    "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/app/shell-commands", "**/app/shell-commands.*"],
+                    "message": "Shell commands need the session; pages, UI and WebMCP use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/app/browser", "**/app/browser.*"],
+                    "importNamePattern": "(?:fetchBrowser|fetchBrowserOk|downloadFile|readSessionStorage|writeSessionStorage)",
+                    "message": "Browser transport and storage helpers are shell-only; pages use LocalStore (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    // The port stays transport-free; HttpApiClient types for the contract client are allowed.
+    {
+      "includes": ["packages/ui-port/src/local/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {},
+                "patterns": [
+                  {
+                    "group": [
+                      "effect/eventlog",
+                      "effect/eventlog/**",
+                      "effect/rpc",
+                      "effect/rpc/**",
+                      "effect/socket",
+                      "effect/socket/**"
+                    ],
+                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                  },
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/web/src/local use the transport; pages use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["effect/http", "effect/http/**"],
+                    "message": "Raw HTTP belongs to apps/web/src/local and the composition roots (ADR-0014)."
+                  }
+                ]
+              }
+            },
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Network calls go through LocalStore, LocalStore.site or the shell transport (ADR-0014).",
+                  "XMLHttpRequest": "Network calls go through LocalStore (ADR-0014).",
+                  "WebSocket": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "EventSource": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "indexedDB": "IndexedDB belongs to apps/web/src/local (ADR-0014).",
+                  "caches": "The Cache API belongs to apps/web/src/local (ADR-0014).",
+                  "BroadcastChannel": "Cross-tab coordination belongs to apps/web/src/local (ADR-0014).",
+                  "localStorage": "Browser storage goes through the KeyValue port (ADR-0014).",
+                  "sessionStorage": "Browser storage goes through the KeyValue port (ADR-0014)."
+                }
               }
             }
           }
