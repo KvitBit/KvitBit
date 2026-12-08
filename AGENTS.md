@@ -17,6 +17,7 @@ Before you change a file below, read the skill it maps to; after the change, run
 | `packages/core/src/modules/recurring/**`, `packages/core/src/modules/documents/deliveries/**`, `packages/core/src/modules/documents/record.ts`, `packages/core/src/store/{CoreStore,memory}.ts`, `packages/core/src/modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `formal/outbox/**` | `verify-outbox-recurring` |
 | `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, `infra/alchemy/src/resources/foundation.ts`, `.github/workflows/deploy.yml` | `verify-deploy-config` |
 | `infra/alchemy/src/release/{ledger,orchestrator}.ts`, `formal/release/**` | `verify-release-rollback` |
+| `apps/server/src/http/groups/cliAuth.ts`, `packages/adapters/src/sql/transaction.ts`, `packages/api-contract/src/cliAuth.ts`, `packages/api-contract/src/groups/cliAuth.ts`, `apps/server/test/http/harness.ts`, `packages/cli/src/{keyring,settings}.ts`, `packages/cli/src/commands/{login,config}.ts`, `formal/cli-auth/**` | `verify-cli-auth` |
 
 A path in several rows needs every listed skill. `formal/manifest.json` is the exact coverage (covered files with sha256, guarded symbols); when it and this table disagree, the manifest wins.
 
