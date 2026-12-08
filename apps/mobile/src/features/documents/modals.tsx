@@ -21,7 +21,7 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { useEffect, useMemo, useState } from "react";
-import { Modal, ScrollView, View } from "react-native";
+import { Modal, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
@@ -34,6 +34,8 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { useKeyboardInset, withKeyboardBottomPadding } from "../../ui/keyboard";
+import { KeyboardAwareScrollView } from "../../ui/keyboard-scroll-view";
 import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import {
   decimalToInputString,
@@ -62,7 +64,12 @@ function DialogShell(props: {
 }) {
   const theme = useTheme();
   const c = theme.colors;
-  const padding = useInsetPadding({ base: 16 });
+  const keyboardInset = useKeyboardInset();
+  const padding = withKeyboardBottomPadding({
+    padding: useInsetPadding({ base: 16 }),
+    keyboardInset,
+    base: 16,
+  });
   return (
     <Modal
       transparent
@@ -80,9 +87,13 @@ function DialogShell(props: {
           style={{ borderRadius: theme.shape.panel + 12 }}
         >
           <Text variant="headlineSmall">{props.title}</Text>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3">
+          <KeyboardAwareScrollView
+            keyboardInset={keyboardInset}
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-3"
+          >
             {props.children}
-          </ScrollView>
+          </KeyboardAwareScrollView>
           <View className="flex-row justify-end gap-2">{props.actions}</View>
         </View>
       </View>

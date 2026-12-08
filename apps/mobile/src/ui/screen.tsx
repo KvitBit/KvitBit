@@ -1,11 +1,13 @@
 import { router } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import { RefreshControl, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
 import { IconButton } from "./button";
+import { useKeyboardInset } from "./keyboard";
+import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
 import { useOverlayObstruction } from "./overlay-obstruction";
 import { cn } from "./styles";
 import { useTabBarClearance } from "./tab-bar-clearance";
@@ -101,9 +103,16 @@ export function Screen(props: ScreenProps) {
   const verticalAlign = props.verticalAlign ?? "top";
   const tabBar = useTabBarClearance();
   const inset = useSafeAreaInsets().bottom;
+  const keyboardInset = useKeyboardInset();
   const contentBase = props.scroll === false ? 0 : CONTENT_PAD[verticalAlign];
+  // When the keyboard is up, the outer container already ends above the keyboard and system bar.
+  const effectiveInset = keyboardInset > 0 ? 0 : inset;
   return (
-    <SafeAreaView edges={["top", "left", "right"]} className="relative flex-1 bg-surface">
+    <SafeAreaView
+      edges={["top", "left", "right"]}
+      className="relative flex-1 bg-surface"
+      style={keyboardInset > 0 ? { paddingBottom: keyboardInset } : undefined}
+    >
       {props.background ?? null}
       {!(props.title === undefined && props.back === undefined) && (
         <AppBar title={props.title} back={props.back} actions={props.actions} />
@@ -111,14 +120,17 @@ export function Screen(props: ScreenProps) {
       <ScreenBody
         {...props}
         verticalAlign={verticalAlign}
+        keyboardInset={keyboardInset}
         pad={
           props.footer === undefined
-            ? contentBottomPad(tabBar.content, inset, contentBase)
+            ? contentBottomPad(tabBar.content, effectiveInset, contentBase)
             : undefined
         }
       />
       {props.footer !== undefined && (
-        <ScreenFooter pad={footerBottomPad(tabBar.dockTop, inset)}>{props.footer}</ScreenFooter>
+        <ScreenFooter pad={footerBottomPad(tabBar.dockTop, effectiveInset)}>
+          {props.footer}
+        </ScreenFooter>
       )}
     </SafeAreaView>
   );
@@ -127,6 +139,7 @@ export function Screen(props: ScreenProps) {
 function ScreenBody(
   props: ScreenProps & {
     readonly verticalAlign: NonNullable<ScreenProps["verticalAlign"]>;
+    readonly keyboardInset: number;
     readonly pad: { readonly paddingBottom: number } | undefined;
   },
 ) {
@@ -139,7 +152,8 @@ function ScreenBody(
     );
   }
   return (
-    <ScrollView
+    <KeyboardAwareScrollView
+      keyboardInset={props.keyboardInset}
       keyboardShouldPersistTaps="handled"
       contentContainerClassName={SCROLL_CONTENT_CLASS[props.verticalAlign]}
       contentContainerStyle={props.pad}
@@ -158,7 +172,7 @@ function ScreenBody(
       >
         {props.children}
       </View>
-    </ScrollView>
+    </KeyboardAwareScrollView>
   );
 }
 

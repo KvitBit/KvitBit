@@ -15,6 +15,7 @@ import { Button } from "./button";
 import type { Choice } from "./controls";
 import { TextField } from "./field";
 import { Icon } from "./icon";
+import { useKeyboardInset, withKeyboardBottomPadding } from "./keyboard";
 import { FULL_WINDOW_MODAL, useInsetPadding } from "./safe-area";
 import { fieldBoxVariants } from "./styles";
 import { EmptyState, ListRow } from "./surface";
@@ -176,7 +177,12 @@ function OptionsModal(props: {
 }) {
   const { t } = useI18n();
   const theme = useTheme();
-  const padding = useInsetPadding({ base: 16 });
+  const keyboardInset = useKeyboardInset();
+  const padding = withKeyboardBottomPadding({
+    padding: useInsetPadding({ base: 16 }),
+    keyboardInset,
+    base: 16,
+  });
   return (
     <Modal
       transparent

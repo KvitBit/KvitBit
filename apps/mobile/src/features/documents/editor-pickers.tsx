@@ -7,6 +7,7 @@ import { Modal, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
 import { Button, EmptyState, ListRow, Text, TextField } from "../../ui";
+import { useKeyboardInset, withKeyboardBottomPadding } from "../../ui/keyboard";
 import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import type { ContactOption, PriceListOption } from "./codecs";
 import { applyContactDefaults, applyPriceListItem, type EditorDraft } from "./editor-model";
@@ -27,7 +28,12 @@ function PickerModal<T>(props: {
   const { t } = useI18n();
   const theme = useTheme();
   const [query, setQuery] = useState("");
-  const padding = useInsetPadding({ base: 16 });
+  const keyboardInset = useKeyboardInset();
+  const padding = withKeyboardBottomPadding({
+    padding: useInsetPadding({ base: 16 }),
+    keyboardInset,
+    base: 16,
+  });
   const filtered = useMemo(() => {
     const q = Str.toLowerCase(Str.trim(query));
     return q === "" ? props.items : Arr.filter(props.items, (item) => props.filter(item, q));
