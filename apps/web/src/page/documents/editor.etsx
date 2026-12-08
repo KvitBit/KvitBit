@@ -25,7 +25,7 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
+import { Api, Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import type { DraftPatch } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -40,7 +40,7 @@ import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import type * as Types from "effect/Types";
 import { renderSVG } from "uqr";
-import { type Client, cachedGet, Failure, queuedWrite } from "../../app/api";
+import { type Client, cachedGet, Failure, failureOf, queuedWrite } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -421,8 +421,8 @@ const WriteIntent = Schema.Literals(["save_draft", "issue", "autosave"]);
 type WriteIntent = typeof WriteIntent.Type;
 
 const DraftOperation = Schema.Union([
-  // The store mints the request key of a draft create and sends If-Match for an edit.
-  Schema.TaggedStruct("Create", { input: DocumentInput }),
+  // The page keeps the create's request key, so a retry cannot make a second draft.
+  Schema.TaggedStruct("Create", { input: DocumentInput, key: Schema.NullOr(Schema.String) }),
   Schema.TaggedStruct("Edit", {
     id: DocumentRef,
     // `null` only behind a queued create: the store takes it from the create's reply.
@@ -1013,7 +1013,7 @@ const runDraftWrite = (
 ): PageReturn<Model, Message> => {
   const operation = write.operation;
   const next = runningWrite(model, write);
-  if (operation._tag === "Create" || operation._tag === "Edit") {
+  if (operation._tag === "Edit") {
     return { model: next, commands: [queuedDraftCommand(operation, workspaceId)] };
   }
   if (operation.key === null) {
@@ -1028,7 +1028,11 @@ const runDraftWrite = (
   }
   return {
     model: next,
-    commands: [issueCommand(operation, workspaceId, idempotencyHeaders(operation.key))],
+    commands: [
+      operation._tag === "Create"
+        ? queuedDraftCommand({ ...operation, key: operation.key }, workspaceId)
+        : issueCommand(operation, workspaceId, idempotencyHeaders(operation.key)),
+    ],
   };
 };
 
@@ -1040,7 +1044,9 @@ const draftWriteHandlers = {
 
 /** Draft creates and edits may be written offline (ADR-0014): the store queues them. */
 const queuedDraftCommand = (
-  operation: Extract<DraftOperation, { readonly _tag: "Create" | "Edit" }>,
+  operation:
+    | (Extract<DraftOperation, { readonly _tag: "Create" }> & { readonly key: string })
+    | Extract<DraftOperation, { readonly _tag: "Edit" }>,
   workspaceId: WorkspaceId,
 ) =>
   storeCommand(
@@ -1049,7 +1055,7 @@ const queuedDraftCommand = (
     operation._tag === "Create"
       ? queuedWrite(
           "documents.createDraft",
-          { workspaceId, payload: operation.input },
+          { workspaceId, payload: operation.input, requestKey: operation.key },
           draftWriteHandlers,
         )
       : queuedWrite(
@@ -1159,7 +1165,9 @@ const draftOperation = (
   if (ref !== null) {
     return { _tag: "Edit", ...ref, input, patch: buildDraftPatch(input, model.savedInput) };
   }
-  return intent === "issue" ? { _tag: "IssueNew", key: null, input } : { _tag: "Create", input };
+  return intent === "issue"
+    ? { _tag: "IssueNew", key: null, input }
+    : { _tag: "Create", key: null, input };
 };
 
 const writeFreezesForm = (model: Model): boolean =>
@@ -1769,9 +1777,7 @@ const onGotRequestKey = (
   const write = model.draftWrite;
   if (ws === null || write === null || !write.running) return { model };
   const operation = write.operation;
-  if (operation._tag === "Edit" || operation._tag === "Create" || operation.key !== null) {
-    return { model };
-  }
+  if (operation._tag === "Edit" || operation.key !== null) return { model };
   if (!canWriteDraft(model, write.intent, ws)) return { model: { ...model, draftWrite: null } };
   return runDraftWrite(model, { ...write, operation: { ...operation, key } }, ws.id);
 };
@@ -1921,7 +1927,11 @@ const onClickedReloadRevision = (
         "ReloadDocumentRevision",
         cachedGet(
           { collection: "documents", workspaceId: ws.id, id: doc.id },
-          (loadedDoc): Message => Message.LoadedRevision({ doc: loadedDoc }),
+          // Reviewing a stale draft needs the server's revision; a cached copy is no newer.
+          (loadedDoc, meta): Message =>
+            meta.source === "cache"
+              ? Message.FailedRevision({ failure: failureOf(Api.UiError.offline) })
+              : Message.LoadedRevision({ doc: loadedDoc }),
           (failure): Message => Message.FailedRevision({ failure }),
         ),
       ),
@@ -2215,7 +2225,7 @@ const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
         ? txt(locale, "draftSaved")
         : "";
   const badge = <PendingBadge edits={model.pending} {...pendingLabels(locale)} />;
-  if (draftStatus === "") return model.pending.length === 0 ? [] : [badge];
+  if (draftStatus === "" && model.pending.length === 0) return [];
   return [
     <p class={cn(ui.row, ui.small, ui.muted)} role="status">
       {draftStatus}

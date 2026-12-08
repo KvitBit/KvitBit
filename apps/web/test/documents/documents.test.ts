@@ -187,6 +187,40 @@ describe("Documents list page (Screen 09)", () => {
     expect(Remote.dataOf(loaded.model.list)?.items).toEqual(items);
   });
 
+  test("an empty list still shows queued draft creates", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const pending = [
+      {
+        intentId: "intent-9",
+        kind: "documents.createDraft" as const,
+        targetId: null,
+        attention: false,
+      },
+    ];
+    const { model } = Documents.init(route, ctx);
+    const loaded = Documents.update(
+      model,
+      Documents.Message.Loaded({
+        seq: 1,
+        data: { items: [], nextCursor: null, pending },
+        append: false,
+      }),
+      ctx,
+    );
+    const fixture = Html.component({
+      name: "EmptyPendingFixture",
+      model: Schema.Null,
+      message: Documents.Message,
+    }).make({
+      init: () => null,
+      update: () => null,
+      view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    expect(html).toContain("Waiting to sync");
+    expect(html).toContain("New invoice");
+  });
+
   test("renders cs and en via SSR with zero-CLS skeleton table", async () => {
     const cs = await renderPath(`/w/${WS}/documents`, { locale: "cs" });
     expect(cs.html).toContain("Doklady");

@@ -593,11 +593,22 @@ const renderList = (
   ) : data === undefined ? (
     <SkeletonTable headers={headers} rows={6} />
   ) : data.items.length === 0 ? (
-    renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
+    <div class={ui.stack}>
+      {queuedCreatesBadge(locale, data)}
+      {renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })}
+    </div>
   ) : (
     renderDocumentTable(send, locale, slug, data, model.loadingMore)
   );
 };
+
+/** Queued draft creates have no confirmed row yet, so they show as one badge over the list. */
+const queuedCreatesBadge = (locale: PageContext["locale"], data: DocumentsPageData) => (
+  <PendingBadge
+    edits={pendingCreates(data.pending, "documents.createDraft")}
+    {...pendingLabels(locale)}
+  />
+);
 
 const renderEmptyDocuments = ({
   send,
@@ -654,10 +665,7 @@ const renderDocumentTable = (
   loadingMore: boolean,
 ) => (
   <div class={ui.stack}>
-    <PendingBadge
-      edits={pendingCreates(data.pending, "documents.createDraft")}
-      {...pendingLabels(locale)}
-    />
+    {queuedCreatesBadge(locale, data)}
     <Table<DocumentsPageData["items"][number]>
       caption={txt(locale, "caption")}
       rows={data.items}

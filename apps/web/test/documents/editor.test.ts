@@ -459,11 +459,11 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(update(settled.model, saveDue).model.draftWrite?.intent).toBe("autosave");
   });
 
-  test("serializes autosave creation and newer edits, and retries a failed create", async () => {
+  test("serializes autosave creation and newer edits, and replays the exact attempt after a lost reply", async () => {
     const { update, model, describeLine, ctx } = preparedEditor(null);
     const first = describeLine(model, "First version");
-    // The store mints the create's request key, so the page sends the write directly.
-    const create = update(first.model, Editor.Message.AutosaveDue({ seq: first.model.previewSeq }));
+    const mint = update(first.model, Editor.Message.AutosaveDue({ seq: first.model.previewSeq }));
+    const create = update(mint.model, await runCommand({ commands: mint.commands }));
     const second = describeLine(create.model, "Second version");
     const ready = update(
       second.model,
@@ -495,9 +495,10 @@ describe("DocumentEditor page (Screen 10)", () => {
     const patch = update(retry.model, await runCommand({ commands: retry.commands, fetch }));
     const saved = update(patch.model, await runCommand({ commands: patch.commands, fetch }));
 
-    expect(requests[0]?.key).not.toBeNull();
+    expect(requests[0]?.key).toMatch(requestKeyPattern);
     expect(requests[0]?.body).toMatchObject({ lines: [{ description: "First version" }] });
-    expect(requests[1]).toMatchObject({ method: "POST", body: requests[0]?.body });
+    // The retry reuses the page's key, so the server cannot create a second draft.
+    expect(requests[1]).toEqual(requests[0]);
     expect(requests[2]).toMatchObject({
       method: "PATCH",
       revision: '"19"',
@@ -657,13 +658,18 @@ describe("DocumentEditor due term toggle", () => {
   describe("draft writes through the local store", () => {
     const ctxEn = () => ctxFor({ route: newInvoiceRoute, locale: "en" });
     const refused = () => new Response("refused", { status: 409 });
+    /** A new draft's first save mints its request key, then sends the create. */
+    const mintedSave = async (
+      update: ReturnType<typeof preparedEditor>["update"],
+      model: Editor.Model,
+    ) => {
+      const save = update(model, Editor.Message.ClickedSaveDraft());
+      return update(save.model, await runCommand({ commands: save.commands }));
+    };
 
     test("create confirmed: the store sends the draft and the editor opens the saved document", async () => {
       const { update, model, describeLine } = preparedEditor(null, ctxEn());
-      const save = update(
-        describeLine(model, "Online draft").model,
-        Editor.Message.ClickedSaveDraft(),
-      );
+      const save = await mintedSave(update, describeLine(model, "Online draft").model);
       const paths: Array<string> = [];
       const reply = await runCommand({
         commands: save.commands,
@@ -682,10 +688,7 @@ describe("DocumentEditor due term toggle", () => {
     test("create queued offline: the editor settles, shows the badge and chains edits on it", async () => {
       const ctx = ctxEn();
       const { update, model, describeLine } = preparedEditor(null, ctx);
-      const save = update(
-        describeLine(model, "Offline draft").model,
-        Editor.Message.ClickedSaveDraft(),
-      );
+      const save = await mintedSave(update, describeLine(model, "Offline draft").model);
       const writes: Array<RecordedWrite> = [];
       const queued = update(
         save.model,
@@ -696,6 +699,7 @@ describe("DocumentEditor due term toggle", () => {
       );
       expect(writes[0]?.kind).toBe("documents.createDraft");
       expect(writes[0]?.input).toMatchObject({
+        requestKey: expect.stringMatching(requestKeyPattern),
         payload: { lines: [{ description: "Offline draft" }] },
       });
       expect(queued.outMessage).toBeUndefined();
@@ -726,7 +730,7 @@ describe("DocumentEditor due term toggle", () => {
 
     test("create rejected: the editor keeps the input and shows the failure", async () => {
       const { update, model, describeLine } = preparedEditor(null, ctxEn());
-      const save = update(describeLine(model, "Keep me").model, Editor.Message.ClickedSaveDraft());
+      const save = await mintedSave(update, describeLine(model, "Keep me").model);
       const failed = update(
         save.model,
         await runCommand({ commands: save.commands, fetch: refused }),
@@ -790,6 +794,28 @@ describe("DocumentEditor due term toggle", () => {
       expect(failed.model.submitError).not.toBeNull();
       expect(failed.model.pending).toEqual([]);
       expect(failed.model.lines[0]?.description).toBe("Mine");
+    });
+
+    test("a stale draft is not reviewed against a cached copy", async () => {
+      const { update, describeLine, model } = preparedEditor(draft);
+      const issue = update(describeLine(model, "Mine").model, Editor.Message.ClickedIssue());
+      const stale = update(
+        issue.model,
+        await runCommand({
+          commands: issue.commands,
+          fetch: () =>
+            Response.json({ _tag: "PreconditionFailed", currentRevision: 23 }, { status: 412 }),
+        }),
+      );
+      const reload = update(stale.model, Editor.Message.ClickedReloadRevision());
+      const reply = await runCommand({
+        commands: reload.commands,
+        store: {
+          get: () => Effect.succeed({ value: draft, source: "cache" as const, pending: [] }),
+        },
+      });
+      expect(reply._tag).toBe("FailedRevision");
+      expect(update(reload.model, reply).model.savedDoc?.revision).toBe(draft.revision);
     });
 
     test("a document loaded with queued edits shows the pending badge", async () => {
