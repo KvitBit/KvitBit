@@ -360,7 +360,7 @@ const WORDS: Copy<WordKey> = {
     changed: "zmenené",
   },
   uk: {
-    to: "Кому:",
+    to: "Кому",
     empty: "—",
     yes: "так",
     no: "ні",

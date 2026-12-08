@@ -3,6 +3,7 @@ import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
+import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import { failureFromUnknown } from "../../src/app/api";
 import { RunApi } from "../../src/app/commands";
@@ -284,7 +285,7 @@ describe("Contacts page TEA", () => {
     expect(model.editor?.currencyOverride).toBe("");
   });
 
-  test.each(["pl", "sk", "uk", "vi"] as const)(
+  test.each(I18n.LOCALES)(
     "saves contact email texts under a %s language override",
     async (language) => {
       const route: Contacts.Route = { _tag: "Contact", ws: WS, id: "new", mode: "edit" };

@@ -794,7 +794,7 @@ const buildOptionalEmailTexts = (ed: ContactEditor) => {
   const doc = buildEmailTextEntry(ed.emailDocSubject, ed.emailDocBody);
   const rem = buildEmailTextEntry(ed.emailRemSubject, ed.emailRemBody);
   if (doc === undefined && rem === undefined) return undefined;
-  const lang = I18n.isLocale(ed.languageOverride) ? ed.languageOverride : "cs";
+  const lang = I18n.isLocale(ed.languageOverride) ? ed.languageOverride : I18n.DEFAULT_LOCALE;
   if (doc !== undefined && rem !== undefined) {
     return { emailTexts: { document: { [lang]: doc }, reminder: { [lang]: rem } } };
   }
@@ -971,13 +971,17 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
     paymentMethodOverride: textOrEmpty(c.defaults.paymentMethod),
     defaultNoteOverride: textOrEmpty(c.defaults.defaultNote),
     emailDocSubject: textOrEmpty(
-      c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.subject,
+      c.defaults.emailTexts?.document?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.subject,
     ),
-    emailDocBody: textOrEmpty(c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.body),
+    emailDocBody: textOrEmpty(
+      c.defaults.emailTexts?.document?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.body,
+    ),
     emailRemSubject: textOrEmpty(
-      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.subject,
+      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.subject,
     ),
-    emailRemBody: textOrEmpty(c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.body),
+    emailRemBody: textOrEmpty(
+      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? I18n.DEFAULT_LOCALE]?.body,
+    ),
     reminderMode: rp.mode,
     reminderOffsets:
       rp.mode === "custom" ? Arr.join(Arr.map(rp.offsetsDays, String), ", ") : "7, 14",
@@ -2894,7 +2898,7 @@ const viewContactDetail = (
     contact: toDomainContactDefaults(contact.defaults),
     workspace: {
       currency: CurrencyCode.make("CZK"),
-      language: "cs",
+      language: I18n.DEFAULT_LOCALE,
       dueDays: 14,
       paymentMethod: "bank_transfer",
     },

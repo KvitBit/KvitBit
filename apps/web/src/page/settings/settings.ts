@@ -862,7 +862,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     emailTexts: {},
     defaultsForm: {
       currency: CurrencyCode.make("CZK"),
-      language: "cs",
+      language: I18n.DEFAULT_LOCALE,
       dueDays: "14",
       paymentMethod: "bank_transfer",
       paymentRounding: "whole_unit",

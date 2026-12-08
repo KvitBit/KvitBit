@@ -11,7 +11,7 @@ import * as Android from "../../src/page/public/android.etsx";
 import * as ErrorPage from "../../src/page/public/error.etsx";
 import * as Landing from "../../src/page/public/landing.etsx";
 import * as Legal from "../../src/page/public/legal.etsx";
-import { anonymous, ctxFor, renderPath, signedIn, WS } from "../support";
+import { anonymous, ctxFor, mainText, renderPath, signedIn, WS } from "../support";
 
 const sampleFailure = (tag = "Unavailable"): Failure => ({
   tag,
@@ -135,19 +135,8 @@ describe("Legal page (Screen 01)", () => {
   });
 });
 
-const mainOpen = /<main\b[^>]*>/;
-const anyTag = /<[^>]*>/g;
-const whitespace = /\s+/g;
-
 const h1Pattern = /<h1[^>]*>([^<]*)<\/h1>/;
 const h1Text = (html: string) => Str.trim(h1Pattern.exec(html)?.[1] ?? "");
-
-/** Visible text of the page's `<main>`, with tags removed and whitespace collapsed. */
-const mainText = (html: string) => {
-  const [, afterOpen = ""] = Str.split(html, mainOpen);
-  const [main = ""] = Str.split(afterOpen, "</main>");
-  return Str.trim(Str.replace(whitespace, " ")(Str.replace(anyTag, " ")(main)));
-};
 
 describe("Trust pages", () => {
   const cases = [
@@ -165,12 +154,13 @@ describe("Trust pages", () => {
         const heading = h1Text(page.html);
         expect(heading).not.toBe("");
         expect(page.title).toContain(heading);
-        // pl, sk, uk and vi headings are pinned by the distinct-text check below, not by wording.
-        const expected = locale === "cs" || locale === "en" ? titles[locale] : heading;
-        expect(heading).toBe(expected);
         expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
         expect(page.html).toContain('href="mailto:support@kvitbit.com"');
         texts.add(mainText(page.html));
+      }
+      for (const locale of ["cs", "en"] as const) {
+        const page = await renderPath(path, { locale, session: anonymous });
+        expect(h1Text(page.html)).toBe(titles[locale]);
       }
       // Each locale has its own copy: no page falls back to another language.
       expect(texts.size).toBe(I18n.LOCALES.length);

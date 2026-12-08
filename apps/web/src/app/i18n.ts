@@ -7,6 +7,7 @@ import * as Fn from "effect/Function";
 
 import type { Localized } from "@kvitbit/domain";
 import { I18n, type Text } from "@kvitbit/ui-port";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Locale } from "./prefs";
@@ -18,11 +19,12 @@ export const translator = (locale: Locale): Translator => I18n.translator(locale
 export type Copy<K extends string> = Localized<Readonly<Record<K, string>>>;
 
 /**
- * `Fn.dual` guard for helpers whose data-first form starts with a Locale. Arity cannot tell
- * `(locale, key)` from `(key, params)`, so it checks the first argument against every Locale.
+ * `Fn.dual` guard for helpers whose data-first form is `(locale, key, params?)`. Arity cannot tell
+ * `(locale, key)` from `(key, params)`, so it checks for a Locale followed by a string key.
  */
 const isLocaleValue = Schema.is(Locale);
-export const isLocaleFirst = (args: IArguments): boolean => isLocaleValue(args[0]);
+export const isLocaleFirst = (args: IArguments): boolean =>
+  isLocaleValue(args[0]) && Predicate.isString(args[1]);
 
 const copyToken = /(\{\w+\})/;
 

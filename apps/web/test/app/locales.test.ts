@@ -1,11 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { isLocaleFirst, translator } from "../../src/app/i18n";
+import * as Str from "effect/String";
+import { type Copy, copy, isLocaleFirst, translator } from "../../src/app/i18n";
 import { LOCALE_NAME, localeCodeItems, localeOptions } from "../../src/app/locales";
 import { defaultPrefs, Locale } from "../../src/app/prefs";
 import { CompactPrefs } from "../../src/app/prefs-controls.etsx";
@@ -90,7 +91,12 @@ describe("locale switcher", () => {
 
 describe("dual copy helpers", () => {
   test("isLocaleFirst accepts every Locale and rejects copy keys", () => {
-    for (const locale of I18n.LOCALES) expect(isLocaleFirst(argsOf(locale, "key"))).toBe(true);
+    for (const locale of I18n.LOCALES) {
+      expect(isLocaleFirst(argsOf(locale, "key"))).toBe(true);
+      // A data-last call whose key equals a locale code stays data-last.
+      expect(isLocaleFirst(argsOf(locale, { count: 1 }))).toBe(false);
+      expect(isLocaleFirst(argsOf(locale))).toBe(false);
+    }
     expect(isLocaleFirst(argsOf("email.title"))).toBe(false);
     expect(isLocaleFirst(argsOf("de", "email.title"))).toBe(false);
     expect(isLocaleFirst(argsOf(undefined))).toBe(false);
@@ -113,7 +119,9 @@ describe("dual copy helpers", () => {
 
   test("every Locale has its own settings and shared copy", () => {
     const distinct = (values: ReadonlyArray<string>) => new Set(values).size;
-    expect(distinct(Arr.map(I18n.LOCALES, (l) => sCopy(l, "email.title")))).toBeGreaterThan(4);
+    expect(distinct(Arr.map(I18n.LOCALES, (l) => sCopy(l, "email.title")))).toBe(
+      I18n.LOCALES.length,
+    );
     expect(distinct(Arr.map(I18n.LOCALES, (l) => sharedCopy(l, "noWorkspace")))).toBe(
       I18n.LOCALES.length,
     );
@@ -124,20 +132,22 @@ const BRAND_FACES = /Recia|Erode|Synonym|Chillax|JetBrains/;
 
 describe("script coverage fonts", () => {
   const fontsCss = () => Bun.file(new URL("../../src/styles/fonts.css", import.meta.url)).text();
+  /** Declarations of the first rule whose selector list ends with `selector`. */
   const ruleBody = (css: string, selector: string) => {
-    const start = css.indexOf(selector);
-    return start === -1 ? "" : css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+    const [, after = ""] = Str.split(css, `${selector} {`);
+    const [body = ""] = Str.split(after, "}");
+    return body;
   };
 
   test("theme font variables live on THEME_ROOT, where the uk/vi override targets them", async () => {
     const theme = themeCss(defaultPrefs("uk").theme, "elegant");
-    expect(ruleBody(theme, `${THEME_ROOT} {`)).toContain("--kb-font-body:");
+    expect(ruleBody(theme, THEME_ROOT)).toContain("--kb-font-body:");
 
     const css = await fontsCss();
     for (const locale of ["uk", "vi"]) {
       expect(css).toContain(`${THEME_ROOT}:lang(${locale})`);
     }
-    const override = ruleBody(css, `${THEME_ROOT}:lang(uk)`);
+    const override = ruleBody(css, `${THEME_ROOT}:lang(vi)`);
     for (const role of ["display", "body", "mono"]) {
       expect(override).toContain(`--kb-font-${role}:`);
     }
@@ -149,5 +159,30 @@ describe("script coverage fonts", () => {
       const { html } = await renderPath("/sign-in", { locale, session: anonymous });
       expect(html).toMatch(new RegExp(`class="kb-root"[^>]*lang="${locale}"`));
     }
+  });
+});
+
+describe("Copy tables are exhaustive by type", () => {
+  const row = { a: "A", b: "B" };
+
+  test("a table naming every Locale and key compiles and resolves", () => {
+    const table: Copy<"a" | "b"> = { cs: row, en: row, pl: row, sk: row, uk: row, vi: row };
+    expect(copy(table)("vi", "b")).toBe("B");
+  });
+
+  test("a missing Locale or a missing key fails typecheck", () => {
+    type Row = { readonly a: string; readonly b: string };
+    expectTypeOf<{ cs: Row; en: Row; pl: Row; sk: Row; uk: Row }>().not.toExtend<Copy<"a" | "b">>();
+    expectTypeOf<{
+      cs: Row;
+      en: Row;
+      pl: { readonly a: string };
+      sk: Row;
+      uk: Row;
+      vi: Row;
+    }>().not.toExtend<Copy<"a" | "b">>();
+    expectTypeOf<{ cs: Row; en: Row; pl: Row; sk: Row; uk: Row; vi: Row }>().toExtend<
+      Copy<"a" | "b">
+    >();
   });
 });

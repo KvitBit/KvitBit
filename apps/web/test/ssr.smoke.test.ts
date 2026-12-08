@@ -15,7 +15,7 @@ import { defaultPrefs, type Locale, serializePrefs } from "../src/app/prefs";
 import { BootstrapJson } from "../src/app/root";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../src/demo/shell";
 import { renderSsrEffect } from "../src/entry-server";
-import { anonymous, renderPath, signedIn, WS } from "./support";
+import { anonymous, mainText, renderPath, signedIn, WS } from "./support";
 
 const LOCALES = I18n.LOCALES;
 
@@ -158,17 +158,24 @@ describe("server render smoke (all route groups × every locale)", () => {
     expect(rendered.locale).toBe("uk");
   });
 
-  test.each(["/legal/terms", "/legal/privacy"])(
-    "%s has its own text in every locale",
-    async (path) => {
-      const texts = await Promise.all(
-        Arr.map(LOCALES, (locale) =>
-          renderPath(path, { locale, session: anonymous }).then(({ html }) => html),
-        ),
-      );
-      expect(new Set(texts).size).toBe(LOCALES.length);
-    },
-  );
+  test.each([
+    "/legal/terms",
+    "/legal/privacy",
+    "/about",
+    "/contact",
+    "/developers",
+    "/cli",
+    "/android",
+    "/sign-in",
+  ])("%s has its own visible text in every locale", async (path) => {
+    const texts = await Promise.all(
+      Arr.map(LOCALES, (locale) =>
+        renderPath(path, { locale, session: anonymous }).then(({ html }) => mainText(html)),
+      ),
+    );
+    for (const text of texts) expect(text).not.toBe("");
+    expect(new Set(texts).size).toBe(LOCALES.length);
+  });
 
   for (const locale of LOCALES) {
     describe(`locale=${locale}`, () => {

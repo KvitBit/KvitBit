@@ -844,4 +844,4 @@ type Params = Readonly<Record<string, string | number>>;
 export const sCopy: {
   (key: SettingsCopyKey, params?: Params): (locale: Locale) => string;
   (locale: Locale, key: SettingsCopyKey, params?: Params): string;
-} = Fn.dual(isLocaleFirst, copy(TABLE));
+} = Fn.dual(isLocaleFirst, copy<SettingsCopyKey>(TABLE));
