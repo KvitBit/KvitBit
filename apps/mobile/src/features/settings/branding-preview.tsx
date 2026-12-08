@@ -6,10 +6,9 @@ import { FileText } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import { type Transfer, useTransfer } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { Banner, Button, Card, Section, SegmentedChoice, Skeleton, Text } from "../../ui";
+import { Banner, Button, Card, LocaleSelect, Section, Skeleton, Text } from "../../ui";
 import { forkFeatureEffect } from "../ui-effect";
 
 type ImagePreview =
@@ -163,11 +162,11 @@ export function BrandingPdfPreview(props: {
   return (
     <Section title={t("settings.branding.pdfPreview")}>
       <Card>
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("account.profile.language")}
           value={language}
-          choices={localeChoices(t)}
           onChange={setLanguage}
+          testID="branding-preview-language"
         />
         {error !== null && (
           <Banner

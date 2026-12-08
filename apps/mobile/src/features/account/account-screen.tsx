@@ -1,5 +1,5 @@
 import type { ThemeContrast, ThemeMode, ThemeStyle } from "@kvitbit/domain/contract";
-import { enumText, type Locale } from "@kvitbit/ui-port/i18n";
+import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -7,7 +7,6 @@ import { KeyRound, LogOut, MonitorSmartphone, ShieldAlert, Trash2 } from "lucide
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
@@ -18,6 +17,7 @@ import {
   EmptyState,
   ListRow,
   Loading,
+  LocaleSelect,
   RemoteView,
   Screen,
   Section,
@@ -140,11 +140,11 @@ function AccountProfile({
             busy={busy}
             testID="account-save-name"
           />
-          <SegmentedChoice<Locale>
+          <LocaleSelect
             label={t("account.profile.language")}
             value={locale}
             onChange={setLocale}
-            choices={localeChoices(t)}
+            testID="account-language"
           />
         </Card>
       </Section>

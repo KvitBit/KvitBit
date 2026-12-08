@@ -1,15 +1,15 @@
 import type { TaxRegime } from "@kvitbit/domain/contract";
-import { enumText, type Locale } from "@kvitbit/ui-port/i18n";
+import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
 import { Building2, Search } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
   Card,
   CurrencySelect,
+  LocaleSelect,
   Screen,
   Section,
   SegmentedChoice,
@@ -303,11 +303,11 @@ function TaxStep({ fields, updateField }: StepFields) {
           value={currency}
           onChange={(value) => updateField("currency", value)}
         />
-        <SegmentedChoice<Locale>
+        <LocaleSelect
           label={t("common.field.language")}
           value={docLocale}
           onChange={(value) => updateField("docLocale", value)}
-          choices={localeChoices(t)}
+          testID="onboarding-language"
         />
       </Card>
     </Section>
