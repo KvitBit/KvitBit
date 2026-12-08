@@ -1,7 +1,12 @@
 /**
  * Failures the CLI reports, and the exit code each one maps to. Scripts branch on the code, so
- * the table in README.md is part of the public contract.
+ * the table in `CLI_EXIT_CODES` (`@kvitbit/api-contract`) is part of the public contract.
  */
+import {
+  CLI_EXIT_CODE,
+  type CliExitCode,
+  cliExitCodeForStatus as exitForStatus,
+} from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as CliError from "effect/cli/CliError";
 import * as Effect from "effect/Effect";
@@ -9,16 +14,6 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-
-export const ExitCode = {
-  ok: 0,
-  internal: 1,
-  usage: 2,
-  auth: 3,
-  notFound: 4,
-  unavailable: 5,
-} as const;
-export type ExitCode = (typeof ExitCode)[keyof typeof ExitCode];
 
 export class CliFailure extends Schema.TaggedError<CliFailure, { readonly brand: unique symbol }>()(
   "CliFailure",
@@ -32,19 +27,9 @@ export class CliFailure extends Schema.TaggedError<CliFailure, { readonly brand:
 
 /** A usage, validation, or missing configuration failure (exit code 2) with its error code. */
 export const usageFailure = (code: string) => (message: string) =>
-  CliFailure.make({ code, message, exitCode: ExitCode.usage });
+  CliFailure.make({ code, message, exitCode: CLI_EXIT_CODE.usage });
 
 export const usageError = usageFailure("usage");
-
-const exitForStatus = (status: number): ExitCode => {
-  if (status === 401 || status === 403) return ExitCode.auth;
-  if (status === 404 || status === 409 || status === 412 || status === 428) {
-    return ExitCode.notFound;
-  }
-  if (status === 429 || status >= 500) return ExitCode.unavailable;
-  if (status >= 400) return ExitCode.usage;
-  return ExitCode.internal;
-};
 
 /** Declared API error tags and the HTTP status the server sends them with. */
 const API_ERROR_STATUS: Readonly<Record<string, number>> = {
@@ -139,10 +124,10 @@ const fromApiError = (error: ApiErrorShape, status: number) =>
 
 /** Failures before any response: a bad URL is usage, an unencodable body is a CLI bug. */
 const NO_RESPONSE: Readonly<
-  Record<string, { readonly code: string; readonly exitCode: ExitCode }>
+  Record<string, { readonly code: string; readonly exitCode: CliExitCode }>
 > = {
-  InvalidUrlError: { code: "invalid_url", exitCode: ExitCode.usage },
-  EncodeError: { code: "internal", exitCode: ExitCode.internal },
+  InvalidUrlError: { code: "invalid_url", exitCode: CLI_EXIT_CODE.usage },
+  EncodeError: { code: "internal", exitCode: CLI_EXIT_CODE.internal },
 };
 
 const fromHttpClientError = (error: HttpClientError.HttpClientError) => {
@@ -150,7 +135,7 @@ const fromHttpClientError = (error: HttpClientError.HttpClientError) => {
   if (response === undefined) {
     const { code, exitCode } = NO_RESPONSE[error.reason._tag] ?? {
       code: "network",
-      exitCode: ExitCode.unavailable,
+      exitCode: CLI_EXIT_CODE.unavailable,
     };
     return CliFailure.make({ code, message: `Request failed: ${error.message}`, exitCode });
   }
@@ -168,7 +153,7 @@ const fromCliError = (error: CliError.CliError) => {
     return CliFailure.make({
       code: messages.length === 0 ? "help" : "usage",
       message: messages.length === 0 ? "Help shown" : Arr.join(messages, "\n"),
-      exitCode: messages.length === 0 ? ExitCode.ok : ExitCode.usage,
+      exitCode: messages.length === 0 ? CLI_EXIT_CODE.ok : CLI_EXIT_CODE.usage,
     });
   }
   return usageError(error.message);
@@ -189,7 +174,7 @@ const toFailure = (cause: unknown): CliFailure => {
     CliFailure.make({
       code: "internal",
       message: Predicate.hasProperty(cause, "message") ? String(cause.message) : String(cause),
-      exitCode: ExitCode.internal,
+      exitCode: CLI_EXIT_CODE.internal,
     }),
   );
 };
