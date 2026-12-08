@@ -1,10 +1,28 @@
 /**
- * Read-only CardDAV server at /dav (design section 7): discovery, one address book per Workspace,
- * multiget and conditional GET. Writes answer 405 until the write track lands.
+ * Read-only CardDAV server at /dav (contract: @kvitbit/api-contract carddav.ts, guide: /docs/carddav):
+ * discovery, one address book per Workspace, multiget and conditional GET. Writes answer 405.
  */
 
 import { serializeVCard3 } from "@kvitbit/adapters/vcard";
-import { RATE_LIMITS } from "@kvitbit/api-contract";
+import {
+  CARDDAV_ALLOW,
+  CARDDAV_BODY_MAX_BYTES,
+  CARDDAV_COLLECTION_ALLOW,
+  CARDDAV_DAV_HEADER,
+  CARDDAV_FAILURES,
+  CARDDAV_METHODS,
+  CARDDAV_PRINCIPAL_PATH,
+  CARDDAV_REPORTS,
+  CARDDAV_ROOT,
+  CARDDAV_UNAVAILABLE_RETRY_SECONDS,
+  CARDDAV_VCARD_VERSION,
+  CARDDAV_WELL_KNOWN_PATH,
+  CARDDAV_WELL_KNOWN_STATUS,
+  CARDDAV_WWW_AUTHENTICATE,
+  carddavBookPath,
+  carddavCardPath,
+  RATE_LIMITS,
+} from "@kvitbit/api-contract";
 import {
   type ContactId,
   type Unavailable,
@@ -27,16 +45,8 @@ import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/Princ
 import { HttpConfig } from "../config";
 import { RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
-import { authenticateDav, DAV_REALM, type DavAccess, type DavKey, enterDavWorkspace } from "./auth";
-import {
-  bookPath,
-  cardPath,
-  DAV_ROOT,
-  type DavTarget,
-  isCanonicalDavPath,
-  PRINCIPAL_PATH,
-  parseDavPath,
-} from "./paths";
+import { authenticateDav, type DavAccess, type DavKey, enterDavWorkspace } from "./auth";
+import { type DavTarget, isCanonicalDavPath, parseDavPath } from "./paths";
 import { cardEtag, type DavCard, type DavStore, makeDavStore } from "./store";
 import {
   davNotFound,
@@ -44,18 +54,18 @@ import {
   extractHrefs,
   hasDoctype,
   hrefProp,
-  isAddressbookMultiget,
+  isSupportedReport,
   multistatus,
   textProp,
 } from "./xml";
 
-const BODY_MAX_BYTES = 64 * 1024;
-const ALLOW = "OPTIONS, GET, HEAD, PROPFIND, REPORT";
-const READ_METHODS = new Set(["GET", "HEAD", "PROPFIND", "REPORT"]);
+const METHODS: ReadonlySet<string> = new Set(CARDDAV_METHODS);
+const { badRequest, forbidden, methodNotAllowed, notFound: missing } = CARDDAV_FAILURES;
+const { payloadTooLarge, rateLimited, unauthorized, unavailable } = CARDDAV_FAILURES;
 
 const empty = (status: number, headers: Record<string, string> = {}) =>
   HttpServerResponse.empty({ status, headers });
-const notFound = empty(404);
+const notFound = empty(missing);
 const xml = (body: string) =>
   HttpServerResponse.text(body, { status: 207, contentType: "application/xml; charset=utf-8" });
 
@@ -63,21 +73,25 @@ const COLLECTION = "<d:resourcetype><d:collection/></d:resourcetype>";
 const ADDRESSBOOK = "<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype>";
 const PRIVILEGES =
   "<d:current-user-privilege-set><d:privilege><d:read/></d:privilege></d:current-user-privilege-set>";
-const REPORTS =
-  "<d:supported-report-set><d:supported-report><d:report><card:addressbook-multiget/></d:report></d:supported-report></d:supported-report-set>";
-const ADDRESS_DATA =
-  '<card:supported-address-data><card:address-data-type content-type="text/vcard" version="3.0"/></card:supported-address-data>';
+const REPORTS = `<d:supported-report-set>${Arr.join(
+  Arr.map(
+    CARDDAV_REPORTS,
+    (name) => `<d:supported-report><d:report><card:${name}/></d:report></d:supported-report>`,
+  ),
+  "",
+)}</d:supported-report-set>`;
+const ADDRESS_DATA = `<card:supported-address-data><card:address-data-type content-type="text/vcard" version="${CARDDAV_VCARD_VERSION}"/></card:supported-address-data>`;
 
 const principalProps = () => [
-  hrefProp("d:current-user-principal", PRINCIPAL_PATH),
-  hrefProp("d:principal-URL", PRINCIPAL_PATH),
-  hrefProp("card:addressbook-home-set", DAV_ROOT),
+  hrefProp("d:current-user-principal", CARDDAV_PRINCIPAL_PATH),
+  hrefProp("d:principal-URL", CARDDAV_PRINCIPAL_PATH),
+  hrefProp("card:addressbook-home-set", CARDDAV_ROOT),
 ];
 
-const rootResponse = () => davResponse(DAV_ROOT, [COLLECTION, ...principalProps()]);
+const rootResponse = () => davResponse(CARDDAV_ROOT, [COLLECTION, ...principalProps()]);
 
 const principalResponse = (key: DavKey) =>
-  davResponse(PRINCIPAL_PATH, [
+  davResponse(CARDDAV_PRINCIPAL_PATH, [
     "<d:resourcetype><d:principal/></d:resourcetype>",
     textProp("d:displayname", key.keyName),
     ...principalProps(),
@@ -95,7 +109,7 @@ const bookResponse = Effect.fn("Dav.bookResponse")(function* (
 ) {
   const name = yield* store.bookName(workspaceId);
   const ctag = yield* store.ctag(workspaceId);
-  return davResponse(bookPath(workspaceId), [
+  return davResponse(carddavBookPath(workspaceId), [
     ADDRESSBOOK,
     textProp("d:displayname", name),
     textProp("cs:getctag", ctag),
@@ -110,7 +124,7 @@ const bookResponse = Effect.fn("Dav.bookResponse")(function* (
 const listsChildren = (depth: string | undefined) => Str.trim(depth ?? "infinity") !== "0";
 
 const denied = (access: DavAccess) =>
-  access === "allowed" ? undefined : access === "forbidden" ? empty(403) : notFound;
+  access === "allowed" ? undefined : access === "forbidden" ? empty(forbidden) : notFound;
 
 interface DavContext {
   readonly store: DavStore;
@@ -129,7 +143,7 @@ const propfindBook = Effect.fn("Dav.propfindBook")(function* (
   if (!listsChildren(ctx.depth)) return xml(multistatus([book]));
   const etags = yield* ctx.store.etags(workspaceId);
   const cards = Arr.map(etags, (row) =>
-    davResponse(cardPath(workspaceId, row.id), cardProps(row.revision)),
+    davResponse(carddavCardPath(workspaceId, row.id), cardProps(row.revision)),
   );
   return xml(multistatus([book, ...cards]));
 });
@@ -137,7 +151,7 @@ const propfindBook = Effect.fn("Dav.propfindBook")(function* (
 const propfindRoot = Effect.fn("Dav.propfindRoot")(function* (ctx: DavContext) {
   if (!listsChildren(ctx.depth)) return xml(multistatus([rootResponse()]));
   const access = yield* ctx.enter(ctx.key.workspaceId);
-  if (access === "forbidden") return empty(403);
+  if (access === "forbidden") return empty(forbidden);
   if (access === "notFound") return xml(multistatus([rootResponse()]));
   const book = yield* bookResponse(ctx.store, ctx.key.workspaceId);
   return xml(multistatus([rootResponse(), book]));
@@ -153,7 +167,9 @@ const propfindCard = Effect.fn("Dav.propfindCard")(function* (
   const cards = yield* ctx.store.cards(workspaceId, [contactId]);
   const card = cards[0];
   if (card === undefined) return notFound;
-  return xml(multistatus([davResponse(cardPath(workspaceId, card.id), cardProps(card.revision))]));
+  return xml(
+    multistatus([davResponse(carddavCardPath(workspaceId, card.id), cardProps(card.revision))]),
+  );
 });
 
 const propfind = (ctx: DavContext, target: DavTarget) => {
@@ -172,7 +188,7 @@ const propfind = (ctx: DavContext, target: DavTarget) => {
 };
 
 const cardResponse = (workspaceId: WorkspaceId, card: DavCard) =>
-  davResponse(cardPath(workspaceId, card.id), [
+  davResponse(carddavCardPath(workspaceId, card.id), [
     textProp("d:getetag", cardEtag(card.revision)),
     textProp("card:address-data", serializeVCard3(card.vcard)),
   ]);
@@ -197,7 +213,7 @@ const report = Effect.fn("Dav.report")(function* (
   if (target._tag !== "Book") return notFound;
   const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
   if (refusal !== undefined) return refusal;
-  if (!isAddressbookMultiget(body)) return empty(403);
+  if (!isSupportedReport(body)) return empty(forbidden);
   const hrefs = extractHrefs(body);
   const ids = multigetIds(hrefs, target.workspaceId, origin);
   const cards = yield* ctx.store.cards(target.workspaceId, Arr.dedupe(Arr.getSomes(ids)));
@@ -227,7 +243,7 @@ const getCard = Effect.fn("Dav.getCard")(function* (
   ifNoneMatch: string | undefined,
 ) {
   if (target._tag === "Unknown") return notFound;
-  if (target._tag !== "Card") return empty(405, { allow: "OPTIONS, PROPFIND, REPORT" });
+  if (target._tag !== "Card") return empty(methodNotAllowed, { allow: CARDDAV_COLLECTION_ALLOW });
   const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
   if (refusal !== undefined) return refusal;
   const cards = yield* ctx.store.cards(target.workspaceId, [target.contactId]);
@@ -244,19 +260,28 @@ const getCard = Effect.fn("Dav.getCard")(function* (
 const readBody = Effect.fn("Dav.readBody")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  if (Number(request.headers["content-length"] ?? "0") > BODY_MAX_BYTES) return empty(413);
+  if (Number(request.headers["content-length"] ?? "0") > CARDDAV_BODY_MAX_BYTES) {
+    return empty(payloadTooLarge);
+  }
   const text = yield* request.text.pipe(
-    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(BODY_MAX_BYTES)),
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(CARDDAV_BODY_MAX_BYTES)),
     Effect.result,
   );
   if (Result.isSuccess(text)) return text.success;
-  return isRequestBodyTooLarge(text.failure) ? empty(413) : empty(400);
+  return empty(isRequestBodyTooLarge(text.failure) ? payloadTooLarge : badRequest);
 });
 
-const optionsResponse = empty(200, {
-  allow: ALLOW,
-  dav: "1, 3, addressbook",
-});
+const optionsResponse = empty(200, { allow: CARDDAV_ALLOW, dav: CARDDAV_DAV_HEADER });
+
+/** A briefly unavailable dependency answers 503 so clients retry instead of dropping the book. */
+export const answerUnavailable = <A, E, R>(effect: Effect.Effect<A, E | Unavailable, R>) =>
+  effect.pipe(
+    Effect.catchTag("Unavailable", () =>
+      Effect.succeed(
+        empty(unavailable, { "retry-after": String(CARDDAV_UNAVAILABLE_RETRY_SECONDS) }),
+      ),
+    ),
+  );
 
 interface DavDeps {
   readonly origin: string;
@@ -277,7 +302,7 @@ const dispatch = Effect.fn("Dav.dispatch")(function* (
   }
   const body = yield* readBody(request);
   if (!Predicate.isString(body)) return body;
-  if (hasDoctype(body)) return empty(400);
+  if (hasDoctype(body)) return empty(badRequest);
   if (request.method === "PROPFIND") return yield* propfind(ctx, target);
   return yield* report(ctx, target, body, origin);
 });
@@ -292,16 +317,20 @@ const contextFor = (deps: DavDeps, key: DavKey, depth: string | undefined): DavC
 const handleDav = Effect.fn("Dav.handle")(function* (deps: DavDeps) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.method === "OPTIONS") return optionsResponse;
-  if (!READ_METHODS.has(request.method)) return empty(405, { allow: ALLOW });
+  if (!METHODS.has(request.method)) {
+    return empty(methodNotAllowed, { allow: CARDDAV_ALLOW });
+  }
   if (!isCanonicalDavPath(new URL(request.url, deps.origin).pathname)) return notFound;
   const key = yield* authenticateDav(deps.resolver, deps.origin, request.headers["authorization"]);
-  if (Option.isNone(key)) return empty(401, { "www-authenticate": DAV_REALM });
+  if (Option.isNone(key)) {
+    return empty(unauthorized, { "www-authenticate": CARDDAV_WWW_AUTHENTICATE });
+  }
   const decision = yield* deps.limiter.consume(`dav:${key.value.keyId}`, RATE_LIMITS.dav);
-  if (!decision.allowed) return empty(503, { "retry-after": String(decision.retryAfterSeconds) });
+  if (!decision.allowed) {
+    return empty(rateLimited, { "retry-after": String(decision.retryAfterSeconds) });
+  }
   const ctx = contextFor(deps, key.value, request.headers["depth"]);
-  return yield* dispatch(request, ctx, deps.origin).pipe(
-    Effect.catchTag("Unavailable", () => Effect.succeed(empty(503, { "retry-after": "30" }))),
-  );
+  return yield* answerUnavailable(dispatch(request, ctx, deps.origin));
 });
 
 export const DavRoutesLive = HttpRouter.use(
@@ -320,11 +349,11 @@ export const DavRoutesLive = HttpRouter.use(
         Effect.logError("CardDAV request failed", cause).pipe(Effect.as(empty(500))),
       ),
     );
-    yield* router.add("*", "/dav/*", handler);
+    yield* router.add("*", `${CARDDAV_ROOT}*`, handler);
     yield* router.add(
       "*",
-      "/.well-known/carddav",
-      Effect.succeed(empty(301, { location: DAV_ROOT })),
+      CARDDAV_WELL_KNOWN_PATH,
+      Effect.succeed(empty(CARDDAV_WELL_KNOWN_STATUS, { location: CARDDAV_ROOT })),
     );
   }),
 );

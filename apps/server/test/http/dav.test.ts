@@ -67,14 +67,14 @@ describe("/dav discovery and routing", () => {
   test("OPTIONS advertises read-only CardDAV without auth", async () => {
     const res = await dav("/dav/", "OPTIONS");
     expect(res.status).toBe(200);
-    expect(res.headers.get("dav")).toContain("addressbook");
-    expect(res.headers.get("allow")).not.toContain("PUT");
+    expect(res.headers.get("dav")).toBe("1, 3, addressbook");
+    expect(res.headers.get("allow")).toBe("OPTIONS, GET, HEAD, PROPFIND, REPORT");
   });
 
   test.each(["PUT", "DELETE", "POST", "MKCOL", "PROPPATCH"])("%s is 405", async (method) => {
     const res = await dav(`/dav/${workspaceId}/${ALICE_CONTACT}.vcf`, method, { headers: auth() });
     expect(res.status).toBe(405);
-    expect(res.headers.get("allow")).toContain("PROPFIND");
+    expect(res.headers.get("allow")).toBe("OPTIONS, GET, HEAD, PROPFIND, REPORT");
   });
 
   test("/dav is not served by the SPA fallback", async () => {
@@ -82,6 +82,7 @@ describe("/dav discovery and routing", () => {
     expect(res.status).toBe(404);
     const book = await dav(`/dav/${workspaceId}/`, "GET", { headers: auth() });
     expect(book.status).toBe(405);
+    expect(book.headers.get("allow")).toBe("OPTIONS, PROPFIND, REPORT");
     const bare = await dav("/dav", "PROPFIND", { headers: { ...auth(), depth: "0" } });
     expect(bare.status).toBe(207);
     const unknown = await dav("/dav/not-a-uuid/", "PROPFIND", { headers: auth() });
