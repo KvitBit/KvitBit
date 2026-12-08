@@ -5,7 +5,8 @@ import type {
   ShareViewEvent,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { inWorkspace, type KvitbitApiClient, pageQuery } from "@kvitbit/ui-port/api";
+import { inWorkspace, pageQuery } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { decodeReportView } from "../reports/model";

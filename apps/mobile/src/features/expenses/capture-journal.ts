@@ -35,6 +35,8 @@ const UiError = Schema.Union([
   InvalidBotProof,
   OriginRejected,
   Schema.TaggedStruct("Offline", {}),
+  // A locally raised refusal (ui-port UiError); persisted like the other local failures.
+  Schema.TaggedStruct("PendingSync", {}),
   Schema.TaggedStruct("Timeout", {}),
   Schema.TaggedStruct("Cancelled", {}),
   Schema.TaggedStruct("Unexpected", {

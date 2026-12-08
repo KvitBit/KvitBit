@@ -1,5 +1,5 @@
 import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { useCallback, useMemo } from "react";
 import { useRemote } from "../../runtime/api-runtime";
 

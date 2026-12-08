@@ -5,9 +5,9 @@ import {
   idempotencyHeaders,
   ifMatchHeaders,
   inWorkspace,
-  type KvitbitApiClient,
   optimisticList,
 } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,6 @@
 import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
-import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-port/api";
+import { describeError, type UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import {
   digestRows,
   notificationChannels,
