@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
 import { Api } from "@kvitbit/ui-port";
-import { Intent, type LocalStoreShape, type OutboxScope } from "@kvitbit/ui-port/local";
+import {
+  type CachedCollection,
+  Intent,
+  type ListRequest,
+  LocalStore,
+  type LocalStoreShape,
+  type OutboxScope,
+  type ReadSource,
+} from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { demoRoutes } from "../../src/demo";
 import { isStatus, match } from "../../src/demo/router";
@@ -39,9 +49,12 @@ const queuedIntent = Effect.runSync(
   }),
 );
 
+const awaited = ["kvitbit_create_invoice_draft", "kvitbit_list_documents"];
+
 /** Mounts the workspace tools over a test `LocalStore` and returns the draft tool. */
-const draftTool = async (write?: LocalStoreShape["write"]) => {
-  const registered = Promise.withResolvers<ModelContextTool>();
+const draftTool = async (write?: LocalStoreShape["write"], listSource: ReadSource = "server") => {
+  const active = new Map<string, ModelContextTool>();
+  const registered = Promise.withResolvers<void>();
   const navigations: Array<string> = [];
   const writes: Array<{ readonly kind: string; readonly input: object }> = [];
   const recorded: LocalStoreShape["write"] | undefined =
@@ -56,7 +69,18 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
     Effect.sync(() => {
       discards.push({ scope, intentId });
     });
-  const layer = testLocalStore(recorded === undefined ? { discard } : { discard, write: recorded });
+  // Re-labels each list answer's source, as the store does when it answers from its cache.
+  const layer = Layer.effect(LocalStore)(
+    Effect.map(LocalStore, (base) => ({
+      ...base,
+      list: <C extends CachedCollection>(request: ListRequest<C>) =>
+        Effect.map(base.list(request), (listed) => ({ ...listed, source: listSource })),
+    })),
+  ).pipe(
+    Layer.provide(
+      testLocalStore(recorded === undefined ? { discard } : { discard, write: recorded }),
+    ),
+  );
   const run: RunTool = (effect, options) =>
     Effect.runPromise(
       effect.pipe(
@@ -69,7 +93,8 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
     mountTools({
       context: {
         registerTool: (tool) => {
-          if (tool.name === "kvitbit_create_invoice_draft") registered.resolve(tool);
+          active.set(tool.name, tool);
+          if (Arr.every(awaited, (name) => active.has(name))) registered.resolve();
           return Promise.resolve();
         },
       },
@@ -83,9 +108,11 @@ const draftTool = async (write?: LocalStoreShape["write"]) => {
       },
     }),
   );
-  const create = await registered.promise;
+  await registered.promise;
+  const create = active.get("kvitbit_create_invoice_draft");
+  if (create === undefined) throw new Error("Missing invoice draft tool");
   const stop = () => fiber.pipe(Fiber.interrupt, Effect.runPromise);
-  return { create, navigations, writes, discards, stop };
+  return { create, active, navigations, writes, discards, stop };
 };
 
 test("a confirmed draft returns the saved document and opens its editor", async () => {
@@ -137,6 +164,7 @@ test("an offline draft is queued: the result names the intent and no editor open
       queued: true,
       intentId: "intent-1",
       kind: "invoice",
+      editorOpened: false,
     });
     expect(tool.writes).toMatchObject([
       {
@@ -174,7 +202,10 @@ test("a rejected draft fails the tool call, leaves no intent behind and opens no
     }),
   );
   try {
-    await expect(tool.create.execute(args)).rejects.toMatchObject({ tag: "Unexpected" });
+    await expect(tool.create.execute(args)).rejects.toMatchObject({
+      _tag: "Unexpected",
+      status: 422,
+    });
     expect(tool.writes).toHaveLength(1);
     expect(tool.discards).toEqual([
       { scope: { _tag: "Workspace", workspaceId }, intentId: "intent-1" },
@@ -182,5 +213,29 @@ test("a rejected draft fails the tool call, leaves no intent behind and opens no
     expect(tool.navigations).toEqual([]);
   } finally {
     await tool.stop();
+  }
+});
+
+test("a list served from the offline cache is flagged; a server answer is returned as is", async () => {
+  const page = { items: [], nextCursor: null };
+  const fetch = mockWire(() => Response.json(page));
+  try {
+    const cached = await draftTool(undefined, "cache");
+    try {
+      expect(await cached.active.get("kvitbit_list_documents")?.execute({})).toEqual({
+        servedFrom: "offline-cache",
+        data: page,
+      });
+    } finally {
+      await cached.stop();
+    }
+    const fresh = await draftTool();
+    try {
+      expect(await fresh.active.get("kvitbit_list_documents")?.execute({})).toEqual(page);
+    } finally {
+      await fresh.stop();
+    }
+  } finally {
+    fetch.mockRestore();
   }
 });

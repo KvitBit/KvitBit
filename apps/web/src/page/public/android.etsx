@@ -8,6 +8,8 @@ import { Api, Format } from "@kvitbit/ui-port";
 import type { SiteResponse } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -140,7 +142,8 @@ const decodeRelease = Schema.decodeEffect(Schema.fromJsonString(ReleaseInfo));
 const releaseOf = Effect.fn("releaseOf")(function* (response: SiteResponse) {
   if (response.status === 404) return null;
   if (response.status < 200 || response.status >= 300) {
-    return yield* Effect.fail(Api.UiError.unexpected(response.status));
+    const requestId = Option.getOrNull(Rec.get(response.headers, "x-request-id"));
+    return yield* Effect.fail(Api.UiError.unexpected(response.status, requestId));
   }
   return yield* decodeRelease(responseText(response));
 });

@@ -31,10 +31,10 @@ import {
   type ListQuery,
   LocalStore,
   type OnlineClient,
+  type ReadSource,
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { type Failure, queuedWrite } from "../app/api";
 import { href } from "../app/routing";
 import type { ModelContext, RunTool, ToolNavigation } from "./context";
 import { registerTool } from "./register";
@@ -72,7 +72,7 @@ const workspaceTools = (
     description: string,
     input: Schema.Codec<Input, unknown, never, never>,
     output: Schema.Codec<Value, unknown, never, never>,
-    request: (args: Input) => Effect.Effect<Value, Failure, LocalStore>,
+    request: (args: Input) => Effect.Effect<Served<Value>, Failure, LocalStore>,
     inputSchema?: ReturnType<typeof toolJsonSchema>,
   ) =>
     tool({
@@ -81,7 +81,7 @@ const workspaceTools = (
       input,
       inputSchema,
       annotations: content,
-      execute: (args) => request(args).pipe(wire(output)),
+      execute: (args) => request(args).pipe(Effect.flatMap(answer(output))),
     });
   return [
     read(
@@ -96,21 +96,21 @@ const workspaceTools = (
     ),
     read(
       "kvitbit_list_documents",
-      "List documents in the active workspace.",
+      `List documents in the active workspace. ${OFFLINE_NOTE}`,
       ListDocumentsArgs,
       Page(DocumentSummary),
       (query) => cachedList(workspaceId, "documents", query),
     ),
     read(
       "kvitbit_get_document",
-      "Get a document in the active workspace.",
+      `Get a document in the active workspace. ${OFFLINE_NOTE}`,
       DocumentIdArgs,
       DocumentView,
       ({ documentId }) => cachedGet(workspaceId, "documents", documentId),
     ),
     read(
       "kvitbit_list_contacts",
-      "Search contacts in the active workspace.",
+      `Search contacts in the active workspace. ${OFFLINE_NOTE}`,
       ListContactsArgs,
       Page(ContactView),
       (query) => cachedList(workspaceId, "contacts", query),
@@ -124,7 +124,7 @@ const workspaceTools = (
     ),
     read(
       "kvitbit_list_expenses",
-      "List expenses in the active workspace.",
+      `List expenses in the active workspace. ${OFFLINE_NOTE}`,
       ListExpensesArgs,
       Page(ExpenseSummary),
       (query) => cachedList(workspaceId, "expenses", query),
@@ -153,22 +153,20 @@ const invoiceDraftTool = (
 ) =>
   tool({
     name: "kvitbit_create_invoice_draft",
-    description: "Save an unissued invoice draft and open its editor for review.",
+    description:
+      "Save an unissued invoice draft and open its editor for review. Offline, the draft is " +
+      "queued instead: the result is { queued: true, intentId, kind, editorOpened: false } and " +
+      "the draft is saved once the browser is back online.",
     input: DraftInput,
     annotations: { readOnlyHint: false, consequentialHint: true, untrustedContentHint: true },
     execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigation }),
   });
 
-type DraftOutcome =
-  | { readonly _tag: "Confirmed"; readonly draft: DocumentView }
-  | { readonly _tag: "Queued"; readonly intentId: string }
-  | { readonly _tag: "Failed"; readonly failure: Failure };
-
 /**
  * Saves the draft through the outbox, keyed by the agent's `idempotencyKey` when it sends one.
  * Online the result is the saved draft and its editor opens; offline the draft is queued (no
  * number, ADR-0014) and the result names the queued intent. A refusal fails the call and, as on
- * a form, leaves no intent behind (`queuedWrite` discards it).
+ * a form, leaves no intent behind: the refused intent is discarded.
  */
 const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
   args: { idempotencyKey, ...input },
@@ -183,20 +181,21 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
 }) {
   const expectedSequence = yield* Effect.sync(navigation.sequence);
   const base = { workspaceId, payload: { ...input, kind: "invoice" as const } };
-  const outcome = yield* queuedWrite<"documents.createDraft", DraftOutcome>(
+  const store = yield* LocalStore;
+  const written = yield* store.write(
     "documents.createDraft",
     idempotencyKey === undefined ? base : { ...base, requestKey: idempotencyKey },
-    {
-      confirmed: (saved) => ({ _tag: "Confirmed", draft: saved }),
-      queued: (edit) => ({ _tag: "Queued", intentId: edit.intentId }),
-      failed: (failure) => ({ _tag: "Failed", failure }),
-    },
   );
-  if (outcome._tag === "Failed") return yield* Effect.fail(outcome.failure);
-  if (outcome._tag === "Queued") {
-    return { queued: true, intentId: outcome.intentId, kind: "invoice" } as const;
+  if (written._tag === "Queued") {
+    return { queued: true, intentId: written.intent.id, kind: "invoice", editorOpened: false };
   }
-  const draft = outcome.draft;
+  if (written._tag !== "Confirmed") {
+    if (written.intent !== null) {
+      yield* Effect.ignore(store.discard({ _tag: "Workspace", workspaceId }, written.intent.id));
+    }
+    return yield* Effect.fail(written.error);
+  }
+  const draft = written.value;
   const result = yield* Schema.encodeEffect(Schema.toCodecJson(DocumentView))(draft);
   yield* Effect.sync(() =>
     navigation.open(href({ _tag: "DocumentEdit", ws, id: draft.id }), expectedSequence),
@@ -271,9 +270,28 @@ export const mountTools = ({
   );
 };
 
+/** A read's value and where it came from: a cache answer is flagged so an agent can tell. */
+interface Served<Value> {
+  readonly value: Value;
+  readonly source: ReadSource;
+}
+
+const OFFLINE_NOTE =
+  "Offline, the answer comes from this browser's cache as { servedFrom: 'offline-cache', data }.";
+
+const answer =
+  <Value>(schema: Schema.Codec<Value, unknown, never, never>) =>
+  ({ value, source }: Served<Value>) =>
+    Schema.encodeEffect(Schema.toCodecJson(schema))(value).pipe(
+      Effect.map((data) => (source === "cache" ? { servedFrom: "offline-cache", data } : data)),
+    );
+
 const online = <Result, Failure>(
   request: (client: OnlineClient) => Effect.Effect<Result, Failure>,
-) => Effect.flatMap(LocalStore, (store) => store.online(request));
+) =>
+  Effect.flatMap(LocalStore, (store) => store.online(request)).pipe(
+    Effect.map((value): Served<Result> => ({ value, source: "server" })),
+  );
 
 /** Cached reads: served by the server, else the local cache (ADR-0014). */
 const cachedList = <C extends CachedCollection>(
@@ -282,7 +300,7 @@ const cachedList = <C extends CachedCollection>(
   query: ListQuery<C>,
 ) =>
   Effect.flatMap(LocalStore, (store) => store.list({ collection, workspaceId, query })).pipe(
-    Effect.map((listed) => listed.value),
+    Effect.map(({ value, source }) => ({ value, source })),
   );
 
 const cachedGet = <C extends GettableCollection>(
@@ -291,13 +309,10 @@ const cachedGet = <C extends GettableCollection>(
   id: string,
 ) =>
   Effect.flatMap(LocalStore, (store) => store.get({ collection, workspaceId, id })).pipe(
-    Effect.map((got) => got.value),
+    Effect.map(({ value, source }) => ({ value, source })),
   );
 
 const registrar =
   (context: ModelContext, run: RunTool) =>
   <Input, Failure>(definition: Parameters<typeof registerTool<Input, Failure>>[0]["definition"]) =>
     registerTool({ context, run, definition });
-
-const wire = <Value>(schema: Schema.Codec<Value, unknown, never, never>) =>
-  Effect.flatMap(Schema.encodeEffect(Schema.toCodecJson(schema)));

@@ -64,8 +64,13 @@ describe("Android release manifest over LocalStore.site", () => {
   });
 
   test("other statuses and undecodable bodies fail", async () => {
-    const failed = await fetchRelease(new Response("oops", { status: 503 }));
-    expect(failed.message._tag).toBe("FailedRelease");
+    const failed = await fetchRelease(
+      new Response("oops", { status: 503, headers: { "x-request-id": "req-503" } }),
+    );
+    expect(failed.message).toMatchObject({
+      _tag: "FailedRelease",
+      failure: { requestId: "req-503" },
+    });
     const garbled = await fetchRelease(Response.json({ version: 1 }));
     expect(garbled.message._tag).toBe("FailedRelease");
   });
