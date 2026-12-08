@@ -51,6 +51,7 @@ const DocumentRow = Schema.Struct({
   settlement: Schema.optional(DocumentSettlement),
   issuedOn: text,
   contact: Schema.optional(Schema.Struct({ name: Schema.String })),
+  revision: Schema.optional(Schema.Int),
 });
 
 const ExpenseRow = Schema.Struct({
@@ -60,6 +61,7 @@ const ExpenseRow = Schema.Struct({
   issuedOn: text,
   category: text,
   tags: Schema.String.pipe(Schema.Array, Schema.optional),
+  revision: Schema.optional(Schema.Int),
 });
 
 const PriceListRow = Schema.Struct({
@@ -123,6 +125,7 @@ const documentRow =
     record: confirmed({
       kind: "document",
       id: row.id,
+      revision: row.revision ?? null,
       facts: {
         status: row.status ?? null,
         kind: row.kind ?? null,
@@ -138,7 +141,7 @@ const expenseRow = (row: typeof ExpenseRow.Type): RecordEntry => ({
   title: row.supplierName ?? row.supplierDocumentNumber ?? row.id,
   detail: joined([row.supplierDocumentNumber, row.issuedOn]),
   keywords: joined([row.category, ...(row.tags ?? [])]),
-  record: confirmed({ kind: "expense", id: row.id }),
+  record: confirmed({ kind: "expense", id: row.id, revision: row.revision ?? null }),
 });
 
 const priceListRow = (row: typeof PriceListRow.Type): RecordEntry => ({

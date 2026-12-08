@@ -40,6 +40,7 @@ export const issued: DocumentFacts = {
 export const documentSubject = (facts: DocumentFacts): Subject => ({
   kind: "document",
   id: DOC,
+  revision: 3,
   facts,
 });
 
@@ -50,7 +51,7 @@ export const subjectOf = (kind: SubjectKind): Subject => {
     case "contact":
       return { kind, id: CONTACT, archived: false };
     case "expense":
-      return { kind, id: EXPENSE };
+      return { kind, id: EXPENSE, revision: 2 };
     case "priceListItem":
       return { kind, id: ITEM, name: "Hodina práce", archived: false };
     case "template":

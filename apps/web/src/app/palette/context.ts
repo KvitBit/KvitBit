@@ -81,6 +81,8 @@ export const routeRecordKey = (route: Model["route"]): string | null => {
       return `document:${route.id}`;
     case "Contact":
       return route.id === "new" ? null : `contact:${route.id}`;
+    case "Expense":
+      return route.id === "new" ? null : `expense:${route.id}`;
     default:
       return null;
   }
@@ -88,7 +90,8 @@ export const routeRecordKey = (route: Model["route"]): string | null => {
 
 /** The page's record when the route alone names it fully (no facts to look up). */
 export const routeSubject = (route: Model["route"]): Subject | null => {
-  if (route._tag === "Expense" && route.id !== "new") return { kind: "expense", id: route.id };
+  if (route._tag === "Expense" && route.id !== "new")
+    return { kind: "expense", id: route.id, revision: null };
   if (route._tag === "Template" && route.id !== "new") return { kind: "template", id: route.id };
   if (route._tag === "Contact" && route.id !== "new")
     return { kind: "contact", id: route.id, archived: false };

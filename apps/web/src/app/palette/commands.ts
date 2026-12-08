@@ -7,6 +7,7 @@
 
 import type { AccountPreferencesPatch, ThemeSource } from "@kvitbit/api-contract";
 import type { WorkspaceId } from "@kvitbit/domain/contract";
+import { Api } from "@kvitbit/ui-port";
 import { Recents, recentsKey, rememberRecent } from "@kvitbit/ui-port/commands";
 import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Clock from "effect/Clock";
@@ -135,13 +136,23 @@ export const rememberEntry = ({
   readonly key: string;
 }) => shellCommand(Message, "Palette.Remember", remember(workspaceId, key));
 
-/** Runs an in-palette command; its outcome comes back as `PaletteRan`. */
-export const runInPalette = (request: RunRequest) =>
-  shellCommand(
-    Message,
-    "Palette.Run",
-    Effect.map(runCommand(request), (outcome) => Message.PaletteRan({ outcome })),
-  );
+const runWithKey = Effect.fn("palette.run")(function* (
+  request: Omit<RunRequest, "requestKey">,
+  reuse: string | null,
+) {
+  const requestKey = reuse ?? (yield* Api.uuidV7);
+  const outcome = yield* runCommand({ ...request, requestKey });
+  return Message.PaletteRan({ outcome, requestKey });
+});
+
+/**
+ * Runs an in-palette command under `requestKey` (a fresh key when `null`); its outcome comes back
+ * as `PaletteRan` with the key used.
+ */
+export const runInPalette = (options: {
+  readonly request: Omit<RunRequest, "requestKey">;
+  readonly requestKey: string | null;
+}) => shellCommand(Message, "Palette.Run", runWithKey(options.request, options.requestKey));
 
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };

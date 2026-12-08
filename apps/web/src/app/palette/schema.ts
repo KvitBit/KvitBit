@@ -36,9 +36,18 @@ const DocumentFacts = Schema.Struct({
 });
 
 export const SubjectSchema = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("document"), id: DocumentId, facts: DocumentFacts }),
+  Schema.Struct({
+    kind: Schema.Literal("document"),
+    id: DocumentId,
+    revision: Schema.NullOr(Schema.Int),
+    facts: DocumentFacts,
+  }),
   Schema.Struct({ kind: Schema.Literal("contact"), id: ContactId, archived: Schema.Boolean }),
-  Schema.Struct({ kind: Schema.Literal("expense"), id: ExpenseId }),
+  Schema.Struct({
+    kind: Schema.Literal("expense"),
+    id: ExpenseId,
+    revision: Schema.NullOr(Schema.Int),
+  }),
   Schema.Struct({
     kind: Schema.Literal("priceListItem"),
     id: PriceListItemId,
@@ -117,6 +126,13 @@ export const PaletteStep = Schema.Union([
 ]);
 export type PaletteStep = typeof PaletteStep.Type;
 
+/**
+ * The last run when it failed with a retryable error: running the same command on the same
+ * record with the same values again reuses its request key, so a lost reply cannot apply twice.
+ */
+export const PaletteRetry = Schema.Struct({ ...Pending, requestKey: Schema.String });
+export type PaletteRetry = typeof PaletteRetry.Type;
+
 export const PaletteStatus = Schema.Union([
   Schema.TaggedStruct("Info", { text: Schema.String }),
   Schema.TaggedStruct("Failed", { failure: Failure }),
@@ -136,6 +152,7 @@ export const PaletteState = Schema.Struct({
   recents: Schema.Array(Recent),
   online: Schema.Boolean,
   status: Schema.NullOr(PaletteStatus),
+  retry: Schema.NullOr(PaletteRetry),
   /** Guards replies of an earlier opening (load) or query (remote search). */
   loadSeq: Schema.Int,
   searchSeq: Schema.Int,
@@ -154,6 +171,7 @@ export const initialPalette: PaletteState = {
   recents: [],
   online: true,
   status: null,
+  retry: null,
   loadSeq: 0,
   searchSeq: 0,
 };
@@ -189,7 +207,7 @@ export const PALETTE_MESSAGE_FIELDS = {
   GotPaletteRemote: { seq: Schema.Int, rows: RemoteRows },
   SavedPaletteRecents: { recents: Schema.Array(Recent) },
   ChangedPaletteOnline: { online: Schema.Boolean },
-  PaletteRan: { outcome: RunOutcome },
+  PaletteRan: { outcome: RunOutcome, requestKey: Schema.String },
 } as const;
 
 export const PALETTE_MESSAGES: ReadonlySet<string> = new Set(Rec.keys(PALETTE_MESSAGE_FIELDS));

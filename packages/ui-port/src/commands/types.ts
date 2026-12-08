@@ -66,11 +66,19 @@ export interface DocumentFacts {
   readonly settled: boolean;
 }
 
-/** The record in focus: the page's record, or an entity picked in the palette. */
+/**
+ * The record in focus: the page's record, or an entity picked in the palette. `revision` is the
+ * one the user saw (the If-Match of a write); `null` when only the route names the record.
+ */
 export type Subject =
-  | { readonly kind: "document"; readonly id: DocumentId; readonly facts: DocumentFacts }
+  | {
+      readonly kind: "document";
+      readonly id: DocumentId;
+      readonly revision: number | null;
+      readonly facts: DocumentFacts;
+    }
   | { readonly kind: "contact"; readonly id: ContactId; readonly archived: boolean }
-  | { readonly kind: "expense"; readonly id: ExpenseId }
+  | { readonly kind: "expense"; readonly id: ExpenseId; readonly revision: number | null }
   | {
       readonly kind: "priceListItem";
       readonly id: PriceListItemId;

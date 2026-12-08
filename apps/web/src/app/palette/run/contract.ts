@@ -48,12 +48,18 @@ export interface RunRequest {
   readonly locale: Locale;
   /** `YYYY-MM-DD` in UTC, for date defaults. */
   readonly today: string;
+  /**
+   * The idempotency key of every idempotent call: fresh per submission, the same when the user
+   * retries a run that failed retryably (same command, record and values, palette still open).
+   */
+  readonly requestKey: string;
 }
 
 /**
  * `Done`: an optional toast (already localized), an optional in-app path to open, `refresh` when
  * the mounted page must reload to show the change, `session` when the session (memberships)
- * must reload. `Failed`: shown in the palette, which stays open.
+ * must reload; with both, the shell navigates only after the session reloaded. `Failed`: shown
+ * in the palette, which stays open.
  */
 export const RunOutcome = Schema.Union([
   Schema.TaggedStruct("Done", {

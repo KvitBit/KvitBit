@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { Router } from "@effect/ui";
 import { ContactId, DocumentId, DocumentSummary, WorkspaceId } from "@kvitbit/domain/contract";
 import { recentsKey } from "@kvitbit/ui-port/commands";
 import { EMPTY_SNAPSHOT } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -16,10 +18,10 @@ import { done, failed } from "../../src/app/palette/run/contract";
 import type { PaletteKey, PaletteSnapshot } from "../../src/app/palette/schema";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model } from "../../src/app/root";
-import { href } from "../../src/app/routing";
+import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { demoId } from "../../src/demo/shell";
-import { init, update } from "../../src/main.etsx";
+import { init, Navigate, update } from "../../src/main.etsx";
 import { mockWire } from "../public/wire";
 import { anonymous, DEMO_WORKSPACE, signedIn, testRunApi, WS } from "../support";
 
@@ -55,6 +57,7 @@ const SNAPSHOT: PaletteSnapshot = {
       settlement: "unpaid",
       issuedOn: "2026-11-02",
       contact: { name: "Acme Corp" },
+      revision: 4,
     }),
   ],
   priceListItems: [{ id: demoId(0xe01), name: "Consulting", unit: "h", revision: 1 }],
@@ -74,6 +77,8 @@ const CONTACT_PATH = href({
   id: ContactId.make(CONTACT_ID),
   mode: "view",
 });
+
+const KEY = "0193f1c2-0000-7000-8000-000000000001";
 
 const failure: Failure = {
   tag: "Unexpected",
@@ -131,6 +136,25 @@ const names = (commands: Commands) =>
 /** Paths the shell navigates to. */
 const navigations = (commands: Commands) =>
   Arr.flatMap(commands ?? [], (command) => (isNavigation(command) ? [command.args.path] : []));
+
+const isRan = Schema.is(Schema.TaggedStruct("PaletteRan", { requestKey: Schema.String }));
+
+/** Runs the `Palette.Run` command of `result` (no runners here: it fails) and returns its key. */
+const ranKey = async (result: ReturnType<typeof update>): Promise<string> => {
+  const run = Arr.findFirst(
+    result.commands ?? [],
+    (command) => isNamed(command) && command.args.name === "Palette.Run",
+  );
+  if (Option.isNone(run) || run.value._tag !== "Effect") throw new Error("Expected Palette.Run");
+  const navigation = Navigate.layer.pipe(
+    Layer.provideMerge(Router.memory({ routes: BrowserRoutes })),
+  );
+  const reply = await Effect.runPromise(
+    run.value.effect.pipe(Effect.provide([testRunApi(), navigation])),
+  );
+  if (!isRan(reply)) throw new Error("Expected PaletteRan");
+  return reply.requestKey;
+};
 
 const drilledIntoAcme = (): Model =>
   pick(`contact:${CONTACT_ID}`)(typed("@acme")(opened(WS_PATH))).model;
@@ -320,7 +344,7 @@ describe("execution", () => {
     const running = archiving();
     const finished = update(
       running,
-      Message.PaletteRan({ outcome: done({ toast: "Archived", refresh: true }) }),
+      Message.PaletteRan({ outcome: done({ toast: "Archived", refresh: true }), requestKey: KEY }),
     ).model;
     expect(finished.palette.open).toBe(false);
     expect(finished.pageRefresh).toBe(running.pageRefresh + 1);
@@ -329,15 +353,68 @@ describe("execution", () => {
 
   test("a failed run stays open with the error and refreshes nothing", () => {
     const running = archiving();
-    const after = update(running, Message.PaletteRan({ outcome: failed(failure) })).model;
+    const after = update(
+      running,
+      Message.PaletteRan({ outcome: failed(failure), requestKey: KEY }),
+    ).model;
     expect(after.palette.open).toBe(true);
     expect(after.palette.status?._tag).toBe("Failed");
     expect(after.pageRefresh).toBe(running.pageRefresh);
   });
 
+  test("retrying a retryable failure reuses its request key; anything else mints a new one", async () => {
+    const failedOnce = update(
+      archiving(),
+      Message.PaletteRan({ outcome: failed({ ...failure, retryable: true }), requestKey: KEY }),
+    ).model;
+    expect(failedOnce.palette.retry?.requestKey).toBe(KEY);
+    const confirmAgain = pick("action:contact.archive")(failedOnce).model;
+    expect(await ranKey(update(confirmAgain, Message.ClickedPaletteConfirm()))).toBe(KEY);
+
+    const notRetryable = update(
+      archiving(),
+      Message.PaletteRan({ outcome: failed(failure), requestKey: KEY }),
+    ).model;
+    expect(notRetryable.palette.retry).toBeNull();
+    const fresh = pick("action:contact.archive")(notRetryable).model;
+    expect(await ranKey(update(fresh, Message.ClickedPaletteConfirm()))).not.toBe(KEY);
+
+    const reopened = update(
+      update(failedOnce, Message.CancelledPalette()).model,
+      Message.PressedPaletteShortcut(),
+    );
+    expect(reopened.model.palette.retry).toBeNull();
+  });
+
+  test("a run that changes memberships navigates only after the session reloads", () => {
+    const result = update(
+      archiving(),
+      Message.PaletteRan({
+        outcome: done({ navigate: "/w/jana-osvc", session: true }),
+        requestKey: KEY,
+      }),
+    );
+    expect(result.model.palette.open).toBe(false);
+    expect(navigations(result.commands)).toEqual([]);
+    expect(result.model.pendingNav).toEqual({ _tag: "Path", path: "/w/jana-osvc", replace: false });
+    expect(result.model.waitingForSession).toBe(true);
+  });
+
+  test("record actions carry the revision the snapshot showed", () => {
+    const drilled = pick(`document:${DOCUMENT_ID}`)(typed("#2026-0042")(opened(WS_PATH))).model;
+    const record = drilled.palette.record?.record;
+    expect(record?._tag === "Confirmed" ? record.subject : null).toMatchObject({
+      kind: "document",
+      revision: 4,
+    });
+  });
+
   test("a run reply with no run in flight changes nothing", () => {
     const model = opened(WS_PATH);
-    const ignored = update(model, Message.PaletteRan({ outcome: done({ refresh: true }) })).model;
+    const ignored = update(
+      model,
+      Message.PaletteRan({ outcome: done({ refresh: true }), requestKey: KEY }),
+    ).model;
     expect(ignored.pageRefresh).toBe(model.pageRefresh);
   });
 

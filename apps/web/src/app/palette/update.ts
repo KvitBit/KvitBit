@@ -18,9 +18,11 @@ import {
   releaseSearchCaches,
   type Subject,
 } from "@kvitbit/ui-port/commands";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -46,6 +48,7 @@ import {
   initialPalette,
   PALETTE_MESSAGES,
   type PaletteKey,
+  type PaletteRetry,
   type PaletteState,
   type PaletteStatus,
   type PaletteStep,
@@ -170,6 +173,23 @@ const runRequest = (
   };
 };
 
+const sameValues = (
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean => {
+  const keys = Rec.keys(a);
+  return keys.length === Rec.keys(b).length && Arr.every(keys, (key) => a[key] === b[key]);
+};
+
+/** The failed run's key when this run repeats it exactly; `null` mints a fresh one. */
+const retryKey = (retry: PaletteRetry | null, run: Omit<PaletteRetry, "requestKey">) =>
+  retry !== null &&
+  retry.command === run.command &&
+  (retry.subject?.id ?? null) === (run.subject?.id ?? null) &&
+  sameValues(retry.values, run.values)
+    ? retry.requestKey
+    : null;
+
 const withRemembered = (model: Model, key: string, result: PaletteReturn): PaletteReturn => ({
   ...result,
   commands: [...(result.commands ?? []), rememberEntry({ workspaceId: workspaceIdOf(model), key })],
@@ -247,7 +267,12 @@ const execute = (
       step: { _tag: "Running", command: id, subject, values },
       status: { _tag: "Info", text: chrome(model.prefs.locale)("running") },
     }),
-    commands: [runInPalette(runRequest(model, id, subject, values))],
+    commands: [
+      runInPalette({
+        request: runRequest(model, id, subject, values),
+        requestKey: retryKey(model.palette.retry, { command: id, subject, values }),
+      }),
+    ],
   };
   return withRemembered(model, `cmd:${id}`, result);
 };
@@ -502,23 +527,47 @@ const searchDue = (model: Model, seq: number): PaletteReturn => {
 
 // --- Replies -------------------------------------------------------------------------------------
 
-const ran = (model: Model, outcome: RunOutcome): PaletteReturn => {
-  if (model.palette.step._tag !== "Running") return { model };
+/** Where a finished run goes: a session reload navigates only once the session is back. */
+const afterRun = (
+  model: Model,
+  outcome: Extract<RunOutcome, { readonly _tag: "Done" }>,
+): ReadonlyArray<Message> => {
+  const { navigate, session } = outcome;
+  if (session)
+    return [
+      intent(
+        model,
+        navigate === null
+          ? { _tag: "ReloadSession" }
+          : {
+              _tag: "ReloadSession",
+              destination: { _tag: "Path", path: navigate, replace: false },
+            },
+      ),
+    ];
+  return navigate === null
+    ? []
+    : [intent(model, { _tag: "Navigate", path: navigate, replace: false })];
+};
+
+const ran = (model: Model, outcome: RunOutcome, requestKey: string): PaletteReturn => {
+  const step = model.palette.step;
+  if (step._tag !== "Running") return { model };
   if (outcome._tag === "Failed")
     return {
       model: withPalette(model, {
         step: browse,
         status: { _tag: "Failed", failure: outcome.failure },
+        retry: outcome.failure.retryable
+          ? { command: step.command, subject: step.subject, values: step.values, requestKey }
+          : null,
       }),
     };
   const toast = outcome.toast ?? chrome(model.prefs.locale)("done");
   const refreshed = outcome.refresh ? { ...model, pageRefresh: model.pageRefresh + 1 } : model;
   return closeWith(refreshed, [
     intent(model, { _tag: "Toast", text: toast, tone: "info" }),
-    ...(outcome.navigate === null
-      ? []
-      : [intent(model, { _tag: "Navigate", path: outcome.navigate, replace: false })]),
-    ...(outcome.session ? [intent(model, { _tag: "ReloadSession" })] : []),
+    ...afterRun(model, outcome),
   ]);
 };
 
@@ -545,7 +594,7 @@ const updateReply = (model: Model, message: PaletteMessage): PaletteReturn => {
     case "ChangedPaletteOnline":
       return { model: withPalette(model, { online: message.online }) };
     case "PaletteRan":
-      return ran(model, message.outcome);
+      return ran(model, message.outcome, message.requestKey);
     default:
       return { model };
   }
