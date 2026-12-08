@@ -42,6 +42,18 @@ describe("plural rules", () => {
     expect(t("cs", "dashboard.tile.countInvoices", { count: 0 })).toBe("0 faktur");
   });
 
+  test("Polish, Slovak, Ukrainian and Vietnamese plural messages pick the right form", () => {
+    const days = (locale: Locale): string =>
+      Arr.join(
+        Arr.map([1, 2, 5, 21, 22, 1.5], (count) => t(locale, "common.time.days", { count })),
+        " | ",
+      );
+    expect(days("pl")).toBe("1 dzień | 2 dni | 5 dni | 21 dni | 22 dni | 1,5 dnia");
+    expect(days("sk")).toBe("1 deň | 2 dni | 5 dní | 21 dní | 22 dní | 1,5 dňa");
+    expect(days("uk")).toBe("1 день | 2 дні | 5 днів | 21 день | 22 дні | 1,5 дня");
+    expect(days("vi")).toBe("1 ngày | 2 ngày | 5 ngày | 21 ngày | 22 ngày | 1,5 ngày");
+  });
+
   test("English plural messages", () => {
     expect(t("en", "common.time.days", { count: 1 })).toBe("1 day");
     expect(t("en", "common.time.days", { count: 2 })).toBe("2 days");
