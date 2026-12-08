@@ -244,7 +244,7 @@ describe("sync status", () => {
       store: {
         outbox: (scope) =>
           Effect.succeed(
-            scope._tag === "Workspace"
+            scope._tag === "Workspace" && scope.workspaceId === DEMO_WORKSPACE.id
               ? [
                   intent("a", { _tag: "Queued" }),
                   intent("b", { _tag: "Stale", reason: "revisionChanged" }),
