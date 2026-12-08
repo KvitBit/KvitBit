@@ -20,7 +20,7 @@ import type {
   ListQuery,
   ListValue,
   RecordValue,
-  WriteRequest,
+  WriteInput,
   WriteValue,
 } from "./specs";
 
@@ -57,10 +57,18 @@ export interface Got<C extends GettableCollection> {
  * sees `Confirmed` (the server's value) or `Rejected` (the server's error, intent removed, the
  * page keeps the user's input). Offline, or when a drain is busy, it is `Queued`.
  */
+/**
+ * A write's answer. `Queued`: offline, signed out mid-drain (401), rate limited or a 5xx; it
+ * drains later. `Stale`: a 412; the intent waits in the outbox for the user (`resolve` or
+ * `discard`). `Rejected`: the server refused it; the intent stays `Blocked` in the outbox, so a
+ * page that keeps the form input calls `discard`. `intent` is `null` for a write sent without an
+ * outbox row (no Web Locks, signed out, read-only).
+ */
 export type Written<K extends IntentKind> =
   | { readonly _tag: "Confirmed"; readonly intentId: string; readonly value: WriteValue<K> }
   | { readonly _tag: "Queued"; readonly intent: Intent }
-  | { readonly _tag: "Rejected"; readonly error: UiError };
+  | { readonly _tag: "Stale"; readonly intent: Intent; readonly error: UiError }
+  | { readonly _tag: "Rejected"; readonly intent: Intent | null; readonly error: UiError };
 
 /** What changed, after the commit (Reactivity keys and cross-tab notices both map to this). */
 export type LocalChange =
@@ -85,7 +93,8 @@ export interface LocalStoreShape {
   ) => Effect.Effect<Got<C>, UiError>;
   /** Queues an offline-safe write (ADR-0014 table) and drains it when online. */
   readonly write: <K extends IntentKind>(
-    request: WriteRequest<K>,
+    kind: K,
+    input: WriteInput<K>,
   ) => Effect.Effect<Written<K>, UiError>;
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
@@ -101,7 +110,10 @@ export interface LocalStoreShape {
     intentId: string,
     revision: number | null,
   ) => Effect.Effect<void, UiError>;
-  /** A same-origin request outside the typed contract; online only. */
+  /**
+   * A same-origin request outside the typed contract (Better Auth, release manifest, feedback);
+   * online only. Refuses `/api/v1/*`: contract endpoints go through `online`, including multipart.
+   */
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
   /** Preferences and small keys (ui-port-contracts 5.4). */
   readonly keyValue: KeyValueShape;
@@ -135,6 +147,8 @@ export interface SyncStatus {
   readonly attention: number;
   /** `onblocked`: an upgrade waits for other tabs to close. */
   readonly updatePending: boolean;
+  /** A 401 or a lost session paused the drainer; it resumes on the next `activate`. */
+  readonly needsSession: boolean;
 }
 
 export interface LocalSessionShape {
@@ -152,7 +166,12 @@ export interface LocalSessionShape {
   readonly signOut: (
     mode: "keepUnsynced" | "discardUnsynced",
   ) => Effect.Effect<void, UiError | UnsyncedIntents>;
-  /** A 401 reply: the drainer pauses until `activate` runs again. */
+  /**
+   * The session ended without a sign-out (expiry, revocation, a 401 on a shell request): the
+   * drainer pauses and the caches are wiped; outboxes stay for the same user's next sign-in.
+   */
+  readonly onSessionLost: Effect.Effect<void>;
+  /** Mode, counts and flags for the shell; a 401 reply sets `needsSession`. */
   readonly status: Stream.Stream<SyncStatus>;
   /** Runs one sync of the Workspace's cache (change feed, then refetches). */
   readonly sync: (workspaceId: WorkspaceId) => Effect.Effect<void>;
