@@ -31,6 +31,7 @@ import { type Client, Failure } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -539,7 +540,7 @@ export const Model = Schema.Struct({
   pendingAction: Schema.NullOr(PendingWriteKind),
   // Send dialog
   sendTo: Schema.String,
-  sendLanguage: Schema.Literals(["cs", "en"]),
+  sendLanguage: Locale,
   sendPurpose: Schema.Literals(["document", "reminder"]),
   sendSubject: Schema.String,
   sendBody: Schema.String,
@@ -1210,7 +1211,9 @@ const detailDialogHandlers = (
   ({
     ChangedSendTo: ({ value }) => withPreview({ model: { ...model, sendTo: value } }, ws),
     ChangedSendLanguage: ({ value }) =>
-      withPreview({ model: { ...model, sendLanguage: value === "en" ? "en" : "cs" } }, ws),
+      I18n.isLocale(value)
+        ? withPreview({ model: { ...model, sendLanguage: value } }, ws)
+        : { model },
     ChangedSendPurpose: ({ value }) =>
       withPreview(
         { model: { ...model, sendPurpose: value === "reminder" ? "reminder" : "document" } },
@@ -1694,10 +1697,7 @@ const renderDialogSend = (
         label={txt(locale, "dlgSendLanguage")}
         value={model.sendLanguage}
         onChange={(value) => send(Message.ChangedSendLanguage({ value }))}
-        options={[
-          { value: "cs", label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })) },
-          { value: "en", label: textOf(t, I18n.enumText({ name: "locale", value: "en" })) },
-        ]}
+        options={localeOptions}
       />,
       <SelectField
         disabled={fieldsDisabled}

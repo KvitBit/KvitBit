@@ -5,15 +5,24 @@ import * as Fn from "effect/Function";
  * shared catalog does not carry lives next to the page that uses it as a `Copy` table.
  */
 
+import type { Localized } from "@kvitbit/domain";
 import { I18n, type Text } from "@kvitbit/ui-port";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { Locale } from "./prefs";
+import { Locale } from "./prefs";
 
 export type Translator = I18n.Translator;
 export const translator = (locale: Locale): Translator => I18n.translator(locale);
 
-/** A bilingual copy table: same keys in both locales, checked by the type. */
-export type Copy<K extends string> = Readonly<Record<Locale, Readonly<Record<K, string>>>>;
+/** A copy table: the same keys in every Locale, checked by the type (`Localized`). */
+export type Copy<K extends string> = Localized<Readonly<Record<K, string>>>;
+
+/**
+ * `Fn.dual` guard for helpers whose data-first form starts with a Locale. Arity cannot tell
+ * `(locale, key)` from `(key, params)`, so it checks the first argument against every Locale.
+ */
+const isLocaleValue = Schema.is(Locale);
+export const isLocaleFirst = (args: IArguments): boolean => isLocaleValue(args[0]);
 
 const copyToken = /(\{\w+\})/;
 

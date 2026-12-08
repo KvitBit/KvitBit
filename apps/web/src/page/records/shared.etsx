@@ -9,7 +9,7 @@ import {
   type ExpenseSummary,
   type ExpenseView,
   IsoDate,
-  type Locale,
+  Locale,
   PaymentMethod,
   type PaymentView,
   type PriceListItemView,
@@ -96,7 +96,7 @@ type ReminderPolicyRecord = typeof ReminderPolicyRecord.Type;
 
 export const ContactDefaultsRecord = Schema.Struct({
   currency: Schema.optionalKey(Schema.String),
-  language: Schema.optionalKey(Schema.Literals(["cs", "en"])),
+  language: Schema.optionalKey(Locale),
   dueDays: Schema.optionalKey(Schema.Int),
   paymentMethod: Schema.optionalKey(Schema.String),
   preferredSeriesByKind: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -493,10 +493,7 @@ const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaults
     readString(entry[1]),
   );
   const currency = readString(def["currency"]) ? { currency: def["currency"] } : undefined;
-  const language =
-    def["language"] === "cs" || def["language"] === "en"
-      ? ({ language: def["language"] } as const)
-      : undefined;
+  const language = Schema.is(Locale)(def["language"]) ? { language: def["language"] } : undefined;
   const dueDays = readNumber(def["dueDays"]) ? { dueDays: int(def["dueDays"]) } : undefined;
   const method = readString(def["paymentMethod"])
     ? { paymentMethod: def["paymentMethod"] }

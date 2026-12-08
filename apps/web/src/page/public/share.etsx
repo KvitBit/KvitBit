@@ -5,7 +5,7 @@ import { UiSchema } from "@effect/ui";
  * PDF download, paid/overdue/proforma/credit-note/cancelled/revoked states, and scoped
  * Workspace branding theme override when provided.
  */
-import { SharedDocumentView, ShareToken, ThemeSource } from "@kvitbit/domain";
+import { Locale, SharedDocumentView, ShareToken, ThemeSource } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -18,6 +18,7 @@ import { Failure } from "../../app/api";
 import { defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeCodeItems } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -65,7 +66,7 @@ export const Model = Schema.Struct({
   route: Route,
   token: Schema.String,
   doc: ShareRemote,
-  pdfLanguage: Schema.Literals(["cs", "en"]),
+  pdfLanguage: Locale,
 });
 export type Model = typeof Model.Type;
 
@@ -73,7 +74,7 @@ export const Message = UiSchema.TaggedEnum({
   GotDocument: { seq: Remote.Seq, token: Schema.String, doc: SharedDocumentView },
   FailedDocument: { seq: Remote.Seq, token: Schema.String, failure: Failure },
   ClickedRetry: {},
-  SelectedPdfLanguage: { language: Schema.Literals(["cs", "en"]) },
+  SelectedPdfLanguage: { language: Locale },
   ClickedCopy: { value: Schema.String },
   CopiedValue: { ok: Schema.Boolean },
 });
@@ -409,14 +410,9 @@ const shareDocumentHeader = (
           <Segmented
             label={t.t("share.view.language")}
             selected={model.pdfLanguage}
-            items={[
-              { id: "cs", label: "CS" },
-              { id: "en", label: "EN" },
-            ]}
+            items={localeCodeItems}
             onSelect={(id) =>
-              id === "en" || id === "cs"
-                ? send(Message.SelectedPdfLanguage({ language: id }))
-                : undefined
+              I18n.isLocale(id) ? send(Message.SelectedPdfLanguage({ language: id })) : undefined
             }
           />
           <a

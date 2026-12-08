@@ -37,6 +37,7 @@ import { readSessionStorage, writeSessionStorage } from "../../app/browser";
 import { browserCommand, defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -1756,12 +1757,9 @@ const numberingStep = (
               disabled={workspaceCreated}
               label={local(ctx.locale, "defaultLanguage")}
               value={model.defaultLanguage}
-              options={[
-                { value: "cs", label: "Čeština" },
-                { value: "en", label: "English" },
-              ]}
+              options={localeOptions}
               onChange={(v) =>
-                v === "en" || v === "cs"
+                I18n.isLocale(v)
                   ? send(Message.SelectedDefaultLanguage({ language: v }))
                   : undefined
               }

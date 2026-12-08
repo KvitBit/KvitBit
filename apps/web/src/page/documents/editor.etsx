@@ -17,6 +17,7 @@ import {
   ISO_CURRENCY_OPTIONS,
   type IsoDate,
   type LineInput,
+  Locale,
   NumberingSeriesId,
   NumberingSeriesView,
   PriceListItemId,
@@ -43,6 +44,7 @@ import { Failure } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
   type PageContext,
@@ -443,7 +445,7 @@ export const Model = Schema.Struct({
   dueDaysOverride: Schema.NullOr(Schema.String),
   dueMode: Schema.Literals(["days", "date"]),
   currencyOverride: Schema.NullOr(Schema.String),
-  languageOverride: Schema.NullOr(Schema.Literals(["cs", "en"])),
+  languageOverride: Schema.NullOr(Locale),
   paymentMethodOverride: Schema.NullOr(Schema.Literals(["bank_transfer", "cash", "card", "other"])),
   seriesOverride: Schema.NullOr(Schema.String),
   bankAccountId: Schema.String,
@@ -1294,7 +1296,7 @@ const onChangedLanguage = (
   scheduleAfterEdit(
     {
       ...model,
-      languageOverride: value === "cs" || value === "en" ? value : null,
+      languageOverride: I18n.isLocale(value) ? value : null,
     },
     ws?.id,
   );
@@ -2219,7 +2221,7 @@ const renderBillingCard = (
             // Currency
             renderCurrencyField(send, locale, effective),
             // Language
-            renderLanguageField(send, locale, effective, t),
+            renderLanguageField(send, locale, effective),
             // Payment method
             renderPaymentMethodField(send, locale, effective, t),
             // Numbering series (drafts only)
@@ -2605,7 +2607,6 @@ const renderLanguageField = (
   send: Send<Message>,
   locale: PageContext["locale"],
   effective: ViewModels.EffectiveBilling,
-  t: ReturnType<typeof translator>,
 ) => (
   <div data-slot="field" class={ui.field}>
     <div class={ui.fieldLabelRow}>
@@ -2621,16 +2622,7 @@ const renderLanguageField = (
       label={txt(locale, "language")}
       value={effective.language.value}
       onChange={(value) => send(Message.ChangedLanguage({ value }))}
-      options={[
-        {
-          value: "cs",
-          label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })),
-        },
-        {
-          value: "en",
-          label: textOf(t, I18n.enumText({ name: "locale", value: "en" })),
-        },
-      ]}
+      options={localeOptions}
     />
   </div>
 );

@@ -19,7 +19,7 @@ import {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Format, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -32,6 +32,7 @@ import { Failure, request } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localeOptions } from "../../app/locales";
 import {
   canManageWorkspaceSettings,
   type MessageHandlers,
@@ -592,9 +593,7 @@ const billingOverridesFromEditor = (ed: ContactEditor) => {
     ...(ed.currencyOverride === ""
       ? undefined
       : { currency: CurrencyCode.make(ed.currencyOverride) }),
-    ...(ed.languageOverride === "cs" || ed.languageOverride === "en"
-      ? ({ language: ed.languageOverride } as const)
-      : undefined),
+    ...(I18n.isLocale(ed.languageOverride) ? { language: ed.languageOverride } : undefined),
     ...(Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined),
     ...(Schema.is(PaymentMethod)(ed.paymentMethodOverride)
       ? { paymentMethod: ed.paymentMethodOverride }
@@ -2025,8 +2024,7 @@ const viewContactEditBilling = (
         value={ed.languageOverride}
         options={[
           { value: "", label: tr.t("contacts.override.workspaceDefault") },
-          { value: "cs", label: enumLabel(tr, "locale", "cs") },
-          { value: "en", label: enumLabel(tr, "locale", "en") },
+          ...localeOptions,
         ]}
         onChange={(value) => send(Message.ChangedEditorField({ field: "languageOverride", value }))}
       />

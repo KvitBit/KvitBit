@@ -1,15 +1,24 @@
-import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 /**
  * Language and colour mode controls shared by the top bar and public header.
  */
-import { Theme } from "@kvitbit/ui-port";
+import { byLocale, type Localized } from "@kvitbit/domain";
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
+import { I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import type { Markup } from "../ui/html";
 import { Select } from "../ui/kit.etsx";
 import type { Translator } from "./i18n";
+import { localeOptions } from "./locales";
 import type { Prefs } from "./prefs";
 
-const LOCALE_LABEL = { cs: "Čeština", en: "English" } as const;
+const LANGUAGE_LABEL: Localized<string> = {
+  cs: "Jazyk",
+  en: "Language",
+  pl: "Język",
+  sk: "Jazyk",
+  uk: "Мова",
+  vi: "Ngôn ngữ",
+};
 
 const LocaleSelect = ({
   prefs,
@@ -21,13 +30,10 @@ const LocaleSelect = ({
   <Select
     {...{
       id: "kb-locale",
-      label: prefs.locale === "cs" ? "Jazyk" : "Language",
+      label: byLocale(prefs.locale, LANGUAGE_LABEL),
       value: prefs.locale,
-      options: [
-        { value: "cs", label: LOCALE_LABEL.cs },
-        { value: "en", label: LOCALE_LABEL.en },
-      ],
-      onChange: (v: string) => onChange({ ...prefs, locale: v === "en" ? "en" : "cs" }),
+      options: localeOptions,
+      onChange: (v: string) => (I18n.isLocale(v) ? onChange({ ...prefs, locale: v }) : undefined),
       compact: true,
     }}
   />
