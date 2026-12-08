@@ -2064,11 +2064,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "f253152d86a0aec30a3e6dfaf258c86ee1ae13ad14f2e92c6d3a071e1c45a357"
+          "sha256": "991c5990cd32e10d39bc67e9e0d772b9a3d13534ef253ae3b6674510f989b402"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "10975284cf5588b0df874c09914d32cdde5e9707d4cb2d84850e5ec613edd7eb"
+          "sha256": "3f2b45c11fe8f5ee9b7cc7059916169efbe65eeea771782cb00852d6c0fb565f"
         }
       ],
       "guardedSymbols": [
