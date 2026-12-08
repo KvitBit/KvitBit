@@ -1,4 +1,3 @@
-import type { Locale } from "@kvitbit/domain/contract";
 import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -28,7 +27,6 @@ import {
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { localeChoices } from "../../i18n/locale-choices";
 import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
@@ -38,9 +36,9 @@ import {
   Card,
   type IconComponent,
   ListRow,
+  LocaleSelect,
   Screen,
   Section,
-  SegmentedChoice,
   Text,
   TextField,
   useOverlay,
@@ -304,7 +302,12 @@ export function MoreScreen() {
 
       <Section title={t("account.profile.language")}>
         <Card>
-          <SegmentedChoice<Locale> value={locale} choices={localeChoices(t)} onChange={setLocale} />
+          <LocaleSelect
+            label={t("account.profile.language")}
+            value={locale}
+            onChange={setLocale}
+            testID="more-language"
+          />
         </Card>
       </Section>
 
