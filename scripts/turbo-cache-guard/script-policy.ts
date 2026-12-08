@@ -18,7 +18,7 @@ const BUN_SCRIPT_TARGET_PATTERN = /\bbun\s+(scripts\/[^\s]+\.ts)\b/;
 const BUN_RUN_SUBSCRIPT_PATTERN = /\bbun\s+run\s+(?:--[^\s]+\s+)*([a-zA-Z0-9:_-]+)/g;
 
 const isTurboBackedCommand = Effect.fn("CacheGuard.isTurboBackedCommand")(function* (
-  rootAbs: string,
+  packageDirAbs: string,
   command: string,
 ) {
   if (TURBO_COMMAND_PATTERN.test(command) || TURBO_RUNNER_PATTERN.test(command)) {
@@ -29,7 +29,7 @@ const isTurboBackedCommand = Effect.fn("CacheGuard.isTurboBackedCommand")(functi
 
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const scriptPath = path.join(rootAbs, scriptMatch[1]);
+  const scriptPath = path.join(packageDirAbs, scriptMatch[1]);
   const exists = yield* fs.exists(scriptPath);
   if (!exists) return false;
   const source = yield* fs.readFileString(scriptPath).pipe(Effect.orElseSucceed(() => ""));
@@ -55,7 +55,7 @@ const collectHelperSubScripts = (
 
 export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageScriptCachePolicy")(
   function* (params: {
-    readonly rootAbs: string;
+    readonly packageDirAbs: string;
     readonly location: string;
     readonly isRoot: boolean;
     readonly scripts: Readonly<Record<string, string>>;
@@ -90,7 +90,7 @@ export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageS
       if (turboWiredNames.has(name)) continue;
       if (helperSubScripts.has(name)) continue;
 
-      const turboBacked = yield* isTurboBackedCommand(params.rootAbs, command);
+      const turboBacked = yield* isTurboBackedCommand(params.packageDirAbs, command);
       if (turboBacked) continue;
 
       issues.push({

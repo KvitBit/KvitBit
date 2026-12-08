@@ -7,19 +7,22 @@ import * as Str from "effect/String";
 const LOCK_HELPER_SCRIPT = Arr.join(
   [
     "set -e",
-    "fd=3",
+    "contended=0",
     'for lockfile in "$@"; do',
-    '  eval "exec $fd>\\"$lockfile\\""',
-    '  flock -x "$fd"',
-    "  fd=$((fd + 1))",
+    '  exec {fd}>"$lockfile"',
+    '  if ! flock -n "$fd"; then',
+    "    contended=1",
+    '    flock -x "$fd"',
+    "  fi",
     "done",
-    'printf "LOCKED\\n"',
-    "read _ || true",
+    'printf "LOCKED:%s\\n" "$contended"',
+    "read -r _ || true",
   ],
   "\n",
 );
 
-export const isFlockAvailable = (): boolean => Bun.which("flock") !== null;
+export const isFlockAvailable = (): boolean =>
+  Bun.which("flock") !== null && Bun.which("bash") !== null;
 
 const waitForLockedSignal = Effect.fn("TurboRun.waitForLockedSignal")(function* (
   stdout: ReadableStream<Uint8Array>,
@@ -41,9 +44,10 @@ const waitForLockedSignal = Effect.fn("TurboRun.waitForLockedSignal")(function* 
           break;
         }
         buffer += decoder.decode(chunk.value, { stream: true });
-        if (Str.includes("LOCKED\n")(buffer)) return true;
+        if (Str.includes("LOCKED:1\n")(buffer)) return { locked: true, contended: true };
+        if (Str.includes("LOCKED:0\n")(buffer)) return { locked: true, contended: false };
       }
-      return false;
+      return { locked: false, contended: false };
     }),
     Effect.sync(() => {
       reader.releaseLock();
@@ -52,6 +56,7 @@ const waitForLockedSignal = Effect.fn("TurboRun.waitForLockedSignal")(function* 
 });
 
 export interface LockHandle {
+  readonly contended: boolean;
   readonly release: Effect.Effect<void>;
 }
 
@@ -60,7 +65,7 @@ const spawnLockHolder = Effect.fn("TurboRun.spawnLockHolder")(function* (
 ) {
   const proc = yield* Effect.try({
     try: () =>
-      Bun.spawn(["sh", "-c", LOCK_HELPER_SCRIPT, "sh", ...lockFiles], {
+      Bun.spawn(["bash", "-c", LOCK_HELPER_SCRIPT, "bash", ...lockFiles], {
         stdin: "pipe",
         stdout: "pipe",
         stderr: "ignore",
@@ -70,8 +75,8 @@ const spawnLockHolder = Effect.fn("TurboRun.spawnLockHolder")(function* (
 
   if (proc === undefined) return;
 
-  const locked = yield* waitForLockedSignal(proc.stdout);
-  if (!locked) {
+  const signal = yield* waitForLockedSignal(proc.stdout);
+  if (!signal.locked) {
     proc.kill();
     yield* Effect.tryPromise({
       try: () => proc.exited,
@@ -82,10 +87,14 @@ const spawnLockHolder = Effect.fn("TurboRun.spawnLockHolder")(function* (
 
   let released = false;
   return {
+    contended: signal.contended,
     release: Effect.gen(function* () {
       if (released) return;
       released = true;
-      proc.stdin.end();
+      yield* Effect.tryPromise({
+        try: () => Promise.resolve(proc.stdin.end()),
+        catch: () => undefined,
+      }).pipe(Effect.ignore);
       yield* Effect.tryPromise({
         try: () => proc.exited,
         catch: () => undefined,

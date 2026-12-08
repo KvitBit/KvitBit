@@ -101,7 +101,9 @@ export const runWithSingleflight = Effect.fn("TurboRun.runWithSingleflight")(fun
         return direct.exitCode;
       }
 
-      const fresh = yield* readFreshRecord(resultsDir, key, startedAtMs);
+      const fresh = handle.contended
+        ? yield* readFreshRecord(resultsDir, key, startedAtMs)
+        : undefined;
       if (fresh !== undefined) {
         if (fresh.exitCode === 0 && params.hasOutputs) {
           return yield* params.runRestoreFromCache();

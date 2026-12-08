@@ -99,4 +99,28 @@ describe("verify:formal turbo dispatcher", () => {
     });
     expect(plan.kind).toBe("error");
   });
+
+  test("forwards Turbo flags even when bun run strips a leading -- separator", () => {
+    expect(
+      resolveFormalDispatch({
+        argv: ["--continue"],
+        rootScripts,
+        rootTasks,
+      }),
+    ).toEqual({
+      kind: "turbo",
+      tasks: ["//#formal:all"],
+      turboPassThrough: ["--continue"],
+    });
+  });
+
+  test("executes bun run verify:formal -- --dry=json end-to-end", async () => {
+    const proc = Bun.spawn(["bun", "run", "verify:formal", "--", "--dry=json"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("//#formal:all");
+  });
 });

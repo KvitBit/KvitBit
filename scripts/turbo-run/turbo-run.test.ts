@@ -85,7 +85,16 @@ describe("turbo-run config", () => {
       false,
     );
     expect(
+      resolveTurboRunConfig({ args: ["lint", "--force=true"], env: {} }).singleflightEnabled,
+    ).toBe(false);
+    expect(
       resolveTurboRunConfig({ args: ["lint", "--no-cache"], env: {} }).singleflightEnabled,
+    ).toBe(false);
+    expect(
+      resolveTurboRunConfig({ args: ["lint", "--cache=local:w"], env: {} }).singleflightEnabled,
+    ).toBe(false);
+    expect(
+      resolveTurboRunConfig({ args: ["lint", "--summarize"], env: {} }).singleflightEnabled,
     ).toBe(false);
     expect(
       resolveTurboRunConfig({ args: ["lint", "--dry=json"], env: {} }).singleflightEnabled,
@@ -94,6 +103,9 @@ describe("turbo-run config", () => {
     expect(
       resolveTurboRunConfig({ args: ["lint"], env: { KVITBIT_TURBO_SINGLEFLIGHT: "0" } })
         .singleflightEnabled,
+    ).toBe(false);
+    expect(
+      resolveTurboRunConfig({ args: ["lint"], env: { TURBO_FORCE: "true" } }).singleflightEnabled,
     ).toBe(false);
   });
 
@@ -196,7 +208,18 @@ describe("turbo-run cross-process singleflight", () => {
     const p1 = await spawnWorker({
       singleflightDir: dir,
       counterFile,
-      hashes: ["hash-a", "hash-b"],
+      hashes: [
+        "hash-01",
+        "hash-02",
+        "hash-03",
+        "hash-04",
+        "hash-05",
+        "hash-06",
+        "hash-07",
+        "hash-08",
+        "hash-09",
+        "hash-10",
+      ],
       delayMs: 250,
       exitCode: 0,
       output: "hello-singleflight\n",
@@ -205,7 +228,18 @@ describe("turbo-run cross-process singleflight", () => {
     const p2 = await spawnWorker({
       singleflightDir: dir,
       counterFile,
-      hashes: ["hash-a", "hash-b"],
+      hashes: [
+        "hash-01",
+        "hash-02",
+        "hash-03",
+        "hash-04",
+        "hash-05",
+        "hash-06",
+        "hash-07",
+        "hash-08",
+        "hash-09",
+        "hash-10",
+      ],
       delayMs: 250,
       exitCode: 0,
       output: "hello-singleflight\n",
@@ -226,40 +260,51 @@ describe("turbo-run cross-process singleflight", () => {
     expect(runs).toHaveLength(1);
   });
 
-  test("never replays stale failures from earlier non-concurrent runs", async () => {
+  test("never replays stale failures on tight back-to-back sequential runs", async () => {
     const dir = await makeTempDir("kvitbit-sf-stale-");
     let runs = 0;
 
-    const first = await runWithSingleflight({
-      singleflightDir: dir,
-      sortedHashes: ["hash-fail"],
+    const runOnce = (exitCode: number, output: string) =>
+      runWithSingleflight({
+        singleflightDir: dir,
+        sortedHashes: ["hash-fail"],
+        hasOutputs: false,
+        runLeader: () =>
+          Effect.sync(() => {
+            runs += 1;
+            return { exitCode, output, interrupted: false };
+          }),
+        runRestoreFromCache: () => Effect.succeed(0),
+        writeOutput: () => undefined,
+      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+
+    for (let i = 0; i < 5; i += 1) {
+      expect(await runOnce(2, "failed\n")).toBe(2);
+      expect(await runOnce(0, "recovered\n")).toBe(0);
+    }
+    expect(runs).toBe(10);
+  });
+
+  test("does not evaluate shell metacharacters in singleflightDir", async () => {
+    const base = await makeTempDir("kvitbit-sf-meta-");
+    const marker = await joinPath(base, "INJECTED");
+    const trickyDir = await joinPath(base, `dir$(touch ${marker})`);
+
+    const code = await runWithSingleflight({
+      singleflightDir: trickyDir,
+      sortedHashes: ["hash-meta"],
       hasOutputs: false,
-      runLeader: () =>
-        Effect.sync(() => {
-          runs += 1;
-          return { exitCode: 2, output: "failed\n", interrupted: false };
-        }),
+      runLeader: () => Effect.succeed({ exitCode: 0, output: "ok\n", interrupted: false }),
       runRestoreFromCache: () => Effect.succeed(0),
       writeOutput: () => undefined,
     }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-    expect(first).toBe(2);
 
-    await Bun.sleep(5);
-
-    const second = await runWithSingleflight({
-      singleflightDir: dir,
-      sortedHashes: ["hash-fail"],
-      hasOutputs: false,
-      runLeader: () =>
-        Effect.sync(() => {
-          runs += 1;
-          return { exitCode: 0, output: "recovered\n", interrupted: false };
-        }),
-      runRestoreFromCache: () => Effect.succeed(0),
-      writeOutput: () => undefined,
+    expect(code).toBe(0);
+    const markerExists = await Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      return yield* fs.exists(marker);
     }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-    expect(second).toBe(0);
-    expect(runs).toBe(2);
+    expect(markerExists).toBe(false);
   });
 
   test("recovers cleanly when leader is SIGKILLed while waiter is blocked", async () => {

@@ -5,6 +5,7 @@ import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { insertBeforeSeparator } from "./config";
 
 const ResolvedTaskDefinitionSchema = Schema.Struct({
   cache: Schema.Boolean,
@@ -72,16 +73,7 @@ export const runDryRun = Effect.fn("TurboRun.runDryRun")(function* (params: {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string | undefined>>;
 }) {
-  const separatorIndex = params.args.indexOf("--");
-  const dryArgs =
-    separatorIndex === -1
-      ? ["run", ...params.args, "--dry=json"]
-      : [
-          "run",
-          ...params.args.slice(0, separatorIndex),
-          "--dry=json",
-          ...params.args.slice(separatorIndex),
-        ];
+  const dryArgs = ["run", ...insertBeforeSeparator({ args: params.args, flag: "--dry=json" })];
 
   const result = yield* Effect.tryPromise({
     try: () => {

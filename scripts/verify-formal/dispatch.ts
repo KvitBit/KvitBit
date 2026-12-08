@@ -43,39 +43,95 @@ const decodeRootTurboConfigRaw = Schema.decodeUnknownResult(
 export const parseRootPackageJson = (text: string) => decodeRootPackageJsonRaw(text);
 export const parseRootTurboConfig = (text: string) => decodeRootTurboConfigRaw(text);
 
+const TURBO_PASSTHROUGH_BOOLEAN_FLAGS = new Set([
+  "--continue",
+  "--force",
+  "--no-cache",
+  "--dry",
+  "--dry-run",
+  "--summarize",
+  "--remote-only",
+]);
+
+const TURBO_PASSTHROUGH_VALUE_FLAGS = new Set([
+  "--cache",
+  "--cache-dir",
+  "--concurrency",
+  "--filter",
+  "--log-order",
+  "--log-prefix",
+  "--output-logs",
+  "--verbosity",
+]);
+
+const TURBO_PASSTHROUGH_PREFIXES = [
+  "--continue=",
+  "--force=",
+  "--cache=",
+  "--cache-dir=",
+  "--dry=",
+  "--dry-run=",
+  "--concurrency=",
+  "--filter=",
+  "--log-order=",
+  "--log-prefix=",
+  "--output-logs=",
+  "--summarize=",
+  "--verbosity=",
+];
+
+const isTurboPassThroughPrefix = (arg: string): boolean =>
+  Arr.some(TURBO_PASSTHROUGH_PREFIXES, (prefix) => Str.startsWith(prefix)(arg));
+
 export const parseFormalCliArgs = (
   argv: ReadonlyArray<string>,
 ): Result.Result<ParsedFormalArgs, string> => {
   const sepIndex = argv.indexOf("--");
-  const formalArgs = sepIndex === -1 ? argv : argv.slice(0, sepIndex);
-  const turboPassThrough = sepIndex === -1 ? [] : argv.slice(sepIndex + 1);
+  const rawFormalArgs = sepIndex === -1 ? argv : argv.slice(0, sepIndex);
+  const turboPassThrough: Array<string> = sepIndex === -1 ? [] : [...argv.slice(sepIndex + 1)];
+  const formalArgs: Array<string> = [];
 
   let wide = false;
   let mode: ParsedFormalArgs["mode"] = "all";
   const only: Array<string> = [];
 
-  for (let i = 0; i < formalArgs.length; i += 1) {
-    const arg = formalArgs[i];
+  for (let i = 0; i < rawFormalArgs.length; i += 1) {
+    const arg = rawFormalArgs[i];
     if (arg === undefined) continue;
     if (arg === "--wide") {
       wide = true;
+      formalArgs.push(arg);
     } else if (arg === "--check-digests") {
       mode = "check-digests";
+      formalArgs.push(arg);
     } else if (arg === "--update-digests") {
       mode = "update-digests";
+      formalArgs.push(arg);
     } else if (arg === "--selftest") {
       mode = "selftest";
+      formalArgs.push(arg);
     } else if (arg === "--only") {
-      const id = formalArgs[i + 1];
+      const id = rawFormalArgs[i + 1];
       if (id === undefined || id === "" || Str.startsWith("-")(id)) {
         return Result.fail("--only requires a check id");
       }
       only.push(id);
+      formalArgs.push(arg, id);
       i += 1;
     } else if (Str.startsWith("--only=")(arg)) {
       const id = Str.slice("--only=".length)(arg);
       if (id === "") return Result.fail("--only= requires a check id");
       only.push(id);
+      formalArgs.push(arg);
+    } else if (TURBO_PASSTHROUGH_BOOLEAN_FLAGS.has(arg) || isTurboPassThroughPrefix(arg)) {
+      turboPassThrough.push(arg);
+    } else if (TURBO_PASSTHROUGH_VALUE_FLAGS.has(arg)) {
+      const val = rawFormalArgs[i + 1];
+      if (val === undefined) {
+        return Result.fail(`${arg} requires a value`);
+      }
+      turboPassThrough.push(arg, val);
+      i += 1;
     } else {
       return Result.fail(`unknown argument ${arg}`);
     }

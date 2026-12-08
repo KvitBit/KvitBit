@@ -5,6 +5,7 @@ import * as Str from "effect/String";
 export interface TurboRunEnv {
   readonly CI?: string | undefined;
   readonly TURBO_CACHE_DIR?: string | undefined;
+  readonly TURBO_FORCE?: string | undefined;
   readonly KVITBIT_TURBO_CACHE_DIR?: string | undefined;
   readonly KVITBIT_TURBO_SINGLEFLIGHT?: string | undefined;
   readonly KVITBIT_TURBO_SINGLEFLIGHT_DIR?: string | undefined;
@@ -21,16 +22,26 @@ export interface TurboRunConfig {
 const BYPASS_EXACT_FLAGS = new Set([
   "--force",
   "--no-cache",
+  "--cache",
   "--dry",
   "--dry-run",
   "--graph",
+  "--summarize",
+  "--remote-only",
   "--help",
   "-h",
   "--version",
   "-v",
 ]);
 
-const BYPASS_PREFIX_FLAGS = ["--dry=", "--dry-run=", "--graph="];
+const BYPASS_PREFIX_FLAGS = [
+  "--force=",
+  "--cache=",
+  "--dry=",
+  "--dry-run=",
+  "--graph=",
+  "--summarize=",
+];
 
 const TRAILING_SLASH_PATTERN = /\/+$/;
 const EDGE_SLASH_PATTERN = /^\/+|\/+$/g;
@@ -61,6 +72,21 @@ export const hasBypassFlag = (args: ReadonlyArray<string>): boolean => {
     if (Arr.some(BYPASS_PREFIX_FLAGS, (prefix) => Str.startsWith(prefix)(arg))) return true;
   }
   return false;
+};
+
+export const insertBeforeSeparator = (params: {
+  readonly args: ReadonlyArray<string>;
+  readonly flag: string;
+}): ReadonlyArray<string> => {
+  const separatorIndex = params.args.indexOf("--");
+  if (separatorIndex === -1) {
+    return [...params.args, params.flag];
+  }
+  return [
+    ...params.args.slice(0, separatorIndex),
+    params.flag,
+    ...params.args.slice(separatorIndex),
+  ];
 };
 
 export const resolveBaseCacheHome = (env: TurboRunEnv): string => {
@@ -96,7 +122,9 @@ export const resolveTurboRunConfig = (params: {
       : joinPosix(baseCacheHome, "kvitbit", "turbo-singleflight");
 
   const singleflightEnabled =
-    params.env.KVITBIT_TURBO_SINGLEFLIGHT !== "0" && !hasBypassFlag(params.args);
+    params.env.KVITBIT_TURBO_SINGLEFLIGHT !== "0" &&
+    !isTruthyEnv(params.env.TURBO_FORCE) &&
+    !hasBypassFlag(params.args);
 
   return { cacheDir, singleflightDir, singleflightEnabled };
 };
@@ -106,13 +134,5 @@ export const withCacheDir = (params: {
   readonly cacheDir: string | undefined;
 }): ReadonlyArray<string> => {
   if (params.cacheDir === undefined) return params.args;
-  const separatorIndex = params.args.indexOf("--");
-  if (separatorIndex === -1) {
-    return [...params.args, `--cache-dir=${params.cacheDir}`];
-  }
-  return [
-    ...params.args.slice(0, separatorIndex),
-    `--cache-dir=${params.cacheDir}`,
-    ...params.args.slice(separatorIndex),
-  ];
+  return insertBeforeSeparator({ args: params.args, flag: `--cache-dir=${params.cacheDir}` });
 };

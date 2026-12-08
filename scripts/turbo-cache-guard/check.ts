@@ -966,7 +966,7 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
   const issues: Array<GuardIssue> = [];
 
   const rootIssues = yield* checkPackageScriptCachePolicy({
-    rootAbs,
+    packageDirAbs: rootAbs,
     location: "root package.json",
     isRoot: true,
     scripts: rootPkg.scripts ?? {},
@@ -983,7 +983,7 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
     });
     const workspaceTurbo = yield* readOptionalTurboConfig(path.join(wsAbs, "turbo.json"));
     const wsIssues = yield* checkPackageScriptCachePolicy({
-      rootAbs,
+      packageDirAbs: wsAbs,
       location: `${wsRel}/package.json`,
       isRoot: false,
       scripts: pkg.scripts ?? {},

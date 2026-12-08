@@ -139,7 +139,7 @@
         "formal/manifest.json",
         "scripts/turbo-cache-guard/**",
         "!scripts/turbo-cache-guard/*.tsbuildinfo",
-        "scripts/verify-formal.ts",
+        "scripts/*.ts",
         "packages/*/package.json",
         "packages/*/turbo.json",
         "apps/*/package.json",
@@ -671,7 +671,7 @@
       "outputs": ["scripts/*.tsbuildinfo"]
     },
     "//#test:lint-rules": {
-      "inputs": ["lint/**"],
+      "inputs": ["lint/**", "biome.jsonc", "packages/db/biome.json"],
       "outputs": []
     },
     "//#test:turbo-run": {
