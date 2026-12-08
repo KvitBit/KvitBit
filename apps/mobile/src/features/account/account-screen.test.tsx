@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
@@ -109,6 +110,24 @@ describe("AccountScreen", () => {
       ),
     );
     expect(delBtn?.props.disabled).toBe(true);
+  });
+
+  test("puts Add passkey in the Passkey name field's stretch row", () => {
+    const tree = hostTree(
+      <AccountScreen onTabChange={() => undefined} tab="security" authClient={fakeAuth} />,
+      within,
+    );
+    const row = Option.getOrUndefined(
+      Arr.findLast(
+        findAll<{ className?: string }>(tree, "View"),
+        (view) =>
+          Str.includes("items-stretch")(view.props.className ?? "") &&
+          Arr.some(findAll(view, "TextInput"), (el) => el.props.testID === "passkey-name-input"),
+      ),
+    );
+    expect(Arr.map(findAll(row, "Pressable"), (el) => el.props.testID)).toEqual([
+      "passkey-add-btn",
+    ]);
   });
 
   test("renders Sign out as a danger button on the profile and sessions tabs", () => {

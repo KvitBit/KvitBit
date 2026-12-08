@@ -2,17 +2,27 @@ import { describe, expect, test } from "bun:test";
 import { brandColors, LOADER_VIEW_BOX } from "@kvitbit/brand";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { createElement, type ReactElement } from "react";
-import { allText, find, findAll, hostTree } from "../testing/element-tree";
+import * as Str from "effect/String";
+import * as React from "react";
+import { allText, find, findAll, type HostProps, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
+import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
 import { Badge, Card, ListRow, Loading } from "./surface";
 
-const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
+const within = (node: React.ReactElement) => <TestProviders>{node}</TestProviders>;
+
+type ClassProps = HostProps & { readonly className?: string };
+
+const isClassElement = (child: React.ReactNode): child is React.ReactElement<ClassProps> =>
+  React.isValidElement<ClassProps>(child);
+
+const childElements = (node: React.ReactElement<ClassProps> | undefined) =>
+  Arr.filter(React.Children.toArray(node?.props.children), isClassElement);
 
 const renderWrappedRow = ({ title }: { readonly title: string }) => (
   <ListRow testID={`row-${title}`} title={title} onPress={() => undefined} />
@@ -59,7 +69,7 @@ describe("ui kit", () => {
       <Card>
         <ListRow testID="row-first" title="First" onPress={() => undefined} />
         <ListRow testID="row-second" title="Second" onPress={() => undefined} />
-        {createElement(renderWrappedRow, { title: "last" })}
+        {React.createElement(renderWrappedRow, { title: "last" })}
         {null}
       </Card>,
       within,
@@ -204,5 +214,74 @@ describe("ui kit", () => {
     const darkTree = hostTree(<MarkLoader master="dark" height={48} label="Syncing" />, within);
     const darkGroup = find<{ fill?: string }>(darkTree, "G");
     expect(darkGroup?.props.fill).toBe(brandColors.inkOnDark);
+  });
+
+  test("a TextField action stretches beside the input box, above the error or supporting text", () => {
+    const cases = [
+      { message: { error: "Name is required" }, text: "Name is required" },
+      { message: { supporting: "Shown on this device" }, text: "Shown on this device" },
+    ];
+    for (const { message, text } of cases) {
+      const tree = hostTree(
+        <TextField
+          label="Passkey name"
+          value=""
+          onChangeText={() => undefined}
+          {...message}
+          action={<Button label="Add" onPress={() => undefined} testID="field-action" />}
+        />,
+        within,
+      );
+      const [label, row, messageText] = childElements(find<ClassProps>(tree, "View"));
+      expect(allText(label)).toBe("Passkey name");
+      expect(row?.props.className).toContain("flex-row");
+      expect(row?.props.className).toContain("items-stretch");
+      const [box, action] = childElements(row);
+      expect(box?.props.className).toContain("min-h-14");
+      expect(box?.props.className).toContain("flex-1");
+      expect(findAll(box, "TextInput")).toHaveLength(1);
+      expect(action?.type).toBe("Pressable");
+      expect(action?.props.testID).toBe("field-action");
+      expect(allText(row)).not.toContain(text);
+      expect(allText(messageText)).toBe(text);
+    }
+  });
+
+  test("a TextField action can hold several buttons in the same stretch row", () => {
+    const tree = hostTree(
+      <TextField
+        label="Passkey name"
+        value="Laptop"
+        onChangeText={() => undefined}
+        action={
+          <>
+            <Button label="Save" onPress={() => undefined} testID="field-save" />
+            <Button kind="text" label="Cancel" onPress={() => undefined} testID="field-cancel" />
+          </>
+        }
+      />,
+      within,
+    );
+    const [, row] = childElements(find<ClassProps>(tree, "View"));
+    expect(row?.props.className).toContain("items-stretch");
+    expect(Arr.map(findAll(row, "Pressable"), (el) => el.props.testID)).toEqual([
+      "field-save",
+      "field-cancel",
+    ]);
+  });
+
+  test("a TextField without an action keeps the bare input box", () => {
+    const tree = hostTree(
+      <TextField label="Note" value="" onChangeText={() => undefined} supporting="Optional" />,
+      within,
+    );
+    const [, box, messageText] = childElements(find<ClassProps>(tree, "View"));
+    expect(box?.props.className).toContain("min-h-14");
+    expect(box?.props.className).not.toContain("flex-1");
+    const stretchRows = Arr.filter(findAll<ClassProps>(tree, "View"), (v) =>
+      Str.includes("items-stretch")(v.props.className ?? ""),
+    );
+    expect(stretchRows).toHaveLength(0);
+    expect(allText(messageText)).toBe("Optional");
   });
 });
