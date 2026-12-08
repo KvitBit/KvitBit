@@ -298,14 +298,21 @@ const sessionLostCommand: SyncCommand = Command.asNoop(
   ),
 );
 
-/** A signed-in session that a reload finds anonymous was lost (sign-out goes elsewhere). */
+/**
+ * A server-confirmed anonymous session after a signed-in one (a reload) or at boot (`Unknown`)
+ * means the caches on this origin belong to an earlier session: wipe them. sign-out goes
+ * elsewhere. `Unknown` and `Unavailable` never reach here as `next`, so a loading or failed
+ * session load wipes nothing.
+ */
 export const sessionLossFor: {
   (next: SessionState): (previous: SessionState) => ReadonlyArray<SyncCommand>;
   (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand>;
 } = Fn.dual(
   2,
   (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand> =>
-    previous._tag === "SignedIn" && next._tag === "Anonymous" ? [sessionLostCommand] : [],
+    next._tag === "Anonymous" && (previous._tag === "SignedIn" || previous._tag === "Unknown")
+      ? [sessionLostCommand]
+      : [],
 );
 
 // --- Subscription --------------------------------------------------------------------------------

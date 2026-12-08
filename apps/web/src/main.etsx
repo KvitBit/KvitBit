@@ -316,7 +316,12 @@ export const init = (flags: Flags): UpdateReturn => {
   const initial = initRoute(flags);
   return {
     model: initial.model,
-    commands: [...(initial.commands ?? []), ...activationFor({ _tag: "Unknown" }, flags.session)],
+    commands: [
+      ...(initial.commands ?? []),
+      ...activationFor({ _tag: "Unknown" }, flags.session),
+      // An anonymous boot (server-rendered flags) also wipes caches a previous session left.
+      ...sessionLossFor({ _tag: "Unknown" }, flags.session),
+    ],
   };
 };
 

@@ -1,13 +1,16 @@
 import { describe, expect, spyOn, it as test } from "bun:test";
+import { Router } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import type { Intent, LocalSessionShape, LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message, type Model, type SyncIntent } from "../../src/app/root";
+import { BrowserRoutes } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import {
   accountDeletedCommand,
@@ -19,7 +22,7 @@ import {
   updateSync,
 } from "../../src/app/sync";
 import { SignOutConsent, SyncIndicator } from "../../src/app/sync.etsx";
-import { init } from "../../src/main.etsx";
+import { init, Navigate } from "../../src/main.etsx";
 import type { Markup } from "../../src/ui/html";
 import {
   anonymous,
@@ -162,7 +165,6 @@ describe("session activation", () => {
   });
 
   test("a signed-in session that reloads as anonymous reports a lost session", async () => {
-    expect(sessionLossFor({ _tag: "Unknown" }, anonymous)).toHaveLength(0);
     const [lost] = sessionLossFor(signedIn, anonymous);
     if (lost?._tag !== "Effect") throw new Error("Expected the session-lost command");
     let calls = 0;
@@ -181,7 +183,56 @@ describe("session activation", () => {
     );
     expect(calls).toBe(1);
   });
+
+  test("a server-confirmed anonymous boot wipes caches, but a loading or signed-in session does not", () => {
+    // Unknown -> Anonymous is the first answer at boot: caches of an earlier session may remain.
+    expect(sessionLossFor({ _tag: "Unknown" }, anonymous)).toHaveLength(1);
+    // A load still in flight (Unknown) or a reload of the same signed-in user wipes nothing.
+    expect(sessionLossFor({ _tag: "Unknown" }, { _tag: "Unknown" })).toHaveLength(0);
+    expect(sessionLossFor({ _tag: "Unknown" }, signedIn)).toHaveLength(0);
+    expect(sessionLossFor(signedIn, signedIn)).toHaveLength(0);
+    expect(sessionLossFor(anonymous, anonymous)).toHaveLength(0);
+  });
+
+  test("the anonymous boot of the shell schedules the session-lost wipe; a signed-in boot does not", async () => {
+    expect(await countSessionLost(init(bootFlags(anonymous)).commands ?? [])).toBe(1);
+    expect(await countSessionLost(init(bootFlags(signedIn)).commands ?? [])).toBe(0);
+  });
 });
+
+type BootCommand = NonNullable<ReturnType<typeof init>["commands"]>[number];
+
+const bootFlags = (session: SessionState) => ({
+  path: `/w/${WS}`,
+  prefs: defaultPrefs("en"),
+  session,
+  today: "2026-11-30",
+});
+
+/** Runs every effect command of a boot against doubles and counts the session-lost wipes. */
+const countSessionLost = async (commands: ReadonlyArray<BootCommand>): Promise<number> => {
+  let calls = 0;
+  const session = {
+    onSessionLost: Effect.sync(() => {
+      calls += 1;
+    }),
+  };
+  // The same wiring the page tests use: shell doubles plus the Navigate command on a static router.
+  const layer = Layer.mergeAll(
+    testRunApi({ session }),
+    Navigate.layer.pipe(
+      Layer.provideMerge(Router.static({ routes: BrowserRoutes, url: `/w/${WS}` })),
+    ),
+  );
+  const effects = Arr.filter(commands, (command) => command._tag === "Effect");
+  await Effect.runPromise(
+    Effect.forEach(effects, (command) => Effect.exit(command.effect.pipe(Effect.provide(layer))), {
+      concurrency: 1,
+      discard: true,
+    }),
+  );
+  return calls;
+};
 
 describe("sign-out", () => {
   test("an empty outbox signs out locally, then on the server", async () => {

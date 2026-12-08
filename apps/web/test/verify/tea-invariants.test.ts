@@ -740,14 +740,20 @@ describe("Shell update & prefs invariants", () => {
     });
     expect(cold.commands).toHaveLength(1);
     const seq = cold.model.sessionSeq;
-    for (const state of [
-      { _tag: "Anonymous" },
-      { _tag: "Unavailable", failure: mkFailure() },
-    ] as const) {
-      const settled = update(cold.model, Message.LoadedSession({ seq, state }));
-      expect(settled.model).toMatchObject({ path: "/", route: { _tag: "Landing" } });
-      expect(settled.commands ?? []).toEqual([]);
-    }
+    // The server confirmed anonymity: caches a previous session left on this origin are wiped.
+    const anonymous = update(
+      cold.model,
+      Message.LoadedSession({ seq, state: { _tag: "Anonymous" } }),
+    );
+    expect(anonymous.model).toMatchObject({ path: "/", route: { _tag: "Landing" } });
+    expect(anonymous.commands).toHaveLength(1);
+    // A failed load proves nothing about the session, so it wipes nothing.
+    const unavailable = update(
+      cold.model,
+      Message.LoadedSession({ seq, state: { _tag: "Unavailable", failure: mkFailure() } }),
+    );
+    expect(unavailable.model).toMatchObject({ path: "/", route: { _tag: "Landing" } });
+    expect(unavailable.commands ?? []).toEqual([]);
     for (const [state, destination] of [
       [signedInSession, `/w/${WS_MEMBER}`],
       [{ ...signedInSession, workspaces: [] }, "/onboarding"],
