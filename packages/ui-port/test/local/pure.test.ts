@@ -52,6 +52,31 @@ describe("OutboxReducer", () => {
     expect(early[0]?.state._tag).toBe("Queued");
   });
 
+  test("a create refused or signed out on its only send never expires to Unconfirmed", () => {
+    const sent = OutboxReducer.begin(enqueue([], draft("a", "contacts.create", null)), "a", T0);
+    const signedOut = OutboxReducer.settle(
+      sent,
+      "a",
+      { _tag: "Http", status: 401, code: null, lostWorkspace: false },
+      T0,
+    ).outbox;
+    const later = OutboxReducer.expire(
+      OutboxReducer.resumeAfterSignIn(signedOut),
+      T0 + REPLAY_WINDOW_MS,
+    );
+    expect(later[0]?.state._tag).toBe("Queued");
+    const lost = OutboxReducer.settle(sent, "a", { _tag: "Network" }, T0).outbox;
+    const resent = OutboxReducer.begin(lost, "a", T0 + 1);
+    const refused = OutboxReducer.settle(
+      resent,
+      "a",
+      { _tag: "Http", status: 401, code: null, lostWorkspace: false },
+      T0 + 1,
+    ).outbox;
+    // the first send may have created it: the window still runs from that send
+    expect(OutboxReducer.expire(refused, T0 + REPLAY_WINDOW_MS)[0]?.state._tag).toBe("Unconfirmed");
+  });
+
   test("a 412 marks the head Stale and asks for the current record", () => {
     const outbox = OutboxReducer.begin(
       enqueue([], draft("a", "contacts.update", "contact:c-1")),

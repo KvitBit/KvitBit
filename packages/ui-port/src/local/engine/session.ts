@@ -12,13 +12,14 @@ import * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { OutboxReducer } from "../outbox";
-import { databaseName, Intent, type StorageScope } from "../schema";
+import { Intent, type StorageScope } from "../schema";
 import type { UnsyncedIntents } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
+import { Revoke } from "./revoke";
 
-const { allIntents, announce, openStorage, refreshStatus, storageFailure, userScopes } =
-  EngineContext;
+const { allIntents, openStorage, refreshStatus, storageFailure, userScopes } = EngineContext;
+const { noticeSession, originScopes } = Revoke;
 
 /** Deletes a scope's cache, or the whole database when its outbox is empty. */
 const retire = (engine: Engine, scope: StorageScope) =>
@@ -30,9 +31,6 @@ const retire = (engine: Engine, scope: StorageScope) =>
     ),
     Effect.ignore,
   );
-
-const originScopes = (engine: Engine) =>
-  engine.persistence.scopes.pipe(Effect.orElseSucceed((): ReadonlyArray<StorageScope> => []));
 
 /** Drains every scope of the signed-in user that this tab can lock now. */
 const drainAll = Effect.fn("LocalEngine.drainAll")(
@@ -68,8 +66,26 @@ const activate = Effect.fn("LocalEngine.activate")(function* (engine: Engine, us
     Effect.orElseSucceed((): ReadonlyArray<StorageScope> => []),
   );
   yield* Effect.forEach(own, (scope) => resume(engine, scope), { concurrency: 1, discard: true });
+  yield* noticeSession(engine, userId, "activated");
   yield* refreshStatus(engine);
   yield* Effect.forkIn(drainAll(engine), engine.fibers);
+});
+
+/**
+ * Another tab signed `userId` in, so the origin's cookie is theirs: a tab holding another user
+ * pauses (its sends would go out under the wrong account); a tab holding that user resumes.
+ */
+const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
+  engine: Engine,
+  userId: string,
+) {
+  const user = yield* Ref.get(engine.user);
+  if (Option.isNone(user)) return;
+  const same = user.value === userId;
+  yield* Ref.set(engine.paused, !same);
+  if (!same) yield* Ref.set(engine.active, new Set());
+  yield* refreshStatus(engine);
+  if (same) yield* Effect.forkIn(drainAll(engine), engine.fibers);
 });
 
 /** Fails when any outbox is unreadable: sign-out must not take that for "nothing unsynced". */
@@ -78,18 +94,6 @@ const unsynced = (engine: Engine) =>
     onSuccess: (rows) => rows.length,
     onFailure: storageFailure,
   });
-
-/** Tells other tabs the session ended; the notice names the account database only. */
-const noticeSession = (engine: Engine, userId: string) =>
-  Effect.flatMap(
-    Ref.updateAndGet(engine.generation, (n) => n + 1),
-    (generation) =>
-      engine.coordination.notify({
-        database: databaseName({ _tag: "Account", userId }),
-        store: "session",
-        generation,
-      }),
-  );
 
 const signOut = Effect.fn("LocalEngine.signOut")(function* (
   engine: Engine,
@@ -107,36 +111,13 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
   }).pipe(Effect.mapError(storageFailure));
   yield* Ref.set(engine.user, Option.none());
   yield* Ref.set(engine.active, new Set());
-  if (Option.isSome(user)) yield* noticeSession(engine, user.value);
+  if (Option.isSome(user)) yield* noticeSession(engine, user.value, "session");
   yield* refreshStatus(engine);
-});
-
-/** Wipes every cache on the origin (the session that could vouch for them is gone). */
-const wipeCaches = Effect.fn("LocalEngine.wipeCaches")(function* (engine: Engine) {
-  const scopes = yield* originScopes(engine);
-  yield* Effect.forEach(
-    scopes,
-    (scope) =>
-      openStorage(engine, scope).pipe(
-        Effect.flatMap((storage) => storage.wipeCache),
-        Effect.andThen(announce(engine, { _tag: "Cache", scope, collections: [] })),
-        Effect.ignore,
-      ),
-    { concurrency: 1, discard: true },
-  );
 });
 
 /** Pauses this tab only (a notice from another tab already wiped the caches). */
 const pause = (engine: Engine) =>
   Ref.set(engine.paused, true).pipe(Effect.andThen(refreshStatus(engine)), Effect.ignore);
-
-const onSessionLost = Effect.fn("LocalEngine.onSessionLost")(function* (engine: Engine) {
-  yield* Ref.set(engine.paused, true);
-  yield* wipeCaches(engine);
-  const user = yield* Ref.get(engine.user);
-  if (Option.isSome(user)) yield* noticeSession(engine, user.value);
-  yield* refreshStatus(engine).pipe(Effect.ignore);
-});
 
 const encodeIntent = Schema.encodeUnknownEffect(Schema.toCodecJson(Intent));
 const toJson = Schema.decodeUnknownEffect(Schema.Json);
@@ -153,7 +134,8 @@ export const Session = {
   activate,
   unsynced,
   signOut,
-  onSessionLost,
+  onSessionLost: Revoke.sessionLost,
+  onActivated,
   pause,
   drainAll,
   exportIntents,

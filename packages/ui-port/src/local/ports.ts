@@ -148,8 +148,11 @@ export type LockOutcome<A> =
 /** A post-commit notice from another tab: the store name and a generation, never data. */
 export interface StoreNotice {
   readonly database: string;
-  /** `session`: a tab lost or ended the session; others pause and wipe their caches. */
-  readonly store: "cache" | "outbox" | "session";
+  /**
+   * `session`: a tab lost or ended the session; others pause. `activated`: a tab signed the
+   * database's user in; tabs holding another user pause, tabs holding that user resume.
+   */
+  readonly store: "cache" | "outbox" | "session" | "activated";
   readonly generation: number;
 }
 

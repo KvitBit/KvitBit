@@ -18,6 +18,7 @@ import { databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { Revoke } from "./revoke";
 
 const { openStorage, publish } = EngineContext;
 
@@ -81,8 +82,8 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
       case "FetchCurrent":
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
-        yield* Ref.set(engine.paused, true);
-        return yield* EngineContext.refreshStatus(engine);
+        // a 401 means the origin's cookie is gone: same as the shell reporting a lost session
+        return yield* Revoke.sessionLost(engine);
     }
   },
   (effect) => Effect.ignore(effect),

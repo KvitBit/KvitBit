@@ -90,16 +90,20 @@ const makeSession = (engine: Engine): LocalSessionShape => ({
 });
 
 /** Another tab committed: refresh this tab's subscribers (the notice carries no data). */
-const onNotice = (engine: Engine, notice: StoreNotice) => {
-  if (notice.store === "session") return Session.pause(engine);
-  const scope = scopeFromDatabase(notice.database);
-  if (scope === null) return Effect.void;
-  const change: LocalChange =
-    notice.store === "outbox"
-      ? { _tag: "Outbox", scope }
-      : { _tag: "Cache", scope, collections: [] };
-  return Effect.ignore(EngineContext.announce(engine, change));
-};
+const onNotice = Effect.fn("LocalEngine.onNotice")(
+  function* (engine: Engine, notice: StoreNotice) {
+    if (notice.store === "session") return yield* Session.pause(engine);
+    const scope = scopeFromDatabase(notice.database);
+    if (scope === null) return;
+    if (notice.store === "activated") return yield* Session.onActivated(engine, scope.userId);
+    const change: LocalChange =
+      notice.store === "outbox"
+        ? { _tag: "Outbox", scope }
+        : { _tag: "Cache", scope, collections: [] };
+    yield* EngineContext.announce(engine, change);
+  },
+  (effect) => Effect.ignore(effect),
+);
 
 const onPersistence = (engine: Engine, event: PersistenceEvent) => {
   switch (event._tag) {
@@ -114,7 +118,7 @@ const onPersistence = (engine: Engine, event: PersistenceEvent) => {
 
 /** One periodic pass: drain what is queued, then follow the feeds of the read Workspaces. */
 const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
-  if (!(yield* engine.coordination.online)) return;
+  if (!(yield* engine.coordination.online) || (yield* Ref.get(engine.paused))) return;
   yield* Session.drainAll(engine);
   const active = yield* Ref.get(engine.active);
   yield* Effect.forEach(active, (workspaceId) => Sync.syncWorkspace(engine, workspaceId), {
@@ -189,5 +193,6 @@ export const LocalEngine = {
   makeSession,
   drainAll: Session.drainAll,
   guard: Intents.guard,
+  onNotice,
   tick,
 } as const;

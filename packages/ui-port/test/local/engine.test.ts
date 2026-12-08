@@ -2,10 +2,13 @@ import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { LocalEngine, type Origin } from "../../src/local";
 import { Fake, run, type Server, setup, USER, WS, WS2 } from "./support";
@@ -152,6 +155,24 @@ describe("LocalStore writes", () => {
       }),
     );
     expect(key).toBe("agent-key-1");
+  });
+});
+
+describe("interactive wait", () => {
+  test("a slow send outlives the caller's wait: the write answers Queued and still confirms", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        server.sendDelay = "15 seconds";
+        const writing = yield* Effect.forkChild(tab.store.write("contacts.create", create("Acme")));
+        yield* TestClock.adjust("11 seconds");
+        const written = yield* Fiber.join(writing);
+        yield* TestClock.adjust("5 seconds");
+        const outbox = yield* tab.store.outbox(workspace);
+        return { written: written._tag, outbox: outbox.length, contacts: server.contacts.size };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(result).toEqual({ written: "Queued", outbox: 0, contacts: 1 });
   });
 });
 
@@ -440,6 +461,55 @@ describe("session", () => {
     expect(result.outbox).toBe(1);
     expect(result.sent).toBe(0);
     expect(result.paused).toBe(true);
+  });
+
+  test("another tab signing in a different user pauses this tab; the same user resumes it", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server, origin, clock } = yield* setup();
+        yield* goOffline(origin, server);
+        yield* tab.store.write("contacts.create", create("Queued"));
+        const other = yield* Fake.openTab(origin, server, clock);
+        yield* Effect.forkChild(
+          Stream.runForEach(tab.engine.coordination.notices, (notice) =>
+            LocalEngine.onNotice(tab.engine, notice),
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* goOnline(origin, server);
+        yield* other.session.activate("user-2");
+        yield* Effect.yieldNow;
+        server.sent.length = 0;
+        yield* LocalEngine.tick(tab.engine);
+        const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
+        yield* other.session.activate(USER);
+        yield* Effect.yieldNow;
+        return { whileOther, resumed: !(yield* Ref.get(tab.engine.paused)) };
+      }),
+    );
+    expect(result).toEqual({ whileOther: { paused: true, sent: 0 }, resumed: true });
+  });
+
+  test("a 401 from the drainer wipes the caches like a lost session and stops caching reads", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        server.next.push({ _tag: "Http", status: 401, code: null, lostWorkspace: false });
+        const written = yield* tab.store.write("contacts.create", create("Beta"));
+        yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        const storage = yield* tab.engine.persistence.open(scope);
+        const record = yield* storage.readRecord("contacts", "c-1");
+        return {
+          written: written._tag,
+          record: Option.isSome(record),
+          outbox: (yield* storage.readOutbox).length,
+          paused: yield* Ref.get(tab.engine.paused),
+        };
+      }),
+    );
+    expect(result).toEqual({ written: "Queued", record: false, outbox: 1, paused: true });
   });
 
   test("activating another user drops the old user's cache but keeps an unsynced outbox", async () => {

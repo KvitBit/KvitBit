@@ -6,6 +6,7 @@
  */
 
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
@@ -140,13 +141,23 @@ const answer = <K extends IntentKind>(
   return Effect.succeed({ _tag: "Queued", intent: settled });
 };
 
-/** The intent's drain result: from this drain, or from one that ran it first (a reconnect). */
-const drainFor = (engine: Engine, scope: StorageScope, intentId: string) =>
-  Drainer.drainScope(engine, scope, { wait: true }).pipe(
-    Effect.timeoutOption(INTERACTIVE_WAIT),
-    Effect.andThen(Ref.get(engine.settled)),
-    Effect.map((settled) => settled.get(intentId) ?? null),
+/**
+ * The intent's drain result: from this drain, or from one that ran it first (a reconnect). The
+ * drain runs in the engine's scope; the timeout ends only the wait, never a send in flight.
+ */
+const drainFor = Effect.fn("LocalEngine.drainFor")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  intentId: string,
+) {
+  const drain = yield* Effect.forkIn(
+    Drainer.drainScope(engine, scope, { wait: true }),
+    engine.fibers,
   );
+  yield* Fiber.join(drain).pipe(Effect.timeoutOption(INTERACTIVE_WAIT));
+  const settled = yield* Ref.get(engine.settled);
+  return settled.get(intentId) ?? null;
+});
 
 const queued = <K extends IntentKind>(
   engine: Engine,

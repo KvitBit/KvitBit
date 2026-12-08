@@ -6,6 +6,7 @@
 import { Api } from "@kvitbit/api-contract";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -49,6 +50,8 @@ export interface Server {
   /** Replies the next sends return, before the scripted behaviour. */
   readonly next: Array<Reply>;
   up: boolean;
+  /** How long each send takes (Effect time: tests move it with TestClock). */
+  sendDelay: Duration.Input | null;
   /** The feed forgot cursors before this seq (compaction): older cursors get 422. */
   forgottenBefore: number;
 }
@@ -59,6 +62,7 @@ export const makeServer = (): Server => ({
   sent: [],
   next: [],
   up: true,
+  sendDelay: null,
   forgottenBefore: 0,
 });
 
@@ -170,7 +174,11 @@ export const remoteOf = (server: Server) =>
       Effect.provideService(HttpClient.HttpClient, offlineClient),
     ),
     (client): LocalRemoteShape => ({
-      send: (intent, targetId) => Effect.sync(() => send(server, intent, targetId)),
+      send: (intent, targetId) =>
+        Effect.andThen(
+          server.sendDelay === null ? Effect.void : Effect.sleep(server.sendDelay),
+          Effect.sync(() => send(server, intent, targetId)),
+        ),
       list: (_workspaceId, _collection, _query, ifNoneMatch) =>
         unreachable(server, () => {
           const page = contactsPage(server);

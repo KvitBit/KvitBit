@@ -18,7 +18,7 @@ import type { ListQuery } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 
-const { openStorage, publish, workspaceScope } = EngineContext;
+const { cacheStorage, publish, workspaceScope } = EngineContext;
 
 export const FEED_PAGE_LIMIT = 100;
 /** Pages per sync run, so one sync never monopolises the connection. */
@@ -164,7 +164,7 @@ const syncWorkspace = Effect.fn("LocalEngine.syncWorkspace")(
     const found = yield* workspaceScope(engine, workspaceId);
     if (Option.isNone(found) || found.value._tag !== "Workspace") return;
     const scope = found.value;
-    const storage = yield* openStorage(engine, scope);
+    const storage = yield* cacheStorage(engine, scope);
     yield* followFeed(engine, scope, storage);
     yield* persistOnce(engine);
   },

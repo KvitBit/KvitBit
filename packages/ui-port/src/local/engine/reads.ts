@@ -19,7 +19,7 @@ import type { GetRequest, Got, Listed, ListRequest, ReadSource } from "../store"
 import { decodeList, decodeRecord } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 
-const { openStorage, publish, workspaceScope } = EngineContext;
+const { cacheStorage, publish, workspaceScope } = EngineContext;
 
 /** Failures that mean "the server could not answer", so the cache may stand in. */
 const isUnreachable = (error: UiError): boolean => {
@@ -63,7 +63,7 @@ const scopeStorage = Effect.fn("LocalEngine.scopeStorage")(function* (
   const scope = yield* workspaceScope(engine, workspaceId);
   if (Option.isNone(scope)) return Option.none<readonly [StorageScope, ScopeStorage]>();
   yield* markActive(engine, workspaceId);
-  const storage = yield* Effect.option(openStorage(engine, scope.value));
+  const storage = yield* Effect.option(cacheStorage(engine, scope.value));
   return Option.map(storage, (open) => [scope.value, open] as const);
 });
 

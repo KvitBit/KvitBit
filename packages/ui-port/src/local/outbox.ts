@@ -301,6 +301,15 @@ const httpEffects = (intent: Intent, reply: HttpReply): ReadonlyArray<SettleEffe
   return [];
 };
 
+/**
+ * A 4xx answers without creating anything. When every send so far got such an answer (this send
+ * is the one that set `firstSentAt`), nothing can replay yet, so the 22h window has not started.
+ */
+const replayStart = (intent: Intent, reply: HttpReply): number | null => {
+  const onlySend = intent.state._tag === "InFlight" && intent.firstSentAt === intent.state.since;
+  return onlySend && reply.status >= 400 && reply.status < 500 ? null : intent.firstSentAt;
+};
+
 const settleHttp = (outbox: Outbox, intent: Intent, reply: HttpReply, now: number): Settled => {
   if (reply.status === 404 && reply.lostWorkspace) {
     const blocked = blockScope(outbox, intent.scope);
@@ -316,7 +325,7 @@ const settleHttp = (outbox: Outbox, intent: Intent, reply: HttpReply, now: numbe
   }
   const state = httpState(reply, now, intent.attempts);
   return {
-    outbox: withState(outbox, intent, state),
+    outbox: replace(outbox, { ...intent, state, firstSentAt: replayStart(intent, reply) }),
     effects: httpEffects(intent, reply),
     outcome: { _tag: "Pending", state },
   };

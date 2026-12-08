@@ -56,10 +56,15 @@ export interface Engine {
   readonly fibers: Scope.Scope;
 }
 
+/** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
 const workspaceScope = (engine: Engine, workspaceId: string) =>
   Effect.map(
-    Ref.get(engine.user),
-    Option.map((userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId })),
+    Effect.all([Ref.get(engine.user), Ref.get(engine.paused)], { concurrency: 1 }),
+    ([user, paused]) =>
+      Option.map(
+        Option.filter(user, () => !paused),
+        (userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId }),
+      ),
   );
 
 const accountScope = (engine: Engine) =>
@@ -83,6 +88,22 @@ const openStorage = (
         ),
       ),
     );
+
+/**
+ * A scope's storage for reads and sync: a cache commit that lands after the tab paused (a lost
+ * or switched session) is dropped, so no reply fetched under the old cookie is kept.
+ */
+const cacheStorage = (engine: Engine, scope: StorageScope) =>
+  Effect.map(
+    openStorage(engine, scope),
+    (storage): ScopeStorage => ({
+      ...storage,
+      commitCache: (plan) =>
+        Effect.flatMap(Ref.get(engine.paused), (paused) =>
+          paused ? Effect.void : storage.commitCache(plan),
+        ),
+    }),
+  );
 
 /** A storage failure a page sees: storage is local plumbing, so it reads as unexpected. */
 const storageFailure = (_error: StorageError): UiError => UiError.unexpected();
@@ -159,6 +180,7 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
 export const EngineContext = {
   workspaceScope,
   accountScope,
+  cacheStorage,
   openStorage,
   storageFailure,
   announce,
