@@ -2,9 +2,13 @@ import { expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import {
   ALL_SCOPES,
+  DEVELOPER_DOCS,
+  DOC_PAGES,
+  docPageMarkdown,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
   RATE_LIMITS,
   READ_SCOPES,
+  rateLimitText,
   SCOPE_AREAS,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
@@ -102,28 +106,23 @@ const withSite = async (
   }
 };
 
+const sitePaths = [
+  ["/", "/index.md"],
+  ["/android", "/android.md"],
+  ["/about", "/about.md"],
+  ["/contact", "/contact.md"],
+  ["/legal/privacy", "/legal/privacy.md"],
+  ["/legal/terms", "/legal/terms.md"],
+] as const;
 const pages = [
-  "/",
-  "/docs/mcp",
-  "/developers",
-  "/cli",
-  "/android",
-  "/about",
-  "/contact",
-  "/legal/privacy",
-  "/legal/terms",
+  ...Arr.map(sitePaths, ([path]) => path),
+  ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
 ];
 const markdown = [
-  "/index.md",
-  "/docs/mcp.md",
-  "/developers.md",
-  "/cli.md",
-  "/android.md",
-  "/about.md",
-  "/contact.md",
-  "/legal/privacy.md",
-  "/legal/terms.md",
+  ...Arr.map(sitePaths, ([, mirror]) => mirror),
+  ...Arr.map(DEVELOPER_DOCS, (page) => page.mirror),
 ];
+const cliRoot = /\/cli(?:\.md)?[)<\s]/;
 const skillPath = "/.well-known/agent-skills/kvitbit-invoicing/SKILL.md";
 const skillDescriptionLine = /^description: ([^\n]+)$/m;
 const endpoints = [
@@ -131,8 +130,6 @@ const endpoints = [
   ["/privacy.md", "text/markdown"],
   ["/llms.txt", "text/markdown"],
   ["/llms-full.txt", "text/markdown"],
-  ["/docs/api", "text/html"],
-  ["/docs/api.md", "text/markdown"],
   ["/robots.txt", "text/plain"],
   ["/sitemap.xml", "application/xml"],
   ["/.well-known/api-catalog", "application/linkset+json"],
@@ -167,9 +164,9 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
       remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
     });
     const guide = await (await request("/docs/mcp.md")).text();
-    expect(guide).toContain("Authorize the client with OAuth");
+    expect(guide).toContain("OAuth 2.1 for one workspace");
     expect(guide).toContain("templates_set_schedule");
-    expect(guide).toContain("For workspace REST requests, use a scoped API key.");
+    for (const path of ["/cli", "/cli.md"]) expect((await request(path)).status).toBe(404);
     const skills = await (await request("/.well-known/agent-skills/index.json")).json();
     const skill = await (await request(skillPath)).arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", skill)).toHex();
@@ -267,9 +264,8 @@ test("publishes free self-serve onboarding and the local sandbox in llms.txt and
     }
     const mcp = await (await request("/docs/mcp.md")).text();
     for (const fact of [
-      "Kvitbit is a free personal project",
       `[Sign up](${origin}/sign-up)`,
-      "no hosted write sandbox API",
+      "always act on a real workspace",
       `${origin}/developers.md#local-sandbox`,
     ]) {
       expect(mcp).toContain(fact);
@@ -285,15 +281,16 @@ test("documents API key scopes and a local sandbox that matches docker-compose.y
     )) {
       expect(guide).toContain(fact);
     }
+    const auth = await (await request("/docs/auth.md")).text();
     for (const fact of [
       `\`read\` (Read only): the ${READ_SCOPES.length} \`<area>:read\` scopes`,
       `\`read_write\` (Read and write): all ${ALL_SCOPES.length} scopes`,
       "`custom` (Custom): only the scopes you select",
       "`write` includes `read`",
       "an API key cannot create keys",
-      ...Arr.map(SCOPE_AREAS, (area) => `\`${area}\``),
+      ...Arr.map(SCOPE_AREAS, (area) => `| \`${area}\` | \`${area}:read\` | \`${area}:write\` |`),
     ]) {
-      expect(guide).toContain(fact);
+      expect(auth).toContain(fact);
     }
     expect(READ_SCOPES).toHaveLength(SCOPE_AREAS.length);
     expect(ALL_SCOPES).toHaveLength(SCOPE_AREAS.length * 2);
@@ -366,64 +363,76 @@ test("documents API key scopes and a local sandbox that matches docker-compose.y
 test("publishes the developer portal in Markdown, discovery files, and the sitemap", () =>
   withSite("production", async (request) => {
     const guide = await (await request("/developers.md")).text();
-    expect(guide).toContain("# Kvitbit Developers — API & MCP Documentation");
+    expect(guide).toStartWith(`# ${DOC_PAGES.developers.title}\n`);
     for (const fact of [
-      `${origin}/api/v1`,
-      `${origin}/mcp`,
+      "`/api/v1`",
+      "`/mcp`",
       "WebMCP",
       "Workspace Settings → API keys",
-      "Authorization: Bearer kvb_<key id>_<secret>",
+      "`kvb_<key id>_<secret>`",
       `${origin}/api/v1/docs`,
       `${origin}/api/v1/openapi.json`,
-      `${origin}/docs/mcp.md`,
+      `${origin}/api/v1/webhooks.schema.json`,
       `${origin}/.well-known/api-catalog`,
-      `${origin}/docs/api.md`,
       "https://github.com/KvitBit",
-      "at least 90 days",
-      "Before general availability, a breaking change can also ship within a major version",
+      ...Arr.map(Arr.drop(DEVELOPER_DOCS, 1), (page) => `(${origin}${page.mirror})`),
     ]) {
       expect(guide).toContain(fact);
     }
     expect(guide).not.toContain("no separate sandbox");
-    for (const tier of [
-      RATE_LIMITS.apiKey,
-      RATE_LIMITS.session,
-      RATE_LIMITS.mcpGrant,
-      RATE_LIMITS.publicMetadata,
-    ]) {
-      expect(guide).toContain(`${tier.max.toLocaleString("en-US")} requests per minute`);
+    const api = await (await request("/docs/api.md")).text();
+    for (const limit of Rec.values(RATE_LIMITS)) {
+      expect(api).toContain(`| ${limit.applies} | ${rateLimitText(limit)} | ${limit.per} |`);
     }
     for (const path of ["/llms.txt", "/llms-full.txt"]) {
       const discovery = await (await request(path)).text();
-      expect(discovery).toContain(
-        `[Kvitbit Developers — API & MCP Documentation](${origin}/developers.md)`,
-      );
+      for (const page of DEVELOPER_DOCS) {
+        expect(discovery).toContain(
+          `- [${page.title}](${origin}${page.mirror}): ${page.description}`,
+        );
+      }
       expect(discovery).toContain("(https://github.com/KvitBit)");
     }
-    expect(await (await request("/llms-full.txt")).text()).toContain(Str.trimEnd(guide));
-    expect(await (await request("/sitemap.xml")).text()).toContain(
-      `<loc>${origin}/developers</loc>`,
-    );
-    const html = await (await request("/developers")).text();
-    expect(html).toContain("<title>Kvitbit Developers — API &amp; MCP Documentation</title>");
-    const mcp = await (await request("/docs/mcp")).text();
-    expect(mcp).toContain("<title>Kvitbit MCP documentation</title>");
+    const full = await (await request("/llms-full.txt")).text();
+    const sitemap = await (await request("/sitemap.xml")).text();
+    for (const page of DEVELOPER_DOCS) {
+      const md = await (await request(page.mirror)).text();
+      expect(md).toBe(docPageMarkdown({ origin })(page));
+      expect(full).toContain(Str.trimEnd(md));
+      expect(sitemap).toContain(`<loc>${origin}${page.path}</loc>`);
+      const html = await (await request(page.path)).text();
+      expect(html).toContain(`<title>${page.title}</title>`);
+      expect(html).toContain(
+        `<link rel="alternate" type="text/markdown" href="${origin}${page.mirror}">`,
+      );
+      expect(html).toContain('"@type":"TechArticle"');
+      const negotiated = await request(page.path, { headers: { accept: "text/markdown" } });
+      expect(await negotiated.text()).toBe(md);
+    }
+    // Developer guides come before the other public pages in the full text.
+    const [beforeAbout = ""] = Str.split(full, "# About Kvitbit");
+    expect(beforeAbout).toContain(`# ${DOC_PAGES.developers.title}`);
   }));
 
 test("publishes the REST versioning policy in discovery and public docs", () =>
   withSite("production", async (request) => {
     const discovery = await (await request("/llms.txt")).text();
-    expect(discovery).toContain(`[REST API versioning and deprecation](${origin}/docs/api.md)`);
-    const html = await (await request("/docs/api")).text();
+    expect(discovery).toContain(
+      `[REST API versioning and deprecation](${origin}/docs/api.md#versioning-and-deprecation)`,
+    );
     const policyMarkdown = await (await request("/docs/api.md")).text();
-    expect(html).toContain("<h1>REST API versioning and deprecation</h1>");
-    expect(html).toContain('href="/docs/api.md"');
-    for (const page of [html, policyMarkdown]) {
-      expect(page).toContain("90 days");
-      expect(page).toContain("Breaking changes");
-      expect(page).toContain("Deprecation (RFC 9745)");
-      expect(page).toContain("Sunset (RFC 8594)");
+    expect(policyMarkdown).toContain("\n## Versioning and deprecation\n");
+    for (const fact of [
+      "90 days",
+      "Breaking changes",
+      "Deprecation (RFC 9745)",
+      "Sunset (RFC 8594)",
+    ]) {
+      expect(policyMarkdown).toContain(fact);
     }
+    const catalog = await (await request("/.well-known/api-catalog")).text();
+    expect(catalog).toContain(`"href":"${origin}/docs/api"`);
+    expect(catalog).toContain(`"href":"${origin}/docs/carddav.md"`);
   }));
 
 test("public pages negotiate Markdown and publish route metadata", () =>
@@ -550,65 +559,21 @@ test("every public page publishes the project Organization without a legal entit
     expect(graphNode(contact, "ContactPage")).toMatchObject({ url: `${origin}/contact` });
   }));
 
-test("publishes the CLI page in Markdown, discovery files, and the sitemap", () =>
+test("publishes the CLI guide in Markdown under /docs/cli", () =>
   withSite("production", async (request) => {
-    const md = await (await request("/cli.md")).text();
-    expect(md).toStartWith("# Kvitbit CLI\n");
+    const md = await (await request("/docs/cli.md")).text();
+    expect(md).toStartWith(`# ${DOC_PAGES.cli.title}\n`);
     for (const fact of [
       "npm install -g @kvitbit/cli",
-      "npx @kvitbit/cli",
       "brew install kvitbit/tap/kvitbit",
-      "~/.config/kvitbit/config.json",
-      "$XDG_CONFIG_HOME/kvitbit/config.json",
-      "`0600`",
-      "`KVITBIT_API_KEY`",
-      "`KVITBIT_WORKSPACE_ID`",
-      "`KVITBIT_BASE_URL`: Server address, `https://kvitbit.com` by default.",
-      "`--api-key <key>`",
-      "`--workspace <uuid>`",
-      "`--base-url <url>`",
-      "`--json`",
-      "kvitbit config set --workspace <uuid>",
-      "`kvitbit config set | show | clear`",
-      "`kvitbit workspaces get [<id>]`",
-      "`kvitbit registry lookup <ico>`",
-      "`kvitbit contacts list | get | create | from-ico | update | archive`",
-      "`kvitbit documents list | get | create | issue`",
-      "`kvitbit expenses list | get | create | update | delete`",
-      "`--api-key-stdin`",
-      "Plain `http://` works only for localhost",
-      "kvitbit config set [--api-key <key> | --api-key-stdin] [--workspace <uuid>] [--base-url <url>]\n",
-      "kvitbit contacts create [field flags] [--input <json|@file>] [--idempotency-key <key>]\n",
-      "kvitbit contacts update <id> --if-match <revision> [field flags] [--input <json|@file>]\n",
-      "kvitbit documents create --input <json|@file> [--idempotency-key <key>]\n",
-      "kvitbit documents issue <draft-id> --if-match <revision> [--input <json|@file>] [--idempotency-key <key>]\n",
-      "kvitbit documents issue --input <json|@file> [--idempotency-key <key>]\n",
-      "kvitbit expenses create --input <json|@file> [--idempotency-key <key>]\n",
-      "kvitbit expenses update <id> --if-match <revision> --input <json|@file>\n",
-      "kvitbit expenses delete <id> --if-match <revision>\n",
-      "kvitbit documents issue <draft-id> --if-match <revision>\n```",
-      "take `--idempotency-key`",
-      "- `3`: Authentication or authorization error (HTTP 401 or 403).",
-      "- `4`: Not found or conflict (HTTP 404, 409, 412, or 428).",
-      "- `5`: Rate limit, server, or network error (HTTP 429, 5xx, or transport).",
-      `${origin}/developers.md#api-keys`,
+      "KVITBIT_API_KEY",
     ]) {
       expect(md).toContain(fact);
     }
-    const negotiated = await request("/cli", { headers: { accept: "text/markdown" } });
-    expect(negotiated.headers.get("content-type")).toContain("text/markdown");
-    expect(await negotiated.text()).toBe(md);
-    const llms = await (await request("/llms.txt")).text();
-    expect(llms).toContain(`- [Kvitbit CLI](${origin}/cli.md): Install the kvitbit command`);
-    expect(llms).toContain(`- [Kvitbit CLI](${origin}/cli.md): The \`kvitbit\` command`);
-    expect(await (await request("/llms-full.txt")).text()).toContain(Str.trimEnd(md));
-    expect(await (await request("/developers.md")).text()).toContain(
-      `[Kvitbit CLI](${origin}/cli.md)`,
-    );
-    expect(await (await request("/sitemap.xml")).text()).toContain(`<loc>${origin}/cli</loc>`);
-    const html = await (await request("/cli")).text();
-    expect(html).toContain("<title>Kvitbit CLI</title>");
-    expect(html).toContain('"@type":"TechArticle"');
+    expect(await (await request("/llms.txt")).text()).toContain(`(${origin}/docs/cli.md)`);
+    for (const path of ["/developers.md", "/llms.txt", "/llms-full.txt", "/sitemap.xml"]) {
+      expect(await (await request(path)).text()).not.toMatch(cliRoot);
+    }
   }));
 
 test("publishes the about, contact, and privacy trust pages", () =>
@@ -728,7 +693,7 @@ test("only production advertises public URLs and private routes opt out of index
     expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);
     expect(robots).toContain("Content-Signal: ai-train=yes, search=yes, ai-input=yes");
     const sitemap = await (await request("/sitemap.xml")).text();
-    for (const page of [...pages, "/docs/api"]) {
+    for (const page of pages) {
       expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
     }
     for (const path of ["/i/token", "/s/token"]) {
