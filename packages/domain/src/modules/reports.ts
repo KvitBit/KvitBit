@@ -170,8 +170,10 @@ export const TaxExportWarningCode = Schema.Literals([
   "reverse_charge_code_assumed", // KH A1/B1: kod_pred_pl defaulted, check it in EPO
   "missing_supplier_document_number", // KH: an Expense without the supplier's number
   "missing_eu_vat_id", // SH: an EU supply whose buyer has no VAT ID, left out
-  "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only
+  "invalid_eu_vat_id", // SH: a buyer VAT ID VIES cannot take (Czech, too long, XI services), left out
+  "dpfo_year_unsupported", // DPFDP7 01.01.02 accepts tax years 2024 and 2025 only (blocks)
   "dpfo_accrual_basis", // §7 income counted by issue date, not by payment
+  "dpfo_complete_in_epo", // CZ-NACE, months of activity, advances and deductions are entered in EPO
   "flat_rate_cap_applied", // flat-rate expenses hit the statutory cap
   "incomplete_expenses", // incomplete Expenses are left out
   "no_activity", // nothing to report in the period

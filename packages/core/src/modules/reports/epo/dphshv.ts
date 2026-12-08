@@ -112,7 +112,13 @@ const vetaR = (row: ShRow, index: number): XmlElement =>
 const missingVatId = (sale: EpoSale): ReadonlyArray<TaxExportWarning> =>
   reportable(sale) &&
   EffectArray.some(candidatesOf(sale), ([code]) => !acceptsVatId(sale.buyer.vatId, code))
-    ? [{ code: "missing_eu_vat_id", severity: "warning", subject: sale.label }]
+    ? [
+        {
+          code: sale.buyer.vatId === null ? "missing_eu_vat_id" : "invalid_eu_vat_id",
+          severity: "warning",
+          subject: sale.label,
+        },
+      ]
     : [];
 
 const codeTotal = (rows: ReadonlyArray<ShRow>, code: SupplyCode) =>

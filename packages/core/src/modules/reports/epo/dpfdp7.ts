@@ -80,7 +80,7 @@ const vetaT = (a1: Attachment1): XmlElement =>
 const yearWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning> =>
   dpfoYearSupported(ctx.query.period.year)
     ? []
-    : [{ code: "dpfo_year_unsupported", severity: "warning" }];
+    : [{ code: "dpfo_year_unsupported", severity: "error" }];
 
 const expenseWarnings = (ctx: EpoContext, a1: Attachment1): ReadonlyArray<TaxExportWarning> => {
   if (a1.capped !== null) {
@@ -115,7 +115,8 @@ export const dpfdp7: EpoBuilder = (ctx) => {
     ],
     warnings: [
       ...yearWarnings(ctx),
-      { code: "dpfo_accrual_basis", severity: "info" },
+      { code: "dpfo_accrual_basis", severity: "warning" },
+      { code: "dpfo_complete_in_epo", severity: "info" },
       ...expenseWarnings(ctx, a1),
     ],
   };

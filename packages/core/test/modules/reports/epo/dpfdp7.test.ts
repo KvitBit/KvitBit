@@ -131,7 +131,10 @@ describe("DPFDP7", () => {
       tax: "60000",
       tax_after_credits: "29160",
     });
-    expect(result.view.warnings).toEqual([{ code: "dpfo_accrual_basis", severity: "info" }]);
+    expect(result.view.warnings).toEqual([
+      { code: "dpfo_accrual_basis", severity: "warning" },
+      { code: "dpfo_complete_in_epo", severity: "info" },
+    ]);
   });
 
   test.each([
@@ -258,12 +261,13 @@ describe("DPFDP7", () => {
     expect(summaryOf(result)).toMatchObject({ tax_base: "0", tax: "0", tax_after_credits: "0" });
   });
 
-  test("warns that 2026 is outside the structure version and uses the latest constants", () => {
+  test("blocks 2026 (outside the structure version) and uses the latest constants", () => {
     const result = dpfo({ year: 2026, mode: "flat_60", revenue: "5000000" });
     expect(result.view.warnings).toContainEqual({
       code: "dpfo_year_unsupported",
-      severity: "warning",
+      severity: "error",
     });
+    expect(result.view.blocked).toBe(true);
     expect(record(result.xml, "VetaD")).toMatchObject({ rok: "2026", da_celod13: "739916" });
   });
 

@@ -222,10 +222,10 @@ describe("DPHSHV", () => {
     expect(rowsOf(xml)).toEqual([
       expect.objectContaining({ k_stat: "XI", c_vat: "123456789", k_pln_eu: "0" }),
     ]);
-    expect(EffectArray.map(view.warnings, (w) => w.subject)).toEqual([
-      "2026-0001",
-      "2026-0002",
-      "2026-0004",
+    expect(EffectArray.map(view.warnings, (w) => [w.code, w.subject])).toEqual([
+      ["invalid_eu_vat_id", "2026-0001"],
+      ["invalid_eu_vat_id", "2026-0002"],
+      ["invalid_eu_vat_id", "2026-0004"],
     ]);
   });
 
