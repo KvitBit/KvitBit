@@ -39,6 +39,7 @@ const ROUTE_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/w\/[^/]+\/(documents|templates|expenses|contacts)\/[^/]+$/, "/w/[id]/$1/[id]"],
   [/^\/w\/[^/]+\/reports\/[^/]+$/, "/w/[id]/reports/[report]"],
   [/^\/w\/[^/]+\/settings\/[^/]+$/, "/w/[id]/settings/[section]"],
+  [/^\/w\/[^/]+\/account\/[^/]+$/, "/w/[id]/account/[tab]"],
   [/^\/account\/[^/]+$/, "/account/[tab]"],
   [/^\/error\/[^/]+$/, "/error/[kind]"],
 ];

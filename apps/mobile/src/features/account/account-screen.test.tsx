@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import type { Href } from "expo-router";
 import { act, type ReactElement, type ReactNode } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
@@ -14,11 +16,13 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import type { Overlay } from "../../ui/overlay";
+import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import type { AuthClient, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
-import { parseAccountTab } from "./account-tab";
+import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
+const pushed: Href[] = [];
 const replaced: string[] = [];
 mock.module("expo-router", () => {
   const standIn = expoRouterStandIn();
@@ -26,6 +30,9 @@ mock.module("expo-router", () => {
     ...standIn,
     router: {
       ...standIn.router,
+      push: (href: Href) => {
+        pushed.push(href);
+      },
       replace: (href: string) => {
         replaced.push(href);
       },
@@ -34,9 +41,10 @@ mock.module("expo-router", () => {
 });
 
 const realUi = { ...(await import("../../ui")) };
-const { AccountScreen } = await import("./account-screen");
+const { AccountIndexScreen, AccountScreen } = await import("./account-screen");
 const { default: AccountRoute } = await import("../../../app/account/[tab]");
-const { default: WorkspaceAccountRoute } = await import("../../../app/w/[ws]/account");
+const { default: WorkspaceAccountIndexRoute } = await import("../../../app/w/[ws]/account/index");
+const { default: WorkspaceAccountTabRoute } = await import("../../../app/w/[ws]/account/[tab]");
 const { AccountSessions } = await import("./account-sessions");
 
 const fakeAuth: AuthClient = {
@@ -61,23 +69,71 @@ const fakeAuth: AuthClient = {
   deleteAccount: async () => ({ _tag: "Ok", value: undefined }),
 };
 
+const workspace: WorkspaceSummary = {
+  id: WorkspaceId.make("01937c7a-0000-7000-8000-769446044ae9"),
+  slug: WorkspaceSlug.make("acme"),
+  name: "Acme s.r.o.",
+  role: "owner",
+  memberCount: 2,
+  taxRegime: "vat_payer",
+  closed: false,
+};
+
 const within = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
   <TestProviders overlay={overlay}>
     <SessionProvider origin="https://kvitbit.test">
-      <ApiProvider token={null} origin="https://kvitbit.test">
-        {node}
-      </ApiProvider>
+      <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
+        <ApiProvider token={null} origin="https://kvitbit.test">
+          {node}
+        </ApiProvider>
+      </WorkspaceProvider>
     </SessionProvider>
   </TestProviders>
 );
 
 describe("AccountScreen", () => {
-  test("drops Back beside the wide workspace rail; phones and the standalone route keep it", () => {
-    expect(backButtonsAt(390, <WorkspaceAccountRoute />, within)).toBe(1);
-    expect(backButtonsAt(600, <WorkspaceAccountRoute />, within)).toBe(0);
-    expect(backButtonsAt(1280, <WorkspaceAccountRoute />, within)).toBe(0);
+  test("index drops Back beside the wide workspace rail; leaf account screens always keep Back", () => {
+    expect(backButtonsAt(390, <WorkspaceAccountIndexRoute />, within)).toBe(1);
+    expect(backButtonsAt(600, <WorkspaceAccountIndexRoute />, within)).toBe(0);
+    expect(backButtonsAt(1280, <WorkspaceAccountIndexRoute />, within)).toBe(0);
+    expect(backButtonsAt(390, <WorkspaceAccountTabRoute />, within)).toBe(1);
+    expect(backButtonsAt(600, <WorkspaceAccountTabRoute />, within)).toBe(1);
+    expect(backButtonsAt(1280, <WorkspaceAccountTabRoute />, within)).toBe(1);
     expect(backButtonsAt(390, <AccountRoute />, within)).toBe(1);
     expect(backButtonsAt(1280, <AccountRoute />, within)).toBe(1);
+  });
+
+  test("AccountIndexScreen lists all account screens and opens each sub-screen", () => {
+    pushed.length = 0;
+    const tree = hostTree(
+      <AccountIndexScreen inWorkspace ws={workspace.slug} authClient={fakeAuth} />,
+      within,
+    );
+    const text = allText(tree);
+    for (const label of [
+      "Profile",
+      "Appearance",
+      "Security",
+      "Active sessions",
+      "Notifications",
+      "Delete account",
+    ]) {
+      expect(text).toContain(label);
+    }
+    const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
+    for (const tab of ACCOUNT_TABS) {
+      const row = Option.getOrUndefined(
+        Arr.findFirst(rows, (r) => r.props.testID === `account-nav-${tab}`),
+      );
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+    }
+    expect(pushed).toEqual(
+      Arr.map(ACCOUNT_TABS, (tab) => ({
+        pathname: "/w/[ws]/account/[tab]",
+        params: { ws: "acme", tab },
+      })),
+    );
   });
 
   test("parseAccountTab falls back to profile", () => {
@@ -86,49 +142,38 @@ describe("AccountScreen", () => {
     expect(parseAccountTab("unknown")).toBe("profile");
   });
 
-  test("renders profile, appearance, security, sessions, and danger tabs", () => {
+  test("renders profile, appearance, security, sessions, and danger screens without a tab switcher", () => {
     const profileText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="profile" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="profile" authClient={fakeAuth} />, within),
     );
     expect(profileText).toContain("Your name");
     expect(profileText).toContain("Change email");
+    expect(profileText).not.toContain("Active sessions");
+    expect(profileText).not.toContain("Delete account");
 
     const appearanceText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="appearance" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="appearance" authClient={fakeAuth} />, within),
     );
     expect(appearanceText).toContain("Mode");
     expect(appearanceText).toContain("Style");
     expect(appearanceText).toContain("Contrast");
+    expect(appearanceText).not.toContain("Active sessions");
+    expect(appearanceText).not.toContain("Delete account");
 
     const securityText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="security" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="security" authClient={fakeAuth} />, within),
     );
     expect(securityText).toContain("Passkeys");
     expect(securityText).toContain("Passkey name");
     expect(securityText).toContain("Change password");
 
     const sessionsText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="sessions" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="sessions" authClient={fakeAuth} />, within),
     );
     expect(sessionsText).toContain("Active sessions");
     expect(sessionsText).toContain("Sign out other sessions");
 
-    const dangerTree = hostTree(
-      <AccountScreen onTabChange={() => undefined} tab="danger" authClient={fakeAuth} />,
-      within,
-    );
+    const dangerTree = hostTree(<AccountScreen tab="danger" authClient={fakeAuth} />, within);
     expect(allText(dangerTree)).toContain("Delete my account");
     const delBtn = Option.getOrUndefined(
       Arr.findFirst(
@@ -140,10 +185,7 @@ describe("AccountScreen", () => {
   });
 
   test("puts Add passkey in the Passkey name field's stretch row", () => {
-    const tree = hostTree(
-      <AccountScreen onTabChange={() => undefined} tab="security" authClient={fakeAuth} />,
-      within,
-    );
+    const tree = hostTree(<AccountScreen tab="security" authClient={fakeAuth} />, within);
     const row = Option.getOrUndefined(
       Arr.findLast(
         findAll<{ className?: string }>(tree, "View"),
@@ -159,19 +201,9 @@ describe("AccountScreen", () => {
   });
 
   test("puts Sign out in the header as an icon button on every tab", () => {
-    for (const tab of [
-      "profile",
-      "appearance",
-      "security",
-      "sessions",
-      "notifications",
-      "danger",
-    ] as const) {
+    for (const tab of ACCOUNT_TABS) {
       const pressables = findAll<{ testID?: string; accessibilityLabel?: string }>(
-        hostTree(
-          <AccountScreen onTabChange={() => undefined} tab={tab} authClient={fakeAuth} />,
-          within,
-        ),
+        hostTree(<AccountScreen tab={tab} authClient={fakeAuth} />, within),
         "Pressable",
       );
       const signOuts = Arr.filter(
@@ -320,9 +352,7 @@ describe("AccountScreen profile draft", () => {
     const response = Promise.withResolvers<Awaited<ReturnType<AuthClient["changeEmail"]>>>();
     const changeEmail = mock<AuthClient["changeEmail"]>(() => response.promise);
     const auth = { ...fakeAuth, changeEmail };
-    const profile = within(
-      <AccountScreen onTabChange={() => undefined} tab="profile" authClient={auth} />,
-    );
+    const profile = within(<AccountScreen tab="profile" authClient={auth} />);
     const email = () =>
       root.container().querySelector<HTMLInputElement>('[data-testid="account-new-email"]');
     await root.render(profile);
@@ -330,9 +360,7 @@ describe("AccountScreen profile draft", () => {
     await act(() => {
       reactEventHandler(email(), "onChange")({ target: { value: "  new@example.com  " } });
     });
-    await root.render(
-      within(<AccountScreen onTabChange={() => undefined} tab="appearance" authClient={auth} />),
-    );
+    await root.render(within(<AccountScreen tab="appearance" authClient={auth} />));
     await root.render(profile);
     expect(email()?.value).toBe("  new@example.com  ");
 
@@ -363,14 +391,7 @@ describe("AccountScreen profile draft", () => {
       const confirm = spyOn(overlay, "confirm");
       const signOut = mock<AuthClient["signOut"]>(fakeAuth.signOut);
       await root.render(
-        within(
-          <AccountScreen
-            onTabChange={() => undefined}
-            tab="sessions"
-            authClient={{ ...fakeAuth, signOut }}
-          />,
-          overlay,
-        ),
+        within(<AccountScreen tab="sessions" authClient={{ ...fakeAuth, signOut }} />, overlay),
       );
       await act(async () => {
         const button = root.container().querySelector('[data-testid="account-sign-out"]');

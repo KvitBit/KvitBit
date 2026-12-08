@@ -1,4 +1,4 @@
-import type { ThemeContrast, ThemeMode, ThemeStyle } from "@kvitbit/domain/contract";
+import type { ThemeContrast, ThemeMode, ThemeStyle, WorkspaceSlug } from "@kvitbit/domain/contract";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -31,19 +31,47 @@ import type { AuthClient, PasskeyView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
 import { forkFeatureEffect } from "../ui-effect";
-import { useAccountForms } from "./account-forms";
+import { useAccountFeedback, useAccountForms } from "./account-forms";
+import { AccountMenuCard } from "./account-menu";
 import { AccountSessions } from "./account-sessions";
-import type { AccountTab } from "./account-tab";
+import { type AccountTab, accountTabTitleKey } from "./account-tab";
 
-export function AccountScreen(props: {
-  readonly tab: AccountTab;
-  readonly onTabChange: (tab: AccountTab) => void;
+export function AccountIndexScreen(props: {
+  readonly ws: WorkspaceSlug;
   readonly authClient?: AuthClient;
   /** Mounted in the workspace shell, whose wide rail or drawer replaces Back. */
   readonly inWorkspace?: boolean;
 }) {
   const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
+  const contextAuth = useAuthClient();
+  const auth = props.authClient ?? contextAuth;
+  const { busy, handleSignOut } = useAccountFeedback(auth);
+
+  return (
+    <Screen
+      title={t("account.title")}
+      back={!(isWide && props.inWorkspace === true)}
+      actions={
+        <IconButton
+          icon={LogOut}
+          label={t("common.action.signOut")}
+          onPress={handleSignOut}
+          disabled={busy}
+          testID="account-sign-out"
+        />
+      }
+    >
+      <AccountMenuCard ws={props.ws} testIdPrefix="account-nav" />
+    </Screen>
+  );
+}
+
+export function AccountScreen(props: {
+  readonly tab: AccountTab;
+  readonly authClient?: AuthClient;
+}) {
+  const { t } = useI18n();
   const { state } = useSession();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
@@ -86,8 +114,8 @@ export function AccountScreen(props: {
   };
   return (
     <Screen
-      title={t("account.title")}
-      back={!(isWide && props.inWorkspace === true)}
+      title={t(accountTabTitleKey(props.tab))}
+      back
       actions={
         <IconButton
           icon={LogOut}
@@ -98,19 +126,6 @@ export function AccountScreen(props: {
         />
       }
     >
-      <SegmentedChoice<AccountTab>
-        value={props.tab}
-        onChange={props.onTabChange}
-        choices={[
-          { value: "profile", label: t("account.profile.title") },
-          { value: "appearance", label: t("account.appearance.title") },
-          { value: "security", label: t("account.security.title") },
-          { value: "sessions", label: t("account.security.sessions") },
-          { value: "notifications", label: t("account.notifications.title") },
-          { value: "danger", label: t("account.danger.title") },
-        ]}
-      />
-
       {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
 
       {tabs[props.tab]}

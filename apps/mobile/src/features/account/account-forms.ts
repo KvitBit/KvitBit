@@ -38,7 +38,7 @@ export function useAccountForms({
   return { feedback, profile, passkeys, password, sessions, danger };
 }
 
-function useAccountFeedback(auth: AuthClient) {
+export function useAccountFeedback(auth: AuthClient) {
   const { text } = useI18n();
   const confirmSignOut = useConfirmSignOut();
   const [busy, setBusy] = useState(false);

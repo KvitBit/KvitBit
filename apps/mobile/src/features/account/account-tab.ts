@@ -9,7 +9,7 @@ export type AccountTab =
   | "notifications"
   | "danger";
 
-const TABS: ReadonlyArray<AccountTab> = [
+export const ACCOUNT_TABS: ReadonlyArray<AccountTab> = [
   "profile",
   "appearance",
   "security",
@@ -18,8 +18,27 @@ const TABS: ReadonlyArray<AccountTab> = [
   "danger",
 ];
 
+export type AccountTabTitleKey =
+  | "account.profile.title"
+  | "account.appearance.title"
+  | "account.security.title"
+  | "account.security.sessions"
+  | "account.notifications.title"
+  | "account.danger.title";
+
+const TAB_TITLE_KEY: Readonly<Record<AccountTab, AccountTabTitleKey>> = {
+  profile: "account.profile.title",
+  appearance: "account.appearance.title",
+  security: "account.security.title",
+  sessions: "account.security.sessions",
+  notifications: "account.notifications.title",
+  danger: "account.danger.title",
+};
+
+export const accountTabTitleKey = (tab: AccountTab): AccountTabTitleKey => TAB_TITLE_KEY[tab];
+
 export const parseAccountTab = (raw: string | undefined): AccountTab =>
   Option.getOrElse(
-    Arr.findFirst(TABS, (tab) => tab === raw),
+    Arr.findFirst(ACCOUNT_TABS, (tab) => tab === raw),
     (): AccountTab => "profile",
   );
