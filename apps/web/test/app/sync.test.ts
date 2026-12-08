@@ -229,6 +229,10 @@ describe("sign-out", () => {
     const html = await renderHtml((send) => SignOutConsent({ model: asking.model, ctx, send }));
     expect(html).toContain("2 changes that have not synced yet");
 
+    const unasked = updateSync(boot(), Message.ConfirmedDiscardSignOut());
+    expect(unasked.commands ?? []).toHaveLength(0);
+    expect(unasked.model.sync.signOut).toBe("idle");
+
     const cancelled = updateSync(asking.model, Message.CancelledSignOut());
     expect(cancelled.model.sync.signOut).toBe("idle");
     expect(cancelled.commands ?? []).toHaveLength(0);

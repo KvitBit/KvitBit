@@ -217,6 +217,8 @@ const updateSignOut = (model: Model, message: SyncMessage): SyncReturn => {
         model: withSync(model, { signOut: "confirming", unsyncedAtSignOut: message.count }),
       };
     case "ConfirmedDiscardSignOut":
+      // Only the open consent dialog may discard unsynced edits (ADR-0014 invariant 5).
+      if (model.sync.signOut !== "confirming") return { model };
       return {
         model: withSync(model, { signOut: "signingOut" }),
         commands: [signOutCommand("discardUnsynced")],
