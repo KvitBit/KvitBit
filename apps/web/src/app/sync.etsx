@@ -1,0 +1,207 @@
+/**
+ * Sync status of the shell (ADR-0014): a header button with the unsynced count that opens the
+ * list of edits waiting on the user, and the sign-out consent when unsynced edits would be lost.
+ * State and Commands live in app/sync.ts; these views render it and send Messages.
+ */
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
+import type { Markup } from "../ui/html";
+import { Icon } from "../ui/icons.etsx";
+import { ActionButton, Button, Dialog } from "../ui/kit.etsx";
+import { UiButton } from "../ui/sdk";
+import { copy } from "./i18n";
+import type { PageContext } from "./page";
+import type { Locale } from "./prefs";
+import { Message, type Model, type SyncIntent } from "./root";
+
+interface Props {
+  readonly model: Model;
+  readonly ctx: PageContext;
+  readonly send: Send<Message>;
+}
+
+const text = copy({
+  cs: {
+    unsynced: "Nesynchronizované změny: {count}",
+    attention: "Změny vyžadující pozornost: {count}",
+    readOnly: "Jen pro čtení: zavřete starší karty aplikace",
+    readThrough: "Bez offline režimu: změny se ukládají přímo na server",
+    updatePending: "Aktualizace čeká na zavření ostatních karet",
+    needsSession: "Pro synchronizaci se znovu přihlaste",
+    panelTitle: "Synchronizace",
+    empty: "Žádná změna nečeká na vás.",
+    discard: "Zahodit",
+    resolve: "Ponechat moji změnu",
+    close: "Zavřít",
+    Stale: "Záznam se mezitím změnil",
+    Blocked: "Server změnu odmítl",
+    Unconfirmed: "Nevíme, zda server změnu přijal",
+    NeedsSignIn: "Přihlaste se znovu",
+    signOutTitle: "Odhlásit a zahodit změny?",
+    signOutBody:
+      "Na tomto zařízení je {count} změn, které ještě nebyly synchronizovány. Odhlášením je ztratíte.",
+    signOutConfirm: "Zahodit a odhlásit",
+    signOutCancel: "Zůstat přihlášen",
+  },
+  en: {
+    unsynced: "Unsynced changes: {count}",
+    attention: "Changes that need attention: {count}",
+    readOnly: "Read-only: close older tabs of the app",
+    readThrough: "No offline mode: changes save straight to the server",
+    updatePending: "An update waits for other tabs to close",
+    needsSession: "Sign in again to sync",
+    panelTitle: "Sync",
+    empty: "No change is waiting on you.",
+    discard: "Discard",
+    resolve: "Keep my change",
+    close: "Close",
+    Stale: "The record changed in the meantime",
+    Blocked: "The server refused the change",
+    Unconfirmed: "Unknown whether the server applied the change",
+    NeedsSignIn: "Sign in again",
+    signOutTitle: "Sign out and discard changes?",
+    signOutBody:
+      "This device has {count} changes that have not synced yet. Signing out loses them.",
+    signOutConfirm: "Discard and sign out",
+    signOutCancel: "Stay signed in",
+  },
+});
+
+/** One line of state for the header button's label, or `null` when everything is in sync. */
+const statusLine = (model: Model, locale: Locale): string | null => {
+  const { status } = model.sync;
+  if (status.needsSession) return text(locale, "needsSession");
+  if (status.attention > 0) return text(locale, "attention", { count: status.attention });
+  if (status.unsynced > 0) return text(locale, "unsynced", { count: status.unsynced });
+  if (status.mode === "readOnly") return text(locale, "readOnly");
+  if (status.updatePending) return text(locale, "updatePending");
+  return status.mode === "readThrough" ? text(locale, "readThrough") : null;
+};
+
+const stateLabel = (intent: SyncIntent, locale: Locale): string => {
+  switch (intent.state) {
+    case "Stale":
+    case "Blocked":
+    case "Unconfirmed":
+    case "NeedsSignIn":
+      return text(locale, intent.state);
+    default:
+      return "";
+  }
+};
+
+const IntentRow = ({
+  intent,
+  ctx,
+  send,
+}: { intent: SyncIntent } & Omit<Props, "model">): Markup => (
+  <li class="flex flex-col gap-1.5 border-b border-outline-variant py-2 last:border-b-0">
+    <span class="text-sm font-medium">{intent.kind}</span>
+    <span class="text-xs text-on-surface-variant">{stateLabel(intent, ctx.locale)}</span>
+    <span class="flex gap-2">
+      {(intent.state === "Stale" || intent.state === "Blocked") &&
+        Button({
+          label: text(ctx.locale, "resolve"),
+          variant: "secondary",
+          small: true,
+          onClick: send(Message.ClickedResolveIntent({ intent })),
+        })}
+      {Button({
+        label: text(ctx.locale, "discard"),
+        variant: "ghost",
+        small: true,
+        onClick: send(Message.ClickedDiscardIntent({ intent })),
+      })}
+    </span>
+  </li>
+);
+
+const SyncPanel = ({ model, ctx, send }: Props): Markup =>
+  Dialog({
+    id: "kb-sync-panel",
+    title: text(ctx.locale, "panelTitle"),
+    onClose: send(Message.ClosedSyncPanel()),
+    body: [
+      model.sync.intents.length === 0 ? (
+        <p class="text-sm text-on-surface-variant">{text(ctx.locale, "empty")}</p>
+      ) : (
+        <ul class="flex flex-col" data-slot="sync-intents">
+          {Arr.map(model.sync.intents, (intent) => (
+            <IntentRow intent={intent} ctx={ctx} send={send} />
+          ))}
+        </ul>
+      ),
+    ],
+    actions: [
+      Button({
+        label: text(ctx.locale, "close"),
+        variant: "secondary",
+        onClick: send(Message.ClosedSyncPanel()),
+      }),
+    ],
+  });
+
+/** Header button: hidden while everything is in sync and no edit waits on the user. */
+export const SyncIndicator = ({ model, ctx, send }: Props): Markup | null => {
+  const line = statusLine(model, ctx.locale);
+  if (line === null && !model.sync.panelOpen) return null;
+  const attention = model.sync.status.attention > 0;
+  return (
+    <div class="relative" data-slot="sync-status">
+      <UiButton onAction={send(Message.ToggledSyncPanel())}>
+        <ActionButton
+          look="iconGhost"
+          data-variant="ghost"
+          aria-label={line ?? text(ctx.locale, "panelTitle")}
+          aria-haspopup="dialog"
+          aria-expanded={String(model.sync.panelOpen)}
+          data-testid="sync-status"
+        >
+          <Icon name={attention ? "alert" : "upload"} />
+          {model.sync.status.unsynced > 0 && (
+            <span
+              class={
+                attention
+                  ? "absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-error px-1 text-center text-xs leading-4.5 text-on-error"
+                  : "absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-surface-container-high px-1 text-center text-xs leading-4.5 text-on-surface-variant"
+              }
+              aria-hidden="true"
+            >
+              {String(model.sync.status.unsynced)}
+            </span>
+          )}
+        </ActionButton>
+      </UiButton>
+      {model.sync.panelOpen && <SyncPanel model={model} ctx={ctx} send={send} />}
+    </div>
+  );
+};
+
+/** Consent before sign-out deletes unsynced edits (ADR-0014 invariant 5). */
+export const SignOutConsent = ({ model, ctx, send }: Props): Markup | null =>
+  model.sync.signOut === "confirming"
+    ? Dialog({
+        id: "kb-sign-out-consent",
+        alert: true,
+        title: text(ctx.locale, "signOutTitle"),
+        onClose: send(Message.CancelledSignOut()),
+        body: [
+          <p class="text-sm">
+            {text(ctx.locale, "signOutBody", { count: model.sync.unsyncedAtSignOut })}
+          </p>,
+        ],
+        actions: [
+          Button({
+            label: text(ctx.locale, "signOutCancel"),
+            variant: "secondary",
+            onClick: send(Message.CancelledSignOut()),
+          }),
+          Button({
+            label: text(ctx.locale, "signOutConfirm"),
+            variant: "danger",
+            onClick: send(Message.ConfirmedDiscardSignOut()),
+            testId: "sign-out-discard",
+          }),
+        ],
+      })
+    : null;

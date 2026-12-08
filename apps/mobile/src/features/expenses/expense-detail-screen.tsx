@@ -7,8 +7,8 @@ import type {
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";

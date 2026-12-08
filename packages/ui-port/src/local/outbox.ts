@@ -99,7 +99,11 @@ const hasUndrained = (outbox: Outbox, aggregates: ReadonlyArray<string>): boolea
  * waits for that intent's confirmed revision (chaining): it never sends one the server has not
  * returned.
  */
-const enqueue = (outbox: Outbox, draft: NewIntent, now: number): Outbox => {
+const enqueue = (
+  outbox: Outbox,
+  draft: NewIntent,
+  now: number,
+): { readonly outbox: Outbox; readonly intent: Intent } => {
   const aggregate = draft.aggregate ?? aggregateKey.pending(draft.id);
   const chained = Arr.isReadonlyArrayNonEmpty(onAggregate(outbox, aggregate));
   const seq = Arr.reduce(outbox, 0, (max, row) => Math.max(max, row.seq + 1));
@@ -118,7 +122,7 @@ const enqueue = (outbox: Outbox, draft: NewIntent, now: number): Outbox => {
     seq,
     state: { _tag: "Queued" },
   };
-  return Arr.append(outbox, intent);
+  return { outbox: Arr.append(outbox, intent), intent };
 };
 
 const isDue = (state: IntentState, now: number): boolean =>

@@ -3,6 +3,7 @@
  * dashboard again (user flows 1.1, KeyValue "lastWorkspace"). Same key and choice as the mobile app.
  */
 
+import { LocalStore } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -37,28 +38,21 @@ export const pickWorkspace: {
   ): Option.Option<W>;
 } = Fn.dual(2, pickWorkspaceImpl);
 
-/** Browser-only: the stored slug (localStorage, else cookie), or null when absent. Never fails. */
-export const loadLastWorkspace: Effect.Effect<string | null> = Effect.try({
-  try: () => globalThis.localStorage?.getItem(LAST_WORKSPACE_STORAGE_KEY) ?? null,
-  catch: () => "storage-unavailable" as const,
-}).pipe(
-  Effect.orElseSucceed(() => null),
-  Effect.map((stored) => {
-    if (stored !== null && stored !== "") return stored;
+/** Browser-only: the stored slug (local storage, else cookie), or null when absent. Never fails. */
+export const loadLastWorkspace = Effect.flatMap(LocalStore, (store) =>
+  store.keyValue.get("local", LAST_WORKSPACE_STORAGE_KEY),
+).pipe(
+  Effect.map((stored): string | null => {
+    if (Option.isSome(stored) && stored.value !== "") return stored.value;
     if (globalThis.document === undefined) return null;
     const fromCookie = readCookie(document.cookie, LAST_WORKSPACE_COOKIE);
     return fromCookie !== undefined && fromCookie !== "" ? fromCookie : null;
   }),
 );
 
-/** Browser-only: stores the slug in localStorage and mirrors it in a cookie for SSR. Never fails. */
-export const persistLastWorkspace = (slug: string): Effect.Effect<void> =>
-  Effect.gen(function* () {
-    yield* Effect.ignore(
-      Effect.try({
-        try: () => globalThis.localStorage?.setItem(LAST_WORKSPACE_STORAGE_KEY, slug),
-        catch: () => "storage-unavailable" as const,
-      }),
-    );
-    writeCookie({ name: LAST_WORKSPACE_COOKIE, value: slug });
-  });
+/** Browser-only: stores the slug and mirrors it in a cookie for SSR. Never fails. */
+export const persistLastWorkspace = Effect.fn("persistLastWorkspace")(function* (slug: string) {
+  const store = yield* LocalStore;
+  yield* store.keyValue.set("local", LAST_WORKSPACE_STORAGE_KEY, slug);
+  writeCookie({ name: LAST_WORKSPACE_COOKIE, value: slug });
+});

@@ -102,7 +102,8 @@ function getFrom(
 const serverId = (ref: RecordRef<string>): string =>
   Predicate.isString(ref) ? ref : `pending-${ref.pendingIntentId}`;
 
-const ifMatch = (revision: number) => ({ "if-match": `"${revision}"` });
+/** A Pending ref has no revision yet; the double has no outbox, so any value works there. */
+const ifMatch = (revision: number | null) => ({ "if-match": `"${revision ?? 1}"` });
 
 type Writers = {
   readonly [K in IntentKind]: (
@@ -113,11 +114,11 @@ type Writers = {
 };
 
 const writers: Writers = {
-  "contacts.create": (client, requestKey, input) =>
+  "contacts.create": (client, mintedKey, input) =>
     ui(
       client.contacts.create({
         params: { workspaceId: input.workspaceId },
-        headers: Api.idempotencyHeaders(requestKey),
+        headers: Api.idempotencyHeaders(input.requestKey ?? mintedKey),
         payload: input.payload,
       }),
     ),
@@ -132,15 +133,15 @@ const writers: Writers = {
         payload: input.payload,
       }),
     ),
-  "documents.createDraft": (client, requestKey, input) =>
+  "documents.createDraft": (client, mintedKey, input) =>
     ui(
       client.documents.createDraft({
         params: { workspaceId: input.workspaceId },
-        headers: Api.idempotencyHeaders(requestKey),
+        headers: Api.idempotencyHeaders(input.requestKey ?? mintedKey),
         payload: input.payload,
       }),
     ),
-  "documents.edit": (client, _requestKey, input) =>
+  "documents.editDraft": (client, _requestKey, input) =>
     ui(
       client.documents.edit({
         params: {
@@ -240,7 +241,7 @@ const makeTestLocalStoreImpl = (
     return writers[kind](client, intentId, input).pipe(
       Effect.match({
         onSuccess: (value) => ({ _tag: "Confirmed" as const, intentId, value }),
-        onFailure: (error) => ({ _tag: "Rejected" as const, error }),
+        onFailure: (error) => ({ _tag: "Rejected" as const, intent: null, error }),
       }),
     );
   },
@@ -285,6 +286,7 @@ const idleStatus: SyncStatus = {
   unsynced: 0,
   attention: 0,
   updatePending: false,
+  needsSession: false,
 };
 
 export const makeTestLocalSession = (
@@ -293,6 +295,7 @@ export const makeTestLocalSession = (
   activate: () => Effect.void,
   unsynced: Effect.succeed(0),
   signOut: () => Effect.void,
+  onSessionLost: Effect.void,
   status: Stream.make(idleStatus),
   sync: () => Effect.void,
   export: Effect.succeed([]),
@@ -303,7 +306,7 @@ export const testLocalSession = (
   overrides: Partial<LocalSessionShape> = {},
 ): Layer.Layer<LocalSession> => Layer.succeed(LocalSession)(makeTestLocalSession(overrides));
 
-/** `RunApi` and `RunShell` over the doubles: what a page or shell test provides. */
+/** `RunApi`, `RunShell` and the doubles themselves (for subscriptions): what a test provides. */
 export const testRunApi = (
   doubles: {
     readonly store?: Partial<LocalStoreShape>;
@@ -311,5 +314,7 @@ export const testRunApi = (
   } = {},
 ) =>
   Layer.mergeAll(RunApi.fromClient, RunShell.fromServices).pipe(
-    Layer.provide(Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session))),
+    Layer.provideMerge(
+      Layer.merge(testLocalStore(doubles.store), testLocalSession(doubles.session)),
+    ),
   );

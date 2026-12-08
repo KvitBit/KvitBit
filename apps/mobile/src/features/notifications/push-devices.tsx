@@ -1,6 +1,7 @@
 /** Connected push devices (ADR-0010): list, send a test push, remove. */
 import type { PushDeviceId } from "@kvitbit/domain/contract";
-import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-port/api";
+import { describeError, type UiError } from "@kvitbit/ui-port/api";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDateTime } from "@kvitbit/ui-port/format";
 import { type PushDeviceRow, pushDeviceRows, pushTestText } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
