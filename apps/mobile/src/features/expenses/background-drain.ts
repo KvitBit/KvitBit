@@ -224,6 +224,7 @@ const createTransfer = Effect.fn("BackgroundCapture.createTransfer")(function* (
 });
 
 const createApi = (origin: string, token: string | null) =>
+  // The drain reports only status tags, never server-localized text, so its locale is fixed.
   makeApiRunner(origin, credentialsFor(token), () => "en");
 
 const disposeApi = (api: ReturnType<typeof createApi>) =>

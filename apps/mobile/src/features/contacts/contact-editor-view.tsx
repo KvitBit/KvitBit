@@ -15,6 +15,7 @@ import { Building2, Plus, Search, Trash2 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
+import { localeChoices } from "../../i18n/locale-choices";
 import {
   Banner,
   Button,
@@ -31,7 +32,6 @@ import {
 } from "../../ui";
 import {
   COMMON_COUNTRIES,
-  CONTACT_LANGUAGES,
   CONTACT_PAYMENT_METHODS,
   type ContactFormErrorCode,
   type ContactFormState,
@@ -560,13 +560,7 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
   );
 
   const languageChoices: ReadonlyArray<Choice<Locale | typeof INHERIT>> = useMemo(
-    () => [
-      { value: INHERIT, label: t("contacts.override.workspaceDefault") },
-      ...Arr.map(CONTACT_LANGUAGES, (lang) => ({
-        value: lang,
-        label: t(enumKey({ name: "locale", value: lang })),
-      })),
-    ],
+    () => [{ value: INHERIT, label: t("contacts.override.workspaceDefault") }, ...localeChoices(t)],
     [t],
   );
 

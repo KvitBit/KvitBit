@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
   LOCALES,
   type Locale,
@@ -8,7 +8,6 @@ import {
 } from "@kvitbit/domain/contract";
 import { translator, LOCALES as UI_LOCALES } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import { CONTACT_LANGUAGES } from "../features/contacts/model";
 import { parseWorkspaceDefaults } from "../features/documents/codecs";
 import { decodeTemplate } from "../features/templates/model";
 import { type LocalCopy, makeI18n } from "./i18n-context";
@@ -52,7 +51,6 @@ const templateWithLanguage = (language: string | undefined): TemplateView => ({
 describe("mobile locales", () => {
   test("pickers, contact languages and the shared Locale list agree", () => {
     expect([...UI_LOCALES]).toEqual([...LOCALES]);
-    expect([...CONTACT_LANGUAGES]).toEqual([...LOCALES]);
     expect(Arr.map(localeChoices(translator("en").t), (c) => c.value)).toEqual([...LOCALES]);
   });
 
@@ -67,6 +65,12 @@ describe("mobile locales", () => {
         "Tiếng Việt",
       ]);
     }
+  });
+
+  test("LocalCopy rejects copy that omits a Locale", () => {
+    const withoutVi = { cs: "a", en: "a", pl: "a", sk: "a", uk: "a" };
+    expectTypeOf(withoutVi).not.toExtend<LocalCopy>();
+    expectTypeOf(sample).toExtend<LocalCopy>();
   });
 
   test("local() picks the copy of every Locale", () => {

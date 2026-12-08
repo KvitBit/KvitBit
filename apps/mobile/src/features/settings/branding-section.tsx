@@ -82,7 +82,7 @@ const activePresetId = (source: ThemeSource | null): ThemePresetId | null => {
  * - Workspace branding: logo/stamp upload & removal, PDF template, accent color, footer text,
  *   6 Material 3 presets (graphite_atelier default) or custom hex seed.
  * - Personal app appearance: Elegant/Cozy style, light/dark/system mode, standard/medium/high
- *   contrast, Android Monet dynamic color toggle (useAppTheme), cs/en language toggle (useI18n).
+ *   contrast, Android Monet dynamic color toggle (useAppTheme), language picker over every Locale (useI18n).
  */
 export function BrandingSection() {
   const { workspace } = useWorkspace();

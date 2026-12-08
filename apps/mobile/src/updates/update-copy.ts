@@ -1,3 +1,5 @@
+import type { LocalCopy } from "../i18n/i18n-context";
+
 export const updateCopy = {
   accept: {
     en: "Update",
@@ -71,7 +73,7 @@ export const updateCopy = {
     uk: "Завантажити в браузері",
     vi: "Tải xuống bằng trình duyệt",
   },
-} as const;
+} as const satisfies Readonly<Record<string, LocalCopy>>;
 
 export const updateStatus = {
   idle: { message: undefined, action: updateCopy.accept },

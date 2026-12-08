@@ -3,6 +3,7 @@ import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import { useRef, useState } from "react";
 import { View } from "react-native";
+import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, Button } from "../../ui";
@@ -37,7 +38,7 @@ const copy = {
     uk: "Контакту немає в адресній книзі.",
     vi: "Không tìm thấy liên hệ trong sổ địa chỉ.",
   },
-};
+} satisfies Readonly<Record<string, LocalCopy>>;
 
 export function RefreshSourceContact({
   workspace,
