@@ -161,7 +161,7 @@ const local = copy({
     title: "Kvitbit CLI",
     subtitle: "Dokumenty, kontakty i wydatki z wiersza poleceń.",
     intro:
-      "Polecenie kvitbit wywołuje REST API Kvitbit z kluczem API przestrzeni roboczej. Sprawdzi się w skryptach powłoki, zadaniach CI i przy szybkiej pracy w terminalu. Jak cały Kvitbit jest bezpłatne.",
+      "Polecenie kvitbit wywołuje REST API Kvitbit z kluczem API przestrzeni roboczej. Sprawdzi się w skryptach powłoki, zadaniach CI i przy szybkiej pracy w terminalu. Podobnie jak cały Kvitbit, jest bezpłatne.",
     toc: "Na tej stronie",
     installTitle: "Instalacja",
     installText:

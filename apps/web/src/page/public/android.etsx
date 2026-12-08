@@ -141,7 +141,8 @@ const local = copy({
     copyCert: "Kopiuj odcisk",
     obtainiumStepsTitle: "Jak dodać Kvitbit do Obtainium",
     obtainiumStep1: "1. Zainstaluj Obtainium (z GitHuba lub F-Droida).",
-    obtainiumStep2: "2. Stuknij poniżej Dodaj do Obtainium albo wklej adres wydań tego serwera.",
+    obtainiumStep2:
+      "2. Stuknij poniżej przycisk „Dodaj do Obtainium” albo wklej adres wydań tego serwera.",
     obtainiumStep3: "3. Obtainium samo śledzi nowe wydania i sprawdza podpis APK.",
     pwaTitle: "Mobilna aplikacja webowa (/app/)",
     pwaBody:
