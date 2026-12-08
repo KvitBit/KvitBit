@@ -178,7 +178,10 @@ export const triggerWarnings = (ctx: EpoContext): ReadonlyArray<TaxExportWarning
   if (!isCorrective(ctx) || ctx.query.form === "DPHSHV") return [];
   const missing = triggerMissing(ctx);
   const { discoveredOn } = ctx.query.correction;
-  const future = discoveredOn !== undefined && discoveredOn > ctx.filedOn;
+  // Reasons are found after the period starts and never in the future.
+  const future =
+    discoveredOn !== undefined &&
+    (discoveredOn > ctx.filedOn || discoveredOn < ctx.query.period.from);
   return [
     ...(missing === null ? [] : [missing]),
     ...(future ? [{ code: "discovery_date_invalid" as const, severity: "error" as const }] : []),
@@ -206,21 +209,23 @@ export interface PreviousSet {
 const firstVeta = (filed: FiledForm, name: string): FiledVeta | undefined =>
   vetyNamed(filed, name)[0];
 
+const present = (text: string | undefined): text is string => text !== undefined && text !== "";
+
 const sameNumber = (text: string | undefined, value: number | null) =>
-  value === null ? text === undefined : Number(text) === value;
+  value === null ? !present(text) : Number(text) === value;
 
 const samePeriod = (vetaD: FiledVeta, period: EpoPeriod) =>
   Number(vetaD.attrs.get("rok")) === period.year &&
   sameNumber(vetaD.attrs.get("mesic"), period.month) &&
   sameNumber(vetaD.attrs.get("ctvrt"), period.quarter);
 
+/** A file without the taxpayer's DIČ is foreign unless the Workspace has none either. */
 const sameTaxpayer = (filed: FiledForm, ctx: EpoContext) => {
-  const filedDic = firstVeta(filed, "VetaP")?.attrs.get("dic");
   const dic = taxpayerDic(ctx.taxpayer);
-  return filedDic === undefined || dic === null || filedDic === dic;
+  return dic === null || firstVeta(filed, "VetaP")?.attrs.get("dic") === dic;
 };
 
-/** `D.M.YYYY` → YYYYMMDD for ordering. */
+/** `D.M.YYYY` → YYYYMMDD for ordering; 0 when missing. */
 const epoDay = (text: string | undefined): number => {
   const [day = "0", month = "0", year = "0"] = EffectString.split(".")(text ?? "");
   return Number(year) * 10_000 + Number(month) * 100 + Number(day) || 0;
@@ -232,16 +237,39 @@ const problem = (code: TaxExportWarning["code"], number: number): TaxExportWarni
   subject: String(number),
 });
 
+/** How a form's earlier filings are read. */
+export interface PreviousSpec {
+  /** The VetaD attribute holding the filing type. */
+  readonly typeAttr: string;
+  /** The filing types that start the record (DPHDP3 B/O, DPHSHV R). */
+  readonly baselineTypes: ReadonlyArray<string>;
+  /** Records whose amounts are read: every attribute, or the ones named. */
+  readonly amounts: ReadonlyArray<readonly [veta: string, attrs: ReadonlyArray<string> | "all"]>;
+}
+
+const DECIMAL = /^-?\d{1,17}(?:\.\d{1,4})?$/u;
+
+/** An unreadable amount would silently count as zero, so the file is refused instead. */
+const amountsReadable = (filed: FiledForm, spec: PreviousSpec) =>
+  EffectArray.every(spec.amounts, ([name, attrs]) =>
+    EffectArray.every(vetyNamed(filed, name), (v) =>
+      EffectArray.every([...v.attrs], ([attr, text]) =>
+        attrs === "all" || attrs.includes(attr) ? DECIMAL.test(text) : true,
+      ),
+    ),
+  );
+
 type Checked = PreviousFiling | TaxExportWarning;
 
 const isFiling = (c: Checked): c is PreviousFiling => "filed" in c;
 const isProblem = (c: Checked): c is TaxExportWarning => !("filed" in c);
 
-const checkFiled = (ctx: EpoContext, filed: FiledForm, typeAttr: string, number: number) => {
+const checkFiled = (ctx: EpoContext, filed: FiledForm, spec: PreviousSpec, number: number) => {
   const vetaD = firstVeta(filed, "VetaD");
-  const type = vetaD?.attrs.get(typeAttr);
+  const type = vetaD?.attrs.get(spec.typeAttr);
   const known = TAX_FILING_TYPES[ctx.query.form];
-  if (vetaD === undefined || !EffectArray.some(known, (t) => t === type)) {
+  const typed = EffectArray.some(known, (t) => t === type);
+  if (vetaD === undefined || !typed || !amountsReadable(filed, spec)) {
     return problem("previous_filing_invalid", number);
   }
   if (!(samePeriod(vetaD, ctx.query.period) && sameTaxpayer(filed, ctx))) {
@@ -250,22 +278,43 @@ const checkFiled = (ctx: EpoContext, filed: FiledForm, typeAttr: string, number:
   return { number, filed, type: type ?? "", filedOn: epoDay(vetaD.attrs.get("d_poddp")) };
 };
 
-const checkText = (ctx: EpoContext, typeAttr: string, text: string, number: number): Checked => {
+const checkText = (ctx: EpoContext, spec: PreviousSpec, text: string, number: number): Checked => {
   const read = readFiledForm(text);
   if (read._tag === "None") return problem("previous_filing_invalid", number);
   if (read.value.form !== ctx.query.form) return problem("previous_filing_mismatch", number);
-  return checkFiled(ctx, read.value, typeAttr, number);
+  return checkFiled(ctx, read.value, spec, number);
 };
 
-const duplicates = (texts: ReadonlyArray<string>): ReadonlyArray<TaxExportWarning> =>
-  EffectArray.flatMap(texts, (text, i) =>
-    EffectArray.some(
-      texts.slice(0, i),
-      (earlier) => EffectString.trim(earlier) === EffectString.trim(text),
-    )
-      ? [problem("previous_filing_duplicate", i + 1)]
+/** Two files with the same records are the same filing, however they are formatted. */
+const recordsKey = (filing: PreviousFiling): string =>
+  EffectArray.join(
+    EffectArray.map(
+      filing.filed.vety,
+      (v) =>
+        `${v.name}\u0001${EffectArray.join(
+          EffectArray.map([...v.attrs], ([name, value]) => `${name}\u0002${value}`),
+          "\u0003",
+        )}`,
+    ),
+    "\u0000",
+  );
+
+const duplicates = (filings: ReadonlyArray<PreviousFiling>): ReadonlyArray<TaxExportWarning> =>
+  EffectArray.flatMap(filings, (filing, i) =>
+    EffectArray.some(filings.slice(0, i), (earlier) => recordsKey(earlier) === recordsKey(filing))
+      ? [problem("previous_filing_duplicate", filing.number)]
       : [],
   );
+
+const isBaseline = (spec: PreviousSpec) => (f: PreviousFiling) =>
+  spec.baselineTypes.includes(f.type);
+
+const REQUIRED: PreviousSet = {
+  baseline: null,
+  deltas: [],
+  warnings: [{ code: "previous_filing_required", severity: "error" }],
+  complete: false,
+};
 
 /**
  * The earlier filings of a DPHDP3 D/E or DPHSHV N filing: exactly one baseline (DPHDP3 B/O,
@@ -273,31 +322,25 @@ const duplicates = (texts: ReadonlyArray<string>): ReadonlyArray<TaxExportWarnin
  * opravné one replaced.
  */
 export const previousSet: {
-  (typeAttr: string, baselineTypes: ReadonlyArray<string>): (ctx: EpoContext) => PreviousSet;
-  (ctx: EpoContext, typeAttr: string, baselineTypes: ReadonlyArray<string>): PreviousSet;
-} = Fn.dual(
-  3,
-  (ctx: EpoContext, typeAttr: string, baselineTypes: ReadonlyArray<string>): PreviousSet => {
-    const texts = ctx.query.correction.previousFilings;
-    if (texts.length === 0) {
-      const required: TaxExportWarning = { code: "previous_filing_required", severity: "error" };
-      return { baseline: null, deltas: [], warnings: [required], complete: false };
-    }
-    const checked = EffectArray.map(texts, (text, i) => checkText(ctx, typeAttr, text, i + 1));
-    const filings = EffectArray.filter(checked, isFiling);
-    const baselines = EffectArray.filter(filings, (f) => baselineTypes.includes(f.type));
-    const baselineIssue: ReadonlyArray<TaxExportWarning> =
-      baselines.length === 1 ? [] : [{ code: "previous_filing_baseline", severity: "error" }];
-    const warnings = [
-      ...EffectArray.filter(checked, isProblem),
-      ...duplicates(texts),
-      ...baselineIssue,
-    ];
-    return {
-      baseline: baselines[0] ?? null,
-      deltas: EffectArray.filter(filings, (f) => !baselineTypes.includes(f.type)),
-      warnings,
-      complete: warnings.length === 0,
-    };
-  },
-);
+  (spec: PreviousSpec): (ctx: EpoContext) => PreviousSet;
+  (ctx: EpoContext, spec: PreviousSpec): PreviousSet;
+} = Fn.dual(2, (ctx: EpoContext, spec: PreviousSpec): PreviousSet => {
+  const texts = ctx.query.correction.previousFilings;
+  if (texts.length === 0) return REQUIRED;
+  const checked = EffectArray.map(texts, (text, i) => checkText(ctx, spec, text, i + 1));
+  const filings = EffectArray.filter(checked, isFiling);
+  const baselines = EffectArray.filter(filings, isBaseline(spec));
+  const baselineIssue: ReadonlyArray<TaxExportWarning> =
+    baselines.length === 1 ? [] : [{ code: "previous_filing_baseline", severity: "error" }];
+  const warnings = [
+    ...EffectArray.filter(checked, isProblem),
+    ...duplicates(filings),
+    ...baselineIssue,
+  ];
+  return {
+    baseline: baselines[0] ?? null,
+    deltas: EffectArray.filter(filings, (f) => !isBaseline(spec)(f)),
+    warnings,
+    complete: warnings.length === 0,
+  };
+});

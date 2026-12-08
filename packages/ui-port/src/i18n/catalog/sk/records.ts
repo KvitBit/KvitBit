@@ -202,6 +202,7 @@ export const records = {
   "reports.tax.filingSh.N": "Následný súhrnný výkaz",
   "reports.tax.corrective": "Dodatočné alebo následné podanie",
   "reports.tax.summaryDifferences": "Údaje sú rozdiely oproti predchádzajúcim podaniam.",
+  "reports.tax.summaryChanges": "Uvedené sú len zmenené riadky; storno riadky rušia skôr podané.",
   "reports.tax.discoveredOn": "Dôvody zistené dňa",
   "reports.tax.discoveredOnHint": "Deň, keď ste zistili dôvody na toto podanie.",
   "reports.tax.discoveredOnInvalid": "Zadajte platný dátum.",

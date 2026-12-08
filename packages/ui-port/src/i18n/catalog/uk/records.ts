@@ -203,6 +203,8 @@ export const records = {
   "reports.tax.filingSh.N": "Подальший зведений звіт",
   "reports.tax.corrective": "Додаткове або подальше подання",
   "reports.tax.summaryDifferences": "Суми — це різниця порівняно з попередніми поданнями.",
+  "reports.tax.summaryChanges":
+    "Наведено лише змінені рядки; рядки сторно скасовують раніше подані.",
   "reports.tax.discoveredOn": "Дата виявлення причин",
   "reports.tax.discoveredOnHint": "День, коли ви виявили причини для цього подання.",
   "reports.tax.discoveredOnInvalid": "Введіть правильну дату.",

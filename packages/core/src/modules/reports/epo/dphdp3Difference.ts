@@ -90,7 +90,16 @@ const vetaSix = (
   ]);
 
 const difference = (ctx: EpoContext, rows: ReturnRows) => {
-  const set = previousSet(ctx, "dapdph_forma", ["B", "O"]);
+  const set = previousSet(ctx, {
+    typeAttr: "dapdph_forma",
+    baselineTypes: ["B", "O"],
+    amounts: [
+      ["Veta1", "all"],
+      ["Veta2", "all"],
+      ["Veta4", "all"],
+      ["Veta6", "all"],
+    ],
+  });
   const filings = set.baseline === null ? set.deltas : [set.baseline, ...set.deltas];
   const output = differences(filings, "Veta1", EffectArray.flatten(rows.output));
   const exempt = differences(filings, "Veta2", rows.exempt);

@@ -16,6 +16,8 @@ import { bucket, d, document, expense } from "../fixtures";
 import { records, single, summaryOf, vatExport } from "./vatExport";
 import { xsdErrors } from "./xsd";
 
+const DIC_ATTR = / dic="\d+"/u;
+const FILED_ON_ATTR = / d_poddp="[^"]*"/u;
 const VETA_D = /<VetaD [^>]*>/u;
 
 const codes = (view: { readonly warnings: ReadonlyArray<{ readonly code: string }> }) =>
@@ -311,6 +313,27 @@ describe("DPHDP3 dodatečné", () => {
     expect(codes(view)).not.toContain("no_changes");
   });
 
+  test("refuses an earlier return without the taxpayer's DIČ and dates before the period", () => {
+    const anonymous = EffectString.replace(DIC_ATTR, "")(filedB);
+    const emptyQuarter = EffectString.replace('mesic="11"', 'mesic="11" ctvrt=""')(filedB);
+    const { view } = vatExport({
+      form: "DPHDP3",
+      filingType: "D",
+      documents: now,
+      expenses: [expense(1)],
+      correction: correction({
+        discoveredOn: IsoDate.make("2026-10-31"),
+        previousFilings: [anonymous, emptyQuarter],
+      }),
+    });
+    expect(
+      EffectArray.map(
+        EffectArray.filter(view.warnings, (w) => w.severity === "error"),
+        (w) => `${w.code}${w.subject === undefined ? "" : `#${w.subject}`}`,
+      ),
+    ).toEqual(["discovery_date_invalid", "previous_filing_mismatch#1"]);
+  });
+
   test("warns that rows typed in EPO count as unchanged", () => {
     const edited = EffectString.replace(
       "<Veta6 ",
@@ -391,7 +414,7 @@ describe("DPHSHV následné", () => {
     ],
   }).xml;
 
-  test("cancels gone rows, replaces changed ones, adds new ones and leaves the rest out", () => {
+  test("cancels gone rows, stornos and restates changed ones, adds new ones, skips the rest", () => {
     const { xml, view, errors } = vatExport({
       form: "DPHSHV",
       filingType: "N",
@@ -404,39 +427,27 @@ describe("DPHSHV následné", () => {
     });
     expect(errors).toEqual([]);
     expect(single(xml)("VetaD")).toMatchObject({ shvies_forma: "N" });
+    const row = (c_rad: string, k_stat: string, c_vat: string, count: string, value: string) => ({
+      por_c_stran: "1",
+      c_rad,
+      k_stat,
+      c_vat,
+      k_pln_eu: "0",
+      pln_pocet: count,
+      pln_hodnota: value,
+    });
+    // Pokyny k SH, oddíl B: a correction stornos the earlier row with its values, then restates it.
     expect(rowsOf(xml)).toEqual([
-      {
-        por_c_stran: "1",
-        c_rad: "1",
-        k_stat: "DE",
-        c_vat: "123456789",
-        k_pln_eu: "0",
-        pln_pocet: "1",
-        pln_hodnota: "1500",
-      },
-      {
-        por_c_stran: "1",
-        c_rad: "2",
-        k_stat: "PL",
-        c_vat: "1234567890",
-        k_pln_eu: "0",
-        pln_pocet: "1",
-        pln_hodnota: "70",
-      },
-      {
-        por_c_stran: "1",
-        c_rad: "3",
-        k_storno: "A",
-        k_stat: "SK",
-        c_vat: "1234567890",
-        k_pln_eu: "0",
-      },
+      { ...row("1", "DE", "123456789", "1", "1000"), k_storno: "A" },
+      row("2", "DE", "123456789", "1", "1500"),
+      row("3", "PL", "1234567890", "1", "70"),
+      { ...row("4", "SK", "1234567890", "1", "50"), k_storno: "A" },
     ]);
     expect(summaryOf(view)).toEqual({
       sh_rows: 2,
       sh_goods: "1570",
       sh_services: "0",
-      sh_storno_rows: 1,
+      sh_storno_rows: 2,
     });
     expect(view.blocked).toBe(false);
   });
@@ -480,6 +491,51 @@ describe("DPHSHV následné", () => {
     });
     expect(EffectArray.map(rowsOf(xml), (r) => r["k_stat"])).toEqual(["SK"]);
     expect(codes(view)).toContain("previous_filing_manual_rows");
+  });
+
+  test("matches hand-typed VAT numbers and refuses unreadable amounts", () => {
+    const typed = EffectString.replace('c_vat="123456789"', 'c_vat="123 456.789"')(filedR);
+    const same = vatExport({
+      form: "DPHSHV",
+      filingType: "N",
+      documents: [
+        goods(1, "DE123456789", "1000"),
+        services(2, "ATU12345678", "200"),
+        goods(3, "SK1234567890", "50"),
+      ],
+      correction: correction({ previousFilings: [typed] }),
+    });
+    expect(blocking(same.view)).toEqual(["no_changes"]);
+    const broken = EffectString.replace('pln_hodnota="1000"', 'pln_hodnota="1 000"')(filedR);
+    const refused = vatExport({
+      form: "DPHSHV",
+      filingType: "N",
+      documents: [goods(1, "DE123456789", "1000")],
+      correction: correction({ previousFilings: [broken] }),
+    });
+    expect(blocking(refused.view)).toEqual(["previous_filing_invalid", "previous_filing_baseline"]);
+  });
+
+  test("leaves the order of undated následné filings to the request", () => {
+    const undated = EffectString.replace(
+      FILED_ON_ATTR,
+      "",
+    )(
+      vatExport({
+        form: "DPHSHV",
+        filingType: "N",
+        documents: [goods(1, "DE123456789", "900")],
+        correction: correction({ previousFilings: [filedR] }),
+      }).xml,
+    );
+    const later = EffectString.replace("900", "950")(undated);
+    const { view } = vatExport({
+      form: "DPHSHV",
+      filingType: "N",
+      documents: [goods(1, "DE123456789", "1000")],
+      correction: correction({ previousFilings: [filedR, undated, later] }),
+    });
+    expect(codes(view)).toContain("previous_filing_order");
   });
 
   test("never writes storno rows into a souhrnné filing", () => {

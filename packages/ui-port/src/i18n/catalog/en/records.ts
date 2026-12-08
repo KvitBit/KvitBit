@@ -195,6 +195,8 @@ export const records = {
   "reports.tax.filingSh.N": "Subsequent EC sales list",
   "reports.tax.corrective": "Corrective filing",
   "reports.tax.summaryDifferences": "The figures are differences against the previous filings.",
+  "reports.tax.summaryChanges":
+    "Only changed rows are listed; storno rows cancel the earlier ones.",
   "reports.tax.discoveredOn": "Reasons discovered on",
   "reports.tax.discoveredOnHint": "The day you found the reasons for this filing.",
   "reports.tax.discoveredOnInvalid": "Enter a valid date.",

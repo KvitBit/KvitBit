@@ -33,7 +33,7 @@ const byRow: Order.Order<ListedRow> = Order.combine(
   Order.mapInput(Order.String, (row: ListedRow) => row.code),
 );
 
-/** Storno rows carry the key only: the other values are required on non-storno rows. */
+/** A storno row repeats every value of the row it cancels (pokyny k SH, oddíl B). */
 const listVeta = (entry: ListEntry, index: number): XmlElement =>
   veta("VetaR", [
     ["por_c_stran", String(Math.floor(index / ROWS_PER_PAGE) + 1)],
@@ -42,18 +42,21 @@ const listVeta = (entry: ListEntry, index: number): XmlElement =>
     ["k_stat", entry.row.country],
     ["c_vat", entry.row.number],
     ["k_pln_eu", entry.row.code],
-    ["pln_pocet", entry.storno ? undefined : String(entry.row.count)],
-    ["pln_hodnota", entry.storno ? undefined : integerText(entry.row.value)],
+    ["pln_pocet", String(entry.row.count)],
+    ["pln_hodnota", integerText(entry.row.value)],
   ]);
 
 export const sortRows = <A extends ListedRow>(rows: ReadonlyArray<A>): ReadonlyArray<A> =>
   EffectArray.sort(rows, byRow);
 
+/** By key; a storno row precedes the row that replaces it. */
+const byEntry: Order.Order<ListEntry> = Order.combine(
+  Order.mapInput(byRow, (e: ListEntry) => e.row),
+  Order.mapInput(Order.Boolean, (e: ListEntry) => !e.storno),
+);
+
 export const sortEntries = (entries: ReadonlyArray<ListEntry>): ReadonlyArray<ListEntry> =>
-  EffectArray.sort(
-    entries,
-    Order.mapInput(byRow, (e: ListEntry) => e.row),
-  );
+  EffectArray.sort(entries, byEntry);
 
 /** The list's `VetaR` records, numbered in the given order. */
 export const listVety = (entries: ReadonlyArray<ListEntry>): ReadonlyArray<XmlElement> =>

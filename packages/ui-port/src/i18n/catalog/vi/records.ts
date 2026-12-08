@@ -197,6 +197,8 @@ export const records = {
   "reports.tax.filingSh.N": "Bảng kê tổng hợp tiếp theo",
   "reports.tax.corrective": "Tờ khai bổ sung hoặc tiếp theo",
   "reports.tax.summaryDifferences": "Các số liệu là phần chênh lệch so với các tờ khai trước.",
+  "reports.tax.summaryChanges":
+    "Chỉ liệt kê các dòng thay đổi; dòng storno hủy các dòng đã nộp trước đó.",
   "reports.tax.discoveredOn": "Ngày phát hiện lý do",
   "reports.tax.discoveredOnHint": "Ngày bạn phát hiện lý do nộp tờ khai này.",
   "reports.tax.discoveredOnInvalid": "Hãy nhập ngày hợp lệ.",

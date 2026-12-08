@@ -198,6 +198,8 @@ export const records = {
   "reports.tax.filingSh.N": "Następcza informacja podsumowująca",
   "reports.tax.corrective": "Deklaracja uzupełniająca lub następcza",
   "reports.tax.summaryDifferences": "Kwoty to różnice względem poprzednich deklaracji.",
+  "reports.tax.summaryChanges":
+    "Wymienione są tylko zmienione wiersze; wiersze storno anulują wcześniej złożone.",
   "reports.tax.discoveredOn": "Przyczyny stwierdzono dnia",
   "reports.tax.discoveredOnHint": "Dzień, w którym stwierdzono przyczyny złożenia tej deklaracji.",
   "reports.tax.discoveredOnInvalid": "Wpisz prawidłową datę.",

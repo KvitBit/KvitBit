@@ -159,7 +159,6 @@ export const Model = Schema.Struct({
   previousFilings: Schema.Array(PreviousFiling),
   /** The next file id; it also re-keys the file input so the same file can be picked again. */
   nextFilingId: Schema.Int,
-  /** The name of a chosen file the browser could not read. */
   /** Bumped when the form changes, so a read started for the old form is dropped. */
   filingEpoch: Schema.Int,
   filingError: Schema.NullOr(FilingError),
@@ -638,6 +637,7 @@ export const update: {
       RemovedPreviousFiling: ({ id }) =>
         edit(model, {
           previousFilings: Arr.filter(model.previousFilings, (file) => file.id !== id),
+          filingError: null,
         }),
       SubmittedPreview: () => submitPreview(model, ctx),
       LoadedPreview: ({ seq, result }) => ({
@@ -1089,6 +1089,9 @@ const viewSummary = (model: Model, result: TaxExportView, ctx: PageContext, tr: 
     {/* Dodatečné VAT returns state each line as the change against the previous filings. */}
     {result.form === "DPHDP3" && isCorrectiveFiling(model.filingType) && (
       <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.summaryDifferences")}</p>
+    )}
+    {result.form === "DPHSHV" && isCorrectiveFiling(model.filingType) && (
+      <p class={cn(ui.small, ui.muted)}>{tr.t("reports.tax.summaryChanges")}</p>
     )}
     <dl class={"grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5"}>
       {Arr.flatMap(result.summary, (line) => [
