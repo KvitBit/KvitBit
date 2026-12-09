@@ -1022,13 +1022,16 @@ const completeAuthSubmission = (
   switch (action) {
     case "sign_up": {
       if (sessionEstablished === true) {
-        const invite = invitationPath(model);
-        if (invite !== undefined) {
+        if (model.route._tag === "SignUp" && model.route.invitation !== undefined) {
           // The invitation page accepts once the shell has activated the new session; the local
           // store refuses writes before that.
           return {
             model: { ...model, submitting: false, password: "" },
-            outMessage: Intent_.reloadSession({ _tag: "Path", path: invite, replace: true }),
+            outMessage: Intent_.reloadSession({
+              _tag: "Path",
+              path: href({ _tag: "Invitation", token: model.route.invitation, accept: "1" }),
+              replace: true,
+            }),
           };
         }
         return {

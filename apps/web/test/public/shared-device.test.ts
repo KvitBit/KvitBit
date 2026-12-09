@@ -449,7 +449,7 @@ describe("sign-ins that finish elsewhere", () => {
     expect(done.model.submitting).toBe(false);
     expect(done.outMessage).toMatchObject({
       _tag: "ReloadSession",
-      destination: { _tag: "Path", path: "/invite/inv-1", replace: true },
+      destination: { _tag: "Path", path: "/invite/inv-1?accept=1", replace: true },
     });
   });
 });

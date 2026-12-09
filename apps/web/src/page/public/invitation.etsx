@@ -221,13 +221,14 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   }
   const peek = Remote.load(Remote.idle);
   const seq = Remote.seqOf(peek);
+  const autoAccept = route.accept === "1" && ctx.session._tag === "SignedIn";
   return {
     model: {
       route,
       token: route.token,
       peek,
-      acceptSeq: 0,
-      accepting: false,
+      acceptSeq: autoAccept ? 1 : 0,
+      accepting: autoAccept,
       oauthProviders: [],
       startingProvider: null,
       oauthError: null,
@@ -237,7 +238,14 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
       sharedDevice: null,
       deviceUnsynced: false,
     },
-    commands: [FetchPeek({ token: route.token, seq }), config, ...deviceCommands],
+    commands: autoAccept
+      ? [
+          FetchPeek({ token: route.token, seq }),
+          AcceptInvite({ token: route.token, seq: 1 }),
+          config,
+          ...deviceCommands,
+        ]
+      : [FetchPeek({ token: route.token, seq }), config, ...deviceCommands],
   };
 };
 
@@ -341,6 +349,16 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     },
     CompletedAccept: ({ seq, workspace }) => {
       if (seq !== model.acceptSeq) return { model };
+      if (model.route.accept === "1") {
+        return {
+          model: { ...model, accepting: false, acceptedWorkspace: workspace },
+          outMessage: Intent_.reloadSession({
+            _tag: "Path",
+            path: href({ _tag: "Dashboard", ws: workspace.slug }),
+            replace: true,
+          }),
+        };
+      }
       return {
         model: { ...model, accepting: false, acceptedWorkspace: workspace },
         outMessage: Intent_.reloadSession(),

@@ -547,7 +547,7 @@ describe("Auth page (Screen 02)", () => {
       expect(signedUp.outMessage?._tag).toBe("ReloadSession");
       expect(signedUp.outMessage).toHaveProperty("destination", {
         _tag: "Path",
-        path: `/invite/${token}`,
+        path: `/invite/${token}?accept=1`,
         replace: true,
       });
       expect(calls).toEqual([
