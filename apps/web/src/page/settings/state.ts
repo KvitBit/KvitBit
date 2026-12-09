@@ -368,6 +368,7 @@ export const Message = UiSchema.TaggedEnum({
     failure: Failure,
     createKey: Schema.NullOr(Schema.String),
     seq: Schema.optional(Schema.Int),
+    bookId: Schema.optional(Schema.String),
   },
   AddressBookAutosaveDue: { seq: Schema.Int },
   RetryAddressBookAutosave: {},

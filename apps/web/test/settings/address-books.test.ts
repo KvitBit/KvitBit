@@ -356,4 +356,16 @@ test("existing address book edit uses Autosave without locking inputs and surfac
 
   const closed = update(saving.model, Message.CloseAddressBook(), ctx).model;
   expect(closed.addressBookEditor.open).toBe(false);
+
+  // Stale SavedAddressBook after close updates list in place without duplicating rows
+  const afterCloseReply = update(
+    closed,
+    Message.SavedAddressBook({
+      book: { ...targetBook, name: "Renamed", revision: 2 },
+      seq: 1,
+    }),
+    ctx,
+  ).model;
+  expect(Remote.dataOf(afterCloseReply.addressBooks)).toHaveLength(1);
+  expect(Remote.dataOf(afterCloseReply.addressBooks)?.[0]?.name).toBe("Renamed");
 });

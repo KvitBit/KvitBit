@@ -155,7 +155,8 @@ const saveBook = (
           payload,
         }),
       (saved): Message => Message.SavedAddressBook({ book: saved, seq }),
-      (failure) => Message.FailedAddressBookMutation({ failure, createKey: null, seq }),
+      (failure) =>
+        Message.FailedAddressBookMutation({ failure, createKey: null, seq, bookId: book.id }),
     ),
   );
 };
@@ -246,26 +247,17 @@ const applyBookAutosaveStep = (
       failure: step.directive._tag === "Write" ? null : editor.failure,
     },
   };
-  if (step.directive._tag === "Write") {
-    if (id === undefined || current?.id !== editor.bookId || payload === undefined) {
-      return { model: next };
-    }
-    return {
-      model: next,
-      commands: [saveBook(id, payload, current, null, step.directive.seq)],
-    };
+  if (id === undefined || current?.id !== editor.bookId || payload === undefined) {
+    return { model: next };
   }
-  if (step.directive._tag === "Schedule" && id !== undefined && current?.id === editor.bookId) {
-    return {
-      model: next,
-      commands: autosaveCommands(step.directive, {
-        timer: "Settings.AddressBookAutosave",
-        due: (seq) => Message.AddressBookAutosaveDue({ seq }),
-        write: () => loadBook(id, current.id, Remote.seqOf(editor.detail)),
-      }),
-    };
-  }
-  return { model: next };
+  return {
+    model: next,
+    commands: autosaveCommands(step.directive, {
+      timer: "Settings.AddressBookAutosave",
+      due: (seq) => Message.AddressBookAutosaveDue({ seq }),
+      write: (seq) => saveBook(id, payload, current, null, seq),
+    }),
+  };
 };
 
 const bookEditorHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | undefined) => {
@@ -358,18 +350,22 @@ const savedAddressBook = (
   id: WorkspaceId | undefined,
 ): Result => {
   const editor = model.addressBookEditor;
-  if (editor.bookId === null) return replaceBooks(model, (list) => [...list, saved]);
+  if (seq === undefined) return replaceBooks(model, (list) => [...list, saved]);
   const books = Remote.dataOf(model.addressBooks);
+  const nextBooks =
+    books === undefined
+      ? model.addressBooks
+      : ({
+          _tag: "Loaded",
+          seq: Remote.seqOf(model.addressBooks) + 1,
+          data: Arr.map(books, (item) => (item.id === saved.id ? saved : item)),
+        } as const);
+  if (!editor.open || editor.bookId !== saved.id) {
+    return { model: { ...model, addressBooks: nextBooks } };
+  }
   const updated: Model = {
     ...model,
-    addressBooks:
-      books === undefined
-        ? model.addressBooks
-        : {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.addressBooks) + 1,
-            data: Arr.map(books, (item) => (item.id === saved.id ? saved : item)),
-          },
+    addressBooks: nextBooks,
     addressBookEditor: {
       ...editor,
       busy: false,
@@ -378,7 +374,6 @@ const savedAddressBook = (
       detail: { _tag: "Loaded", seq: Remote.seqOf(editor.detail) + 1, data: saved },
     },
   };
-  if (seq === undefined) return { model: updated };
   const step = Autosave.settle(
     editor.autosave,
     seq,
@@ -393,10 +388,12 @@ const failedAddressBookMutation = (
   failure: Failure,
   createKey: string | null,
   seq: number | undefined,
+  bookId: string | undefined,
 ): Result => {
   const editor = model.addressBookEditor;
   const patch = { busy: false, confirming: false, failure, createKey };
-  if (editor.bookId === null || seq === undefined) return editBook(model)(patch);
+  if (seq === undefined) return editBook(model)(patch);
+  if (!editor.open || editor.bookId !== bookId) return { model };
   const step = Autosave.settle(
     editor.autosave,
     seq,
@@ -427,8 +424,8 @@ const bookMutationHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | 
     RemoveAddressBook: () => removeSelectedBook(model, canChange, id),
     RemovedAddressBook: ({ bookId }) =>
       replaceBooks(model, (books) => Arr.filter(books, (item) => item.id !== bookId)),
-    FailedAddressBookMutation: ({ failure, createKey, seq }) =>
-      failedAddressBookMutation(model, failure, createKey, seq),
+    FailedAddressBookMutation: ({ failure, createKey, seq, bookId }) =>
+      failedAddressBookMutation(model, failure, createKey, seq, bookId),
   } satisfies Partial<Handlers>;
 };
 

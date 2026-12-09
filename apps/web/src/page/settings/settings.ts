@@ -1138,9 +1138,28 @@ const settleReadFailure = (
     remote._tag === "Refreshing" && remote.seq === seq
       ? { ...model.refreshFailures, [key]: failure }
       : model.refreshFailures;
+  const clearReloading =
+    key === "branding"
+      ? model.autosaveReloading === "brandingForm"
+      : model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm";
+  const autosaveReloading = clearReloading ? null : model.autosaveReloading;
   return key === "workspace"
-    ? { model: { ...model, refreshFailures, workspace: failedRead(model.workspace, seq, failure) } }
-    : { model: { ...model, refreshFailures, branding: failedRead(model.branding, seq, failure) } };
+    ? {
+        model: {
+          ...model,
+          autosaveReloading,
+          refreshFailures,
+          workspace: failedRead(model.workspace, seq, failure),
+        },
+      }
+    : {
+        model: {
+          ...model,
+          autosaveReloading,
+          refreshFailures,
+          branding: failedRead(model.branding, seq, failure),
+        },
+      };
 };
 
 const gotBranding = (

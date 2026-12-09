@@ -1759,7 +1759,15 @@ const handleExpenseAutosaveConfirmed = (
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const ed = model.editor;
-  if (ed === null || wsId === undefined) return { model };
+  if (
+    ed === null ||
+    wsId === undefined ||
+    ed.autosave.status._tag !== "Saving" ||
+    ed.autosave.status.seq !== seq ||
+    (ed.id !== null && ed.id !== expense.id)
+  ) {
+    return { model };
+  }
   const wasNew = ed.id === null;
   const withId: ExpenseEditorDraft = { ...ed, id: expense.id, revision: expense.revision };
   const step = Autosave.settle(withId.autosave, seq, { _tag: "Confirmed" }, expenseGate(withId));

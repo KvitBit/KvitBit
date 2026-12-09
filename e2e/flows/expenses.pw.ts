@@ -262,6 +262,8 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
 
       await test.step("5.1 the saved expense opens in view mode with every field", async () => {
         await currentExpenseId(page, ws.slug);
+        await expect(page).toHaveURL(editModePattern);
+        await page.goto(new URL(page.url()).pathname, { waitUntil: "domcontentloaded" });
         await expect(heading(page)).toHaveText(aresSupplierPattern);
         await expectBadge(page, "Complete");
         await expectBadge(page, "Unpaid");

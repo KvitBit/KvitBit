@@ -324,6 +324,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedStartRenamePasskey: { id: Schema.String, currentName: Schema.String },
   ChangedRenamePasskey: { value: Schema.String },
   ClickedConfirmRenamePasskey: {},
+  ClickedRetryRenamePasskey: {},
   ClickedCancelRenamePasskey: {},
   RenamedPasskey: { id: Schema.String, name: Schema.String, seq: Schema.optional(Schema.Int) },
   FailedRenamePasskey: { seq: Schema.Int, failure: Failure },
@@ -1579,7 +1580,7 @@ const passkeyRenameGate = (name: string) =>
     target: { _tag: "Kinds", kinds: [] },
   });
 
-const confirmRenamePasskey = (model: Model): PageReturn<Model, Message> => {
+const confirmRenamePasskey = (model: Model, allowRetry: boolean): PageReturn<Model, Message> => {
   const id = model.security.renamingId;
   const name = Str.trim(model.security.renameValue);
   if (id === null) return { model };
@@ -1600,10 +1601,9 @@ const confirmRenamePasskey = (model: Model): PageReturn<Model, Message> => {
     };
   }
   const gate = passkeyRenameGate(name);
-  const step =
-    model.security.renameAutosave.status._tag === "Failed"
-      ? Autosave.retry(model.security.renameAutosave, gate)
-      : Autosave.flush(model.security.renameAutosave, gate);
+  const step = allowRetry
+    ? Autosave.retry(model.security.renameAutosave, gate)
+    : Autosave.flush(model.security.renameAutosave, gate);
   const next: Model = {
     ...model,
     actionFailure: null,
@@ -1623,30 +1623,48 @@ const renamedPasskey = (
 ): PageReturn<Model, Message> => {
   const existing = Remote.dataOf(model.security.passkeys) ?? [];
   const passkeysSeq = Remote.seqOf(model.security.passkeys) + 1;
-  if (seq !== undefined) {
-    Autosave.settle(
-      model.security.renameAutosave,
-      seq,
-      { _tag: "Confirmed" },
-      passkeyRenameGate(name),
-    );
+  const passkeys = {
+    _tag: "Refreshing",
+    seq: passkeysSeq,
+    data: Arr.map(existing, (p) => (p.id === id ? { ...p, name } : p)),
+  } as const;
+  if (model.security.renamingId !== id) {
+    return {
+      model: { ...model, security: { ...model.security, passkeys } },
+      commands: [cmdLoadPasskeys(passkeysSeq, ctx.locale)],
+      outMessage: Intent_.toast(sCopy(ctx.locale, "account.security.passkeyRenamed")),
+    };
   }
+  const trimmed = Str.trim(model.security.renameValue);
+  const step =
+    seq === undefined
+      ? undefined
+      : Autosave.settle(
+          model.security.renameAutosave,
+          seq,
+          { _tag: "Confirmed" },
+          passkeyRenameGate(trimmed),
+        );
+  const done = step === undefined || step.state.status._tag === "Saved";
+  const commands =
+    step !== undefined && step.directive._tag === "Write"
+      ? [
+          cmdLoadPasskeys(passkeysSeq, ctx.locale),
+          cmdRenamePasskey(id, trimmed, step.directive.seq),
+        ]
+      : [cmdLoadPasskeys(passkeysSeq, ctx.locale)];
   return {
     model: {
       ...model,
       security: {
         ...model.security,
-        renamingId: null,
-        renameValue: "",
-        renameAutosave: Autosave.init("blurOnly"),
-        passkeys: {
-          _tag: "Refreshing",
-          seq: passkeysSeq,
-          data: Arr.map(existing, (p) => (p.id === id ? { ...p, name } : p)),
-        },
+        renamingId: done ? null : id,
+        renameValue: done ? "" : model.security.renameValue,
+        renameAutosave: done ? Autosave.init("blurOnly") : step.state,
+        passkeys,
       },
     },
-    commands: [cmdLoadPasskeys(passkeysSeq, ctx.locale)],
+    commands,
     outMessage: Intent_.toast(sCopy(ctx.locale, "account.security.passkeyRenamed")),
   };
 };
@@ -1704,7 +1722,8 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
         },
       },
     }),
-    ClickedConfirmRenamePasskey: () => confirmRenamePasskey(model),
+    ClickedConfirmRenamePasskey: () => confirmRenamePasskey(model, false),
+    ClickedRetryRenamePasskey: () => confirmRenamePasskey(model, true),
     RenamedPasskey: ({ id, name, seq }) => renamedPasskey(model, ctx, id, name, seq),
     FailedRenamePasskey: ({ seq, failure }) => failedRenamePasskey(model, seq, failure),
     ClickedAskRemovePasskey: ({ id }) =>
@@ -2520,7 +2539,7 @@ const viewPasskeyTable = (
               <AutosaveStatus
                 locale={t.locale}
                 state={model.security.renameAutosave}
-                onRetry={send(Message.ClickedConfirmRenamePasskey())}
+                onRetry={send(Message.ClickedRetryRenamePasskey())}
               />
             </div>
           ) : (

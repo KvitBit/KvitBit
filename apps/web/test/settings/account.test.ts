@@ -1201,6 +1201,43 @@ describe("Account & Security page (Screen 22)", () => {
       'data-testid="autosave-status"',
     );
 
+    // Blur while Failed does not auto-retry; explicit Retry does
+    const blurOnFailed = Account.update(
+      failed,
+      Account.Message.ClickedConfirmRenamePasskey(),
+      secCtx,
+    );
+    expect(blurOnFailed.commands ?? []).toEqual([]);
+    const retryOnFailed = Account.update(
+      failed,
+      Account.Message.ClickedRetryRenamePasskey(),
+      secCtx,
+    );
+    expect(retryOnFailed.commands?.length).toBe(1);
+
+    // Trailing edit while Saving flushes a follow-up rename on RenamedPasskey
+    const trailing = Account.update(
+      retryOnFailed.model,
+      Account.Message.ChangedRenamePasskey({ value: "Work Mac Pro" }),
+      secCtx,
+    ).model;
+    const trailingBlur = Account.update(
+      trailing,
+      Account.Message.ClickedConfirmRenamePasskey(),
+      secCtx,
+    ).model;
+    const retrySeq =
+      retryOnFailed.model.security.renameAutosave.status._tag === "Saving"
+        ? retryOnFailed.model.security.renameAutosave.status.seq
+        : -1;
+    const afterFirstConfirm = Account.update(
+      trailingBlur,
+      Account.Message.RenamedPasskey({ id: "pk-1", name: "Work Mac", seq: retrySeq }),
+      secCtx,
+    );
+    expect(afterFirstConfirm.model.security.renamingId).toBe("pk-1");
+    expect(afterFirstConfirm.commands?.length).toBe(2);
+
     const cancelled = Account.update(failed, Account.Message.ClickedCancelRenamePasskey(), secCtx);
     expect(cancelled.model.security.renamingId).toBeNull();
     expect(cancelled.model.security.renameAutosave.status._tag).toBe("Clean");
