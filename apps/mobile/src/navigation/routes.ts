@@ -69,6 +69,9 @@ export const openWorkspaceAccount = ({
     ? router.navigate({ pathname: "/w/[ws]/account", params: { ws } })
     : router.navigate({ pathname: "/w/[ws]/account/[tab]", params: { ws, tab } });
 
+export const openWorkspaceSettings = ({ ws }: { readonly ws: WorkspaceSlug }): void =>
+  router.navigate({ pathname: "/w/[ws]/settings", params: { ws } });
+
 /** Expo Router search params can be arrays; ui-port wants the first value. */
 export const param = (value: string | ReadonlyArray<string> | undefined): string | undefined =>
   Predicate.isString(value) ? value : value?.[0];

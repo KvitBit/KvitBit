@@ -138,4 +138,35 @@ describe("AdaptiveWorkspaceNav", () => {
       currentPathname = "/w/acme";
     },
   );
+
+  test.each(["rail", "drawer"] as const)(
+    "%s opens Settings index and stays active on both index and sub-screen",
+    (mode) => {
+      navigated.length = 0;
+      pushed.length = 0;
+      for (const path of ["/w/acme/settings", "/w/acme/settings/issuing-entity"]) {
+        currentPathname = path;
+        const tree = hostTree(<AdaptiveWorkspaceNav mode={mode} />, within);
+        const settingsButton = Option.getOrUndefined(
+          Arr.findFirst(
+            findAll<{
+              accessibilityLabel?: string;
+              accessibilityState?: { selected?: boolean };
+              onPress?: () => void;
+            }>(tree, "Pressable"),
+            (el) => el.props.accessibilityLabel === "Settings" || allText(el) === "Settings",
+          ),
+        );
+        expect(settingsButton).toBeDefined();
+        expect(settingsButton?.props.accessibilityState?.selected).toBe(true);
+        settingsButton?.props.onPress?.();
+      }
+      expect(navigated).toEqual([
+        { pathname: "/w/[ws]/settings", params: { ws: "acme" } },
+        { pathname: "/w/[ws]/settings", params: { ws: "acme" } },
+      ]);
+      expect(pushed).toEqual([]);
+      currentPathname = "/w/acme";
+    },
+  );
 });
