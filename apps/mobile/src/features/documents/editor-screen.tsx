@@ -118,6 +118,10 @@ function useDocumentEditor(props: DocumentEditorProps) {
       );
       return;
     }
+    controls.reloadingFrom.current =
+      references.sourceDocRemote.state._tag === "Ready"
+        ? references.sourceDocRemote.state.value
+        : null;
     references.sourceDocRemote.reload();
     controls.savedDraft.current = null;
     controls.savedDoc.current = null;

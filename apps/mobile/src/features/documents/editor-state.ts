@@ -107,6 +107,7 @@ export function useEditorControls() {
     readonly revision: number;
   } | null>(null);
   const savedDoc = useRef<DocumentView | null>(null);
+  const reloadingFrom = useRef<DocumentView | null>(null);
   const submitting = useRef(false);
   const [cnbFx, setCnbFx] = useState<FxRateView | null>(null);
   const [fxLoading, setFxLoading] = useState(false);
@@ -125,6 +126,7 @@ export function useEditorControls() {
   return {
     savedDraft,
     savedDoc,
+    reloadingFrom,
     submitting,
     cnbFx,
     setCnbFx,
@@ -158,7 +160,7 @@ export function useInitializeEditor({
   references,
   draft,
   setDraft,
-  controls: { savedDraft, setContactPickerOpen },
+  controls: { savedDraft, reloadingFrom, setContactPickerOpen },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
@@ -181,6 +183,15 @@ export function useInitializeEditor({
   // Initialize editor state once all reference data has loaded.
   useEffect(() => {
     if (!readyToInit || draft !== null) return;
+    const reloadingFromDoc = reloadingFrom.current;
+    if (
+      reloadingFromDoc !== null &&
+      sourceDocRemote.state._tag === "Ready" &&
+      sourceDocRemote.state.value === reloadingFromDoc
+    ) {
+      return;
+    }
+    reloadingFrom.current = null;
     if (originalDoc !== null) {
       const initial = draftFromDocument(originalDoc, {
         workspaceDefaults,
@@ -233,6 +244,7 @@ export function useInitializeEditor({
     originalDoc,
     importedSeed,
     savedDraft,
+    reloadingFrom,
     setContactPickerOpen,
     setDraft,
     templateContactArchived,
