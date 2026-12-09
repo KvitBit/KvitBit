@@ -18,6 +18,7 @@ import { reactEventHandler } from "../documents/react-event.test-utils";
 import {
   filterWorkspaces,
   hiddenTabItems,
+  SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_ITEMS,
   WEB_ONLY_SETTINGS,
 } from "./more-model";
@@ -327,5 +328,63 @@ describe("MoreScreen", () => {
 
     const memberTree = renderMore(ws({ role: "member" }));
     expect(allText(memberTree)).toContain("Read only");
+    const memberPressables = findAll<{ testID?: string }>(memberTree, "Pressable");
+    expect(Arr.some(memberPressables, (p) => p.props.testID === "more-settings-importData")).toBe(
+      false,
+    );
+  });
+
+  test("groups settings into four balanced cards on both compact and wide layouts", () => {
+    expect(Arr.map(SETTINGS_NAV_GROUPS, (g) => g.id)).toEqual([
+      "business",
+      "documents",
+      "team",
+      "system",
+    ]);
+
+    const compactTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 390, height: 844, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const compactViews = findAll<{ testID?: string }>(compactTree, "View");
+    for (const id of ["business", "documents", "team", "system"] as const) {
+      expect(Arr.some(compactViews, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(
+        true,
+      );
+    }
+    const compactPressables = findAll<{ testID?: string }>(compactTree, "Pressable");
+    expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(true);
+    expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-reports")).toBe(true);
+  });
+
+  test("omits redundant sidebar shortcuts on wide screens while keeping workspace switcher, settings, account, language, and sign out", () => {
+    const wideTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 1024, height: 768, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const pressables = findAll<{ testID?: string }>(wideTree, "Pressable");
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-contacts")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-templates")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-priceList")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-reports")).toBe(false);
+
+    expect(Arr.some(pressables, (p) => p.props.testID === "workspace-switcher-toggle")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-issuingEntity")).toBe(
+      true,
+    );
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-importData")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-account-profile")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-sign-out")).toBe(true);
+
+    const views = findAll<{ testID?: string }>(wideTree, "View");
+    for (const id of ["business", "documents", "team", "system"] as const) {
+      expect(Arr.some(views, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(true);
+    }
   });
 });
