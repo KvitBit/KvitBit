@@ -57,17 +57,20 @@ export const useReportObstruction = (): ((obstruction: OverlayObstruction | unde
 export const bottomOverlayPlacement = ({
   insets,
   covered,
+  horizontalMargin = space.lg,
 }: {
   readonly insets: EdgeInsets;
   readonly covered: OverlayObstruction;
+  readonly horizontalMargin?: number;
 }) => ({
   bottom: Math.max(insets.bottom, covered.bottom) + space.lg,
-  left: Math.max(insets.left, covered.left) + space.lg,
-  right: insets.right + space.lg,
+  left: Math.max(insets.left, covered.left) + horizontalMargin,
+  right: insets.right + horizontalMargin,
 });
 
-export const useBottomOverlayPlacement = () =>
+export const useBottomOverlayPlacement = (horizontalMargin: number = space.lg) =>
   bottomOverlayPlacement({
     insets: useSafeAreaInsets(),
     covered: useContext(ObstructionContext),
+    horizontalMargin,
   });
