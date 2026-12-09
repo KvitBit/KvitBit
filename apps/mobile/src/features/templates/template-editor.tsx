@@ -1,8 +1,9 @@
 import type { PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import { Play, Plus, Send, Trash2 } from "lucide-react-native";
-import type { Dispatch, SetStateAction } from "react";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -18,9 +19,12 @@ import {
 import { EXPENSE_VAT_TREATMENTS, PAYMENT_METHODS } from "../expenses/model";
 import type { TemplateFormState } from "./model";
 
+export type TemplateFormUpdater = (form: TemplateFormState) => TemplateFormState;
+
 interface TemplateFields {
   readonly form: TemplateFormState;
-  readonly setForm: Dispatch<SetStateAction<TemplateFormState>>;
+  readonly onFieldChange: (updater: TemplateFormUpdater, input?: AutosaveInput) => void;
+  readonly onBlur: () => void;
   readonly errMsg: (key: string) => string | null;
 }
 
@@ -82,7 +86,8 @@ function TemplateUseActions({
 
 function TemplateContactField({
   form,
-  setForm,
+  onFieldChange,
+  onBlur,
   contactChoices,
   errMsg,
 }: TemplateFields & TemplateContactChoices) {
@@ -93,7 +98,7 @@ function TemplateContactField({
         label={t("enum.entity.Contact")}
         value={form.contact || null}
         choices={contactChoices}
-        onChange={(contact) => setForm((f) => ({ ...f, contact }))}
+        onChange={(contact) => onFieldChange((f) => ({ ...f, contact }), "discrete")}
       />
     );
   }
@@ -102,21 +107,23 @@ function TemplateContactField({
       label={t("enum.entity.Contact")}
       placeholder="Contact ID"
       value={form.contact}
-      onChangeText={(contact) => setForm((f) => ({ ...f, contact }))}
+      onChangeText={(contact) => onFieldChange((f) => ({ ...f, contact }), "text")}
+      onBlur={onBlur}
       error={errMsg("contact")}
     />
   );
 }
 
 function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
-  const { form, setForm, errMsg, contactChoices } = props;
+  const { form, onFieldChange, onBlur, errMsg, contactChoices } = props;
   const { t } = useI18n();
   return (
     <Section title={t("templates.editor.title")}>
       <TextField
         label={t("templates.editor.name")}
         value={form.name}
-        onChangeText={(name) => setForm((f) => ({ ...f, name }))}
+        onChangeText={(name) => onFieldChange((f) => ({ ...f, name }), "text")}
+        onBlur={onBlur}
         error={errMsg("name")}
         testID="template-name"
       />
@@ -127,30 +134,32 @@ function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
           { value: "invoice", label: t("enum.issueAs.invoice") },
           { value: "proforma", label: t("enum.issueAs.proforma") },
         ]}
-        onChange={(kind) => setForm((f) => ({ ...f, kind }))}
+        onChange={(kind) => onFieldChange((f) => ({ ...f, kind }), "discrete")}
       />
       <TemplateContactField
         form={form}
-        setForm={setForm}
+        onFieldChange={onFieldChange}
+        onBlur={onBlur}
         contactChoices={contactChoices}
         errMsg={errMsg}
       />
       <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        onChange={(currency) => setForm((f) => ({ ...f, currency }))}
+        onChange={(currency) => onFieldChange((f) => ({ ...f, currency }), "discrete")}
       />
       <LocaleSelect
         label={t("common.field.language")}
         value={form.language}
         testID="template-language"
-        onChange={(language) => setForm((f) => ({ ...f, language }))}
+        onChange={(language) => onFieldChange((f) => ({ ...f, language }), "discrete")}
       />
       <TextField
         label={t("templates.editor.dueInDays")}
         keyboardType="number-pad"
         value={form.dueInDays}
-        onChangeText={(dueInDays) => setForm((f) => ({ ...f, dueInDays }))}
+        onChangeText={(dueInDays) => onFieldChange((f) => ({ ...f, dueInDays }), "text")}
+        onBlur={onBlur}
         error={errMsg("dueInDays")}
       />
       <SegmentedChoice<PaymentMethod>
@@ -160,13 +169,14 @@ function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
           value: m,
           label: t(`enum.paymentMethod.${m}`),
         }))}
-        onChange={(paymentMethod) => setForm((f) => ({ ...f, paymentMethod }))}
+        onChange={(paymentMethod) => onFieldChange((f) => ({ ...f, paymentMethod }), "discrete")}
       />
       <TextField
         label={t("common.field.note")}
         multiline
         value={form.note}
-        onChangeText={(note) => setForm((f) => ({ ...f, note }))}
+        onChangeText={(note) => onFieldChange((f) => ({ ...f, note }), "text")}
+        onBlur={onBlur}
       />
     </Section>
   );
@@ -176,28 +186,33 @@ function TemplateLineFields({
   line,
   idx,
   removable,
-  setForm,
+  onFieldChange,
+  onBlur,
   errMsg,
-}: Pick<TemplateFields, "setForm" | "errMsg"> & {
+}: Pick<TemplateFields, "onFieldChange" | "onBlur" | "errMsg"> & {
   readonly line: TemplateLineDraft;
   readonly idx: number;
   readonly removable: boolean;
 }) {
   const { t } = useI18n();
-  const updateLine = (change: Partial<TemplateLineDraft>) =>
-    setForm((form) => ({
-      ...form,
-      lines: Arr.map(form.lines, (current, index) =>
-        index === idx ? { ...current, ...change } : current,
-      ),
-    }));
+  const updateLine = (change: Partial<TemplateLineDraft>, input: AutosaveInput) =>
+    onFieldChange(
+      (form) => ({
+        ...form,
+        lines: Arr.map(form.lines, (current, index) =>
+          index === idx ? { ...current, ...change } : current,
+        ),
+      }),
+      input,
+    );
 
   return (
     <Card>
       <TextField
         label={t("common.field.description")}
         value={line.description}
-        onChangeText={(description) => updateLine({ description })}
+        onChangeText={(description) => updateLine({ description }, "text")}
+        onBlur={onBlur}
         error={errMsg(`lines.${idx}.description`)}
       />
       <View className="flex-row items-end gap-2">
@@ -206,7 +221,8 @@ function TemplateLineFields({
             label={t("common.field.quantity")}
             keyboardType="decimal-pad"
             value={line.quantity}
-            onChangeText={(quantity) => updateLine({ quantity })}
+            onChangeText={(quantity) => updateLine({ quantity }, "text")}
+            onBlur={onBlur}
             error={errMsg(`lines.${idx}.quantity`)}
           />
         </View>
@@ -214,7 +230,8 @@ function TemplateLineFields({
           <TextField
             label={t("common.field.unit")}
             value={line.unit}
-            onChangeText={(unit) => updateLine({ unit })}
+            onChangeText={(unit) => updateLine({ unit }, "text")}
+            onBlur={onBlur}
           />
         </View>
         <View className="flex-1">
@@ -222,7 +239,8 @@ function TemplateLineFields({
             label={t("common.field.unitPrice")}
             keyboardType="decimal-pad"
             value={line.unitPrice}
-            onChangeText={(unitPrice) => updateLine({ unitPrice })}
+            onChangeText={(unitPrice) => updateLine({ unitPrice }, "text")}
+            onBlur={onBlur}
             error={errMsg(`lines.${idx}.unitPrice`)}
           />
         </View>
@@ -233,7 +251,7 @@ function TemplateLineFields({
           value: tr,
           label: t(`enum.vatTreatment.${tr}`),
         }))}
-        onChange={(vat) => updateLine({ vat })}
+        onChange={(vat) => updateLine({ vat }, "discrete")}
       />
       {removable && (
         <Button
@@ -241,7 +259,10 @@ function TemplateLineFields({
           icon={Trash2}
           label={t("common.action.remove")}
           onPress={() =>
-            setForm((f) => ({ ...f, lines: Arr.filter(f.lines, (_, i) => i !== idx) }))
+            onFieldChange(
+              (f) => ({ ...f, lines: Arr.filter(f.lines, (_, i) => i !== idx) }),
+              "discrete",
+            )
           }
         />
       )}
@@ -249,7 +270,7 @@ function TemplateLineFields({
   );
 }
 
-function TemplateLinesFields({ form, setForm, errMsg }: TemplateFields) {
+function TemplateLinesFields({ form, onFieldChange, onBlur, errMsg }: TemplateFields) {
   const { t, local } = useI18n();
   return (
     <Section
@@ -267,20 +288,23 @@ function TemplateLinesFields({ form, setForm, errMsg }: TemplateFields) {
           icon={Plus}
           label={t("common.action.add")}
           onPress={() =>
-            setForm((f) => ({
-              ...f,
-              lines: [
-                ...f.lines,
-                {
-                  id: `line-${DateTime.toEpochMillis(DateTime.nowUnsafe())}-${f.lines.length}`,
-                  description: "",
-                  quantity: "1",
-                  unit: "ks",
-                  unitPrice: "",
-                  vat: "standard",
-                },
-              ],
-            }))
+            onFieldChange(
+              (f) => ({
+                ...f,
+                lines: [
+                  ...f.lines,
+                  {
+                    id: `line-${DateTime.toEpochMillis(DateTime.nowUnsafe())}-${f.lines.length}`,
+                    description: "",
+                    quantity: "1",
+                    unit: "ks",
+                    unitPrice: "",
+                    vat: "standard",
+                  },
+                ],
+              }),
+              "discrete",
+            )
           }
         />
       }
@@ -291,7 +315,8 @@ function TemplateLinesFields({ form, setForm, errMsg }: TemplateFields) {
           line={line}
           idx={idx}
           removable={form.lines.length > 1}
-          setForm={setForm}
+          onFieldChange={onFieldChange}
+          onBlur={onBlur}
           errMsg={errMsg}
         />
       ))}
@@ -303,18 +328,26 @@ export function TemplateEditor({
   canUse,
   actionBusy,
   onUse,
+  autosaveStatus,
   ...fields
 }: TemplateFields &
   TemplateContactChoices & {
     readonly canUse: boolean;
     readonly actionBusy: boolean;
     readonly onUse: UseTemplate;
+    readonly autosaveStatus?: ReactNode | undefined;
   }) {
   return (
     <>
+      {autosaveStatus}
       {canUse && <TemplateUseActions actionBusy={actionBusy} onUse={onUse} />}
       <TemplateDetailsFields {...fields} />
-      <TemplateLinesFields form={fields.form} setForm={fields.setForm} errMsg={fields.errMsg} />
+      <TemplateLinesFields
+        form={fields.form}
+        onFieldChange={fields.onFieldChange}
+        onBlur={fields.onBlur}
+        errMsg={fields.errMsg}
+      />
     </>
   );
 }

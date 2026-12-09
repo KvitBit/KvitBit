@@ -2,6 +2,7 @@ import type { VatTreatment, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { type FieldIssue, issuesAt, partitionIssues, type Remote } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Archive, Pencil, Plus, Tag, X } from "lucide-react-native";
@@ -33,6 +34,8 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { requestOwner } from "../request-owner";
+import { AutosaveStatus } from "../shared/autosave-status";
+import type { UseAutosaveResult } from "../shared/use-autosave";
 import {
   type PriceListFormErrorCode,
   type PriceListFormState,
@@ -45,14 +48,19 @@ const DEFAULT_VAT = "__default__";
 
 interface PriceListEditorProps {
   readonly form: PriceListFormState;
-  readonly onChangeForm: (updater: (prev: PriceListFormState) => PriceListFormState) => void;
+  readonly onChangeForm: (
+    updater: (prev: PriceListFormState) => PriceListFormState,
+    input?: AutosaveInput,
+  ) => void;
+  readonly onBlur: () => void;
+  readonly autosave: UseAutosaveResult;
   readonly clientErrors: Readonly<Partial<Record<string, PriceListFormErrorCode>>>;
   readonly serverIssues: ReadonlyArray<FieldIssue>;
   readonly bannerError: string | null;
   readonly staleRevision: boolean;
   readonly onReload: () => void;
   readonly onSave: () => void;
-  readonly onCancel: () => void;
+  readonly onClose: () => void;
   readonly saving: boolean;
 }
 
@@ -126,11 +134,24 @@ function PriceListEditor(props: PriceListEditorProps) {
     [t],
   );
 
+  const isEditing = form.editingId !== null;
+
   return (
     <Card>
-      <Text variant="titleMedium">
-        {form.editingId === null ? t("priceList.new") : `${t("common.action.edit")}: ${form.name}`}
-      </Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text variant="titleMedium">
+          {!isEditing ? t("priceList.new") : `${t("common.action.edit")}: ${form.name}`}
+        </Text>
+        <IconButton icon={X} label={t("common.action.close")} onPress={props.onClose} />
+      </View>
+
+      {isEditing && (
+        <AutosaveStatus
+          state={props.autosave.state}
+          onRetry={props.autosave.retry}
+          onReload={props.onReload}
+        />
+      )}
 
       {props.staleRevision && (
         <Banner
@@ -157,7 +178,8 @@ function PriceListEditor(props: PriceListEditorProps) {
       <TextField
         label={t("priceList.column.name")}
         value={form.name}
-        onChangeText={(name) => onChangeForm((prev) => ({ ...prev, name }))}
+        onChangeText={(name) => onChangeForm((prev) => ({ ...prev, name }), "text")}
+        onBlur={props.onBlur}
         error={fieldError(["name"])}
         testID="price-list-name-input"
       />
@@ -165,21 +187,24 @@ function PriceListEditor(props: PriceListEditorProps) {
       <TextField
         label={t("common.field.description")}
         value={form.description}
-        onChangeText={(description) => onChangeForm((prev) => ({ ...prev, description }))}
+        onChangeText={(description) => onChangeForm((prev) => ({ ...prev, description }), "text")}
+        onBlur={props.onBlur}
         multiline
       />
 
       <TextField
         label={t("priceList.column.unit")}
         value={form.unit}
-        onChangeText={(unit) => onChangeForm((prev) => ({ ...prev, unit }))}
+        onChangeText={(unit) => onChangeForm((prev) => ({ ...prev, unit }), "text")}
+        onBlur={props.onBlur}
         placeholder={`${t("common.unit.hour")}, ${t("common.unit.piece")}, ${t("common.unit.day")}`}
       />
 
       <TextField
         label={t("common.field.unitPrice")}
         value={form.unitPrice}
-        onChangeText={(unitPrice) => onChangeForm((prev) => ({ ...prev, unitPrice }))}
+        onChangeText={(unitPrice) => onChangeForm((prev) => ({ ...prev, unitPrice }), "text")}
+        onBlur={props.onBlur}
         keyboardType="decimal-pad"
         placeholder="1500"
         error={fieldError(["unitPrice"])}
@@ -189,7 +214,7 @@ function PriceListEditor(props: PriceListEditorProps) {
       <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        onChange={(currency) => onChangeForm((prev) => ({ ...prev, currency }))}
+        onChange={(currency) => onChangeForm((prev) => ({ ...prev, currency }), "discrete")}
       />
 
       <SegmentedChoice
@@ -197,28 +222,26 @@ function PriceListEditor(props: PriceListEditorProps) {
         value={form.vat ?? DEFAULT_VAT}
         choices={vatChoices}
         onChange={(val) =>
-          onChangeForm((prev) => ({
-            ...prev,
-            vat: val === DEFAULT_VAT ? null : val,
-          }))
+          onChangeForm(
+            (prev) => ({
+              ...prev,
+              vat: val === DEFAULT_VAT ? null : val,
+            }),
+            "discrete",
+          )
         }
       />
 
-      <View className="mt-1 flex-row flex-wrap gap-2">
-        <Button
-          label={t("common.action.save")}
-          busy={props.saving}
-          disabled={props.staleRevision}
-          onPress={props.onSave}
-          testID="price-list-save-button"
-        />
-        <Button
-          kind="outlined"
-          label={t("common.action.cancel")}
-          disabled={props.saving}
-          onPress={props.onCancel}
-        />
-      </View>
+      {!isEditing && (
+        <View className="mt-1 flex-row flex-wrap gap-2">
+          <Button
+            label={t("common.action.add")}
+            busy={props.saving}
+            onPress={props.onSave}
+            testID="price-list-add-button"
+          />
+        </View>
+      )}
     </Card>
   );
 }
@@ -391,6 +414,7 @@ export function PriceListContent(props: PriceListContentProps) {
 
 const priceListEditorProps = (
   draft: ReturnType<typeof usePriceList>["draft"],
+  autosave: UseAutosaveResult,
   handleSave: PriceListEditorProps["onSave"],
   handleReload: PriceListEditorProps["onReload"],
 ): PriceListEditorProps | null => {
@@ -408,13 +432,15 @@ const priceListEditorProps = (
   return {
     form,
     onChangeForm: handleChangeForm,
+    onBlur: autosave.flush,
+    autosave,
     clientErrors,
     serverIssues,
     bannerError,
     staleRevision,
     onReload: handleReload,
     onSave: handleSave,
-    onCancel: closeEditor,
+    onClose: closeEditor,
     saving,
   };
 };
@@ -434,7 +460,7 @@ export function PriceListScreen() {
   const [searchText, setSearchText] = useState("");
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  const { itemsRemote, visibleItems, draft, handleSave, handleArchive, handleReload } =
+  const { itemsRemote, visibleItems, draft, autosave, handleSave, handleArchive, handleReload } =
     usePriceList({ api, workspaceId: workspace.id, owner, writable, searchText, includeArchived });
   const { openCreate, openEdit } = draft;
 
@@ -459,7 +485,7 @@ export function PriceListScreen() {
         itemsRemote={itemsRemote.state}
         visibleItems={visibleItems}
         onRetry={itemsRemote.reload}
-        editor={priceListEditorProps(draft, handleSave, handleReload)}
+        editor={priceListEditorProps(draft, autosave, handleSave, handleReload)}
         onStartCreate={openCreate}
         onStartEdit={openEdit}
         onArchive={handleArchive}

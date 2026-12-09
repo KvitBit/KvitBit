@@ -10,13 +10,13 @@ import {
   describeError,
   idempotencyHeaders,
   ifMatchHeaders,
-  type UiError,
+  UiError,
 } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import type { RemoteHandle } from "../../runtime/api-runtime";
@@ -30,6 +30,12 @@ import { useSession } from "../../session/session-provider";
 import { type Overlay, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+  type WriteAdapter,
+} from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import {
   buildScheduleEvery,
@@ -203,51 +209,14 @@ const archiveTemplate = Effect.fn("MobileTemplates.archive")(function* (
   navigate({ _tag: "Templates", ws: ctx.workspace.slug }, { replace: true });
 });
 
-const schedulePayload = (ctx: TemplateActionContext, form: ScheduleFormState) => {
-  const { local } = ctx.i18n;
+const parseSchedulePayload = (form: ScheduleFormState) => {
   const every = buildScheduleEvery(form.unit, form.count);
-  if (every === null) {
-    ctx.setError(
-      local({
-        cs: "Zadejte interval 1 až 99.",
-        en: "Enter interval 1 to 99.",
-        pl: "Wpisz interwał od 1 do 99.",
-        sk: "Zadajte interval 1 až 99.",
-        uk: "Введіть інтервал від 1 до 99.",
-        vi: "Nhập chu kỳ từ 1 đến 99.",
-      }),
-    );
-    return null;
-  }
+  if (every === null) return null;
   const start = Schema.decodeOption(IsoDate)(Str.trim(form.startOn));
-  if (start._tag === "None") {
-    ctx.setError(
-      local({
-        cs: "Datum začátku: RRRR-MM-DD",
-        en: "Start date: YYYY-MM-DD",
-        pl: "Data rozpoczęcia: RRRR-MM-DD",
-        sk: "Dátum začiatku: RRRR-MM-DD",
-        uk: "Дата початку: РРРР-ММ-ДД",
-        vi: "Ngày bắt đầu: YYYY-MM-DD",
-      }),
-    );
-    return null;
-  }
+  if (start._tag === "None") return null;
   const endRaw = Str.trim(form.endOn);
   const end = Schema.decodeOption(IsoDate)(endRaw);
-  if (endRaw !== "" && end._tag === "None") {
-    ctx.setError(
-      local({
-        cs: "Datum konce: RRRR-MM-DD",
-        en: "End date: YYYY-MM-DD",
-        pl: "Data zakończenia: RRRR-MM-DD",
-        sk: "Dátum ukončenia: RRRR-MM-DD",
-        uk: "Дата завершення: РРРР-ММ-ДД",
-        vi: "Ngày kết thúc: YYYY-MM-DD",
-      }),
-    );
-    return null;
-  }
+  if (endRaw !== "" && end._tag === "None") return null;
   return {
     every,
     startOn: start.value,
@@ -257,27 +226,7 @@ const schedulePayload = (ctx: TemplateActionContext, form: ScheduleFormState) =>
   };
 };
 
-const saveSchedule = Effect.fn("MobileTemplates.saveSchedule")(function* (
-  ctx: TemplateActionContext,
-  { templateId, loaded }: ExistingTemplate,
-  form: ScheduleFormState,
-) {
-  ctx.setError(null);
-  const payload = schedulePayload(ctx, form);
-  if (payload === null) return;
-  ctx.setSaving(true);
-  const result = yield* Effect.promise(() =>
-    ctx.api.run((client) =>
-      client.templates.setSchedule({
-        params: { workspaceId: ctx.workspace.id, templateId },
-        headers: ifMatchHeaders(loaded.revision),
-        payload,
-      }),
-    ),
-  );
-  ctx.setSaving(false);
-  finishUpdate(ctx, result);
-});
+type SchedulePayload = NonNullable<ReturnType<typeof parseSchedulePayload>>;
 
 const removeSchedule = Effect.fn("MobileTemplates.removeSchedule")(function* (
   ctx: TemplateActionContext,
@@ -406,12 +355,7 @@ const dispatchScheduleEdits = (
   ctx: TemplateActionContext,
   templateId: TemplateId | null,
   existing: ExistingTemplate | null,
-  scheduleForm: ScheduleFormState,
 ) => ({
-  saveSchedule: () => {
-    if (existing === null) return;
-    runFeatureEffect(saveSchedule(ctx, existing, scheduleForm));
-  },
   removeSchedule: () => {
     if (existing === null) return;
     runFeatureEffect(removeSchedule(ctx, existing));
@@ -429,18 +373,111 @@ const useRequestOwner = (apiOrigin: string, workspaceId: WorkspaceSummary["id"])
     : null;
 };
 
+function useTemplateBodyAutosave(params: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly templateId: TemplateId | null;
+  readonly loadedRef: { current: TemplateViewData | null };
+  readonly formRef: { readonly current: TemplateFormState };
+  readonly remote: TemplateActionContext["remote"];
+  readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
+}) {
+  const { api, workspaceId, templateId, loadedRef, formRef, remote, setFieldErrors } = params;
+  const adapter = useMemo<WriteAdapter<TemplateInput | null>>(
+    () => ({
+      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+        Effect.gen(function* () {
+          const loaded = loadedRef.current;
+          if (templateId === null || loaded === null || payload === null) {
+            return { _tag: "Failed", error: UiError.unexpected() };
+          }
+          const result = yield* Effect.promise(() =>
+            api.run((client) =>
+              client.templates.update({
+                params: { workspaceId, templateId },
+                headers: ifMatchHeaders(loaded.revision),
+                payload,
+              }),
+            ),
+          );
+          if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          const updated = decodeTemplate(result.value);
+          if (updated !== null) loadedRef.current = updated;
+          remote.set(result.value);
+          return { _tag: "Confirmed" };
+        }),
+    }),
+    [api, loadedRef, remote, templateId, workspaceId],
+  );
+
+  return useAutosave<TemplateInput | null>({
+    adapter,
+    getPayload: () => buildTemplateInput(formRef.current).input,
+    validate: () => {
+      const { input, errors } = buildTemplateInput(formRef.current);
+      setFieldErrors(errors);
+      return { valid: input !== null };
+    },
+  });
+}
+
+function useTemplateScheduleAutosave(params: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly templateId: TemplateId | null;
+  readonly loadedRef: { current: TemplateViewData | null };
+  readonly scheduleFormRef: { readonly current: ScheduleFormState };
+  readonly remote: TemplateActionContext["remote"];
+}) {
+  const { api, workspaceId, templateId, loadedRef, scheduleFormRef, remote } = params;
+  const adapter = useMemo<WriteAdapter<SchedulePayload | null>>(
+    () => ({
+      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+        Effect.gen(function* () {
+          const loaded = loadedRef.current;
+          if (templateId === null || loaded === null || payload === null) {
+            return { _tag: "Failed", error: UiError.unexpected() };
+          }
+          const result = yield* Effect.promise(() =>
+            api.run((client) =>
+              client.templates.setSchedule({
+                params: { workspaceId, templateId },
+                headers: ifMatchHeaders(loaded.revision),
+                payload,
+              }),
+            ),
+          );
+          if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          const updated = decodeTemplate(result.value);
+          if (updated !== null) loadedRef.current = updated;
+          remote.set(result.value);
+          return { _tag: "Confirmed" };
+        }),
+    }),
+    [api, loadedRef, remote, templateId, workspaceId],
+  );
+
+  return useAutosave<SchedulePayload | null>({
+    adapter,
+    getPayload: () => parseSchedulePayload(scheduleFormRef.current),
+    validate: () => ({ valid: parseSchedulePayload(scheduleFormRef.current) !== null }),
+  });
+}
+
 export function useTemplateActions({
   templateId,
   loaded,
   remote,
   form,
-  scheduleForm,
+  formRef,
+  scheduleFormRef,
 }: {
   readonly templateId: TemplateId | null;
   readonly loaded: TemplateViewData | null;
   readonly remote: TemplateActionContext["remote"];
   readonly form: TemplateFormState;
-  readonly scheduleForm: ScheduleFormState;
+  readonly formRef: { readonly current: TemplateFormState };
+  readonly scheduleFormRef: { readonly current: ScheduleFormState };
 }) {
   const api = useApi();
   const i18n = useI18n();
@@ -451,19 +488,41 @@ export function useTemplateActions({
   const [saving, setSaving] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+
   const ctx = { api, workspace, i18n, overlay, remote, setError, setSaving, setActionBusy };
   const existing = existingTemplate(templateId, loaded);
+  const templateAutosave = useTemplateBodyAutosave({
+    api,
+    workspaceId: workspace.id,
+    templateId,
+    loadedRef,
+    formRef,
+    remote,
+    setFieldErrors,
+  });
+  const scheduleAutosave = useTemplateScheduleAutosave({
+    api,
+    workspaceId: workspace.id,
+    templateId,
+    loadedRef,
+    scheduleFormRef,
+    remote,
+  });
 
   return {
     bannerError,
     saving,
     actionBusy,
+    templateAutosave,
+    scheduleAutosave,
     errMsg: (key: string) => fieldErrorMessage(i18n, fieldErrors[key]),
     ...dispatchTemplateEdits(
       ctx,
       { owner, saving, form, templateId, existing, setFieldErrors },
       actionBusy,
     ),
-    ...dispatchScheduleEdits(ctx, templateId, existing, scheduleForm),
+    ...dispatchScheduleEdits(ctx, templateId, existing),
   };
 }

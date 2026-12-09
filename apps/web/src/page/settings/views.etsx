@@ -17,6 +17,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { textOf, translator } from "../../app/i18n";
 import { localeOptions } from "../../app/locales";
 import type { PageContext } from "../../app/page";
@@ -199,139 +200,143 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
 
   return (
     <Card>
-      <CardTitle
-        title={t.t("settings.issuingEntity.title")}
-        actions={[
-          ...(editable
-            ? [
-                <Button
-                  label={t.t("common.action.saveChanges")}
-                  variant="primary"
-                  busy={f.saving}
-                  disabled={isAwaitingRevision(model, "workspace")}
-                  onClick={send(Message.ClickedSaveEntity())}
-                />,
-              ]
-            : []),
-        ]}
-      />
-      <p class={ui.muted}>{t.t("settings.issuingEntity.intro")}</p>
-      <TextField
-        id="kb-entity-ico"
-        label={t.t("common.field.ico")}
-        placeholder={sCopy(ctx.locale, "entity.aresPlaceholder")}
-        value={f.ico}
-        mono={true}
-        disabled={!editable}
-        onInput={(value) => send(Message.ChangedEntityField({ field: "ico", value }))}
-        action={
-          <Button
-            label={t.t("settings.issuingEntity.refreshAres")}
-            disabled={!editable || Str.trim(f.ico) === ""}
-            busy={f.lookingUpAres}
-            onClick={send(Message.ClickedAresLookup())}
+      <div
+        class={ui.stack}
+        use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "entityForm" })))}
+      >
+        <CardTitle
+          title={t.t("settings.issuingEntity.title")}
+          actions={[
+            ...(editable
+              ? [
+                  <AutosaveStatus
+                    locale={ctx.locale}
+                    state={f.autosave}
+                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "entityForm" }))}
+                    onReload={send(Message.ClickedReloadSettingsAutosave({ form: "entityForm" }))}
+                  />,
+                ]
+              : []),
+          ]}
+        />
+        <p class={ui.muted}>{t.t("settings.issuingEntity.intro")}</p>
+        <TextField
+          id="kb-entity-ico"
+          label={t.t("common.field.ico")}
+          placeholder={sCopy(ctx.locale, "entity.aresPlaceholder")}
+          value={f.ico}
+          mono={true}
+          disabled={!editable}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "ico", value }))}
+          action={
+            <Button
+              label={t.t("settings.issuingEntity.refreshAres")}
+              disabled={!editable || Str.trim(f.ico) === ""}
+              busy={f.lookingUpAres}
+              onClick={send(Message.ClickedAresLookup())}
+            />
+          }
+        />
+        <div data-slot="form-grid" class={ui.formGridAuto}>
+          <TextField
+            id="kb-entity-name"
+            label={t.t("common.field.name")}
+            value={f.name}
+            required={true}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "name", value }))}
           />
-        }
-      />
-      <div data-slot="form-grid" class={ui.formGridAuto}>
+          <TextField
+            id="kb-entity-dic"
+            label={t.t("common.field.dic")}
+            value={f.dic}
+            mono={true}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "dic", value }))}
+          />
+          <TextField
+            id="kb-entity-legal-form"
+            label={sCopy(ctx.locale, "entity.legalForm")}
+            value={f.legalForm}
+            hint={Format.legalFormHint(f.legalForm, ctx.locale)}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "legalForm", value }))}
+          />
+          <TextField
+            id="kb-entity-slug"
+            label={sCopy(ctx.locale, "entity.slug")}
+            value={f.slug}
+            mono={true}
+            disabled={true}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "slug", value }))}
+          />
+        </div>
         <TextField
-          id="kb-entity-name"
-          label={t.t("common.field.name")}
-          value={f.name}
-          required={true}
+          id="kb-entity-register"
+          label={t.t("settings.issuingEntity.registerEntry")}
+          hint={t.t("settings.issuingEntity.registerEntryHint")}
+          value={f.registerEntry}
           disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "name", value }))}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "registerEntry", value }))}
         />
-        <TextField
-          id="kb-entity-dic"
-          label={t.t("common.field.dic")}
-          value={f.dic}
-          mono={true}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "dic", value }))}
-        />
-        <TextField
-          id="kb-entity-legal-form"
-          label={sCopy(ctx.locale, "entity.legalForm")}
-          value={f.legalForm}
-          hint={Format.legalFormHint(f.legalForm, ctx.locale)}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "legalForm", value }))}
-        />
-        <TextField
-          id="kb-entity-slug"
-          label={sCopy(ctx.locale, "entity.slug")}
-          value={f.slug}
-          mono={true}
-          disabled={true}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "slug", value }))}
-        />
-      </div>
-      <TextField
-        id="kb-entity-register"
-        label={t.t("settings.issuingEntity.registerEntry")}
-        hint={t.t("settings.issuingEntity.registerEntryHint")}
-        value={f.registerEntry}
-        disabled={!editable}
-        onInput={(value) => send(Message.ChangedEntityField({ field: "registerEntry", value }))}
-      />
-      <div data-slot="form-grid" class={ui.formGridAuto}>
-        <TextField
-          id="kb-entity-street"
-          label={t.t("common.field.street")}
-          value={f.street}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "street", value }))}
-          onPaste={pasteAddress("street")}
-        />
-        <TextField
-          id="kb-entity-city"
-          label={t.t("common.field.city")}
-          value={f.city}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "city", value }))}
-          onPaste={pasteAddress("city")}
-        />
-        <TextField
-          id="kb-entity-postal"
-          label={t.t("common.field.postalCode")}
-          value={f.postalCode}
-          mono={true}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "postalCode", value }))}
-          onPaste={pasteAddress("postalCode")}
-        />
-        <TextField
-          id="kb-entity-country"
-          label={t.t("common.field.country")}
-          value={f.country}
-          mono={true}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "country", value }))}
-          onPaste={pasteAddress("country")}
-        />
-        <TextField
-          id="kb-entity-email"
-          label={t.t("common.field.email")}
-          type="email"
-          value={f.email}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "email", value }))}
-        />
-        <TextField
-          id="kb-entity-phone"
-          label={t.t("common.field.phone")}
-          value={f.phone}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "phone", value }))}
-        />
-        <TextField
-          id="kb-entity-web"
-          label={t.t("common.field.website")}
-          value={f.web}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "web", value }))}
-        />
+        <div data-slot="form-grid" class={ui.formGridAuto}>
+          <TextField
+            id="kb-entity-street"
+            label={t.t("common.field.street")}
+            value={f.street}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "street", value }))}
+            onPaste={pasteAddress("street")}
+          />
+          <TextField
+            id="kb-entity-city"
+            label={t.t("common.field.city")}
+            value={f.city}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "city", value }))}
+            onPaste={pasteAddress("city")}
+          />
+          <TextField
+            id="kb-entity-postal"
+            label={t.t("common.field.postalCode")}
+            value={f.postalCode}
+            mono={true}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "postalCode", value }))}
+            onPaste={pasteAddress("postalCode")}
+          />
+          <TextField
+            id="kb-entity-country"
+            label={t.t("common.field.country")}
+            value={f.country}
+            mono={true}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "country", value }))}
+            onPaste={pasteAddress("country")}
+          />
+          <TextField
+            id="kb-entity-email"
+            label={t.t("common.field.email")}
+            type="email"
+            value={f.email}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "email", value }))}
+          />
+          <TextField
+            id="kb-entity-phone"
+            label={t.t("common.field.phone")}
+            value={f.phone}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "phone", value }))}
+          />
+          <TextField
+            id="kb-entity-web"
+            label={t.t("common.field.website")}
+            value={f.web}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedEntityField({ field: "web", value }))}
+          />
+        </div>
       </div>
     </Card>
   );
@@ -771,89 +776,96 @@ const viewBrandingTemplate = (
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["brandingForm"],
-  saveDisabled: boolean,
+  _saveDisabled: boolean,
   pending: ReadonlyArray<PendingEdit>,
 ): Markup => (
   <Card>
-    <CardTitle
-      title={sCopy(ctx.locale, "branding.templateSection")}
-      actions={[
-        ...pendingBadge(ctx, pending, "branding.updateBranding"),
-        ...(editable
-          ? [
-              <Button
-                label={t.t("common.action.saveChanges")}
-                variant={"primary"}
-                busy={f.saving}
-                disabled={saveDisabled}
-                onClick={send(Message.ClickedSaveBranding())}
-              />,
-            ]
-          : []),
-      ]}
-    />
-    {saveBlockedNote(ctx, pending, "branding.updateBranding")}
-    <div class={"grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3"}>
-      {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
-        <ActionButton
-          look="choiceCard"
-          layout="column"
-          selected={f.pdfTemplate === tpl}
-          aria-pressed={String(f.pdfTemplate === tpl)}
-          data-template-option={tpl}
-          onClick={editable ? send(Message.SelectedPdfTemplate({ template: tpl })) : undefined}
-          disabled={!editable}
-        >
-          <strong>{t.translate(I18n.enumText({ name: "pdfTemplate", value: tpl }))}</strong>
-          <span class={cn(ui.small, ui.muted)}>
-            {sCopy(ctx.locale, tpl === "classic" ? "branding.classicDesc" : "branding.modernDesc")}
-          </span>
-        </ActionButton>
-      ))}
-    </div>
-    <div data-slot={"form-grid"} class={ui.formGridAuto}>
-      <TextField
-        id={"kb-branding-accent"}
-        label={t.t("settings.branding.accent")}
-        value={f.accentColor}
-        mono={true}
-        disabled={!editable}
-        onInput={(value) => send(Message.ChangedAccentColor({ value }))}
-      />
-      <SelectField
-        id={"kb-branding-theme"}
-        label={t.t("settings.branding.workspaceTheme")}
-        hint={t.t("settings.branding.workspaceThemeHint")}
-        value={f.themeChoice}
-        disabled={!editable}
-        options={[
-          { value: "", label: sCopy(ctx.locale, "branding.themeNone") },
-          ...Arr.map(Theme.PRESET_IDS, (id) => ({
-            value: id,
-            label: t.translate(Theme.presetNameText(id)),
-          })),
-          { value: "seed", label: sCopy(ctx.locale, "branding.themeCustomSeed") },
+    <div
+      class={ui.stack}
+      use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "brandingForm" })))}
+    >
+      <CardTitle
+        title={sCopy(ctx.locale, "branding.templateSection")}
+        actions={[
+          ...pendingBadge(ctx, pending, "branding.updateBranding"),
+          ...(editable
+            ? [
+                <AutosaveStatus
+                  locale={ctx.locale}
+                  state={f.autosave}
+                  onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "brandingForm" }))}
+                  onReload={send(Message.ClickedReloadSettingsAutosave({ form: "brandingForm" }))}
+                />,
+              ]
+            : []),
         ]}
-        onChange={(choice) => send(Message.SelectedWorkspaceTheme({ choice }))}
+      />
+      {saveBlockedNote(ctx, pending, "branding.updateBranding")}
+      <div class={"grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3"}>
+        {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
+          <ActionButton
+            look="choiceCard"
+            layout="column"
+            selected={f.pdfTemplate === tpl}
+            aria-pressed={String(f.pdfTemplate === tpl)}
+            data-template-option={tpl}
+            onClick={editable ? send(Message.SelectedPdfTemplate({ template: tpl })) : undefined}
+            disabled={!editable}
+          >
+            <strong>{t.translate(I18n.enumText({ name: "pdfTemplate", value: tpl }))}</strong>
+            <span class={cn(ui.small, ui.muted)}>
+              {sCopy(
+                ctx.locale,
+                tpl === "classic" ? "branding.classicDesc" : "branding.modernDesc",
+              )}
+            </span>
+          </ActionButton>
+        ))}
+      </div>
+      <div data-slot={"form-grid"} class={ui.formGridAuto}>
+        <TextField
+          id={"kb-branding-accent"}
+          label={t.t("settings.branding.accent")}
+          value={f.accentColor}
+          mono={true}
+          disabled={!editable}
+          onInput={(value) => send(Message.ChangedAccentColor({ value }))}
+        />
+        <SelectField
+          id={"kb-branding-theme"}
+          label={t.t("settings.branding.workspaceTheme")}
+          hint={t.t("settings.branding.workspaceThemeHint")}
+          value={f.themeChoice}
+          disabled={!editable}
+          options={[
+            { value: "", label: sCopy(ctx.locale, "branding.themeNone") },
+            ...Arr.map(Theme.PRESET_IDS, (id) => ({
+              value: id,
+              label: t.translate(Theme.presetNameText(id)),
+            })),
+            { value: "seed", label: sCopy(ctx.locale, "branding.themeCustomSeed") },
+          ]}
+          onChange={(choice) => send(Message.SelectedWorkspaceTheme({ choice }))}
+        />
+      </div>
+      {f.themeChoice === "seed" && (
+        <TextField
+          id={"kb-branding-seed"}
+          label={sCopy(ctx.locale, "branding.themeCustomSeed")}
+          value={f.themeSeed}
+          mono={true}
+          disabled={!editable}
+          onInput={(value) => send(Message.ChangedWorkspaceThemeSeed({ value }))}
+        />
+      )}
+      <TextArea
+        id={"kb-branding-footer"}
+        label={t.t("settings.branding.footer")}
+        value={f.footerText}
+        disabled={!editable}
+        onInput={(value) => send(Message.ChangedFooterText({ value }))}
       />
     </div>
-    {f.themeChoice === "seed" && (
-      <TextField
-        id={"kb-branding-seed"}
-        label={sCopy(ctx.locale, "branding.themeCustomSeed")}
-        value={f.themeSeed}
-        mono={true}
-        disabled={!editable}
-        onInput={(value) => send(Message.ChangedWorkspaceThemeSeed({ value }))}
-      />
-    )}
-    <TextArea
-      id={"kb-branding-footer"}
-      label={t.t("settings.branding.footer")}
-      value={f.footerText}
-      disabled={!editable}
-      onInput={(value) => send(Message.ChangedFooterText({ value }))}
-    />
   </Card>
 );
 
@@ -1019,6 +1031,15 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
   const f = model.brandingForm;
   const brandingData = Remote.dataOf(model.branding);
   const ws = Remote.dataOf(model.workspace);
+
+  if (isInitialRead(model.branding)) {
+    return (
+      <Card>
+        <CardTitle title={t.t("settings.branding.title")} />
+        <SkeletonFieldGrid fields={4} gridClass={ui.formGridAuto} />
+      </Card>
+    );
+  }
 
   return (
     <div
@@ -1271,113 +1292,117 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
 
   return (
     <Card>
-      <CardTitle
-        title={t.t("settings.documentDefaults.title")}
-        actions={[
-          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-          ...(editable
-            ? [
-                <Button
-                  label={t.t("common.action.saveChanges")}
-                  variant="primary"
-                  busy={f.saving}
-                  disabled={!ready || isAwaitingRevision(model, "workspace")}
-                  onClick={send(Message.ClickedSaveDefaults())}
-                />,
-              ]
-            : []),
-        ]}
-      />
-      {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
-      <p class={ui.muted}>{t.t("settings.documentDefaults.intro")}</p>
-      <div data-slot="form-grid" class={ui.formGridAuto}>
-        <SelectField
-          id="kb-defaults-currency"
-          label={sCopy(ctx.locale, "defaults.currency")}
-          value={f.currency}
-          disabled={!editable}
-          options={ISO_CURRENCY_OPTIONS}
-          searchable={true}
-          searchPlaceholder={t.t("common.action.search")}
-          emptyText={t.t("common.state.noMatches")}
-          onChange={(value) =>
-            isIsoCurrencyCode(value)
-              ? send(Message.ChangedDefaultCurrency({ currency: value }))
-              : undefined
-          }
-        />
-        <SelectField
-          id="kb-defaults-language"
-          label={t.t("settings.documentDefaults.language")}
-          value={f.language}
-          disabled={!editable}
-          options={localeOptions}
-          onChange={(value) =>
-            I18n.isLocale(value)
-              ? send(Message.ChangedDefaultLanguage({ language: value }))
-              : undefined
-          }
-        />
-        <TextField
-          id="kb-defaults-due-days"
-          label={t.t("settings.documentDefaults.dueDays")}
-          type="number"
-          mono={true}
-          value={f.dueDays}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedDefaultDueDays({ value }))}
-        />
-        <SelectField
-          id="kb-defaults-payment-method"
-          label={t.t("settings.documentDefaults.paymentMethod")}
-          value={f.paymentMethod}
-          disabled={!editable}
-          options={methodOptions}
-          onChange={(value) =>
-            Option.map(
-              Arr.findFirst(PAYMENT_METHODS, (option) => option === value),
-              (method) => send(Message.ChangedDefaultPaymentMethod({ method })),
-            ).pipe(Option.getOrUndefined)
-          }
-        />
-        <SelectField
-          id="kb-defaults-rounding"
-          label={sCopy(ctx.locale, "defaults.rounding")}
-          value={f.paymentRounding}
-          disabled={!editable}
-          options={[
-            { value: "none", label: sCopy(ctx.locale, "defaults.roundingNone") },
-            { value: "whole_unit", label: sCopy(ctx.locale, "defaults.roundingWhole") },
+      <div
+        class={ui.stack}
+        use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "defaultsForm" })))}
+      >
+        <CardTitle
+          title={t.t("settings.documentDefaults.title")}
+          actions={[
+            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+            ...(editable
+              ? [
+                  <AutosaveStatus
+                    locale={ctx.locale}
+                    state={f.autosave}
+                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "defaultsForm" }))}
+                    onReload={send(Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }))}
+                  />,
+                ]
+              : []),
           ]}
-          onChange={(value) =>
-            value === "none" || value === "whole_unit"
-              ? send(Message.ChangedDefaultRounding({ rounding: value }))
-              : undefined
-          }
+        />
+        {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
+        <p class={ui.muted}>{t.t("settings.documentDefaults.intro")}</p>
+        <div data-slot="form-grid" class={ui.formGridAuto}>
+          <SelectField
+            id="kb-defaults-currency"
+            label={sCopy(ctx.locale, "defaults.currency")}
+            value={f.currency}
+            disabled={!editable}
+            options={ISO_CURRENCY_OPTIONS}
+            searchable={true}
+            searchPlaceholder={t.t("common.action.search")}
+            emptyText={t.t("common.state.noMatches")}
+            onChange={(value) =>
+              isIsoCurrencyCode(value)
+                ? send(Message.ChangedDefaultCurrency({ currency: value }))
+                : undefined
+            }
+          />
+          <SelectField
+            id="kb-defaults-language"
+            label={t.t("settings.documentDefaults.language")}
+            value={f.language}
+            disabled={!editable}
+            options={localeOptions}
+            onChange={(value) =>
+              I18n.isLocale(value)
+                ? send(Message.ChangedDefaultLanguage({ language: value }))
+                : undefined
+            }
+          />
+          <TextField
+            id="kb-defaults-due-days"
+            label={t.t("settings.documentDefaults.dueDays")}
+            type="number"
+            mono={true}
+            value={f.dueDays}
+            disabled={!editable}
+            onInput={(value) => send(Message.ChangedDefaultDueDays({ value }))}
+          />
+          <SelectField
+            id="kb-defaults-payment-method"
+            label={t.t("settings.documentDefaults.paymentMethod")}
+            value={f.paymentMethod}
+            disabled={!editable}
+            options={methodOptions}
+            onChange={(value) =>
+              Option.map(
+                Arr.findFirst(PAYMENT_METHODS, (option) => option === value),
+                (method) => send(Message.ChangedDefaultPaymentMethod({ method })),
+              ).pipe(Option.getOrUndefined)
+            }
+          />
+          <SelectField
+            id="kb-defaults-rounding"
+            label={sCopy(ctx.locale, "defaults.rounding")}
+            value={f.paymentRounding}
+            disabled={!editable}
+            options={[
+              { value: "none", label: sCopy(ctx.locale, "defaults.roundingNone") },
+              { value: "whole_unit", label: sCopy(ctx.locale, "defaults.roundingWhole") },
+            ]}
+            onChange={(value) =>
+              value === "none" || value === "whole_unit"
+                ? send(Message.ChangedDefaultRounding({ rounding: value }))
+                : undefined
+            }
+          />
+        </div>
+        <TextArea
+          id="kb-defaults-note"
+          label={sCopy(ctx.locale, "defaults.defaultNote")}
+          value={f.defaultNote}
+          disabled={!editable}
+          onInput={(value) => send(Message.ChangedDefaultNote({ value }))}
+        />
+        <Checkbox
+          id="kb-defaults-auto-ptd"
+          label={sCopy(ctx.locale, "defaults.autoSendPtd")}
+          checked={f.paymentTaxDocumentAutoSend}
+          disabled={!editable}
+          onToggle={(checked) => send(Message.ToggledDefaultAutoSendPtd({ checked }))}
+        />
+        <Separator />
+        <EmailTextsEditor
+          purpose="document"
+          locale={ctx.locale}
+          texts={model.emailTexts}
+          editable={editable && ready && !f.saving}
+          send={send}
         />
       </div>
-      <TextArea
-        id="kb-defaults-note"
-        label={sCopy(ctx.locale, "defaults.defaultNote")}
-        value={f.defaultNote}
-        disabled={!editable}
-        onInput={(value) => send(Message.ChangedDefaultNote({ value }))}
-      />
-      <Checkbox
-        id="kb-defaults-auto-ptd"
-        label={sCopy(ctx.locale, "defaults.autoSendPtd")}
-        checked={f.paymentTaxDocumentAutoSend}
-        disabled={!editable}
-        onToggle={(checked) => send(Message.ToggledDefaultAutoSendPtd({ checked }))}
-      />
-      <Separator />
-      <EmailTextsEditor
-        purpose="document"
-        locale={ctx.locale}
-        texts={model.emailTexts}
-        editable={editable && ready && !f.saving}
-        send={send}
-      />
     </Card>
   );
 };
@@ -1392,100 +1417,108 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
 
   return (
     <Card>
-      <CardTitle
-        title={t.t("settings.reminders.title")}
-        actions={[
-          ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-          ...(editable
-            ? [
-                <Button
-                  label={t.t("common.action.saveChanges")}
-                  variant="primary"
-                  busy={f.saving}
-                  disabled={!ready || isAwaitingRevision(model, "workspace")}
-                  onClick={send(Message.ClickedSaveReminders())}
-                />,
-              ]
-            : []),
-        ]}
-      />
-      {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
-      <div class="flex flex-col gap-2">
-        <Checkbox
-          id="kb-reminders-enabled"
-          label={t.t("settings.reminders.enable")}
-          checked={f.enabled}
-          disabled={!editable}
-          onToggle={(checked) => send(Message.ToggledRemindersEnabled({ checked }))}
+      <div
+        class={ui.stack}
+        use={(el) =>
+          el.on("focusout", send(Message.BlurredSettingsForm({ form: "remindersForm" })))
+        }
+      >
+        <CardTitle
+          title={t.t("settings.reminders.title")}
+          actions={[
+            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+            ...(editable
+              ? [
+                  <AutosaveStatus
+                    locale={ctx.locale}
+                    state={f.autosave}
+                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "remindersForm" }))}
+                    onReload={send(
+                      Message.ClickedReloadSettingsAutosave({ form: "remindersForm" }),
+                    )}
+                  />,
+                ]
+              : []),
+          ]}
         />
-        <Checkbox
-          id="kb-reminders-proformas"
-          label={sCopy(ctx.locale, "reminders.proformas")}
-          checked={f.proformas}
-          disabled={!(editable && f.enabled)}
-          onToggle={(checked) => send(Message.ToggledRemindersProformas({ checked }))}
-        />
-      </div>
-      <div class="flex flex-col gap-3">
-        <h3>{t.t("settings.reminders.offsets")}</h3>
-        <p class={cn(ui.small, ui.muted)}>
-          {sCopy(ctx.locale, "reminders.maxNote", { max: 10, count: f.offsetsDays.length })}
-        </p>
-        <div class="flex flex-wrap items-center gap-1.5">
-          {Arr.map(f.offsetsDays, (day) => (
-            <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
-              <span>{t.t("settings.reminders.offset", { count: day })}</span>
-              {editable && (
-                <ActionButton
-                  look="removeChip"
-                  aria-label={`${t.t("common.action.remove")} +${day}`}
-                  onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
-                >
-                  ×
-                </ActionButton>
-              )}
-            </span>
-          ))}
-        </div>
-        {editable && (
-          <TextField
-            id="kb-reminders-new-offset"
-            label={t.t("settings.reminders.addOffset")}
-            placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
-            type="number"
-            mono={true}
-            value={f.newOffset}
-            disabled={f.offsetsDays.length >= 10}
-            onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
-            action={
-              <Button
-                label={t.t("settings.reminders.addOffset")}
-                disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
-                onClick={send(Message.ClickedAddReminderOffset())}
-              />
-            }
+        {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
+        <div class="flex flex-col gap-2">
+          <Checkbox
+            id="kb-reminders-enabled"
+            label={t.t("settings.reminders.enable")}
+            checked={f.enabled}
+            disabled={!editable}
+            onToggle={(checked) => send(Message.ToggledRemindersEnabled({ checked }))}
           />
-        )}
-      </div>
-      <Separator />
-      <div class="flex flex-col gap-1">
-        <Checkbox
-          id="kb-reminders-auto-ptd"
-          label={sCopy(ctx.locale, "reminders.autoSendPtd")}
-          checked={f.paymentTaxDocumentAutoSend}
-          disabled={!editable}
-          onToggle={(checked) => send(Message.ToggledRemindersAutoSendPtd({ checked }))}
+          <Checkbox
+            id="kb-reminders-proformas"
+            label={sCopy(ctx.locale, "reminders.proformas")}
+            checked={f.proformas}
+            disabled={!(editable && f.enabled)}
+            onToggle={(checked) => send(Message.ToggledRemindersProformas({ checked }))}
+          />
+        </div>
+        <div class="flex flex-col gap-3">
+          <h3>{t.t("settings.reminders.offsets")}</h3>
+          <p class={cn(ui.small, ui.muted)}>
+            {sCopy(ctx.locale, "reminders.maxNote", { max: 10, count: f.offsetsDays.length })}
+          </p>
+          <div class="flex flex-wrap items-center gap-1.5">
+            {Arr.map(f.offsetsDays, (day) => (
+              <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
+                <span>{t.t("settings.reminders.offset", { count: day })}</span>
+                {editable && (
+                  <ActionButton
+                    look="removeChip"
+                    aria-label={`${t.t("common.action.remove")} +${day}`}
+                    onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
+                  >
+                    ×
+                  </ActionButton>
+                )}
+              </span>
+            ))}
+          </div>
+          {editable && (
+            <TextField
+              id="kb-reminders-new-offset"
+              label={t.t("settings.reminders.addOffset")}
+              placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
+              type="number"
+              mono={true}
+              value={f.newOffset}
+              disabled={f.offsetsDays.length >= 10}
+              onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
+              action={
+                <Button
+                  label={t.t("settings.reminders.addOffset")}
+                  disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
+                  onClick={send(Message.ClickedAddReminderOffset())}
+                />
+              }
+            />
+          )}
+        </div>
+        <Separator />
+        <div class="flex flex-col gap-1">
+          <Checkbox
+            id="kb-reminders-auto-ptd"
+            label={sCopy(ctx.locale, "reminders.autoSendPtd")}
+            checked={f.paymentTaxDocumentAutoSend}
+            disabled={!editable}
+            onToggle={(checked) => send(Message.ToggledRemindersAutoSendPtd({ checked }))}
+          />
+          <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
+        </div>
+        <Separator />
+        <EmailTextsEditor
+          purpose="reminder"
+          locale={ctx.locale}
+          texts={model.emailTexts}
+          editable={editable && ready && !f.saving}
+          send={send}
         />
-        <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
       </div>
-      <Separator />
-      <EmailTextsEditor
-        purpose="reminder"
-        locale={ctx.locale}
-        texts={model.emailTexts}
-        editable={editable && ready && !f.saving}
-        send={send}
-      />
     </Card>
   );
 };

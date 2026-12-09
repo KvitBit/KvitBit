@@ -203,7 +203,8 @@ export function editorReferencesReady(references: EditorReferences) {
     contactsRemote.state._tag === "Ready" &&
     bankAccountsRemote.state._tag === "Ready" &&
     seriesRemote.state._tag === "Ready" &&
-    (sourceDocId === null || sourceDocRemote.state._tag === "Ready") &&
+    (sourceDocId === null ||
+      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing)) &&
     (originalDoc === null || cachedTemplate?.revision === originalDoc.revision) &&
     (templateContactId === null || templateContactRemote.state._tag === "Ready")
   );

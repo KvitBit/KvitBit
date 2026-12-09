@@ -1422,10 +1422,236 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {
     const s1 = await renderPath(`/w/${WS}/settings/branding`, { locale: "cs", session: signedIn });
-    expect(s1.html).toContain('data-slot="pdf-mini-classic"');
+    expect(s1.html).toContain("Vzhled");
     const s2 = await renderPath(`/w/${WS}/settings/api-keys`, { locale: "en", session: signedIn });
     expect(s2.html).toContain("API keys");
     const s3 = await renderPath(`/w/${WS}/more`, { locale: "cs", session: signedIn });
     expect(s3.html).toContain("Více");
+  });
+
+  test("autosave reload replaces stale local branding and workspace form drafts, and settle rereads pending", () => {
+    const sampleBranding = {
+      pdfTemplate: "classic" as const,
+      accentColor: "#14532d",
+      footerText: "Initial footer",
+      theme: null,
+      resolvedTheme: null,
+      logo: null,
+      stamp: null,
+      signature: null,
+      revision: 2,
+    };
+    const brandingRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+    const bCtx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const bLoaded = Settings.update(
+      Settings.init(brandingRoute, bCtx).model,
+      Settings.Message.GotBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    ).model;
+    const bEdited = Settings.update(
+      bLoaded,
+      Settings.Message.ChangedFooterText({ value: "Stale local footer" }),
+      bCtx,
+    ).model;
+    const bReloading = Settings.update(
+      bEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "brandingForm" }),
+      bCtx,
+    );
+    expect(bReloading.model.branding._tag).toBe("Refreshing");
+    expect(bReloading.model.autosaveReloading).toBe("brandingForm");
+    const bReloaded = Settings.update(
+      bReloading.model,
+      Settings.Message.GotBranding({
+        seq: 2,
+        data: { ...sampleBranding, footerText: "Fresh server footer" },
+      }),
+      bCtx,
+    ).model;
+    expect(bReloaded.brandingForm.footerText).toBe("Fresh server footer");
+    expect(bReloaded.brandingForm.autosave.status._tag).toBe("Clean");
+    expect(bReloaded.autosaveReloading).toBeNull();
+
+    const defaultsRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "documentDefaults" };
+    const dCtx = ctxFor({ route: defaultsRoute, locale: "en", session: signedIn });
+    const dLoaded = Settings.update(
+      Settings.init(defaultsRoute, dCtx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      dCtx,
+    ).model;
+    const dEdited = Settings.update(
+      dLoaded,
+      Settings.Message.ChangedDefaultDueDays({ value: "99" }),
+      dCtx,
+    ).model;
+    const dReloading = Settings.update(
+      dEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }),
+      dCtx,
+    );
+    const dReloaded = Settings.update(
+      dReloading.model,
+      Settings.Message.GotWorkspace({
+        seq: 2,
+        data: {
+          ...sampleWorkspace,
+          defaults: { ...sampleWorkspace.defaults, dueDays: 21 },
+        },
+      }),
+      dCtx,
+    ).model;
+    expect(dReloaded.defaultsForm.dueDays).toBe("21");
+    expect(dReloaded.defaultsForm.autosave.status._tag).toBe("Clean");
+    expect(dReloaded.autosaveReloading).toBeNull();
+
+    const wsConfirmed = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveConfirmedWorkspace({
+        form: "defaultsForm",
+        seq: 1,
+        data: sampleWorkspace,
+      }),
+      dCtx,
+    );
+    expect(wsConfirmed.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(wsConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const brConfirmed = Settings.update(
+      bLoaded,
+      Settings.Message.SettingsAutosaveConfirmedBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    );
+    expect(brConfirmed.model.pendingSeq).toBe(bLoaded.pendingSeq + 1);
+    expect(brConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const settled = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveSettled({
+        form: "defaultsForm",
+        seq: 1,
+        outcome: { _tag: "Queued" },
+      }),
+      dCtx,
+    );
+    expect(settled.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(settled.commands?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test("autosaveEntityCommand sends issuing entity patch and handles success and failure", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "issuingEntity" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
+
+    // 1. Filled optional fields -> success
+    const editedFilled = Settings.update(
+      loaded,
+      Settings.Message.ChangedEntityField({ field: "name", value: "Novák Design Updated" }),
+      ctx,
+    ).model;
+    const dueFilled = Settings.update(
+      editedFilled,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(loaded.workspace._tag).toBe("Loaded");
+    expect(dueFilled.model.entityForm.autosave.status._tag).toBe("Saving");
+    expect(dueFilled.commands?.length).toBe(1);
+    const okMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okMsg._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+
+    const errMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json({ code: "internal", message: "boom" }, { status: 500 }),
+    });
+    expect(errMsg._tag).toBe("SettingsAutosaveSettled");
+
+    // 2. Blank optional fields -> exercises `|| null` and `|| "CZ"` fallbacks
+    const blankFields: Array<
+      "ico" | "dic" | "legalForm" | "registerEntry" | "country" | "email" | "phone" | "web"
+    > = ["ico", "dic", "legalForm", "registerEntry", "country", "email", "phone", "web"];
+    let blankModel = loaded;
+    for (const field of blankFields) {
+      blankModel = Settings.update(
+        blankModel,
+        Settings.Message.ChangedEntityField({ field, value: "" }),
+        ctx,
+      ).model;
+    }
+    const dueBlank = Settings.update(
+      blankModel,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(dueBlank.commands?.length).toBe(1);
+    const okBlank = await runCommand({
+      commands: dueBlank.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okBlank._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+  });
+
+  test("viewBranding gates controls on initial branding read and preserves non-default fields on edit", async () => {
+    const brandingRoute = { _tag: "Settings" as const, ws: WS, section: "branding" as const };
+    const ctx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const init = Settings.init(brandingRoute, ctx);
+    const loadingHtml = await renderText((send) => Settings.view(init.model, ctx, send));
+    expect(loadingHtml).not.toContain('data-template-option="modern_minimal"');
+
+    const loaded = Settings.update(
+      init.model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          pdfTemplate: "classic",
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
+          logo: null,
+          stamp: null,
+          theme: { _tag: "Preset", id: "ocean" },
+          resolvedTheme: null,
+          revision: 2,
+        },
+      }),
+      ctx,
+    ).model;
+    const edited = Settings.update(
+      loaded,
+      Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
+      ctx,
+    );
+    const seq = edited.model.brandingForm.autosave.seq;
+    const due = Settings.update(
+      edited.model,
+      Settings.Message.SettingsAutosaveDue({ form: "brandingForm", seq }),
+      ctx,
+    );
+    expect(due.model.brandingForm.autosave.status._tag).toBe("Saving");
+    let bodyText = "";
+    await runCommand({
+      commands: due.commands,
+      fetch: async (request) => {
+        bodyText = await request.clone().text();
+        return Response.json({
+          pdfTemplate: "modern_minimal",
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
+          logo: null,
+          stamp: null,
+          theme: { _tag: "Preset", id: "ocean" },
+          resolvedTheme: null,
+          revision: 3,
+        });
+      },
+    });
+    expect(bodyText).toContain('"pdfTemplate":"modern_minimal"');
+    expect(bodyText).toContain('"accentColor":"#2563EB"');
+    expect(bodyText).toContain('"footerText":"Existing legal footer"');
   });
 });

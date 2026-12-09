@@ -1,10 +1,19 @@
 import type { WorkspaceId, WorkspaceSettingsPatch, WorkspaceView } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
-import { useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { unwrapWritten, useApi } from "../../runtime/api-runtime";
-import { useOverlay } from "../../ui";
+import {
+  type AutosaveAdapterResult,
+  type AutosaveValidation,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
+
+interface SettingsPayload {
+  readonly revision: number;
+  readonly patch: WorkspaceSettingsPatch;
+}
 
 function writeWorkspaceSettings(
   api: ReturnType<typeof useApi>,
@@ -25,35 +34,44 @@ function writeWorkspaceSettings(
   );
 }
 
-export function useWorkspaceSettingsSave({
+export function useWorkspaceSettingsAutosave({
   workspaceId,
+  editable,
+  getRevision,
+  makePatch,
+  validate,
   onSaved,
   setErrorState,
 }: {
   readonly workspaceId: WorkspaceId;
+  readonly editable: boolean;
+  readonly getRevision: () => number;
+  readonly makePatch: () => WorkspaceSettingsPatch;
+  readonly validate?: (() => AutosaveValidation) | undefined;
   readonly onSaved: (workspace: WorkspaceView) => void;
   readonly setErrorState: (error: FormErrorState) => void;
 }) {
   const api = useApi();
   const i18n = useI18n();
-  const overlay = useOverlay();
-  const [saving, setSaving] = useState(false);
 
-  const save = Effect.fn("workspace-settings.save")(function* (
-    revision: number,
-    makePatch: () => WorkspaceSettingsPatch,
-  ) {
-    setSaving(true);
-    setErrorState(noFormError);
-    const result = yield* writeWorkspaceSettings(api, workspaceId, revision, makePatch());
-    setSaving(false);
-    if (result._tag === "Ok") {
-      onSaved(result.value);
-      overlay.toast(i18n.t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
+  return useAutosave<SettingsPayload, WorkspaceView>({
+    adapter: {
+      write: Effect.fnUntraced(function* ({
+        revision,
+        patch,
+      }: SettingsPayload): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
+        if (!editable) return { _tag: "Confirmed" };
+        setErrorState(noFormError);
+        const result = yield* writeWorkspaceSettings(api, workspaceId, revision, patch);
+        if (result._tag === "Ok") return { _tag: "Confirmed", value: result.value };
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
+    },
+    getPayload: () => ({ revision: getRevision(), patch: makePatch() }),
+    validate,
+    onConfirmed: (value) => {
+      if (value !== undefined) onSaved(value);
+    },
   });
-
-  return { saving, save };
 }

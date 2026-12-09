@@ -106,11 +106,13 @@ function LoadedSettings(props: {
         timeZone={timing.prefs.timeZone}
         quiet={timing.quiet}
         quietError={timing.quietError}
+        quietAutosave={timing.quietAutosave}
         digest={digestRows(timing.prefs)}
         error={timing.error}
         onTimeZone={timing.setTimeZone}
         onQuietEdit={timing.editQuiet}
         onQuietCommit={timing.commitQuiet}
+        onQuietBlur={timing.flushQuiet}
         onDigest={timing.setDigest}
       />
     </>

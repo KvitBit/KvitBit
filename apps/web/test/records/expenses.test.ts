@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { Command } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ExpenseId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
+import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
@@ -215,7 +217,7 @@ describe("Expenses page TEA", () => {
       Expenses.Message.ChangedEditorField({ field: "currency", value: "EUR" }),
       ctx,
     );
-    expect(changed.commands?.length).toBe(1);
+    expect(changed.commands?.length).toBe(2);
     expect(changed.model.editor?.fxBusy).toBe(true);
     const seq = changed.model.editor?.fxSeq ?? 0;
     const fxLoaded = Expenses.update(
@@ -259,13 +261,106 @@ describe("Expenses page TEA", () => {
     const page = definePage("ExpenseEditorFixture", Expenses);
     const supplierInput = Locator.attr("id", "exp-supplier-name");
 
+    const debounce = Command.make("ExpensesAutosaveDebounce", { args: {}, mode: "switch" }, () =>
+      Effect.succeed(Expenses.Message.AutosaveDue({ seq: 1 })),
+    ).make();
+
     await Effect.gen(function* () {
       const scene = yield* HtmlScene.make(page, ctx);
       scene
         .fire(supplierInput, "input", { value: "Alza.cz a.s." })
         .expect(supplierInput)
-        .toHaveValue("Alza.cz a.s.");
-    }).pipe(Effect.scoped, Effect.runPromise);
+        .toHaveValue("Alza.cz a.s.")
+        .resolve(debounce, Expenses.Message.AutosaveDue({ seq: 1 }));
+    }).pipe(Effect.provide(testRunApi()), Effect.scoped, Effect.runPromise);
+  });
+
+  test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const savedRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const viewRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const otherEditRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make("0193a000-0000-7000-8000-000000000403"),
+      mode: "edit",
+    };
+
+    expect(Expenses.instanceKey(ctxFor({ route: newRoute }))).toBe(
+      Expenses.instanceKey(ctxFor({ route: savedRoute })),
+    );
+    expect(Expenses.instanceKey(ctxFor({ route: viewRoute }))).not.toBe(
+      Expenses.instanceKey(ctxFor({ route: savedRoute })),
+    );
+
+    const ctx = ctxFor({ route: newRoute });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierName", value: "Alza.cz" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
+      ctx,
+    ).model;
+    const due = Expenses.update(model, Expenses.Message.BlurredEditor(), ctx);
+    expect(due.commands?.length).toBe(1);
+    const savingSeq = due.model.editor?.autosave.seq ?? 0;
+    expect(savingSeq).toBeGreaterThan(0);
+    model = due.model;
+
+    // Trailing edit while create is in flight
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "trailing note" }),
+      ctx,
+    ).model;
+
+    const confirmed = Expenses.update(
+      model,
+      Expenses.Message.AutosaveConfirmed({ seq: savingSeq, expense: SAMPLE_VIEW }),
+      ctx,
+    );
+    expect(confirmed.outMessage?._tag).toBe("Navigate");
+    expect(confirmed.commands?.length).toBe(1);
+    expect(confirmed.model.editor?.id).toBe(SAMPLE_VIEW.id);
+    expect(confirmed.model.editor?.note).toBe("trailing note");
+    expect(confirmed.model.editor?.autosave.status._tag).toBe("Saving");
+
+    // In-place route update from /expenses/new -> /expenses/:id?mode=edit preserves editor & trailing save
+    const synced = Expenses.update(
+      confirmed.model,
+      Expenses.Message.ChangedExpenseRoute({ route: savedRoute }),
+      ctxFor({ route: savedRoute }),
+    );
+    expect(synced.model.route).toEqual(savedRoute);
+    expect(synced.model.editor?.id).toBe(SAMPLE_VIEW.id);
+    expect(synced.model.editor?.note).toBe("trailing note");
+    expect(synced.model.editor?.autosave.status._tag).toBe("Saving");
+    expect(synced.commands).toBeUndefined();
+
+    // Navigating to a different expense ID re-initializes the page
+    const switched = Expenses.update(
+      synced.model,
+      Expenses.Message.ChangedExpenseRoute({ route: otherEditRoute }),
+      ctxFor({ route: otherEditRoute }),
+    );
+    expect(switched.model.route).toEqual(otherEditRoute);
+    expect(switched.model.editor).toBeNull();
+    expect(switched.model.detail._tag).toBe("Loading");
+    expect(switched.commands?.length).toBeGreaterThan(0);
   });
 
   test("SSR renders expenses list, capture, and editor routes in cs and en", async () => {
@@ -319,5 +414,341 @@ describe("Expenses page TEA", () => {
     );
     expect(detail.html).toContain('id="pay-amount"');
     expect(detail.html).toContain('value="24200.00"');
+  });
+
+  test("editorFromExpense, field handlers, autosave handlers, and save handlers cover all branches", () => {
+    const editRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const noWsCtx = { ...ctx, workspace: null };
+    const initModel = Expenses.init(editRoute, ctx).model;
+
+    // editorFromExpense with deductibility: "full" and non-empty vat
+    const loadedFull = Expenses.update(
+      initModel,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    expect(loadedFull.editor?.deductibilityMode).toBe("full");
+    expect(loadedFull.editor?.deductibilityPercent).toBe("100");
+    expect(loadedFull.editor?.vatLines).toHaveLength(1);
+
+    // editorFromExpense with deductibility: "none", null vat, null issuedOn/taxableSupplyOn/currency
+    const noneExpense: ExpenseViewRecord = {
+      ...SAMPLE_VIEW,
+      deductibility: "none",
+      vat: null,
+      issuedOn: null,
+      taxableSupplyOn: null,
+      currency: null,
+    };
+    const loadedNone = Expenses.update(
+      initModel,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: noneExpense }),
+      ctx,
+    ).model;
+    expect(loadedNone.editor?.deductibilityMode).toBe("none");
+    expect(loadedNone.editor?.deductibilityPercent).toBe("0");
+    expect(loadedNone.editor?.currency).toBe("CZK");
+    expect(loadedNone.editor?.vatLines).toHaveLength(0);
+
+    // editorFromExpense with deductibility: { partial: 60 }
+    const partialExpense: ExpenseViewRecord = {
+      ...SAMPLE_VIEW,
+      deductibility: { partial: 60 },
+      vat: [],
+    };
+    const loadedPartial = Expenses.update(
+      initModel,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: partialExpense }),
+      ctx,
+    ).model;
+    expect(loadedPartial.editor?.deductibilityMode).toBe("partial");
+    expect(loadedPartial.editor?.deductibilityPercent).toBe("60");
+
+    // expenseEditorFieldsHandlers
+    let m = loadedFull;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedEditorField({ field: "supplierName", value: "New Supplier" }),
+      ctx,
+    ).model;
+    expect(m.editor?.supplierContactId).toBeNull();
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
+      ctx,
+    ).model;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedEditorField({ field: "currency", value: "EUR" }),
+      ctx,
+    ).model;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedEditorField({ field: "currency", value: "CZK" }),
+      ctx,
+    ).model;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Test note" }),
+      ctx,
+    ).model;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
+      ctx,
+    ).model;
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedExpenseStatus({ status: "complete" }),
+      ctx,
+    ).model;
+    m = Expenses.update(m, Expenses.Message.ChangedDeductibilityMode({ mode: "none" }), ctx).model;
+    expect(m.editor?.deductibilityPercent).toBe("0");
+    m = Expenses.update(
+      m,
+      Expenses.Message.ChangedDeductibilityMode({ mode: "partial" }),
+      ctx,
+    ).model;
+    expect(m.editor?.deductibilityPercent).toBe("50");
+    m = Expenses.update(m, Expenses.Message.ChangedDeductibilityMode({ mode: "full" }), ctx).model;
+    expect(m.editor?.deductibilityPercent).toBe("100");
+    m = Expenses.update(m, Expenses.Message.AddedVatRow(), ctx).model;
+    expect(m.editor?.vatLines).toHaveLength(2);
+    m = Expenses.update(m, Expenses.Message.RemovedVatRow({ index: 1 }), ctx).model;
+    expect(m.editor?.vatLines).toHaveLength(1);
+
+    // Guard paths when editor is null
+    expect(
+      Expenses.update(
+        initModel,
+        Expenses.Message.ChangedEditorField({ field: "note", value: "x" }),
+        ctx,
+      ).model.editor,
+    ).toBeNull();
+    expect(
+      Expenses.update(initModel, Expenses.Message.ChangedExpenseStatus({ status: "complete" }), ctx)
+        .model.editor,
+    ).toBeNull();
+    expect(
+      Expenses.update(initModel, Expenses.Message.ChangedDeductibilityMode({ mode: "full" }), ctx)
+        .model.editor,
+    ).toBeNull();
+    expect(Expenses.update(initModel, Expenses.Message.AddedVatRow(), ctx).model.editor).toBeNull();
+    expect(
+      Expenses.update(initModel, Expenses.Message.RemovedVatRow({ index: 0 }), ctx).model.editor,
+    ).toBeNull();
+
+    // expenseAutosaveHandlers
+    const seq1 = m.editor?.autosave.seq ?? 0;
+    const due = Expenses.update(m, Expenses.Message.AutosaveDue({ seq: seq1 }), ctx);
+    expect(due.commands?.length).toBe(1);
+
+    const confirmed = Expenses.update(
+      due.model,
+      Expenses.Message.AutosaveConfirmed({
+        seq: seq1,
+        expense: { ...SAMPLE_VIEW, revision: 3 },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.editor?.revision).toBe(3);
+
+    // Edit again and blur
+    const edited2 = Expenses.update(
+      confirmed.model,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Second edit" }),
+      ctx,
+    ).model;
+    const blurred = Expenses.update(edited2, Expenses.Message.BlurredEditor(), ctx);
+    expect(blurred.commands?.length).toBe(1);
+    const seq2 = blurred.model.editor?.autosave.seq ?? 0;
+
+    // AutosaveSettled mismatch ignored
+    const failOutcome = { _tag: "Failed", error: failureFromUnknown(new Error("net")) } as const;
+    const mismatched = Expenses.update(
+      blurred.model,
+      Expenses.Message.AutosaveSettled({
+        seq: seq2 + 99,
+        expenseId: SAMPLE_VIEW.id,
+        outcome: failOutcome,
+      }),
+      ctx,
+    );
+    expect(mismatched.model.editor?.autosave.status._tag).toBe("Saving");
+
+    // AutosaveSettled match -> Failed
+    const settled = Expenses.update(
+      blurred.model,
+      Expenses.Message.AutosaveSettled({
+        seq: seq2,
+        expenseId: SAMPLE_VIEW.id,
+        outcome: failOutcome,
+      }),
+      ctx,
+    );
+    expect(settled.model.editor?.autosave.status._tag).toBe("Failed");
+
+    // ClickedRetryAutosave & ClickedReloadAutosave
+    const retried = Expenses.update(settled.model, Expenses.Message.ClickedRetryAutosave(), ctx);
+    expect(retried.commands?.length).toBe(1);
+    const reloaded = Expenses.update(settled.model, Expenses.Message.ClickedReloadAutosave(), ctx);
+    expect(reloaded.commands?.length).toBe(1);
+
+    // Autosave guards with workspace: null
+    expect(
+      Expenses.update(m, Expenses.Message.AutosaveDue({ seq: seq1 }), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Expenses.update(m, Expenses.Message.BlurredEditor(), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Expenses.update(settled.model, Expenses.Message.ClickedRetryAutosave(), noWsCtx).commands ??
+        [],
+    ).toHaveLength(0);
+    expect(
+      Expenses.update(settled.model, Expenses.Message.ClickedReloadAutosave(), noWsCtx).commands ??
+        [],
+    ).toHaveLength(0);
+
+    // expenseSaveHandlers
+    // Missing total on complete expense -> totalRequired error
+    const noTotal = Expenses.update(
+      loadedFull,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "" }),
+      ctx,
+    ).model;
+    const missingTotalRes = Expenses.update(noTotal, Expenses.Message.SubmittedEditor(), ctx);
+    expect(missingTotalRes.model.editor?.error).not.toBeNull();
+    expect(missingTotalRes.commands ?? []).toHaveLength(0);
+
+    // VAT mismatch on complete expense -> vatMismatch error
+    const wrongTotal = Expenses.update(
+      loadedFull,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "99999.00" }),
+      ctx,
+    ).model;
+    const mismatchRes = Expenses.update(wrongTotal, Expenses.Message.SubmittedEditor(), ctx);
+    expect(mismatchRes.model.editor?.error).not.toBeNull();
+    expect(mismatchRes.commands ?? []).toHaveLength(0);
+
+    // Valid submit -> saving: true + command
+    const submitted = Expenses.update(loadedFull, Expenses.Message.SubmittedEditor(), ctx);
+    expect(submitted.model.editor?.saving).toBe(true);
+    expect(submitted.commands?.length).toBe(1);
+
+    // Guard when already saving
+    expect(
+      Expenses.update(submitted.model, Expenses.Message.SubmittedEditor(), ctx).commands ?? [],
+    ).toHaveLength(0);
+
+    // FailedSave (staleRevision true & false) and guard when editor is null
+    const baseFailure = failureFromUnknown(new Error("server error"));
+    const failedStale = Expenses.update(
+      submitted.model,
+      Expenses.Message.FailedSave({
+        failure: { ...baseFailure, staleRevision: true },
+      }),
+      ctx,
+    );
+    expect(failedStale.model.editor?.saving).toBe(false);
+    expect(failedStale.model.editor?.error).not.toBeNull();
+
+    const failedOther = Expenses.update(
+      submitted.model,
+      Expenses.Message.FailedSave({
+        failure: { ...baseFailure, staleRevision: false },
+      }),
+      ctx,
+    );
+    expect(failedOther.model.editor?.error).toBe(
+      "Something went wrong on our side. Please try again.",
+    );
+    expect(
+      Expenses.update(
+        initModel,
+        Expenses.Message.FailedSave({
+          failure: { ...baseFailure, staleRevision: false },
+        }),
+        ctx,
+      ).model.editor,
+    ).toBeNull();
+
+    // SavedExpense -> clears editor and navigates
+    const saved = Expenses.update(
+      submitted.model,
+      Expenses.Message.SavedExpense({ expense: SAMPLE_VIEW }),
+      ctx,
+    );
+    expect(saved.model.editor).toBeNull();
+    expect(saved.outMessage).toBeDefined();
+  });
+
+  test("new complete expense keeps ARES error visible and allows non-Czech manual IČO once complete", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route: newRoute, locale: "en" });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
+      ctx,
+    ).model;
+    expect(model.editor?.error).toBeNull();
+    const lookedUp = Expenses.update(model, Expenses.Message.ClickedAresLookup(), ctx);
+    expect(lookedUp.model.editor?.aresError).toBe("Enter a valid 8-digit Czech IČO.");
+    let completed = Expenses.update(
+      lookedUp.model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "1210.00" }),
+      ctx,
+    ).model;
+    completed = Expenses.update(
+      completed,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "1000.00" }),
+      ctx,
+    ).model;
+    completed = Expenses.update(
+      completed,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "210.00" }),
+      ctx,
+    ).model;
+    const seq = completed.editor?.autosave.seq ?? 0;
+    const due = Expenses.update(completed, Expenses.Message.AutosaveDue({ seq }), ctx);
+    expect(due.model.editor?.autosave.status._tag).toBe("Saving");
+    expect(due.commands?.length).toBe(1);
+  });
+
+  test("AddedVatRow uses text debounce and editor view renders error banner without dropping form sections", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route: newRoute, locale: "en" });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "3500.00" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "2000.00" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "420.00" }),
+      ctx,
+    ).model;
+    const added = Expenses.update(model, Expenses.Message.AddedVatRow(), ctx);
+    expect(added.model.editor?.vatLines).toHaveLength(2);
+    expect(added.model.editor?.autosave.status._tag).toBe("Dirty");
+    expect(added.commands?.length).toBe(1);
+
+    const seq = added.model.editor?.autosave.seq ?? 0;
+    const due = Expenses.update(added.model, Expenses.Message.AutosaveDue({ seq }), ctx);
+    expect(due.model.editor?.autosave.status._tag).toBe("ValidationError");
+    expect(due.model.editor?.error).not.toBeNull();
   });
 });

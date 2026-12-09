@@ -13,12 +13,21 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
+import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { cachedList, Failure, request } from "../../app/api";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -177,6 +186,8 @@ const EditorDraft = Schema.Struct({
   idempotencyKey: Schema.String,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  autosave: AutosaveModel,
+  closingAfterSave: Schema.Boolean,
 });
 type EditorDraft = typeof EditorDraft.Type;
 
@@ -209,6 +220,12 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedEditor: {},
   SavedItem: { item: PriceListItemRecord },
   FailedSave: { failure: Failure },
+  AutosaveDue: { seq: Schema.Int },
+  BlurredEditor: {},
+  AutosaveConfirmed: { seq: Schema.Int, item: PriceListItemRecord },
+  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryAutosave: {},
+  ClickedReloadAutosave: {},
   RequestedArchive: { item: PriceListItemRecord },
   CancelledArchive: {},
   ConfirmedArchive: {},
@@ -293,6 +310,52 @@ const archiveItemCommand = (workspaceId: string, itemId: string): PageCommand<Me
     ),
   );
 
+const autosaveItemCommand = (
+  workspaceId: string,
+  draft: EditorDraft,
+  seq: number,
+): PageCommand<Message> => {
+  const unitPrice = String(parseUserDecimal(draft.unitPrice) ?? 0);
+  const payload = PriceListItemInput.make({
+    name: Str.trim(draft.name),
+    description: Str.trim(draft.description) || null,
+    unit: Str.trim(draft.unit) || null,
+    unitPrice,
+    currency: CurrencyCode.make(draft.currency),
+    vat: draft.vat === "" ? null : draft.vat,
+  });
+  return apiCommand(
+    Message,
+    "PriceList.AutosaveItem",
+    request(
+      (client) =>
+        client.priceList.update({
+          params: {
+            workspaceId: WorkspaceId.make(workspaceId),
+            itemId: PriceListItemId.make(draft.id ?? ""),
+          },
+          headers: { "if-match": `"${draft.revision ?? 1}"` },
+          payload,
+        }),
+      (raw): Message => Message.AutosaveConfirmed({ seq, item: normalizePriceListItem(raw) }),
+      (failure): Message => Message.AutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+    ),
+  );
+};
+
+const priceListGate = (draft: EditorDraft) =>
+  autosaveGate({
+    valid: Str.trim(draft.name) !== "" && parseUserDecimal(draft.unitPrice) !== null,
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const priceListAutosaveRun = (wsId: string, draft: EditorDraft) => ({
+  timer: "PriceListAutosaveDebounce",
+  due: (seq: number): Message => Message.AutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => autosaveItemCommand(wsId, draft, seq),
+});
+
 const emptyDraft = (): EditorDraft => ({
   id: null,
   revision: null,
@@ -305,6 +368,8 @@ const emptyDraft = (): EditorDraft => ({
   idempotencyKey: newIdempotencyKey("pli"),
   saving: false,
   error: null,
+  autosave: Autosave.init(),
+  closingAfterSave: false,
 });
 
 const draftFromItem = (item: PriceListItemRecord): EditorDraft => ({
@@ -319,6 +384,8 @@ const draftFromItem = (item: PriceListItemRecord): EditorDraft => ({
   idempotencyKey: newIdempotencyKey("pli"),
   saving: false,
   error: null,
+  autosave: Autosave.init(),
+  closingAfterSave: false,
 });
 
 export const init: {
@@ -421,6 +488,191 @@ const listHandlers = (
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const applyPriceListAutosaveStep = (
+  model: Model,
+  ed: EditorDraft,
+  wsId: string,
+  step: {
+    readonly state: AutosaveModel;
+    readonly directive: Parameters<typeof autosaveCommands>[0];
+  },
+): PageReturn<Model, Message> => {
+  const updated: EditorDraft = { ...ed, autosave: step.state };
+  return {
+    model: { ...model, editor: updated },
+    commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, updated)),
+  };
+};
+
+const handlePriceListAutosaveConfirmed = (
+  model: Model,
+  seq: number,
+  item: PriceListItemRecord,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  const existing = Remote.dataOf(model.items) ?? [];
+  const updatedList = Arr.map(existing, (i) => (i.id === item.id ? item : i));
+  const nextItems = {
+    _tag: "Loaded" as const,
+    seq: Remote.seqOf(model.items),
+    data: updatedList,
+  };
+  const ed = model.editor;
+  if (ed === null || ed.id !== item.id || wsId === undefined) {
+    return { model: { ...model, items: nextItems } };
+  }
+  const withRev: EditorDraft = { ...ed, revision: item.revision };
+  const step = Autosave.settle(
+    withRev.autosave,
+    seq,
+    { _tag: "Confirmed" },
+    priceListGate(withRev),
+  );
+  if (withRev.closingAfterSave && step.state.status._tag === "Saved") {
+    return { model: { ...model, items: nextItems, editor: null } };
+  }
+  const nextClosing = withRev.closingAfterSave && step.state.status._tag === "Saving";
+  return applyPriceListAutosaveStep(
+    { ...model, items: nextItems },
+    { ...withRev, closingAfterSave: nextClosing },
+    wsId,
+    step,
+  );
+};
+
+const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
+  ({
+    AutosaveDue: ({ seq }) => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyPriceListAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.due(ed.autosave, seq, priceListGate(ed)),
+      );
+    },
+
+    BlurredEditor: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyPriceListAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.flush(ed.autosave, priceListGate(ed)),
+      );
+    },
+
+    AutosaveConfirmed: ({ seq, item }) => handlePriceListAutosaveConfirmed(model, seq, item, wsId),
+
+    AutosaveSettled: ({ seq, outcome }) => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      const cleared: EditorDraft = { ...ed, closingAfterSave: false };
+      return applyPriceListAutosaveStep(
+        model,
+        cleared,
+        wsId,
+        Autosave.settle(cleared.autosave, seq, outcome, priceListGate(cleared)),
+      );
+    },
+
+    ClickedRetryAutosave: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyPriceListAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.retry(ed.autosave, priceListGate(ed)),
+      );
+    },
+
+    ClickedReloadAutosave: () => {
+      if (wsId === undefined) return { model };
+      const next = Remote.load(model.items);
+      return {
+        model: { ...model, items: next, editor: null },
+        commands: [loadItemsCommand(wsId, Remote.seqOf(next), model.search, model.includeArchived)],
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
+const handlePriceListSubmitted = (
+  model: Model,
+  ctx: PageContext,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
+  if (Str.trim(model.editor.name) === "") {
+    return {
+      model: {
+        ...model,
+        editor: { ...model.editor, error: tLocal(ctx.locale, "nameRequired") },
+      },
+    };
+  }
+  if (parseUserDecimal(model.editor.unitPrice) === null) {
+    return {
+      model: {
+        ...model,
+        editor: { ...model.editor, error: tLocal(ctx.locale, "priceInvalid") },
+      },
+    };
+  }
+  const nextEditor: EditorDraft = { ...model.editor, saving: true, error: null };
+  return {
+    model: { ...model, editor: nextEditor },
+    commands: [saveItemCommand(wsId, nextEditor)],
+  };
+};
+
+const handlePriceListSaved = (
+  model: Model,
+  item: PriceListItemRecord,
+  tr: ReturnType<typeof translator>,
+): PageReturn<Model, Message> => {
+  const existing = Remote.dataOf(model.items) ?? [];
+  const idx = Option.getOrElse(
+    Arr.findFirstIndex(existing, (i) => i.id === item.id),
+    () => -1,
+  );
+  const updated =
+    idx >= 0 ? Arr.map(existing, (i) => (i.id === item.id ? item : i)) : [item, ...existing];
+  const nextSeq = Remote.seqOf(model.items);
+  return {
+    model: {
+      ...model,
+      items: { _tag: "Loaded", seq: nextSeq, data: updated },
+      editor: null,
+    },
+    outMessage: Intent_.toast(tr.t("common.toast.saved"), "info"),
+  };
+};
+
+const handleClosePriceListEditor = (
+  model: Model,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  const ed = model.editor;
+  if (ed === null || ed.id === null || wsId === undefined) {
+    return { model: { ...model, editor: null } };
+  }
+  const step = Autosave.flush(ed.autosave, priceListGate(ed));
+  if (step.state.status._tag === "Saving") {
+    const updated: EditorDraft = { ...ed, autosave: step.state, closingAfterSave: true };
+    return {
+      model: { ...model, editor: updated },
+      commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, updated)),
+    };
+  }
+  return {
+    model: { ...model, editor: null },
+    commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, ed)),
+  };
+};
+
 const editorHandlers = (
   model: Model,
   ctx: PageContext,
@@ -436,63 +688,29 @@ const editorHandlers = (
       model: { ...model, editor: draftFromItem(item) },
     }),
 
-    ClickedCloseEditor: () => ({
-      model: { ...model, editor: null },
-    }),
+    ClickedCloseEditor: () => handleClosePriceListEditor(model, wsId),
 
     ChangedField: ({ field, value }) => {
       if (model.editor === null) return { model };
+      const nextEd: EditorDraft = {
+        ...model.editor,
+        [field]: value,
+        error: null,
+        closingAfterSave: false,
+      };
+      if (nextEd.id === null || wsId === undefined) return { model: { ...model, editor: nextEd } };
+      const input: AutosaveInput = field === "currency" || field === "vat" ? "discrete" : "text";
+      const step = Autosave.edit(nextEd.autosave, input);
+      const updated: EditorDraft = { ...nextEd, autosave: step.state };
       return {
-        model: {
-          ...model,
-          editor: { ...model.editor, [field]: value, error: null },
-        },
+        model: { ...model, editor: updated },
+        commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, updated)),
       };
     },
 
-    SubmittedEditor: () => {
-      if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
-      if (Str.trim(model.editor.name) === "") {
-        return {
-          model: {
-            ...model,
-            editor: { ...model.editor, error: tLocal(ctx.locale, "nameRequired") },
-          },
-        };
-      }
-      if (parseUserDecimal(model.editor.unitPrice) === null) {
-        return {
-          model: {
-            ...model,
-            editor: { ...model.editor, error: tLocal(ctx.locale, "priceInvalid") },
-          },
-        };
-      }
-      const nextEditor: EditorDraft = { ...model.editor, saving: true, error: null };
-      return {
-        model: { ...model, editor: nextEditor },
-        commands: [saveItemCommand(wsId, nextEditor)],
-      };
-    },
+    SubmittedEditor: () => handlePriceListSubmitted(model, ctx, wsId),
 
-    SavedItem: ({ item }) => {
-      const existing = Remote.dataOf(model.items) ?? [];
-      const idx = Option.getOrElse(
-        Arr.findFirstIndex(existing, (i) => i.id === item.id),
-        () => -1,
-      );
-      const updated =
-        idx >= 0 ? Arr.map(existing, (i) => (i.id === item.id ? item : i)) : [item, ...existing];
-      const nextSeq = Remote.seqOf(model.items);
-      return {
-        model: {
-          ...model,
-          items: { _tag: "Loaded", seq: nextSeq, data: updated },
-          editor: null,
-        },
-        outMessage: Intent_.toast(tr.t("common.toast.saved"), "info"),
-      };
-    },
+    SavedItem: ({ item }) => handlePriceListSaved(model, item, tr),
 
     FailedSave: ({ failure }) => {
       if (model.editor === null) return { model };
@@ -563,6 +781,7 @@ export const update: {
   return Message.match(message, {
     ...listHandlers(model, ctx, wsId, route, committedSearch),
     ...editorHandlers(model, ctx, tr, wsId),
+    ...priceListAutosaveHandlers(model, wsId),
     ...archiveHandlers(model, tr, wsId),
   } satisfies UpdateHandlers);
 });
@@ -760,6 +979,120 @@ const viewPriceListItems = (
   return viewPriceListTable(ctx, send, tr, writable, items);
 };
 
+const priceListEditorActions = (
+  ed: EditorDraft,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+) => [
+  ...(ed.id !== null
+    ? [
+        <AutosaveStatus
+          locale={ctx.locale}
+          state={ed.autosave}
+          onRetry={send(Message.ClickedRetryAutosave())}
+          onReload={send(Message.ClickedReloadAutosave())}
+        />,
+      ]
+    : []),
+  <Button
+    label={tr.t("common.action.close")}
+    variant={"ghost"}
+    small={true}
+    onClick={send(Message.ClickedCloseEditor())}
+  />,
+];
+
+const priceListEditorFooter = (
+  ed: EditorDraft,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+) => (
+  <CardActions
+    start={
+      ed.id !== null ? (
+        <Button
+          label={tr.t("common.action.archive")}
+          variant={"danger"}
+          small={true}
+          onClick={send(
+            Message.RequestedArchive({
+              item: {
+                id: ed.id,
+                name: ed.name,
+                description: ed.description || null,
+                unit: ed.unit || null,
+                unitPrice: ed.unitPrice,
+                currency: ed.currency,
+                vat: ed.vat || null,
+                archived: false,
+                revision: ed.revision ?? 1,
+              },
+            }),
+          )}
+        />
+      ) : undefined
+    }
+  >
+    {ed.id === null && (
+      <Button
+        label={tr.t("common.action.create")}
+        variant={"primary"}
+        type={"submit"}
+        busy={ed.saving}
+      />
+    )}
+  </CardActions>
+);
+
+const priceListEditorGrid = (
+  ed: EditorDraft,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+) => (
+  <div data-slot={"form-grid"} class={ui.formGrid}>
+    <TextField
+      id={"pli-price"}
+      label={tr.t("common.field.unitPrice")}
+      value={ed.unitPrice}
+      required={true}
+      mono={true}
+      onInput={(value) => send(Message.ChangedField({ field: "unitPrice", value }))}
+    />
+    <SelectField
+      id={"pli-currency"}
+      label={tr.t("common.field.currency")}
+      value={ed.currency}
+      options={CURRENCY_SELECT_OPTIONS}
+      searchable={true}
+      searchPlaceholder={tr.t("common.action.search")}
+      emptyText={tr.t("common.state.noMatches")}
+      onChange={(value) => send(Message.ChangedField({ field: "currency", value }))}
+    />
+    <TextField
+      id={"pli-unit"}
+      label={tr.t("common.field.unit")}
+      value={ed.unit}
+      placeholder={tr.t("common.unit.hour")}
+      onInput={(value) => send(Message.ChangedField({ field: "unit", value }))}
+    />
+    <SelectField
+      id={"pli-vat"}
+      label={tr.t("common.field.vat")}
+      value={ed.vat}
+      options={[
+        { value: "", label: tLocal(ctx.locale, "vatDefault") },
+        ...Arr.map(VAT_TREATMENTS, (v) => ({
+          value: v,
+          label: formatVatLabel(ctx.locale, v),
+        })),
+      ]}
+      onChange={(value) => send(Message.ChangedField({ field: "vat", value }))}
+    />
+  </div>
+);
+
 const viewPriceListEditor = (
   model: Model,
   ctx: PageContext,
@@ -774,20 +1107,19 @@ const viewPriceListEditor = (
         title={
           model.editor.id === null ? tLocal(ctx.locale, "newItem") : tLocal(ctx.locale, "editItem")
         }
-        actions={[
-          <Button
-            label={tr.t("common.action.close")}
-            variant={"ghost"}
-            small={true}
-            onClick={send(Message.ClickedCloseEditor())}
-          />,
-        ]}
+        actions={priceListEditorActions(model.editor, ctx, send, tr)}
       />
       <form
         class={ui.stack}
-        use={(element) =>
-          element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
-        }
+        use={(element) => {
+          const isCreate = model.editor?.id === null;
+          const withSubmit = element.on(
+            "submit",
+            send(isCreate ? Message.SubmittedEditor() : Message.BlurredEditor()),
+            { preventDefault: true },
+          );
+          return isCreate ? withSubmit : withSubmit.on("focusout", send(Message.BlurredEditor()));
+        }}
       >
         {model.editor.error !== null && <Banner text={model.editor.error} tone={"error"} />}
         <TextField
@@ -803,83 +1135,8 @@ const viewPriceListEditor = (
           value={model.editor.description}
           onInput={(value) => send(Message.ChangedField({ field: "description", value }))}
         />
-        <div data-slot={"form-grid"} class={ui.formGrid}>
-          <TextField
-            id={"pli-price"}
-            label={tr.t("common.field.unitPrice")}
-            value={model.editor.unitPrice}
-            required={true}
-            mono={true}
-            onInput={(value) => send(Message.ChangedField({ field: "unitPrice", value }))}
-          />
-          <SelectField
-            id={"pli-currency"}
-            label={tr.t("common.field.currency")}
-            value={model.editor.currency}
-            options={CURRENCY_SELECT_OPTIONS}
-            searchable={true}
-            searchPlaceholder={tr.t("common.action.search")}
-            emptyText={tr.t("common.state.noMatches")}
-            onChange={(value) => send(Message.ChangedField({ field: "currency", value }))}
-          />
-          <TextField
-            id={"pli-unit"}
-            label={tr.t("common.field.unit")}
-            value={model.editor.unit}
-            placeholder={tr.t("common.unit.hour")}
-            onInput={(value) => send(Message.ChangedField({ field: "unit", value }))}
-          />
-          <SelectField
-            id={"pli-vat"}
-            label={tr.t("common.field.vat")}
-            value={model.editor.vat}
-            options={[
-              { value: "", label: tLocal(ctx.locale, "vatDefault") },
-              ...Arr.map(VAT_TREATMENTS, (v) => ({
-                value: v,
-                label: formatVatLabel(ctx.locale, v),
-              })),
-            ]}
-            onChange={(value) => send(Message.ChangedField({ field: "vat", value }))}
-          />
-        </div>
-        <CardActions
-          start={
-            model.editor.id !== null ? (
-              <Button
-                label={tr.t("common.action.archive")}
-                variant={"danger"}
-                small={true}
-                onClick={send(
-                  Message.RequestedArchive({
-                    item: {
-                      id: model.editor.id,
-                      name: model.editor.name,
-                      description: model.editor.description || null,
-                      unit: model.editor.unit || null,
-                      unitPrice: model.editor.unitPrice,
-                      currency: model.editor.currency,
-                      vat: model.editor.vat || null,
-                      archived: false,
-                      revision: model.editor.revision ?? 1,
-                    },
-                  }),
-                )}
-              />
-            ) : undefined
-          }
-        >
-          <Button
-            label={tr.t("common.action.cancel")}
-            onClick={send(Message.ClickedCloseEditor())}
-          />
-          <Button
-            label={tr.t("common.action.save")}
-            variant={"primary"}
-            type={"submit"}
-            busy={model.editor.saving}
-          />
-        </CardActions>
+        {priceListEditorGrid(model.editor, ctx, send, tr)}
+        {priceListEditorFooter(model.editor, send, tr)}
       </form>
     </Card>
   );

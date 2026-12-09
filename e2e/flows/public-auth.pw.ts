@@ -353,8 +353,9 @@ test.describe("Group 1: account management", () => {
           await add.click();
           await expect(passkeys).toContainText("Preview passkey");
           await passkeys.getByRole("button", { name: "Rename", exact: true }).click();
-          await passkeys.getByRole("textbox", { name: "Passkey name" }).fill("Renamed passkey");
-          await passkeys.getByRole("button", { name: "Save", exact: true }).click();
+          const renameInput = passkeys.getByRole("textbox", { name: "Passkey name" });
+          await renameInput.fill("Renamed passkey");
+          await renameInput.blur();
           await expect(passkeys).toContainText("Renamed passkey");
         });
 
@@ -394,7 +395,7 @@ test.describe("Group 1: account management", () => {
           (response) => new URL(response.url()).pathname === "/api/auth/update-user",
         );
         await page.locator("#kb-account-name").fill("Renamed E2E Owner");
-        await page.getByRole("button", { name: "Save profile" }).click();
+        await page.locator("#kb-account-name").blur();
         expect((await saved).ok()).toBe(true);
         await openAccountPage(page, "/account/profile");
         await expect(page.locator("#kb-account-name")).toHaveValue("Renamed E2E Owner");

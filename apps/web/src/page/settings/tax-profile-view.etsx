@@ -9,6 +9,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { type Translator, textOf, translator } from "../../app/i18n";
 import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
@@ -495,17 +496,6 @@ const viewYear = (v: View, today: string): Markup => {
 
 // --- Section ------------------------------------------------------------------------------------
 
-const saveButton = (v: View, testId: string): Markup => (
-  <Button
-    label={v.t.t("common.action.saveChanges")}
-    variant="primary"
-    busy={v.state.saving}
-    disabled={v.disabled}
-    testId={testId}
-    onClick={v.act(TaxProfileMessage.Save())}
-  />
-);
-
 const statusBanners = (v: View): ReadonlyArray<Markup> => {
   const { t, state } = v;
   const failure = state.failure;
@@ -533,13 +523,27 @@ const statusBanners = (v: View): ReadonlyArray<Markup> => {
   ];
 };
 
-const header = (v: View, editable: boolean, body: ReadonlyArray<Markup>): Markup => (
+const header = (
+  v: View,
+  ctx: PageContext,
+  editable: boolean,
+  body: ReadonlyArray<Markup>,
+): Markup => (
   <Card data-testid="tax-profile-panel">
     <CardTitle
       title={v.t.t("settings.taxProfile.title")}
       actions={[
         <Badge label={v.t.t("settings.taxProfile.optional")} tone="outline" />,
-        ...(editable ? [saveButton(v, "tax-profile-save")] : []),
+        ...(editable
+          ? [
+              <AutosaveStatus
+                locale={ctx.locale}
+                state={v.state.autosave}
+                onRetry={v.act(TaxProfileMessage.Save())}
+                onReload={v.act(TaxProfileMessage.Reload())}
+              />,
+            ]
+          : []),
       ]}
     />
     <p class={ui.muted}>{v.t.t("settings.taxProfile.intro")}</p>
@@ -548,19 +552,16 @@ const header = (v: View, editable: boolean, body: ReadonlyArray<Markup>): Markup
 );
 
 const viewLoaded = (v: View, ctx: PageContext, editable: boolean): ReadonlyArray<Markup> => [
-  header(v, editable, statusBanners(v)),
+  header(v, ctx, editable, statusBanners(v)),
   viewTaxpayer(v),
   viewFamily(v),
   viewYear(v, ctx.today),
-  ...(editable
-    ? [<div class="flex justify-end">{saveButton(v, "tax-profile-save-bottom")}</div>]
-    : []),
 ];
 
-const viewWithoutData = (v: View, editable: boolean): Markup => {
+const viewWithoutData = (v: View, ctx: PageContext, editable: boolean): Markup => {
   const remote = v.state.remote;
   if (remote._tag === "Failed") {
-    return header(v, false, [
+    return header(v, ctx, false, [
       <Banner
         tone="error"
         text={textOf(v.t, remote.failure.text)}
@@ -573,7 +574,7 @@ const viewWithoutData = (v: View, editable: boolean): Markup => {
       />,
     ]);
   }
-  return header(v, editable, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
+  return header(v, ctx, editable, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
 };
 
 export const viewTaxProfile: {
@@ -588,17 +589,24 @@ export const viewTaxProfile: {
     t,
     state,
     act: (message) => send(Message.TaxProfile({ message })),
-    disabled: !editable || state.saving,
+    disabled: !editable,
     hints: new Map(Arr.map(hintsOf(state.draft, ctx.today), ({ path, hint }) => [path, hint])),
     issues: new Map(
       Arr.map(failure?.issues ?? [], (issue) => [issue.path, textOf(t, issue.text)] as const),
     ),
   };
   if (!canManageWorkspaceSettings(ctx)) {
-    return header(v, false, [<p>{t.t("settings.taxProfile.managersOnly")}</p>]);
+    return header(v, ctx, false, [<p>{t.t("settings.taxProfile.managersOnly")}</p>]);
   }
   if (Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)) {
-    return viewWithoutData(v, editable);
+    return viewWithoutData(v, ctx, editable);
   }
-  return <div class={ui.stack}>{viewLoaded(v, ctx, editable)}</div>;
+  return (
+    <div
+      class={ui.stack}
+      use={(el) => (editable ? el.on("focusout", v.act(TaxProfileMessage.Blurred())) : el)}
+    >
+      {viewLoaded(v, ctx, editable)}
+    </div>
+  );
 });

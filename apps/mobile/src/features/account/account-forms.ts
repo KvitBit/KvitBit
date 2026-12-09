@@ -1,9 +1,17 @@
-import type { UiError } from "@kvitbit/ui-port/api";
+import { UiError } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
@@ -11,6 +19,12 @@ import { useOverlay } from "../../ui";
 import { authErrorText } from "../auth/auth-error-text";
 import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
 import { useConfirmSignOut } from "../auth/confirm-sign-out";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+  type WriteAdapter,
+} from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import { confirmsOwnEmail } from "./account-delete-confirm";
 import type { AccountTab } from "./account-tab";
@@ -85,19 +99,39 @@ type AccountFeedback = ReturnType<typeof useAccountFeedback>;
 
 function useAccountProfile(auth: AuthClient, feedback: AccountFeedback, initialName: string) {
   const { t } = useI18n();
-  const overlay = useOverlay();
-  const [name, setName] = useState(initialName);
+  const [name, setNameState] = useState(initialName);
+  const nameRef = useRef(name);
+  nameRef.current = name;
   const [newEmail, setNewEmail] = useState("");
   const [emailChangeSent, setEmailChangeSent] = useState<string | null>(null);
 
-  const handleSaveName = () => {
-    const trimmed = Str.trim(name);
-    if (trimmed.length === 0) return;
-    return feedback.submit(
-      () => auth.updateUser({ name: trimmed }),
-      () => overlay.toast(t("common.state.saved")),
-    );
-  };
+  const nameAdapter = useMemo<WriteAdapter<string>>(
+    () => ({
+      write: (trimmed): Effect.Effect<AutosaveAdapterResult> =>
+        Effect.gen(function* () {
+          const result = yield* Effect.promise(() => auth.updateUser({ name: trimmed }));
+          if (result._tag === "Ok") return { _tag: "Confirmed" };
+          if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          return { _tag: "Failed", error: UiError.unexpected() };
+        }),
+    }),
+    [auth],
+  );
+
+  const nameAutosave = useAutosave<string>({
+    adapter: nameAdapter,
+    getPayload: () => Str.trim(nameRef.current),
+    validate: () => ({ valid: Str.trim(nameRef.current).length > 0 }),
+  });
+
+  const setName = useCallback(
+    (next: string) => {
+      nameRef.current = next;
+      setNameState(next);
+      nameAutosave.markDirty("text");
+    },
+    [nameAutosave],
+  );
 
   const handleChangeEmail = () => {
     const trimmed = Str.trim(newEmail);
@@ -117,10 +151,10 @@ function useAccountProfile(auth: AuthClient, feedback: AccountFeedback, initialN
   return {
     name,
     setName,
+    nameAutosave,
     newEmail,
     setNewEmail,
     emailChangeSent,
-    handleSaveName,
     handleChangeEmail,
   };
 }
@@ -156,14 +190,7 @@ function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
     reload: loadPasskeys,
   } = useAuthList(fetchPasskeys, feedback);
   const [newPasskeyName, setNewPasskeyName] = useState("");
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameText, setRenameText] = useState("");
-
-  const startRename = (pk: PasskeyView) => {
-    setRenamingId(pk.id);
-    setRenameText(pk.name);
-  };
-  const cancelRename = () => setRenamingId(null);
+  const rename = usePasskeyRenameAutosave(auth, setPasskeys);
 
   const handleAddPasskey = () => {
     const label = Str.trim(newPasskeyName) || "Passkey";
@@ -177,20 +204,6 @@ function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
     );
   };
 
-  const handleRenamePasskey = (id: string) => {
-    const trimmed = Str.trim(renameText);
-    if (trimmed.length === 0) return;
-    return feedback.submit(
-      () => auth.renamePasskey(id, trimmed),
-      () => {
-        cancelRename();
-        setRenameText("");
-        setPasskeys((prev) => renamePasskey(prev, id, trimmed));
-        overlay.toast(t("common.state.saved"));
-      },
-    );
-  };
-
   const handleRemovePasskey = usePasskeyRemoval(auth, feedback, setPasskeys);
 
   return {
@@ -198,15 +211,85 @@ function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
     loadPasskeys,
     newPasskeyName,
     setNewPasskeyName,
-    renamingId,
-    renameText,
-    setRenameText,
-    startRename,
-    cancelRename,
+    ...rename,
     handleAddPasskey,
-    handleRenamePasskey,
     handleRemovePasskey,
   };
+}
+
+function usePasskeyRenameAutosave(
+  auth: AuthClient,
+  setPasskeys: Dispatch<SetStateAction<ReadonlyArray<PasskeyView> | null>>,
+) {
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameTextState] = useState("");
+  const renameRef = useRef<{ id: string | null; text: string }>({ id: null, text: "" });
+  renameRef.current = { id: renamingId, text: renameText };
+
+  const renameAdapter = useMemo<
+    WriteAdapter<{ readonly id: string; readonly name: string } | null>
+  >(
+    () => ({
+      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+        Effect.gen(function* () {
+          if (payload === null) return { _tag: "Failed", error: UiError.unexpected() };
+          const result = yield* Effect.promise(() => auth.renamePasskey(payload.id, payload.name));
+          if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
+          setPasskeys((prev) => renamePasskey(prev, payload.id, payload.name));
+          return { _tag: "Confirmed" };
+        }),
+    }),
+    [auth, setPasskeys],
+  );
+
+  const renameAutosave = useAutosave<{ readonly id: string; readonly name: string } | null>({
+    adapter: renameAdapter,
+    getPayload: () => {
+      const { id, text } = renameRef.current;
+      const trimmed = Str.trim(text);
+      return id !== null && trimmed.length > 0 ? { id, name: trimmed } : null;
+    },
+    validate: () => ({
+      valid: renameRef.current.id !== null && Str.trim(renameRef.current.text).length > 0,
+    }),
+  });
+
+  const [pendingClose, setPendingClose] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!pendingClose) return;
+    const tag = renameAutosave.state.status._tag;
+    if (tag === "Saved" || tag === "Clean") {
+      setPendingClose(false);
+      setRenamingId(null);
+    } else if (tag !== "Dirty" && tag !== "Saving") {
+      setPendingClose(false);
+    }
+  }, [pendingClose, renameAutosave.state.status._tag]);
+
+  const startRename = (pk: PasskeyView) => {
+    setPendingClose(false);
+    renameRef.current = { id: pk.id, text: pk.name };
+    setRenamingId(pk.id);
+    setRenameTextState(pk.name);
+    renameAutosave.markReloaded();
+  };
+
+  const setRenameText = useCallback(
+    (next: string) => {
+      renameRef.current = { ...renameRef.current, text: next };
+      setRenameTextState(next);
+      renameAutosave.markDirty("text");
+    },
+    [renameAutosave],
+  );
+
+  const finishRename = useCallback(() => {
+    setPendingClose(true);
+    renameAutosave.flush();
+  }, [renameAutosave]);
+
+  return { renamingId, renameText, setRenameText, renameAutosave, startRename, finishRename };
 }
 
 function renamePasskey(passkeys: ReadonlyArray<PasskeyView> | null, id: string, name: string) {

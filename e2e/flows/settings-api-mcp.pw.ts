@@ -204,17 +204,20 @@ const entityEdits = {
 const editIssuingEntity = async ({ page, ws }: Session) => {
   await openSettings(page, ws, "issuing-entity");
   await expect(page.locator("#kb-entity-name")).toHaveValue(ws.name);
+  const saved = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/issuing-entity` &&
+      res.request().method() === "PATCH",
+  );
   await inSequence(Object.entries(entityEdits), ([field, value]) =>
     page.locator(`#kb-entity-${field}`).fill(value),
   );
-  const saved = await clickForResponse(
-    page,
-    page.getByRole("button", { name: "Save changes" }),
-    "PATCH",
-    `/api/v1/workspaces/${ws.id}/issuing-entity`,
-  );
-  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
-  await expectToast(page, changesSaved);
+  await page.locator("#kb-entity-web").blur();
+  const response = await saved;
+  expect(response.ok(), `HTTP ${response.status()}`).toBe(true);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await Promise.all(
@@ -421,16 +424,27 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
 
 const pickTemplateAndFooter = async ({ page, ws }: Session, footer: string) => {
   await openSettings(page, ws, "branding");
-  // The first branding read resets the template and footer and enables Save in one update.
-  const save = page.getByRole("button", { name: "Save changes" });
-  await expect(save).toBeEnabled();
+  const isBrandingPatch = (res: { url: () => string; request: () => { method: () => string } }) =>
+    new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
+    res.request().method() === "PATCH";
   const modern = page.locator('[data-template-option="modern_minimal"]');
+  await expect(modern).toBeVisible();
+  const templateSaved = page.waitForResponse(isBrandingPatch);
   await modern.click();
   await expect(modern).toHaveAttribute("aria-pressed", "true");
+  const templateRes = await templateSaved;
+  expect(templateRes.ok(), `HTTP ${templateRes.status()}`).toBe(true);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
+  const footerSaved = page.waitForResponse(isBrandingPatch);
   await page.locator("#kb-branding-footer").fill(footer);
-  const saved = await clickForResponse(page, save, "PATCH", `/api/v1/workspaces/${ws.id}/branding`);
-  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
-  await expectToast(page, changesSaved);
+  await page.locator("#kb-branding-footer").blur();
+  const footerRes = await footerSaved;
+  expect(footerRes.ok(), `HTTP ${footerRes.status()}`).toBe(true);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 const uploadImage = async ({ page, ws }: Session, kind: "logo" | "stamp", toast: string) => {

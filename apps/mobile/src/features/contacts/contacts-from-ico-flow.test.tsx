@@ -206,5 +206,6 @@ test("a found company opens the saved contact in the editor with typed values ke
       (input) => input.value === "Registry s.r.o.",
     ),
   ).toBe(true);
-  expect(button("Save")).not.toBeNull();
+  expect(button("Save")).toBeNull();
+  expect(button("Cancel")).toBeNull();
 });

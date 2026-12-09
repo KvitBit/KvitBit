@@ -1,8 +1,9 @@
 import type { VatTreatment } from "@kvitbit/domain/contract";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import { Plus } from "lucide-react-native";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
@@ -23,22 +24,27 @@ import {
   vatBreakdownDifference,
 } from "./model";
 
+export type ExpenseFormUpdater = (form: ExpenseFormState) => ExpenseFormState;
+
 interface FormSectionProps {
   readonly form: ExpenseFormState;
-  readonly setForm: Dispatch<SetStateAction<ExpenseFormState>>;
+  readonly onFieldChange: (updater: ExpenseFormUpdater, input?: AutosaveInput) => void;
+  readonly onBlur: () => void;
   readonly errMsg: (key: string) => string | null;
 }
 
 interface ExpenseEditorProps extends FormSectionProps {
+  readonly autosaveStatus: ReactNode;
   readonly bannerError: string | null;
   readonly rejectedReceipts: ReactNode;
 }
 
 export function ExpenseEditor(props: ExpenseEditorProps) {
-  const { form, setForm, bannerError, rejectedReceipts } = props;
+  const { form, onFieldChange, onBlur, autosaveStatus, bannerError, rejectedReceipts } = props;
   const { t } = useI18n();
   return (
     <>
+      {autosaveStatus}
       {bannerError !== null && <Banner text={bannerError} />}
       {rejectedReceipts}
       <SegmentedChoice
@@ -48,78 +54,74 @@ export function ExpenseEditor(props: ExpenseEditorProps) {
           { value: "complete", label: t("enum.expenseStatus.complete") },
           { value: "incomplete", label: t("enum.expenseStatus.incomplete") },
         ]}
-        onChange={(status) => setForm((f) => ({ ...f, status }))}
+        onChange={(status) => onFieldChange((f) => ({ ...f, status }), "discrete")}
       />
-      <ExpenseSupplierFields form={form} setForm={setForm} errMsg={props.errMsg} />
-      <ExpenseDateFields form={form} setForm={setForm} errMsg={props.errMsg} />
-      <ExpenseAmountFields form={form} setForm={setForm} errMsg={props.errMsg} />
-      <ExpenseVatFields form={form} setForm={setForm} errMsg={props.errMsg} />
-      <ExpenseCategoryFields form={form} setForm={setForm} />
+      <ExpenseSupplierFields
+        form={form}
+        onFieldChange={onFieldChange}
+        onBlur={onBlur}
+        errMsg={props.errMsg}
+      />
+      <ExpenseDateFields
+        form={form}
+        onFieldChange={onFieldChange}
+        onBlur={onBlur}
+        errMsg={props.errMsg}
+      />
+      <ExpenseAmountFields
+        form={form}
+        onFieldChange={onFieldChange}
+        onBlur={onBlur}
+        errMsg={props.errMsg}
+      />
+      <ExpenseVatFields
+        form={form}
+        onFieldChange={onFieldChange}
+        onBlur={onBlur}
+        errMsg={props.errMsg}
+      />
+      <ExpenseCategoryFields form={form} onFieldChange={onFieldChange} onBlur={onBlur} />
     </>
   );
 }
 
-export function ExpenseEditorFooter({
-  isNew,
-  saving,
-  canSave,
-  onCancel,
-  onSave,
-}: {
-  readonly isNew: boolean;
-  readonly saving: boolean;
-  readonly canSave: boolean;
-  readonly onCancel: () => void;
-  readonly onSave: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <>
-      {!isNew && <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />}
-      <Button
-        label={t("common.action.save")}
-        busy={saving}
-        disabled={!canSave}
-        onPress={onSave}
-        testID="expense-save"
-      />
-    </>
-  );
-}
-
-function ExpenseSupplierFields({ form, setForm, errMsg }: FormSectionProps) {
+function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSectionProps) {
   const { t } = useI18n();
   return (
     <Section title={t("expenses.editor.supplier")}>
       <TextField
         label={t("common.field.name")}
         value={form.supplierName}
-        onChangeText={(supplierName) => setForm((f) => ({ ...f, supplierName }))}
+        onChangeText={(supplierName) => onFieldChange((f) => ({ ...f, supplierName }), "text")}
+        onBlur={onBlur}
         error={errMsg("supplier.manual.name")}
       />
       <TextField
         label={t("common.field.ico")}
         value={form.supplierIco}
-        onChangeText={(supplierIco) => setForm((f) => ({ ...f, supplierIco }))}
+        onChangeText={(supplierIco) => onFieldChange((f) => ({ ...f, supplierIco }), "text")}
+        onBlur={onBlur}
         error={errMsg("supplier.ico")}
       />
       <TextField
         label={t("common.field.dic")}
         value={form.supplierDic}
-        onChangeText={(supplierDic) => setForm((f) => ({ ...f, supplierDic }))}
+        onChangeText={(supplierDic) => onFieldChange((f) => ({ ...f, supplierDic }), "text")}
+        onBlur={onBlur}
       />
       <TextField
         label={t("expenses.editor.number")}
         value={form.supplierDocumentNumber}
         onChangeText={(supplierDocumentNumber) =>
-          setForm((f) => ({ ...f, supplierDocumentNumber }))
+          onFieldChange((f) => ({ ...f, supplierDocumentNumber }), "text")
         }
+        onBlur={onBlur}
       />
     </Section>
   );
 }
 
-function ExpenseDateFields({ form, setForm, errMsg }: FormSectionProps) {
+function ExpenseDateFields({ form, onFieldChange, onBlur, errMsg }: FormSectionProps) {
   const { t } = useI18n();
   return (
     <Section title={t("common.field.date")}>
@@ -127,41 +129,47 @@ function ExpenseDateFields({ form, setForm, errMsg }: FormSectionProps) {
         label={t("expenses.editor.issueDate")}
         placeholder="YYYY-MM-DD"
         value={form.issuedOn}
-        onChangeText={(issuedOn) => setForm((f) => ({ ...f, issuedOn }))}
+        onChangeText={(issuedOn) => onFieldChange((f) => ({ ...f, issuedOn }), "text")}
+        onBlur={onBlur}
         error={errMsg("issuedOn")}
       />
       <TextField
         label={t("expenses.editor.taxableSupplyDate")}
         placeholder="YYYY-MM-DD"
         value={form.taxableSupplyOn}
-        onChangeText={(taxableSupplyOn) => setForm((f) => ({ ...f, taxableSupplyOn }))}
+        onChangeText={(taxableSupplyOn) =>
+          onFieldChange((f) => ({ ...f, taxableSupplyOn }), "text")
+        }
+        onBlur={onBlur}
         error={errMsg("taxableSupplyOn")}
       />
       <TextField
         label={t("expenses.editor.dueDate")}
         placeholder="YYYY-MM-DD"
         value={form.dueOn}
-        onChangeText={(dueOn) => setForm((f) => ({ ...f, dueOn }))}
+        onChangeText={(dueOn) => onFieldChange((f) => ({ ...f, dueOn }), "text")}
+        onBlur={onBlur}
         error={errMsg("dueOn")}
       />
     </Section>
   );
 }
 
-function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
+function ExpenseAmountFields({ form, onFieldChange, onBlur, errMsg }: FormSectionProps) {
   const { t, local } = useI18n();
   return (
     <Section title={t("common.field.amount")}>
       <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        onChange={(currency) => setForm((f) => ({ ...f, currency }))}
+        onChange={(currency) => onFieldChange((f) => ({ ...f, currency }), "discrete")}
       />
       <TextField
         label={t("expenses.editor.gross")}
         keyboardType="decimal-pad"
         value={form.total}
-        onChangeText={(total) => setForm((f) => ({ ...f, total }))}
+        onChangeText={(total) => onFieldChange((f) => ({ ...f, total }), "text")}
+        onBlur={onBlur}
         error={errMsg("total")}
         testID="expense-total"
       />
@@ -211,7 +219,9 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
             }),
           },
         ]}
-        onChange={(deductibilityMode) => setForm((f) => ({ ...f, deductibilityMode }))}
+        onChange={(deductibilityMode) =>
+          onFieldChange((f) => ({ ...f, deductibilityMode }), "discrete")
+        }
       />
       {form.deductibilityMode === "partial" && (
         <TextField
@@ -225,7 +235,10 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
           })}
           keyboardType="number-pad"
           value={form.deductiblePercent}
-          onChangeText={(deductiblePercent) => setForm((f) => ({ ...f, deductiblePercent }))}
+          onChangeText={(deductiblePercent) =>
+            onFieldChange((f) => ({ ...f, deductiblePercent }), "text")
+          }
+          onBlur={onBlur}
           error={errMsg("deductiblePercent")}
         />
       )}
@@ -233,7 +246,7 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
   );
 }
 
-function ExpenseVatFields({ form, setForm, errMsg }: FormSectionProps) {
+function ExpenseVatFields({ form, onFieldChange, onBlur, errMsg }: FormSectionProps) {
   const { t } = useI18n();
   const vatDiff = vatBreakdownDifference(form.total, form.vatRows);
   return (
@@ -245,24 +258,34 @@ function ExpenseVatFields({ form, setForm, errMsg }: FormSectionProps) {
           icon={Plus}
           label={t("expenses.editor.addVatRow")}
           onPress={() =>
-            setForm((f) => ({
-              ...f,
-              vatRows: [
-                ...f.vatRows,
-                {
-                  id: `vat-${runFeatureSync(Clock.currentTimeMillis)}-${f.vatRows.length}`,
-                  treatment: "standard",
-                  base: "",
-                  vat: "0",
-                },
-              ],
-            }))
+            onFieldChange(
+              (f) => ({
+                ...f,
+                vatRows: [
+                  ...f.vatRows,
+                  {
+                    id: `vat-${runFeatureSync(Clock.currentTimeMillis)}-${f.vatRows.length}`,
+                    treatment: "standard",
+                    base: "",
+                    vat: "0",
+                  },
+                ],
+              }),
+              "discrete",
+            )
           }
         />
       }
     >
       {Arr.map(form.vatRows, (row, idx) => (
-        <ExpenseVatRow key={row.id} row={row} idx={idx} setForm={setForm} errMsg={errMsg} />
+        <ExpenseVatRow
+          key={row.id}
+          row={row}
+          idx={idx}
+          onFieldChange={onFieldChange}
+          onBlur={onBlur}
+          errMsg={errMsg}
+        />
       ))}
       {vatDiff !== null && vatDiff !== 0 && (
         <Banner
@@ -275,20 +298,25 @@ function ExpenseVatFields({ form, setForm, errMsg }: FormSectionProps) {
 }
 
 function updateVatRow(
-  setForm: FormSectionProps["setForm"],
+  onFieldChange: FormSectionProps["onFieldChange"],
   idx: number,
   patch: Partial<VatRowDraft>,
+  input: AutosaveInput,
 ) {
-  setForm((form) => ({
-    ...form,
-    vatRows: Arr.map(form.vatRows, (row, index) => (index === idx ? { ...row, ...patch } : row)),
-  }));
+  onFieldChange(
+    (form) => ({
+      ...form,
+      vatRows: Arr.map(form.vatRows, (row, index) => (index === idx ? { ...row, ...patch } : row)),
+    }),
+    input,
+  );
 }
 
 function ExpenseVatRow({
   row,
   idx,
-  setForm,
+  onFieldChange,
+  onBlur,
   errMsg,
 }: Omit<FormSectionProps, "form"> & {
   readonly row: VatRowDraft;
@@ -303,7 +331,7 @@ function ExpenseVatRow({
           value: tr,
           label: t(`enum.vatTreatment.${tr}`),
         }))}
-        onChange={(treatment) => updateVatRow(setForm, idx, { treatment })}
+        onChange={(treatment) => updateVatRow(onFieldChange, idx, { treatment }, "discrete")}
       />
       <View className="flex-row gap-2">
         <View className="flex-1">
@@ -311,7 +339,8 @@ function ExpenseVatRow({
             label={t("expenses.editor.base")}
             keyboardType="decimal-pad"
             value={row.base}
-            onChangeText={(base) => updateVatRow(setForm, idx, { base })}
+            onChangeText={(base) => updateVatRow(onFieldChange, idx, { base }, "text")}
+            onBlur={onBlur}
             error={errMsg(`vat.${idx}.base`)}
           />
         </View>
@@ -320,7 +349,8 @@ function ExpenseVatRow({
             label={t("expenses.editor.vat")}
             keyboardType="decimal-pad"
             value={row.vat}
-            onChangeText={(vat) => updateVatRow(setForm, idx, { vat })}
+            onChangeText={(vat) => updateVatRow(onFieldChange, idx, { vat }, "text")}
+            onBlur={onBlur}
             error={errMsg(`vat.${idx}.vat`)}
           />
         </View>
@@ -329,33 +359,43 @@ function ExpenseVatRow({
         kind="text"
         label={t("common.action.remove")}
         onPress={() =>
-          setForm((f) => ({ ...f, vatRows: Arr.filter(f.vatRows, (_, i) => i !== idx) }))
+          onFieldChange(
+            (f) => ({ ...f, vatRows: Arr.filter(f.vatRows, (_, i) => i !== idx) }),
+            "discrete",
+          )
         }
       />
     </Card>
   );
 }
 
-function ExpenseCategoryFields({ form, setForm }: Pick<FormSectionProps, "form" | "setForm">) {
+function ExpenseCategoryFields({
+  form,
+  onFieldChange,
+  onBlur,
+}: Pick<FormSectionProps, "form" | "onFieldChange" | "onBlur">) {
   const { t } = useI18n();
   return (
     <Section title={t("common.field.category")}>
       <TextField
         label={t("common.field.category")}
         value={form.category}
-        onChangeText={(category) => setForm((f) => ({ ...f, category }))}
+        onChangeText={(category) => onFieldChange((f) => ({ ...f, category }), "text")}
+        onBlur={onBlur}
       />
       <TextField
         label={t("common.field.tags")}
         supporting={t("expenses.editor.tagsHint")}
         value={form.tags}
-        onChangeText={(tags) => setForm((f) => ({ ...f, tags }))}
+        onChangeText={(tags) => onFieldChange((f) => ({ ...f, tags }), "text")}
+        onBlur={onBlur}
       />
       <TextField
         label={t("common.field.note")}
         multiline
         value={form.note}
-        onChangeText={(note) => setForm((f) => ({ ...f, note }))}
+        onChangeText={(note) => onFieldChange((f) => ({ ...f, note }), "text")}
+        onBlur={onBlur}
       />
     </Section>
   );

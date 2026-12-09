@@ -26,6 +26,7 @@ import {
 } from "@kvitbit/domain";
 import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import { LocalStore } from "@kvitbit/ui-port/local";
+import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -44,6 +45,13 @@ import {
   request,
   settle,
 } from "../../app/api";
+import {
+  type AutosaveModel,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+  autosaveHandlers,
+} from "../../app/autosave";
 import { writeClipboard } from "../../app/browser";
 import type { PageCommand } from "../../app/commands";
 import { apiCommand as cmd } from "../../app/commands";
@@ -61,6 +69,7 @@ import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
 import { blockedNotice, saveUnlessPending } from "./save-guard";
 import {
+  type AutosaveFormKey,
   BRANDING_IMAGE_KINDS,
   type BrandingImageKind,
   type BrandingImageSlot,
@@ -887,6 +896,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       slug: ctx.workspace?.slug ?? "",
       lookingUpAres: false,
       saving: false,
+      autosave: Autosave.init("blurOnly"),
     },
     taxForm: {
       nextRegime: ctx.workspace?.taxRegime ?? "vat_payer",
@@ -915,6 +925,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       saving: false,
       uploading: null,
       previewingPdf: false,
+      autosave: Autosave.init(),
     },
     numberingForm: {
       editingId: null,
@@ -935,6 +946,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       defaultNote: "",
       paymentTaxDocumentAutoSend: true,
       saving: false,
+      autosave: Autosave.init(),
     },
     remindersForm: {
       enabled: true,
@@ -943,6 +955,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       newOffset: "",
       paymentTaxDocumentAutoSend: true,
       saving: false,
+      autosave: Autosave.init(),
     },
     teamForm: {
       inviteEmail: "",
@@ -1027,6 +1040,7 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   webhooks: Remote.idle,
   pending: [],
   pendingSeq: 0,
+  autosaveReloading: null,
   ...initialSettingsForms(ctx),
 });
 
@@ -1124,9 +1138,31 @@ const settleReadFailure = (
     remote._tag === "Refreshing" && remote.seq === seq
       ? { ...model.refreshFailures, [key]: failure }
       : model.refreshFailures;
+  const isCurrent =
+    (remote._tag === "Loading" || remote._tag === "Refreshing") && remote.seq === seq;
+  const clearReloading =
+    isCurrent &&
+    (key === "branding"
+      ? model.autosaveReloading === "brandingForm"
+      : model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm");
+  const autosaveReloading = clearReloading ? null : model.autosaveReloading;
   return key === "workspace"
-    ? { model: { ...model, refreshFailures, workspace: failedRead(model.workspace, seq, failure) } }
-    : { model: { ...model, refreshFailures, branding: failedRead(model.branding, seq, failure) } };
+    ? {
+        model: {
+          ...model,
+          autosaveReloading,
+          refreshFailures,
+          workspace: failedRead(model.workspace, seq, failure),
+        },
+      }
+    : {
+        model: {
+          ...model,
+          autosaveReloading,
+          refreshFailures,
+          branding: failedRead(model.branding, seq, failure),
+        },
+      };
 };
 
 const gotBranding = (
@@ -1136,12 +1172,14 @@ const gotBranding = (
 ): PageReturn<Model, Message> => {
   const next = Remote.succeed(model.branding, seq, data);
   if (next === model.branding) return { model };
+  const reloadingBranding = model.autosaveReloading === "brandingForm";
   const loaded = {
     ...model,
     branding: next,
     refreshFailures: { ...model.refreshFailures, branding: null },
+    autosaveReloading: reloadingBranding ? null : model.autosaveReloading,
   };
-  if (model.branding._tag === "Refreshing") return { model: loaded };
+  if (model.branding._tag === "Refreshing" && !reloadingBranding) return { model: loaded };
   const themeChoice =
     data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
   const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";
@@ -1218,16 +1256,20 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
     GotWorkspace: ({ seq, data }) => {
       const next = Remote.succeed(model.workspace, seq, data);
       if (next === model.workspace) return { model };
-      const loaded = {
-        ...model,
-        workspace: next,
-        refreshFailures: { ...model.refreshFailures, workspace: null },
-      };
+      const reloading =
+        model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm"
+          ? model.autosaveReloading
+          : null;
+      const base =
+        reloading !== null
+          ? resetReloadedWorkspaceForm(model, reloading, data)
+          : reconcileWorkspaceForms(model, data);
       return {
         model: {
-          ...reconcileWorkspaceForms(model, data),
-          workspace: loaded.workspace,
-          refreshFailures: loaded.refreshFailures,
+          ...base,
+          workspace: next,
+          refreshFailures: { ...model.refreshFailures, workspace: null },
+          autosaveReloading: reloading !== null ? null : model.autosaveReloading,
         },
       };
     },
@@ -1275,6 +1317,25 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
     ClickedRetry: () => loadSection(model, ctx),
   }) satisfies Partial<UpdateHandlers>;
 
+const handleGotPending = (
+  model: Model,
+  seq: number,
+  pending: ReadonlyArray<PendingEdit> | null,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  if (seq !== model.pendingSeq || pending === null) return { model };
+  let next: Model = { ...model, pending };
+  const commands: Array<PageCommand<Message>> = [];
+  for (const form of ["brandingForm", "defaultsForm", "remindersForm"] as const) {
+    const step = Autosave.pendingChanged(next[form].autosave, settingsAutosaveGate(next, form));
+    next = withFormAutosave(next, form, step.state);
+    if (wsId !== undefined) {
+      commands.push(...autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)));
+    }
+  }
+  return { model: next, commands };
+};
+
 const issuingEntityHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1282,17 +1343,24 @@ const issuingEntityHandlers = (
   wsId: WorkspaceId | undefined,
 ) =>
   ({
-    ChangedEntityField: ({ field, value }) => ({
-      model: { ...model, entityForm: { ...model.entityForm, [field]: value } },
-    }),
+    ChangedEntityField: ({ field, value }) =>
+      editSettingsForm(
+        { ...model, entityForm: { ...model.entityForm, [field]: value } },
+        "entityForm",
+        wsId,
+        "text",
+      ),
     PastedEntityAddress: ({ street, city, postalCode, country }) =>
       canEditSettings(ctx)
-        ? {
-            model: {
+        ? editSettingsForm(
+            {
               ...model,
               entityForm: { ...model.entityForm, street, city, postalCode, country },
             },
-          }
+            "entityForm",
+            wsId,
+            "text",
+          )
         : { model },
     ClickedAresLookup: () => {
       const ico = Str.replace(/\s+/g, "")(model.entityForm.ico);
@@ -1306,8 +1374,8 @@ const issuingEntityHandlers = (
         commands: [cmdLookupAres(ico)],
       };
     },
-    GotAresResult: ({ result }) => ({
-      model: {
+    GotAresResult: ({ result }) => {
+      const updated: Model = {
         ...model,
         entityForm: {
           ...model.entityForm,
@@ -1322,9 +1390,10 @@ const issuingEntityHandlers = (
           postalCode: result.address.postalCode,
           country: result.address.country,
         },
-      },
-      outMessage: Intent_.toast(sCopy(ctx.locale, "entity.aresLoaded")),
-    }),
+      };
+      const edited = editSettingsForm(updated, "entityForm", wsId, "discrete");
+      return { ...edited, outMessage: Intent_.toast(sCopy(ctx.locale, "entity.aresLoaded")) };
+    },
     ClickedSaveEntity: () => {
       if (wsId === undefined || isAwaitingRevision(model, "workspace")) return { model };
       const f = model.entityForm;
@@ -1372,8 +1441,7 @@ const issuingEntityHandlers = (
       ),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
     }),
-    GotPending: ({ seq, pending }) =>
-      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
+    GotPending: ({ seq, pending }) => handleGotPending(model, seq, pending, wsId),
     SaveBlocked: (blocked) => saveBlocked(model, ctx, blocked),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -1840,24 +1908,44 @@ const brandingHandlers = (
   wsId: WorkspaceId | undefined,
 ) =>
   ({
-    SelectedPdfTemplate: ({ template }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, pdfTemplate: template } },
-    }),
-    ChangedAccentColor: ({ value }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, accentColor: value } },
-    }),
-    ChangedFooterText: ({ value }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, footerText: value } },
-    }),
-    SelectedWorkspaceTheme: ({ choice }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, themeChoice: choice } },
-    }),
-    ChangedWorkspaceThemeSeed: ({ value }) => ({
-      model: {
-        ...model,
-        brandingForm: { ...model.brandingForm, themeChoice: "seed", themeSeed: value },
-      },
-    }),
+    SelectedPdfTemplate: ({ template }) =>
+      editSettingsForm(
+        { ...model, brandingForm: { ...model.brandingForm, pdfTemplate: template } },
+        "brandingForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedAccentColor: ({ value }) =>
+      editSettingsForm(
+        { ...model, brandingForm: { ...model.brandingForm, accentColor: value } },
+        "brandingForm",
+        wsId,
+        "text",
+      ),
+    ChangedFooterText: ({ value }) =>
+      editSettingsForm(
+        { ...model, brandingForm: { ...model.brandingForm, footerText: value } },
+        "brandingForm",
+        wsId,
+        "text",
+      ),
+    SelectedWorkspaceTheme: ({ choice }) =>
+      editSettingsForm(
+        { ...model, brandingForm: { ...model.brandingForm, themeChoice: choice } },
+        "brandingForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedWorkspaceThemeSeed: ({ value }) =>
+      editSettingsForm(
+        {
+          ...model,
+          brandingForm: { ...model.brandingForm, themeChoice: "seed", themeSeed: value },
+        },
+        "brandingForm",
+        wsId,
+        "text",
+      ),
     SelectedPreviewLocale: ({ locale }) => ({
       model: { ...model, brandingForm: { ...model.brandingForm, previewLocale: locale } },
     }),
@@ -2007,43 +2095,60 @@ const numberingHandlers = (
 
 const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
-    ChangedDefaultCurrency: ({ currency }) => ({
-      model: {
-        ...model,
-        defaultsForm: { ...model.defaultsForm, currency },
-      },
-    }),
-    ChangedDefaultLanguage: ({ language }) => ({
-      model: { ...model, defaultsForm: { ...model.defaultsForm, language } },
-    }),
-    ChangedDefaultDueDays: ({ value }) => ({
-      model: { ...model, defaultsForm: { ...model.defaultsForm, dueDays: value } },
-    }),
-    ChangedDefaultPaymentMethod: ({ method }) => ({
-      model: {
-        ...model,
-        defaultsForm: { ...model.defaultsForm, paymentMethod: method },
-      },
-    }),
-    ChangedDefaultRounding: ({ rounding }) => ({
-      model: {
-        ...model,
-        defaultsForm: { ...model.defaultsForm, paymentRounding: rounding },
-      },
-    }),
-    ChangedDefaultNote: ({ value }) => ({
-      model: { ...model, defaultsForm: { ...model.defaultsForm, defaultNote: value } },
-    }),
-    ToggledDefaultAutoSendPtd: ({ checked }) => ({
-      model: {
-        ...model,
-        defaultsForm: { ...model.defaultsForm, paymentTaxDocumentAutoSend: checked },
-      },
-    }),
+    ChangedDefaultCurrency: ({ currency }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, currency } },
+        "defaultsForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedDefaultLanguage: ({ language }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, language } },
+        "defaultsForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedDefaultDueDays: ({ value }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, dueDays: value } },
+        "defaultsForm",
+        wsId,
+        "text",
+      ),
+    ChangedDefaultPaymentMethod: ({ method }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, paymentMethod: method } },
+        "defaultsForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedDefaultRounding: ({ rounding }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, paymentRounding: rounding } },
+        "defaultsForm",
+        wsId,
+        "discrete",
+      ),
+    ChangedDefaultNote: ({ value }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, defaultNote: value } },
+        "defaultsForm",
+        wsId,
+        "text",
+      ),
+    ToggledDefaultAutoSendPtd: ({ checked }) =>
+      editSettingsForm(
+        { ...model, defaultsForm: { ...model.defaultsForm, paymentTaxDocumentAutoSend: checked } },
+        "defaultsForm",
+        wsId,
+        "discrete",
+      ),
     EditedEmailText: ({ purpose, language, patch }) => {
       const localized = model.emailTexts[purpose];
-      return {
-        model: {
+      const form: AutosaveFormKey = purpose === "reminder" ? "remindersForm" : "defaultsForm";
+      return editSettingsForm(
+        {
           ...model,
           emailTexts: {
             ...model.emailTexts,
@@ -2053,7 +2158,10 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
             },
           },
         },
-      };
+        form,
+        wsId,
+        "text",
+      );
     },
     ClickedSaveDefaults: () => {
       if (wsId === undefined || isAwaitingRevision(model, "workspace")) return { model };
@@ -2087,12 +2195,20 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
 
 const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
-    ToggledRemindersEnabled: ({ checked }) => ({
-      model: { ...model, remindersForm: { ...model.remindersForm, enabled: checked } },
-    }),
-    ToggledRemindersProformas: ({ checked }) => ({
-      model: { ...model, remindersForm: { ...model.remindersForm, proformas: checked } },
-    }),
+    ToggledRemindersEnabled: ({ checked }) =>
+      editSettingsForm(
+        { ...model, remindersForm: { ...model.remindersForm, enabled: checked } },
+        "remindersForm",
+        wsId,
+        "discrete",
+      ),
+    ToggledRemindersProformas: ({ checked }) =>
+      editSettingsForm(
+        { ...model, remindersForm: { ...model.remindersForm, proformas: checked } },
+        "remindersForm",
+        wsId,
+        "discrete",
+      ),
     ChangedNewReminderOffset: ({ value }) => ({
       model: { ...model, remindersForm: { ...model.remindersForm, newOffset: value } },
     }),
@@ -2104,28 +2220,36 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
         return { model: { ...model, remindersForm: { ...model.remindersForm, newOffset: "" } } };
       }
       const next = [...model.remindersForm.offsetsDays, day].sort((a, b) => a - b);
-      return {
-        model: {
-          ...model,
-          remindersForm: { ...model.remindersForm, offsetsDays: next, newOffset: "" },
-        },
-      };
+      return editSettingsForm(
+        { ...model, remindersForm: { ...model.remindersForm, offsetsDays: next, newOffset: "" } },
+        "remindersForm",
+        wsId,
+        "discrete",
+      );
     },
-    ClickedRemoveReminderOffset: ({ day }) => ({
-      model: {
-        ...model,
-        remindersForm: {
-          ...model.remindersForm,
-          offsetsDays: Arr.filter(model.remindersForm.offsetsDays, (d) => d !== day),
+    ClickedRemoveReminderOffset: ({ day }) =>
+      editSettingsForm(
+        {
+          ...model,
+          remindersForm: {
+            ...model.remindersForm,
+            offsetsDays: Arr.filter(model.remindersForm.offsetsDays, (d) => d !== day),
+          },
         },
-      },
-    }),
-    ToggledRemindersAutoSendPtd: ({ checked }) => ({
-      model: {
-        ...model,
-        remindersForm: { ...model.remindersForm, paymentTaxDocumentAutoSend: checked },
-      },
-    }),
+        "remindersForm",
+        wsId,
+        "discrete",
+      ),
+    ToggledRemindersAutoSendPtd: ({ checked }) =>
+      editSettingsForm(
+        {
+          ...model,
+          remindersForm: { ...model.remindersForm, paymentTaxDocumentAutoSend: checked },
+        },
+        "remindersForm",
+        wsId,
+        "discrete",
+      ),
     ClickedSaveReminders: () => {
       if (wsId === undefined || isAwaitingRevision(model, "workspace")) return { model };
       const f = model.remindersForm;
@@ -2578,8 +2702,407 @@ const dispatch = (
     ...TaxProfileSection.handlers(model, ctx, wsId),
     ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
+    ...settingsAutosaveHandlers(model, wsId),
   } satisfies UpdateHandlers);
 };
+
+const withFormAutosave = (model: Model, form: AutosaveFormKey, autosave: AutosaveModel): Model => ({
+  ...model,
+  [form]: { ...model[form], autosave },
+});
+
+const settingsAutosaveGate = (model: Model, form: AutosaveFormKey) => {
+  if (form === "entityForm") {
+    const f = model.entityForm;
+    return autosaveGate({
+      valid:
+        !isAwaitingRevision(model, "workspace") &&
+        Str.trim(f.name) !== "" &&
+        Str.trim(f.street) !== "" &&
+        Str.trim(f.city) !== "" &&
+        Str.trim(f.postalCode) !== "",
+      pending: [],
+      target: { _tag: "Kinds", kinds: [] },
+    });
+  }
+  if (form === "brandingForm") {
+    const f = model.brandingForm;
+    const validAccent = Theme.isHex(Str.trim(f.accentColor));
+    const validSeed = f.themeChoice !== "seed" || Theme.isHex(Str.trim(f.themeSeed));
+    return autosaveGate({
+      valid: !isAwaitingRevision(model, "branding") && validAccent && validSeed,
+      pending: model.pending,
+      target: { _tag: "Kinds", kinds: ["branding.updateBranding"] },
+    });
+  }
+  return autosaveGate({
+    valid: model.workspace._tag === "Loaded" && !isAwaitingRevision(model, "workspace"),
+    pending: model.pending,
+    target: { _tag: "Kinds", kinds: ["workspace.updateSettings"] },
+  });
+};
+
+const decodeWorkspaceAutosave = (
+  form: AutosaveFormKey,
+  seq: number,
+  parsed: Option.Option<WorkspaceDetail>,
+): Message =>
+  Option.match(parsed, {
+    onSome: (data) => Message.SettingsAutosaveConfirmedWorkspace({ form, seq, data }),
+    onNone: () =>
+      Message.SettingsAutosaveSettled({
+        form,
+        seq,
+        outcome: autosaveFailure(failureFromUnknown(new Error("Invalid workspace response"))),
+      }),
+  });
+
+const autosaveEntityCommand = (
+  model: Model,
+  wsId: WorkspaceId,
+  seq: number,
+): PageCommand<Message> => {
+  const f = model.entityForm;
+  return cmd(
+    Message,
+    "Settings.AutosaveEntity",
+    request(
+      (c) =>
+        c.workspace.updateIssuingEntity({
+          params: { workspaceId: wsId },
+          headers: Api.ifMatchHeaders(workspaceRevision(model)),
+          payload: IssuingEntityPatch.make({
+            name: Str.trim(f.name),
+            ico: Str.trim(f.ico) || null,
+            dic: Str.trim(f.dic) || null,
+            legalForm: Str.trim(f.legalForm) || null,
+            registerEntry: Str.trim(f.registerEntry) || null,
+            address: {
+              street: Str.trim(f.street),
+              city: Str.trim(f.city),
+              postalCode: Str.trim(f.postalCode),
+              country: Str.trim(f.country) || "CZ",
+            },
+            email: Str.trim(f.email) || null,
+            phone: Str.trim(f.phone) || null,
+            web: Str.trim(f.web) || null,
+          }),
+        }),
+      (raw) => decodeWorkspaceAutosave("entityForm", seq, parseWorkspaceDetail(raw)),
+      (failure): Message =>
+        Message.SettingsAutosaveSettled({
+          form: "entityForm",
+          seq,
+          outcome: autosaveFailure(failure),
+        }),
+    ),
+  );
+};
+
+const brandingThemeFromForm = (f: Model["brandingForm"]): ThemeSource | null => {
+  if (f.themeChoice === "") return null;
+  if (f.themeChoice === "seed") {
+    const seed = Str.trim(f.themeSeed);
+    return Theme.isHex(seed) ? { _tag: "Seed", seed } : null;
+  }
+  return Schema.is(ThemePresetId)(f.themeChoice) ? { _tag: "Preset", id: f.themeChoice } : null;
+};
+
+const autosaveBrandingCommand = (
+  model: Model,
+  wsId: WorkspaceId,
+  seq: number,
+): PageCommand<Message> => {
+  const f = model.brandingForm;
+  return cmd(
+    Message,
+    "Settings.AutosaveBranding",
+    queuedWrite(
+      "branding.updateBranding",
+      {
+        workspaceId: wsId,
+        expectedRevision: Remote.dataOf(model.branding)?.revision ?? 1,
+        payload: {
+          pdfTemplate: f.pdfTemplate,
+          accentColor: Str.trim(f.accentColor),
+          footerText: Str.trim(f.footerText) || null,
+          theme: brandingThemeFromForm(f),
+        },
+      },
+      autosaveHandlers({
+        confirmed: (data): Message => Message.SettingsAutosaveConfirmedBranding({ seq, data }),
+        settled: (outcome): Message =>
+          Message.SettingsAutosaveSettled({ form: "brandingForm", seq, outcome }),
+      }),
+    ),
+  );
+};
+
+const workspaceSettingsPatchFor = (
+  model: Model,
+  form: "defaultsForm" | "remindersForm",
+): WorkspaceSettingsPatch =>
+  form === "defaultsForm"
+    ? {
+        emailTexts: { document: model.emailTexts.document ?? {} },
+        defaults: {
+          currency: model.defaultsForm.currency,
+          language: model.defaultsForm.language,
+          dueDays: Math.max(
+            0,
+            Math.min(365, Number.parseInt(model.defaultsForm.dueDays, 10) || 14),
+          ),
+          paymentMethod: model.defaultsForm.paymentMethod,
+          paymentRounding: model.defaultsForm.paymentRounding,
+          defaultNote: Str.trim(model.defaultsForm.defaultNote) || null,
+          ...autoSendChange(model, model.defaultsForm.paymentTaxDocumentAutoSend),
+        },
+      }
+    : {
+        emailTexts: { reminder: model.emailTexts.reminder ?? {} },
+        reminderPolicy: {
+          enabled: model.remindersForm.enabled,
+          proformas: model.remindersForm.proformas,
+          offsetsDays: model.remindersForm.offsetsDays,
+        },
+        defaults: autoSendChange(model, model.remindersForm.paymentTaxDocumentAutoSend),
+      };
+
+const buildSettingsAutosaveCommand = (
+  model: Model,
+  form: AutosaveFormKey,
+  wsId: WorkspaceId,
+  seq: number,
+): PageCommand<Message> => {
+  if (form === "entityForm") return autosaveEntityCommand(model, wsId, seq);
+  if (form === "brandingForm") return autosaveBrandingCommand(model, wsId, seq);
+  return cmd(
+    Message,
+    `Settings.Autosave.${form}`,
+    queuedWrite(
+      "workspace.updateSettings",
+      {
+        workspaceId: wsId,
+        expectedRevision: workspaceRevision(model),
+        payload: workspaceSettingsPatchFor(model, form),
+      },
+      autosaveHandlers({
+        confirmed: (raw) => decodeWorkspaceAutosave(form, seq, parseWorkspaceDetail(raw)),
+        settled: (outcome): Message => Message.SettingsAutosaveSettled({ form, seq, outcome }),
+      }),
+    ),
+  );
+};
+
+const settingsAutosaveRun = (model: Model, form: AutosaveFormKey, wsId: WorkspaceId) => ({
+  timer: `SettingsAutosave.${form}`,
+  due: (seq: number): Message => Message.SettingsAutosaveDue({ form, seq }),
+  write: (seq: number): PageCommand<Message> =>
+    buildSettingsAutosaveCommand(model, form, wsId, seq),
+});
+
+const editSettingsForm = (
+  model: Model,
+  form: AutosaveFormKey,
+  wsId: WorkspaceId | undefined,
+  input: AutosaveInput,
+): PageReturn<Model, Message> => {
+  if (wsId === undefined) return { model };
+  const step = Autosave.edit(model[form].autosave, input);
+  const next = withFormAutosave(model, form, step.state);
+  return {
+    model: next,
+    commands: autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)),
+  };
+};
+
+const applySettingsAutosaveStep = (
+  model: Model,
+  form: AutosaveFormKey,
+  wsId: WorkspaceId,
+  step: {
+    readonly state: AutosaveModel;
+    readonly directive: Parameters<typeof autosaveCommands>[0];
+  },
+): PageReturn<Model, Message> => {
+  const next = withFormAutosave(model, form, step.state);
+  return {
+    model: next,
+    commands: autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)),
+  };
+};
+
+const resetReloadedWorkspaceForm = (
+  model: Model,
+  form: Exclude<AutosaveFormKey, "brandingForm">,
+  data: WorkspaceDetail,
+): Model => {
+  const reconciled = reconcileWorkspaceForms(model, data);
+  const synced = syncFormsFromWorkspace(model, data);
+  const emailTexts =
+    form === "defaultsForm"
+      ? { ...reconciled.emailTexts, document: synced.emailTexts.document }
+      : form === "remindersForm"
+        ? { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder }
+        : reconciled.emailTexts;
+  return { ...reconciled, [form]: synced[form], emailTexts };
+};
+
+const reloadSettingsAutosave = (
+  model: Model,
+  form: AutosaveFormKey,
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const next: Model = {
+    ...withFormAutosave(model, form, Autosave.reloaded(model[form].autosave)),
+    autosaveReloading: form,
+  };
+  if (form === "brandingForm") {
+    const branding = Remote.load(next.branding);
+    return {
+      model: { ...next, branding },
+      commands: [cmdLoadBranding(wsId, Remote.seqOf(branding))],
+    };
+  }
+  const workspace = Remote.load(next.workspace);
+  return {
+    model: { ...next, workspace },
+    commands: [cmdLoadWorkspace(wsId, Remote.seqOf(workspace))],
+  };
+};
+
+const withRereadPending = (
+  result: PageReturn<Model, Message>,
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const reread = rereadPending(result.model, wsId);
+  return {
+    model: reread.model,
+    commands: [...(result.commands ?? []), ...(reread.commands ?? [])],
+  };
+};
+
+const handleConfirmedWorkspaceAutosave = (
+  model: Model,
+  form: AutosaveFormKey,
+  seq: number,
+  data: WorkspaceDetail,
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const autoSend = data.defaults.paymentTaxDocumentAutoSend;
+  const withWs: Model = {
+    ...model,
+    workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
+    defaultsForm:
+      form === "remindersForm"
+        ? { ...model.defaultsForm, paymentTaxDocumentAutoSend: autoSend }
+        : model.defaultsForm,
+    remindersForm:
+      form === "defaultsForm"
+        ? { ...model.remindersForm, paymentTaxDocumentAutoSend: autoSend }
+        : model.remindersForm,
+  };
+  return withRereadPending(
+    applySettingsAutosaveStep(
+      withWs,
+      form,
+      wsId,
+      Autosave.settle(
+        withWs[form].autosave,
+        seq,
+        { _tag: "Confirmed" },
+        settingsAutosaveGate(withWs, form),
+      ),
+    ),
+    wsId,
+  );
+};
+
+const handleConfirmedBrandingAutosave = (
+  model: Model,
+  seq: number,
+  data: Extract<Message, { _tag: "GotBranding" }>["data"],
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const withBr: Model = {
+    ...model,
+    branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
+  };
+  return withRereadPending(
+    applySettingsAutosaveStep(
+      withBr,
+      "brandingForm",
+      wsId,
+      Autosave.settle(
+        withBr.brandingForm.autosave,
+        seq,
+        { _tag: "Confirmed" },
+        settingsAutosaveGate(withBr, "brandingForm"),
+      ),
+    ),
+    wsId,
+  );
+};
+
+const handleSettledSettingsAutosave = (
+  model: Model,
+  form: AutosaveFormKey,
+  seq: number,
+  outcome: Extract<Message, { _tag: "SettingsAutosaveSettled" }>["outcome"],
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> =>
+  withRereadPending(
+    applySettingsAutosaveStep(
+      model,
+      form,
+      wsId,
+      Autosave.settle(model[form].autosave, seq, outcome, settingsAutosaveGate(model, form)),
+    ),
+    wsId,
+  );
+
+const settingsAutosaveHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
+  ({
+    SettingsAutosaveDue: ({ form, seq }) =>
+      wsId === undefined
+        ? { model }
+        : applySettingsAutosaveStep(
+            model,
+            form,
+            wsId,
+            Autosave.due(model[form].autosave, seq, settingsAutosaveGate(model, form)),
+          ),
+    BlurredSettingsForm: ({ form }) =>
+      wsId === undefined
+        ? { model }
+        : applySettingsAutosaveStep(
+            model,
+            form,
+            wsId,
+            Autosave.flush(model[form].autosave, settingsAutosaveGate(model, form)),
+          ),
+    SettingsAutosaveConfirmedWorkspace: ({ form, seq, data }) =>
+      wsId === undefined
+        ? { model }
+        : handleConfirmedWorkspaceAutosave(model, form, seq, data, wsId),
+    SettingsAutosaveConfirmedBranding: ({ seq, data }) =>
+      wsId === undefined ? { model } : handleConfirmedBrandingAutosave(model, seq, data, wsId),
+    SettingsAutosaveSettled: ({ form, seq, outcome }) =>
+      wsId === undefined
+        ? { model }
+        : handleSettledSettingsAutosave(model, form, seq, outcome, wsId),
+    ClickedRetrySettingsAutosave: ({ form }) =>
+      wsId === undefined
+        ? { model }
+        : applySettingsAutosaveStep(
+            model,
+            form,
+            wsId,
+            Autosave.retry(model[form].autosave, settingsAutosaveGate(model, form)),
+          ),
+    ClickedReloadSettingsAutosave: ({ form }) =>
+      wsId === undefined ? { model } : reloadSettingsAutosave(model, form, wsId),
+  }) satisfies Partial<UpdateHandlers>;
 
 const dispatchImport = (
   model: Model,

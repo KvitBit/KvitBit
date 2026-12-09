@@ -1,6 +1,7 @@
 import {
   type ContactId,
   type DocumentId,
+  type DocumentView,
   type FxRateView,
   IsoDate,
 } from "@kvitbit/domain/contract";
@@ -96,37 +97,6 @@ const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
   "note",
 ];
 
-export function recordNewDraftTouchedFields({
-  touched,
-  prev,
-  next,
-}: {
-  readonly touched: Set<NewDraftDefaultField>;
-  readonly prev: EditorDraft | null;
-  readonly next: EditorDraft | null;
-}): void {
-  if (prev === null || next === null) return;
-  if (prev.contactId !== next.contactId) {
-    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
-    touched.delete("currency");
-    touched.delete("bankAccountId");
-    touched.delete("seriesId");
-    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
-    return;
-  }
-  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
-    if (prev[field] === next[field]) continue;
-    if (
-      field === "bankAccountId" &&
-      next.bankAccountId === null &&
-      prev.currency !== next.currency
-    ) {
-      continue;
-    }
-    touched.add(field);
-  }
-}
-
 export function useEditorDraft({
   props,
   references,
@@ -141,12 +111,14 @@ export function useEditorDraft({
     initialNewDraft(props, references),
   );
   const touchedFields = useRef<Set<NewDraftDefaultField>>(new Set());
+  const [userEditVersion, setUserEditVersion] = useState(0);
   const setDraft = useCallback<SetEditorDraft>((update) => {
     setRawDraft((prev) => {
       const next = Predicate.isFunction(update) ? update(prev) : update;
       recordNewDraftTouchedFields({ touched: touchedFields.current, prev, next });
       return next;
     });
+    if (update !== null) setUserEditVersion((v) => v + 1);
   }, []);
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
@@ -191,10 +163,42 @@ export function useEditorDraft({
     setDraft,
     setRawDraft,
     touchedFields,
+    userEditVersion,
     templateLoadFailure,
     setTemplateLoadFailure,
     reloadTemplate,
   };
+}
+
+export function recordNewDraftTouchedFields({
+  touched,
+  prev,
+  next,
+}: {
+  readonly touched: Set<NewDraftDefaultField>;
+  readonly prev: EditorDraft | null;
+  readonly next: EditorDraft | null;
+}): void {
+  if (prev === null || next === null) return;
+  if (prev.contactId !== next.contactId) {
+    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
+    touched.delete("currency");
+    touched.delete("bankAccountId");
+    touched.delete("seriesId");
+    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
+    return;
+  }
+  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
+    if (prev[field] === next[field]) continue;
+    if (
+      field === "bankAccountId" &&
+      next.bankAccountId === null &&
+      prev.currency !== next.currency
+    ) {
+      continue;
+    }
+    touched.add(field);
+  }
 }
 
 export function useEditorControls() {
@@ -203,6 +207,8 @@ export function useEditorControls() {
     readonly id: DocumentId;
     readonly revision: number;
   } | null>(null);
+  const savedDoc = useRef<DocumentView | null>(null);
+  const reloadingFrom = useRef<DocumentView | null>(null);
   const submitting = useRef(false);
   const [cnbFx, setCnbFx] = useState<FxRateView | null>(null);
   const [fxLoading, setFxLoading] = useState(false);
@@ -220,6 +226,8 @@ export function useEditorControls() {
 
   return {
     savedDraft,
+    savedDoc,
+    reloadingFrom,
     submitting,
     cnbFx,
     setCnbFx,
@@ -254,7 +262,7 @@ export function useInitializeEditor({
   draft,
   setDraft,
   touchedFields,
-  controls: { savedDraft, setContactPickerOpen },
+  controls: { savedDraft, reloadingFrom, setContactPickerOpen },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
@@ -284,13 +292,21 @@ export function useInitializeEditor({
       return;
     }
     if (draft !== null) return;
-    initializeExistingDraft({ props, references, savedDraft, setDraft, setContactPickerOpen });
+    initializeExistingDraft({
+      props,
+      references,
+      savedDraft,
+      reloadingFrom,
+      setDraft,
+      setContactPickerOpen,
+    });
   }, [
     readyToInit,
     draft,
     props,
     references,
     savedDraft,
+    reloadingFrom,
     setDraft,
     touchedFields,
     setContactPickerOpen,
@@ -336,12 +352,14 @@ function initializeExistingDraft({
   props,
   references,
   savedDraft,
+  reloadingFrom,
   setDraft,
   setContactPickerOpen,
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly savedDraft: EditorControls["savedDraft"];
+  readonly reloadingFrom: EditorControls["reloadingFrom"];
   readonly setDraft: SetEditorDraft;
   readonly setContactPickerOpen: EditorControls["setContactPickerOpen"];
 }) {
@@ -354,6 +372,15 @@ function initializeExistingDraft({
     templateContactArchived,
     sourceDocRemote,
   } = references;
+  const reloadingFromDoc = reloadingFrom.current;
+  if (
+    reloadingFromDoc !== null &&
+    sourceDocRemote.state._tag === "Ready" &&
+    sourceDocRemote.state.value === reloadingFromDoc
+  ) {
+    return;
+  }
+  reloadingFrom.current = null;
   if (originalDoc !== null) {
     const initial = draftFromDocument(originalDoc, {
       workspaceDefaults,

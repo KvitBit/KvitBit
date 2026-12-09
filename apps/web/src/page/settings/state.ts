@@ -34,6 +34,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
+import { AutosaveModel, AutosaveOutcome } from "../../app/autosave";
 import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
 import { PendingEdit } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -66,6 +67,14 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
 
 // --- Form Sub-Schemas ---------------------------------------------------------------------------
 
+export const AutosaveFormKey = Schema.Literals([
+  "entityForm",
+  "brandingForm",
+  "defaultsForm",
+  "remindersForm",
+]);
+export type AutosaveFormKey = typeof AutosaveFormKey.Type;
+
 const EntityForm = Schema.Struct({
   name: Schema.String,
   ico: Schema.String,
@@ -82,6 +91,7 @@ const EntityForm = Schema.Struct({
   slug: Schema.String,
   lookingUpAres: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const TaxRegimeForm = Schema.Struct({
@@ -113,6 +123,7 @@ const BrandingForm = Schema.Struct({
   saving: Schema.Boolean,
   uploading: Schema.NullOr(Schema.Literals(["logo", "stamp"])),
   previewingPdf: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 export const BRANDING_IMAGE_KINDS = ["logo", "stamp"] as const;
@@ -149,6 +160,7 @@ const DefaultsForm = Schema.Struct({
   defaultNote: Schema.String,
   paymentTaxDocumentAutoSend: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const RemindersForm = Schema.Struct({
@@ -158,6 +170,7 @@ const RemindersForm = Schema.Struct({
   newOffset: Schema.String,
   paymentTaxDocumentAutoSend: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const WorkspaceSubmission = Schema.Union([
@@ -242,9 +255,11 @@ export const Model = Schema.Struct({
     detail: Remote.remoteSchema(AddressBookView),
     draft: AddressBookDraft,
     busy: Schema.Boolean,
+    dirty: Schema.Boolean,
     confirming: Schema.Boolean,
     failure: Schema.NullOr(Failure),
     createKey: Schema.NullOr(Schema.String),
+    autosave: AutosaveModel,
   }),
   taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
@@ -275,6 +290,8 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** The latest outbox read; a `GotPending` for an older read is dropped. */
   pendingSeq: Schema.Int,
+  /** Set by `ClickedReloadSettingsAutosave` so the reload replaces the stale draft. */
+  autosaveReloading: Schema.NullOr(AutosaveFormKey),
 });
 export type Model = typeof Model.Type;
 
@@ -345,11 +362,19 @@ export const Message = UiSchema.TaggedEnum({
   ChangeAddressBookKind: { kind: AddressBookKind },
   ClearAddressBookCredentials: { clear: Schema.Boolean },
   SaveAddressBook: {},
-  SavedAddressBook: { book: AddressBookView },
+  SavedAddressBook: { book: AddressBookView, seq: Schema.optional(Schema.Int) },
   ConfirmRemoveAddressBook: { confirming: Schema.Boolean },
   RemoveAddressBook: {},
   RemovedAddressBook: { bookId: Schema.String },
-  FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+  FailedAddressBookMutation: {
+    failure: Failure,
+    createKey: Schema.NullOr(Schema.String),
+    seq: Schema.optional(Schema.Int),
+    bookId: Schema.optional(Schema.String),
+  },
+  AddressBookAutosaveDue: { seq: Schema.Int },
+  RetryAddressBookAutosave: {},
+  ReloadAddressBookAutosave: {},
 
   OpenedSection: { section: RouteCases.Settings.fields.section },
 
@@ -591,6 +616,23 @@ export const Message = UiSchema.TaggedEnum({
   ClickedConfirmDeleteWebhook: {},
   DeletedWebhook: { id: WebhookId },
   FailedWebhookAction: { failure: Failure },
+
+  // Autosave
+  SettingsAutosaveDue: { form: AutosaveFormKey, seq: Schema.Int },
+  BlurredSettingsForm: { form: AutosaveFormKey },
+  SettingsAutosaveConfirmedWorkspace: {
+    form: AutosaveFormKey,
+    seq: Schema.Int,
+    data: WorkspaceDetail,
+  },
+  SettingsAutosaveConfirmedBranding: { seq: Schema.Int, data: BrandingView },
+  SettingsAutosaveSettled: {
+    form: AutosaveFormKey,
+    seq: Schema.Int,
+    outcome: AutosaveOutcome,
+  },
+  ClickedRetrySettingsAutosave: { form: AutosaveFormKey },
+  ClickedReloadSettingsAutosave: { form: AutosaveFormKey },
 
   // Shared
   FailedAction: {

@@ -10,7 +10,7 @@ import { idempotencyHeaders, ifMatchHeaders, uuidV7 } from "@kvitbit/ui-port/api
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
@@ -31,7 +31,9 @@ import {
   filterTemplates,
   occurrenceAt,
   previewOccurrences,
+  type ScheduleFormState,
   scheduleStateOf,
+  templateFormFromView,
 } from "./model";
 
 mock.module("expo-router", () => ({
@@ -46,6 +48,9 @@ mock.module("expo-router", () => ({
 
 const { TemplatesListScreen } = await import("./templates-list-screen");
 const { TemplateDetailScreen } = await import("./template-detail-screen");
+const { TemplateActionsProbe } = await import("./template-actions.test-probe");
+
+import type { useTemplateActions } from "./template-actions";
 
 const WS_ID = WorkspaceId.make("01937c7a-0000-7000-8000-000000000001");
 const TPL_1 = TemplateId.make("01937c7a-0000-7000-8000-000000000401");
@@ -378,5 +383,130 @@ describe("templates screens and API integration", () => {
 
     const key = await Effect.runPromise(uuidV7);
     expect(idempotencyHeaders(key)["idempotency-key"]).toBe(key);
+  });
+
+  test("trailing body and schedule autosave edits use the updated revision in If-Match", async () => {
+    const loaded = decodeTemplate(activeTemplateWire);
+    if (loaded === null) throw new Error("Expected decoded template");
+    const bodyIfMatches: Array<string | null> = [];
+    const scheduleIfMatches: Array<string | null> = [];
+    let releaseBody: (() => void) | null = null;
+    let releaseSchedule: (() => void) | null = null;
+    let rev = 2;
+
+    const trailingServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/schedule")(path) && req.method === "PUT") {
+          scheduleIfMatches.push(req.headers.get("if-match"));
+          if (scheduleIfMatches.length === 1) {
+            const gate = Promise.withResolvers<void>();
+            releaseSchedule = gate.resolve;
+            await gate.promise;
+          }
+          rev += 1;
+          return Response.json({ ...activeTemplateWire, revision: rev });
+        }
+        if (req.method === "PUT") {
+          bodyIfMatches.push(req.headers.get("if-match"));
+          if (bodyIfMatches.length === 1) {
+            const gate = Promise.withResolvers<void>();
+            releaseBody = gate.resolve;
+            await gate.promise;
+          }
+          rev += 1;
+          return Response.json({ ...activeTemplateWire, revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    const formRef = { current: templateFormFromView(loaded) };
+    const initialSchedule = {
+      unit: "months",
+      count: "1",
+      startOn: "2026-11-01",
+      endOn: "",
+      issueAs: "invoice",
+      autoSend: true,
+    } satisfies ScheduleFormState;
+    const scheduleFormRef = { current: initialSchedule };
+    let actions: ReturnType<typeof useTemplateActions> | undefined;
+    const current = () => {
+      if (actions === undefined) throw new Error("actions not rendered");
+      return actions;
+    };
+
+    try {
+      await root.render(
+        <TestProviders overlay={recordedOverlay()}>
+          <SessionProvider origin={trailingServer.url.origin}>
+            <ApiProvider token="tok" origin={trailingServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <TemplateActionsProbe
+                  templateId={TPL_1}
+                  loaded={loaded}
+                  formRef={formRef}
+                  scheduleFormRef={scheduleFormRef}
+                  sink={(v) => {
+                    actions = v;
+                  }}
+                />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      // Body trailing edit
+      await act(() => {
+        formRef.current = { ...formRef.current, name: "Body Edit 1" };
+        current().templateAutosave.markDirty("text");
+        current().templateAutosave.flush();
+      });
+      await waitForRender({ check: () => releaseBody !== null, attempts: 50 });
+      await act(() => {
+        formRef.current = { ...formRef.current, name: "Body Edit 2" };
+        current().templateAutosave.markDirty("text");
+      });
+      await act(() => {
+        releaseBody?.();
+      });
+      await waitForRender({
+        check: () =>
+          bodyIfMatches.length === 2 && current().templateAutosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      expect(bodyIfMatches).toEqual(['"2"', '"3"']);
+
+      // Schedule trailing edit
+      await act(() => {
+        scheduleFormRef.current = { ...scheduleFormRef.current, count: "2" };
+        current().scheduleAutosave.markDirty("text");
+        current().scheduleAutosave.flush();
+      });
+      await waitForRender({ check: () => releaseSchedule !== null, attempts: 50 });
+      await act(() => {
+        scheduleFormRef.current = { ...scheduleFormRef.current, count: "3" };
+        current().scheduleAutosave.markDirty("text");
+      });
+      await act(() => {
+        releaseSchedule?.();
+      });
+      await waitForRender({
+        check: () =>
+          scheduleIfMatches.length === 2 &&
+          current().scheduleAutosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      expect(scheduleIfMatches).toEqual(['"4"', '"5"']);
+    } finally {
+      trailingServer.stop(true);
+    }
   });
 });

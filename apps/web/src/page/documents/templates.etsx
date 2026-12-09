@@ -20,6 +20,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
+import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -28,6 +29,14 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { type Client, Failure } from "../../app/api";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -649,6 +658,8 @@ export const Model = Schema.Struct({
   // UI state
   archiveDialogOpen: Schema.Boolean,
   busy: Schema.Boolean,
+  templateAutosave: AutosaveModel,
+  scheduleAutosave: AutosaveModel,
   pendingUse: Schema.NullOr(
     Schema.Struct({ templateId: TemplateId, key: Schema.NullOr(Schema.String) }),
   ),
@@ -680,6 +691,12 @@ export const Message = UiSchema.TaggedEnum({
   },
   RemovedLine: { key: Schema.String },
   SubmittedTemplate: {},
+  TemplateAutosaveDue: { seq: Schema.Int },
+  BlurredTemplateForm: {},
+  TemplateAutosaveConfirmed: { seq: Schema.Int, template: TemplateViewData },
+  TemplateAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryTemplateAutosave: {},
+  ClickedReloadTemplateAutosave: {},
   OpenedArchiveDialog: {},
   ClosedArchiveDialog: {},
   ConfirmedArchive: {},
@@ -690,6 +707,12 @@ export const Message = UiSchema.TaggedEnum({
   ChangedIssueAs: { value: Schema.String },
   ToggledAutoSend: { checked: Schema.Boolean },
   SubmittedSchedule: {},
+  ScheduleAutosaveDue: { seq: Schema.Int },
+  BlurredScheduleForm: {},
+  ScheduleAutosaveConfirmed: { seq: Schema.Int, template: TemplateViewData },
+  ScheduleAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryScheduleAutosave: {},
+  ClickedReloadScheduleAutosave: {},
   ClickedRemoveSchedule: {},
   ClickedResumeSchedule: { templateId: Schema.String },
   ClickedUseTemplate: { templateId: TemplateId },
@@ -843,6 +866,8 @@ const hydrateTemplateForm = (model: Model, tpl: TemplateViewData): Model => {
     endOn: tpl.schedule?.endOn ?? "",
     issueAs: tpl.schedule?.issueAs ?? tpl.input.kind,
     autoSend: tpl.schedule?.autoSend ?? false,
+    templateAutosave: Autosave.init(),
+    scheduleAutosave: Autosave.init(),
   };
 };
 
@@ -901,6 +926,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     autoSend: false,
     archiveDialogOpen: false,
     busy: false,
+    templateAutosave: Autosave.init(),
+    scheduleAutosave: Autosave.init(),
     pendingUse: null,
     formError: null,
   };
@@ -976,6 +1003,421 @@ const useTemplate = (
   ],
 });
 
+const buildSchedulePayload = (model: Model) => {
+  const count = Math.max(1, Number.parseInt(model.cadenceCount, 10) || 1);
+  const every =
+    model.cadenceUnit === "weeks"
+      ? ({ weeks: count } as const)
+      : model.cadenceUnit === "years"
+        ? ({ years: count } as const)
+        : ({ months: count } as const);
+  const startOn = isIsoDateString(model.startOn) ? model.startOn : todayPrague();
+  const endOn = isIsoDateString(model.endOn) ? model.endOn : undefined;
+  const schedule = { every, startOn, issueAs: model.issueAs, autoSend: model.autoSend };
+  return endOn === undefined ? schedule : { ...schedule, endOn };
+};
+
+const replaceTemplateInData = (data: Model["data"], saved: TemplateViewData): Model["data"] => {
+  if (data._tag !== "Loaded") return data;
+  return {
+    ...data,
+    data: {
+      ...data.data,
+      activeTemplate: saved,
+      templates: Arr.map(data.data.templates, (tpl) => (tpl.id === saved.id ? saved : tpl)),
+    },
+  };
+};
+
+const canAutosaveTemplate = (
+  loaded: typeof TemplatesData.Type | undefined,
+): TemplateViewData | null => {
+  const existing = loaded?.activeTemplate ?? null;
+  if (existing === null) return null;
+  return existing.schedule !== null && existing.schedule.paused === false ? null : existing;
+};
+
+const canAutosaveSchedule = (
+  loaded: typeof TemplatesData.Type | undefined,
+): TemplateViewData | null => {
+  const existing = loaded?.activeTemplate ?? null;
+  return existing !== null && existing.schedule !== null ? existing : null;
+};
+
+const templateGate = (model: Model) =>
+  autosaveGate({
+    valid: buildTemplateInput(model) !== null,
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const scheduleGate = () =>
+  autosaveGate({
+    valid: true,
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const templateAutosaveCommand = (
+  wsId: WorkspaceId,
+  existing: TemplateViewData,
+  model: Model,
+  seq: number,
+): PageCommand<Message> => {
+  const payload = buildTemplateInput(model);
+  return apiCommand(
+    Message,
+    "AutosaveTemplate",
+    (c) =>
+      payload === null
+        ? Effect.die("Invalid template input")
+        : c.templates.update({
+            params: { workspaceId: wsId, templateId: existing.id },
+            headers: ifMatch(existing.revision),
+            payload,
+          }),
+    (savedRaw): Message => {
+      const saved = readTemplate(savedRaw);
+      return saved !== undefined
+        ? Message.TemplateAutosaveConfirmed({ seq, template: saved })
+        : Message.TemplateAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
+    },
+    (failure): Message =>
+      Message.TemplateAutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+  );
+};
+
+const scheduleAutosaveCommand = (
+  wsId: WorkspaceId,
+  existing: TemplateViewData,
+  model: Model,
+  seq: number,
+): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "AutosaveSchedule",
+    (c) =>
+      c.templates.setSchedule({
+        params: { workspaceId: wsId, templateId: existing.id },
+        headers: ifMatch(existing.revision),
+        payload: buildSchedulePayload(model),
+      }),
+    (savedRaw): Message => {
+      const saved = readTemplate(savedRaw);
+      return saved !== undefined
+        ? Message.ScheduleAutosaveConfirmed({ seq, template: saved })
+        : Message.ScheduleAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } });
+    },
+    (failure): Message =>
+      Message.ScheduleAutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+  );
+
+const templateAutosaveRun = (wsId: WorkspaceId, existing: TemplateViewData, model: Model) => ({
+  timer: "TemplateAutosaveDebounce",
+  due: (seq: number): Message => Message.TemplateAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => templateAutosaveCommand(wsId, existing, model, seq),
+});
+
+const scheduleAutosaveRun = (wsId: WorkspaceId, existing: TemplateViewData, model: Model) => ({
+  timer: "ScheduleAutosaveDebounce",
+  due: (seq: number): Message => Message.ScheduleAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => scheduleAutosaveCommand(wsId, existing, model, seq),
+});
+
+const applyTemplateAutosaveStep = (
+  model: Model,
+  wsId: WorkspaceId,
+  existing: TemplateViewData,
+  step: {
+    readonly state: AutosaveModel;
+    readonly directive: Parameters<typeof autosaveCommands>[0];
+  },
+): PageReturn<Model, Message> => {
+  const next: Model = { ...model, templateAutosave: step.state };
+  return {
+    model: next,
+    commands: autosaveCommands(step.directive, templateAutosaveRun(wsId, existing, next)),
+  };
+};
+
+const applyScheduleAutosaveStep = (
+  model: Model,
+  wsId: WorkspaceId,
+  existing: TemplateViewData,
+  step: {
+    readonly state: AutosaveModel;
+    readonly directive: Parameters<typeof autosaveCommands>[0];
+  },
+): PageReturn<Model, Message> => {
+  const next: Model = { ...model, scheduleAutosave: step.state };
+  return {
+    model: next,
+    commands: autosaveCommands(step.directive, scheduleAutosaveRun(wsId, existing, next)),
+  };
+};
+
+const scheduleTemplateEdit = (
+  model: Model,
+  ws: PageContext["workspace"],
+  loaded: typeof TemplatesData.Type | undefined,
+  input: AutosaveInput,
+): PageReturn<Model, Message> => {
+  const existing = canAutosaveTemplate(loaded);
+  if (ws === null || existing === null) return { model };
+  return applyTemplateAutosaveStep(
+    model,
+    ws.id,
+    existing,
+    Autosave.edit(model.templateAutosave, input),
+  );
+};
+
+const scheduleScheduleEdit = (
+  model: Model,
+  ws: PageContext["workspace"],
+  loaded: typeof TemplatesData.Type | undefined,
+  input: AutosaveInput,
+): PageReturn<Model, Message> => {
+  const existing = canAutosaveSchedule(loaded);
+  if (ws === null || existing === null) return { model };
+  return applyScheduleAutosaveStep(
+    model,
+    ws.id,
+    existing,
+    Autosave.edit(model.scheduleAutosave, input),
+  );
+};
+
+const templateAutosaveHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  route: Route,
+  loaded: typeof TemplatesData.Type | undefined,
+) =>
+  ({
+    TemplateAutosaveDue: ({ seq }) => {
+      const existing = canAutosaveTemplate(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyTemplateAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.due(model.templateAutosave, seq, templateGate(model)),
+      );
+    },
+    BlurredTemplateForm: () => {
+      const existing = canAutosaveTemplate(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyTemplateAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.flush(model.templateAutosave, templateGate(model)),
+      );
+    },
+    TemplateAutosaveConfirmed: ({ seq, template }) => {
+      const nextModel: Model = { ...model, data: replaceTemplateInData(model.data, template) };
+      if (ws === null) return { model: nextModel };
+      return applyTemplateAutosaveStep(
+        nextModel,
+        ws.id,
+        template,
+        Autosave.settle(
+          nextModel.templateAutosave,
+          seq,
+          { _tag: "Confirmed" },
+          templateGate(nextModel),
+        ),
+      );
+    },
+    TemplateAutosaveSettled: ({ seq, outcome }) => {
+      const existing = canAutosaveTemplate(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyTemplateAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.settle(model.templateAutosave, seq, outcome, templateGate(model)),
+      );
+    },
+    ClickedRetryTemplateAutosave: () => {
+      const existing = canAutosaveTemplate(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyTemplateAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.retry(model.templateAutosave, templateGate(model)),
+      );
+    },
+    ClickedReloadTemplateAutosave: () => onClickedRetry(ws, model, route),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const scheduleAutosaveHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  route: Route,
+  loaded: typeof TemplatesData.Type | undefined,
+) =>
+  ({
+    ScheduleAutosaveDue: ({ seq }) => {
+      const existing = canAutosaveSchedule(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyScheduleAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.due(model.scheduleAutosave, seq, scheduleGate()),
+      );
+    },
+    BlurredScheduleForm: () => {
+      const existing = canAutosaveSchedule(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyScheduleAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.flush(model.scheduleAutosave, scheduleGate()),
+      );
+    },
+    ScheduleAutosaveConfirmed: ({ seq, template }) => {
+      const nextModel: Model = { ...model, data: replaceTemplateInData(model.data, template) };
+      if (ws === null) return { model: nextModel };
+      return applyScheduleAutosaveStep(
+        nextModel,
+        ws.id,
+        template,
+        Autosave.settle(nextModel.scheduleAutosave, seq, { _tag: "Confirmed" }, scheduleGate()),
+      );
+    },
+    ScheduleAutosaveSettled: ({ seq, outcome }) => {
+      const existing = canAutosaveSchedule(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyScheduleAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.settle(model.scheduleAutosave, seq, outcome, scheduleGate()),
+      );
+    },
+    ClickedRetryScheduleAutosave: () => {
+      const existing = canAutosaveSchedule(loaded);
+      if (ws === null || existing === null) return { model };
+      return applyScheduleAutosaveStep(
+        model,
+        ws.id,
+        existing,
+        Autosave.retry(model.scheduleAutosave, scheduleGate()),
+      );
+    },
+    ClickedReloadScheduleAutosave: () => onClickedRetry(ws, model, route),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const templateFieldHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  loaded: typeof TemplatesData.Type | undefined,
+) =>
+  ({
+    ChangedName: ({ value }) =>
+      scheduleTemplateEdit({ ...model, name: value, formError: null }, ws, loaded, "text"),
+    ChangedKind: ({ value }) =>
+      scheduleTemplateEdit(
+        { ...model, kind: value === "proforma" ? "proforma" : "invoice" },
+        ws,
+        loaded,
+        "discrete",
+      ),
+    ChangedContact: ({ value }) =>
+      scheduleTemplateEdit({ ...model, contactId: value, formError: null }, ws, loaded, "discrete"),
+    ChangedCurrency: ({ value }) =>
+      scheduleTemplateEdit({ ...model, currency: value }, ws, loaded, "discrete"),
+    ChangedDueDays: ({ value }) =>
+      scheduleTemplateEdit({ ...model, dueDays: value }, ws, loaded, "text"),
+    ChangedPaymentMethod: ({ value }) =>
+      scheduleTemplateEdit(
+        {
+          ...model,
+          paymentMethod:
+            value === "cash" || value === "card" || value === "other" ? value : "bank_transfer",
+        },
+        ws,
+        loaded,
+        "discrete",
+      ),
+    ToggledPricesIncludeVat: ({ checked }) =>
+      scheduleTemplateEdit({ ...model, pricesIncludeVat: checked }, ws, loaded, "discrete"),
+    ChangedNote: ({ value }) => scheduleTemplateEdit({ ...model, note: value }, ws, loaded, "text"),
+    AddedLine: () =>
+      scheduleTemplateEdit(
+        {
+          ...model,
+          lines: [...model.lines, emptyLine(model.nextLineKey)],
+          nextLineKey: model.nextLineKey + 1,
+        },
+        ws,
+        loaded,
+        "discrete",
+      ),
+    UpdatedLine: ({ key, field, value }) =>
+      scheduleTemplateEdit(
+        {
+          ...model,
+          lines: Arr.map(model.lines, (l) => (l.key === key ? { ...l, [field]: value } : l)),
+        },
+        ws,
+        loaded,
+        field === "vat" ? "discrete" : "text",
+      ),
+    RemovedLine: ({ key }) =>
+      scheduleTemplateEdit(
+        {
+          ...model,
+          lines:
+            model.lines.length <= 1
+              ? [emptyLine(model.nextLineKey)]
+              : Arr.filter(model.lines, (l) => l.key !== key),
+          nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
+        },
+        ws,
+        loaded,
+        "discrete",
+      ),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const scheduleFieldHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  loaded: typeof TemplatesData.Type | undefined,
+) =>
+  ({
+    ChangedCadenceCount: ({ value }) =>
+      scheduleScheduleEdit({ ...model, cadenceCount: value }, ws, loaded, "text"),
+    ChangedCadenceUnit: ({ value }) =>
+      scheduleScheduleEdit(
+        {
+          ...model,
+          cadenceUnit: value === "weeks" || value === "years" ? value : "months",
+        },
+        ws,
+        loaded,
+        "discrete",
+      ),
+    ChangedStartOn: ({ value }) =>
+      scheduleScheduleEdit({ ...model, startOn: value }, ws, loaded, "text"),
+    ChangedEndOn: ({ value }) =>
+      scheduleScheduleEdit({ ...model, endOn: value }, ws, loaded, "text"),
+    ChangedIssueAs: ({ value }) =>
+      scheduleScheduleEdit(
+        { ...model, issueAs: value === "proforma" ? "proforma" : "invoice" },
+        ws,
+        loaded,
+        "discrete",
+      ),
+    ToggledAutoSend: ({ checked }) =>
+      scheduleScheduleEdit({ ...model, autoSend: checked }, ws, loaded, "discrete"),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
 const updateImpl = (
   model: Model,
   message: Message,
@@ -997,63 +1439,15 @@ const updateImpl = (
     }),
     ClickedRetryRuns: () => (ws === null ? { model } : reloadRuns(model, ws)),
     ClickedLoadMoreRuns: () => onClickedLoadMoreRuns(ws, model),
-    ChangedName: ({ value }) => ({ model: { ...model, name: value, formError: null } }),
-    ChangedKind: ({ value }) => ({
-      model: { ...model, kind: value === "proforma" ? "proforma" : "invoice" },
-    }),
-    ChangedContact: ({ value }) => ({ model: { ...model, contactId: value, formError: null } }),
-    ChangedCurrency: ({ value }) => ({ model: { ...model, currency: value } }),
-    ChangedDueDays: ({ value }) => ({ model: { ...model, dueDays: value } }),
-    ChangedPaymentMethod: ({ value }) => ({
-      model: {
-        ...model,
-        paymentMethod:
-          value === "cash" || value === "card" || value === "other" ? value : "bank_transfer",
-      },
-    }),
-    ToggledPricesIncludeVat: ({ checked }) => ({ model: { ...model, pricesIncludeVat: checked } }),
-    ChangedNote: ({ value }) => ({ model: { ...model, note: value } }),
-    AddedLine: () => ({
-      model: {
-        ...model,
-        lines: [...model.lines, emptyLine(model.nextLineKey)],
-        nextLineKey: model.nextLineKey + 1,
-      },
-    }),
-    UpdatedLine: ({ key, field, value }) => ({
-      model: {
-        ...model,
-        lines: Arr.map(model.lines, (l) => (l.key === key ? { ...l, [field]: value } : l)),
-      },
-    }),
-    RemovedLine: ({ key }) => ({
-      model: {
-        ...model,
-        lines:
-          model.lines.length <= 1
-            ? [emptyLine(model.nextLineKey)]
-            : Arr.filter(model.lines, (l) => l.key !== key),
-        nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
-      },
-    }),
+    ...templateFieldHandlers(model, ws, loaded),
     SubmittedTemplate: () => onSubmittedTemplate(ws, model, ctx, loaded, route),
+    ...templateAutosaveHandlers(model, ws, route, loaded),
     OpenedArchiveDialog: () => ({ model: { ...model, archiveDialogOpen: true } }),
     ClosedArchiveDialog: () => ({ model: { ...model, archiveDialogOpen: false } }),
     ConfirmedArchive: () => onConfirmedArchive(loaded, ws, model, ctx, route),
-    ChangedCadenceCount: ({ value }) => ({ model: { ...model, cadenceCount: value } }),
-    ChangedCadenceUnit: ({ value }) => ({
-      model: {
-        ...model,
-        cadenceUnit: value === "weeks" || value === "years" ? value : "months",
-      },
-    }),
-    ChangedStartOn: ({ value }) => ({ model: { ...model, startOn: value } }),
-    ChangedEndOn: ({ value }) => ({ model: { ...model, endOn: value } }),
-    ChangedIssueAs: ({ value }) => ({
-      model: { ...model, issueAs: value === "proforma" ? "proforma" : "invoice" },
-    }),
-    ToggledAutoSend: ({ checked }) => ({ model: { ...model, autoSend: checked } }),
+    ...scheduleFieldHandlers(model, ws, loaded),
     SubmittedSchedule: () => onSubmittedSchedule(loaded, ws, model, ctx),
+    ...scheduleAutosaveHandlers(model, ws, route, loaded),
     ClickedRemoveSchedule: () => onClickedRemoveSchedule(loaded, ws, model, ctx),
     ClickedResumeSchedule: (reply) => onClickedResumeSchedule(ws, model, ctx, reply),
     ClickedUseTemplate: (reply) => onClickedUseTemplate(ws, model, reply),
@@ -1193,29 +1587,19 @@ const onSubmittedSchedule = (
 ) => {
   const existing = loaded?.activeTemplate ?? null;
   if (ws === null || existing === null || model.busy) return { model };
-  const count = Math.max(1, Number.parseInt(model.cadenceCount, 10) || 1);
-  const every =
-    model.cadenceUnit === "weeks"
-      ? ({ weeks: count } as const)
-      : model.cadenceUnit === "years"
-        ? ({ years: count } as const)
-        : ({ months: count } as const);
-  const startOn = isIsoDateString(model.startOn) ? model.startOn : todayPrague();
-  const endOn = isIsoDateString(model.endOn) ? model.endOn : undefined;
+  const payload = buildSchedulePayload(model);
   return {
     model: { ...model, busy: true, formError: null },
     commands: [
       apiCommand(
         Message,
         "SaveSchedule",
-        (client) => {
-          const schedule = { every, startOn, issueAs: model.issueAs, autoSend: model.autoSend };
-          return client.templates.setSchedule({
+        (client) =>
+          client.templates.setSchedule({
             params: { workspaceId: ws.id, templateId: existing.id },
             headers: ifMatch(existing.revision),
-            payload: endOn === undefined ? schedule : { ...schedule, endOn },
-          });
-        },
+            payload,
+          }),
         (): Message =>
           Message.MutationSucceeded({
             toast: txt(ctx.locale, "toastScheduleSaved"),
@@ -1723,6 +2107,135 @@ const renderTemplateUseError = (
         />,
       ];
 
+const templateFormMode = (
+  loaded: typeof TemplatesData.Type | undefined,
+  model: Model,
+  isNew: boolean,
+) => {
+  if (isNew) return { hasActiveSchedule: false, autosaves: false };
+  const existingId = model.route._tag === "Template" ? model.route.id : null;
+  const existing =
+    loaded === undefined || existingId === null
+      ? null
+      : Option.getOrNull(Arr.findFirst(loaded.templates, (tpl) => tpl.id === existingId));
+  const hasActiveSchedule = existing?.schedule !== null && existing?.schedule?.paused === false;
+  return { hasActiveSchedule, autosaves: !hasActiveSchedule };
+};
+
+const templateFormFooter = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  t: ReturnType<typeof translator>,
+  busy: boolean,
+  isNew: boolean,
+  hasActiveSchedule: boolean,
+) => (
+  <CardActions
+    start={
+      isNew ? undefined : (
+        <Button
+          label={txt(locale, "archiveTemplate")}
+          onClick={send(Message.OpenedArchiveDialog())}
+          variant="danger"
+        />
+      )
+    }
+  >
+    {(isNew || hasActiveSchedule) && (
+      <Button
+        label={isNew ? t.t("common.action.create") : t.t("common.action.saveChanges")}
+        onClick={send(Message.SubmittedTemplate())}
+        variant="primary"
+        busy={busy}
+      />
+    )}
+  </CardActions>
+);
+
+const templateVatOptions = (
+  t: ReturnType<typeof translator>,
+): ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> => [
+  {
+    value: "standard",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
+  },
+  {
+    value: "reduced",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
+  },
+  {
+    value: "reverse_charge",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
+  },
+  {
+    value: "exempt_intra_eu_goods",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
+  },
+  {
+    value: "outside_scope",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
+  },
+];
+
+const templateLineRow = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }>,
+  line: Model["lines"][number],
+) => (
+  <div
+    key={line.key}
+    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+  >
+    <TextField
+      id={`tl-desc-${line.key}`}
+      label={txt(locale, "lineDesc")}
+      value={line.description}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "description", value }))}
+    />
+    <TextField
+      id={`tl-qty-${line.key}`}
+      label={txt(locale, "lineQty")}
+      value={line.quantity}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "quantity", value }))}
+      mono={true}
+    />
+    <TextField
+      id={`tl-unit-${line.key}`}
+      label={txt(locale, "lineUnit")}
+      value={line.unit}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "unit", value }))}
+    />
+    <TextField
+      id={`tl-price-${line.key}`}
+      label={txt(locale, "linePrice")}
+      value={line.unitPrice}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "unitPrice", value }))}
+      mono={true}
+    />
+    <SelectField
+      id={`tl-vat-${line.key}`}
+      label={txt(locale, "lineVat")}
+      value={line.vat}
+      onChange={(value) =>
+        Arr.some(vatOptions, (option) => option.value === value)
+          ? send(Message.UpdatedLine({ key: line.key, field: "vat", value }))
+          : undefined
+      }
+      options={vatOptions}
+    />
+    <div class="flex items-center gap-1 pt-5.5">
+      <Button
+        label="×"
+        ariaLabel={txt(locale, "removeLine")}
+        onClick={send(Message.RemovedLine({ key: line.key }))}
+        variant="ghost"
+        small={true}
+      />
+    </div>
+  </div>
+);
+
 const renderTemplateForm = (
   send: Send<Message>,
   locale: PageContext["locale"],
@@ -1731,31 +2244,14 @@ const renderTemplateForm = (
   isNew: boolean,
 ) => {
   const t = translator(locale);
-  const vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> = [
-    {
-      value: "standard",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
-    },
-    {
-      value: "reduced",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
-    },
-    {
-      value: "reverse_charge",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
-    },
-    {
-      value: "exempt_intra_eu_goods",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
-    },
-    {
-      value: "outside_scope",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
-    },
-  ];
+  const { hasActiveSchedule, autosaves } = templateFormMode(loaded, model, isNew);
+  const vatOptions = templateVatOptions(t);
   return (
     <Card>
-      <div class={ui.stack}>
+      <div
+        class={ui.stack}
+        use={(el) => (autosaves ? el.on("focusout", send(Message.BlurredTemplateForm())) : el)}
+      >
         {[
           <div class={ui.formGrid}>
             <TextField
@@ -1864,96 +2360,56 @@ const renderTemplateForm = (
               />,
             ]}
           />,
-          ...Arr.map(model.lines, (line) => (
-            <div
-              key={line.key}
-              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
-            >
-              <TextField
-                id={`tl-desc-${line.key}`}
-                label={txt(locale, "lineDesc")}
-                value={line.description}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "description", value }))
-                }
-              />
-              <TextField
-                id={`tl-qty-${line.key}`}
-                label={txt(locale, "lineQty")}
-                value={line.quantity}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "quantity", value }))
-                }
-                mono={true}
-              />
-              <TextField
-                id={`tl-unit-${line.key}`}
-                label={txt(locale, "lineUnit")}
-                value={line.unit}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "unit", value }))
-                }
-              />
-              <TextField
-                id={`tl-price-${line.key}`}
-                label={txt(locale, "linePrice")}
-                value={line.unitPrice}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "unitPrice", value }))
-                }
-                mono={true}
-              />
-              <SelectField
-                id={`tl-vat-${line.key}`}
-                label={txt(locale, "lineVat")}
-                value={line.vat}
-                onChange={(value) =>
-                  Arr.some(vatOptions, (option) => option.value === value)
-                    ? send(Message.UpdatedLine({ key: line.key, field: "vat", value }))
-                    : undefined
-                }
-                options={vatOptions}
-              />
-              <div class="flex items-center gap-1 pt-5.5">
-                <Button
-                  label="×"
-                  ariaLabel={txt(locale, "removeLine")}
-                  onClick={send(Message.RemovedLine({ key: line.key }))}
-                  variant="ghost"
-                  small={true}
-                />
-              </div>
-            </div>
-          )),
+          ...Arr.map(model.lines, (line) => templateLineRow(send, locale, vatOptions, line)),
           <TextArea
             id="tpl-note"
             label={txt(locale, "noteLabel")}
             value={model.note}
             onInput={(value) => send(Message.ChangedNote({ value }))}
           />,
-          <CardActions
-            start={
-              isNew ? undefined : (
-                <Button
-                  label={txt(locale, "archiveTemplate")}
-                  onClick={send(Message.OpenedArchiveDialog())}
-                  variant="danger"
-                />
-              )
-            }
-          >
-            <Button
-              label={txt(locale, "saveTemplate")}
-              onClick={send(Message.SubmittedTemplate())}
-              variant="primary"
-              busy={model.busy}
+          autosaves ? (
+            <AutosaveStatus
+              state={model.templateAutosave}
+              locale={locale}
+              onRetry={send(Message.ClickedRetryTemplateAutosave())}
+              onReload={send(Message.ClickedReloadTemplateAutosave())}
             />
-          </CardActions>,
+          ) : null,
+          templateFormFooter(send, locale, t, model.busy, isNew, hasActiveSchedule),
         ]}
       </div>
     </Card>
   );
 };
+
+const scheduleTabFooter = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  hasSchedule: boolean,
+) => (
+  <CardActions
+    start={
+      hasSchedule ? (
+        <Button
+          label={txt(locale, "removeSchedule")}
+          onClick={send(Message.ClickedRemoveSchedule())}
+          variant="danger"
+          busy={busy}
+        />
+      ) : undefined
+    }
+  >
+    {!hasSchedule && (
+      <Button
+        label={txt(locale, "saveSchedule")}
+        onClick={send(Message.SubmittedSchedule())}
+        variant="primary"
+        busy={busy}
+      />
+    )}
+  </CardActions>
+);
 
 const renderScheduleTab = (
   send: Send<Message>,
@@ -1961,10 +2417,11 @@ const renderScheduleTab = (
   model: Model,
   existing: TemplateViewData | null,
 ) => {
+  if (existing === null) {
+    return <Banner text={txt(locale, "saveFirstForSchedule")} tone="info" />;
+  }
   const t = translator(locale);
-  return existing === null ? (
-    <Banner text={txt(locale, "saveFirstForSchedule")} tone="info" />
-  ) : (
+  return (
     <Card>
       <CardTitle title={txt(locale, "scheduleTitle")} />
       {existing.schedule?.paused === true && (
@@ -1984,7 +2441,12 @@ const renderScheduleTab = (
           }
         />
       )}
-      <div class={ui.stack}>
+      <div
+        class={ui.stack}
+        use={(el) =>
+          existing.schedule !== null ? el.on("focusout", send(Message.BlurredScheduleForm())) : el
+        }
+      >
         <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
           <TextField
             id="sched-count"
@@ -2061,26 +2523,16 @@ const renderScheduleTab = (
           checked={model.autoSend}
           onToggle={(checked) => send(Message.ToggledAutoSend({ checked }))}
         />
-        <CardActions
-          start={
-            existing.schedule !== null ? (
-              <Button
-                label={txt(locale, "removeSchedule")}
-                onClick={send(Message.ClickedRemoveSchedule())}
-                variant="danger"
-                busy={model.busy}
-              />
-            ) : undefined
-          }
-        >
-          <Button
-            label={txt(locale, "saveSchedule")}
-            onClick={send(Message.SubmittedSchedule())}
-            variant="primary"
-            busy={model.busy}
+        {existing.schedule !== null && (
+          <AutosaveStatus
+            state={model.scheduleAutosave}
+            locale={locale}
+            onRetry={send(Message.ClickedRetryScheduleAutosave())}
+            onReload={send(Message.ClickedReloadScheduleAutosave())}
           />
-        </CardActions>
+        )}
       </div>
+      {scheduleTabFooter(send, locale, model.busy, existing.schedule !== null)}
     </Card>
   );
 };

@@ -1991,7 +1991,8 @@ const onLoadedLookups = (
     route.from?._tag === "Duplicate" &&
     data.existingDoc !== null
   ) {
-    next = hydrateFromDocument(next, data.existingDoc, false);
+    const fxRes = maybeLoadFx(hydrateFromDocument(next, data.existingDoc, false), ws?.id);
+    return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
   } else if (route._tag === "DocumentNew" && route.from?._tag === "Template") {
     const tpl = Arr.findFirst(data.templates, (t) => t.id === route.from?.id).pipe(
       Option.getOrUndefined,
@@ -2831,7 +2832,7 @@ const renderDraftActions = (
     writesWait(model) ||
     (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
   return [
-    ...(canWriteDraft(model, "save_draft", ws)
+    ...(model.revisionState === "review" && canWriteDraft(model, "save_draft", ws)
       ? [
           <Button
             label={txt(locale, "saveDraft")}

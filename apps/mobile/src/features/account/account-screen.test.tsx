@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -10,7 +11,7 @@ import { ApiProvider } from "../../runtime/api-provider-view";
 import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
-import { clientRoot } from "../../testing/client-root";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -18,7 +19,7 @@ import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import type { Overlay } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import type { AuthClient, SessionView } from "../auth/auth-port";
+import type { AuthClient, AuthResult, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
@@ -53,6 +54,9 @@ const { default: AccountRoute } = await import("../../../app/account/[tab]");
 const { default: WorkspaceAccountIndexRoute } = await import("../../../app/w/[ws]/account/index");
 const { default: WorkspaceAccountTabRoute } = await import("../../../app/w/[ws]/account/[tab]");
 const { AccountSessions } = await import("./account-sessions");
+const { AccountFormsProbe } = await import("./account-forms.test-probe");
+
+import type { useAccountForms } from "./account-forms";
 
 const fakeAuth: AuthClient = {
   signUpEmail: async () => ({ _tag: "Ok", value: null }),
@@ -489,6 +493,70 @@ describe("AccountScreen profile draft", () => {
     });
     expect(email()?.value).toBe("");
     expect(email()?.disabled).toBe(false);
+  });
+
+  test("keeps passkey rename open on failed blur flush and closes once saved", async () => {
+    let renameResult: AuthResult<void> = { _tag: "Err", error: UiError.offline };
+    const renamePasskey = mock<AuthClient["renamePasskey"]>(async () => renameResult);
+    const auth: AuthClient = {
+      ...fakeAuth,
+      renamePasskey,
+    };
+
+    let forms: ReturnType<typeof useAccountForms> | undefined;
+    const current = () => {
+      if (forms === undefined) throw new Error("forms not rendered");
+      return forms;
+    };
+
+    await root.render(
+      within(
+        <AccountFormsProbe
+          auth={auth}
+          sink={(v) => {
+            forms = v;
+          }}
+        />,
+      ),
+    );
+
+    await act(() => {
+      current().passkeys.startRename({
+        id: "pk-1",
+        name: "Laptop",
+        deviceType: "multiDevice",
+        backedUp: true,
+        createdAt: "2026-11-01T00:00:00Z",
+      });
+    });
+    expect(current().passkeys.renamingId).toBe("pk-1");
+
+    await act(() => {
+      current().passkeys.setRenameText("Work Laptop");
+      current().passkeys.finishRename();
+    });
+    await waitForRender({ check: () => renamePasskey.mock.calls.length === 1, attempts: 50 });
+    await waitForRender({
+      check: () => current().passkeys.renameAutosave.state.status._tag === "Failed",
+      attempts: 50,
+    });
+    // Stays open on failure so Retry is visible.
+    expect(current().passkeys.renamingId).toBe("pk-1");
+
+    renameResult = { _tag: "Ok", value: undefined };
+    await act(() => {
+      current().passkeys.renameAutosave.retry();
+    });
+    await waitForRender({
+      check: () => current().passkeys.renameAutosave.state.status._tag === "Saved",
+      attempts: 50,
+    });
+
+    // Once saved, finishRename closes immediately.
+    await act(() => {
+      current().passkeys.finishRename();
+    });
+    expect(current().passkeys.renamingId).toBeNull();
   });
 
   describe("header Sign out", () => {

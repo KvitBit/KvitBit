@@ -9,14 +9,16 @@ import {
 } from "@kvitbit/domain/contract";
 import { Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import { sessionCookie } from "@kvitbit/ui-port/api/transport";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import {
@@ -36,6 +38,9 @@ const { allText, findAll, hostTree } = await import("../../testing/element-tree"
 const { TestProviders } = await import("../../testing/providers");
 const { backButtonsAt } = await import("../../testing/back-buttons");
 const { PriceListContent, PriceListScreen } = await import("./price-list-screen");
+const { PriceListProbe } = await import("./price-list.test-probe");
+
+import type { usePriceList } from "./use-price-list";
 
 const CZK = CurrencyCode.make("CZK");
 
@@ -201,34 +206,45 @@ describe("PriceListContent", () => {
   });
 
   test("renders inline editor with stale revision reload and saves", () => {
-    let saved = 0;
     let reloaded = 0;
+    const noop = () => undefined;
     const tree = hostTree(
       <PriceListContent
         workspace={workspace}
         searchText=""
-        onChangeSearchText={() => undefined}
+        onChangeSearchText={noop}
         includeArchived={false}
-        onChangeIncludeArchived={() => undefined}
+        onChangeIncludeArchived={noop}
         itemsRemote={RemoteOps.ready([sampleItem])}
         visibleItems={[sampleItem]}
-        onRetry={() => undefined}
+        onRetry={noop}
         editor={{
           form: priceListFormFromItem(sampleItem),
-          onChangeForm: () => undefined,
+          onChangeForm: noop,
+          onBlur: noop,
+          autosave: {
+            state: Autosave.init(),
+            markDirty: noop,
+            commitNow: noop,
+            flush: noop,
+            retry: noop,
+            markReloaded: noop,
+            recordIntent: noop,
+            needsLeaveGuard: false,
+          },
           clientErrors: {},
           serverIssues: [],
           bannerError: null,
           staleRevision: true,
           onReload: () => reloaded++,
-          onSave: () => saved++,
-          onCancel: () => undefined,
+          onSave: noop,
+          onClose: noop,
           saving: false,
         }}
-        onStartCreate={() => undefined}
-        onStartEdit={() => undefined}
-        onArchive={() => undefined}
-        onClearFilters={() => undefined}
+        onStartCreate={noop}
+        onStartEdit={noop}
+        onArchive={noop}
+        onClearFilters={noop}
       />,
       within,
     );
@@ -238,14 +254,67 @@ describe("PriceListContent", () => {
     expect(text).toContain("Reload");
 
     const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    Option.getOrUndefined(
-      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-save-button"),
-    )?.props.onPress?.();
+    expect(
+      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-save-button").pipe(
+        Option.getOrUndefined,
+      ),
+    ).toBeUndefined();
     Option.getOrUndefined(
       Arr.findFirst(pressables, (p) => Str.includes("Reload")(allText(p))),
     )?.props.onPress?.();
-    expect(saved).toBe(1);
     expect(reloaded).toBe(1);
+  });
+
+  test("renders explicit Add button without Cancel for new price list items", () => {
+    let added = 0;
+    const noop = () => undefined;
+    const tree = hostTree(
+      <PriceListContent
+        workspace={workspace}
+        searchText=""
+        onChangeSearchText={noop}
+        includeArchived={false}
+        onChangeIncludeArchived={noop}
+        itemsRemote={RemoteOps.ready([sampleItem])}
+        visibleItems={[sampleItem]}
+        onRetry={noop}
+        editor={{
+          form: emptyPriceListForm(),
+          onChangeForm: noop,
+          onBlur: noop,
+          autosave: {
+            state: Autosave.init(),
+            markDirty: noop,
+            commitNow: noop,
+            flush: noop,
+            retry: noop,
+            markReloaded: noop,
+            recordIntent: noop,
+            needsLeaveGuard: false,
+          },
+          clientErrors: {},
+          serverIssues: [],
+          bannerError: null,
+          staleRevision: false,
+          onReload: noop,
+          onSave: () => added++,
+          onClose: noop,
+          saving: false,
+        }}
+        onStartCreate={noop}
+        onStartEdit={noop}
+        onArchive={noop}
+        onClearFilters={noop}
+      />,
+      within,
+    );
+
+    const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
+    Option.getOrUndefined(
+      Arr.findFirst(pressables, (p) => p.props.testID === "price-list-add-button"),
+    )?.props.onPress?.();
+    expect(added).toBe(1);
+    expect(allText(tree)).not.toContain("Cancel");
   });
 
   test("shows empty state and hides write actions when workspace is closed", () => {
@@ -272,6 +341,114 @@ describe("PriceListContent", () => {
     expect(text).toContain("No items yet");
     expect(text).not.toContain("Add your first item");
     expect(text).toContain("This workspace is closed. Everything is read only.");
+  });
+});
+
+describe("usePriceList autosave", () => {
+  const root = clientRoot();
+
+  test("uses updated revision for trailing edit and keeps editor open when close flush fails", async () => {
+    const ifMatches: Array<string | null> = [];
+    let releaseFirst: (() => void) | null = null;
+    let failNext = false;
+    let rev = sampleItem.revision;
+
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        if (req.method === "GET") {
+          return Response.json([{ ...sampleItem, unitPrice: "2400", revision: rev }]);
+        }
+        if (req.method === "PUT" || req.method === "PATCH") {
+          ifMatches.push(req.headers.get("if-match"));
+          if (ifMatches.length === 1) {
+            const gate = Promise.withResolvers<void>();
+            releaseFirst = gate.resolve;
+            await gate.promise;
+          }
+          if (failNext) {
+            failNext = false;
+            return Response.json({ _tag: "Unavailable" }, { status: 503 });
+          }
+          rev += 1;
+          return Response.json({ ...sampleItem, unitPrice: "2400", revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
+    let hook: ReturnType<typeof usePriceList> | undefined;
+    const current = () => {
+      if (hook === undefined) throw new Error("hook not rendered");
+      return hook;
+    };
+
+    try {
+      await root.render(
+        within(
+          <ApiProvider token="tok" origin={server.url.origin}>
+            <PriceListProbe
+              api={api}
+              workspaceId={workspace.id}
+              sink={(v) => {
+                hook = v;
+              }}
+            />
+          </ApiProvider>,
+        ),
+      );
+      await act(() => {
+        current().draft.openEdit(sampleItem);
+      });
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "First Edit" }), "text");
+        current().autosave.flush();
+      });
+      await waitForRender({ check: () => releaseFirst !== null, attempts: 50 });
+
+      // Trailing edit while first PATCH is in-flight.
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Second Edit" }), "text");
+      });
+      await act(() => {
+        releaseFirst?.();
+      });
+      await waitForRender({
+        check: () => ifMatches.length === 2 && current().autosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      expect(ifMatches).toEqual(['"2"', '"3"']);
+
+      // Close while dirty when flush fails -> editor stays open.
+      failNext = true;
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Third Edit" }), "text");
+        current().draft.closeEditor();
+      });
+      await waitForRender({
+        check: () => current().autosave.state.status._tag === "Failed",
+        attempts: 50,
+      });
+      expect(current().draft.form).not.toBeNull();
+
+      // Retry succeeds, then close closes immediately.
+      await act(() => {
+        current().autosave.retry();
+      });
+      await waitForRender({
+        check: () => current().autosave.state.status._tag === "Saved",
+        attempts: 50,
+      });
+      await act(() => {
+        current().draft.closeEditor();
+      });
+      await waitForRender({ check: () => current().draft.form === null, attempts: 50 });
+      expect(current().draft.form).toBeNull();
+    } finally {
+      await api.dispose();
+      server.stop(true);
+    }
   });
 });
 

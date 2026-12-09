@@ -20,6 +20,7 @@ import {
   type TaxSpouse,
   TaxWorkplaceCode,
 } from "@kvitbit/domain/contract";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -27,6 +28,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Failure } from "../../app/api";
+import { AutosaveModel } from "../../app/autosave";
 import * as Remote from "../../app/remote";
 
 export const PROFILE_FIELDS = [
@@ -119,6 +121,7 @@ export const TaxProfileState = Schema.Struct({
   showErrors: Schema.Boolean,
   failure: Schema.NullOr(Failure),
   saved: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 export type TaxProfileState = typeof TaxProfileState.Type;
 
@@ -139,8 +142,9 @@ export const TaxProfileMessage = UiSchema.TaggedEnum({
   ToggledMortgagePre2021: { value: Schema.Boolean },
   ChangedChildMonths: { id: Schema.String, field: ChildMonthsField, value: Schema.String },
   Save: {},
-  Saved: { data: TaxProfileView },
-  FailedSave: { failure: Failure },
+  Blurred: {},
+  Saved: { seq: Schema.Int, data: TaxProfileView },
+  FailedSave: { seq: Schema.Int, failure: Failure },
 });
 export type TaxProfileMessage = typeof TaxProfileMessage.Type;
 
@@ -220,6 +224,7 @@ export const initialTaxProfile = (today: string): TaxProfileState => ({
   showErrors: false,
   failure: null,
   saved: false,
+  autosave: Autosave.init("blurOnly"),
 });
 
 const yearOf = (today: string): number => Number(Str.slice(0, 4)(today));
