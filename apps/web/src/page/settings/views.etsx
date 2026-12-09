@@ -360,11 +360,24 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
   );
 
   return (
-    <div class={ui.stack}>
+    <div
+      class={ui.stack}
+      use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "taxForm" })))}
+    >
       <Card>
         <CardTitle
           title={t.t("settings.taxRegime.title")}
           actions={[
+            ...(editable
+              ? [
+                  <AutosaveStatus
+                    state={model.taxForm.autosave}
+                    locale={ctx.locale}
+                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "taxForm" }))}
+                    onReload={send(Message.ClickedReloadSettingsAutosave({ form: "taxForm" }))}
+                  />,
+                ]
+              : []),
             <Badge
               label={t.translate(I18n.enumText({ name: "taxRegime", value: currentRegime }))}
               tone="proforma"
@@ -400,15 +413,6 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
             />
           </div>,
-          <CardActions>
-            <Button
-              label={sCopy(ctx.locale, "tax.schedule")}
-              variant="primary"
-              busy={model.taxForm.saving}
-              disabled={isAwaitingRevision(model, "workspace")}
-              onClick={send(Message.ClickedAskChangeTaxRegime())}
-            />
-          </CardActions>,
         ]}
       </Card>
       <Card>
@@ -434,32 +438,6 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               />,
             ]}
       </Card>
-      {model.taxForm.confirmOpen && (
-        <Dialog
-          id="kb-tax-confirm-dialog"
-          title={t.t("settings.taxRegime.confirmTitle", {
-            regime: t.translate(
-              I18n.enumText({ name: "taxRegime", value: model.taxForm.nextRegime }),
-            ),
-          })}
-          body={[
-            <p>{t.t("settings.taxRegime.confirmBody", { date: model.taxForm.effectiveFrom })}</p>,
-          ]}
-          actions={[
-            <Button
-              label={t.t("common.action.cancel")}
-              onClick={send(Message.ClickedCancelTaxRegime())}
-            />,
-            <Button
-              label={t.t("common.action.confirm")}
-              variant="primary"
-              disabled={isAwaitingRevision(model, "workspace")}
-              onClick={send(Message.ClickedConfirmTaxRegime())}
-            />,
-          ]}
-          onClose={send(Message.ClickedCancelTaxRegime())}
-        />
-      )}
     </div>
   );
 };
@@ -598,73 +576,82 @@ const viewBankAccountForm = (
 ): ReadonlyArray<Markup> =>
   editable
     ? [
-        <Card>
-          <CardTitle title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")} />
-          <div data-slot={"form-grid"} class={ui.formGridAuto}>
-            <TextField
-              id={"kb-bank-name"}
-              label={t.t("settings.bankAccounts.label")}
-              value={f.name}
-              onInput={(value) => send(Message.ChangedBankField({ field: "name", value }))}
-            />
-            <TextField
-              id={"kb-bank-iban"}
-              label={t.t("common.field.iban")}
-              placeholder={sCopy(ctx.locale, "bank.ibanPlaceholder")}
-              value={f.iban}
-              mono={true}
-              required={true}
-              onInput={(value) => send(Message.ChangedBankField({ field: "iban", value }))}
-            />
-            <TextField
-              id={"kb-bank-bic"}
-              label={t.t("common.field.bic")}
-              placeholder={sCopy(ctx.locale, "bank.bicPlaceholder")}
-              value={f.bic}
-              mono={true}
-              onInput={(value) => send(Message.ChangedBankField({ field: "bic", value }))}
-            />
-            <SelectField
-              id={"kb-bank-currency"}
-              label={sCopy(ctx.locale, "bank.currency")}
-              value={f.currency}
-              options={ISO_CURRENCY_OPTIONS}
-              searchable={true}
-              searchPlaceholder={t.t("common.action.search")}
-              emptyText={t.t("common.state.noMatches")}
-              onChange={(value) =>
-                isIsoCurrencyCode(value)
-                  ? send(Message.ChangedBankCurrency({ currency: value }))
-                  : undefined
+        <div
+          use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "bankForm" })))}
+        >
+          <Card>
+            <CardTitle
+              title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")}
+              actions={
+                f.editingId !== null
+                  ? [
+                      <AutosaveStatus
+                        state={f.autosave}
+                        locale={ctx.locale}
+                        onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "bankForm" }))}
+                        onReload={send(Message.ClickedReloadSettingsAutosave({ form: "bankForm" }))}
+                      />,
+                    ]
+                  : []
               }
             />
-          </div>
-          <Checkbox
-            id={"kb-bank-default"}
-            label={sCopy(ctx.locale, "bank.defaultFor", { currency: f.currency })}
-            checked={f.isDefault}
-            onToggle={(checked) => send(Message.ToggledBankDefault({ checked }))}
-          />
-          <CardActions>
-            {f.editingId !== null && (
-              <Button
-                label={t.t("common.action.cancel")}
-                variant={"ghost"}
-                onClick={send(Message.ClickedResetBankForm())}
+            <div data-slot={"form-grid"} class={ui.formGridAuto}>
+              <TextField
+                id={"kb-bank-name"}
+                label={t.t("settings.bankAccounts.label")}
+                value={f.name}
+                onInput={(value) => send(Message.ChangedBankField({ field: "name", value }))}
               />
-            )}
-            <Button
-              label={
-                f.editingId === null
-                  ? t.t("settings.bankAccounts.add")
-                  : t.t("common.action.saveChanges")
-              }
-              variant={"primary"}
-              busy={f.saving}
-              onClick={send(Message.ClickedSaveBank())}
+              <TextField
+                id={"kb-bank-iban"}
+                label={t.t("common.field.iban")}
+                placeholder={sCopy(ctx.locale, "bank.ibanPlaceholder")}
+                value={f.iban}
+                mono={true}
+                required={true}
+                onInput={(value) => send(Message.ChangedBankField({ field: "iban", value }))}
+              />
+              <TextField
+                id={"kb-bank-bic"}
+                label={t.t("common.field.bic")}
+                placeholder={sCopy(ctx.locale, "bank.bicPlaceholder")}
+                value={f.bic}
+                mono={true}
+                onInput={(value) => send(Message.ChangedBankField({ field: "bic", value }))}
+              />
+              <SelectField
+                id={"kb-bank-currency"}
+                label={sCopy(ctx.locale, "bank.currency")}
+                value={f.currency}
+                options={ISO_CURRENCY_OPTIONS}
+                searchable={true}
+                searchPlaceholder={t.t("common.action.search")}
+                emptyText={t.t("common.state.noMatches")}
+                onChange={(value) =>
+                  isIsoCurrencyCode(value)
+                    ? send(Message.ChangedBankCurrency({ currency: value }))
+                    : undefined
+                }
+              />
+            </div>
+            <Checkbox
+              id={"kb-bank-default"}
+              label={sCopy(ctx.locale, "bank.defaultFor", { currency: f.currency })}
+              checked={f.isDefault}
+              onToggle={(checked) => send(Message.ToggledBankDefault({ checked }))}
             />
-          </CardActions>
-        </Card>,
+            {f.editingId === null && (
+              <CardActions>
+                <Button
+                  label={t.t("settings.bankAccounts.add")}
+                  variant={"primary"}
+                  busy={f.saving}
+                  onClick={send(Message.ClickedSaveBank())}
+                />
+              </CardActions>
+            )}
+          </Card>
+        </div>,
       ]
     : [];
 
@@ -1171,104 +1158,119 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
     <div class={ui.stack}>
       {viewNumberingList(model, ctx, send, t, editable, rows)}
       {editable && (
-        <Card>
-          <CardTitle
-            title={sCopy(ctx.locale, f.editingId === null ? "numbering.new" : "numbering.edit")}
-          />
-          <div data-slot={"form-grid"} class={ui.formGridAuto}>
-            <SelectField
-              id={"kb-series-kind"}
-              label={sCopy(ctx.locale, "numbering.kind")}
-              value={f.kind}
-              disabled={f.editingId !== null}
-              options={kindOptions}
-              onChange={(value) =>
-                Option.map(
-                  Arr.findFirst(DOCUMENT_KINDS, (option) => option === value),
-                  (kind) => send(Message.ChangedSeriesKind({ kind })),
-                ).pipe(Option.getOrUndefined)
+        <div
+          use={(el) =>
+            el.on("focusout", send(Message.BlurredSettingsForm({ form: "numberingForm" })))
+          }
+        >
+          <Card>
+            <CardTitle
+              title={sCopy(ctx.locale, f.editingId === null ? "numbering.new" : "numbering.edit")}
+              actions={
+                f.editingId !== null
+                  ? [
+                      <AutosaveStatus
+                        state={f.autosave}
+                        locale={ctx.locale}
+                        onRetry={send(
+                          Message.ClickedRetrySettingsAutosave({ form: "numberingForm" }),
+                        )}
+                        onReload={send(
+                          Message.ClickedReloadSettingsAutosave({ form: "numberingForm" }),
+                        )}
+                      />,
+                    ]
+                  : []
               }
             />
-            <TextField
-              id={"kb-series-name"}
-              label={sCopy(ctx.locale, "numbering.name")}
-              value={f.name}
-              required={true}
-              onInput={(value) => send(Message.ChangedSeriesField({ field: "name", value }))}
-            />
-            <TextField
-              id={"kb-series-pattern"}
-              label={t.t("settings.numbering.pattern")}
-              hint={t.t("settings.numbering.patternHint")}
-              error={preview.tooLong ? sCopy(ctx.locale, "numbering.tooLong") : undefined}
-              value={f.pattern}
-              mono={true}
-              required={true}
-              onInput={(value) => send(Message.ChangedSeriesField({ field: "pattern", value }))}
-            />
-            <TextField
-              id={"kb-series-next"}
-              label={sCopy(ctx.locale, "numbering.nextCounter")}
-              type={"number"}
-              mono={true}
-              value={f.nextNumber}
-              onInput={(value) => send(Message.ChangedSeriesField({ field: "nextNumber", value }))}
-            />
-          </div>
-          <div class={"flex flex-wrap items-center gap-1.5"}>
-            {[
-              <span class={cn(ui.small, ui.muted)}>
-                {`${sCopy(ctx.locale, "numbering.insertToken")}:`}
-              </span>,
-              ...Arr.map(
-                ["YYYY", "YY", "MM", "NNNN"] as const,
-                (token): Markup => (
-                  <Button
-                    label={token}
-                    small={true}
-                    variant={"ghost"}
-                    onClick={send(Message.ClickedInsertToken({ token }))}
-                  />
-                ),
-              ),
-            ]}
-          </div>
-          <div class={bannerVariants({ tone: "info" })}>
-            <span class={ui.mono}>
-              {preview.samples.length > 0
-                ? t.t("settings.numbering.nextNumbers", {
-                    numbers: Arr.join(preview.samples, ", "),
-                  })
-                : t.t("settings.numbering.patternHint")}
-            </span>
-          </div>
-          <Checkbox
-            id={"kb-series-default"}
-            label={t.t("settings.numbering.makeDefault")}
-            checked={f.isDefault}
-            onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
-          />
-          <CardActions>
-            {f.editingId !== null && (
-              <Button
-                label={t.t("common.action.cancel")}
-                variant={"ghost"}
-                onClick={send(Message.ClickedResetSeriesForm())}
+            <div data-slot={"form-grid"} class={ui.formGridAuto}>
+              <SelectField
+                id={"kb-series-kind"}
+                label={sCopy(ctx.locale, "numbering.kind")}
+                value={f.kind}
+                disabled={f.editingId !== null}
+                options={kindOptions}
+                onChange={(value) =>
+                  Option.map(
+                    Arr.findFirst(DOCUMENT_KINDS, (option) => option === value),
+                    (kind) => send(Message.ChangedSeriesKind({ kind })),
+                  ).pipe(Option.getOrUndefined)
+                }
               />
-            )}
-            <Button
-              label={
-                f.editingId === null
-                  ? t.t("settings.numbering.add")
-                  : t.t("common.action.saveChanges")
-              }
-              variant={"primary"}
-              disabled={!preview.valid}
-              busy={f.saving}
-              onClick={send(Message.ClickedSaveSeries())}
+              <TextField
+                id={"kb-series-name"}
+                label={sCopy(ctx.locale, "numbering.name")}
+                value={f.name}
+                required={true}
+                onInput={(value) => send(Message.ChangedSeriesField({ field: "name", value }))}
+              />
+              <TextField
+                id={"kb-series-pattern"}
+                label={t.t("settings.numbering.pattern")}
+                hint={t.t("settings.numbering.patternHint")}
+                error={preview.tooLong ? sCopy(ctx.locale, "numbering.tooLong") : undefined}
+                value={f.pattern}
+                mono={true}
+                required={true}
+                onInput={(value) => send(Message.ChangedSeriesField({ field: "pattern", value }))}
+              />
+              <TextField
+                id={"kb-series-next"}
+                label={sCopy(ctx.locale, "numbering.nextCounter")}
+                type={"number"}
+                mono={true}
+                value={f.nextNumber}
+                onInput={(value) =>
+                  send(Message.ChangedSeriesField({ field: "nextNumber", value }))
+                }
+              />
+            </div>
+            <div class={"flex flex-wrap items-center gap-1.5"}>
+              {[
+                <span class={cn(ui.small, ui.muted)}>
+                  {`${sCopy(ctx.locale, "numbering.insertToken")}:`}
+                </span>,
+                ...Arr.map(
+                  ["YYYY", "YY", "MM", "NNNN"] as const,
+                  (token): Markup => (
+                    <Button
+                      label={token}
+                      small={true}
+                      variant={"ghost"}
+                      onClick={send(Message.ClickedInsertToken({ token }))}
+                    />
+                  ),
+                ),
+              ]}
+            </div>
+            <div class={bannerVariants({ tone: "info" })}>
+              <span class={ui.mono}>
+                {preview.samples.length > 0
+                  ? t.t("settings.numbering.nextNumbers", {
+                      numbers: Arr.join(preview.samples, ", "),
+                    })
+                  : t.t("settings.numbering.patternHint")}
+              </span>
+            </div>
+            <Checkbox
+              id={"kb-series-default"}
+              label={t.t("settings.numbering.makeDefault")}
+              checked={f.isDefault}
+              onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
             />
-          </CardActions>
-        </Card>
+            {f.editingId === null && (
+              <CardActions>
+                <Button
+                  label={t.t("settings.numbering.add")}
+                  variant={"primary"}
+                  disabled={!preview.valid}
+                  busy={f.saving}
+                  onClick={send(Message.ClickedSaveSeries())}
+                />
+              </CardActions>
+            )}
+          </Card>
+        </div>
       )}
     </div>
   );
