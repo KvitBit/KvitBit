@@ -218,7 +218,7 @@ const fillSchedule = async (page: Page, startOn: string) => {
 };
 
 const clickSaveSchedule = async (page: Page) => {
-  await page.locator("#sched-autosend").blur();
+  await page.getByRole("button", { name: "Save schedule", exact: true }).click();
 };
 
 const submitSchedule = async (page: Page, startOn: string) => {

@@ -1472,27 +1472,23 @@ const contactLookupHandlers = (
 
     LoadedAresLookup: ({ seq, contact }) => {
       if (model.editor === null || model.editor.aresSeq !== seq) return { model };
-      return {
-        model: {
-          ...model,
-          editor: {
-            ...model.editor,
-            id: model.editor.id ?? contact.id,
-            revision: model.editor.revision ?? contact.revision,
-            aresBusy: false,
-            aresError: null,
-            name: contact.name,
-            ico: contact.ico ?? model.editor.icoLookup,
-            dic: contact.dic ?? model.editor.dic,
-            legalForm: contact.legalForm ?? model.editor.legalForm,
-            street: contact.address.street ?? model.editor.street,
-            city: contact.address.city ?? model.editor.city,
-            postalCode: contact.address.postalCode ?? model.editor.postalCode,
-            country: contact.address.country,
-          },
-        },
-        outMessage: Intent_.toast(tLocal(ctx.locale, "aresFound"), "info"),
+      const nextEd: ContactEditor = {
+        ...model.editor,
+        id: model.editor.id ?? contact.id,
+        revision: model.editor.revision ?? contact.revision,
+        aresBusy: false,
+        aresError: null,
+        name: contact.name,
+        ico: contact.ico ?? model.editor.icoLookup,
+        dic: contact.dic ?? model.editor.dic,
+        legalForm: contact.legalForm ?? model.editor.legalForm,
+        street: contact.address.street ?? model.editor.street,
+        city: contact.address.city ?? model.editor.city,
+        postalCode: contact.address.postalCode ?? model.editor.postalCode,
+        country: contact.address.country,
       };
+      const edited = editContact(model, nextEd, wsId, "discrete");
+      return { ...edited, outMessage: Intent_.toast(tLocal(ctx.locale, "aresFound"), "info") };
     },
 
     FailedAresLookup: ({ seq, failure }) => {

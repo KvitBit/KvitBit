@@ -5,12 +5,10 @@ import {
   TaxOfficeCode,
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { AutosaveModel } from "../../app/autosave";
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { type Translator, textOf, translator } from "../../app/i18n";
 import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
@@ -498,24 +496,6 @@ const viewYear = (v: View, today: string): Markup => {
 
 // --- Section ------------------------------------------------------------------------------------
 
-const taxProfileAutosave = (v: View): AutosaveModel => {
-  const base = Autosave.init<NonNullable<View["state"]["failure"]>>("blurOnly");
-  if (v.state.saving) return { ...base, status: { _tag: "Saving", seq: 1, trailing: "None" } };
-  if (v.state.failure !== null) {
-    return {
-      ...base,
-      status: v.state.failure.staleRevision
-        ? { _tag: "Stale" }
-        : { _tag: "Failed", error: v.state.failure },
-    };
-  }
-  if (v.state.showErrors && v.hints.size > 0) {
-    return { ...base, status: { _tag: "ValidationError", hint: null } };
-  }
-  if (v.state.saved) return { ...base, status: { _tag: "Saved" } };
-  return base;
-};
-
 const statusBanners = (v: View): ReadonlyArray<Markup> => {
   const { t, state } = v;
   const failure = state.failure;
@@ -558,7 +538,7 @@ const header = (
           ? [
               <AutosaveStatus
                 locale={ctx.locale}
-                state={taxProfileAutosave(v)}
+                state={v.state.autosave}
                 onRetry={v.act(TaxProfileMessage.Save())}
                 onReload={v.act(TaxProfileMessage.Reload())}
               />,
@@ -624,7 +604,7 @@ export const viewTaxProfile: {
   return (
     <div
       class={ui.stack}
-      use={(el) => (editable ? el.on("focusout", v.act(TaxProfileMessage.Save())) : el)}
+      use={(el) => (editable ? el.on("focusout", v.act(TaxProfileMessage.Blurred())) : el)}
     >
       {viewLoaded(v, ctx, editable)}
     </div>

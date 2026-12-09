@@ -1990,6 +1990,35 @@ const renderTemplateForm = (
   );
 };
 
+const scheduleTabFooter = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  hasSchedule: boolean,
+) => (
+  <CardActions
+    start={
+      hasSchedule ? (
+        <Button
+          label={txt(locale, "removeSchedule")}
+          onClick={send(Message.ClickedRemoveSchedule())}
+          variant="danger"
+          busy={busy}
+        />
+      ) : undefined
+    }
+  >
+    {!hasSchedule && (
+      <Button
+        label={txt(locale, "saveSchedule")}
+        onClick={send(Message.SubmittedSchedule())}
+        variant="primary"
+        busy={busy}
+      />
+    )}
+  </CardActions>
+);
+
 const renderScheduleTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
@@ -2019,7 +2048,12 @@ const renderScheduleTab = (
           }
         />
       )}
-      <div class={ui.stack} use={(el) => el.on("focusout", send(Message.SubmittedSchedule()))}>
+      <div
+        class={ui.stack}
+        use={(el) =>
+          existing.schedule !== null ? el.on("focusout", send(Message.SubmittedSchedule())) : el
+        }
+      >
         <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
           <TextField
             id="sched-count"
@@ -2096,20 +2130,7 @@ const renderScheduleTab = (
           checked={model.autoSend}
           onToggle={(checked) => send(Message.ToggledAutoSend({ checked }))}
         />
-        <CardActions
-          start={
-            existing.schedule !== null ? (
-              <Button
-                label={txt(locale, "removeSchedule")}
-                onClick={send(Message.ClickedRemoveSchedule())}
-                variant="danger"
-                busy={model.busy}
-              />
-            ) : undefined
-          }
-        >
-          {null}
-        </CardActions>
+        {scheduleTabFooter(send, locale, model.busy, existing.schedule !== null)}
       </div>
     </Card>
   );

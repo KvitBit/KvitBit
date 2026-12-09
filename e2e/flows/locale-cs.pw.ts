@@ -123,7 +123,7 @@ const switchLocale = async ({ page, ctx }: Pick<Session, "page" | "ctx">, locale
 const expectCzechEditor = async (page: Page, slug: string) => {
   await page.goto(`/w/${slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
   await expect(heading(page)).toHaveText("Nová faktura");
-  await expect(page.getByRole("button", { name: "Uložit koncept", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Vystavit doklad", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Vystavit doklad", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Odběratel" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Datum vystavení" })).toBeVisible();

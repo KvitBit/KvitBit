@@ -1,6 +1,7 @@
 import { Command } from "@effect/ui";
 import type { TaxProfile, WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -67,7 +68,13 @@ const lift = (command: PageCommand<TaxProfileMessage>): PageCommand<Message> =>
 // --- Draft edits --------------------------------------------------------------------------------
 
 const withDraft = (state: TaxProfileState, draft: TaxProfileDraft): Result => ({
-  model: { ...state, draft, saved: false },
+  model: {
+    ...state,
+    draft,
+    saved: false,
+    failure: null,
+    autosave: Autosave.edit(state.autosave, "text").state,
+  },
 });
 
 const editChild = (
@@ -183,7 +190,14 @@ const remoteHandlers = (state: TaxProfileState, id: WorkspaceId | undefined) =>
       const remote = Remote.succeed(state.remote, seq, data);
       if (remote === state.remote) return { model: state };
       return {
-        model: { ...state, remote, draft: draftOf(data.profile), failure: null, showErrors: false },
+        model: {
+          ...state,
+          remote,
+          draft: draftOf(data.profile),
+          failure: null,
+          showErrors: false,
+          autosave: Autosave.reloaded(state.autosave),
+        },
       };
     },
     Failed: ({ seq, failure }) => ({
@@ -194,14 +208,28 @@ const remoteHandlers = (state: TaxProfileState, id: WorkspaceId | undefined) =>
       model: {
         ...state,
         remote: { _tag: "Loaded", seq: Remote.seqOf(state.remote) + 1, data },
-        draft: draftOf(data.profile),
+        draft: state.autosave.status._tag === "Dirty" ? state.draft : draftOf(data.profile),
         saving: false,
         showErrors: false,
         failure: null,
         saved: true,
+        autosave:
+          state.autosave.status._tag === "Dirty"
+            ? state.autosave
+            : { ...state.autosave, status: { _tag: "Saved" } },
       },
     }),
-    FailedSave: ({ failure }) => ({ model: { ...state, saving: false, failure } }),
+    FailedSave: ({ failure }) => ({
+      model: {
+        ...state,
+        saving: false,
+        failure,
+        autosave: {
+          ...state.autosave,
+          status: failure.staleRevision ? { _tag: "Stale" } : { _tag: "Failed", error: failure },
+        },
+      },
+    }),
   }) satisfies Partial<Handlers>;
 
 /** Replies and reads; every other message edits and needs an editor with no save in flight. */
@@ -221,12 +249,14 @@ const updateTaxProfile = (
   id: WorkspaceId | undefined,
 ): Result => {
   const onSection = ctx.route._tag === "Settings" && ctx.route.section === "taxProfile";
-  const canEdit = onSection && canEditSettings(ctx) && !state.saving;
+  const canEdit = onSection && canEditSettings(ctx);
   if (!(READS.has(message._tag) || canEdit)) return { model: state };
   return TaxProfileMessage.match(message, {
     ...draftHandlers(state),
     ...remoteHandlers(state, id),
     Save: () => save(state, ctx, id),
+    Blurred: () =>
+      state.autosave.status._tag === "Dirty" ? save(state, ctx, id) : { model: state },
   } satisfies Handlers);
 };
 

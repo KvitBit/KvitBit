@@ -1067,9 +1067,24 @@ const appearanceAutosaveHandlers = (model: Model, ctx: PageContext) =>
 
 const preferencesHandlers = (model: Model, ctx: PageContext) =>
   ({
-    GotPreferences: ({ seq, data }) => ({
-      model: { ...model, preferences: Remote.succeed(model.preferences, seq, data) },
-    }),
+    GotPreferences: ({ seq, data }) => {
+      const nextPrefs = Remote.succeed(model.preferences, seq, data);
+      const nextModel: Model = { ...model, preferences: nextPrefs };
+      if (model.appearance.autosave.status._tag === "Dirty") {
+        const step = Autosave.flush(
+          model.appearance.autosave,
+          appearanceGate(nextModel, nextModel.pending),
+        );
+        return {
+          model: { ...nextModel, appearance: { ...nextModel.appearance, autosave: step.state } },
+          commands: autosaveCommands(
+            step.directive,
+            appearanceAutosaveRun(ctx.prefs, data.revision),
+          ),
+        };
+      }
+      return { model: nextModel };
+    },
     FailedPreferences: ({ seq, failure }) => ({
       model: { ...model, preferences: Remote.fail(model.preferences, seq, failure) },
     }),
@@ -1525,7 +1540,15 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
     ClickedConfirmRenamePasskey: () => {
       const id = model.security.renamingId;
       const name = Str.trim(model.security.renameValue);
-      if (id === null || name === "") return { model };
+      if (id === null) return { model };
+      const current = Option.getOrUndefined(
+        Arr.findFirst(Remote.dataOf(model.security.passkeys) ?? [], (p) => p.id === id),
+      );
+      if (name === "" || current?.name === name) {
+        return {
+          model: { ...model, security: { ...model.security, renamingId: null, renameValue: "" } },
+        };
+      }
       return {
         model: { ...model, actionFailure: null },
         commands: [cmdRenamePasskey(id, name)],

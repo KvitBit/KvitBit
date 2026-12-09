@@ -187,6 +187,7 @@ const EditorDraft = Schema.Struct({
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
   autosave: AutosaveModel,
+  closingAfterSave: Schema.Boolean,
 });
 type EditorDraft = typeof EditorDraft.Type;
 
@@ -368,6 +369,7 @@ const emptyDraft = (): EditorDraft => ({
   saving: false,
   error: null,
   autosave: Autosave.init(),
+  closingAfterSave: false,
 });
 
 const draftFromItem = (item: PriceListItemRecord): EditorDraft => ({
@@ -383,6 +385,7 @@ const draftFromItem = (item: PriceListItemRecord): EditorDraft => ({
   saving: false,
   error: null,
   autosave: Autosave.init(),
+  closingAfterSave: false,
 });
 
 export const init: {
@@ -519,12 +522,16 @@ const handlePriceListAutosaveConfirmed = (
     return { model: { ...model, items: nextItems } };
   }
   const withRev: EditorDraft = { ...ed, revision: item.revision };
-  return applyPriceListAutosaveStep(
-    { ...model, items: nextItems },
-    withRev,
-    wsId,
-    Autosave.settle(withRev.autosave, seq, { _tag: "Confirmed" }, priceListGate(withRev)),
+  const step = Autosave.settle(
+    withRev.autosave,
+    seq,
+    { _tag: "Confirmed" },
+    priceListGate(withRev),
   );
+  if (withRev.closingAfterSave && step.directive._tag === "None") {
+    return { model: { ...model, items: nextItems, editor: null } };
+  }
+  return applyPriceListAutosaveStep({ ...model, items: nextItems }, withRev, wsId, step);
 };
 
 const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
@@ -637,6 +644,28 @@ const handlePriceListSaved = (
   };
 };
 
+const handleClosePriceListEditor = (
+  model: Model,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  const ed = model.editor;
+  if (ed === null || ed.id === null || wsId === undefined) {
+    return { model: { ...model, editor: null } };
+  }
+  const step = Autosave.flush(ed.autosave, priceListGate(ed));
+  if (step.state.status._tag === "Saving" || Autosave.needsLeaveGuard(step.state)) {
+    const updated: EditorDraft = { ...ed, autosave: step.state, closingAfterSave: true };
+    return {
+      model: { ...model, editor: updated },
+      commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, updated)),
+    };
+  }
+  return {
+    model: { ...model, editor: null },
+    commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, ed)),
+  };
+};
+
 const editorHandlers = (
   model: Model,
   ctx: PageContext,
@@ -652,17 +681,7 @@ const editorHandlers = (
       model: { ...model, editor: draftFromItem(item) },
     }),
 
-    ClickedCloseEditor: () => {
-      const ed = model.editor;
-      if (ed === null || ed.id === null || wsId === undefined) {
-        return { model: { ...model, editor: null } };
-      }
-      const step = Autosave.flush(ed.autosave, priceListGate(ed));
-      return {
-        model: { ...model, editor: null },
-        commands: autosaveCommands(step.directive, priceListAutosaveRun(wsId, ed)),
-      };
-    },
+    ClickedCloseEditor: () => handleClosePriceListEditor(model, wsId),
 
     ChangedField: ({ field, value }) => {
       if (model.editor === null) return { model };

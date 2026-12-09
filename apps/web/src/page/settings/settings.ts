@@ -1287,6 +1287,25 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
     ClickedRetry: () => loadSection(model, ctx),
   }) satisfies Partial<UpdateHandlers>;
 
+const handleGotPending = (
+  model: Model,
+  seq: number,
+  pending: ReadonlyArray<PendingEdit> | null,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  if (seq !== model.pendingSeq || pending === null) return { model };
+  let next: Model = { ...model, pending };
+  const commands: Array<PageCommand<Message>> = [];
+  for (const form of ["brandingForm", "defaultsForm", "remindersForm"] as const) {
+    const step = Autosave.pendingChanged(next[form].autosave, settingsAutosaveGate(next, form));
+    next = withFormAutosave(next, form, step.state);
+    if (wsId !== undefined) {
+      commands.push(...autosaveCommands(step.directive, settingsAutosaveRun(next, form, wsId)));
+    }
+  }
+  return { model: next, commands };
+};
+
 const issuingEntityHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1325,8 +1344,8 @@ const issuingEntityHandlers = (
         commands: [cmdLookupAres(ico)],
       };
     },
-    GotAresResult: ({ result }) => ({
-      model: {
+    GotAresResult: ({ result }) => {
+      const updated: Model = {
         ...model,
         entityForm: {
           ...model.entityForm,
@@ -1341,9 +1360,10 @@ const issuingEntityHandlers = (
           postalCode: result.address.postalCode,
           country: result.address.country,
         },
-      },
-      outMessage: Intent_.toast(sCopy(ctx.locale, "entity.aresLoaded")),
-    }),
+      };
+      const edited = editSettingsForm(updated, "entityForm", wsId, "discrete");
+      return { ...edited, outMessage: Intent_.toast(sCopy(ctx.locale, "entity.aresLoaded")) };
+    },
     ClickedSaveEntity: () => {
       if (wsId === undefined || isAwaitingRevision(model, "workspace")) return { model };
       const f = model.entityForm;
@@ -1391,8 +1411,7 @@ const issuingEntityHandlers = (
       ),
       outMessage: Intent_.toast(pendingLabels(ctx.locale).label),
     }),
-    GotPending: ({ seq, pending }) =>
-      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
+    GotPending: ({ seq, pending }) => handleGotPending(model, seq, pending, wsId),
     SaveBlocked: (blocked) => saveBlocked(model, ctx, blocked),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -2677,8 +2696,11 @@ const settingsAutosaveGate = (model: Model, form: AutosaveFormKey) => {
     });
   }
   if (form === "brandingForm") {
+    const f = model.brandingForm;
+    const validAccent = Theme.isHex(Str.trim(f.accentColor));
+    const validSeed = f.themeChoice !== "seed" || Theme.isHex(Str.trim(f.themeSeed));
     return autosaveGate({
-      valid: !isAwaitingRevision(model, "branding"),
+      valid: !isAwaitingRevision(model, "branding") && validAccent && validSeed,
       pending: model.pending,
       target: { _tag: "Kinds", kinds: ["branding.updateBranding"] },
     });
@@ -2750,7 +2772,8 @@ const autosaveEntityCommand = (
 const brandingThemeFromForm = (f: Model["brandingForm"]): ThemeSource | null => {
   if (f.themeChoice === "") return null;
   if (f.themeChoice === "seed") {
-    return Theme.isHex(f.themeSeed) ? { _tag: "Seed", seed: f.themeSeed } : null;
+    const seed = Str.trim(f.themeSeed);
+    return Theme.isHex(seed) ? { _tag: "Seed", seed } : null;
   }
   return Schema.is(ThemePresetId)(f.themeChoice) ? { _tag: "Preset", id: f.themeChoice } : null;
 };
@@ -2771,7 +2794,7 @@ const autosaveBrandingCommand = (
         expectedRevision: Remote.dataOf(model.branding)?.revision ?? 1,
         payload: {
           pdfTemplate: f.pdfTemplate,
-          accentColor: f.accentColor,
+          accentColor: Str.trim(f.accentColor),
           footerText: Str.trim(f.footerText) || null,
           theme: brandingThemeFromForm(f),
         },
@@ -2899,6 +2922,39 @@ const reloadSettingsAutosave = (
   };
 };
 
+const handleConfirmedWorkspaceAutosave = (
+  model: Model,
+  form: AutosaveFormKey,
+  seq: number,
+  data: WorkspaceDetail,
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const autoSend = data.defaults.paymentTaxDocumentAutoSend;
+  const withWs: Model = {
+    ...model,
+    workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
+    defaultsForm:
+      form === "remindersForm"
+        ? { ...model.defaultsForm, paymentTaxDocumentAutoSend: autoSend }
+        : model.defaultsForm,
+    remindersForm:
+      form === "defaultsForm"
+        ? { ...model.remindersForm, paymentTaxDocumentAutoSend: autoSend }
+        : model.remindersForm,
+  };
+  return applySettingsAutosaveStep(
+    withWs,
+    form,
+    wsId,
+    Autosave.settle(
+      withWs[form].autosave,
+      seq,
+      { _tag: "Confirmed" },
+      settingsAutosaveGate(withWs, form),
+    ),
+  );
+};
+
 const settingsAutosaveHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
     SettingsAutosaveDue: ({ form, seq }) =>
@@ -2919,24 +2975,10 @@ const settingsAutosaveHandlers = (model: Model, wsId: WorkspaceId | undefined) =
             wsId,
             Autosave.flush(model[form].autosave, settingsAutosaveGate(model, form)),
           ),
-    SettingsAutosaveConfirmedWorkspace: ({ form, seq, data }) => {
-      if (wsId === undefined) return { model };
-      const withWs: Model = {
-        ...model,
-        workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
-      };
-      return applySettingsAutosaveStep(
-        withWs,
-        form,
-        wsId,
-        Autosave.settle(
-          withWs[form].autosave,
-          seq,
-          { _tag: "Confirmed" },
-          settingsAutosaveGate(withWs, form),
-        ),
-      );
-    },
+    SettingsAutosaveConfirmedWorkspace: ({ form, seq, data }) =>
+      wsId === undefined
+        ? { model }
+        : handleConfirmedWorkspaceAutosave(model, form, seq, data, wsId),
     SettingsAutosaveConfirmedBranding: ({ seq, data }) => {
       if (wsId === undefined) return { model };
       const withBr: Model = {

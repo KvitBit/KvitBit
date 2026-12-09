@@ -254,6 +254,7 @@ export const Model = Schema.Struct({
     detail: Remote.remoteSchema(AddressBookView),
     draft: AddressBookDraft,
     busy: Schema.Boolean,
+    dirty: Schema.Boolean,
     confirming: Schema.Boolean,
     failure: Schema.NullOr(Failure),
     createKey: Schema.NullOr(Schema.String),
