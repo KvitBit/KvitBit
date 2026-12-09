@@ -779,6 +779,125 @@
       }
     },
     {
+      "id": "release.mobile-ota-gate",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "874d1d90",
+      "kind": "tlc",
+      "spec": "formal/release/MobileOtaGate.tla",
+      "config": "formal/release/MobileOtaGate.cfg",
+      "wideConfig": "formal/release/MobileOtaGate_wide.cfg",
+      "deadlock": "allow",
+      "mutants": [
+        {
+          "name": "skip-backend-gate",
+          "config": "formal/release/MobileOtaGate_mutant_skip-backend-gate.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "PublishNeverExceedsServingBackend"
+          },
+          "description": "Mobile push publishes without checking backend-relevant-diff.sh"
+        },
+        {
+          "name": "ignore-source-floor",
+          "config": "formal/release/MobileOtaGate_mutant_ignore-source-floor.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "MonotonicSourceFloor"
+          },
+          "description": "Mobile publication ignores the reserved source floor and regresses"
+        },
+        {
+          "name": "accept-stale-notify",
+          "config": "formal/release/MobileOtaGate_mutant_accept-stale-notify.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "PublishNeverExceedsServingBackend"
+          },
+          "description": "Stale rollout notification publishes above a rolled-back backend"
+        },
+        {
+          "name": "unpinned-notify",
+          "config": "formal/release/MobileOtaGate_mutant_unpinned-notify.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "PublishNeverExceedsServingBackend"
+          },
+          "description": "Rollout notification publishes mainHead even when newer backend commits landed"
+        }
+      ],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "scripts/release/mobile-production-source.sh",
+          "sha256": "0a6bdd1ba91f63db4374769ca9ac41209da8c92a058a3f4341ac9cb32d7b15b9"
+        },
+        {
+          "path": "scripts/release/backend-relevant-diff.sh",
+          "sha256": "eda7f6f3b2793eaa2627dc0f1329a7278541d87c31338dfc3209c552ed02a5d5"
+        },
+        {
+          "path": "formal/release/MobileOtaGate.tla",
+          "sha256": "e893b32946d9841c76fcc83e7e25eb731dec74f6ce91088366129e9d40e52354"
+        }
+      ],
+      "guardedSymbols": ["mobile-production-source.sh", "backend-relevant-diff.sh"],
+      "bounds": "MaxCommits = 4 (wide: 5), all 3^MaxCommits commit-kind assignments (mobile/backend/web), push/deploy/rollback/notification interleavings.",
+      "assumptions": [
+        "Every file reachable from the serving backend is matched by backend-relevant-diff.sh (proved separately by release.mobile-ota-closure)."
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "release.mobile-ota-closure",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "874d1d90",
+      "kind": "replay",
+      "replay": [
+        "apps/mobile/release/ota-backend-closure.verify.test.ts",
+        "apps/mobile/release/mobile-production-source.test.ts"
+      ],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "scripts/release/backend-relevant-diff.sh",
+          "sha256": "eda7f6f3b2793eaa2627dc0f1329a7278541d87c31338dfc3209c552ed02a5d5"
+        },
+        {
+          "path": "scripts/release/deploy-relevant-diff.sh",
+          "sha256": "bc6ca636b3d54194dfde5d371537b393875b06c4e21e39344aabedbf0d083491"
+        },
+        {
+          "path": "scripts/release/mobile-production-source.sh",
+          "sha256": "0a6bdd1ba91f63db4374769ca9ac41209da8c92a058a3f4341ac9cb32d7b15b9"
+        },
+        {
+          "path": "apps/mobile/release/ota-backend-closure.verify.test.ts",
+          "sha256": "65698755bc286b5d77a1aa1faa8d2fb84ef566b345d2784762f2052ac64bab16"
+        },
+        {
+          "path": "apps/mobile/release/mobile-production-source.test.ts",
+          "sha256": "0cffaecffc6abda524aa231be8ead21aeaed05853020c487929ce40916366403"
+        }
+      ],
+      "guardedSymbols": ["backend-relevant-diff.sh", "mobile-production-source.sh"],
+      "bounds": "Exhaustive static transitive import closure of apps/server/src/**, packages/db/drizzle/**, and apps/mobile/{src,app}/** evaluated against the real diff-filter shell scripts.",
+      "assumptions": [
+        "Static and dynamic string-literal imports plus workspace package.json exports capture all server module dependencies."
+      ],
+      "toolVersions": {
+        "bun": "1.4.4"
+      }
+    },
+    {
       "id": "outbox.recurring",
       "skill": "verify-outbox-recurring",
       "tier": 1,
