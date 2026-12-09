@@ -814,9 +814,9 @@
     url = "https://registry.npmjs.org/@expo/metro-file-map/-/metro-file-map-58.0.7.tgz";
     hash = "sha512-Ja0xdKkArCFHkw5PoqWpB7ACPWa7Lme8ZllmOk1DnUhmS8BDfojh0S1Rz2hW34MCeirY/vtPDf5KH8mn2RXbsg==";
   };
-  "@expo/metro-runtime@58.0.17" = fetchurl {
-    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.17.tgz";
-    hash = "sha512-onJvBi90uwLj69F1EaVPmPeds/ndxc2/vNc0Z5n8rqcMKToMyLxGaL3Be6yf7OVjPhGvoDj+LWQ/IcbpN1hnoA==";
+  "@expo/metro-runtime@58.0.18" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.18.tgz";
+    hash = "sha512-sX6RpFOsqFumkV1e7t+ev2yksQmAG30nQsYJUOTOj8sBdWeTZgc7QVggAwR00a8XniLWh+QP4Gc0Ey6oTq49Dw==";
   };
   "@expo/metro@58.0.0" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro/-/metro-58.0.0.tgz";

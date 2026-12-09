@@ -24,7 +24,7 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/mobile"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~58.0.17",
+    "@expo/metro-runtime": "~58.0.18",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/brand": "workspace:*",
     "@kvitbit/domain": "workspace:*",
