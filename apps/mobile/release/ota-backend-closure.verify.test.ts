@@ -366,11 +366,21 @@ describe("mobile OTA backend-relevant closure proof", () => {
     }
     expect(migrationFiles.length).toBeGreaterThan(0);
 
+    const patchFiles: string[] = [];
+    const patchGlob = new Bun.Glob("patches/**/*");
+    for (const match of patchGlob.scanSync({ cwd: REPO, onlyFiles: true })) {
+      patchFiles.push(toPosix(match));
+    }
+
     const rootBuildFiles = [
+      "Dockerfile",
+      "docker/entrypoint.sh",
+      "scripts/release/record-production-backend.sh",
       "package.json",
       "bun.lock",
       "tsconfig.base.json",
       "tsconfig.effect.json",
+      ...patchFiles,
     ];
     const mustMatch = [...productionServerClosure, ...migrationFiles, ...rootBuildFiles];
 

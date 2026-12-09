@@ -838,7 +838,7 @@
         },
         {
           "path": "scripts/release/backend-relevant-diff.sh",
-          "sha256": "eda7f6f3b2793eaa2627dc0f1329a7278541d87c31338dfc3209c552ed02a5d5"
+          "sha256": "3a050c947500dc9e4101e8c3fbca6f685863aa0d98945d9f47aa83271d9cc7d9"
         },
         {
           "path": "formal/release/MobileOtaGate.tla",
@@ -869,7 +869,7 @@
       "coveredFiles": [
         {
           "path": "scripts/release/backend-relevant-diff.sh",
-          "sha256": "eda7f6f3b2793eaa2627dc0f1329a7278541d87c31338dfc3209c552ed02a5d5"
+          "sha256": "3a050c947500dc9e4101e8c3fbca6f685863aa0d98945d9f47aa83271d9cc7d9"
         },
         {
           "path": "scripts/release/deploy-relevant-diff.sh",
@@ -881,7 +881,7 @@
         },
         {
           "path": "apps/mobile/release/ota-backend-closure.verify.test.ts",
-          "sha256": "65698755bc286b5d77a1aa1faa8d2fb84ef566b345d2784762f2052ac64bab16"
+          "sha256": "56486f2224d341d8e75dfd54fa3497121c5d93310d8ca407547df01fc11b7679"
         },
         {
           "path": "apps/mobile/release/mobile-production-source.test.ts",
@@ -894,7 +894,7 @@
         "Static and dynamic string-literal imports plus workspace package.json exports capture all server module dependencies."
       ],
       "toolVersions": {
-        "bun": "1.4.4"
+        "bun": "1.4.2"
       }
     },
     {
