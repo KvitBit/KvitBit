@@ -17,7 +17,7 @@ import { tokenStore } from "./token-store";
 
 function restoredSession(response: AuthResponse, token: string | null): SessionState {
   const user = response.ok ? readSessionUser(response.body) : null;
-  if (user === null) return { status: "signed-out" };
+  if (user === null) return { status: "signed-out", reason: "session-lost" };
   return {
     status: "signed-in",
     user,
@@ -36,8 +36,9 @@ function useRestoreSession<E>(
       tokenRef.current = tokenStore.usesBearer
         ? yield* fromMobilePromise(tokenStore.read).pipe(Effect.orElseSucceed(() => null))
         : null;
-      if (tokenStore.usesBearer && tokenRef.current === null) setState({ status: "signed-out" });
-      else yield* load();
+      if (tokenStore.usesBearer && tokenRef.current === null) {
+        setState({ status: "signed-out", reason: "session-lost" });
+      } else yield* load();
     });
     forkMobileEffect(restore);
   }, [load, setState, tokenRef]);
@@ -55,7 +56,7 @@ export function SessionProvider(props: { readonly children: ReactNode; readonly 
         Effect.match({
           // Keep a stored bearer when restoring the session offline.
           onFailure: () => {
-            setState({ status: "signed-out" });
+            setState({ status: "signed-out", reason: "offline" });
             return false;
           },
           onSuccess: (response) => {
@@ -81,7 +82,7 @@ export function SessionProvider(props: { readonly children: ReactNode; readonly 
     const clear = Effect.gen(function* () {
       tokenRef.current = null;
       yield* fromMobilePromise(tokenStore.clear);
-      setState({ status: "signed-out" });
+      setState({ status: "signed-out", reason: "signed-out" });
     });
     return {
       state,

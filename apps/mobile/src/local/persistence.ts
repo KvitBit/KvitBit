@@ -289,8 +289,12 @@ function forgetScope(key: string): Effect.Effect<void, StorageError> {
 
 function toCacheState(payload: CachePayload): CacheState {
   return {
-    records: new Map(Arr.map(payload.records, (r) => [`${r.collection}:${r.id}`, r] as const)),
-    lists: new Map(Arr.map(payload.lists, (l) => [`${l.collection}:${l.key}`, l] as const)),
+    records: new Map(
+      Arr.map(payload.records, (r) => [CachePlanner.recordKey(r.collection, r.id), r] as const),
+    ),
+    lists: new Map(
+      Arr.map(payload.lists, (l) => [CachePlanner.recordKey(l.collection, l.key), l] as const),
+    ),
     checkpoint: Option.fromNullishOr(payload.checkpoint),
   };
 }

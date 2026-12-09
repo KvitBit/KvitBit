@@ -62,6 +62,30 @@ export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRu
   };
 };
 
+export const runPersistedSessionLost = (input: {
+  readonly origin: string;
+  readonly credentials: Credentials;
+  readonly acceptLanguage: () => Locale;
+}): Promise<void> => {
+  const transportLayer = layerFetch({
+    baseUrl: input.origin,
+    credentials: input.credentials,
+    acceptLanguage: input.acceptLanguage,
+  }).pipe(Layer.provideMerge(FetchHttpClient.layer));
+  const runtime = ManagedRuntime.make(
+    makeMobileLocalLayer(input.origin).pipe(Layer.provideMerge(transportLayer)),
+  );
+  return runtime
+    .runPromise(
+      LocalSession.pipe(
+        Effect.flatMap((s) => s.onSessionLost),
+        Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch),
+        Effect.ignore,
+      ),
+    )
+    .finally(() => runtime.dispose());
+};
+
 export const makeApiRunner: {
   (credentials: Credentials, acceptLanguage: () => Locale): (origin: string) => SessionApiRunner;
   (origin: string, credentials: Credentials, acceptLanguage: () => Locale): SessionApiRunner;

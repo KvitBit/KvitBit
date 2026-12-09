@@ -59,12 +59,20 @@ export const unwrapWritten =
   }) =>
   <K extends IntentKind>(written: Written<K>): Effect.Effect<WriteValue<K>, UiError> => {
     if (written._tag === "Confirmed") return Effect.succeed(written.value);
-    const discard =
-      written.intent === null
-        ? Effect.void
-        : store.discard(scope, written.intent.id).pipe(Effect.ignore);
-    const error = written._tag === "Queued" ? UiError.offline : written.error;
-    return discard.pipe(Effect.andThen(Effect.fail(error)));
+    const fallbackError =
+      written._tag === "Queued"
+        ? written.intent.state._tag === "NeedsSignIn"
+          ? UiError.signedOut
+          : UiError.offline
+        : written.error;
+    if (written.intent === null) return Effect.fail(fallbackError);
+    return store.discard(scope, written.intent.id).pipe(
+      Effect.catchIf(
+        (discardErr) => discardErr._tag !== "PendingSync",
+        () => Effect.void,
+      ),
+      Effect.andThen(Effect.fail(fallbackError)),
+    );
   };
 
 export const ApiContext = createContext<ApiRunner | null>(null);

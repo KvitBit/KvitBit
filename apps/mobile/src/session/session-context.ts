@@ -3,9 +3,11 @@ import { createContext, useContext } from "react";
 import type { AuthFetch } from "./auth-http";
 import type { SessionUser } from "./session-user";
 
+export type SignedOutReason = "signed-out" | "session-lost" | "offline";
+
 export type SessionState =
   | { readonly status: "restoring" }
-  | { readonly status: "signed-out" }
+  | { readonly status: "signed-out"; readonly reason?: SignedOutReason }
   | {
       readonly status: "signed-in";
       readonly user: SessionUser;

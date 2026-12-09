@@ -19,6 +19,7 @@ import {
   onCaptureSessionLost,
   onCaptureSessionSignOut,
   registerCapturePurgeHook,
+  sweepCaptureRetention,
 } from "../platform/capture/capture-session";
 import { defaultLayer as nativeCoordinationLayer } from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
@@ -107,6 +108,42 @@ describe("mobile local adapters", () => {
         yield* storage.commitCache(plan);
         const stored = yield* storage.readRecord("contacts", "c1");
         expect(Option.isSome(stored) && stored.value.stale).toBe(true);
+
+        // Multi-commit: update rev 1 -> 2, reject lower rev 1, mark stale, and delete.
+        yield* storage.commitCache({
+          ...plan,
+          readAtCursor: Option.none(),
+          putRecords: [
+            {
+              collection: "contacts",
+              id: "c1",
+              revision: 2,
+              stale: false,
+              body: { id: "c1", v: 2 },
+              storedAt: 2000,
+            },
+          ],
+        });
+        const rev2 = yield* storage.readRecord("contacts", "c1");
+        expect(Option.isSome(rev2) && rev2.value.revision).toBe(2);
+
+        yield* storage.commitCache({
+          ...plan,
+          readAtCursor: Option.none(),
+          putRecords: [],
+          staleRecords: [{ collection: "contacts", id: "c1" }],
+        });
+        const staled = yield* storage.readRecord("contacts", "c1");
+        expect(Option.isSome(staled) && staled.value.stale).toBe(true);
+
+        yield* storage.commitCache({
+          ...plan,
+          readAtCursor: Option.none(),
+          putRecords: [],
+          deleteRecords: [{ collection: "contacts", id: "c1" }],
+        });
+        const deleted = yield* storage.readRecord("contacts", "c1");
+        expect(deleted).toEqual(Option.none());
       }).pipe(Effect.provide(nativePersistenceLayer)),
     );
 
@@ -144,17 +181,21 @@ describe("mobile local adapters", () => {
       await onCaptureSessionLost(1_000);
       await onCaptureSessionLost(2_000);
       expect(captureSessionLostAt()).toBe(1_000);
+      expect(await sweepCaptureRetention(2_000)).toBe(false);
+      expect(await sweepCaptureRetention(1_000 + 72 * 60 * 60 * 1000)).toBe(true);
+      expect(captureSessionLostAt()).toBeNull();
+      expect(events).toEqual(["purgeOther:user-a", "purgeAll"]);
 
-      await onCaptureSessionActivate({ userId: "user-b", ephemeral: false });
+      await onCaptureSessionActivate({ userId: "user-b", ephemeral: false, now: 3_000 });
       expect(activeCaptureUserId()).toBe("user-b");
       expect(isCaptureEphemeral()).toBe(false);
       expect(captureSessionLostAt()).toBeNull();
-      expect(events).toEqual(["purgeOther:user-a", "purgeOther:user-b"]);
+      expect(events).toEqual(["purgeOther:user-a", "purgeAll", "purgeOther:user-b"]);
 
       await onCaptureSessionSignOut();
       expect(activeCaptureUserId()).toBeNull();
       expect(isCaptureEphemeral()).toBe(false);
-      expect(events).toEqual(["purgeOther:user-a", "purgeOther:user-b", "purgeAll"]);
+      expect(events).toEqual(["purgeOther:user-a", "purgeAll", "purgeOther:user-b", "purgeAll"]);
     } finally {
       unregister();
     }

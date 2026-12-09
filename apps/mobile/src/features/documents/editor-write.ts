@@ -15,12 +15,7 @@ import * as EffectRecord from "effect/Record";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
-import {
-  acquireRequestKey,
-  completeRequestKey,
-  fromMobilePromise,
-  settlesRequestIntent,
-} from "../../runtime/request-intent";
+import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import type { useOverlay } from "../../ui";
 import type { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
@@ -170,35 +165,20 @@ function writeNewDocument(context: EditorWriteContext, input: DocumentInput, int
         ),
     );
   }
-  const operation = "documents.createDraft";
-  return runFeatureEffect(
-    Effect.gen(function* () {
-      const key = yield* fromMobilePromise(() => acquireRequestKey(owner, operation, input));
-      const created = yield* fromMobilePromise(() =>
-        context.store((s) =>
-          s
-            .write("documents.createDraft", {
-              workspaceId: workspace.id,
-              requestKey: key,
-              payload: input,
-            })
-            .pipe(
-              Effect.flatMap(
-                unwrapWritten({
-                  store: s,
-                  scope: { _tag: "Workspace", workspaceId: workspace.id },
-                }),
-              ),
-            ),
+  return runRequestIntent(owner, "documents.createDraft", input, (key) =>
+    context.store((s) =>
+      s
+        .write("documents.createDraft", {
+          workspaceId: workspace.id,
+          requestKey: key,
+          payload: input,
+        })
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
         ),
-      );
-      if (settlesRequestIntent(created)) {
-        yield* fromMobilePromise(() => completeRequestKey(owner, operation, key)).pipe(
-          Effect.ignore,
-        );
-      }
-      return created;
-    }),
+    ),
   );
 }
 
