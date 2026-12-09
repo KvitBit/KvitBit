@@ -1081,6 +1081,18 @@ describe("Account & Security page (Screen 22)", () => {
     expect(res.html).toContain("Graphite Atelier");
     expect(res.html).toContain("Banknote Emerald");
     expect(res.html).toContain("Prague Ledger");
+    expect(res.html).toContain('aria-label="Mode"');
+    expect(res.html).toContain(">System<");
+    expect(res.html).toContain(">Light<");
+    expect(res.html).toContain(">Dark<");
+    expect(res.html).not.toContain('id="kb-mode"');
+  });
+
+  test("omits the theme mode switcher from the workspace header", async () => {
+    const res = await renderPath("/w/novak-design", { locale: "en", session: signedIn });
+    expect(res.html).toContain('data-slot="bottom-nav"');
+    expect(res.html).toContain('id="kb-locale"');
+    expect(res.html).not.toContain('id="kb-mode"');
   });
 
   test("places the appearance Apply button in the seed field control row ahead of hint and error", async () => {

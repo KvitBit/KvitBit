@@ -1,13 +1,11 @@
 /**
- * Language and colour mode controls shared by the top bar and public header.
+ * Language control shared by the top bar and public header.
  */
 import { byLocale, type Localized } from "@kvitbit/domain";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
-import { I18n, Theme } from "@kvitbit/ui-port";
-import * as Arr from "effect/Array";
+import { I18n } from "@kvitbit/ui-port";
 import type { Markup } from "../ui/html";
 import { Select } from "../ui/kit.etsx";
-import type { Translator } from "./i18n";
 import { localeOptions } from "./locales";
 import type { Prefs } from "./prefs";
 
@@ -39,43 +37,15 @@ const LocaleSelect = ({
   />
 );
 
-const ModeSelect = ({
-  t,
-  prefs,
-  onChange,
-}: {
-  readonly t: Translator;
-  readonly prefs: Prefs;
-  readonly onChange: (p: Prefs) => Action;
-}): Markup => (
-  <Select
-    {...{
-      id: "kb-mode",
-      label: t.t("account.appearance.mode"),
-      value: prefs.mode,
-      options: Arr.map(["system", "light", "dark"] as const, (m) => ({
-        value: m,
-        label: t.translate(Theme.modeNameText(m)),
-      })),
-      onChange: (v: string) =>
-        onChange({ ...prefs, mode: v === "light" || v === "dark" ? v : "system" }),
-      compact: true,
-    }}
-  />
-);
-
-/** Top-bar cluster: language + mode. */
+/** Top-bar cluster: language selector. */
 export const CompactPrefs = ({
-  t,
   prefs,
   onChange,
 }: {
-  readonly t: Translator;
   readonly prefs: Prefs;
   readonly onChange: (p: Prefs) => Action;
 }): Markup => (
   <div class="flex items-center gap-1.5">
     <LocaleSelect prefs={prefs} onChange={onChange} />
-    <ModeSelect t={t} prefs={prefs} onChange={onChange} />
   </div>
 );
