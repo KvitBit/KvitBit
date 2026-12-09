@@ -678,7 +678,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(model.bankForm.editingId).toBe(accId);
     const editing = await renderText((send) => Settings.view(model, ctx, send));
     expect(editing).not.toContain("Save changes");
-    expect(editing).not.toContain("Add bank account");
+    expect(editing).not.toContain('data-slot="card-actions"');
 
     const edited = Settings.update(
       model,
@@ -1786,7 +1786,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     model = Settings.update(model, Settings.Message.ClickedEditSeries({ id: seriesId }), ctx).model;
     const editHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(editHtml).not.toContain("Save changes");
-    expect(editHtml).not.toContain("Add series");
+    expect(editHtml).not.toContain('data-slot="card-actions"');
 
     // Invalid pattern holds in ValidationError.
     const invalid = Settings.update(
@@ -1951,5 +1951,25 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     });
     expect(ifMatch).toBe('"4"');
     expect(bankOk._tag).toBe("SettingsAutosaveConfirmedBank");
+
+    // Returning to Create mode preserves monotonic seq and unlocks Create.
+    const backToCreate = Settings.update(bankModel, Settings.Message.ClickedNewBank(), bankCtx);
+    expect(backToCreate.model.bankForm.editingId).toBeNull();
+    expect(backToCreate.model.bankForm.autosave.seq).toBeGreaterThan(0);
+
+    // Cross-section refreshAfterMutation refreshes cached workspace on bank confirm.
+    const withCachedWs: Settings.Model = {
+      ...bankModel,
+      workspace: { _tag: "Loaded", seq: 1, data: sampleWorkspace },
+    };
+    const afterBankConfirm = Settings.update(withCachedWs, bankOk, bankCtx);
+    expect(afterBankConfirm.model.workspace._tag).toBe("Refreshing");
+    expect(afterBankConfirm.commands?.length).toBe(1);
+
+    // Tax regime renders a skeleton during initial workspace load.
+    const loadingTax = Settings.init(taxRoute, taxCtx).model;
+    const loadingTaxHtml = await renderText((send) => Settings.view(loadingTax, taxCtx, send));
+    expect(loadingTaxHtml).not.toContain("kb-tax-regime-select");
+    expect(loadingTaxHtml).not.toContain("kb-tax-effective");
   });
 });

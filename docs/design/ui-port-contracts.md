@@ -1361,8 +1361,8 @@ Gap: core `ReportQuery.report` has `revenue`, `vat_summary`, `receivables`, `exp
 | Presenter | Model and behaviour | Commands | Flows |
 |---|---|---|---|
 | `settings.issuingEntity` | entity particulars, §435 register entry, IČO with ARES refresh | `GET ws`, `PATCH ws/issuing-entity` (If-Match) | 10.1 |
-| `settings.taxRegime` | current regime, change with `effectiveFrom` date; explains that earlier documents keep the old regime (core W2); Confirm | `PATCH ws/issuing-entity` with regime change (If-Match) | 10.2 |
-| `settings.bankAccounts` | list (bounded), add or edit IBAN, BIC, currency, default per currency; warns when a currency used by recent documents has no account | `GET/POST/PATCH ws/bank-accounts[/{id}]` | 10.3 |
+| `settings.taxRegime` | current regime, change with `effectiveFrom` date; explains that earlier documents keep the old regime (core W2); autosaves via `Autosave` | `PATCH ws/issuing-entity` with regime change (If-Match) | 10.2 |
+| `settings.bankAccounts` | list (bounded), add or edit IBAN, BIC, currency, default per currency (edits autosave via `Autosave`); warns when a currency used by recent documents has no account | `GET/POST ws/bank-accounts`, `PUT ws/bank-accounts/{id}` (If-Match) | 10.3 |
 | `settings.branding` | logo and stamp upload (2 MB PNG or JPEG), default PDF template, accent colour, footer text, Workspace theme (`ThemeSource` editor shared with Appearance, section 8.22); live PDF preview | `GET/PATCH ws/branding` (If-Match), `PUT/DELETE ws/branding/{logo\|stamp}`, `POST ws/branding/preview-pdf` (debounced 800 ms, AG-HTTP-ASKS), `POST /api/v1/themes/resolve` | 10.4 |
 
 Gate: `workspace.settings` (owner, admin). Members and accountants see read-only values. Mobile: native under More, Settings.

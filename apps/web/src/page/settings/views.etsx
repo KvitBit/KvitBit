@@ -359,6 +359,17 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
       }) as const,
   );
 
+  if (isInitialRead(model.workspace)) {
+    return (
+      <div class={ui.stack}>
+        <Card>
+          <CardTitle title={t.t("settings.taxRegime.title")} />
+          <SkeletonFieldGrid fields={2} gridClass={ui.formGridAuto} />
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div
       class={ui.stack}
@@ -396,6 +407,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               id="kb-tax-regime-select"
               label={sCopy(ctx.locale, "tax.regime")}
               value={model.taxForm.nextRegime}
+              disabled={isAwaitingRevision(model, "workspace")}
               options={regimeOptions}
               onChange={(value) =>
                 Option.map(
@@ -409,6 +421,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               label={t.t("settings.taxRegime.effectiveFrom")}
               type="date"
               mono={true}
+              disabled={isAwaitingRevision(model, "workspace")}
               value={model.taxForm.effectiveFrom}
               onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
             />
@@ -590,6 +603,12 @@ const viewBankAccountForm = (
                         locale={ctx.locale}
                         onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "bankForm" }))}
                         onReload={send(Message.ClickedReloadSettingsAutosave({ form: "bankForm" }))}
+                      />,
+                      <Button
+                        label={t.t("settings.bankAccounts.add")}
+                        small={true}
+                        variant={"ghost"}
+                        onClick={send(Message.ClickedNewBank())}
                       />,
                     ]
                   : []
@@ -1178,6 +1197,12 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                         onReload={send(
                           Message.ClickedReloadSettingsAutosave({ form: "numberingForm" }),
                         )}
+                      />,
+                      <Button
+                        label={t.t("settings.numbering.add")}
+                        small={true}
+                        variant={"ghost"}
+                        onClick={send(Message.ClickedNewSeries())}
                       />,
                     ]
                   : []
