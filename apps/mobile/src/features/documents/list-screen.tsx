@@ -12,7 +12,7 @@ import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
-import { FilePlus2, Lock, Plus, Search } from "lucide-react-native";
+import { Lock, Plus } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -74,7 +74,7 @@ function DocumentsList({
   readonly workspace: WorkspaceSummary;
   readonly initialQuery: DocumentListQuery;
 }) {
-  const { t, locale, local, text: resolveText } = useI18n();
+  const { t, locale, text: resolveText } = useI18n();
   const overlay = useOverlay();
   const filters = useDocumentFilters(initialQuery);
   const { query, hasFilters, clearFilters } = filters;
@@ -109,7 +109,7 @@ function DocumentsList({
         ) : null
       }
     >
-      <DocumentCreateActions canWrite={canWrite} openNew={openNew} t={t} local={local} />
+      {!canWrite && <Banner tone="info" text={t("common.state.readOnlyHint")} />}
 
       <DocumentFilterBar filters={filters} t={t} resultCount={resultCount} />
 
@@ -186,52 +186,6 @@ function DocumentListResults({
   );
 }
 
-function DocumentCreateActions({
-  canWrite,
-  openNew,
-  t,
-  local,
-}: {
-  readonly canWrite: boolean;
-  readonly openNew: (kind: NewDocumentKind) => void;
-  readonly t: Translator["t"];
-  readonly local: ReturnType<typeof useI18n>["local"];
-}) {
-  if (!canWrite) return <Banner tone="info" text={t("common.state.readOnlyHint")} />;
-  return (
-    <View className="flex-row flex-wrap gap-2">
-      <Button
-        kind="tonal"
-        icon={FilePlus2}
-        label={t("documents.list.new")}
-        testID="documents-create-invoice"
-        onPress={() => openNew("invoice")}
-      />
-      <Button
-        kind="outlined"
-        icon={FilePlus2}
-        label={t("documents.list.newProforma")}
-        testID="documents-create-proforma"
-        onPress={() => openNew("proforma")}
-      />
-      <Button
-        kind="outlined"
-        icon={FilePlus2}
-        label={local({
-          cs: "Nový dobropis",
-          en: "New credit note",
-          pl: "Nowa faktura korygująca",
-          sk: "Nový opravný daňový doklad",
-          uk: "Новий коригувальний податковий документ",
-          vi: "Hóa đơn điều chỉnh mới",
-        })}
-        testID="documents-create-credit-note"
-        onPress={() => openNew("credit_note")}
-      />
-    </View>
-  );
-}
-
 function DocumentListEmpty({
   t,
   hasFilters,
@@ -299,12 +253,13 @@ function DocumentRow({
   return (
     <ListRow
       testID={`document-row-${doc.id}`}
+      layout="stacked"
       title={row.title}
       subtitle={row.meta}
       trailing={formatMoney(locale, doc.total)}
-      leading={doc.locked ? Lock : Search}
+      {...(doc.locked ? { leading: Lock } : {})}
       badge={
-        <View className="flex-row flex-wrap justify-end gap-1">
+        <View className="flex-row flex-wrap gap-1">
           {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
           <Badge label={status.label} tone={status.tone} />
           {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}

@@ -263,19 +263,19 @@ describe("DocumentsListScreen", () => {
     expect(text).toContain("Gamma a.s.");
     expect(text).toContain("€500.00");
 
-    const createInv = root.container().querySelector('[data-testid="documents-create-invoice"]');
-    const createPro = root.container().querySelector('[data-testid="documents-create-proforma"]');
-    const createCn = root.container().querySelector('[data-testid="documents-create-credit-note"]');
+    expect(root.container().querySelector('[data-testid="documents-create-invoice"]')).toBeNull();
+    expect(root.container().querySelector('[data-testid="documents-create-proforma"]')).toBeNull();
+    expect(
+      root.container().querySelector('[data-testid="documents-create-credit-note"]'),
+    ).toBeNull();
+
+    const quickCreate = root
+      .container()
+      .querySelector('[data-testid="documents-quick-create-invoice"]');
     await act(() => {
-      reactEventHandler(createInv, "onClick")();
-      reactEventHandler(createPro, "onClick")();
-      reactEventHandler(createCn, "onClick")();
+      reactEventHandler(quickCreate, "onClick")();
     });
-    expect(pushed).toEqual([
-      "/w/acme/documents/new/invoice",
-      "/w/acme/documents/new/proforma",
-      "/w/acme/documents/new/credit_note",
-    ]);
+    expect(pushed).toEqual(["/w/acme/documents/new/invoice"]);
   });
 
   test("search input refetches with text query param", async () => {
@@ -605,6 +605,9 @@ describe("DocumentsListScreen", () => {
       () => Str.includes("2026-0001")(root.container().textContent ?? ""),
       "accountant list loaded",
     );
+    expect(
+      root.container().querySelector('[data-testid="documents-quick-create-invoice"]'),
+    ).toBeNull();
     expect(root.container().querySelector('[data-testid="documents-create-invoice"]')).toBeNull();
     expect(root.container().textContent ?? "").toContain("not change it");
   });
