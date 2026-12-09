@@ -265,7 +265,9 @@ describe("Settings → Tax profile", () => {
       { status: 412 },
     );
     serve({ profile: STORED, revision: 6, updatedAt: null }, () => reply);
-    const model = await loaded(ctx);
+    const model = dispatch(await loaded(ctx), ctx, [
+      TaxProfileMessage.ChangedField({ field: "firstName", value: "Jana" }),
+    ]);
     const conflict = update(model, tax(TaxProfileMessage.Save()), ctx);
     const failedConflict = update(conflict.model, await run(conflict.commands?.[0]), ctx).model;
     expect(failedConflict.taxProfile.saving).toBe(false);
@@ -319,7 +321,48 @@ describe("Settings → Tax profile", () => {
     const blocked = update(model, tax(TaxProfileMessage.Save()), ctx);
     expect(blocked.commands ?? []).toEqual([]);
     expect(blocked.model.taxProfile.saving).toBe(false);
-    expect(await render(model, ctx)).not.toContain('data-testid="tax-profile-save"');
+    const html = await render(model, ctx);
+    expect(html).not.toContain('data-testid="autosave-status"');
+    expect(html).toContain('id="kb-tax-profile-firstName"');
+    expect(html).toContain("disabled");
+  });
+
+  test("autosave settles to Saved on blur, does not resend on subsequent blur, and flushes trailing edits", async () => {
+    const ctx = context();
+    const writes = serve(EMPTY, (body) => saved(body, writes.length));
+    const edited = dispatch(await loaded(ctx), ctx, [
+      TaxProfileMessage.ChangedField({ field: "firstName", value: "Jana" }),
+    ]);
+    expect(edited.taxProfile.autosave.status._tag).toBe("Dirty");
+
+    const saving = update(edited, tax(TaxProfileMessage.Blurred()), ctx);
+    expect(saving.model.taxProfile.autosave.status._tag).toBe("Saving");
+    expect(saving.commands).toHaveLength(1);
+
+    // Edit and blur while first save is in flight
+    const trailing = dispatch(saving.model, ctx, [
+      TaxProfileMessage.ChangedField({ field: "lastName", value: "Nováková" }),
+      TaxProfileMessage.Blurred(),
+    ]);
+    expect(trailing.taxProfile.autosave.status._tag).toBe("Saving");
+
+    // First save settles -> immediately triggers follow-up save with trailing edit
+    const firstReply = await run(saving.commands?.[0]);
+    const followUp = update(trailing, firstReply, ctx);
+    expect(followUp.model.taxProfile.autosave.status._tag).toBe("Saving");
+    expect(followUp.model.taxProfile.draft.fields.lastName).toBe("Nováková");
+    expect(followUp.commands).toHaveLength(1);
+
+    // Follow-up save settles -> Saved; subsequent blur does not resend
+    const secondReply = await run(followUp.commands?.[0]);
+    const done = update(followUp.model, secondReply, ctx).model;
+    expect(done.taxProfile.autosave.status._tag).toBe("Saved");
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.body).toEqual({ firstName: "Jana", lastName: "Nováková" });
+
+    const secondBlur = update(done, tax(TaxProfileMessage.Blurred()), ctx);
+    expect(secondBlur.commands ?? []).toEqual([]);
+    expect(secondBlur.model.taxProfile.autosave.status._tag).toBe("Saved");
   });
 
   test("a failed load offers a retry", async () => {

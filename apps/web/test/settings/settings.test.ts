@@ -1428,4 +1428,112 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const s3 = await renderPath(`/w/${WS}/more`, { locale: "cs", session: signedIn });
     expect(s3.html).toContain("Více");
   });
+
+  test("autosave reload replaces stale local branding and workspace form drafts, and settle rereads pending", () => {
+    const sampleBranding = {
+      pdfTemplate: "classic" as const,
+      accentColor: "#14532d",
+      footerText: "Initial footer",
+      theme: null,
+      resolvedTheme: null,
+      logo: null,
+      stamp: null,
+      signature: null,
+      revision: 2,
+    };
+    const brandingRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+    const bCtx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const bLoaded = Settings.update(
+      Settings.init(brandingRoute, bCtx).model,
+      Settings.Message.GotBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    ).model;
+    const bEdited = Settings.update(
+      bLoaded,
+      Settings.Message.ChangedFooterText({ value: "Stale local footer" }),
+      bCtx,
+    ).model;
+    const bReloading = Settings.update(
+      bEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "brandingForm" }),
+      bCtx,
+    );
+    expect(bReloading.model.branding._tag).toBe("Refreshing");
+    expect(bReloading.model.autosaveReloading).toBe("brandingForm");
+    const bReloaded = Settings.update(
+      bReloading.model,
+      Settings.Message.GotBranding({
+        seq: 2,
+        data: { ...sampleBranding, footerText: "Fresh server footer" },
+      }),
+      bCtx,
+    ).model;
+    expect(bReloaded.brandingForm.footerText).toBe("Fresh server footer");
+    expect(bReloaded.brandingForm.autosave.status._tag).toBe("Clean");
+    expect(bReloaded.autosaveReloading).toBeNull();
+
+    const defaultsRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "documentDefaults" };
+    const dCtx = ctxFor({ route: defaultsRoute, locale: "en", session: signedIn });
+    const dLoaded = Settings.update(
+      Settings.init(defaultsRoute, dCtx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      dCtx,
+    ).model;
+    const dEdited = Settings.update(
+      dLoaded,
+      Settings.Message.ChangedDefaultDueDays({ value: "99" }),
+      dCtx,
+    ).model;
+    const dReloading = Settings.update(
+      dEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }),
+      dCtx,
+    );
+    const dReloaded = Settings.update(
+      dReloading.model,
+      Settings.Message.GotWorkspace({
+        seq: 2,
+        data: {
+          ...sampleWorkspace,
+          defaults: { ...sampleWorkspace.defaults, dueDays: 21 },
+        },
+      }),
+      dCtx,
+    ).model;
+    expect(dReloaded.defaultsForm.dueDays).toBe("21");
+    expect(dReloaded.defaultsForm.autosave.status._tag).toBe("Clean");
+    expect(dReloaded.autosaveReloading).toBeNull();
+
+    const wsConfirmed = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveConfirmedWorkspace({
+        form: "defaultsForm",
+        seq: 1,
+        data: sampleWorkspace,
+      }),
+      dCtx,
+    );
+    expect(wsConfirmed.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(wsConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const brConfirmed = Settings.update(
+      bLoaded,
+      Settings.Message.SettingsAutosaveConfirmedBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    );
+    expect(brConfirmed.model.pendingSeq).toBe(bLoaded.pendingSeq + 1);
+    expect(brConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const settled = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveSettled({
+        form: "defaultsForm",
+        seq: 1,
+        outcome: { _tag: "Queued" },
+      }),
+      dCtx,
+    );
+    expect(settled.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(settled.commands?.length ?? 0).toBeGreaterThan(0);
+  });
 });

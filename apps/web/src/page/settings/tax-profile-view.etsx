@@ -589,7 +589,7 @@ export const viewTaxProfile: {
     t,
     state,
     act: (message) => send(Message.TaxProfile({ message })),
-    disabled: !editable || state.saving,
+    disabled: !editable,
     hints: new Map(Arr.map(hintsOf(state.draft, ctx.today), ({ path, hint }) => [path, hint])),
     issues: new Map(
       Arr.map(failure?.issues ?? [], (issue) => [issue.path, textOf(t, issue.text)] as const),
