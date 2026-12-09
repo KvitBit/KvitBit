@@ -53,7 +53,7 @@
   "dependencies": {
     "@better-auth/api-key": "1.7.27",
     "@better-auth/cimd": "1.7.27",
-    "@better-auth/oauth-provider": "1.7.27",
+    "@better-auth/oauth-provider": "1.7.29",
     "@better-auth/passkey": "1.7.27",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-pglite": "4.2.0",

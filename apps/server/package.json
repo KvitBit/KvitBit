@@ -19,7 +19,7 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/server"
   },
   "dependencies": {
-    "@better-auth/oauth-provider": "1.7.27",
+    "@better-auth/oauth-provider": "1.7.29",
     "@distilled.cloud/github": "1.0.0-rc.20",
     "@effect/platform-bun": "4.2.0",
     "@effect/platform-node": "4.2.0",
