@@ -70,7 +70,7 @@ export function AppBar(props: {
         variant="titleLarge"
         accessibilityRole="header"
         numberOfLines={1}
-        className="mx-3 flex-1"
+        className={cn("flex-1", onBack !== undefined ? "ml-1 mr-3" : "mx-3")}
       >
         {props.title ?? ""}
       </Text>

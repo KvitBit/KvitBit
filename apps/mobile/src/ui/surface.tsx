@@ -119,6 +119,8 @@ export interface ListRowProps {
   readonly expanded?: boolean;
   readonly divider?: boolean;
   readonly inset?: ListRowInset;
+  /** Stacks title + amount on line 1 and subtitle + badge on line 2 so narrow rows never crush metadata. */
+  readonly layout?: "inline" | "stacked";
   readonly testID?: string;
 }
 
@@ -175,21 +177,46 @@ export function ListRow(props: ListRowProps) {
   const inset = props.inset ?? contextInset;
   const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
   const chevron = rowChevron(props);
-  const content = (
-    <View className={listRowVariants({ inset })}>
-      {props.leading !== undefined && <Icon icon={props.leading} />}
-      {/* min-w-0 lets long titles truncate on web instead of pushing the trailing edge out. */}
-      <View className="min-w-0 flex-1">
-        <Text variant="row" numberOfLines={1}>
-          {props.title}
-        </Text>
-        <RowSubtitle {...props} />
+  const content =
+    props.layout === "stacked" ? (
+      <View className={listRowVariants({ inset })}>
+        {props.leading !== undefined && <Icon icon={props.leading} />}
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row items-baseline justify-between gap-2">
+            <Text variant="row" numberOfLines={1} className="min-w-0 flex-1">
+              {props.title}
+            </Text>
+            {props.trailing !== undefined && (
+              <Text variant="row" numeric className="shrink-0">
+                {props.trailing}
+              </Text>
+            )}
+          </View>
+          <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <View className="min-w-0 shrink">
+              <RowSubtitle {...props} />
+            </View>
+            {props.badge}
+          </View>
+        </View>
+        {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
+        {chevron !== undefined && <Icon icon={chevron} size={20} />}
       </View>
-      <RowTrailing {...props} />
-      {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
-      {chevron !== undefined && <Icon icon={chevron} size={20} />}
-    </View>
-  );
+    ) : (
+      <View className={listRowVariants({ inset })}>
+        {props.leading !== undefined && <Icon icon={props.leading} />}
+        {/* min-w-0 lets long titles truncate on web instead of pushing the trailing edge out. */}
+        <View className="min-w-0 flex-1">
+          <Text variant="row" numberOfLines={1}>
+            {props.title}
+          </Text>
+          <RowSubtitle {...props} />
+        </View>
+        <RowTrailing {...props} />
+        {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
+        {chevron !== undefined && <Icon icon={chevron} size={20} />}
+      </View>
+    );
   if (props.onPress === undefined) {
     return (
       <View testID={props.testID} className={dividerClass ?? ""}>
