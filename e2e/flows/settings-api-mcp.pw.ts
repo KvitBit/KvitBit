@@ -410,14 +410,14 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
   await pattern.fill("E2E-YYYY");
   await expect(page.getByText("Next numbers:")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
-  await pattern.fill(seriesPattern);
-  // The preview renders a fixed sample year, so only the shape is asserted.
-  await expect(page.getByText(seriesPreviewPattern)).toBeVisible();
   const savedPromise = page.waitForResponse(
     (res) =>
       new URL(res.url()).pathname.startsWith(`/api/v1/workspaces/${ws.id}/numbering-series/`) &&
-      res.request().method() === "PATCH",
+      res.request().method() === "PUT",
   );
+  await pattern.fill(seriesPattern);
+  // The preview renders a fixed sample year, so only the shape is asserted.
+  await expect(page.getByText(seriesPreviewPattern)).toBeVisible();
   await pattern.blur();
   const saved = await savedPromise;
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
