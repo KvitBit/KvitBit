@@ -13,6 +13,7 @@ import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Icon, Text, TextField, useWindowSizeClass } from "../../ui";
 import { runFeatureEffect } from "../ui-effect";
+import { authErrorText } from "./auth-error-text";
 import { checkEmailHref } from "./auth-links";
 import { makeOAuthMethodItem, partitionOAuthProviders } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
@@ -166,7 +167,7 @@ const submitPasskey = Effect.fnUntraced(function* ({
   }
   // Flow 1.5: cancelling the passkey prompt returns quietly with no error banner.
   if (res._tag === "Cancelled") return;
-  setErrorBanner(text(describeError(res.error).text));
+  setErrorBanner(text(authErrorText(res.error)));
 }, runFeatureEffect);
 
 interface SignInScreenProps {

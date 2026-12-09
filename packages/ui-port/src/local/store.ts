@@ -157,6 +157,11 @@ export interface LocalStoreShape {
   readonly keyValue: KeyValueShape;
   /** Changes after commit, from this tab and others. */
   readonly changes: Stream.Stream<LocalChange>;
+  /**
+   * Whether any database on this origin, of any user, holds an outbox that has not expired: the
+   * sign-in screen's generic warning. It says nothing about whose or how many.
+   */
+  readonly deviceUnsynced: Effect.Effect<boolean>;
 }
 
 /** A Workspace's outbox, or the account outbox (preferences). */
@@ -191,10 +196,12 @@ export interface SyncStatus {
 
 export interface LocalSessionShape {
   /**
-   * The signed-in user. Deletes other users' cache databases and keeps their non-empty outboxes
-   * (ADR-0014 invariant 5), then starts syncing.
+   * The signed-in user. Deletes other users' databases, outboxes included (ADR-0014 invariant 5
+   * and "Retention"), then starts syncing. `ephemeral` (a shared-device session) keeps the tab
+   * online only: nothing is cached or queued, and the user's earlier databases stay untouched
+   * apart from a cache wipe.
    */
-  readonly activate: (userId: string) => Effect.Effect<void>;
+  readonly activate: (userId: string, options?: ActivateOptions) => Effect.Effect<void>;
   /** The user's unsynced intents; sign-out waits on this. */
   readonly unsynced: Effect.Effect<number, UiError>;
   /**
@@ -215,6 +222,11 @@ export interface LocalSessionShape {
   readonly sync: (workspaceId: WorkspaceId) => Effect.Effect<void>;
   /** The encoded payloads of every intent, for export before discard. */
   readonly export: Effect.Effect<ReadonlyArray<Schema.Json>, UiError>;
+}
+
+export interface ActivateOptions {
+  /** The session was signed in as a shared device: no IndexedDB cache or outbox writes. */
+  readonly ephemeral?: boolean;
 }
 
 export interface UnsyncedIntents {

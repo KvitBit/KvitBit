@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import * as EffectString from "effect/String";
 import { makeNativePasskeyBridge, type NativePasskeyModule } from "./passkey-bridge.native";
 import { makeWebPasskeyBridge, type WebCredentialsEnv } from "./passkey-bridge.web";
@@ -92,12 +92,45 @@ describe("makeNativePasskeyBridge", () => {
     { code: "Passkey Get", message: "UserCancelled" },
     { code: "Passkey Get", message: "Interrupted by OS" },
     { code: "Passkey Create", message: "DomError: NotAllowedError - dismissed" },
+    { code: "Passkey Create", message: "DomError: AbortError - The operation was aborted." },
+    {
+      code: "Passkey Create",
+      message:
+        "androidx.credentials.exceptions.CreateCredentialCancellationException: activity is cancelled by the user.",
+    },
     { code: "ERR_USER_CANCELLED", message: "cancelled" },
-  ])("maps $message to Cancelled", async (error) => {
+    {
+      code: "ERR_USER_CANCELLED",
+      message: "Call to function 'ReactNativePasskeys.get' has been rejected.",
+    },
+    {
+      code: "ERR_UNEXPECTED",
+      message: "Call to function 'ReactNativePasskeys.create' has been rejected.",
+      cause: { code: "Passkey Create", message: "UserCancelled" },
+    },
+  ])("maps $code / $message to Cancelled", async (error) => {
     const bridge = makeNativePasskeyBridge(() =>
       Promise.resolve(makeModule({ get: () => Promise.reject(error) })),
     );
     expect(await bridge.get({ challenge: "abc" })).toEqual({ _tag: "Cancelled" });
+  });
+
+  test.each([
+    { code: "Passkey Create", message: "NotConfigured" },
+    { code: "Passkey Create", message: "UnknownError" },
+    { code: "Passkey Create", message: "NotSupported" },
+    { code: "Passkey Get", message: "NoCredentials" },
+    { code: "Passkey Create", message: "DomError: InvalidStateError - credential already exists" },
+    { code: "Passkey Get", message: "DomError: SecurityError - RP ID mismatch" },
+    { code: "ERR_PASSKEY_REQUEST_FAILED", message: "AuthorizationError error 1004." },
+  ])("keeps $message as Failed", async (error) => {
+    const bridge = makeNativePasskeyBridge(() =>
+      Promise.resolve(makeModule({ create: () => Promise.reject(error) })),
+    );
+    expect(await bridge.create({ challenge: "abc" })).toEqual({
+      _tag: "Failed",
+      message: error.message,
+    });
   });
 
   test("maps unexpected errors to Failed", async () => {
@@ -107,6 +140,46 @@ describe("makeNativePasskeyBridge", () => {
     expect(await bridge.create({ challenge: "abc" })).toEqual({
       _tag: "Failed",
       message: "hardware error",
+    });
+  });
+});
+
+describe("makeNativePasskeyBridge through react-native-passkeys", () => {
+  // Expo modules reject with an Error carrying `code`; the default loader wraps the call in Effect.
+  const nativeRejection = { current: new Error("unset") };
+  mock.module("react-native-passkeys", () => ({
+    isSupported: () => true,
+    create: () => Promise.reject(nativeRejection.current),
+    get: () => Promise.reject(nativeRejection.current),
+  }));
+  const creationOptions = {
+    challenge: "Y2hhbGxlbmdl",
+    rp: { id: "kvitbit.test", name: "Kvitbit" },
+    user: { id: "dXNlcg", name: "demo@example.com", displayName: "Demo" },
+    pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+  };
+  const expoError = (code: string, message: string) => Object.assign(new Error(message), { code });
+
+  test.each([
+    { code: "Passkey Create", message: "UserCancelled" },
+    { code: "Passkey Create", message: "DomError: AbortError - The operation was aborted." },
+    { code: "ERR_USER_CANCELLED", message: "The user cancelled the passkey interaction." },
+  ])(
+    "maps a $code / $message rejection to Cancelled for create and get",
+    async ({ code, message }) => {
+      nativeRejection.current = expoError(code, message);
+      const bridge = makeNativePasskeyBridge();
+      expect(await bridge.create(creationOptions)).toEqual({ _tag: "Cancelled" });
+      expect(await bridge.get({ challenge: "Y2hhbGxlbmdl" })).toEqual({ _tag: "Cancelled" });
+    },
+  );
+
+  test("keeps a genuine native failure as Failed with its message", async () => {
+    nativeRejection.current = expoError("Passkey Create", "NotConfigured");
+    const bridge = makeNativePasskeyBridge();
+    expect(await bridge.create(creationOptions)).toEqual({
+      _tag: "Failed",
+      message: "NotConfigured",
     });
   });
 });

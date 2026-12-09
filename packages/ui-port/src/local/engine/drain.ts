@@ -53,7 +53,7 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
       reply.body,
       now,
     );
-    yield* guardCache(engine, storage).commitCache(tagRead(plan, readAt));
+    yield* guardCache(engine, scope, storage).commitCache(tagRead(plan, readAt));
     yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
   },
   (effect) => Effect.ignore(effect),
@@ -82,7 +82,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
           effect.body,
           now,
         );
-        yield* guardCache(engine, storage).commitCache(tagRead(plan, sentAt));
+        yield* guardCache(engine, scope, storage).commitCache(tagRead(plan, sentAt));
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       }
       case "CacheRemove":
@@ -164,10 +164,13 @@ const step = Effect.fn("LocalEngine.step")(function* (
   };
 });
 
-/** Only the signed-in user's scopes send, and only while no 401 paused the drainer. */
+/**
+ * Only the signed-in user's scopes send, and only while no 401 paused the drainer. A tab that
+ * forgot its user (another sign-in or a sign-out) or runs a shared-device session drains nothing.
+ */
 const mayDrain = (engine: Engine, scope: StorageScope) =>
   Effect.map(
-    Effect.all([Ref.get(engine.user), Ref.get(engine.paused)], { concurrency: 1 }),
+    Effect.all([EngineContext.storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
     ([user, paused]) => !paused && Option.contains(user, scope.userId),
   );
 
@@ -176,6 +179,8 @@ const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
   engine: Engine,
   scope: StorageScope,
 ) {
+  // opening a dropped database would recreate it: check before the first transaction
+  if (!(yield* mayDrain(engine, scope))) return Arr.empty<Drained>();
   const storage = yield* openStorage(engine, scope);
   const now = yield* engine.clock.now;
   const moved = yield* storage.updateOutbox((rows) => {

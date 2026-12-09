@@ -12,6 +12,7 @@ import {
   FileSpreadsheet,
   FileText,
   Hash,
+  Info,
   Key,
   Landmark,
   LogOut,
@@ -19,15 +20,13 @@ import {
   Plug,
   Plus,
   ReceiptText,
-  Shield,
   Tag,
-  User,
   Users,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate, openWorkspaceAccount } from "../../navigation/routes";
+import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
   Badge,
@@ -41,9 +40,10 @@ import {
   Section,
   Text,
   TextField,
-  useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AccountMenuCard } from "../account/account-menu";
+import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
@@ -73,6 +73,7 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   connectedApps: Plug,
   importData: FileInput,
   dangerZone: AlertTriangle,
+  about: Info,
 };
 
 function WorkspaceSwitcher() {
@@ -206,7 +207,7 @@ export function MoreScreen() {
   const session = useSession();
   const pushEnrollment = usePushEnrollment();
   const { t, locale, setLocale, local } = useI18n();
-  const overlay = useOverlay();
+  const confirmSignOut = useConfirmSignOut();
 
   const [signingOut, setSigningOut] = useState(false);
 
@@ -214,22 +215,7 @@ export function MoreScreen() {
   const handleSignOut = () =>
     forkFeatureEffect(
       Effect.gen(function* () {
-        const confirmed = yield* Effect.promise(() =>
-          overlay.confirm({
-            title: t("common.action.signOut"),
-            body: local({
-              cs: "Opravdu se chcete odhlásit z tohoto zařízení?",
-              en: "Are you sure you want to sign out on this device?",
-              pl: "Czy na pewno chcesz wylogować się na tym urządzeniu?",
-              sk: "Naozaj sa chcete odhlásiť z tohto zariadenia?",
-              uk: "Ви справді хочете вийти на цьому пристрої?",
-              vi: "Bạn có chắc muốn đăng xuất trên thiết bị này không?",
-            }),
-            confirmLabel: t("common.action.signOut"),
-            cancelLabel: t("common.action.cancel"),
-            destructive: true,
-          }),
-        );
+        const confirmed = yield* confirmSignOut();
         if (confirmed === false) return;
         setSigningOut(true);
         yield* pushEnrollment.revokeCurrent().pipe(
@@ -277,29 +263,7 @@ export function MoreScreen() {
       <MoreSettings />
 
       <Section title={t("account.title")}>
-        <Card density="list">
-          <ListRow
-            testID="more-account-profile"
-            leading={User}
-            title={t("account.profile.title")}
-            {...(session.state.status === "signed-in"
-              ? { subtitle: session.state.user.email }
-              : {})}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "profile" })}
-          />
-          <ListRow
-            testID="more-account-appearance"
-            leading={Palette}
-            title={t("account.appearance.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "appearance" })}
-          />
-          <ListRow
-            testID="more-account-security"
-            leading={Shield}
-            title={t("account.security.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "security" })}
-          />
-        </Card>
+        <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
       </Section>
 
       <Section title={t("account.profile.language")}>

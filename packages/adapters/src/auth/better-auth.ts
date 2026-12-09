@@ -56,6 +56,7 @@ import {
 import { setSessionCookie } from "better-auth/cookies";
 import { bearer, genericOAuth, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -63,6 +64,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { BotProtection } from "../altcha";
 import { API_KEY_PREFIX } from "./api-key";
 import type { EmailRateLimiter } from "./email-rate-limit";
@@ -643,6 +645,212 @@ export const resetSignInHook = (resets: CommittedResets): AfterHook => ({
   }),
 });
 
+/** Sent by the web sign-in screen on each request that starts a sign-in on a shared device. */
+export const SHARED_DEVICE_HEADER = "x-kvitbit-shared-device";
+
+/** POST requests that start a sign-in; one without the header clears a stale marker. */
+const SIGN_IN_START_PATHS: ReadonlySet<string> = new Set([
+  "/sign-in/email",
+  "/sign-in/magic-link",
+  "/sign-in/social",
+  "/sign-in/oauth2",
+  "/passkey/verify-authentication",
+  "/sign-up/email",
+]);
+
+/** Starts whose session begins on a later redirect request, so they leave the marker. */
+const REDIRECT_START_PATHS: ReadonlySet<string> = new Set([
+  "/sign-in/magic-link",
+  "/sign-in/social",
+  "/sign-in/oauth2",
+]);
+
+const isSignInStart = (path: string | undefined) =>
+  path !== undefined && SIGN_IN_START_PATHS.has(path);
+
+/** The redirect requests that finish a marked start; only these honour the marker. */
+const isRedirectCompletion = (path: string | undefined) =>
+  path === "/magic-link/verify" ||
+  (path !== undefined &&
+    (Str.startsWith("/callback/")(path) || Str.startsWith("/oauth2/callback/")(path)));
+
+// Outlives the magic link (5 min) and the OAuth state (10 min) it carries the choice across.
+const SHARED_DEVICE_MARKER_SECONDS = 600;
+
+type EndpointContext = Parameters<typeof setSessionCookie>[0];
+type NewSession = Parameters<typeof setSessionCookie>[1];
+
+const authPromise = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (cause) => ({ cause }) });
+
+const markerCookie = (ctx: EndpointContext) =>
+  ctx.context.createAuthCookie("shared_device", { maxAge: SHARED_DEVICE_MARKER_SECONDS });
+
+const headerMarked = (ctx: EndpointContext) => ctx.headers?.get(SHARED_DEVICE_HEADER) === "1";
+
+/** Per-request facts, keyed by the `Request` that every hook context of a request shares. */
+interface SharedDeviceRequests {
+  /** Carried a valid marker cookie, as read by `readSharedDeviceMarker`. */
+  readonly marked: WeakSet<Request>;
+  /** Created a session row marked shared-device. */
+  readonly created: WeakSet<Request>;
+}
+
+/**
+ * Reads the signed marker once, before the endpoint runs. Database hooks can't: a session made
+ * in an after hook (`resetSignInHook`) gets Better Auth's dispatch context, with no cookie getter.
+ */
+const readSharedDeviceMarker = (requests: SharedDeviceRequests): BeforeHook => ({
+  matcher: (ctx) => ctx.request !== undefined,
+  handler: createAuthMiddleware((ctx) => {
+    const { request } = ctx;
+    return runAuthPromise(
+      authPromise(() => ctx.getSignedCookie(markerCookie(ctx).name, ctx.context.secret)).pipe(
+        Effect.flatMap((value) =>
+          Effect.sync(() => {
+            if (value === "1" && request !== undefined) requests.marked.add(request);
+          }),
+        ),
+      ),
+    );
+  }),
+});
+
+/** Drops queued `Set-Cookie` entries for `names` from the response being built. */
+const dropSetCookies = (headers: Headers | undefined, names: ReadonlyArray<string>) => {
+  if (headers === undefined) return;
+  const kept = Arr.filter(
+    headers.getSetCookie(),
+    (entry) => !Arr.some(names, (name) => Str.startsWith(`${name}=`)(entry)),
+  );
+  headers.delete("set-cookie");
+  for (const entry of kept) headers.append("set-cookie", entry);
+};
+
+/**
+ * Re-issues a session's cookie with the requested `dontRemember` setting, dropping any earlier
+ * queued session cookies so a shared-device session stays session-only and a personal sign-in
+ * clears a stale `dont_remember` cookie left by an un-signed-out shared session.
+ */
+const reissueSessionCookie = (
+  ctx: EndpointContext,
+  fresh: NewSession,
+  queued: Headers | undefined,
+  dontRemember: boolean,
+) => {
+  const cookies = ctx.context.authCookies;
+  dropSetCookies(queued, [
+    cookies.sessionToken.name,
+    cookies.sessionData.name,
+    cookies.dontRememberToken.name,
+  ]);
+  return authPromise(() => setSessionCookie(ctx, fresh, dontRemember));
+};
+
+const hasDontRememberCookie = (ctx: EndpointContext, queued: Headers | undefined): boolean => {
+  const name = ctx.context.authCookies.dontRememberToken.name;
+  const reqCookie = ctx.request?.headers.get("cookie") ?? "";
+  if (Str.includes(`${name}=`)(reqCookie)) return true;
+  const entries = queued?.getSetCookie() ?? [];
+  return Arr.some(entries, (entry) => Str.startsWith(`${name}=`)(entry));
+};
+
+const sharedSession = (ctx: EndpointContext) =>
+  ctx.context.session?.session["sharedDevice"] === true;
+
+/**
+ * A new session is shared-device when its sign-in sent the header, when it finishes a redirect
+ * sign-in whose start left the marker, or when it replaces a shared session (change-password).
+ */
+const isSharedSignIn = (ctx: EndpointContext, requests: SharedDeviceRequests) => {
+  const { request } = ctx;
+  const marked =
+    request !== undefined && requests.marked.has(request) && isRedirectCompletion(ctx.path);
+  return marked || headerMarked(ctx) || sharedSession(ctx);
+};
+
+/**
+ * Marks a new session row shared-device. It gets Better Auth's don't-remember lifetime (one day),
+ * which `dont_remember` and `keepSharedDeviceExpiry` keep refreshes from extending.
+ */
+const markSharedDeviceSession =
+  (requests: SharedDeviceRequests) => (ctx: EndpointContext | null | undefined) =>
+    runAuthPromise(
+      Effect.gen(function* () {
+        if (ctx === null || ctx === undefined || !isSharedSignIn(ctx, requests)) return;
+        if (ctx.request !== undefined) requests.created.add(ctx.request);
+        const now = yield* DateTime.now;
+        return {
+          data: {
+            sharedDevice: true,
+            expiresAt: DateTime.toDateUtc(DateTime.add(now, { days: 1 })),
+          },
+        };
+      }),
+    );
+
+/** Keeps a shared session's expiry when a refresh (one without `dont_remember`) extends it. */
+const keepSharedDeviceExpiry = (
+  update: { readonly expiresAt?: Date | undefined },
+  ctx: EndpointContext | null | undefined,
+) =>
+  runAuthPromise(
+    Effect.sync(() => {
+      const current = ctx?.context.session?.session;
+      if (update.expiresAt === undefined || current?.["sharedDevice"] !== true) return;
+      return { data: { expiresAt: current.expiresAt } };
+    }),
+  );
+
+const updateSharedDeviceMarker = Effect.fn("updateSharedDeviceMarker")(function* (
+  ctx: EndpointContext,
+  createdShared: boolean,
+  marked: boolean,
+  failed: boolean,
+) {
+  const marker = markerCookie(ctx);
+  const redirectStart = ctx.path !== undefined && REDIRECT_START_PATHS.has(ctx.path);
+  // A failed start leaves nothing to finish.
+  if (redirectStart && headerMarked(ctx) && !failed) {
+    yield* authPromise(() =>
+      ctx.setSignedCookie(marker.name, "1", ctx.context.secret, marker.attributes),
+    );
+    return;
+  }
+  // A created session consumes the marker; a start without the header clears a stale one.
+  if (marked && (createdShared || isSignInStart(ctx.path))) {
+    ctx.setCookie(marker.name, "", { ...marker.attributes, maxAge: 0 });
+  }
+});
+
+/**
+ * Gives shared-device sessions a session-only cookie and carries the shared-device choice
+ * across redirect sign-ins (magic link, OAuth), whose session starts on a later request without
+ * the header. A failure rejects the request rather than leave a persistent cookie behind.
+ */
+const sharedDeviceHook = (requests: SharedDeviceRequests): AfterHook => ({
+  matcher: (ctx) => isSignInStart(ctx.path) || ctx.context.newSession !== null,
+  handler: createAuthMiddleware((ctx) => {
+    const { request } = ctx;
+    const createdShared = request !== undefined && requests.created.has(request);
+    const marked = request !== undefined && requests.marked.has(request);
+    const fresh = ctx.context.newSession;
+    const failed = ctx.context.returned instanceof APIError;
+    return runAuthPromise(
+      Effect.gen(function* () {
+        if (fresh !== null) {
+          if (fresh.session["sharedDevice"] === true) {
+            yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, true);
+          } else if (hasDontRememberCookie(ctx, ctx.context.responseHeaders)) {
+            yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, false);
+          }
+        }
+        yield* updateSharedDeviceMarker(ctx, createdShared, marked, failed);
+      }),
+    );
+  }),
+});
+
 const OPENAI_DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration";
 const MANAGED_OAUTH_PROVIDERS = new Set<string>(OAUTH_PROVIDERS);
 
@@ -938,6 +1146,28 @@ const makeExtraHooks = (config: AuthConfig, resets: CommittedResets) =>
     },
   }) satisfies BetterAuthPlugin;
 
+/** Its own plugin: the OAuth workspace instance replaces `kvitbit-edge-hooks.init`. */
+const makeSharedDevicePlugin = () => {
+  const requests: SharedDeviceRequests = { marked: new WeakSet(), created: new WeakSet() };
+  return {
+    id: "kvitbit-shared-device",
+    init: () => ({
+      options: {
+        databaseHooks: {
+          session: {
+            create: { before: (_session, ctx) => markSharedDeviceSession(requests)(ctx) },
+            update: { before: (update, ctx) => keepSharedDeviceExpiry(update, ctx) },
+          },
+        },
+      },
+    }),
+    hooks: {
+      before: [readSharedDeviceMarker(requests)],
+      after: [sharedDeviceHook(requests)],
+    },
+  } satisfies BetterAuthPlugin;
+};
+
 /** Set by the HTTP adapter after resolving the client IP. */
 export const AUTH_CLIENT_IP_HEADER = "x-kvitbit-client-ip";
 
@@ -959,6 +1189,12 @@ export const authOptions = (config: AuthConfig) => {
       database: { generateId: () => generateId() },
     },
     socialProviders: configuredSocialProviders(config),
+    session: {
+      additionalFields: {
+        // Signed in with "This is a shared device": session-only cookie, reported to the client.
+        sharedDevice: { type: "boolean", required: false, defaultValue: false, input: false },
+      },
+    },
     account: {
       accountLinking: { allowUnlinkingAll: true },
     },
@@ -1048,6 +1284,8 @@ export const authOptions = (config: AuthConfig) => {
         metadataProfile: "mcp-2026-07-28",
       }),
       extraHooks,
+      // After `extraHooks`, so it sees every session cookie queued before it.
+      makeSharedDevicePlugin(),
     ],
   } satisfies BetterAuthOptions;
 };

@@ -21,6 +21,7 @@ import { ApiProvider } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
+import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
@@ -111,6 +112,13 @@ describe("SettingsScreen & static guards", () => {
         </SessionProvider>
       </TestProviders>
     );
+
+  test("phones reach settings from More, so sections offer Back; the wide rail lists Settings", () => {
+    const screen = <SettingsScreen sectionParam="issuing-entity" />;
+    expect(backButtonsAt(390, screen, wrap("owner"))).toBe(1);
+    expect(backButtonsAt(600, screen, wrap("owner"))).toBe(0);
+    expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(0);
+  });
 
   test("renders not-found empty state for unknown settings section", () => {
     const tree = hostTree(<SettingsScreen sectionParam="does-not-exist" />, wrap("owner"));

@@ -60,7 +60,6 @@ const switcher = Html.component({
     renderActions(
       h,
       CompactPrefs({
-        t: translator(model.locale),
         prefs: defaultPrefs(model.locale),
         onChange: () => createSend<typeof Changed.Type>(Symbol("test"))(Changed.make({})),
       }),
@@ -82,6 +81,7 @@ describe("locale switcher", () => {
     async (locale) => {
       const { html } = await Effect.runPromise(HtmlServer.renderToHtml(switcher, { locale }));
       expect(html).toContain('id="kb-locale"');
+      expect(html).not.toContain('id="kb-mode"');
       expect(html).toContain(`aria-label="${LANGUAGE_LABEL[locale]}"`);
       expect(html).toContain(`>${LOCALE_NAME[locale]}<`);
     },

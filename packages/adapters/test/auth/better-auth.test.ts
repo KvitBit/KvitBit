@@ -223,6 +223,7 @@ describe("makeAuth configuration", () => {
       "oauth-provider",
       "cimd",
       "kvitbit-edge-hooks",
+      "kvitbit-shared-device",
     ]);
     const options = authOptions(config());
     expect(options.emailAndPassword.requireEmailVerification).toBe(true);
@@ -394,6 +395,8 @@ const waitFor = <A>(read: () => A | undefined, attempts = 50): Promise<A> => {
   return Bun.sleep(10).then(() => waitFor(read, attempts - 1));
 };
 
+const COOKIE_LIFETIME = /;\s*(max-age|expires)=/i;
+
 describe("password reset (flow 1.6)", () => {
   const cookieOf = (response: Response) =>
     Arr.join(
@@ -454,6 +457,29 @@ describe("password reset (flow 1.6)", () => {
     );
     expect(await session.json()).toMatchObject({ user: { email } });
     expect(Arr.some(sent, (m) => m.kind === "password_changed" && m.to === email)).toBe(true);
+  });
+
+  test("a reset sent from a shared device signs in with a shared, session-only session", async () => {
+    const email = "reset-shared@example.com";
+    await accountWithSession(email, true);
+    const token = await resetToken(email);
+    const reset = await post(
+      "/reset-password",
+      { token, newPassword: "a fresh long passphrase" },
+      { "x-kvitbit-shared-device": "1" },
+    );
+    expect(reset.status).toBe(200);
+    const sessionCookie = Arr.findFirst(
+      reset.headers.getSetCookie(),
+      Str.includes("kvitbit.session_token="),
+    );
+    expect(Option.isSome(sessionCookie)).toBe(true);
+    expect(Option.getOrElse(sessionCookie, () => "")).not.toMatch(COOKIE_LIFETIME);
+    const rows = await pg.query<{ shared_device: boolean }>(
+      "select s.shared_device from auth.session s join auth.user u on u.id = s.user_id where u.email = $1",
+      [email],
+    );
+    expect(Arr.map(rows.rows, (row) => row.shared_device)).toEqual([true]);
   });
 
   test("an unverified user gets no session and no token", async () => {

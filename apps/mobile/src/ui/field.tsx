@@ -2,7 +2,7 @@ import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { TextInput, type TextInputProps, View } from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { useKeyboardFocus } from "./keyboard";
-import { fieldBoxVariants } from "./styles";
+import { cn, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
 export interface TextFieldProps
@@ -14,8 +14,15 @@ export interface TextFieldProps
   readonly error?: string | null;
   readonly supporting?: string | undefined;
   readonly disabled?: boolean;
+  /** Inside the input box, after the text (a clear or reveal icon). */
   readonly trailing?: ReactNode;
+  /** Beside the label (a small link-style action). */
   readonly labelAction?: ReactNode;
+  /**
+   * Controls beside the input box (e.g. an Add or Look up button). They stretch to the box height,
+   * sit above the error and supporting text, and wrap under the box on narrow screens.
+   */
+  readonly action?: ReactNode;
 }
 
 /** M3 outlined text field: label above, error below with an accessible live region. */
@@ -26,6 +33,7 @@ export function TextField({
   disabled,
   trailing,
   labelAction,
+  action,
   ...input
 }: TextFieldProps) {
   const theme = useTheme();
@@ -34,51 +42,95 @@ export function TextField({
   const keyboardFocus = useKeyboardFocus(containerRef);
   const c = theme.colors;
   const hasError: boolean = (error ?? "").length > 0;
+  const hasAction: boolean = action !== undefined && action !== null && action !== false;
   const state = hasError ? "error" : focused === true ? "focused" : "idle";
+  // Basis, not flex-1: Yoga breaks wrap lines on flex-basis, so a zero basis would never wrap the action.
+  const box = (
+    <View
+      className={cn(
+        fieldBoxVariants({ state, disabled: disabled === true }),
+        hasAction ? "shrink grow basis-40" : undefined,
+      )}
+    >
+      <TextInput
+        {...input}
+        accessibilityLabel={label}
+        editable={disabled !== true}
+        onFocus={(e) => {
+          setFocused(true);
+          keyboardFocus.onFocus();
+          input.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          keyboardFocus.onBlur();
+          input.onBlur?.(e);
+        }}
+        placeholderTextColor={c.onSurfaceVariant}
+        className="min-w-0 flex-1 px-4 py-3 text-on-surface"
+        style={textStyle(theme.fonts.bodyLarge)}
+      />
+      {trailing}
+    </View>
+  );
   return (
     <View ref={containerRef} className="gap-1">
-      {labelAction === undefined ? (
-        <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
-          {label}
-        </Text>
-      ) : (
-        <View className="flex-row items-center justify-between gap-2">
-          <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
-            {label}
-          </Text>
-          {labelAction}
+      <FieldLabel label={label} hasError={hasError} labelAction={labelAction} />
+      {hasAction ? (
+        <View className="flex-row flex-wrap items-stretch gap-2">
+          {box}
+          {action}
         </View>
+      ) : (
+        box
       )}
-      <View className={fieldBoxVariants({ state, disabled: disabled === true })}>
-        <TextInput
-          {...input}
-          accessibilityLabel={label}
-          editable={disabled !== true}
-          onFocus={(e) => {
-            setFocused(true);
-            keyboardFocus.onFocus();
-            input.onFocus?.(e);
-          }}
-          onBlur={(e) => {
-            setFocused(false);
-            keyboardFocus.onBlur();
-            input.onBlur?.(e);
-          }}
-          placeholderTextColor={c.onSurfaceVariant}
-          className="flex-1 px-4 py-3 text-on-surface"
-          style={textStyle(theme.fonts.bodyLarge)}
-        />
-        {trailing}
-      </View>
-      {hasError ? (
-        <Text variant="bodySmall" color="error" accessibilityLiveRegion="polite">
-          {error}
-        </Text>
-      ) : supporting === undefined ? null : (
-        <Text variant="bodySmall" color="onSurfaceVariant">
-          {supporting}
-        </Text>
-      )}
+      <FieldMessage error={hasError ? error : null} supporting={supporting} />
     </View>
+  );
+}
+
+function FieldLabel({
+  label,
+  hasError,
+  labelAction,
+}: {
+  readonly label: string;
+  readonly hasError: boolean;
+  readonly labelAction: ReactNode;
+}) {
+  const text = (
+    <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
+      {label}
+    </Text>
+  );
+  return labelAction === undefined ? (
+    text
+  ) : (
+    <View className="flex-row items-center justify-between gap-2">
+      {text}
+      {labelAction}
+    </View>
+  );
+}
+
+/** Below the control row at full width, so an action stays aligned with the input box. */
+function FieldMessage({
+  error,
+  supporting,
+}: {
+  readonly error: string | null | undefined;
+  readonly supporting: string | undefined;
+}) {
+  if (error !== null && error !== undefined) {
+    return (
+      <Text variant="bodySmall" color="error" accessibilityLiveRegion="polite">
+        {error}
+      </Text>
+    );
+  }
+  return supporting === undefined ? null : (
+    <Text variant="bodySmall" color="onSurfaceVariant">
+      {supporting}
+    </Text>
   );
 }

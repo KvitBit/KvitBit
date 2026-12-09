@@ -492,7 +492,7 @@ describe("session", () => {
     expect(result.paused).toBe(true);
   });
 
-  test("another tab signing in a different user pauses this tab; the same user resumes it", async () => {
+  test("another tab signing in a different user pauses this tab and forgets its user", async () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin, clock } = yield* setup();
@@ -511,12 +511,25 @@ describe("session", () => {
         server.sent.length = 0;
         yield* LocalEngine.tick(tab.engine);
         const whileOther = { paused: yield* Ref.get(tab.engine.paused), sent: server.sent.length };
+        const user = yield* Ref.get(tab.engine.user);
+        const written = yield* Effect.exit(tab.store.write("contacts.create", create("Late")));
+        // the tab forgot its user: only its own sign-in resumes it, never another tab's
         yield* other.session.activate(USER);
         yield* Effect.yieldNow;
-        return { whileOther, resumed: !(yield* Ref.get(tab.engine.paused)) };
+        return {
+          whileOther,
+          user: Option.isNone(user),
+          refused: Exit.isFailure(written),
+          resumed: !(yield* Ref.get(tab.engine.paused)),
+        };
       }),
     );
-    expect(result).toEqual({ whileOther: { paused: true, sent: 0 }, resumed: true });
+    expect(result).toEqual({
+      whileOther: { paused: true, sent: 0 },
+      user: true,
+      refused: true,
+      resumed: false,
+    });
   });
 
   test("a 401 from the drainer wipes the caches like a lost session and stops caching reads", async () => {
@@ -541,7 +554,7 @@ describe("session", () => {
     expect(result).toEqual({ written: "Queued", record: false, outbox: 1, paused: true });
   });
 
-  test("activating another user drops the old user's cache but keeps an unsynced outbox", async () => {
+  test("activating another user drops the old user's databases, unsynced outbox included", async () => {
     const result = await run(
       Effect.gen(function* () {
         const { tab, server, origin } = yield* setup();
@@ -550,18 +563,13 @@ describe("session", () => {
         yield* tab.store.get({ collection: "contacts", workspaceId: WS2, id: "c-1" });
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
+        const before = yield* Ref.get(origin.databases);
         yield* tab.session.activate("user-2");
         const databases = yield* Ref.get(origin.databases);
-        const kept = databases.get(`kvitbit-web:${USER}:${WS}`);
-        return {
-          names: [...databases.keys()],
-          keptRecords: kept?.cache.records.size,
-          keptOutbox: kept?.outbox.length,
-        };
+        return { before: before.size, names: [...databases.keys()] };
       }),
     );
-    expect(result.names).toEqual([`kvitbit-web:${USER}:${WS}`]);
-    expect(result.keptRecords).toBe(0);
-    expect(result.keptOutbox).toBe(1);
+    expect(result.before).toBe(2);
+    expect(result.names).toEqual([]);
   });
 });

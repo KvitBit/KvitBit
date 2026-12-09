@@ -23,7 +23,7 @@ import * as Share from "../../src/page/public/share.etsx";
 import { AuthMethods } from "../../src/ui/auth-methods.etsx";
 import { Icon } from "../../src/ui/icons.etsx";
 import { UiSelect } from "../../src/ui/sdk";
-import { anonymous, ctxFor, DEMO_WORKSPACE, renderPath } from "../support";
+import { anonymous, ctxFor, renderPath } from "../support";
 import { mockWire, run } from "./wire";
 
 const downloadLinkPattern = /<a[^>]*\bdownload(?:="")?[^>]*>/;
@@ -43,6 +43,42 @@ const failureOf = (tag: string, freshBotProof = false): Failure => ({
   requestId: null,
 });
 
+/** Runs the passkey sign-in command against a browser prompt rejecting with a DOMException name. */
+const signInWithPasskeyRejectedWith = async (errorName: string) => {
+  const route: Auth.Route = { _tag: "SignIn" };
+  const ctx = ctxFor({ route, locale: "en", session: anonymous });
+  const initial = initAuth(route, ctx);
+  const started = Auth.update(initial.model, Auth.Message.ClickedPasskeySignIn(), ctx);
+  const previousConstructor = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
+  const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+  Object.defineProperty(globalThis, "PublicKeyCredential", {
+    configurable: true,
+    value: class PublicKeyCredentialFixture {},
+  });
+  Object.defineProperty(navigator, "credentials", {
+    configurable: true,
+    value: { get: () => Promise.reject(new DOMException("The prompt was closed.", errorName)) },
+  });
+  const fetch = mockWire((request) => {
+    if (new URL(request.url).pathname !== "/api/auth/passkey/generate-authenticate-options") {
+      throw new Error(`Unexpected auth request: ${request.url}`);
+    }
+    return Response.json({ challenge: "AQID", rpId: "localhost" });
+  });
+  try {
+    const command = Arr.findFirst(started.commands ?? [], (c) => c._tag === "Effect");
+    const reply = await run(command.pipe(Option.getOrUndefined));
+    return { seq: started.model.submitSeq, reply, model: Auth.update(started.model, reply, ctx) };
+  } finally {
+    fetch.mockRestore();
+    if (previousCredentials === undefined) Reflect.deleteProperty(navigator, "credentials");
+    else Object.defineProperty(navigator, "credentials", previousCredentials);
+    if (previousConstructor === undefined)
+      Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+    else Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
+  }
+};
+
 const decodeDemoShare = (token: string): SharedDocumentView => {
   const found = match(publicDemoRoutes, "GET", `/api/v1/share/${token}`);
   if (found === undefined) throw new Error(`missing demo share route for ${token}`);
@@ -56,6 +92,12 @@ const decodeDemoShare = (token: string): SharedDocumentView => {
   return Effect.runSync(Schema.decodeUnknownEffect(Schema.toCodecJson(SharedDocumentView))(raw));
 };
 
+/** The sign-in screen after the device's shared-device choice loaded (unchecked). */
+const initAuth = (route: Auth.Route, ctx: ReturnType<typeof ctxFor>) => {
+  const initial = Auth.init(route, ctx);
+  return { ...initial, model: { ...initial.model, sharedDevice: false } };
+};
+
 describe("Auth page (Screen 02)", () => {
   const googleInvitationRoutes: ReadonlyArray<Auth.Route> = [
     { _tag: "SignIn", returnTo: "/invite/invited-user" },
@@ -64,7 +106,7 @@ describe("Auth page (Screen 02)", () => {
 
   test.each(googleInvitationRoutes)("passes the invitation token from %j", async (route) => {
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
-    const { model } = Auth.init(route, ctx);
+    const { model } = initAuth(route, ctx);
     expect(
       Auth.update(model, Auth.Message.ClickedOAuth({ provider: "google" }), ctx).commands,
     ).toBeUndefined();
@@ -105,7 +147,7 @@ describe("Auth page (Screen 02)", () => {
   test("keeps a live region mounted after a no-challenge response", async () => {
     const route: Auth.Route = { _tag: "ResetPassword" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
-    const pending = Auth.init(route, ctx).model;
+    const pending = initAuth(route, ctx).model;
     const ready = Auth.update(
       pending,
       Auth.Message.GotBotProof({
@@ -136,7 +178,7 @@ describe("Auth page (Screen 02)", () => {
   test("SignUp starts ALTCHA solve, drops stale botSeq, validates fields, and auto-re-solves on freshBotProof", () => {
     const route: Auth.Route = { _tag: "SignUp" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
-    const first = Auth.init(route, ctx);
+    const first = initAuth(route, ctx);
     expect(first.model.botProof._tag).toBe("Solving");
     expect(first.model.botSeq).toBe(1);
 
@@ -190,7 +232,7 @@ describe("Auth page (Screen 02)", () => {
   test("SignIn supports password, magic_link, and passkey unsupported state", () => {
     const route: Auth.Route = { _tag: "SignIn", returnTo: "/w/novak-design" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
-    const first = Auth.init(route, ctx);
+    const first = initAuth(route, ctx);
     expect(first.model.signInMethod).toBe("password");
 
     const magic = Auth.update(
@@ -280,7 +322,7 @@ describe("Auth page (Screen 02)", () => {
 
     const openRoute = { _tag: "SignUp" } as const;
     const openCtx = ctxFor({ route: openRoute, locale: "en", session: anonymous });
-    const baseOpen = Auth.init(openRoute, openCtx).model;
+    const baseOpen = initAuth(openRoute, openCtx).model;
     const openOverflowHtml = await renderSignUp(
       { ...baseOpen, oauthProviders: ["github", "google", "gitlab"] },
       openCtx,
@@ -297,7 +339,7 @@ describe("Auth page (Screen 02)", () => {
 
     const invitedRoute = { _tag: "SignUp", invitation: "inv-1" } as const;
     const invitedCtx = ctxFor({ route: invitedRoute, locale: "en", session: anonymous });
-    const baseInvited = Auth.init(invitedRoute, invitedCtx).model;
+    const baseInvited = initAuth(invitedRoute, invitedCtx).model;
     const invitedOverflowHtml = await renderSignUp(
       {
         ...baseInvited,
@@ -335,7 +377,7 @@ describe("Auth page (Screen 02)", () => {
         (route) =>
           Effect.promise(async () => {
             const ctx = ctxFor({ route, locale: "en", session: anonymous });
-            const { model } = Auth.init(route, ctx);
+            const { model } = initAuth(route, ctx);
             const selected = Auth.update(
               model,
               Auth.Message.SelectedSignInMethod({ method: "magic_link" }),
@@ -374,11 +416,11 @@ describe("Auth page (Screen 02)", () => {
   test("AuthLink reset redirects to ResetPassword; verify failure shows expired state", () => {
     const resetRoute: Auth.Route = { _tag: "AuthLink", kind: "reset", token: "tok-1" };
     const ctx = ctxFor({ route: resetRoute, locale: "en", session: anonymous });
-    const res = Auth.init(resetRoute, ctx);
+    const res = initAuth(resetRoute, ctx);
     expect(res.outMessage?._tag).toBe("Navigate");
 
     const verifyRoute: Auth.Route = { _tag: "AuthLink", kind: "verify", token: "expired" };
-    const vInit = Auth.init(
+    const vInit = initAuth(
       verifyRoute,
       ctxFor({ route: verifyRoute, locale: "en", session: anonymous }),
     );
@@ -420,7 +462,7 @@ describe("Auth page (Screen 02)", () => {
     expect(signInEn.html).not.toContain("Email me a sign-in link");
   });
 
-  test("invited signup uses the peeked address and invitation proof, then accepts with the verified session", async () => {
+  test("invited signup uses the peeked address and invitation proof, then hands over to the invitation page", async () => {
     const email = "invited@example.test";
     const token = "web-wire-invite";
     const invite = {
@@ -434,12 +476,10 @@ describe("Auth page (Screen 02)", () => {
     const route: Auth.Route = { _tag: "SignUp", invitation: token };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
     const calls: Array<string> = [];
-    let session = false;
     let signupBody: Schema.Json | undefined;
     let proof: Schema.Json | undefined;
-    let acceptance: { session: boolean; credentials: RequestCredentials | undefined } | undefined;
     const proofJson = Schema.decodeEffect(Schema.fromJsonString(Schema.Json));
-    const fetch = mockWire(async (request, credentials) => {
+    const fetch = mockWire(async (request) => {
       const url = new URL(request.url);
       calls.push(`${request.method} ${url.pathname}`);
       switch (url.pathname) {
@@ -463,7 +503,6 @@ describe("Auth page (Screen 02)", () => {
           signupBody = Schema.decodeUnknownEffect(Schema.Json)(await request.json()).pipe(
             Effect.runSync,
           );
-          session = true;
           return Response.json(
             { token: "fixture-session", user: { email, emailVerified: true } },
             {
@@ -473,15 +512,12 @@ describe("Auth page (Screen 02)", () => {
             },
           );
         }
-        case `/api/v1/invitations/${token}/accept`:
-          acceptance = { session, credentials };
-          return Response.json(DEMO_WORKSPACE);
         default:
           throw new Error(`Unexpected request ${url.pathname}`);
       }
     });
     try {
-      const initial = Auth.init(route, ctx);
+      const initial = initAuth(route, ctx);
       const premature = Auth.update(initial.model, Auth.Message.SubmittedSignUp(), ctx);
       expect(premature.commands).toBeUndefined();
       const solved = Auth.update(initial.model, await run(initial.commands?.[0]), ctx);
@@ -504,20 +540,20 @@ describe("Auth page (Screen 02)", () => {
       expect(submitted.model.submitting).toBe(true);
       const signupResponse = await run(submitted.commands?.[0]);
       expect(signupResponse).toMatchObject({ _tag: "CompletedSubmit", sessionEstablished: true });
+      // The local store refuses writes until the shell activates the new session, so the
+      // invitation page accepts it after the reload.
       const signedUp = Auth.update(submitted.model, signupResponse, ctx);
-      expect(signedUp.outMessage).toBeUndefined();
-      const accepted = Auth.update(signedUp.model, await run(signedUp.commands?.[0]), ctx);
-      expect(accepted.outMessage?._tag).toBe("ReloadSession");
-      expect(accepted.outMessage).toHaveProperty("destination", {
+      expect(signedUp.commands ?? []).toEqual([]);
+      expect(signedUp.outMessage?._tag).toBe("ReloadSession");
+      expect(signedUp.outMessage).toHaveProperty("destination", {
         _tag: "Path",
-        path: `/w/${DEMO_WORKSPACE.slug}`,
+        path: `/invite/${token}?accept=1`,
         replace: true,
       });
       expect(calls).toEqual([
         "GET /api/v1/bot-protection/challenges/invitation_accept",
         `GET /api/v1/invitations/${token}`,
         "POST /api/auth/sign-up/email",
-        `POST /api/v1/invitations/${token}/accept`,
       ]);
       expect(proof).toMatchObject({
         challenge: { parameters: { data: { scope: "invitation_accept" } } },
@@ -527,10 +563,79 @@ describe("Auth page (Screen 02)", () => {
         invitationToken: token,
         password: "wire-test-password",
       });
-      expect(acceptance).toEqual({ session: true, credentials: "include" });
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test.each(["NotAllowedError", "AbortError"])(
+    "a passkey sign-in prompt dismissed with %s returns to the form quietly",
+    async (name) => {
+      const { seq, reply, model } = await signInWithPasskeyRejectedWith(name);
+      expect(reply).toEqual(Auth.Message.CancelledPasskeySignIn({ seq }));
+      expect(model.model.submitting).toBe(false);
+      expect(model.model.submitFailure).toBeNull();
+      expect(model.model.localError).toBeNull();
+      expect(model.model.botProof._tag).toBe("Solving");
+      expect(model.commands?.length).toBeGreaterThan(0);
+    },
+  );
+
+  test.each(["password", "magic_link"] as const)(
+    "cancelling passkey sign-in restarts bot proof so %s sign-in still submits",
+    (method) => {
+      const route: Auth.Route = { _tag: "SignIn" };
+      const ctx = ctxFor({ route, locale: "en", session: anonymous });
+      let state: Auth.Model = initAuth(route, ctx).model;
+      if (method !== "password") {
+        state = Auth.update(state, Auth.Message.SelectedSignInMethod({ method }), ctx).model;
+      }
+      state = Auth.update(
+        state,
+        Auth.Message.ChangedEmail({ value: "jane@example.com" }),
+        ctx,
+      ).model;
+      if (method === "password") {
+        state = Auth.update(
+          state,
+          Auth.Message.ChangedPassword({ value: "correct-horse-battery" }),
+          ctx,
+        ).model;
+      }
+      const started = Auth.update(state, Auth.Message.ClickedPasskeySignIn(), ctx);
+      const cancelled = Auth.update(
+        started.model,
+        Auth.Message.CancelledPasskeySignIn({ seq: started.model.submitSeq }),
+        ctx,
+      );
+      expect(cancelled.model.botProof).toEqual({
+        _tag: "Solving",
+        seq: cancelled.model.botSeq,
+      });
+      expect(cancelled.commands?.length).toBeGreaterThan(0);
+
+      const solved = Auth.update(
+        cancelled.model,
+        Auth.Message.GotBotProof({
+          seq: cancelled.model.botSeq,
+          status: "solved",
+          header: "proof-after-cancel",
+          reason: null,
+        }),
+        ctx,
+      );
+      const submitted = Auth.update(solved.model, Auth.Message.SubmittedSignIn(), ctx);
+      expect(submitted.model.localError).toBeNull();
+      expect(submitted.model.submitting).toBe(true);
+      expect(submitted.commands?.length).toBeGreaterThan(0);
+    },
+  );
+
+  test("a passkey sign-in prompt that fails for another reason shows the failure", async () => {
+    const { reply, model } = await signInWithPasskeyRejectedWith("SecurityError");
+    expect(reply._tag).toBe("FailedSubmit");
+    expect(model.model.submitting).toBe(false);
+    expect(model.model.submitFailure).not.toBeNull();
   });
 
   test("post-auth intents reload before honoring a destination", () => {
@@ -542,7 +647,7 @@ describe("Auth page (Screen 02)", () => {
       const route: Auth.Route =
         returnTo === undefined ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo };
       const ctx = ctxFor({ route, locale: "en", session: anonymous });
-      const initial = Auth.init(route, ctx);
+      const initial = initAuth(route, ctx);
       const ready = Auth.update(
         initial.model,
         Auth.Message.SelectedSignInMethod({ method: "passkey" }),
@@ -566,7 +671,7 @@ describe("Auth page (Screen 02)", () => {
     const route: Auth.Route = { _tag: "ResetPassword", token: "reset-token" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
     const complete = (outcome: { readonly sessionEstablished?: boolean }) => {
-      const { model } = Auth.init(route, ctx);
+      const { model } = initAuth(route, ctx);
       return Auth.update(
         model,
         Auth.Message.CompletedSubmit({

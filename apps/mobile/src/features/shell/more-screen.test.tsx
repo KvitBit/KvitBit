@@ -24,12 +24,15 @@ import {
 
 const TEXT_ARROW = /[▲▼]/u;
 
+const navigated: Href[] = [];
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
   router: {
     back: () => undefined,
     canGoBack: () => false,
+    dismissAll: () => undefined,
+    navigate: (href: Href) => navigated.push(href),
     push: (href: Href) => pushed.push(href),
     replace: (href: string) => pushed.push(href),
   },
@@ -137,7 +140,11 @@ describe("MoreScreen", () => {
     expect(text).toContain("Connected apps");
     expect(text).toContain("Danger zone");
     expect(text).toContain("Profile");
+    expect(text).toContain("Appearance");
     expect(text).toContain("Security");
+    expect(text).toContain("Active sessions");
+    expect(text).toContain("Notifications");
+    expect(text).toContain("Delete account");
     expect(text).toContain("Sign out");
   });
 
@@ -155,6 +162,7 @@ describe("MoreScreen", () => {
   });
 
   test("navigates to hidden tab and settings section when rows are pressed", () => {
+    navigated.length = 0;
     pushed.length = 0;
     const tree = renderMore(ws());
     const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
@@ -169,12 +177,12 @@ describe("MoreScreen", () => {
     );
     expect(templatesRow).toBeDefined();
     contactsRow?.props.onPress?.();
-    expect(pushed).toContain("/w/acme/contacts");
+    expect(navigated).toContain("/w/acme/contacts");
     expect(brandingRow).toBeDefined();
     templatesRow?.props.onPress?.();
     brandingRow?.props.onPress?.();
-    expect(pushed).toContain("/w/acme/templates");
-    expect(pushed).toContain("/w/acme/settings/branding");
+    expect(navigated).toContain("/w/acme/templates");
+    expect(navigated).toContain("/w/acme/settings/branding");
   });
 
   test("secondary workspace routes stay navigable without tab bar buttons", () => {
@@ -182,7 +190,12 @@ describe("MoreScreen", () => {
     const tree = renderMore(active, [active], <WorkspaceTabs />);
     const tabs = findAll<{
       name: string;
-      options: { href?: unknown; hidden?: boolean; tabBarButton?: () => unknown };
+      options: {
+        href?: unknown;
+        hidden?: boolean;
+        tabBarButton?: () => unknown;
+        popToTopOnBlur?: boolean;
+      };
     }>(tree, "TabScreen");
 
     expect(
@@ -203,7 +216,7 @@ describe("MoreScreen", () => {
   });
 
   test("keeps Reports in the scrollable rail on short landscape screens", () => {
-    pushed.length = 0;
+    navigated.length = 0;
     const active = ws();
     const tree = renderMore(
       active,
@@ -222,20 +235,35 @@ describe("MoreScreen", () => {
     );
     expect(reports).toBeDefined();
     reports?.props.onPress?.();
-    expect(pushed).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
+    expect(navigated).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
   });
 
-  test("opens Account inside the active workspace", () => {
+  test("opens every Account screen inside the active workspace", () => {
+    navigated.length = 0;
     pushed.length = 0;
     const tree = renderMore(ws());
     const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    const appearance = Option.getOrUndefined(
-      Arr.findFirst(rows, (row) => row.props.testID === "more-account-appearance"),
-    );
-    expect(appearance).toBeDefined();
-    appearance?.props.onPress?.();
-    expect(pushed).toEqual([
-      { pathname: "/w/[ws]/account", params: { ws: "acme", tab: "appearance" } },
+    for (const tab of [
+      "profile",
+      "appearance",
+      "security",
+      "sessions",
+      "notifications",
+      "danger",
+    ] as const) {
+      const row = Option.getOrUndefined(
+        Arr.findFirst(rows, (r) => r.props.testID === `more-account-${tab}`),
+      );
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+    }
+    expect(navigated).toEqual([
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "profile" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "appearance" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "security" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "sessions" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "notifications" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "danger" } },
     ]);
   });
 

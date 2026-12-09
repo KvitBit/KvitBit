@@ -90,6 +90,8 @@ const isSessionResponse = Schema.is(
   }),
 );
 
+const isSharedDeviceSession = Schema.is(Schema.Struct({ sharedDevice: Schema.Literal(true) }));
+
 export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
   response: Response,
   sessionRequest?: {
@@ -111,7 +113,10 @@ export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
       headers.delete("content-length");
       headers.set("cache-control", "no-store");
       return HttpServerResponse.fromWeb(
-        Response.json({ ...session, feedbackEnabled }, { status: response.status, headers }),
+        Response.json(
+          { ...session, feedbackEnabled, sharedDevice: isSharedDeviceSession(session.session) },
+          { status: response.status, headers },
+        ),
       );
     }
   }

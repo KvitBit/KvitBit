@@ -179,6 +179,7 @@ const parseSession = (currentSessionId: string) =>
       userAgent: jsonString(row?.["userAgent"]),
       ipAddress: jsonString(row?.["ipAddress"]),
       createdAt: parseDate(row?.["createdAt"]),
+      updatedAt: parseDate(row?.["updatedAt"] ?? row?.["createdAt"]),
       expiresAt: parseDate(row?.["expiresAt"]),
     };
   });

@@ -20,6 +20,7 @@ import { KIND_OPS, type KindOps } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Drainer } from "./drain";
+import { Revoke } from "./revoke";
 
 const { openStorage, publish } = EngineContext;
 
@@ -43,7 +44,7 @@ const decodeConfirmed = <K extends IntentKind>(
     }),
   );
 
-/** One send with no outbox row: Web Locks missing, signed out, or storage unusable. */
+/** One send with no outbox row: Web Locks missing, a shared device, or storage unusable. */
 const sendDirect = <K extends IntentKind>(
   engine: Engine,
   kind: K,
@@ -78,18 +79,36 @@ const sendDirect = <K extends IntentKind>(
       target?._tag === "Server" ? target.id : null,
     );
     if (sent.reply._tag === "Ok") return yield* decodeConfirmed(ops, id, sent.reply.body);
+    // the drainer treats a 401 as a lost session; a direct send must too
+    if (sent.reply._tag === "Http" && sent.reply.status === 401) yield* Revoke.sessionLost(engine);
     const fallback =
       sent.reply._tag === "Network" ? UiError.offline : UiError.unexpected(sent.reply.status);
     return { _tag: "Rejected", intent: null, error: sent.error ?? fallback };
   });
 
+const stampOpen = (storage: ScopeStorage, now: number) =>
+  storage
+    .updateLostAt((current) => (Option.isSome(current) ? current : Option.some(now)))
+    .pipe(Effect.mapError(EngineContext.storageFailure));
+
+/** Where admission ended: queued (or a duplicate), an orphan edit, or no queue to admit into. */
+type Admission =
+  | { readonly _tag: "Queued"; readonly intent: Intent }
+  | { readonly _tag: "Orphan" }
+  | { readonly _tag: "Direct" }
+  | { readonly _tag: "SignedOut" };
+
+/**
+ * Admits the intent holding the scope's admission lock, which sign-out and every drop hold: the
+ * tab's user is checked again inside it, and storage is opened only then, so a tab another sign-in
+ * or sign-out overtook neither queues for the wrong account nor recreates a dropped database.
+ */
 const enqueueIntent = <K extends IntentKind>(
   engine: Engine,
-  storage: ScopeStorage,
   kind: K,
   input: WriteInput<K>,
   scope: StorageScope,
-): Effect.Effect<Intent | null, UiError> =>
+): Effect.Effect<Admission, UiError> =>
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
     const payload = yield* ops.encode(input).pipe(Effect.mapError(() => UiError.unexpected()));
@@ -106,21 +125,32 @@ const enqueueIntent = <K extends IntentKind>(
       expectedRevision: ops.expectedRevision(input),
       payload,
     };
-    // a sign-out holds the admission lock from its unsynced count to its drop
+    const admit = (storage: ScopeStorage) =>
+      storage
+        .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Admission] => {
+          const admission = OutboxReducer.admit(rows, draft);
+          if (admission._tag === "Duplicate")
+            return [rows, { _tag: "Queued", intent: admission.intent }];
+          if (admission._tag === "Orphan") return [rows, { _tag: "Orphan" }];
+          const enqueued = OutboxReducer.enqueue(rows, draft, now);
+          return [enqueued.outbox, { _tag: "Queued", intent: enqueued.intent }];
+        })
+        .pipe(Effect.mapError(EngineContext.storageFailure));
     const admitted = yield* EngineContext.withAdmission(
       engine,
       [scope],
-      storage
-        .updateOutbox((rows): readonly [ReadonlyArray<Intent>, Intent | null] => {
-          const admission = OutboxReducer.admit(rows, draft);
-          if (admission._tag === "Duplicate") return [rows, admission.intent];
-          if (admission._tag === "Orphan") return [rows, null];
-          const enqueued = OutboxReducer.enqueue(rows, draft, now);
-          return [enqueued.outbox, enqueued.intent];
-        })
-        .pipe(Effect.mapError(EngineContext.storageFailure)),
+      Effect.gen(function* () {
+        const stored = yield* EngineContext.storedUser(engine);
+        if (!Option.contains(stored, scope.userId)) return { _tag: "SignedOut" } as const;
+        const storage = yield* Effect.option(openStorage(engine, scope));
+        if (Option.isNone(storage)) return { _tag: "Direct" } as const;
+        const admission = yield* admit(storage.value);
+        // queued while the session is gone: the database may be new, so start its clock
+        if (yield* Ref.get(engine.paused)) yield* stampOpen(storage.value, now);
+        return admission;
+      }),
     );
-    if (admitted !== null) yield* publish(engine, { _tag: "Outbox", scope });
+    if (admitted._tag === "Queued") yield* publish(engine, { _tag: "Outbox", scope });
     return admitted;
   });
 
@@ -166,15 +196,22 @@ const drainFor = Effect.fn("LocalEngine.drainFor")(function* (
 
 const queued = <K extends IntentKind>(
   engine: Engine,
-  storage: ScopeStorage,
   kind: K,
   input: WriteInput<K>,
   scope: StorageScope,
 ): Effect.Effect<Written<K>, UiError> =>
   Effect.gen(function* () {
-    const intent = yield* enqueueIntent(engine, storage, kind, input, scope);
+    const admitted = yield* enqueueIntent(engine, kind, input, scope);
+    if (admitted._tag === "SignedOut") return yield* UiError.signedOut;
+    if (admitted._tag === "Direct") {
+      if (yield* Ref.get(engine.paused)) return yield* UiError.signedOut;
+      return yield* sendDirect(engine, kind, input, scope);
+    }
     // the pending create it names already left the outbox: the page re-reads the record
-    if (intent === null) return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
+    if (admitted._tag === "Orphan") {
+      return { _tag: "Rejected", intent: null, error: UiError.pendingSync };
+    }
+    const intent = admitted.intent;
     if (!(yield* engine.coordination.online)) return { _tag: "Queued", intent };
     const drained = yield* drainFor(engine, scope, intent.id);
     return yield* answer(kind, intent, drained);
@@ -189,6 +226,18 @@ const revisionMissing = <K extends IntentKind>(ops: Ops<K>, input: WriteInput<K>
   return target?._tag === "Server" && ops.expectedRevision(input) === null;
 };
 
+/** The tab's session as one read: user, shared-device flag, pause and read-only mode. */
+const sessionNow = (engine: Engine) =>
+  Effect.all(
+    [
+      Ref.get(engine.user),
+      Ref.get(engine.ephemeral),
+      Ref.get(engine.paused),
+      Ref.get(engine.readOnly),
+    ],
+    { concurrency: 1 },
+  );
+
 const write = <K extends IntentKind>(
   engine: Engine,
   kind: K,
@@ -197,18 +246,16 @@ const write = <K extends IntentKind>(
   Effect.gen(function* () {
     const ops: Ops<K> = KIND_OPS[kind];
     if (revisionMissing(ops, input)) return yield* Effect.fail(UiError.unexpected());
-    const user = yield* Ref.get(engine.user);
-    const scope = ops.scopeOf(
-      Option.getOrElse(user, () => ""),
-      input,
-    );
-    const readOnly = yield* Ref.get(engine.readOnly);
-    if (Option.isNone(user) || !engine.coordination.locksAvailable || readOnly) {
-      return yield* sendDirect(engine, kind, input, scope);
+    yield* EngineContext.settled(engine);
+    const [user, ephemeral, paused, readOnly] = yield* sessionNow(engine);
+    if (Option.isNone(user)) return yield* UiError.signedOut;
+    const scope = ops.scopeOf(user.value, input);
+    if (!ephemeral && engine.coordination.locksAvailable && !readOnly) {
+      return yield* queued(engine, kind, input, scope);
     }
-    const storage = yield* Effect.option(openStorage(engine, scope));
-    if (Option.isNone(storage)) return yield* sendDirect(engine, kind, input, scope);
-    return yield* queued(engine, storage.value, kind, input, scope);
+    // a paused tab's cookie may already be another user's: nothing leaves it directly
+    if (paused) return yield* UiError.signedOut;
+    return yield* sendDirect(engine, kind, input, scope);
   });
 
 export const Writes = { write } as const;

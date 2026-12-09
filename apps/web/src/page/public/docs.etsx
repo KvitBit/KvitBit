@@ -67,7 +67,7 @@ const PageLink = ({ page, current }: { readonly page: DocPage; readonly current:
 const Sidebar = ({ current }: { readonly current: DocPage }): Markup => (
   <nav
     aria-label="Developer docs"
-    class="min-w-0 @[900px]:-mx-1 @[900px]:px-1 @[900px]:sticky @[900px]:top-[calc(1rem+var(--kb-inset-top))] @[900px]:max-h-[calc(100dvh-2rem-var(--kb-inset-top)-var(--kb-inset-bottom))] @[900px]:self-start @[900px]:overflow-y-auto"
+    class="min-w-0 @[900px]:-mx-1 @[900px]:px-1 @[900px]:sticky @[900px]:top-[calc(1rem+var(--kb-below-header))] @[900px]:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))] @[900px]:self-start @[900px]:overflow-y-auto"
   >
     <ul class="flex flex-wrap gap-1 @[900px]:flex-col @[900px]:flex-nowrap">
       {Arr.map(DEVELOPER_DOCS, (page) => (

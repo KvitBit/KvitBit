@@ -1214,6 +1214,7 @@ const actionFormBySection = {
   addressBooks: null,
   importData: null,
   dangerZone: "dangerForm",
+  about: null,
 } as const satisfies Record<SettingsSection, keyof Model | null>;
 
 const failedFormStates = (model: Model) => ({

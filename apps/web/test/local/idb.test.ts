@@ -3,6 +3,7 @@ import {
   type CachePlan,
   CachePlanner,
   type CacheState,
+  databaseName,
   emptyCache,
   emptyPlan,
   type Intent,
@@ -23,6 +24,7 @@ import fc from "fast-check";
 import { makeConnection } from "../../src/local/idb/connection";
 import { classify } from "../../src/local/idb/errors";
 import { type IdbEnvironment, layer, parseScope } from "../../src/local/idb/persistence";
+import { SCOPE_VERSION } from "../../src/local/idb/schema";
 import { account, fakeIndexedDb, Rows, withoutDatabasesList, workspace } from "./fixtures";
 
 const { checkpoint, intent, list, record } = Rows;
@@ -200,6 +202,78 @@ describe("IndexedDB persistence: cache", () => {
   });
 });
 
+describe("IndexedDB persistence: lost-session stamp", () => {
+  test("updateLostAt replaces the stamp in one transaction; wipeCache keeps it, drop deletes it", async () => {
+    const { environment } = fakeIndexedDb();
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        const initial = yield* storage.readLostAt;
+        const first = yield* storage.updateLostAt((current) =>
+          Option.orElseSome(current, () => 1000),
+        );
+        const kept = yield* storage.updateLostAt((current) =>
+          Option.orElseSome(current, () => 2000),
+        );
+        yield* storage.wipeCache;
+        const afterWipe = yield* storage.readLostAt;
+        yield* persistence.drop(workspace);
+        const reopened = yield* persistence.open(workspace);
+        const afterDrop = yield* reopened.readLostAt;
+        const cleared = yield* reopened.updateLostAt(() => Option.some(5));
+        const removed = yield* reopened.updateLostAt(() => Option.none());
+        const final = yield* reopened.readLostAt;
+        return { initial, first, kept, afterWipe, afterDrop, cleared, removed, final };
+      }),
+    );
+    expect(result).toEqual({
+      initial: Option.none(),
+      first: Option.some(1000),
+      kept: Option.some(1000),
+      afterWipe: Option.some(1000),
+      afterDrop: Option.none(),
+      cleared: Option.some(5),
+      removed: Option.none(),
+      final: Option.none(),
+    });
+  });
+
+  test("a version 1 database upgrades in place: its outbox stays and the stamp starts empty", async () => {
+    const { real, environment } = fakeIndexedDb();
+    const name = databaseName(workspace);
+    // The version 1 layout as the previous bundle created it, with one queued intent.
+    await Effect.runPromise(
+      Effect.callback<void>((resume) => {
+        const open = real.open(name, 1);
+        open.onupgradeneeded = () => {
+          const db = open.result;
+          db.createObjectStore("records", { keyPath: ["collection", "id"] });
+          db.createObjectStore("lists", { keyPath: ["collection", "key"] }).createIndex(
+            "collection",
+            "collection",
+          );
+          db.createObjectStore("meta");
+          db.createObjectStore("outbox", { keyPath: "id" }).put(intent("i1", 1));
+        };
+        open.onsuccess = () => {
+          open.result.close();
+          resume(Effect.void);
+        };
+      }),
+    );
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        const before = yield* storage.readLostAt;
+        const stamped = yield* storage.updateLostAt(() => Option.some(42));
+        const outbox = yield* storage.readOutbox;
+        return { before, stamped, outbox: idsOf(outbox) };
+      }),
+    );
+    expect(result).toEqual({ before: Option.none(), stamped: Option.some(42), outbox: ["i1"] });
+  });
+});
+
 test("a read whose cursor the feed has passed lands stale and keeps the stored lists", async () => {
   const { environment } = fakeIndexedDb();
   const result = await run(environment, (persistence) =>
@@ -325,7 +399,7 @@ describe("IndexedDB persistence: connection lifecycle", () => {
         );
         const storage = yield* persistence.open(workspace);
         yield* Effect.callback<void>((resume) => {
-          const upgrade = real.open("kvitbit-web:u1:w1", 2);
+          const upgrade = real.open("kvitbit-web:u1:w1", SCOPE_VERSION + 1);
           upgrade.onsuccess = () => {
             upgrade.result.close();
             resume(Effect.void);
@@ -344,7 +418,7 @@ describe("IndexedDB persistence: connection lifecycle", () => {
 
   test("VersionError (an older bundle) is StorageVersionChanged{readOnly}", async () => {
     const { environment, real } = fakeIndexedDb();
-    await touchDatabase(real, "kvitbit-web:u1:w1", 3);
+    await touchDatabase(real, "kvitbit-web:u1:w1", SCOPE_VERSION + 1);
     const exit = await runExit(environment, (persistence) => persistence.open(workspace));
     const exitTag = failureTag(exit);
     expect(exitTag).toEqual(Option.some("StorageVersionChanged"));

@@ -195,6 +195,42 @@ describe("browser coordination: notices and connectivity", () => {
     expect(received).toEqual([notice]);
   });
 
+  const STORES: ReadonlyArray<StoreNotice["store"]> = [
+    "cache",
+    "outbox",
+    "session",
+    "signedOut",
+    "activated",
+    "activatedEphemeral",
+  ];
+  test.each(STORES)(
+    "a %s notice decodes in the other tab, with its session epoch",
+    async (store) => {
+      const notice: StoreNotice = {
+        database: "kvitbit-web:u1:account",
+        store,
+        generation: 1,
+        epoch: 7,
+      };
+      const channel = () => new BroadcastChannel(NOTICE_CHANNEL);
+      const received = await Effect.runPromise(
+        Effect.gen(function* () {
+          const other = yield* LocalCoordination;
+          const seen = yield* Effect.forkChild(Stream.runCollect(Stream.take(other.notices, 1)), {
+            startImmediately: true,
+          });
+          yield* Effect.sleep("5 millis");
+          yield* Effect.provide(
+            Effect.flatMap(LocalCoordination, (tab) => tab.notify(notice)),
+            layer(environment({ channel })),
+          );
+          return yield* Fiber.join(seen);
+        }).pipe(Effect.provide(layer(environment({ channel }))), Effect.timeout("2 seconds")),
+      );
+      expect(received).toEqual([notice]);
+    },
+  );
+
   test("online reads the platform flag and reconnects fires on the online event", async () => {
     const target = new EventTarget();
     let onLine = false;

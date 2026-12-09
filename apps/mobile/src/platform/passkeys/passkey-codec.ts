@@ -165,6 +165,7 @@ const ErrorFields = Schema.Struct({
   code: Schema.optionalKey(Schema.Unknown),
   name: Schema.optionalKey(Schema.Unknown),
   message: Schema.optionalKey(Schema.Unknown),
+  cause: Schema.optionalKey(Schema.Unknown),
 });
 const isErrorFields = Schema.is(ErrorFields);
 const isText = Schema.is(Schema.String);
@@ -175,22 +176,38 @@ const textOf = (cause: unknown, key: "code" | "message" | "name"): string => {
   return isText(value) ? value : "";
 };
 
-const CANCELLED_CODES = new Set(["ERR_USER_CANCELLED"]);
-const CANCELLED_SUBSTRINGS = ["UserCancelled", "Interrupted", "DomError: NotAllowedError"];
+// Wrappers (expo-modules-core, the bridge's own Effect errors) may nest the native error as `cause`.
+const MAX_CAUSE_DEPTH = 3;
+
+/** Lowercased code, name and message of a rejection and of its nested causes. */
+const rejectionTexts = (cause: unknown, depth = 0): ReadonlyArray<string> =>
+  depth > MAX_CAUSE_DEPTH || !isErrorFields(cause)
+    ? []
+    : [
+        ...EffectArray.map(
+          [textOf(cause, "code"), textOf(cause, "name"), textOf(cause, "message")],
+          EffectString.toLowerCase,
+        ),
+        ...rejectionTexts(cause.cause, depth + 1),
+      ];
+
+/**
+ * Lowercase markers of a dismissed prompt. iOS: code ERR_USER_CANCELLED (ASAuthorizationError 1001).
+ * Android (react-native-passkeys): "UserCancelled", "Interrupted", "DomError: NotAllowedError - …",
+ * "DomError: AbortError - …", or the toString of Create/GetCredentialCancellationException.
+ */
+const CANCEL_MARKERS = ["cancel", "interrupted", "notallowederror", "aborterror"];
+
+const isCancelText = (text: string) =>
+  EffectArray.some(CANCEL_MARKERS, (marker) => EffectString.includes(marker)(text));
 
 /** Classifies native Credential Manager / ASAuthorization rejections (DeskoHub pattern). */
 export const classifyNativePasskeyError = (
   cause: unknown,
 ): { readonly kind: "cancelled" } | { readonly kind: "failed"; readonly message: string } => {
-  const code = textOf(cause, "code");
+  if (EffectArray.some(rejectionTexts(cause), isCancelText)) return { kind: "cancelled" };
   const message = textOf(cause, "message");
-  if (
-    CANCELLED_CODES.has(code) ||
-    EffectArray.some(CANCELLED_SUBSTRINGS, (s) => EffectString.includes(s)(message))
-  ) {
-    return { kind: "cancelled" };
-  }
-  return { kind: "failed", message: message || code || "passkey ceremony failed" };
+  return { kind: "failed", message: message || textOf(cause, "code") || "passkey ceremony failed" };
 };
 
 /** Classifies WebAuthn `navigator.credentials` rejections. */

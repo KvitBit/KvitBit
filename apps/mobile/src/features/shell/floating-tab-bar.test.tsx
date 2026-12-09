@@ -155,6 +155,12 @@ describe("FloatingTabBarView", () => {
     ]);
     expect(byId(tree, "dock-tab-more")?.props.accessibilityState?.selected).toBe(true);
     expect(byId(tree, "dock-tab-index")?.props.accessibilityState?.selected).toBe(false);
+    expect(
+      Arr.filter(findAll(tree, "View"), (v) => v.props.testID === "tab-bit-active"),
+    ).toHaveLength(1);
+    expect(
+      Arr.filter(findAll(tree, "View"), (v) => v.props.testID === "tab-bit-inactive"),
+    ).toHaveLength(3);
     expect(byId(tree, "dock-tab-expenses")?.props.accessibilityLabel).toBe(
       "Expenses, 3 uploads pending",
     );

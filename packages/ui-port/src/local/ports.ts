@@ -117,6 +117,15 @@ export interface ScopeStorage {
   ) => Effect.Effect<A, StorageError>;
   /** Deletes every cached record, list and the checkpoint; the outbox stays. */
   readonly wipeCache: Effect.Effect<void, StorageError>;
+  /**
+   * When a lost session was first observed for this database (ADR-0014 "Retention"). Kept apart
+   * from the cache, so `wipeCache` keeps it; `drop` deletes it with the database.
+   */
+  readonly readLostAt: Effect.Effect<Option.Option<number>, StorageError>;
+  /** Replaces the lost-session stamp in one transaction and returns the stored value. */
+  readonly updateLostAt: (
+    f: (current: Option.Option<number>) => Option.Option<number>,
+  ) => Effect.Effect<Option.Option<number>, StorageError>;
 }
 
 /** Connection lifecycle the shell surfaces (ADR-0014 invariant 2). */
@@ -149,11 +158,20 @@ export type LockOutcome<A> =
 export interface StoreNotice {
   readonly database: string;
   /**
-   * `session`: a tab lost or ended the session; others pause. `activated`: a tab signed the
-   * database's user in; tabs holding another user pause, tabs holding that user resume.
+   * `session`: a tab lost the session (or is about to drop other users' databases); others
+   * pause and keep their user. `signedOut`: a tab signed the database's user out; others pause
+   * and forget the user. `activated` / `activatedEphemeral`: a tab signed the database's user in,
+   * normally or as a shared device; tabs holding another user pause and forget theirs, tabs
+   * holding that user take the flag and resume.
    */
-  readonly store: "cache" | "outbox" | "session" | "activated";
+  readonly store: "cache" | "outbox" | "session" | "signedOut" | "activated" | "activatedEphemeral";
   readonly generation: number;
+  /**
+   * A session notice's place in the origin's session order: a counter in `localStorage` that
+   * every tab bumps under one Web Lock, so it never goes back, unlike a clock. A tab ignores a
+   * notice older than the session boundary it already applied. Absent from older bundles.
+   */
+  readonly epoch?: number;
 }
 
 export interface LocalCoordinationShape {

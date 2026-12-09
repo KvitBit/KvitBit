@@ -15,7 +15,7 @@ import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
-import { cn } from "./styles";
+import { cn, listRowVariants } from "./styles";
 import { Card } from "./surface";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
@@ -156,6 +156,18 @@ export interface ListSkeletonProps {
   readonly label?: string;
   readonly showLeading?: boolean;
   readonly showTrailing?: boolean;
+  /** Trailing shape: an amount over a badge (`value`, the default) or an inline row button. */
+  readonly trailing?: "value" | "action";
+}
+
+function ListSkeletonTrailing(props: { readonly shape: "value" | "action" }) {
+  if (props.shape === "action") return <Skeleton className="h-10 w-20 rounded-control" />;
+  return (
+    <View className="items-end gap-1.5">
+      <Skeleton className="h-3.5 w-16" />
+      <Skeleton className="h-5 w-14 rounded-badge" />
+    </View>
+  );
 }
 
 /** Zero-CLS skeleton matching a Card of `ListRow` entries (`min-h-16`). */
@@ -167,12 +179,12 @@ export function ListSkeleton(props: ListSkeletonProps) {
 
   return (
     <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
-      <Card className="gap-0 p-1">
+      <Card density="list">
         {Arr.map(indices, (index) => (
           <View
             key={index}
             className={cn(
-              "min-h-16 flex-row items-center gap-3 px-1 py-2",
+              listRowVariants({ inset: "card" }),
               index < rows - 1 ? "border-b border-outline-variant" : undefined,
             )}
           >
@@ -181,12 +193,7 @@ export function ListSkeleton(props: ListSkeletonProps) {
               <Skeleton className={cn("h-3.5", TITLE_WIDTHS[index % TITLE_WIDTHS.length])} />
               <Skeleton className={cn("h-3", SUBTITLE_WIDTHS[index % SUBTITLE_WIDTHS.length])} />
             </View>
-            {showTrailing && (
-              <View className="items-end gap-1.5">
-                <Skeleton className="h-3.5 w-16" />
-                <Skeleton className="h-5 w-14 rounded-badge" />
-              </View>
-            )}
+            {showTrailing && <ListSkeletonTrailing shape={props.trailing ?? "value"} />}
           </View>
         ))}
       </Card>

@@ -16,8 +16,10 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
+import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import {
   buildPriceListInput,
   emptyPriceListForm,
@@ -33,7 +35,8 @@ mock.module("expo-router", () => expoRouterStandIn());
 
 const { allText, findAll, hostTree } = await import("../../testing/element-tree");
 const { TestProviders } = await import("../../testing/providers");
-const { PriceListContent } = await import("./price-list-screen");
+const { backButtonsAt } = await import("../../testing/back-buttons");
+const { PriceListContent, PriceListScreen } = await import("./price-list-screen");
 const { PriceListProbe } = await import("./price-list.test-probe");
 
 import type { usePriceList } from "./use-price-list";
@@ -445,5 +448,29 @@ describe("usePriceList autosave", () => {
       await api.dispose();
       server.stop(true);
     }
+  });
+});
+
+describe("PriceListScreen", () => {
+  const inWorkspace = (node: ReactElement) => (
+    <TestProviders>
+      <SessionProvider>
+        <ApiProvider token={null}>
+          <WorkspaceProvider
+            workspace={workspace}
+            workspaces={[workspace]}
+            reload={() => undefined}
+          >
+            {node}
+          </WorkspaceProvider>
+        </ApiProvider>
+      </SessionProvider>
+    </TestProviders>
+  );
+
+  test("phones reach the price list from More, so it offers Back; the wide rail lists it", () => {
+    expect(backButtonsAt(390, <PriceListScreen />, inWorkspace)).toBe(1);
+    expect(backButtonsAt(600, <PriceListScreen />, inWorkspace)).toBe(0);
+    expect(backButtonsAt(1280, <PriceListScreen />, inWorkspace)).toBe(0);
   });
 });

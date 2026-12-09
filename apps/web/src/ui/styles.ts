@@ -104,6 +104,7 @@ export const bannerVariants = cva("flex items-start gap-2.5 rounded-panel border
       neutral: "border-outline-variant bg-surface-container text-on-surface",
       error: "border-transparent bg-error-container text-on-error-container",
       info: "border-transparent bg-primary-container text-on-primary-container",
+      warning: "border-transparent bg-tertiary-container text-on-tertiary-container",
     },
   },
   defaultVariants: { tone: "neutral" },

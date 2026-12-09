@@ -120,16 +120,20 @@ export const startOAuth = ({
   callbackURL,
   errorPath,
   invitationToken,
+  sharedDevice,
 }: {
   provider: OAuthProviderId;
   path: "/sign-in/social" | "/link-social";
   callbackURL: string;
   errorPath: string;
   invitationToken?: string | undefined;
+  /** A sign-in start from a shared device (`SHARED_DEVICE_HEADER`). */
+  sharedDevice?: boolean | undefined;
 }) =>
   sendAuthRequest({
     path,
     method: "POST",
+    sharedDevice,
     body: {
       provider,
       callbackURL,

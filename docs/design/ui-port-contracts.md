@@ -470,7 +470,7 @@ export const Routes: {
 
 Paths are the same on web (base `/`) and the PWA (base `/app/`); expo-router file names mirror them (section 7.2). Query state (list filters, report period, tabs) lives in the route so links and back navigation restore it. `Routes.toPath(Routes.fromPath(p)) == p` for every canonical path is a property test.
 
-Account links use `/account/<tab>`. Expo Router uses `/w/<ws>/account?tab=<tab>` inside the workspace shell. The shared parser also accepts this URL as an Account route, defaulting to Profile when the tab is omitted.
+Account links use `/account/<tab>`. Expo Router uses `/w/<ws>/account` (index) and `/w/<ws>/account/<tab>` (plus legacy `/w/<ws>/account?tab=<tab>`) inside the workspace shell. The shared parser also accepts these URLs as Account routes, defaulting to Profile when the tab is omitted.
 
 The `ws` segment is the Workspace slug, as `user-flows.md` rule 1 asks. The Shell resolves slug to `WorkspaceId` from `listMine`; API calls always use the id. A slug the user is not a Member of renders "No access" (screen 03).
 

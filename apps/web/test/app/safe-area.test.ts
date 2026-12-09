@@ -67,6 +67,9 @@ describe("safe-area tokens and rules", () => {
     expect(css).toContain("scroll-padding-top: var(--kb-inset-top);");
     expect(css).toContain("scroll-padding-bottom: var(--kb-inset-bottom);");
     expect(css).toContain("--kb-below-header: calc(3.75rem + var(--kb-inset-top));");
+    expect(css).toContain('html:has([data-slot="public"])');
+    expect(css).toContain("--kb-below-header: calc(4.125rem + var(--kb-inset-top));");
+    expect(css).toContain('html:has([data-slot="app"], [data-slot="public"])');
     expect(css).toContain("scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);");
     expect(css).toContain("scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));");
   });
@@ -301,7 +304,11 @@ describe("rendered chrome pads by the insets", () => {
     const { html } = await renderPath("/legal/terms", { locale: "en", session: anonymous });
     expect(
       missingTokens(html, "<header", [
-        "relative",
+        "sticky",
+        "top-0",
+        "z-20",
+        "bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)]",
+        "backdrop-blur-sm",
         "pt-[calc(0.75rem+var(--kb-inset-top))]",
         "px-safe",
       ]),
@@ -322,25 +329,33 @@ describe("rendered chrome pads by the insets", () => {
     expect(tagOf(html, "z-[60]")).toContain('data-above-nav="false"');
   });
 
-  test("a signed-in public header anchors the notification inbox", async () => {
-    // Below 640px the bell wrapper is static, so the inbox's containing block is the header.
-    const { html } = await renderPath("/account", { locale: "en", session: signedIn });
+  test("a signed-in account header is sticky and anchors the notification inbox", async () => {
+    // Below 640px the bell wrapper is static, so the inbox's containing block is the sticky header.
+    const { html } = await renderPath("/account/security", { locale: "en", session: signedIn });
     const header = Str.indexOf("<header")(html);
     const bell = Str.indexOf('data-slot="notification-bell"')(html);
     const end = Str.indexOf("</header>")(html);
     expect(Option.isSome(bell) && Option.isSome(header) && Option.isSome(end)).toBe(true);
     expect(Option.getOrElse(header, () => -1)).toBeLessThan(Option.getOrElse(bell, () => -1));
     expect(Option.getOrElse(bell, () => -1)).toBeLessThan(Option.getOrElse(end, () => -1));
-    expect(missingTokens(html, "<header", ["relative"])).toEqual([]);
+    expect(
+      missingTokens(html, "<header", [
+        "sticky",
+        "top-0",
+        "z-20",
+        "bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)]",
+        "backdrop-blur-sm",
+      ]),
+    ).toEqual([]);
   });
 
-  test("the public docs table of contents sticks below the top inset", async () => {
+  test("the public docs table of contents sticks below the sticky header", async () => {
     const { html } = await renderPath("/developers", { locale: "en", session: anonymous });
     expect(
       missingTokens(html, 'aria-label="Developer docs"', [
         "@[900px]:sticky",
-        "@[900px]:top-[calc(1rem+var(--kb-inset-top))]",
-        "@[900px]:max-h-[calc(100dvh-2rem-var(--kb-inset-top)-var(--kb-inset-bottom))]",
+        "@[900px]:top-[calc(1rem+var(--kb-below-header))]",
+        "@[900px]:max-h-[calc(100dvh-2rem-var(--kb-below-header)-var(--kb-inset-bottom))]",
         "@[900px]:self-start",
       ]),
     ).toEqual([]);

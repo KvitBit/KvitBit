@@ -130,7 +130,7 @@ const READ_ONLY_POST_NAMES: ReadonlyMap<string, ReadonlyArray<string>> = new Map
 );
 
 /** Reads, previews (they render without writing) and the read-only POSTs listed above. */
-const isReadOnly = (call: OnlineCall): boolean =>
+export const isReadOnly = (call: OnlineCall): boolean =>
   call.method === "GET" ||
   call.method === "HEAD" ||
   Str.startsWith("preview")(call.endpoint) ||

@@ -113,26 +113,24 @@ function ReminderOffsets({
         )}
 
         {editable && (
-          <View className="flex-row items-end gap-2">
-            <View className="flex-1">
-              <TextField
-                label={t("settings.reminders.addOffset")}
-                value={newOffset}
-                keyboardType="number-pad"
-                placeholder="14"
-                error={fieldErrorText(errorState, ["reminderPolicy", "offsetsDays"], i18n)}
-                onChangeText={setNewOffset}
+          <TextField
+            label={t("settings.reminders.addOffset")}
+            value={newOffset}
+            keyboardType="number-pad"
+            placeholder="14"
+            error={fieldErrorText(errorState, ["reminderPolicy", "offsetsDays"], i18n)}
+            onChangeText={setNewOffset}
+            action={
+              <Button
+                testID="reminder-add-offset"
+                kind="outlined"
+                icon={Plus}
+                label={t("common.action.add")}
+                disabled={!DIGITS.test(Str.trim(newOffset))}
+                onPress={addOffset}
               />
-            </View>
-            <Button
-              testID="reminder-add-offset"
-              kind="outlined"
-              icon={Plus}
-              label={t("common.action.add")}
-              disabled={!DIGITS.test(Str.trim(newOffset))}
-              onPress={addOffset}
-            />
-          </View>
+            }
+          />
         )}
       </Card>
     </Section>

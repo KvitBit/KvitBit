@@ -27,6 +27,7 @@ export const session = authSchema.table(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    sharedDevice: boolean("shared_device").notNull().default(false),
   },
   (t) => [
     uniqueIndex("session_token_unique").on(t.token),

@@ -13,6 +13,7 @@ import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
+import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
@@ -286,6 +287,12 @@ describe("templates screens and API integration", () => {
       </ApiProvider>
     </TestProviders>
   );
+
+  test("phones reach templates from More, so the list offers Back; the wide rail lists it", () => {
+    expect(backButtonsAt(390, <TemplatesListScreen />, within)).toBe(1);
+    expect(backButtonsAt(600, <TemplatesListScreen />, within)).toBe(0);
+    expect(backButtonsAt(1280, <TemplatesListScreen />, within)).toBe(0);
+  });
 
   test("screens render expected controls via hostTree", () => {
     const listText = allText(hostTree(<TemplatesListScreen />, within));

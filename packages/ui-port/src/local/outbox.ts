@@ -25,6 +25,12 @@ import { aggregateKey, INTENT_SPECS } from "./specs";
 /** The server keeps a request key 24 hours (rule C3); the drainer stops replaying at 22. */
 export const REPLAY_WINDOW_MS = 22 * 60 * 60 * 1000;
 export const BACKOFF_BASE_MS = 1000;
+/**
+ * After a lost session an outbox lives until a week past its newest intent or 72 h past the
+ * loss, whichever ends later (ADR-0014 "Retention").
+ */
+export const RETAIN_AFTER_NEWEST_MS = 168 * 60 * 60 * 1000;
+export const RETAIN_AFTER_LOSS_MS = 72 * 60 * 60 * 1000;
 export const BACKOFF_MAX_MS = 5 * 60 * 1000;
 
 export type Outbox = ReadonlyArray<Intent>;
@@ -437,6 +443,24 @@ const needsAttention = (intent: Intent): boolean =>
   intent.state._tag === "Unconfirmed" ||
   intent.state._tag === "NeedsSignIn";
 
+/**
+ * Whether an outbox whose session was lost at `lostAt` has outlived its retention: a week past
+ * its newest intent or 72 h past the loss, whichever ends later. The sweep clamps both to the
+ * clock first; an empty outbox has only the 72 h leg.
+ */
+const retentionExpired = (outbox: Outbox, lostAt: number, now: number): boolean => {
+  const newest = Arr.reduce(outbox, Number.NEGATIVE_INFINITY, (max, intent) =>
+    Math.max(max, intent.createdAt),
+  );
+  return now >= Math.max(newest + RETAIN_AFTER_NEWEST_MS, lostAt + RETAIN_AFTER_LOSS_MS);
+};
+
+/** Intents dated ahead of `now` (the clock was set back) re-dated to `now`; same rows otherwise. */
+const clampCreated = (outbox: Outbox, now: number): Outbox =>
+  Arr.some(outbox, (intent) => intent.createdAt > now)
+    ? Arr.map(outbox, (intent) => (intent.createdAt > now ? { ...intent, createdAt: now } : intent))
+    : outbox;
+
 export const OutboxReducer = {
   hasUndrained,
   admit,
@@ -453,4 +477,6 @@ export const OutboxReducer = {
   discard,
   resolve,
   needsAttention,
+  retentionExpired,
+  clampCreated,
 } as const;

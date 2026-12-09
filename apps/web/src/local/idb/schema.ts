@@ -4,7 +4,7 @@
  * an earlier one, because a database may skip any number of versions.
  */
 
-export const SCOPE_VERSION = 1;
+export const SCOPE_VERSION = 2;
 
 export const STORES = {
   /** `CachedRecord`, keyed `[collection, id]`. */
@@ -15,12 +15,15 @@ export const STORES = {
   meta: "meta",
   /** `Intent`, keyed `id`. Never wiped with the cache. */
   outbox: "outbox",
+  /** The lost-session stamp, under `LOST_AT_KEY`. Not a cache store: `wipeCache` keeps it. */
+  retention: "retention",
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
 
 export const CACHE_STORES: ReadonlyArray<StoreName> = [STORES.records, STORES.lists, STORES.meta];
 export const CHECKPOINT_KEY = "checkpoint";
+export const LOST_AT_KEY = "lostAt";
 export const LISTS_BY_COLLECTION = "collection";
 
 const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
@@ -31,6 +34,7 @@ const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
     db.createObjectStore(STORES.meta);
     db.createObjectStore(STORES.outbox, { keyPath: "id" });
   }
+  if (oldVersion < 2) db.createObjectStore(STORES.retention);
 };
 
 /** Database names when `indexedDB.databases()` is missing (older Firefox, some WebViews). */

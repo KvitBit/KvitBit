@@ -612,6 +612,19 @@ const failedRun = (model: Model, failure: Failure, requestKey: string): PaletteR
   };
 };
 
+const cancelledRun = (model: Model): PaletteReturn => {
+  const step = model.palette.step;
+  if (step._tag !== "Running") return { model };
+  return {
+    model: withPalette(model, {
+      ...afterFailure(step),
+      selected: 0,
+      status: null,
+      retry: null,
+    }),
+  };
+};
+
 /**
  * A run's reply. Only the latest run counts; it lands even when the palette closed meanwhile.
  * The page remounts only when it stays: a navigation mounts the next one anyway.
@@ -622,6 +635,7 @@ const ran = (
 ): PaletteReturn => {
   const { seq, outcome, requestKey } = reply;
   if (seq !== model.palette.runSeq) return { model };
+  if (outcome._tag === "Cancelled") return cancelledRun(model);
   if (outcome._tag === "Failed") return failedRun(model, outcome.failure, requestKey);
   const toast = outcome.toast ?? chrome(model.prefs.locale)("done");
   const stays = outcome.refresh && outcome.navigate === null;

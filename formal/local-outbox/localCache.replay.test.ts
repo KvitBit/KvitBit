@@ -9,7 +9,7 @@
  * its tab's queue until the model lands it, and is answered from the server as it stood after
  * the event the model chose (Land(t, e)). A send applies on the server when it goes out and its
  * reply waits for DrainLand. A sign-out waits at its first database drop until SignOutDrop.
- * The other tab's "session" notice is delivered when the model hears it (Hear).
+ * The other tab's "session" or "signedOut" notice is delivered when the model hears it (Hear).
  */
 
 import { expect, test } from "bun:test";
@@ -331,7 +331,7 @@ const makeWorld = Effect.gen(function* () {
   const origin = yield* LocalMemory.makeOrigin;
   // one Workspace database from the start, so every sign-out reaches its drop
   yield* Ref.update(origin.databases, (all) =>
-    new Map(all).set(databaseName(SCOPE), { cache: emptyCache, outbox: [] }),
+    new Map(all).set(databaseName(SCOPE), { cache: emptyCache, outbox: [], lostAt: Option.none() }),
   );
   // writes queue and drain only when the model sends them
   yield* Ref.set(origin.online, false);
@@ -474,11 +474,13 @@ const serverEvent = (s: Server, step: string) =>
     if (step === "LoseCookie") s.lostAt = s.clock;
   });
 
-/** The session notice another tab really published reaches this tab's handler. */
+const SESSION_NOTICES = new Set(["session", "signedOut"]);
+
+/** The session or sign-out notice another tab really published reaches this tab's handler. */
 const hear = (tab: Tab) =>
   Effect.flatMap(Queue.clear(tab.inbox), (notices) =>
     Option.match(
-      Arr.findLast(notices, (notice) => notice.store === "session"),
+      Arr.findLast(notices, (notice) => SESSION_NOTICES.has(notice.store)),
       {
         onNone: () => diverged(`tab ${tab.name} heard no session notice`),
         onSome: (notice) => LocalEngine.onNotice(tab.engine, notice),
@@ -704,6 +706,7 @@ const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["Drain401", "a 401 on a send pauses, wipes the caches and keeps the intent"],
   ["SignOutDiscard", "a discarding sign-out drops the outbox it counted"],
   ["EnqueueAfterSignOut", "the other tab still queues once the first tab signed out"],
+  ["HearSignedOut", "the other tab hears the sign-out, pauses, wipes and forgets the user"],
 ];
 
 for (const [name, what] of WITNESSES) {
