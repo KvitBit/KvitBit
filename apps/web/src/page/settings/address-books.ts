@@ -247,9 +247,21 @@ const applyBookAutosaveStep = (
       failure: step.directive._tag === "Write" ? null : editor.failure,
     },
   };
-  if (id === undefined || current?.id !== editor.bookId || payload === undefined) {
-    return { model: next };
+  if (id === undefined || current?.id !== editor.bookId) return { model: next };
+  if (step.directive._tag === "Schedule") {
+    return {
+      model: next,
+      commands: autosaveCommands(step.directive, {
+        timer: "Settings.AddressBookAutosave",
+        due: (seq) => Message.AddressBookAutosaveDue({ seq }),
+        write: (seq) =>
+          payload === undefined
+            ? saveBook(id, { name: "", url: "", kind: "carddav" }, current, null, seq)
+            : saveBook(id, payload, current, null, seq),
+      }),
+    };
   }
+  if (payload === undefined) return { model: next };
   return {
     model: next,
     commands: autosaveCommands(step.directive, {
@@ -280,7 +292,12 @@ const bookEditorHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | un
     OpenAddressBook: ({ bookId }) => {
       if (!canEdit || id === undefined || editor.busy) return { model };
       if (bookId === null) {
-        return withEditor({ ...initialAddressBookEditor, open: true, detail: editor.detail });
+        return withEditor({
+          ...initialAddressBookEditor,
+          open: true,
+          detail: editor.detail,
+          autosave: Autosave.reloaded(editor.autosave),
+        });
       }
       const seq = Remote.seqOf(editor.detail) + 1;
       return {
@@ -289,6 +306,7 @@ const bookEditorHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | un
           open: true,
           bookId,
           detail: { _tag: "Loading", seq },
+          autosave: Autosave.reloaded(editor.autosave),
         }),
         commands: [loadBook(id, bookId, seq)],
       };
@@ -308,7 +326,13 @@ const bookEditorHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | un
     FailedAddressBook: ({ seq, failure }) =>
       withEditor({ detail: Remote.fail(editor.detail, seq, failure) }),
     CloseAddressBook: () =>
-      editor.busy ? { model } : withEditor({ ...initialAddressBookEditor, detail: editor.detail }),
+      editor.busy
+        ? { model }
+        : withEditor({
+            ...initialAddressBookEditor,
+            detail: editor.detail,
+            autosave: Autosave.reloaded(editor.autosave),
+          }),
     ChangeAddressBookField: ({ field, value }) => withDraft({ [field]: value }, "text"),
     ChangeAddressBookKind: ({ kind }) => withDraft({ kind }, "discrete"),
     ClearAddressBookCredentials: ({ clear }) => withDraft({ clearCredentials: clear }, "discrete"),
@@ -360,7 +384,12 @@ const savedAddressBook = (
           seq: Remote.seqOf(model.addressBooks) + 1,
           data: Arr.map(books, (item) => (item.id === saved.id ? saved : item)),
         } as const);
-  if (!editor.open || editor.bookId !== saved.id) {
+  if (
+    !editor.open ||
+    editor.bookId !== saved.id ||
+    editor.autosave.status._tag !== "Saving" ||
+    editor.autosave.status.seq !== seq
+  ) {
     return { model: { ...model, addressBooks: nextBooks } };
   }
   const updated: Model = {
@@ -393,7 +422,14 @@ const failedAddressBookMutation = (
   const editor = model.addressBookEditor;
   const patch = { busy: false, confirming: false, failure, createKey };
   if (seq === undefined) return editBook(model)(patch);
-  if (!editor.open || editor.bookId !== bookId) return { model };
+  if (
+    !editor.open ||
+    editor.bookId !== bookId ||
+    editor.autosave.status._tag !== "Saving" ||
+    editor.autosave.status.seq !== seq
+  ) {
+    return { model };
+  }
   const step = Autosave.settle(
     editor.autosave,
     seq,

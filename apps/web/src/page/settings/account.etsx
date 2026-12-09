@@ -327,7 +327,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetryRenamePasskey: {},
   ClickedCancelRenamePasskey: {},
   RenamedPasskey: { id: Schema.String, name: Schema.String, seq: Schema.optional(Schema.Int) },
-  FailedRenamePasskey: { seq: Schema.Int, failure: Failure },
+  FailedRenamePasskey: { id: Schema.String, seq: Schema.Int, failure: Failure },
   ClickedAskRemovePasskey: { id: Schema.String },
   ClickedCancelRemovePasskey: {},
   ClickedConfirmRemovePasskey: {},
@@ -718,7 +718,7 @@ const cmdRenamePasskey = (id: string, name: string, seq: number) =>
       "/passkey/update-passkey",
       { method: "POST", body: { id, name } },
       (): Message => Message.RenamedPasskey({ id, name, seq }),
-      (failure): Message => Message.FailedRenamePasskey({ seq, failure }),
+      (failure): Message => Message.FailedRenamePasskey({ id, seq, failure }),
     ),
   );
 
@@ -1595,7 +1595,7 @@ const confirmRenamePasskey = (model: Model, allowRetry: boolean): PageReturn<Mod
           ...model.security,
           renamingId: null,
           renameValue: "",
-          renameAutosave: Autosave.init("blurOnly"),
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
         },
       },
     };
@@ -1660,7 +1660,7 @@ const renamedPasskey = (
         ...model.security,
         renamingId: done ? null : id,
         renameValue: done ? "" : model.security.renameValue,
-        renameAutosave: done ? Autosave.init("blurOnly") : step.state,
+        renameAutosave: done ? Autosave.reloaded(model.security.renameAutosave) : step.state,
         passkeys,
       },
     },
@@ -1671,9 +1671,11 @@ const renamedPasskey = (
 
 const failedRenamePasskey = (
   model: Model,
+  id: string,
   seq: number,
   failure: Failure,
 ): PageReturn<Model, Message> => {
+  if (model.security.renamingId !== id) return { model };
   const step = Autosave.settle(
     model.security.renameAutosave,
     seq,
@@ -1697,7 +1699,7 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
           ...model.security,
           renamingId: id,
           renameValue: currentName,
-          renameAutosave: Autosave.init("blurOnly"),
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
         },
       },
     }),
@@ -1718,14 +1720,14 @@ const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
           ...model.security,
           renamingId: null,
           renameValue: "",
-          renameAutosave: Autosave.init("blurOnly"),
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
         },
       },
     }),
     ClickedConfirmRenamePasskey: () => confirmRenamePasskey(model, false),
     ClickedRetryRenamePasskey: () => confirmRenamePasskey(model, true),
     RenamedPasskey: ({ id, name, seq }) => renamedPasskey(model, ctx, id, name, seq),
-    FailedRenamePasskey: ({ seq, failure }) => failedRenamePasskey(model, seq, failure),
+    FailedRenamePasskey: ({ id, seq, failure }) => failedRenamePasskey(model, id, seq, failure),
     ClickedAskRemovePasskey: ({ id }) =>
       canRemovePasskey(model.security, id)
         ? { model: { ...model, security: { ...model.security, removingId: id } } }

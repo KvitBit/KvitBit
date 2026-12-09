@@ -1182,6 +1182,7 @@ describe("Account & Security page (Screen 22)", () => {
     const failed = Account.update(
       saving.model,
       Account.Message.FailedRenamePasskey({
+        id: "pk-1",
         seq: saveSeq,
         failure: {
           tag: "Unavailable",

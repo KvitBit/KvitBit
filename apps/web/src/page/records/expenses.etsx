@@ -625,7 +625,11 @@ export const Message = UiSchema.TaggedEnum({
   AutosaveDue: { seq: Schema.Int },
   BlurredEditor: {},
   AutosaveConfirmed: { seq: Schema.Int, expense: ExpenseViewRecord },
-  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  AutosaveSettled: {
+    seq: Schema.Int,
+    expenseId: Schema.NullOr(Schema.String),
+    outcome: AutosaveOutcome,
+  },
   ClickedRetryAutosave: {},
   ClickedReloadAutosave: {},
 
@@ -1028,7 +1032,8 @@ const autosaveExpenseCommand = (
               payload: ExpensePatch.make(payload),
             }),
       (raw): Message => Message.AutosaveConfirmed({ seq, expense: normalizeExpenseView(raw) }),
-      (failure): Message => Message.AutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+      (failure): Message =>
+        Message.AutosaveSettled({ seq, expenseId: ed.id, outcome: autosaveFailure(failure) }),
     ),
   );
 };
@@ -1822,9 +1827,17 @@ const expenseAutosaveHandlers = (
     AutosaveConfirmed: ({ seq, expense }) =>
       handleExpenseAutosaveConfirmed(model, seq, expense, route, wsId),
 
-    AutosaveSettled: ({ seq, outcome }) => {
+    AutosaveSettled: ({ seq, expenseId, outcome }) => {
       const ed = model.editor;
-      if (ed === null || wsId === undefined) return { model };
+      if (
+        ed === null ||
+        wsId === undefined ||
+        ed.id !== expenseId ||
+        ed.autosave.status._tag !== "Saving" ||
+        ed.autosave.status.seq !== seq
+      ) {
+        return { model };
+      }
       return applyExpenseAutosaveStep(
         model,
         ed,
@@ -2265,7 +2278,17 @@ const handleChangedExpenseRoute = (
   if (nextRoute.id !== "new" && model.editor !== null && model.editor.id === nextRoute.id) {
     return { model: { ...model, route: nextRoute } };
   }
-  return init(nextRoute, ctx);
+  const next = init(nextRoute, ctx);
+  if (model.editor !== null && next.model.editor !== null) {
+    return {
+      ...next,
+      model: {
+        ...next.model,
+        editor: { ...next.model.editor, autosave: Autosave.reloaded(model.editor.autosave) },
+      },
+    };
+  }
+  return next;
 };
 
 export const update: {
