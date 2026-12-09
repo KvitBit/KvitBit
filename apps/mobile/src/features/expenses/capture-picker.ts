@@ -44,11 +44,15 @@ interface PickerAsset {
   readonly size?: number | null | undefined;
 }
 
+const assetMimeType = (asset: PickerAsset, name: string, fallbackMime: string): string =>
+  asset.mimeType !== undefined && asset.mimeType !== null && asset.mimeType !== ""
+    ? asset.mimeType
+    : mimeFromName(name, fallbackMime);
+
 const assetToLocalFile = Effect.fn("CapturePicker.readAsset")(
   (asset: PickerAsset, fallbackName: string, fallbackMime: string) => {
     const name = asset.fileName ?? asset.name ?? fallbackName;
-    const mime = asset.mimeType === null || asset.mimeType === "" ? undefined : asset.mimeType;
-    const contentType = mime ?? mimeFromName(name, fallbackMime);
+    const contentType = assetMimeType(asset, name, fallbackMime);
     const size = asset.fileSize ?? asset.size ?? 0;
     const source = { ref: asset.uri, name, contentType, size };
     // Leave rejected metadata for the caller to present alongside any accepted files.
