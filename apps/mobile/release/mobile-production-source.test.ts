@@ -13,8 +13,8 @@ const fixture = `
   git init -q
   git config user.name Fixture
   git config user.email fixture@example.com
-  mkdir -p packages/domain/src apps/mobile/plugins scripts/release
-  cp "$REPO/scripts/release/deploy-relevant-diff.sh" scripts/release/
+  mkdir -p packages/domain/src apps/mobile/src apps/web/src packages/ui-port/src/local scripts/release
+  cp "$REPO/scripts/release/backend-relevant-diff.sh" scripts/release/
   git add .
   git commit --quiet -m initial
   initial=$(git rev-parse HEAD)
@@ -22,7 +22,9 @@ const fixture = `
   git add .
   git commit --quiet -m contract
   contract=$(git rev-parse HEAD)
-  echo plugin > apps/mobile/plugins/plugin.ts
+  echo mobile > apps/mobile/src/screen.ts
+  echo web > apps/web/src/page.ts
+  echo local > packages/ui-port/src/local/cache.ts
   git add .
   git commit --quiet -m plugin
   plugin=$(git rev-parse HEAD)

@@ -20,7 +20,7 @@ export function TabBarIcon({
   return (
     <View
       testID={focused ? "tab-indicator-active" : "tab-indicator-inactive"}
-      className="h-7 w-12 items-center justify-center bg-transparent"
+      className="h-6 w-12 items-center justify-center bg-transparent"
       style={{ opacity: focused ? 1 : INACTIVE_TAB_OPACITY }}
     >
       <Glyph
@@ -45,7 +45,6 @@ export function TabBarLabel({
     <RNText
       numberOfLines={1}
       maxFontSizeMultiplier={2}
-      className="mt-0.5"
       style={[
         textStyle(theme.fonts.labelSmall),
         {

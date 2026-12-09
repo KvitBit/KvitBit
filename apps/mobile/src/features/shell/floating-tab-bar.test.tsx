@@ -155,6 +155,13 @@ describe("FloatingTabBarView", () => {
     ]);
     expect(byId(tree, "dock-tab-more")?.props.accessibilityState?.selected).toBe(true);
     expect(byId(tree, "dock-tab-index")?.props.accessibilityState?.selected).toBe(false);
+    const tablist = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ accessibilityRole?: string; className?: string }>(tree, "View"),
+        (v) => v.props.accessibilityRole === "tablist",
+      ),
+    );
+    expect(tablist?.props.className).toContain("pt-1");
     expect(
       Arr.filter(findAll(tree, "View"), (v) => v.props.testID === "tab-bit-active"),
     ).toHaveLength(1);
