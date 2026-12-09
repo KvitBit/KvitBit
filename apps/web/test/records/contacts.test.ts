@@ -13,6 +13,9 @@ import { mockWire, run } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
+const HEADER_RE = /<header\b[^>]*>[\s\S]*?<\/header>/;
+const HEADER_ACTIONS_ORDER_RE = /Browse address books[\s\S]*New contact/;
+
 const SAMPLE_CONTACT: ContactRecord = {
   id: "0193a000-0000-7000-8000-000000000201",
   roles: ["customer"],
@@ -505,5 +508,42 @@ describe("Contacts page TEA", () => {
       Contacts.update(settled.model, Contacts.Message.ClickedReloadAutosave(), noWsCtx).commands ??
         [],
     ).toHaveLength(0);
+  });
+
+  test("renders Browse address books alongside New contact in the page header", async () => {
+    const route: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
+    const ContactsPage = definePage("ContactsHeaderFixture", {
+      ...Contacts,
+      init(initialRoute, ctx) {
+        return { model: Contacts.init(initialRoute, ctx).model };
+      },
+    });
+    const writableCtx = ctxFor({ route, locale: "en" });
+    if (writableCtx.workspace === null) throw new Error("Missing test workspace");
+    const readonlyCtx = {
+      ...writableCtx,
+      workspace: { ...writableCtx.workspace, role: "accountant" as const },
+    };
+    const writableRender = HtmlServer.renderToHtml(ContactsPage, writableCtx);
+    const readonlyRender = HtmlServer.renderToHtml(ContactsPage, readonlyCtx);
+    const [writableRendered, readonlyRendered] = await Effect.runPromise(
+      Effect.all([writableRender, readonlyRender], { concurrency: 2 }).pipe(
+        Effect.provide(testRunApi()),
+      ),
+    );
+
+    const headerOf = (html: string): string => {
+      const match = HEADER_RE.exec(html);
+      expect(match).not.toBeNull();
+      return match?.[0] ?? "";
+    };
+
+    const writableHeader = headerOf(writableRendered.html);
+    expect(writableHeader).toMatch(HEADER_ACTIONS_ORDER_RE);
+    expect(writableRendered.html).not.toContain('aria-label="Browse address books"');
+
+    const readonlyHeader = headerOf(readonlyRendered.html);
+    expect(readonlyHeader).toContain("Browse address books");
+    expect(readonlyHeader).not.toContain("New contact");
   });
 });
