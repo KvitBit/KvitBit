@@ -20,15 +20,13 @@ import {
   Plug,
   Plus,
   ReceiptText,
-  Shield,
   Tag,
-  User,
   Users,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate, openWorkspaceAccount } from "../../navigation/routes";
+import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
   Badge,
@@ -44,6 +42,7 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AccountMenuCard } from "../account/account-menu";
 import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
@@ -264,29 +263,7 @@ export function MoreScreen() {
       <MoreSettings />
 
       <Section title={t("account.title")}>
-        <Card density="list">
-          <ListRow
-            testID="more-account-profile"
-            leading={User}
-            title={t("account.profile.title")}
-            {...(session.state.status === "signed-in"
-              ? { subtitle: session.state.user.email }
-              : {})}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "profile" })}
-          />
-          <ListRow
-            testID="more-account-appearance"
-            leading={Palette}
-            title={t("account.appearance.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "appearance" })}
-          />
-          <ListRow
-            testID="more-account-security"
-            leading={Shield}
-            title={t("account.security.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "security" })}
-          />
-        </Card>
+        <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
       </Section>
 
       <Section title={t("account.profile.language")}>

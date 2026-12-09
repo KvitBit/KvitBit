@@ -105,7 +105,7 @@ const ACCOUNT_ENTRY: NavEntry = {
   section: "account",
   icon: User,
   pathSegment: "account",
-  onPress: (ws) => openWorkspaceAccount({ ws, tab: "profile" }),
+  onPress: (ws) => openWorkspaceAccount({ ws }),
 };
 
 const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): boolean => {

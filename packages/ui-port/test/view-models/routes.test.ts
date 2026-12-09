@@ -165,6 +165,10 @@ describe("Routes.toPath / fromPath", () => {
     expect(Routes.fromPath("/app/w/acme/account?tab=appearance", "/app/")).toEqual(
       Option.some(appearance),
     );
+    expect(Routes.fromPath("/w/acme/account/appearance", "/")).toEqual(Option.some(appearance));
+    expect(Routes.fromPath("/app/w/acme/account/appearance", "/app/")).toEqual(
+      Option.some(appearance),
+    );
     expect(Routes.toPath(appearance, "/")).toBe("/account/appearance");
     expect(Routes.fromPath("/w/acme/account", "/")).toEqual(
       Option.some({ _tag: "Account", tab: "profile" }),
@@ -179,8 +183,9 @@ describe("Routes.toPath / fromPath", () => {
       "/w",
       "/w/acme/nope",
       "/w/Acme_Corp/account",
+      "/w/Acme_Corp/account/appearance",
       "/w/acme/account?tab=bogus",
-      "/w/acme/account/appearance",
+      "/w/acme/account/bogus",
       "/w/Acme_Corp", // invalid slug
       "/w/acme/documents/not-a-uuid",
       `/w/acme/documents/${ID}/edit/extra`,
