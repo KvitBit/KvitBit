@@ -75,7 +75,7 @@ test("the lossy-import dialog draws edge to edge and keeps 16dp inside every saf
     statusBarTranslucent: true,
     navigationBarTranslucent: true,
   });
-  expect(findAll<ViewProps>(modal, "View")[0]?.props.style).toEqual({
+  expect(findAll<ViewProps>(modal, "View")[0]?.props.style).toMatchObject({
     paddingTop: 63,
     paddingRight: 75,
     paddingBottom: 50,

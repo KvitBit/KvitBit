@@ -1,3 +1,4 @@
+export { BackdropModal, type BackdropModalProps } from "./backdrop-modal";
 export { MarkLoader, type MarkLoaderProps } from "./brand-loader";
 export { Button, type ButtonKind, IconButton } from "./button";
 export { type Choice, SegmentedChoice, SwitchRow } from "./controls";

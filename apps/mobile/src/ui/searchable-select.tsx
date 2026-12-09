@@ -8,15 +8,16 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../i18n/i18n-provider";
 import { useTheme } from "../theme/theme-provider";
+import { BackdropModal } from "./backdrop-modal";
 import { Button } from "./button";
 import type { Choice } from "./controls";
 import { TextField } from "./field";
 import { Icon } from "./icon";
 import { useKeyboardInset, withKeyboardBottomPadding } from "./keyboard";
-import { FULL_WINDOW_MODAL, useInsetPadding } from "./safe-area";
+import { useInsetPadding } from "./safe-area";
 import { fieldBoxVariants } from "./styles";
 import { EmptyState, ListRow } from "./surface";
 import { Text } from "./text";
@@ -184,29 +185,18 @@ function OptionsModal(props: {
     base: 16,
   });
   return (
-    <Modal
-      transparent
-      visible={props.visible}
-      animationType="fade"
-      onRequestClose={props.onClose}
-      {...FULL_WINDOW_MODAL}
-    >
+    <BackdropModal visible={props.visible} onClose={props.onClose} backdropStyle={padding}>
       <View
-        className="flex-1 items-center justify-center"
-        style={{ backgroundColor: `${theme.colors.scrim}66`, ...padding }}
+        className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
+        style={{ borderRadius: theme.shape.panel + 12 }}
       >
-        <View
-          className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
-          style={{ borderRadius: theme.shape.panel + 12 }}
-        >
-          <Text variant="headlineSmall">{props.title}</Text>
-          {props.children}
-          <View className="flex-row justify-end">
-            <Button kind="text" label={t("common.action.close")} onPress={props.onClose} />
-          </View>
+        <Text variant="headlineSmall">{props.title}</Text>
+        {props.children}
+        <View className="flex-row justify-end">
+          <Button kind="text" label={t("common.action.close")} onPress={props.onClose} />
         </View>
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }
 

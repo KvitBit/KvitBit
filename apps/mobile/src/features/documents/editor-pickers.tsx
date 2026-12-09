@@ -3,12 +3,12 @@ import { formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { useMemo, useState } from "react";
-import { Modal, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
-import { Button, EmptyState, ListRow, Text, TextField } from "../../ui";
+import { BackdropModal, Button, EmptyState, ListRow, Text, TextField } from "../../ui";
 import { useKeyboardInset, withKeyboardBottomPadding } from "../../ui/keyboard";
-import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { useInsetPadding } from "../../ui/safe-area";
 import type { ContactOption, PriceListOption } from "./codecs";
 import { applyContactDefaults, applyPriceListItem, type EditorDraft } from "./editor-model";
 import type { EditorReferences } from "./editor-references";
@@ -40,53 +40,42 @@ function PickerModal<T>(props: {
   }, [props, query]);
 
   return (
-    <Modal
-      transparent
-      visible={props.visible}
-      animationType="fade"
-      onRequestClose={props.onClose}
-      {...FULL_WINDOW_MODAL}
-    >
+    <BackdropModal visible={props.visible} onClose={props.onClose} backdropStyle={padding}>
       <View
-        className="flex-1 items-center justify-center"
-        style={{ backgroundColor: `${theme.colors.scrim}66`, ...padding }}
+        className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
+        style={{ borderRadius: theme.shape.panel + 12 }}
       >
-        <View
-          className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
-          style={{ borderRadius: theme.shape.panel + 12 }}
-        >
-          <Text variant="headlineSmall">{props.title}</Text>
-          <TextField
-            label={t("common.action.search")}
-            placeholder={props.searchPlaceholder}
-            value={query}
-            onChangeText={setQuery}
-          />
-          <ScrollView keyboardShouldPersistTaps="handled" className="max-h-90">
-            {filtered.length === 0 ? (
-              <EmptyState title={t("common.state.noMatches")} />
-            ) : (
-              Arr.map(filtered, (item, index) => (
-                <View key={props.keyOf(item)}>
-                  {props.renderItem(
-                    item,
-                    () => {
-                      props.onSelect(item);
-                      setQuery("");
-                      props.onClose();
-                    },
-                    index === filtered.length - 1,
-                  )}
-                </View>
-              ))
-            )}
-          </ScrollView>
-          <View className="flex-row justify-end">
-            <Button kind="text" label={t("common.action.close")} onPress={props.onClose} />
-          </View>
+        <Text variant="headlineSmall">{props.title}</Text>
+        <TextField
+          label={t("common.action.search")}
+          placeholder={props.searchPlaceholder}
+          value={query}
+          onChangeText={setQuery}
+        />
+        <ScrollView keyboardShouldPersistTaps="handled" className="max-h-90">
+          {filtered.length === 0 ? (
+            <EmptyState title={t("common.state.noMatches")} />
+          ) : (
+            Arr.map(filtered, (item, index) => (
+              <View key={props.keyOf(item)}>
+                {props.renderItem(
+                  item,
+                  () => {
+                    props.onSelect(item);
+                    setQuery("");
+                    props.onClose();
+                  },
+                  index === filtered.length - 1,
+                )}
+              </View>
+            ))
+          )}
+        </ScrollView>
+        <View className="flex-row justify-end">
+          <Button kind="text" label={t("common.action.close")} onPress={props.onClose} />
         </View>
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }
 

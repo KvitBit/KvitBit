@@ -1,15 +1,16 @@
 import * as Arr from "effect/Array";
 import { Check, Search, X } from "lucide-react-native";
 import { type ComponentRef, type ReactNode, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Pressable, ScrollView, TextInput, View } from "react-native";
 import type { EdgeInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
+import { BackdropModal } from "./backdrop-modal";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
 import { useKeyboardFocus, useKeyboardInset, withKeyboardBottomPadding } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
-import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "./safe-area";
+import { insetPadding, useWindowInsets } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -171,67 +172,49 @@ export function FilterSheet(props: {
         base: 16,
       });
   return (
-    <Modal
-      transparent
+    <BackdropModal
       visible={props.visible}
       animationType={bottom ? "slide" : "fade"}
-      onRequestClose={props.onClose}
-      {...FULL_WINDOW_MODAL}
+      onClose={props.onClose}
+      backdropClassName={bottom ? "justify-end" : "items-center justify-center"}
+      backdropStyle={backdropPad}
     >
       <View
-        className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center")}
-        style={{
-          backgroundColor: `${theme.colors.scrim}66`,
-          ...backdropPad,
-        }}
+        testID={props.testID}
+        className={cn(
+          "max-h-[85%] w-full bg-surface-container-low",
+          bottom ? "max-w-xl self-center" : "max-w-sm py-2",
+        )}
+        style={
+          bottom
+            ? {
+                borderTopLeftRadius: radius,
+                borderTopRightRadius: radius,
+                paddingBottom: (keyboardInset > 0 ? 0 : insets.bottom) + 8,
+              }
+            : { borderRadius: radius }
+        }
       >
-        <Pressable
-          accessible={false}
-          importantForAccessibility="no"
-          className="absolute inset-0"
-          onPress={props.onClose}
-        />
-        <View
-          testID={props.testID}
-          className={cn(
-            "max-h-[85%] w-full bg-surface-container-low",
-            bottom ? "max-w-xl self-center" : "max-w-sm py-2",
-          )}
-          style={
-            bottom
-              ? {
-                  borderTopLeftRadius: radius,
-                  borderTopRightRadius: radius,
-                  paddingBottom: (keyboardInset > 0 ? 0 : insets.bottom) + 8,
-                }
-              : { borderRadius: radius }
-          }
-        >
-          {bottom && <View className="mt-3 h-1 w-8 self-center rounded-full bg-outline" />}
-          <View className="min-h-14 flex-row items-center gap-1 pr-2 pl-6">
-            <Text
-              variant="titleLarge"
-              accessibilityRole="header"
-              className="flex-1 text-on-surface"
-            >
-              {props.title}
-            </Text>
-            {props.headerAction}
-            <IconButton icon={X} label={props.closeLabel} onPress={props.onClose} />
-          </View>
-          <KeyboardAwareScrollView
-            keyboardInset={keyboardInset}
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-4 px-6 pb-4"
-          >
-            {props.children}
-          </KeyboardAwareScrollView>
-          {props.footer !== undefined && (
-            <View className="border-outline-variant border-t px-6 pt-3 pb-4">{props.footer}</View>
-          )}
+        {bottom && <View className="mt-3 h-1 w-8 self-center rounded-full bg-outline" />}
+        <View className="min-h-14 flex-row items-center gap-1 pr-2 pl-6">
+          <Text variant="titleLarge" accessibilityRole="header" className="flex-1 text-on-surface">
+            {props.title}
+          </Text>
+          {props.headerAction}
+          <IconButton icon={X} label={props.closeLabel} onPress={props.onClose} />
         </View>
+        <KeyboardAwareScrollView
+          keyboardInset={keyboardInset}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-4 px-6 pb-4"
+        >
+          {props.children}
+        </KeyboardAwareScrollView>
+        {props.footer !== undefined && (
+          <View className="border-outline-variant border-t px-6 pt-3 pb-4">{props.footer}</View>
+        )}
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }
 
