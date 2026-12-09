@@ -1322,5 +1322,35 @@ describe("DocumentEditor due term toggle", () => {
         expectedRevision: null,
       });
     });
+
+    test("hydrating a duplicate route marks the draft dirty and schedules autosave", () => {
+      const ctx = ctxEn();
+      const route = {
+        _tag: "DocumentNew" as const,
+        ws: WS,
+        kind: "invoice" as const,
+        from: { _tag: "Duplicate" as const, id: draft.id },
+      };
+      const started = Editor.init(route, ctx);
+      const loaded = Editor.update(
+        started.model,
+        Editor.Message.LoadedLookups({
+          seq: 1,
+          data: {
+            workspace: null,
+            contacts: [],
+            series: [],
+            bankAccounts: [],
+            priceList: [],
+            templates: [],
+            existingDoc: draft,
+            existingPending: [],
+          },
+        }),
+        ctx,
+      );
+      expect(loaded.model.dirty).toBe(true);
+      expect(loaded.commands?.length ?? 0).toBeGreaterThan(0);
+    });
   });
 });

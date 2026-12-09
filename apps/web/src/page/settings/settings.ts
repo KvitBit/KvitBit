@@ -1179,7 +1179,12 @@ const gotBranding = (
     refreshFailures: { ...model.refreshFailures, branding: null },
     autosaveReloading: reloadingBranding ? null : model.autosaveReloading,
   };
-  if (model.branding._tag === "Refreshing" && !reloadingBranding) return { model: loaded };
+  if (
+    !reloadingBranding &&
+    (model.branding._tag === "Refreshing" || model.brandingForm.autosave.status._tag !== "Clean")
+  ) {
+    return { model: loaded };
+  }
   const themeChoice =
     data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
   const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";

@@ -424,18 +424,24 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
 
 const pickTemplateAndFooter = async ({ page, ws }: Session, footer: string) => {
   await openSettings(page, ws, "branding");
-  const saved = page.waitForResponse(
-    (res) =>
-      new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
-      res.request().method() === "PATCH",
-  );
+  const isBrandingPatch = (res: { url: () => string; request: () => { method: () => string } }) =>
+    new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
+    res.request().method() === "PATCH";
   const modern = page.locator('[data-template-option="modern_minimal"]');
+  await expect(modern).toBeVisible();
+  const templateSaved = page.waitForResponse(isBrandingPatch);
   await modern.click();
   await expect(modern).toHaveAttribute("aria-pressed", "true");
+  const templateRes = await templateSaved;
+  expect(templateRes.ok(), `HTTP ${templateRes.status()}`).toBe(true);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
+  const footerSaved = page.waitForResponse(isBrandingPatch);
   await page.locator("#kb-branding-footer").fill(footer);
   await page.locator("#kb-branding-footer").blur();
-  const response = await saved;
-  expect(response.ok(), `HTTP ${response.status()}`).toBe(true);
+  const footerRes = await footerSaved;
+  expect(footerRes.ok(), `HTTP ${footerRes.status()}`).toBe(true);
   await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
     timeout: 10_000,
   });

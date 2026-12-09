@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list.etsx";
 import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
+import { runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -299,5 +300,38 @@ describe("PriceList page TEA", () => {
       ctx,
     ).model;
     expect(confirmedClean.editor).toBeNull();
+  });
+
+  test("autosave sends unitPrice as a string payload", async () => {
+    const route: PriceList.Route = { _tag: "PriceList", ws: WS };
+    const ctx = ctxFor({ route });
+    let model = PriceList.init(route, ctx).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.LoadedItems({ seq: 1, items: [SAMPLE_ITEM] }),
+      ctx,
+    ).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.ClickedEdit({ item: SAMPLE_ITEM }),
+      ctx,
+    ).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.ChangedField({ field: "unitPrice", value: "2100" }),
+      ctx,
+    ).model;
+    const flushed = PriceList.update(model, PriceList.Message.BlurredEditor(), ctx);
+    expect(flushed.model.editor?.autosave.status._tag).toBe("Saving");
+    let bodyText = "";
+    const msg = await runCommand({
+      commands: flushed.commands,
+      fetch: async (request) => {
+        bodyText = await request.clone().text();
+        return Response.json({ ...SAMPLE_ITEM, unitPrice: "2100", revision: 2 });
+      },
+    });
+    expect(msg._tag).toBe("AutosaveConfirmed");
+    expect(bodyText).toContain('"unitPrice":"2100"');
   });
 });

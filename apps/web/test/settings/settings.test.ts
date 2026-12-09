@@ -1596,4 +1596,34 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     });
     expect(okBlank._tag).toBe("SettingsAutosaveConfirmedWorkspace");
   });
+
+  test("GotBranding does not overwrite brandingForm after the user edits template", () => {
+    const brandingRoute = { _tag: "Settings" as const, ws: WS, section: "branding" as const };
+    const ctx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const init = Settings.init(brandingRoute, ctx);
+    const edited = Settings.update(
+      init.model,
+      Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
+      ctx,
+    );
+    expect(edited.model.brandingForm.pdfTemplate).toBe("modern_minimal");
+    const arrived = Settings.update(
+      edited.model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          pdfTemplate: "classic",
+          accentColor: "#111111",
+          footerText: null,
+          logo: null,
+          stamp: null,
+          theme: null,
+          resolvedTheme: null,
+          revision: 1,
+        },
+      }),
+      ctx,
+    );
+    expect(arrived.model.brandingForm.pdfTemplate).toBe("modern_minimal");
+  });
 });

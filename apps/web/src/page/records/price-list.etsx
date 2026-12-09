@@ -315,7 +315,7 @@ const autosaveItemCommand = (
   draft: EditorDraft,
   seq: number,
 ): PageCommand<Message> => {
-  const unitPrice = parseUserDecimal(draft.unitPrice) ?? "0";
+  const unitPrice = String(parseUserDecimal(draft.unitPrice) ?? 0);
   const payload = PriceListItemInput.make({
     name: Str.trim(draft.name),
     description: Str.trim(draft.description) || null,

@@ -1040,6 +1040,12 @@ const autosaveExpenseCommand = (
 };
 
 const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
+  if (
+    Str.trim(ed.supplierIco) !== "" &&
+    Result.isFailure(Format.validateIco(Format.normalizeIco(ed.supplierIco)))
+  ) {
+    return false;
+  }
   if (ed.status === "complete") {
     if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") return false;
     const preview = computeExpensePreview(ed);

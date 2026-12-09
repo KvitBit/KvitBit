@@ -480,7 +480,7 @@ describe("Expenses page TEA", () => {
     expect(m.editor?.supplierContactId).toBeNull();
     m = Expenses.update(
       m,
-      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
+      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "27082440" }),
       ctx,
     ).model;
     m = Expenses.update(
@@ -687,5 +687,26 @@ describe("Expenses page TEA", () => {
     );
     expect(saved.model.editor).toBeNull();
     expect(saved.outMessage).toBeDefined();
+  });
+
+  test("invalid supplier IČO blocks autosave on blur so ARES validation error stays visible", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route: newRoute, locale: "en" });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
+      ctx,
+    ).model;
+    const blurred = Expenses.update(model, Expenses.Message.BlurredEditor(), ctx);
+    expect(blurred.model.editor?.autosave.status._tag).toBe("ValidationError");
+    expect(blurred.commands ?? []).toHaveLength(0);
+    const lookedUp = Expenses.update(blurred.model, Expenses.Message.ClickedAresLookup(), ctx);
+    expect(lookedUp.model.editor?.aresError).toBe("Enter a valid 8-digit Czech IČO.");
   });
 });
