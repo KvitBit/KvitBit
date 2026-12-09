@@ -11,7 +11,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { act, createElement, type ReactElement } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { requestIntentReconciliationCopy } from "../../runtime/request-intent";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";

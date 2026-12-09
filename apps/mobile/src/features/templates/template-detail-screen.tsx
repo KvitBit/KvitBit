@@ -6,13 +6,14 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Archive } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useRemote } from "../../runtime/api-runtime";
+import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import {
   Banner,
   Button,
@@ -118,8 +119,7 @@ export function TemplateDetailScreen(props: {
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (client: KvitbitApiClient) =>
-      client.templates.get({ params: { workspaceId, templateId } });
+    return (client: OnlineClient) => client.templates.get({ params: { workspaceId, templateId } });
   }, [workspaceId, templateId]);
   const remote = useRemote(query);
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
@@ -135,7 +135,7 @@ function useTemplateRunHistory(
 ) {
   const query = useMemo(() => {
     if (templateId === null || tab !== "runs") return null;
-    return (client: KvitbitApiClient) =>
+    return (client: OnlineClient) =>
       client.templates.runs({
         params: { workspaceId, templateId },
         query: { limit: 30 },
@@ -156,10 +156,12 @@ const contactChoice = (contact: ContactView): ReadonlyArray<Choice<string>> => {
 };
 
 function useTemplateContactChoices(workspaceId: WorkspaceId) {
-  const remote = useRemote(
+  const remote = useStoreRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.contacts.search({ params: { workspaceId }, query: { limit: 50 } }),
+      (store: LocalStoreShape) =>
+        store
+          .list({ collection: "contacts", workspaceId, query: { limit: 50 } })
+          .pipe(Effect.map((r) => r.value)),
       [workspaceId],
     ),
   );

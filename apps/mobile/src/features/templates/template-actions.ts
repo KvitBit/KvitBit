@@ -19,7 +19,7 @@ import * as Str from "effect/String";
 import { useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import type { RemoteHandle } from "../../runtime/api-client-runtime";
+import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   isRequestIntentExpired,

@@ -21,7 +21,7 @@ export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, locale } = i18n;
-  const { run } = useApi();
+  const { run, store } = useApi();
   const requestOwner = useRequestOwner(workspace.id);
   const runMutation = useRequestMutation(workspace.id);
   const runPayment = usePaymentMutation(workspace.id);
@@ -69,6 +69,7 @@ export function DocumentDetailScreen() {
     workspace,
     i18n,
     run,
+    store,
     requestOwner,
     runMutation,
     runPayment,

@@ -1,4 +1,4 @@
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { MOBILE_NAV, type NavSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -135,7 +135,7 @@ export default function WorkspaceLayout() {
   const signedIn = session.state.status === "signed-in";
   const workspaces = useRemote(
     useMemo(
-      () => (signedIn ? (api: KvitbitApiClient) => api.myWorkspaces.listMine() : null),
+      () => (signedIn ? (api: OnlineClient) => api.myWorkspaces.listMine() : null),
       [signedIn],
     ),
   );

@@ -1,11 +1,6 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
-import {
-  describeError,
-  idempotencyHeaders,
-  ifMatchHeaders,
-  inWorkspace,
-} from "@kvitbit/ui-port/api";
+import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatDate, normalizeIco, validateIco } from "@kvitbit/ui-port/format";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -16,7 +11,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi } from "../../runtime/api-runtime";
+import { unwrapWritten, useApi } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
   completeRequestKey,
@@ -346,46 +341,82 @@ function saveContact(
   );
 }
 
+function updateExistingContact(
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: NonNullable<ContactRequestContext["contactId"]>,
+  revision: number,
+  payload: ReturnType<typeof buildContactInput>,
+  api: RequestServices["api"],
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.update", {
+          workspaceId,
+          contactId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+function writeNewContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  requestKey: string,
+  payload: ReturnType<typeof buildContactInput>,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.create", {
+          workspaceId,
+          requestKey,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+const createNewContact = Effect.fn("createNewContact")(function* (
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  payload: ReturnType<typeof buildContactInput>,
+  { api, overlay, i18n: { t } }: RequestServices,
+  owner: NonNullable<ReturnType<typeof requestOwner>>,
+) {
+  const operation = "contacts.create";
+  const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
+  const created = yield* writeNewContact(api, workspaceId, key, payload);
+  if (settlesRequestIntent(created)) {
+    yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
+      Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
+    );
+  }
+  return created;
+});
+
 function persistContact(
   { contactId, workspace }: ContactRequestContext,
   form: ContactFormState,
-  { api, overlay, i18n: { t } }: RequestServices,
+  services: RequestServices,
   owner: ReturnType<typeof requestOwner> | null,
 ) {
   const payload = buildContactInput(form);
-  return Effect.gen(function* () {
-    if (contactId !== null) {
-      const revision = form.editingRevision;
-      if (revision === null) return null;
-      return yield* Effect.promise(() =>
-        api.run((client) =>
-          client.contacts.update({
-            params: inWorkspace(workspace.id, { contactId }),
-            headers: ifMatchHeaders(revision),
-            payload,
-          }),
-        ),
-      );
-    }
-    if (owner === null) return null;
-    const operation = "contacts.create";
-    const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
-    const created = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.contacts.create({
-          params: inWorkspace(workspace.id),
-          headers: idempotencyHeaders(key),
-          payload,
-        }),
-      ),
+  if (contactId !== null) {
+    if (form.editingRevision === null) return Effect.succeed(null);
+    return updateExistingContact(
+      workspace.id,
+      contactId,
+      form.editingRevision,
+      payload,
+      services.api,
     );
-    if (settlesRequestIntent(created)) {
-      yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-        Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
-      );
-    }
-    return created;
-  });
+  }
+  if (owner === null) return Effect.succeed(null);
+  return createNewContact(workspace.id, payload, services, owner);
 }
 
 function contactSaved(
@@ -571,9 +602,9 @@ function applyRegistryChanges(
       setApplyingAres(true);
       const res = yield* Effect.promise(() =>
         api
-          .run((client) =>
+          .store((store) =>
             applyRegistryPreview({
-              contacts: client.contacts,
+              store,
               workspaceId: workspace.id,
               preview: aresDiff,
             }),
@@ -603,6 +634,30 @@ function applyRegistryChanges(
   );
 }
 
+function lookupDuplicateContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: ContactRequestContext["contactId"],
+  ico: string,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      findActiveContactByIco({
+        ico,
+        excludedId: contactId,
+        loadPage: (cursor) =>
+          store
+            .list({
+              collection: "contacts",
+              workspaceId,
+              query: { text: ico, cursor: cursor ?? undefined },
+            })
+            .pipe(Effect.map((listed) => listed.value)),
+      }),
+    ),
+  );
+}
+
 function openDuplicateContact(
   { contactId, workspace, mounted }: ContactRequestContext,
   { api, overlay, i18n: { t, text } }: RequestServices,
@@ -612,19 +667,7 @@ function openDuplicateContact(
     Effect.gen(function* () {
       const ico = normalizeIco(draftIco);
       if (ico === "") return;
-      const result = yield* Effect.promise(() =>
-        api.run((client) =>
-          findActiveContactByIco({
-            ico,
-            excludedId: contactId,
-            loadPage: (cursor) =>
-              client.contacts.search({
-                params: inWorkspace(workspace.id),
-                query: { text: ico, cursor: cursor ?? undefined },
-              }),
-          }),
-        ),
-      );
+      const result = yield* lookupDuplicateContact(api, workspace.id, contactId, ico);
       if (!mounted.current) return;
       if (result._tag === "Err") {
         overlay.toast(text(describeError(result.error).text));

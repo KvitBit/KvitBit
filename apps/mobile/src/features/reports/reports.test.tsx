@@ -18,7 +18,8 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";

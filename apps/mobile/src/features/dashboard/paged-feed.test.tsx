@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import { act } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { TestProviders } from "../../testing/providers";

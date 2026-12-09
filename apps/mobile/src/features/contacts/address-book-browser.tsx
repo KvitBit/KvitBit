@@ -6,7 +6,7 @@ import {
   Paged,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -34,7 +34,7 @@ import { requestOwner } from "../request-owner";
 import { forkFeatureEffect } from "../ui-effect";
 import { parseContactView } from "./model";
 
-type CardPage = Effect.Success<ReturnType<KvitbitApiClient["addressBooks"]["browse"]>>;
+type CardPage = Effect.Success<ReturnType<OnlineClient["addressBooks"]["browse"]>>;
 type BrowseCard = Extract<CardPage, { readonly items: readonly unknown[] }>["items"][number];
 const decodeContactId = Schema.decodeOption(ContactId);
 interface Book {
@@ -89,7 +89,7 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
   const { id, role, closed } = workspace;
   const load = useMemo(
     () =>
-      (client: KvitbitApiClient): Effect.Effect<ReadonlyArray<Book>, unknown> => {
+      (client: OnlineClient): Effect.Effect<ReadonlyArray<Book>, unknown> => {
         const params = inWorkspace(id);
         if (!closed && (role === "owner" || role === "admin"))
           return client.addressBooks.list({ params });

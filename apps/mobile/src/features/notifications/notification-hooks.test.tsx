@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactNode } from "react";
 import { AppState } from "react-native";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";

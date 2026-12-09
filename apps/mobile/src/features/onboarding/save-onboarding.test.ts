@@ -12,7 +12,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { makeApiRunner } from "../../runtime/api-runtime";
+import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { isRequestIntentExpired } from "../../runtime/request-intent";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import {

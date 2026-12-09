@@ -21,7 +21,7 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, local, text } = i18n;
-  const { run } = useApi();
+  const api = useApi();
   const overlay = useOverlay();
   const requestOwner = useRequestOwner(workspace.id);
   const writable = canWriteWorkspace(workspace);
@@ -44,7 +44,7 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
   useEffect(() => {
     if (!writable || requestOwner === null || importSignal.aborted) return;
     let active = true;
-    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, run)).then((result) => {
+    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, api)).then((result) => {
       if (!active || importSignal.aborted) return;
       if (result._tag === "Err") {
         setFailure(result.error);
@@ -58,7 +58,7 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
     return () => {
       active = false;
     };
-  }, [importSignal, requestOwner, run, templateId, workspace, writable]);
+  }, [api, importSignal, requestOwner, templateId, workspace, writable]);
 
   return (
     <Screen title={t("documents.editor.titleDraft")} back>

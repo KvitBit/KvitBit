@@ -1,6 +1,6 @@
 import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
 import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -214,7 +214,7 @@ function useTaxRegimeSettings() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );

@@ -22,7 +22,7 @@ import {
   unregisterBackgroundCaptureDrain,
 } from "../src/platform/capture/background-drain";
 import { trackWebPageview } from "../src/runtime/analytics-platform";
-import { ApiProvider } from "../src/runtime/api-runtime";
+import { ApiProvider } from "../src/runtime/api-provider-view";
 import { forkMobileEffect, fromMobilePromise } from "../src/runtime/request-intent";
 import { SessionProvider, useSession } from "../src/session/session-provider";
 import { ThemeProvider, useAppTheme } from "../src/theme/theme-provider";

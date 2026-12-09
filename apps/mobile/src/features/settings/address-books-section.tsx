@@ -1,7 +1,7 @@
 import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contract";
 import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { usePreventRemove } from "expo-router";
@@ -41,7 +41,7 @@ export function AddressBooksSection() {
   const { local } = useI18n();
   const backend = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.addressBooks.getBackend({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
@@ -122,7 +122,7 @@ function AddressBookManager({
   const [selection, select] = useState<Selection | null>(null);
   const books = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.addressBooks.list({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.addressBooks.list({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );
@@ -383,7 +383,7 @@ function AddressBookDetail({
   const { workspace } = useWorkspace();
   const detail = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.addressBooks.get({ params: inWorkspace(workspace.id, { bookId: id }) }),
       [workspace.id, id],
     ),

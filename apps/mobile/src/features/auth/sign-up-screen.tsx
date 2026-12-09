@@ -6,12 +6,13 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
@@ -292,9 +293,11 @@ function useSignUpActions({
   const returnTo = inviteReturnTo(invitation);
   const sendLink = (address: string) =>
     runFeatureEffect(sendPasskeyLink(auth, bot, address, { name: form.name, locale: i18n.locale }));
+  const api = useContext(ApiContext);
   const submit: SignUpSubmission = {
     i18n,
     origin,
+    withToken: api?.withToken,
     setBusy,
     setErrorBanner,
     auth,
@@ -338,6 +341,7 @@ function signUpScope(invitation: string | undefined, method: SignupMethod) {
 }
 
 interface SignUpSubmission extends SignUpServices {
+  readonly withToken?: ApiRunner["withToken"];
   readonly bot: BotProofHandle;
   readonly busy: boolean;
   readonly returnTo: string | null;
@@ -466,41 +470,46 @@ const submitWithPassword = Effect.fn("SignUpScreen.submitWithPassword")(function
   yield* joinInvitation(actions, invitation, result.value);
 });
 
-const joinInvitation = Effect.fn("joinInvitation")(function* (
+const completeInvitedSignup = Effect.fn("completeInvitedSignup")(function* (
   {
     i18n,
-    origin,
-    setBusy,
+    withToken,
     setErrorBanner,
-  }: Pick<SignUpSubmission, "i18n" | "origin" | "setBusy" | "setErrorBanner">,
+  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setErrorBanner">,
+  token: InvitationToken,
+  account: AuthSession,
+) {
+  const joined = yield* Effect.promise(() =>
+    acceptInvitedSignup({
+      token,
+      createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
+    }),
+  );
+  if (joined._tag === "Err") {
+    setErrorBanner(i18n.text(describeError(joined.error).text));
+    return;
+  }
+  yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
+  navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
+});
+
+const joinInvitation = Effect.fn("joinInvitation")(function* (
+  actions: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
   rawToken: string,
   account: AuthSession,
 ) {
-  setBusy(true);
-  setErrorBanner(null);
+  actions.setBusy(true);
+  actions.setErrorBanner(null);
   const token = Schema.decodeOption(InvitationToken)(rawToken);
   if (token._tag === "None") {
-    setErrorBanner(i18n.t("auth.genericError"));
-    setBusy(false);
+    actions.setErrorBanner(actions.i18n.t("auth.genericError"));
+    actions.setBusy(false);
     return;
   }
-  yield* Effect.gen(function* () {
-    const joined = yield* Effect.promise(() =>
-      acceptInvitedSignup({
-        origin,
-        locale: i18n.locale,
-        token: token.value,
-        bearer: tokenStore.usesBearer ? account.token : null,
-      }),
-    );
-    if (joined._tag === "Err") {
-      setErrorBanner(i18n.text(describeError(joined.error).text));
-      return;
-    }
-    yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
-    navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
-  }).pipe(
-    Effect.catchCause(() => Effect.sync(() => setErrorBanner(i18n.t("auth.genericError")))),
-    Effect.ensuring(Effect.sync(() => setBusy(false))),
+  yield* completeInvitedSignup(actions, token.value, account).pipe(
+    Effect.catchCause(() =>
+      Effect.sync(() => actions.setErrorBanner(actions.i18n.t("auth.genericError"))),
+    ),
+    Effect.ensuring(Effect.sync(() => actions.setBusy(false))),
   );
 });

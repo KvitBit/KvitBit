@@ -12,12 +12,21 @@ import { apiOrigin } from "../config/env";
 import { forkMobileEffect, fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
 import { type AuthResponse, makeAuthFetch } from "./auth-http";
 import { type Session, SessionContext, type SessionState } from "./session-context";
-import { readSessionUser } from "./session-user";
+import { readSessionUser, readSharedDevice } from "./session-user";
 import { tokenStore } from "./token-store";
 
 function restoredSession(response: AuthResponse, token: string | null): SessionState {
+  if (!response.ok && response.status !== 401) {
+    return { status: "signed-out", reason: "offline" };
+  }
   const user = response.ok ? readSessionUser(response.body) : null;
-  return user === null ? { status: "signed-out" } : { status: "signed-in", user, token };
+  if (user === null) return { status: "signed-out", reason: "session-lost" };
+  return {
+    status: "signed-in",
+    user,
+    token,
+    sharedDevice: readSharedDevice(response.body),
+  };
 }
 
 function useRestoreSession<E>(
@@ -30,8 +39,9 @@ function useRestoreSession<E>(
       tokenRef.current = tokenStore.usesBearer
         ? yield* fromMobilePromise(tokenStore.read).pipe(Effect.orElseSucceed(() => null))
         : null;
-      if (tokenStore.usesBearer && tokenRef.current === null) setState({ status: "signed-out" });
-      else yield* load();
+      if (tokenStore.usesBearer && tokenRef.current === null) {
+        setState({ status: "signed-out", reason: "session-lost" });
+      } else yield* load();
     });
     forkMobileEffect(restore);
   }, [load, setState, tokenRef]);
@@ -49,7 +59,7 @@ export function SessionProvider(props: { readonly children: ReactNode; readonly 
         Effect.match({
           // Keep a stored bearer when restoring the session offline.
           onFailure: () => {
-            setState({ status: "signed-out" });
+            setState({ status: "signed-out", reason: "offline" });
             return false;
           },
           onSuccess: (response) => {
@@ -75,7 +85,7 @@ export function SessionProvider(props: { readonly children: ReactNode; readonly 
     const clear = Effect.gen(function* () {
       tokenRef.current = null;
       yield* fromMobilePromise(tokenStore.clear);
-      setState({ status: "signed-out" });
+      setState({ status: "signed-out", reason: "signed-out" });
     });
     return {
       state,

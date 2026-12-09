@@ -71,6 +71,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
       i18n,
       overlay,
       run: api.run,
+      store: api.store,
       runMutation,
       requestOwner,
       references,
