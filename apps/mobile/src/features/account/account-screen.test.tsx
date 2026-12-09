@@ -424,13 +424,7 @@ describe("AccountScreen profile draft", () => {
   const addPasskeyWith = async (result: Awaited<ReturnType<AuthClient["passkeyAdd"]>>) => {
     const passkeyAdd = mock<AuthClient["passkeyAdd"]>(async () => result);
     await root.render(
-      within(
-        <AccountScreen
-          onTabChange={() => undefined}
-          tab="security"
-          authClient={{ ...fakeAuth, passkeyAdd }}
-        />,
-      ),
+      within(<AccountScreen tab="security" authClient={{ ...fakeAuth, passkeyAdd }} />),
     );
     await act(async () => {
       const add = root.container().querySelector('[data-testid="passkey-add-btn"]');

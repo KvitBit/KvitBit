@@ -47,7 +47,7 @@ const failureOf = (tag: string, freshBotProof = false): Failure => ({
 const signInWithPasskeyRejectedWith = async (errorName: string) => {
   const route: Auth.Route = { _tag: "SignIn" };
   const ctx = ctxFor({ route, locale: "en", session: anonymous });
-  const initial = Auth.init(route, ctx);
+  const initial = initAuth(route, ctx);
   const started = Auth.update(initial.model, Auth.Message.ClickedPasskeySignIn(), ctx);
   const previousConstructor = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
   const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
@@ -586,7 +586,7 @@ describe("Auth page (Screen 02)", () => {
     (method) => {
       const route: Auth.Route = { _tag: "SignIn" };
       const ctx = ctxFor({ route, locale: "en", session: anonymous });
-      let state = Auth.init(route, ctx).model;
+      let state: Auth.Model = initAuth(route, ctx).model;
       if (method !== "password") {
         state = Auth.update(state, Auth.Message.SelectedSignInMethod({ method }), ctx).model;
       }
