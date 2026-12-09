@@ -3,7 +3,7 @@ import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react-native";
+import { KeyRound, LogOut } from "lucide-react-native";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -18,7 +18,6 @@ import {
   ListRow,
   ListSkeleton,
   LocaleSelect,
-  RemoteView,
   Screen,
   Section,
   SegmentedChoice,
@@ -32,6 +31,7 @@ import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { forkFeatureEffect } from "../ui-effect";
+import { AccountDanger } from "./account-danger";
 import { useAccountFeedback, useAccountForms } from "./account-forms";
 import { AccountMenuCard } from "./account-menu";
 import { AccountSessions } from "./account-sessions";
@@ -433,84 +433,6 @@ function PasswordSection({
           onPress={handleChangePassword}
           busy={busy}
           testID="change-password-submit"
-        />
-      </Card>
-    </Section>
-  );
-}
-
-function AccountDanger({
-  form,
-  busy,
-}: {
-  readonly form: ReturnType<typeof useAccountForms>["danger"];
-  readonly busy: boolean;
-}) {
-  const { t, text } = useI18n();
-  const {
-    workspaces,
-    deleteEmail,
-    setDeleteEmail,
-    deletePassword,
-    setDeletePassword,
-    expectedEmail,
-    confirmed,
-    handleDeleteAccount,
-  } = form;
-  return (
-    <Section title={t("account.danger.title")}>
-      <Card>
-        <View className="flex-row items-center gap-2">
-          <ShieldAlert size={20} />
-          <Text variant="bodyMedium">{t("account.danger.body")}</Text>
-        </View>
-
-        <RemoteView
-          state={workspaces.state}
-          onRetry={workspaces.reload}
-          loading={<ListSkeleton rows={2} showLeading={false} showTrailing={false} />}
-        >
-          {(list) =>
-            list.length === 0 ? null : (
-              <View>
-                {Arr.map(list, (ws) => (
-                  <ListRow
-                    key={ws.id}
-                    title={ws.name}
-                    subtitle={text(enumText({ name: "role", value: ws.role }))}
-                  />
-                ))}
-              </View>
-            )
-          }
-        </RemoteView>
-
-        <TextField
-          label={t("account.danger.confirm", { email: expectedEmail })}
-          value={deleteEmail}
-          onChangeText={setDeleteEmail}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          disabled={busy}
-          testID="delete-account-phrase"
-        />
-        <TextField
-          label={t("common.field.password")}
-          value={deletePassword}
-          onChangeText={setDeletePassword}
-          supporting={t("common.state.optional")}
-          secureTextEntry
-          disabled={busy}
-          testID="delete-account-password"
-        />
-        <Button
-          kind="danger"
-          icon={Trash2}
-          label={t("account.danger.submit")}
-          onPress={handleDeleteAccount}
-          disabled={!confirmed}
-          busy={busy}
-          testID="delete-account-submit"
         />
       </Card>
     </Section>

@@ -23,11 +23,12 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { DeleteAccountSection } from "../account/account-danger";
 import { forkFeatureEffect } from "../ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
-/** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership & close workspace (owner only). */
+/** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership, close workspace (owner only), and delete account. */
 export function DangerZoneSection() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
   const api = useApi();
@@ -61,6 +62,7 @@ export function DangerZoneSection() {
           })}
           tone="info"
         />
+        <DeleteAccountSection />
       </View>
     );
   }
@@ -125,6 +127,8 @@ export function DangerZoneSection() {
         onChangeConfirmName={setConfirmName}
         onClose={() => forkFeatureEffect(handleClose())}
       />
+
+      <DeleteAccountSection />
     </View>
   );
 }
