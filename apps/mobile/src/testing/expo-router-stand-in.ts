@@ -7,7 +7,7 @@
  * every export the app takes from expo-router, whichever file links it first.
  */
 import type { Href, Tabs } from "expo-router";
-import { type ComponentProps, createElement, type ReactNode } from "react";
+import { type ComponentProps, createElement } from "react";
 
 interface NavigationRoute {
   readonly key: string;
@@ -79,7 +79,7 @@ const unusedExports = {
   },
   Stack: unusedExport,
   Tabs: Object.assign(
-    ({ children }: { children?: ReactNode }) => createElement("Tabs", {}, children),
+    ({ children, ...rest }: ComponentProps<typeof Tabs>) => createElement("Tabs", rest, children),
     { Screen: (props: ComponentProps<typeof Tabs.Screen>) => createElement("TabScreen", props) },
   ),
   ThemeProvider: unusedExport,

@@ -69,6 +69,7 @@ const expensesBadge = (): DockBadge | undefined => {
 mock.module("expo-router", () => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => ({ ws: layoutWsSlug }),
+    usePathname: () => `/w/${layoutWsSlug}`,
   }),
   Tabs: Object.assign(recordTabs, { Screen: recordTabOptions }),
   Redirect: RedirectMock,
