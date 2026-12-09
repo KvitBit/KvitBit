@@ -371,4 +371,122 @@ describe("Templates & Recurring page (Screen 12)", () => {
     const en = await renderPath(`/w/${WS}/templates`, { locale: "en" });
     expect(en.html).toContain("Templates");
   });
+
+  test("non-active templates and existing schedules use Autosave, skip unchanged blur, preserve trailing edits, and do not block Remove schedule", () => {
+    const pausedTemplate: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null ? null : { ...sampleTemplate.schedule, paused: true },
+    };
+    const route: Templates.Route = {
+      _tag: "Template",
+      ws: WS,
+      id: pausedTemplate.id,
+      tab: "template",
+    };
+    const ctx = ctxFor({ route, locale: "en" });
+    const model = Templates.update(
+      Templates.init(route, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [pausedTemplate],
+          contacts: [],
+          activeTemplate: pausedTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+
+    // Unchanged blur emits no commands for template or schedule
+    expect(
+      Templates.update(model, Templates.Message.BlurredTemplateForm(), ctx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(model, Templates.Message.BlurredScheduleForm(), ctx).commands ?? [],
+    ).toHaveLength(0);
+
+    // Editing a non-active template schedules autosave and confirms in-place without clobbering trailing edits
+    const edited = Templates.update(
+      model,
+      Templates.Message.ChangedName({ value: "Renamed" }),
+      ctx,
+    );
+    expect(edited.commands?.length).toBe(1);
+    const flushed = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
+    expect(flushed.commands?.length).toBe(1);
+    expect(flushed.model.busy).toBe(false);
+    const tplSeq = flushed.model.templateAutosave.seq;
+
+    // Trailing edit while template autosave is in flight
+    const trailing = Templates.update(
+      flushed.model,
+      Templates.Message.ChangedName({ value: "Renamed v2" }),
+      ctx,
+    ).model;
+    const confirmedTpl = Templates.update(
+      trailing,
+      Templates.Message.TemplateAutosaveConfirmed({
+        seq: tplSeq,
+        template: { ...pausedTemplate, name: "Renamed", revision: pausedTemplate.revision + 1 },
+      }),
+      ctx,
+    );
+    expect(confirmedTpl.model.name).toBe("Renamed v2");
+    expect(confirmedTpl.commands?.length).toBe(1);
+
+    // Existing schedule edits route through scheduleAutosave and do not block ClickedRemoveSchedule
+    const schedEdited = Templates.update(
+      confirmedTpl.model,
+      Templates.Message.ChangedCadenceCount({ value: "2" }),
+      ctx,
+    );
+    const schedFlushed = Templates.update(
+      schedEdited.model,
+      Templates.Message.BlurredScheduleForm(),
+      ctx,
+    );
+    expect(schedFlushed.commands?.length).toBe(1);
+    expect(schedFlushed.model.busy).toBe(false);
+
+    const removed = Templates.update(
+      schedFlushed.model,
+      Templates.Message.ClickedRemoveSchedule(),
+      ctx,
+    );
+    expect(removed.commands?.length).toBe(1);
+
+    // Active-schedule template does NOT autosave template fields (explicit Save changes)
+    const activeTemplate: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null ? null : { ...sampleTemplate.schedule, paused: false },
+    };
+    const activeRoute: Templates.Route = {
+      _tag: "Template",
+      ws: WS,
+      id: activeTemplate.id,
+      tab: "template",
+    };
+    const activeModel = Templates.update(
+      Templates.init(activeRoute, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [activeTemplate],
+          contacts: [],
+          activeTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+    const activeEdit = Templates.update(
+      activeModel,
+      Templates.Message.ChangedName({ value: "Active edit" }),
+      ctx,
+    );
+    expect(activeEdit.commands ?? []).toHaveLength(0);
+  });
 });

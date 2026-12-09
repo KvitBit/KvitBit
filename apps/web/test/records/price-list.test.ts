@@ -189,4 +189,115 @@ describe("PriceList page TEA", () => {
     expect(html).toContain('id="pli-price"');
     expect(html).toContain('value="1850.00"');
   });
+
+  test("closing editor on ValidationError, Failed, or Stale closes immediately without trapping", () => {
+    const route: PriceList.Route = { _tag: "PriceList", ws: WS };
+    const ctx = ctxFor({ route });
+    const base = PriceList.update(
+      PriceList.init(route, ctx).model,
+      PriceList.Message.LoadedItems({ seq: 1, items: [SAMPLE_ITEM] }),
+      ctx,
+    ).model;
+
+    // ValidationError -> close immediately
+    let model = PriceList.update(
+      base,
+      PriceList.Message.ClickedEdit({ item: SAMPLE_ITEM }),
+      ctx,
+    ).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.ChangedField({ field: "name", value: "   " }),
+      ctx,
+    ).model;
+    model = PriceList.update(model, PriceList.Message.BlurredEditor(), ctx).model;
+    expect(model.editor?.autosave.status._tag).toBe("ValidationError");
+    const closedValidation = PriceList.update(model, PriceList.Message.ClickedCloseEditor(), ctx);
+    expect(closedValidation.model.editor).toBeNull();
+
+    // Stale -> close immediately
+    model = PriceList.update(base, PriceList.Message.ClickedEdit({ item: SAMPLE_ITEM }), ctx).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.ChangedField({ field: "name", value: "Updated name" }),
+      ctx,
+    ).model;
+    const flushed = PriceList.update(model, PriceList.Message.BlurredEditor(), ctx);
+    const seq = flushed.model.editor?.autosave.seq ?? 0;
+    const stale = PriceList.update(
+      flushed.model,
+      PriceList.Message.AutosaveSettled({ seq, outcome: { _tag: "Stale" } }),
+      ctx,
+    ).model;
+    expect(stale.editor?.autosave.status._tag).toBe("Stale");
+    const closedStale = PriceList.update(stale, PriceList.Message.ClickedCloseEditor(), ctx);
+    expect(closedStale.model.editor).toBeNull();
+  });
+
+  test("closing while Saving keeps modal open if trailing edit is invalid, and closes when Saved", () => {
+    const route: PriceList.Route = { _tag: "PriceList", ws: WS };
+    const ctx = ctxFor({ route });
+    const base = PriceList.update(
+      PriceList.init(route, ctx).model,
+      PriceList.Message.LoadedItems({ seq: 1, items: [SAMPLE_ITEM] }),
+      ctx,
+    ).model;
+
+    // 1. Save in flight + invalid trailing edit + Close -> stays open on AutosaveConfirmed
+    let model = PriceList.update(
+      base,
+      PriceList.Message.ClickedEdit({ item: SAMPLE_ITEM }),
+      ctx,
+    ).model;
+    model = PriceList.update(
+      model,
+      PriceList.Message.ChangedField({ field: "name", value: "Valid name" }),
+      ctx,
+    ).model;
+    const saving = PriceList.update(model, PriceList.Message.BlurredEditor(), ctx).model;
+    const seq = saving.editor?.autosave.seq ?? 0;
+    expect(saving.editor?.autosave.status._tag).toBe("Saving");
+
+    const withInvalidTrailing = PriceList.update(
+      saving,
+      PriceList.Message.ChangedField({ field: "name", value: "" }),
+      ctx,
+    ).model;
+    const requestedClose = PriceList.update(
+      withInvalidTrailing,
+      PriceList.Message.ClickedCloseEditor(),
+      ctx,
+    ).model;
+    expect(requestedClose.editor?.closingAfterSave).toBe(true);
+
+    const confirmedInvalid = PriceList.update(
+      requestedClose,
+      PriceList.Message.AutosaveConfirmed({
+        seq,
+        item: { ...SAMPLE_ITEM, name: "Valid name", revision: SAMPLE_ITEM.revision + 1 },
+      }),
+      ctx,
+    ).model;
+    expect(confirmedInvalid.editor).not.toBeNull();
+    expect(confirmedInvalid.editor?.name).toBe("");
+    expect(confirmedInvalid.editor?.autosave.status._tag).toBe("ValidationError");
+    expect(confirmedInvalid.editor?.closingAfterSave).toBe(false);
+
+    // 2. Save in flight + Close without trailing edit -> closes on AutosaveConfirmed
+    const requestedCloseClean = PriceList.update(
+      saving,
+      PriceList.Message.ClickedCloseEditor(),
+      ctx,
+    ).model;
+    expect(requestedCloseClean.editor?.closingAfterSave).toBe(true);
+    const confirmedClean = PriceList.update(
+      requestedCloseClean,
+      PriceList.Message.AutosaveConfirmed({
+        seq,
+        item: { ...SAMPLE_ITEM, name: "Valid name", revision: SAMPLE_ITEM.revision + 1 },
+      }),
+      ctx,
+    ).model;
+    expect(confirmedClean.editor).toBeNull();
+  });
 });

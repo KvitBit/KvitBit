@@ -3,6 +3,7 @@ import type { Html } from "@effect/ui/html";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import type { LocalStore } from "@kvitbit/ui-port/local";
 import { instanceKey as documentsInstanceKey } from "../page/documents/instance-key";
+import { instanceKey as expenseInstanceKey } from "../page/records/expense-instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
 import { EmptyState } from "../ui/kit.etsx";
@@ -138,8 +139,8 @@ const PriceListPage: RoutePageComponent = Component.lazy("PriceList", () =>
 );
 const ExpensesPage: RoutePageComponent = Component.lazy("Expenses", () =>
   import("../page/records/expenses.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Expenses", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("Expenses", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const ReportsPage: RoutePageComponent = Component.lazy("Reports", () =>
@@ -309,13 +310,15 @@ const READ_ONLY: ReadonlySet<AppRoute["_tag"]> = new Set([
 export const refreshable = (route: AppRoute): boolean =>
   READ_ONLY.has(route._tag) || (route._tag === "Contact" && route.mode === "view");
 
-// Settings and Documents keep their model across some path changes; every other page remounts.
+// Settings, Documents, and Expense edit keep their model across some path changes; others remount.
 const keyOf = (ctx: PageContext, path: string): string => {
   switch (ctx.route._tag) {
     case "Settings":
       return settingsInstanceKey(ctx);
     case "Documents":
       return documentsInstanceKey(ctx);
+    case "Expense":
+      return expenseInstanceKey(ctx);
     default:
       return path;
   }

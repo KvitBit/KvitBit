@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Command } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
@@ -256,19 +257,109 @@ describe("Expenses page TEA", () => {
   test("expense editor dispatches supplier name input", async () => {
     const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
     const ctx = ctxFor({ route });
-    const page = definePage("ExpenseEditorFixture", {
-      ...Expenses,
-      update: (model, msg, c) => ({ model: Expenses.update(model, msg, c).model }),
-    });
+    const page = definePage("ExpenseEditorFixture", Expenses);
     const supplierInput = Locator.attr("id", "exp-supplier-name");
+
+    const debounce = Command.make("ExpensesAutosaveDebounce", { args: {}, mode: "switch" }, () =>
+      Effect.succeed(Expenses.Message.AutosaveDue({ seq: 1 })),
+    ).make();
 
     await Effect.gen(function* () {
       const scene = yield* HtmlScene.make(page, ctx);
       scene
         .fire(supplierInput, "input", { value: "Alza.cz a.s." })
         .expect(supplierInput)
-        .toHaveValue("Alza.cz a.s.");
-    }).pipe(Effect.scoped, Effect.runPromise);
+        .toHaveValue("Alza.cz a.s.")
+        .resolve(debounce, Expenses.Message.AutosaveDue({ seq: 1 }));
+    }).pipe(Effect.provide(testRunApi()), Effect.scoped, Effect.runPromise);
+  });
+
+  test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const savedRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const viewRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const otherEditRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make("0193a000-0000-7000-8000-000000000403"),
+      mode: "edit",
+    };
+
+    expect(Expenses.instanceKey(ctxFor({ route: newRoute }))).toBe(
+      Expenses.instanceKey(ctxFor({ route: savedRoute })),
+    );
+    expect(Expenses.instanceKey(ctxFor({ route: viewRoute }))).not.toBe(
+      Expenses.instanceKey(ctxFor({ route: savedRoute })),
+    );
+
+    const ctx = ctxFor({ route: newRoute });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "supplierName", value: "Alza.cz" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
+      ctx,
+    ).model;
+    const due = Expenses.update(model, Expenses.Message.BlurredEditor(), ctx);
+    expect(due.commands?.length).toBe(1);
+    const savingSeq = due.model.editor?.autosave.seq ?? 0;
+    expect(savingSeq).toBeGreaterThan(0);
+    model = due.model;
+
+    // Trailing edit while create is in flight
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "trailing note" }),
+      ctx,
+    ).model;
+
+    const confirmed = Expenses.update(
+      model,
+      Expenses.Message.AutosaveConfirmed({ seq: savingSeq, expense: SAMPLE_VIEW }),
+      ctx,
+    );
+    expect(confirmed.outMessage?._tag).toBe("Navigate");
+    expect(confirmed.commands?.length).toBe(1);
+    expect(confirmed.model.editor?.id).toBe(SAMPLE_VIEW.id);
+    expect(confirmed.model.editor?.note).toBe("trailing note");
+    expect(confirmed.model.editor?.autosave.status._tag).toBe("Saving");
+
+    // In-place route update from /expenses/new -> /expenses/:id?mode=edit preserves editor & trailing save
+    const synced = Expenses.update(
+      confirmed.model,
+      Expenses.Message.ChangedExpenseRoute({ route: savedRoute }),
+      ctxFor({ route: savedRoute }),
+    );
+    expect(synced.model.route).toEqual(savedRoute);
+    expect(synced.model.editor?.id).toBe(SAMPLE_VIEW.id);
+    expect(synced.model.editor?.note).toBe("trailing note");
+    expect(synced.model.editor?.autosave.status._tag).toBe("Saving");
+    expect(synced.commands).toBeUndefined();
+
+    // Navigating to a different expense ID re-initializes the page
+    const switched = Expenses.update(
+      synced.model,
+      Expenses.Message.ChangedExpenseRoute({ route: otherEditRoute }),
+      ctxFor({ route: otherEditRoute }),
+    );
+    expect(switched.model.route).toEqual(otherEditRoute);
+    expect(switched.model.editor).toBeNull();
+    expect(switched.model.detail._tag).toBe("Loading");
+    expect(switched.commands?.length).toBeGreaterThan(0);
   });
 
   test("SSR renders expenses list, capture, and editor routes in cs and en", async () => {
