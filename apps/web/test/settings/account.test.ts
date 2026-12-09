@@ -992,9 +992,9 @@ describe("Account & Security page (Screen 22)", () => {
     });
   });
 
-  test("places Save profile in the Profile card header in cs and en", async () => {
+  test("places autosave status in the Profile card header without Save profile in cs and en", async () => {
     const route: Account.Route = { _tag: "Account", tab: "profile" };
-    for (const [locale, label] of [
+    for (const [locale, removedLabel] of [
       ["en", "Save profile"],
       ["cs", "Uložit profil"],
     ] as const) {
@@ -1003,11 +1003,15 @@ describe("Account & Security page (Screen 22)", () => {
       const html = await renderText((send) => Account.view(model, ctx, send));
       const headerStart = Option.getOrElse(Str.indexOf('data-slot="card-title"')(html), () => -1);
       const formGridStart = Option.getOrElse(Str.indexOf('data-slot="form-grid"')(html), () => -1);
-      const buttonIndex = Option.getOrElse(Str.indexOf(label)(html), () => -1);
+      const statusIndex = Option.getOrElse(
+        Str.indexOf('data-testid="autosave-status"')(html),
+        () => -1,
+      );
       expect(headerStart).toBeGreaterThan(-1);
       expect(formGridStart).toBeGreaterThan(headerStart);
-      expect(buttonIndex).toBeGreaterThan(headerStart);
-      expect(buttonIndex).toBeLessThan(formGridStart);
+      expect(statusIndex).toBeGreaterThan(headerStart);
+      expect(statusIndex).toBeLessThan(formGridStart);
+      expect(html).not.toContain(removedLabel);
     }
   });
 

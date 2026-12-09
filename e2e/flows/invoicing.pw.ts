@@ -113,8 +113,12 @@ const fillNewInvoice = async (
   }
 };
 
+const draftSavedPattern = /Draft saved|Koncept uložen/;
+
 const saveDraft = async (page: Page, slug: string): Promise<string> => {
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
   const id = await currentDocumentId(page, slug);
   await expect(heading(page)).toHaveText("Draft document");
   return id;

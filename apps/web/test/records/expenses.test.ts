@@ -215,7 +215,7 @@ describe("Expenses page TEA", () => {
       Expenses.Message.ChangedEditorField({ field: "currency", value: "EUR" }),
       ctx,
     );
-    expect(changed.commands?.length).toBe(1);
+    expect(changed.commands?.length).toBe(2);
     expect(changed.model.editor?.fxBusy).toBe(true);
     const seq = changed.model.editor?.fxSeq ?? 0;
     const fxLoaded = Expenses.update(
@@ -256,7 +256,10 @@ describe("Expenses page TEA", () => {
   test("expense editor dispatches supplier name input", async () => {
     const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
     const ctx = ctxFor({ route });
-    const page = definePage("ExpenseEditorFixture", Expenses);
+    const page = definePage("ExpenseEditorFixture", {
+      ...Expenses,
+      update: (model, msg, c) => ({ model: Expenses.update(model, msg, c).model }),
+    });
     const supplierInput = Locator.attr("id", "exp-supplier-name");
 
     await Effect.gen(function* () {

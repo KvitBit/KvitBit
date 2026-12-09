@@ -96,7 +96,10 @@ const currentExpenseId = async (page: Page, slug: string): Promise<string> => {
 };
 
 const saveExpense = async (page: Page) => {
-  await main(page).getByRole("button", { name: "Save", exact: true }).first().click();
+  await page.locator("#exp-supplier-name").blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 /** The attachment viewer toolbar: the innermost element holding both Download and Zoom in. */

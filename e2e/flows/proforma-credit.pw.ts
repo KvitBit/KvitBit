@@ -104,11 +104,15 @@ const createProformaDraft = async (page: Page, session: Pick<Session, "ws" | "co
   await page.locator('[id^="line-unit-"]').first().fill("ks");
   await page.locator('[id^="line-price-"]').first().fill("10000.00");
   await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
   const id = await currentDocumentId(page, session.ws.slug);
+  await expect(page.getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
   await expect(heading(page)).toHaveText("Draft document");
   return id;
 };
+
+const draftSavedPattern = /Draft saved|Koncept uložen/;
 
 const issueDraftViaDialog = async (page: Page): Promise<string> => {
   await page.getByTestId("document-action-issue").click();

@@ -40,6 +40,7 @@ const initialAddressBookEditor: Model["addressBookEditor"] = {
     clearCredentials: false,
   },
   busy: false,
+  dirty: false,
   confirming: false,
   failure: null,
   createKey: null,
@@ -221,7 +222,7 @@ const bookEditorHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | un
   const withEditor = editBook(model);
   const withDraft = (patch: Partial<AddressBookDraft>): Result =>
     canEdit && editor.open && !editor.busy
-      ? withEditor({ draft: { ...editor.draft, ...patch }, createKey: null })
+      ? withEditor({ draft: { ...editor.draft, ...patch }, dirty: true, createKey: null })
       : { model };
   return {
     OpenAddressBook: ({ bookId }) => {
@@ -263,12 +264,32 @@ const bookMutationHandlers = (model: Model, canEdit: boolean, id: WorkspaceId | 
   const withEditor = editBook(model);
   return {
     SaveAddressBook: () => saveSelectedBook(model, canChange, id),
-    SavedAddressBook: ({ book: saved }) =>
-      replaceBooks(model, (books) =>
-        editor.bookId === null
-          ? [...books, saved]
-          : Arr.map(books, (item) => (item.id === saved.id ? saved : item)),
-      ),
+    SavedAddressBook: ({ book: saved }) => {
+      if (editor.bookId !== null) {
+        const books = Remote.dataOf(model.addressBooks);
+        return {
+          model: {
+            ...model,
+            addressBooks:
+              books === undefined
+                ? model.addressBooks
+                : {
+                    _tag: "Loaded",
+                    seq: Remote.seqOf(model.addressBooks) + 1,
+                    data: Arr.map(books, (item) => (item.id === saved.id ? saved : item)),
+                  },
+            addressBookEditor: {
+              ...editor,
+              busy: false,
+              dirty: false,
+              failure: null,
+              detail: { _tag: "Loaded", seq: Remote.seqOf(editor.detail) + 1, data: saved },
+            },
+          },
+        };
+      }
+      return replaceBooks(model, (books) => [...books, saved]);
+    },
     ConfirmRemoveAddressBook: ({ confirming }) =>
       canChange && book !== undefined ? withEditor({ confirming }) : { model },
     RemoveAddressBook: () => removeSelectedBook(model, canChange, id),
@@ -288,7 +309,7 @@ const saveSelectedBook = (
   const book = Remote.dataOf(editor.detail);
   if (!canChange || id === undefined || editor.confirming) return { model };
   const current = editor.bookId === null ? undefined : book;
-  if (editor.bookId !== null && current?.id !== editor.bookId) return { model };
+  if (editor.bookId !== null && (current?.id !== editor.bookId || !editor.dirty)) return { model };
   const payload = addressBookPayload(editor.draft);
   if (payload === undefined) return { model };
   return {

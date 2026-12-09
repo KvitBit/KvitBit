@@ -276,40 +276,48 @@ const viewAddressBookFields = (
   ];
 };
 
+const canRemoveBook = (
+  book: AddressBookView | undefined,
+  backend: Model["contactsBackend"],
+): boolean => {
+  const b = Remote.dataOf(backend);
+  if (book === undefined || b === undefined) return false;
+  return b.backend !== "byo" || b.addressBookId !== book.id;
+};
+
 const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const local = localOf(ctx);
   const t = translator(ctx.locale);
   const editor = model.addressBookEditor;
   const book = editor.bookId === null ? undefined : Remote.dataOf(editor.detail);
-  const backend = Remote.dataOf(model.contactsBackend);
-  const canRemove =
-    book !== undefined &&
-    backend !== undefined &&
-    (backend.backend !== "byo" || backend.addressBookId !== book.id);
+  const canRemove = canRemoveBook(book, model.contactsBackend);
   if (editor.confirming && book !== undefined) {
     return viewRemoveConfirmation(editor, book, canRemove, ctx, send);
   }
   const onClose = send(Message.CloseAddressBook());
-  const cancel = (
-    <Button label={t.t("common.action.cancel")} disabled={editor.busy} onClick={onClose} />
-  );
+  const isCreate = editor.bookId === null;
   const saveDisabled =
     !canEditSettings(ctx) ||
-    (editor.bookId !== null && book === undefined) ||
+    (!isCreate && book === undefined) ||
     addressBookPayload(editor.draft) === undefined;
 
   return (
     <Dialog
       id="kb-address-book-editor"
-      title={editor.bookId === null ? local("connect") : local("edit")}
+      title={isCreate ? local("connect") : local("edit")}
       body={[
         <form
           class={ui.stack}
           data-feedback-private=""
           aria-labelledby="kb-address-book-editor-title"
-          use={(element) =>
-            element.on("submit", send(Message.SaveAddressBook()), { preventDefault: true })
-          }
+          use={(element) => {
+            const withSubmit = element.on("submit", send(Message.SaveAddressBook()), {
+              preventDefault: true,
+            });
+            return isCreate
+              ? withSubmit
+              : withSubmit.on("focusout", send(Message.SaveAddressBook()));
+          }}
         >
           {editorBody(editor, ctx, send)}
           <div class="flex flex-wrap justify-end gap-2">
@@ -321,14 +329,15 @@ const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup
                 onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
               />
             )}
-            {cancel}
-            <Button
-              label={t.t("common.action.save")}
-              type="submit"
-              variant="primary"
-              disabled={saveDisabled}
-              busy={editor.busy}
-            />
+            {isCreate && (
+              <Button
+                label={t.t("common.action.create")}
+                type="submit"
+                variant="primary"
+                disabled={saveDisabled}
+                busy={editor.busy}
+              />
+            )}
           </div>
         </form>,
       ]}
