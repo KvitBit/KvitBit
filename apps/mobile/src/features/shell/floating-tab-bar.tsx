@@ -187,7 +187,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
       >
         <View
           accessibilityRole="tablist"
-          className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1"
+          className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1 pt-1"
           style={styles.dock}
         >
           {Arr.map(props.tabs, (tab) => (

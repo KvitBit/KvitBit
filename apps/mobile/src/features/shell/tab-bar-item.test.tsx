@@ -28,6 +28,7 @@ describe("TabBarIcon", () => {
         (v) => v.props.testID === "tab-indicator-active",
       ),
     );
+    expect(activeContainer?.props.className).toContain("h-6");
     expect(activeContainer?.props.className).toContain("bg-transparent");
     expect(activeContainer?.props.className).not.toContain("bg-secondary-container");
     expect(activeContainer?.props.className).not.toContain("bg-primary");
@@ -72,8 +73,10 @@ describe("TabBarLabel", () => {
     const activeTree = hostTree(<TabBarLabel label="More" focused theme={dark} />);
     expect(allText(activeTree)).toBe("More");
     const activeNode = findAll<{
+      className?: string;
       style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
     }>(activeTree, "Text")[0];
+    expect(activeNode?.props.className).toBeUndefined();
     expect(activeNode?.props.style?.[1]).toMatchObject({
       fontWeight: "600",
       color: dark.colors.onSurface,
