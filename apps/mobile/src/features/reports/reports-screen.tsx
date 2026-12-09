@@ -6,7 +6,13 @@ import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText } from "lucide-react-native";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  FileText,
+} from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -14,6 +20,7 @@ import { navigate } from "../../navigation/routes";
 import { useTransfer } from "../../platform/transfer";
 import { useRemote } from "../../runtime/api-runtime";
 import {
+  BackdropModal,
   Banner,
   Button,
   Card,
@@ -29,7 +36,6 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
-import { DataExportCard } from "./data-export";
 import {
   buildReportExportRequest,
   currentMonthPeriod,
@@ -41,92 +47,6 @@ import {
 } from "./model";
 import { ReportBody } from "./report-body";
 
-function reportGrouping(report: ReportKind, groupBy: ReportGroupBy): ReportGroupBy | undefined {
-  if (report === "expenses") return groupBy;
-  if (report === "revenue") return groupBy === "category" ? "month" : groupBy;
-  return undefined;
-}
-
-function ReportExportActions({
-  workspaceId,
-  report,
-  period,
-  groupBy: effectiveGroupBy,
-}: {
-  readonly workspaceId: WorkspaceId;
-  readonly report: ReportKind;
-  readonly period: Period;
-  readonly groupBy: ReportGroupBy | undefined;
-}) {
-  const { t, text } = useI18n();
-  const transfer = useTransfer();
-  const overlay = useOverlay();
-  const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
-
-  const handleExport = useCallback(
-    (format: ExportFormat) =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          setExportError(null);
-          setExportBusy(format);
-          const req = buildReportExportRequest({
-            workspaceId,
-            report,
-            period,
-            format,
-            groupBy: effectiveGroupBy,
-          });
-          const dl = yield* Effect.promise(() => transfer.download(req));
-          if (dl._tag === "Err") {
-            setExportBusy(null);
-            setExportError(text(describeError(dl.error).text));
-            return;
-          }
-          const shared = yield* Effect.promise(() => transfer.share(dl.value));
-          setExportBusy(null);
-          if (shared._tag === "Err") {
-            setExportError(text(describeError(shared.error).text));
-          } else {
-            overlay.toast(t("reports.export.ready"));
-          }
-        }),
-      ),
-    [effectiveGroupBy, overlay, period, report, t, text, transfer, workspaceId],
-  );
-
-  return (
-    <>
-      {exportError !== null && <Banner text={exportError} />}
-
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          kind="tonal"
-          icon={FileSpreadsheet}
-          label={`${t("reports.suite.export")} ${t("enum.exportFormat.csv")}`}
-          busy={exportBusy === "csv"}
-          disabled={exportBusy !== null && exportBusy !== "csv"}
-          onPress={() => {
-            handleExport("csv");
-          }}
-          testID="report-export-csv"
-        />
-        <Button
-          kind="outlined"
-          icon={FileText}
-          label={`${t("reports.suite.export")} ${t("enum.exportFormat.pdf")}`}
-          busy={exportBusy === "pdf"}
-          disabled={exportBusy !== null && exportBusy !== "pdf"}
-          onPress={() => {
-            handleExport("pdf");
-          }}
-          testID="report-export-pdf"
-        />
-      </View>
-    </>
-  );
-}
-
 export function ReportsScreen(props: {
   readonly report: ReportKind;
   readonly initialPeriod?: Period;
@@ -137,6 +57,7 @@ export function ReportsScreen(props: {
 
   const [period, setPeriod] = useState<Period>(() => props.initialPeriod ?? currentMonthPeriod());
   const [groupBy, setGroupBy] = useState<ReportGroupBy>("month");
+  const [exportOpen, setExportOpen] = useState(false);
 
   const range = useMemo(() => periodToRange(period), [period]);
   const presets = useMemo(() => periodPresets(), []);
@@ -192,6 +113,14 @@ export function ReportsScreen(props: {
     <Screen
       title={t("reports.suite.title")}
       back={!isWide}
+      actions={
+        <IconButton
+          icon={Download}
+          label={t("reports.suite.export")}
+          onPress={() => setExportOpen(true)}
+          testID="report-export-open"
+        />
+      }
       onRefresh={remote.reload}
       refreshing={remote.state._tag === "Loading"}
     >
@@ -231,15 +160,6 @@ export function ReportsScreen(props: {
         )}
       </Card>
 
-      <ReportExportActions
-        workspaceId={workspace.id}
-        report={props.report}
-        period={period}
-        groupBy={effectiveGroupBy}
-      />
-
-      <DataExportCard key={workspace.id} workspaceId={workspace.id} />
-
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}
@@ -249,6 +169,129 @@ export function ReportsScreen(props: {
           <ReportBody data={decodeReportView(raw, props.report)} workspaceSlug={workspace.slug} />
         )}
       </RemoteView>
+
+      <ReportExportModal
+        visible={exportOpen}
+        onClose={() => setExportOpen(false)}
+        workspaceId={workspace.id}
+        report={props.report}
+        period={period}
+        groupBy={effectiveGroupBy}
+      />
     </Screen>
+  );
+}
+
+function reportGrouping(report: ReportKind, groupBy: ReportGroupBy): ReportGroupBy | undefined {
+  if (report === "expenses") return groupBy;
+  if (report === "revenue") return groupBy === "category" ? "month" : groupBy;
+  return undefined;
+}
+
+function ReportExportModal({
+  visible,
+  onClose,
+  workspaceId,
+  report,
+  period,
+  groupBy: effectiveGroupBy,
+}: {
+  readonly visible: boolean;
+  readonly onClose: () => void;
+  readonly workspaceId: WorkspaceId;
+  readonly report: ReportKind;
+  readonly period: Period;
+  readonly groupBy: ReportGroupBy | undefined;
+}) {
+  const { t, text } = useI18n();
+  const transfer = useTransfer();
+  const overlay = useOverlay();
+  const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExport = useCallback(
+    (format: ExportFormat) =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          setExportError(null);
+          setExportBusy(format);
+          const req = buildReportExportRequest({
+            workspaceId,
+            report,
+            period,
+            format,
+            groupBy: effectiveGroupBy,
+          });
+          const dl = yield* Effect.promise(() => transfer.download(req));
+          if (dl._tag === "Err") {
+            setExportBusy(null);
+            setExportError(text(describeError(dl.error).text));
+            return;
+          }
+          const shared = yield* Effect.promise(() => transfer.share(dl.value));
+          setExportBusy(null);
+          if (shared._tag === "Err") {
+            setExportError(text(describeError(shared.error).text));
+          } else {
+            onClose();
+            overlay.toast(t("reports.export.ready"));
+          }
+        }),
+      ),
+    [effectiveGroupBy, onClose, overlay, period, report, t, text, transfer, workspaceId],
+  );
+
+  if (!visible) return null;
+
+  return (
+    <BackdropModal
+      visible={visible}
+      onClose={onClose}
+      dismissible={exportBusy === null}
+      backdropClassName="justify-end p-4"
+    >
+      <Card className="w-full max-w-md gap-3">
+        <View className="gap-1">
+          <Text variant="titleMedium">{t("reports.export.title")}</Text>
+          <Text variant="meta" color="onSurfaceVariant">
+            {t(`enum.reportKind.${report}`)} · {period}
+          </Text>
+        </View>
+
+        {exportError !== null && <Banner text={exportError} tone="error" />}
+
+        <View className="gap-2">
+          <Button
+            kind="tonal"
+            icon={FileSpreadsheet}
+            label={`${t("reports.suite.export")} ${t("enum.exportFormat.csv")}`}
+            busy={exportBusy === "csv"}
+            disabled={exportBusy !== null && exportBusy !== "csv"}
+            onPress={() => {
+              handleExport("csv");
+            }}
+            testID="report-export-csv"
+          />
+          <Button
+            kind="outlined"
+            icon={FileText}
+            label={`${t("reports.suite.export")} ${t("enum.exportFormat.pdf")}`}
+            busy={exportBusy === "pdf"}
+            disabled={exportBusy !== null && exportBusy !== "pdf"}
+            onPress={() => {
+              handleExport("pdf");
+            }}
+            testID="report-export-pdf"
+          />
+          <Button
+            kind="text"
+            label={t("common.action.cancel")}
+            disabled={exportBusy !== null}
+            onPress={onClose}
+            testID="report-export-cancel"
+          />
+        </View>
+      </Card>
+    </BackdropModal>
   );
 }

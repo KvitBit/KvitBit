@@ -24,6 +24,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { DeleteAccountSection } from "../account/account-danger";
+import { DataExportCard } from "../reports/data-export";
 import { forkFeatureEffect } from "../ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
@@ -51,6 +52,7 @@ export function DangerZoneSection() {
   if (!(canTransfer || canClose)) {
     return (
       <View className="gap-4">
+        <DataExportCard key={workspace.id} workspaceId={workspace.id} />
         <Banner
           text={local({
             cs: "Tuto sekci může spravovat pouze vlastník workspace.",
@@ -101,6 +103,8 @@ export function DangerZoneSection() {
   return (
     <View className="gap-4">
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+
+      <DataExportCard key={workspace.id} workspaceId={workspace.id} />
 
       <Section title={t("settings.dangerZone.transfer")}>
         <RemoteView
