@@ -78,12 +78,17 @@ describe("mobile navigation routes", () => {
   });
 
   test("uses router.navigate for openWorkspaceAccount", () => {
+    openWorkspaceAccount({ ws });
     openWorkspaceAccount({ ws, tab: "profile" });
 
     expect(calls).toEqual([
       {
         method: "navigate",
-        href: { pathname: "/w/[ws]/account", params: { ws, tab: "profile" } },
+        href: { pathname: "/w/[ws]/account", params: { ws } },
+      },
+      {
+        method: "navigate",
+        href: { pathname: "/w/[ws]/account/[tab]", params: { ws, tab: "profile" } },
       },
     ]);
   });
