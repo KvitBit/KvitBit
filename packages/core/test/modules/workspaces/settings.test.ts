@@ -379,6 +379,10 @@ describe("bank accounts", () => {
         expect(failureResult).toEqual(
           Invalid.make({ issues: [{ path: ["iban"], code: "request.malformed" }] }),
         );
+        const badBic = yield* failure(save({ iban: IBAN_DE, currency: "EUR", bic: "NOTABIC" }));
+        expect(badBic).toEqual(
+          Invalid.make({ issues: [{ path: ["bic"], code: "request.malformed" }] }),
+        );
         const result4 = yield* as(s.member)(ws.current(s.member));
         const current = yield* workspaceView(result4);
         expect(EffectArray.map(current.bankAccounts, (account) => account.id)).toEqual([
