@@ -63,7 +63,7 @@
     "@kvitbit/db": "workspace:*",
     "@kvitbit/domain": "workspace:*",
     "altcha-lib": "2.10.0",
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.29",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.0",
     "nodemailer": "10.6.1",
