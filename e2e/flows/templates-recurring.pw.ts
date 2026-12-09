@@ -396,7 +396,10 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         await openTemplate(scheduleTab, ws, lapsingId, "schedule");
         await fillSchedule(scheduleTab, isoDate(0));
         const contactTab = await page.context().newPage();
-        await editContactEmail(contactTab, ws, lapsing.id, "");
+        await contactTab.goto(`/w/${ws.slug}/contacts/${lapsing.id}?mode=edit`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expect(contactTab.locator("#contact-email-0")).toBeVisible();
 
         await saveSchedule(page, ws, pacerId, isoDate(0));
         await waitForRun(page, ws, pacerId, "Issued");
@@ -405,6 +408,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         const saved = scheduleSaveResponse(scheduleTab, lapsingId);
         await clickSaveSchedule(scheduleTab);
         expect((await saved).ok(), "lapsing schedule save").toBe(true);
+        await contactTab.locator("#contact-email-0").fill("");
         await saveContactEditor(contactTab);
         await expectToast(scheduleTab, "Schedule saved.");
         await expect(contactTab.locator("#main")).not.toContainText(lapsing.email);

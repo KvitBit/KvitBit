@@ -204,18 +204,17 @@ const entityEdits = {
 const editIssuingEntity = async ({ page, ws }: Session) => {
   await openSettings(page, ws, "issuing-entity");
   await expect(page.locator("#kb-entity-name")).toHaveValue(ws.name);
+  const saved = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/issuing-entity` &&
+      res.request().method() === "PATCH",
+  );
   await inSequence(Object.entries(entityEdits), ([field, value]) =>
     page.locator(`#kb-entity-${field}`).fill(value),
   );
-  const [saved] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/issuing-entity` &&
-        response.request().method() === "PATCH",
-    ),
-    page.locator("#kb-entity-web").blur(),
-  ]);
-  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
+  await page.locator("#kb-entity-web").blur();
+  const response = await saved;
+  expect(response.ok(), `HTTP ${response.status()}`).toBe(true);
   await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
     timeout: 10_000,
   });
@@ -425,19 +424,18 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
 
 const pickTemplateAndFooter = async ({ page, ws }: Session, footer: string) => {
   await openSettings(page, ws, "branding");
+  const saved = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
+      res.request().method() === "PATCH",
+  );
   const modern = page.locator('[data-template-option="modern_minimal"]');
   await modern.click();
   await expect(modern).toHaveAttribute("aria-pressed", "true");
   await page.locator("#kb-branding-footer").fill(footer);
-  const [saved] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
-        response.request().method() === "PATCH",
-    ),
-    page.locator("#kb-branding-footer").blur(),
-  ]);
-  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
+  await page.locator("#kb-branding-footer").blur();
+  const response = await saved;
+  expect(response.ok(), `HTTP ${response.status()}`).toBe(true);
   await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
     timeout: 10_000,
   });

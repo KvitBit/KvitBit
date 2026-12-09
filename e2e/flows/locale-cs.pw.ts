@@ -148,6 +148,8 @@ const expectCzechPdf = (text: string, extra: ReadonlyArray<string>) => {
   expect(text).not.toMatch(englishWatermarkPattern);
 };
 
+const draftSavedPattern = /Draft saved|Koncept uložen/;
+
 /** Fills the Czech editor with one line, sets the document language to Czech and saves a draft. */
 const saveCzechDraft = async (page: Page, slug: string, contact: BootstrappedContact) => {
   await page.goto(`/w/${slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
@@ -158,7 +160,9 @@ const saveCzechDraft = async (page: Page, slug: string, contact: BootstrappedCon
   await page.locator('[id^="line-unit-"]').first().fill("ks");
   await page.locator('[id^="line-price-"]').first().fill("5000");
   await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
-  await page.getByRole("button", { name: "Uložit koncept", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
   const pattern = new RegExp(`^/w/${slug}/documents/(?!new)([^/]+)$`);
   await page.waitForURL((url) => pattern.test(url.pathname));
   return pattern.exec(new URL(page.url()).pathname)?.[1] ?? "";
