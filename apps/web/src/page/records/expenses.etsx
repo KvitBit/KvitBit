@@ -1430,13 +1430,18 @@ const expenseDetailHandlers = (
   ({
     LoadedDetail: ({ seq, expense }) => {
       const nextDetail = Remote.succeed(model.detail, seq, expense);
-      const shouldEdit = route._tag === "Expense" && route.mode === "edit" && canWrite(ctx);
+      if (nextDetail === model.detail || route._tag !== "Expense" || route.id !== expense.id) {
+        return { model };
+      }
+      const shouldEdit = route.mode === "edit" && canWrite(ctx);
+      const nextFloor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
       const firstAtt = model.selectedAttachmentId ?? expense.attachments[0]?.id ?? null;
       return {
         model: {
           ...model,
+          autosaveFloor: nextFloor,
           detail: nextDetail,
-          editor: shouldEdit ? editorFromExpense(expense, model.autosaveFloor) : model.editor,
+          editor: shouldEdit ? editorFromExpense(expense, nextFloor) : model.editor,
           selectedAttachmentId: firstAtt,
         },
       };
@@ -2281,7 +2286,28 @@ const handleChangedExpenseRoute = (
     return { model: { ...model, route: nextRoute } };
   }
   const next = init(nextRoute, ctx);
-  const floor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
+  const floor =
+    Math.max(
+      model.autosaveFloor,
+      model.editor?.autosave.seq ?? 0,
+      Remote.seqOf(model.detail),
+      Remote.seqOf(model.payments),
+    ) + 1;
+  const wsId = ctx.workspace?.id;
+  if (nextRoute.id !== "new" && wsId !== undefined) {
+    return {
+      model: {
+        ...next.model,
+        autosaveFloor: floor,
+        detail: { _tag: "Loading", seq: floor },
+        payments: { _tag: "Loading", seq: floor },
+      },
+      commands: [
+        loadDetailCommand(wsId, nextRoute.id, floor),
+        loadPaymentsCommand(wsId, nextRoute.id, floor),
+      ],
+    };
+  }
   return {
     ...next,
     model: {
