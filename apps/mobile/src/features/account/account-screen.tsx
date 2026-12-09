@@ -39,8 +39,6 @@ import { type AccountTab, accountTabTitleKey } from "./account-tab";
 export function AccountIndexScreen(props: {
   readonly ws: WorkspaceSlug;
   readonly authClient?: AuthClient;
-  /** Mounted in the workspace shell, whose wide rail or drawer replaces Back. */
-  readonly inWorkspace?: boolean;
 }) {
   const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
@@ -51,7 +49,7 @@ export function AccountIndexScreen(props: {
   return (
     <Screen
       title={t("account.title")}
-      back={!(isWide && props.inWorkspace === true)}
+      back={!isWide}
       actions={
         <IconButton
           icon={LogOut}

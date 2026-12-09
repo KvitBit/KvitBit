@@ -9,5 +9,5 @@ export default function WorkspaceAccountIndexRoute() {
   const { tab } = useLocalSearchParams<{ tab?: string | string[] }>();
   const rawTab = param(tab);
   if (rawTab !== undefined) return <AccountScreen tab={parseAccountTab(rawTab)} />;
-  return <AccountIndexScreen inWorkspace ws={workspace.slug} />;
+  return <AccountIndexScreen ws={workspace.slug} />;
 }

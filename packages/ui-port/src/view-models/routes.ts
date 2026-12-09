@@ -531,6 +531,8 @@ const workspaceDetail = (
   query: Map<string, string>,
 ): unknown => {
   switch (section) {
+    case "account":
+      return Schema.is(WorkspaceSlug)(ws) ? { _tag: "Account", tab: id } : undefined;
     case "templates":
       return withDefined({
         _tag: "Template",

@@ -7,6 +7,7 @@ import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { act, type ReactElement, type ReactNode } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
+import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot } from "../../testing/client-root";
@@ -22,12 +23,14 @@ import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
+let localSearchParams: Record<string, string | string[] | undefined> = {};
 const pushed: Href[] = [];
 const replaced: string[] = [];
 mock.module("expo-router", () => {
   const standIn = expoRouterStandIn();
   return {
     ...standIn,
+    useLocalSearchParams: () => localSearchParams,
     router: {
       ...standIn.router,
       push: (href: Href) => {
@@ -91,8 +94,34 @@ const within = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
   </TestProviders>
 );
 
+const signedInSession: Session = {
+  state: {
+    status: "signed-in",
+    user: { id: "user-1", email: "filip@example.com", name: "Filip", emailVerified: true },
+    token: "tok",
+  },
+  origin: "https://kvitbit.test",
+  auth: async () => ({ status: 200, ok: true, body: null, token: null }),
+  signedIn: async () => true,
+  refresh: async () => undefined,
+  clear: async () => undefined,
+};
+
+const withinSignedIn = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
+  <TestProviders overlay={overlay}>
+    <SessionContext.Provider value={signedInSession}>
+      <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
+        <ApiProvider token="tok" origin="https://kvitbit.test">
+          {node}
+        </ApiProvider>
+      </WorkspaceProvider>
+    </SessionContext.Provider>
+  </TestProviders>
+);
+
 describe("AccountScreen", () => {
   test("index drops Back beside the wide workspace rail; leaf account screens always keep Back", () => {
+    localSearchParams = {};
     expect(backButtonsAt(390, <WorkspaceAccountIndexRoute />, within)).toBe(1);
     expect(backButtonsAt(600, <WorkspaceAccountIndexRoute />, within)).toBe(0);
     expect(backButtonsAt(1280, <WorkspaceAccountIndexRoute />, within)).toBe(0);
@@ -103,15 +132,30 @@ describe("AccountScreen", () => {
     expect(backButtonsAt(1280, <AccountRoute />, within)).toBe(1);
   });
 
-  test("AccountIndexScreen lists all account screens and opens each sub-screen", () => {
+  test("legacy ?tab= query on WorkspaceAccountIndexRoute renders that sub-screen with Back", () => {
+    localSearchParams = { tab: "security" };
+    const tree = hostTree(<WorkspaceAccountIndexRoute />, within);
+    const header = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ accessibilityRole?: string }>(tree, "Text"),
+        (el) => el.props.accessibilityRole === "header",
+      ),
+    );
+    expect(allText(header)).toBe("Security");
+    expect(backButtonsAt(1280, <WorkspaceAccountIndexRoute />, within)).toBe(1);
+    localSearchParams = {};
+  });
+
+  test("AccountIndexScreen lists all account screens with email subtitle and header Sign out", () => {
     pushed.length = 0;
     const tree = hostTree(
-      <AccountIndexScreen inWorkspace ws={workspace.slug} authClient={fakeAuth} />,
-      within,
+      <AccountIndexScreen ws={workspace.slug} authClient={fakeAuth} />,
+      withinSignedIn,
     );
     const text = allText(tree);
     for (const label of [
       "Profile",
+      "filip@example.com",
       "Appearance",
       "Security",
       "Active sessions",
@@ -120,7 +164,15 @@ describe("AccountScreen", () => {
     ]) {
       expect(text).toContain(label);
     }
-    const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
+    const rows = findAll<{
+      testID?: string;
+      accessibilityLabel?: string;
+      onPress?: () => void;
+    }>(tree, "Pressable");
+    const signOut = Option.getOrUndefined(
+      Arr.findFirst(rows, (r) => r.props.testID === "account-sign-out"),
+    );
+    expect(signOut?.props.accessibilityLabel).toBe("Sign out");
     for (const tab of ACCOUNT_TABS) {
       const row = Option.getOrUndefined(
         Arr.findFirst(rows, (r) => r.props.testID === `account-nav-${tab}`),
@@ -134,6 +186,27 @@ describe("AccountScreen", () => {
         params: { ws: "acme", tab },
       })),
     );
+  });
+
+  test("shows each tab's title in the AppBar header", () => {
+    const expectedTitles = {
+      profile: "Profile",
+      appearance: "Appearance",
+      security: "Security",
+      sessions: "Active sessions",
+      notifications: "Notifications",
+      danger: "Delete account",
+    } as const;
+    for (const tab of ACCOUNT_TABS) {
+      const tree = hostTree(<AccountScreen tab={tab} authClient={fakeAuth} />, within);
+      const header = Option.getOrUndefined(
+        Arr.findFirst(
+          findAll<{ accessibilityRole?: string }>(tree, "Text"),
+          (el) => el.props.accessibilityRole === "header",
+        ),
+      );
+      expect(allText(header)).toBe(expectedTitles[tab]);
+    }
   });
 
   test("parseAccountTab falls back to profile", () => {
