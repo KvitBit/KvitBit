@@ -2140,7 +2140,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2246,7 +2246,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2447,15 +2447,15 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
@@ -2575,15 +2575,15 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
@@ -2827,11 +2827,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -2843,7 +2843,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2855,7 +2855,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "14b49bbc2709d2d2312b3b947c274a84d2a52942f7ae76cd7e760c9c626f3918"
+          "sha256": "e85a4ac223a9c692be72dced747129476de85a13077dd0ce7a089faa11cfefe0"
         },
         {
           "path": "formal/local-outbox/LocalSession.cfg",
@@ -2863,7 +2863,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession_wide.cfg",
-          "sha256": "8095c27f04e21e8c73a74125bd00b52ca7ab26d9a8f377c2dfef79c819190539"
+          "sha256": "fa41b9f33c474587dfbb58a97be5c759f4cd0fbde7ea81c8121dcb0aecacbdbc"
         },
         {
           "path": "formal/local-outbox/LocalSession_mutant_retire_keeps_outbox.cfg",
@@ -3035,11 +3035,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -3051,7 +3051,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3063,7 +3063,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "14b49bbc2709d2d2312b3b947c274a84d2a52942f7ae76cd7e760c9c626f3918"
+          "sha256": "e85a4ac223a9c692be72dced747129476de85a13077dd0ce7a089faa11cfefe0"
         },
         {
           "path": "formal/local-outbox/LocalSession_retention.cfg",
@@ -3165,11 +3165,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -3181,7 +3181,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3193,7 +3193,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "14b49bbc2709d2d2312b3b947c274a84d2a52942f7ae76cd7e760c9c626f3918"
+          "sha256": "e85a4ac223a9c692be72dced747129476de85a13077dd0ce7a089faa11cfefe0"
         },
         {
           "path": "formal/local-outbox/LocalSession_resume.cfg",
@@ -3271,11 +3271,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -3287,7 +3287,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3299,11 +3299,11 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "14b49bbc2709d2d2312b3b947c274a84d2a52942f7ae76cd7e760c9c626f3918"
+          "sha256": "e85a4ac223a9c692be72dced747129476de85a13077dd0ce7a089faa11cfefe0"
         },
         {
           "path": "formal/local-outbox/LocalSession_signins.cfg",
-          "sha256": "d4d50dbf96cafd7b0a8a13b72a68aa966607fd2593318039c60b6d47cc748786"
+          "sha256": "530b14ffa77d83eded0440729be144d8536dcbcec0fadfed5af14f67d8e0d591"
         },
         {
           "path": "formal/local-outbox/LocalSession_mutant_notice_without_permit.cfg",
@@ -3356,11 +3356,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
-          "sha256": "d69d19c75e0a301f6144fdbce86496f2b92b54ed6bc18b94a070e5b1e2ae0865"
+          "sha256": "03a19697d45e9c95c458a593c01d8014d7b5d0bbf5263db1dbb89d9671e769fc"
         },
         {
           "path": "packages/ui-port/src/local/engine/session.ts",
-          "sha256": "8c5d88fff7aafa9d794ede494b7bfab3d6775dba5a8b0b20cfc3c373c9627050"
+          "sha256": "739959714a4dfab231ae92aa44263eb8462da213ab19d07030ab0e4c6a116f48"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -3372,7 +3372,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "c2ff5e94d1f833d0da718d06d76be79e76c7a308432b41e0493996d7bd3f46b3"
+          "sha256": "3bf3de02d734be520717b4a289f3fb8d27e2ed4c178d1aa991507547117bc22f"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3384,7 +3384,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "14b49bbc2709d2d2312b3b947c274a84d2a52942f7ae76cd7e760c9c626f3918"
+          "sha256": "e85a4ac223a9c692be72dced747129476de85a13077dd0ce7a089faa11cfefe0"
         },
         {
           "path": "formal/local-outbox/LocalSession_witness.cfg",

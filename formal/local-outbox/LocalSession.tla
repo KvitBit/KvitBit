@@ -96,6 +96,7 @@ VARIABLES
   paused,   \* tab -> engine.paused
   inbox,    \* tab -> session notices [k, w, e, ep] not yet handled, in order
   sat,      \* tab -> engine.sessionAt, an epoch (0 before any)
+  res,      \* user -> monotonic epoch of the user's last stored activation (0 none)
   ended,    \* ghost: users signed out since their last sign-in
   sw,       \* sweep_without_lock only: a sweep between its read and drop
   flags,    \* ghost: violations seen at a step
@@ -104,7 +105,7 @@ VARIABLES
   hist,     \* ghost history for the witnesses (outside the VIEW; see HistNext)
   act       \* history: <<step, tab, detail, detail>>; a stale Hear adds own/other
 
-vars == <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, ended,
+vars == <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended,
           sw, flags, cnt, acting, hist, act>>
 Idle == [on |-> FALSE, w |-> None, e |-> FALSE]
 
@@ -122,7 +123,8 @@ Post(t, n) == [x \in Tabs |-> IF x = t THEN inbox[x] ELSE Append(inbox[x], n)]
 
 (* Session epochs (see the header). Held are the epochs a later           *)
 (* comparison can still read; only their order matters.                  *)
-Held == {sat[t] : t \in Tabs} \cup UNION {{inbox[t][j].ep : j \in 1..Len(inbox[t])} : t \in Tabs}
+Held == {sat[t] : t \in Tabs} \cup {res[u] : u \in Users}
+        \cup UNION {{inbox[t][j].ep : j \in 1..Len(inbox[t])} : t \in Tabs}
 (* The j-th epoch a step takes (j = 0, 1 for two in one step). *)
 Epoch(j) == SetMax(Held) + 1 + j
 NoEpoch == 0
@@ -289,6 +291,7 @@ Init ==
   /\ paused = [t \in Tabs |-> FALSE]
   /\ inbox = [t \in Tabs |-> <<>>]
   /\ sat = [t \in Tabs |-> NoEpoch]
+  /\ res = [u \in Users |-> NoEpoch]
   /\ ended = {}
   /\ sw = [pc |-> "idle", us |-> {}]
   /\ flags = {}
@@ -312,6 +315,8 @@ SignIn(t, w, e) ==
   /\ eph' = [eph EXCEPT ![t] = e]
   /\ paused' = [paused EXCEPT ![t] = TRUE]
   /\ sat' = [sat EXCEPT ![t] = Epoch(0)]
+  /\ res' = IF e THEN [u \in Users |-> IF u = w THEN res[u] ELSE NoEpoch]
+            ELSE [u \in Users |-> IF u = w THEN Max(res[u], Epoch(0)) ELSE NoEpoch]
   /\ ended' = ended \ {w}
   /\ cnt' = [cnt EXCEPT !.signIns = @ + 1]
   /\ acting' = [acting EXCEPT ![t] = [on |-> TRUE, w |-> w, e |-> e]]
@@ -343,6 +348,9 @@ Activate(t) ==
                   /\ paused' = [paused EXCEPT ![t] = FALSE]
                   /\ inbox' = ib
                   /\ UNCHANGED sat
+        /\ res' = IF ~e /\ user[t] = w /\ ~eph[t] /\ CanDrain(s3, w) /\ cookie = None
+                  THEN [u \in Users |-> NoEpoch]
+                  ELSE [u \in Users |-> IF u = w THEN res[u] ELSE NoEpoch]
         /\ act' = <<"Activated", t, w, mode>>
   /\ acting' = [acting EXCEPT ![t] = Idle]
   /\ UNCHANGED <<now, real, cookie, user, eph, ended, sw, cnt>>
@@ -353,7 +361,7 @@ LoseCookie ==
   /\ cookie' = None
   /\ cnt' = [cnt EXCEPT !.losses = @ + 1]
   /\ act' = <<"LoseCookie", "server", "", "">>
-  /\ UNCHANGED <<now, real, db, wr, seen, rloss, user, eph, paused, inbox, sat, ended, sw, flags>>
+  /\ UNCHANGED <<now, real, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended, sw, flags>>
 
 (* sessionLost on tab t: pause, wipe, stamp, sweep, notice "session". A   *)
 (* loss marks no boundary: a sign-out posted before it must still apply.  *)
@@ -361,6 +369,7 @@ LostBy(t) ==
   /\ SetStore(LostStore(St))
   /\ paused' = [paused EXCEPT ![t] = TRUE]
   /\ sat' = IF Bug = "lost_marks_boundary" THEN [sat EXCEPT ![t] = Epoch(0)] ELSE sat
+  /\ res' = [u \in Users |-> NoEpoch]
   /\ inbox' = IF user[t] # None THEN Post(t, Notice("session", user[t], FALSE, Epoch(0)))
               ELSE inbox
 
@@ -391,6 +400,7 @@ SignOut(t, mode) ==
   /\ eph' = [eph EXCEPT ![t] = FALSE]
   /\ paused' = [paused EXCEPT ![t] = TRUE]
   /\ sat' = [sat EXCEPT ![t] = Epoch(0)]
+  /\ res' = [u \in Users |-> NoEpoch]
   /\ inbox' = Post(t, Notice("signedOut", user[t], FALSE, Epoch(1)))
   /\ ended' = ended \cup {user[t]}
   /\ cnt' = [cnt EXCEPT !.signOuts = @ + 1]
@@ -414,6 +424,7 @@ Hear(t) ==
          ib == [inbox EXCEPT ![t] = Tail(inbox[t])]
          u == user[t]
          su == IF n.e THEN None ELSE u
+         cur == u = None \/ n.ep >= res[u]
          heard == [sat EXCEPT ![t] = n.ep]
          \* onActivated for its own user u: a shared session wipes u's caches
          \* (wipeUserCaches), a stored one resumes u's databases (resumeUser)
@@ -425,50 +436,57 @@ Hear(t) ==
      IF n.ep < sat[t] /\ Bug # "ignore_notice_epoch"
      THEN /\ inbox' = ib
           /\ act' = <<"Hear", t, "stale", n.k, IF n.w = u THEN "own" ELSE "other">>
-          /\ UNCHANGED <<user, eph, paused, sat, db, wr, seen, rloss, flags>>
+          /\ UNCHANGED <<user, eph, paused, sat, res, db, wr, seen, rloss, flags>>
      ELSE
      CASE n.k = "session" \/ (n.k = "signedOut" /\ Bug = "signedout_as_session") ->
             \* pause: pause, wipe every cache, stamp the user's databases (one
             \* this tab queued into before it heard the loss)
             /\ paused' = [paused EXCEPT ![t] = TRUE]
-            /\ SetStore(IF u = None \/ Bug = "pause_no_stamp" THEN Wipe(St)
+            /\ SetStore(IF ~cur THEN St
+                        ELSE IF u = None \/ Bug = "pause_no_stamp" THEN Wipe(St)
                         ELSE StampUsers(Wipe(St), {u}))
             /\ inbox' = ib
             /\ sat' = heard
             /\ act' = <<"Hear", t,
-                        IF Unstamped(u) /\ Bug # "pause_no_stamp" THEN "paused-stamped" ELSE "paused",
+                        IF cur /\ Unstamped(u) /\ Bug # "pause_no_stamp" THEN "paused-stamped" ELSE "paused",
                         n.k>>
-            /\ UNCHANGED <<user, eph>>
+            /\ UNCHANGED <<user, eph, res>>
        [] n.k = "signedOut" ->
             \* onSignedOut: pause, forget the user, wipe, stamp the user's
             \* databases (one this tab queued into since must expire)
             /\ paused' = [paused EXCEPT ![t] = TRUE]
             /\ user' = [user EXCEPT ![t] = None]
             /\ eph' = [eph EXCEPT ![t] = FALSE]
-            /\ SetStore(CASE u = None \/ Bug = "signedout_no_stamp" -> Wipe(St)
+            /\ SetStore(CASE ~cur -> St
+                          [] u = None \/ Bug = "signedout_no_stamp" -> Wipe(St)
                           [] Bug = "signedout_drops" ->
                                DropUsers(Wipe(St), {x \in {u} : db[x].ex}, "dropped")
                           [] OTHER -> StampUsers(Wipe(St), {u}))
             /\ inbox' = ib
             /\ sat' = heard
-            /\ act' = <<"Hear", t, Forgot(u, Bug \notin {"signedout_no_stamp", "signedout_drops"}),
+            /\ act' = <<"Hear", t, Forgot(u, cur /\ Bug \notin {"signedout_no_stamp", "signedout_drops"}),
                         n.k>>
+            /\ UNCHANGED res
        [] u = None ->
+            /\ SetStore(IF ~n.e /\ n.ep >= res[n.w] /\ res[n.w] > 0 /\ Bug # "activated_no_resume"
+                        THEN Own(St, n.w, FALSE) ELSE St)
             /\ inbox' = ib
             /\ sat' = heard
             /\ act' = <<"Hear", t, "ignored", n.k>>
-            /\ UNCHANGED <<user, eph, paused, db, wr, seen, rloss, flags>>
+            /\ UNCHANGED <<user, eph, paused, res>>
        [] u = n.w ->
             \* onActivated, same user: adopt the ephemeral flag, wipe the
             \* user's caches (shared) or resume its databases, unpause, drain
             \* unless shared
             /\ eph' = [eph EXCEPT ![t] = n.e]
             /\ IF CanDrain(s0, su)
-                 THEN DrainOn(s0, t, su, ib, n.ep, 0)
+                 THEN /\ DrainOn(s0, t, su, ib, n.ep, 0)
+                      /\ res' = IF cookie = None THEN [x \in Users |-> NoEpoch] ELSE res
                  ELSE /\ SetStore(s0)
                       /\ paused' = [paused EXCEPT ![t] = FALSE]
                       /\ inbox' = ib
                       /\ sat' = heard
+                      /\ UNCHANGED res
             /\ act' = <<"Hear", t,
                         CASE CanDrain(s0, su) -> "resumed-" \o DrainCode(su)
                           [] db[u].cache /\ ~s0.db[u].cache -> "resumed-wiped"
@@ -481,7 +499,7 @@ Hear(t) ==
             /\ inbox' = ib
             /\ sat' = heard
             /\ act' = <<"Hear", t, "forgot", n.k>>
-            /\ UNCHANGED <<user, eph, db, wr, seen, rloss, flags>>
+            /\ UNCHANGED <<user, eph, res, db, wr, seen, rloss, flags>>
        [] OTHER ->
             \* onActivated, another user: pause, forget the user and stamp its
             \* databases (a stamp, not a drop: one this tab queued into since
@@ -489,10 +507,11 @@ Hear(t) ==
             /\ paused' = [paused EXCEPT ![t] = TRUE]
             /\ user' = [user EXCEPT ![t] = None]
             /\ eph' = [eph EXCEPT ![t] = FALSE]
-            /\ SetStore(IF Bug = "activated_no_stamp" THEN St ELSE StampUsers(St, {u}))
+            /\ SetStore(IF ~cur \/ Bug = "activated_no_stamp" THEN St ELSE StampUsers(St, {u}))
             /\ inbox' = ib
             /\ sat' = heard
-            /\ act' = <<"Hear", t, Forgot(u, Bug # "activated_no_stamp"), n.k>>
+            /\ act' = <<"Hear", t, Forgot(u, cur /\ Bug # "activated_no_stamp"), n.k>>
+            /\ UNCHANGED res
   /\ UNCHANGED <<now, real, cookie, ended, sw, cnt>>
 
 (* A request leaving tab t on behalf of `owner` under another user's      *)
@@ -508,10 +527,10 @@ Write(t) ==
   /\ sw.pc = "idle" \/ Bug = "sweep_without_lock"
   /\ CASE user[t] = None /\ Bug # "write_without_user" ->
             /\ act' = <<"Write", t, "unauthorized", "">>
-            /\ UNCHANGED <<db, wr, seen, rloss, flags, paused, inbox, sat, cnt>>
+            /\ UNCHANGED <<db, wr, seen, rloss, flags, paused, inbox, sat, res, cnt>>
        [] user[t] # None /\ StoredUser(t) = None /\ paused[t] /\ Bug # "paused_direct_sends" ->
             /\ act' = <<"Write", t, "unauthorized", "">>
-            /\ UNCHANGED <<db, wr, seen, rloss, flags, paused, inbox, sat, cnt>>
+            /\ UNCHANGED <<db, wr, seen, rloss, flags, paused, inbox, sat, res, cnt>>
        [] StoredUser(t) = None /\ cookie = None ->
             /\ LostBy(t)
             /\ act' = <<"Write", t, "direct", "401">>
@@ -519,7 +538,7 @@ Write(t) ==
        [] StoredUser(t) = None ->
             /\ flags' = IF CrossWire(t, user[t]) THEN flags \cup {"xwire"} ELSE flags
             /\ act' = <<"Write", t, "direct", IF cookie = user[t] THEN "ok" ELSE "403">>
-            /\ UNCHANGED <<db, wr, seen, rloss, paused, inbox, sat, cnt>>
+            /\ UNCHANGED <<db, wr, seen, rloss, paused, inbox, sat, res, cnt>>
        [] OTHER ->
             LET u == user[t]
                 i == cnt.writes + 1
@@ -534,7 +553,7 @@ Write(t) ==
             /\ cnt' = [cnt EXCEPT !.writes = @ + 1]
             /\ act' = <<"Write", t, "queued", IF stamps /\ ~(db[u].ex /\ db[u].lost # -1)
                                                 THEN "stamped" ELSE "">>
-            /\ UNCHANGED <<paused, inbox, sat>>
+            /\ UNCHANGED <<paused, inbox, sat, res>>
   /\ UNCHANGED <<now, real, cookie, user, eph, ended, sw>>
 
 (* An online-only (non-read) call: guard refuses it without a user or    *)
@@ -545,7 +564,7 @@ OnlineWrite(t) ==
             /\ UNCHANGED flags
        ELSE /\ flags' = IF CrossWire(t, user[t]) THEN flags \cup {"xwire"} ELSE flags
             /\ act' = <<"OnlineWrite", t, "sent", "">>
-  /\ UNCHANGED <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, ended,
+  /\ UNCHANGED <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended,
                  sw, cnt>>
 
 (* A page read of the user's record: cached through workspaceScope (the   *)
@@ -563,12 +582,13 @@ Read(t) ==
                                  \cup (IF u \in ended /\ Current(t) THEN {"xstore"} ELSE {})
           ELSE UNCHANGED <<db, flags>>
      /\ act' = <<"Read", t, IF stores THEN "cached" ELSE "direct", "">>
-  /\ UNCHANGED <<now, real, cookie, wr, seen, rloss, user, eph, paused, inbox, sat, ended, sw, cnt>>
+  /\ UNCHANGED <<now, real, cookie, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended, sw, cnt>>
 
 (* drainAll on a later pass (tick, a persistence event). *)
 DrainSend(t) ==
   /\ ~paused[t] /\ CanDrain(St, StoredUser(t))
   /\ DrainBy(t, StoredUser(t), inbox, sat[t])
+  /\ res' = IF cookie = None THEN [u \in Users |-> NoEpoch] ELSE res
   /\ act' = <<"DrainSend", t, DrainCode(StoredUser(t)), "">>
   /\ UNCHANGED <<now, real, cookie, user, eph, ended, sw, cnt>>
 
@@ -586,7 +606,7 @@ TabTick(t) ==
   /\ act' = <<"TabTick", t,
               IF \E u \in Users : Stamped(St, u) /\ \E i \in db[u].out : wr[i].at > now
                 THEN "clamped" ELSE "", "">>
-  /\ UNCHANGED <<now, real, cookie, user, eph, paused, inbox, sat, ended, cnt>>
+  /\ UNCHANGED <<now, real, cookie, user, eph, paused, inbox, sat, res, ended, cnt>>
 
 (* sweep_without_lock only: the drop of what the sweep read as expired.  *)
 SweepDrop ==
@@ -594,13 +614,13 @@ SweepDrop ==
   /\ SetStore(ExpireUsers(St, {u \in sw.us : db[u].ex}))
   /\ sw' = [pc |-> "idle", us |-> {}]
   /\ act' = <<"SweepDrop", "sweep", "", "">>
-  /\ UNCHANGED <<now, real, cookie, user, eph, paused, inbox, sat, ended, cnt>>
+  /\ UNCHANGED <<now, real, cookie, user, eph, paused, inbox, sat, res, ended, cnt>>
 
 Tick ==
   /\ real < MaxDay
   /\ now' = now + 1 /\ real' = real + 1
   /\ act' = <<"Tick", "clock", "", "">>
-  /\ UNCHANGED <<cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, ended, sw, flags, cnt>>
+  /\ UNCHANGED <<cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended, sw, flags, cnt>>
 
 (* The device clock is set back to day d. *)
 ClockBack(d) ==
@@ -608,7 +628,7 @@ ClockBack(d) ==
   /\ now' = d
   /\ cnt' = [cnt EXCEPT !.backs = @ + 1]
   /\ act' = <<"ClockBack", "clock", d, "">>
-  /\ UNCHANGED <<real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, ended, sw, flags>>
+  /\ UNCHANGED <<real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended, sw, flags>>
 
 (* Witnesses only, each since the tab's last sign-in: forgot, the tabs a  *)
 (* notice made forget their user; lostOver, those whose own loss came     *)
@@ -662,6 +682,7 @@ TypeOK ==
        inbox[t][j].k \in {"session", "signedOut", "activated"} /\ inbox[t][j].e \in BOOLEAN
        /\ inbox[t][j].ep \in Nat \ {0}
   /\ \A t \in Tabs : sat[t] \in Nat
+  /\ \A u \in Users : res[u] \in Nat
   /\ \A t \in Tabs : user[t] \in Users \cup {None} /\ (eph[t] => user[t] # None)
   /\ \A t \in Tabs : acting[t].on \in BOOLEAN /\ (acting[t].on => acting[t].w \in Users)
 
@@ -775,7 +796,7 @@ StepChecks == <<RetentionEnforced, ResumeReadies, EphemeralWipesOwnCache, SignIn
 Rank(r) == Cardinality({h \in Held : h < r})
 RankedInbox == [t \in Tabs |-> [j \in 1..Len(inbox[t]) |-> [inbox[t][j] EXCEPT !.ep = Rank(@)]]]
 View == <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, RankedInbox,
-          [t \in Tabs |-> Rank(sat[t])], ended, sw, flags, cnt, acting, StepChecks>>
+          [t \in Tabs |-> Rank(sat[t])], [u \in Users |-> Rank(res[u])], ended, sw, flags, cnt, acting, StepChecks>>
 
 -----------------------------------------------------------------------------
 (* Witnesses for the replay (localSession.replay.test.ts): TLC reports the*)
