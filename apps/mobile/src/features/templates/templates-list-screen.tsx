@@ -20,7 +20,6 @@ import {
   Screen,
   Section,
   SegmentedChoice,
-  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import {
@@ -149,7 +148,6 @@ function TemplateListResults(props: {
 export function TemplatesListScreen() {
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
-  const { isWide } = useWindowSizeClass();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
   const remote = useRemote(
@@ -193,7 +191,7 @@ export function TemplatesListScreen() {
   return (
     <Screen
       title={t("templates.list.title")}
-      back={!isWide}
+      back="compact-only"
       onRefresh={remote.reload}
       refreshing={remote.state._tag === "Loading"}
       actions={<IconButton icon={Plus} label={t("templates.list.new")} onPress={openNew} />}

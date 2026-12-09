@@ -394,7 +394,6 @@ export function PriceListContent(props: PriceListContentProps) {
 
   return (
     <View className="gap-4">
-      {props.workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
       {props.editor !== null && isWide ? (
         <SplitRow
           leftSpan={5}
@@ -447,7 +446,6 @@ const priceListEditorProps = (
 
 export function PriceListScreen() {
   const { workspace } = useWorkspace();
-  const { isWide } = useWindowSizeClass();
   const api = useApi();
   const session = useSession();
   const { t } = useI18n();
@@ -467,7 +465,7 @@ export function PriceListScreen() {
   return (
     <Screen
       title={t("priceList.title")}
-      back={!isWide}
+      back="compact-only"
       onRefresh={itemsRemote.reload}
       refreshing={itemsRemote.state._tag === "Loading"}
       actions={

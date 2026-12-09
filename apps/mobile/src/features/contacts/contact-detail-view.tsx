@@ -69,13 +69,12 @@ interface ContactDetailViewProps {
 }
 
 export function ContactDetailView(props: ContactDetailViewProps) {
-  const { t, local } = useI18n();
+  const { local } = useI18n();
   const { contact, workspace } = props;
   const editable = canEditContact(workspace, contact);
 
   return (
     <View className="gap-4">
-      {workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
       {contact.archived && (
         <Banner
           tone="info"

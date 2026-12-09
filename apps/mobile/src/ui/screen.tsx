@@ -1,15 +1,18 @@
 import { router } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { RefreshControl, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
+import { WorkspaceContext } from "../workspace/workspace-context";
 import { IconButton } from "./button";
 import { useKeyboardInset } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
+import { useWindowSizeClass } from "./layout";
 import { useOverlayObstruction } from "./overlay-obstruction";
 import { cn } from "./styles";
+import { Banner } from "./surface";
 import { useTabBarClearance } from "./tab-bar-clearance";
 import { Text } from "./text";
 import { space } from "./tokens";
@@ -18,8 +21,11 @@ const SafeAreaView = withUniwind(RNSafeAreaView);
 
 export interface ScreenProps {
   readonly title?: string;
-  /** Shows a back arrow: `true` uses router.back(), a function overrides it. */
-  readonly back?: boolean | (() => void);
+  /**
+   * Shows a back arrow: `true` uses router.back(), `"compact-only"` hides it beside the wide
+   * workspace nav (for top-level index screens), and a function overrides it.
+   */
+  readonly back?: boolean | "compact-only" | (() => void);
   readonly actions?: ReactNode;
   readonly children: ReactNode;
   /** Pull to refresh; scroll screens only. */
@@ -55,12 +61,14 @@ export function AppBar(props: {
   readonly actions?: ReactNode;
 }) {
   const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
+  const resolvedBack = props.back === "compact-only" ? !isWide : props.back;
   const onBack =
-    props.back === undefined || props.back === false
+    resolvedBack === undefined || resolvedBack === false
       ? undefined
-      : props.back === true
+      : resolvedBack === true
         ? () => (router.canGoBack() ? router.back() : router.replace("/"))
-        : props.back;
+        : resolvedBack;
   return (
     <View className="min-h-16 flex-row items-center bg-surface px-1">
       {onBack !== undefined && (
@@ -100,6 +108,12 @@ const footerBottomPad = (dockTop: number, inset: number) => ({
 });
 
 export function Screen(props: ScreenProps) {
+  const { t } = useI18n();
+  const workspaceCtx = useContext(WorkspaceContext);
+  const closedBanner =
+    workspaceCtx?.workspace.closed === true ? (
+      <Banner tone="warning" text={t("shell.closedWorkspace")} />
+    ) : null;
   const verticalAlign = props.verticalAlign ?? "top";
   const tabBar = useTabBarClearance();
   const inset = useSafeAreaInsets().bottom;
@@ -119,6 +133,7 @@ export function Screen(props: ScreenProps) {
       )}
       <ScreenBody
         {...props}
+        closedBanner={closedBanner}
         verticalAlign={verticalAlign}
         keyboardInset={keyboardInset}
         pad={
@@ -138,6 +153,7 @@ export function Screen(props: ScreenProps) {
 
 function ScreenBody(
   props: ScreenProps & {
+    readonly closedBanner: ReactNode;
     readonly verticalAlign: NonNullable<ScreenProps["verticalAlign"]>;
     readonly keyboardInset: number;
     readonly pad: { readonly paddingBottom: number } | undefined;
@@ -147,6 +163,7 @@ function ScreenBody(
   if (props.scroll === false) {
     return (
       <View className="flex-1" style={props.pad}>
+        {props.closedBanner !== null && <View className="px-4 pt-3">{props.closedBanner}</View>}
         {props.children}
       </View>
     );
@@ -170,6 +187,7 @@ function ScreenBody(
           props.verticalAlign === "fill" && "grow",
         )}
       >
+        {props.closedBanner}
         {props.children}
       </View>
     </KeyboardAwareScrollView>

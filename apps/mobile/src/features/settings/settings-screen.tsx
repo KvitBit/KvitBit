@@ -2,7 +2,7 @@ import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Badge, Banner, EmptyState, Screen, useWindowSizeClass } from "../../ui";
+import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
@@ -81,18 +81,16 @@ const renderSection = (section: SettingsSection) => {
 export function SettingsIndexScreen() {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
-  const { isWide } = useWindowSizeClass();
   const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
 
   return (
     <Screen
       title={t("settings.title")}
-      back={!isWide}
+      back="compact-only"
       actions={
         isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
       }
     >
-      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
       <View className="gap-4">
         <SettingsMenuGroups testIdPrefix="settings-nav" />
       </View>
@@ -132,7 +130,6 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
 
   return (
     <Screen title={t(sectionTitleKey(section))} back>
-      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
       {renderSection(section)}
     </Screen>
   );
