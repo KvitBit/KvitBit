@@ -38,6 +38,6 @@
     "effect": "4.2.0",
     "fuzzysort": "4.0.2",
     "simple-icons": "16.38.1",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.3"
   }
 }
