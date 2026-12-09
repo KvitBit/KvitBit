@@ -8,11 +8,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
-import {
-  isCaptureEphemeral,
-  recordCaptureActivity,
-  registerCapturePurgeHook,
-} from "./capture-session";
+import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
 const DB_NAME = "kvitbit-expense-capture";
@@ -137,10 +133,7 @@ const saveJob = (scope: string, value: string, previous: string) =>
           else store.transaction.abort();
         };
         return latest;
-      }).pipe(
-        Effect.andThen(fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore)),
-        Effect.asVoid,
-      );
+      }).pipe(Effect.asVoid);
 
 const acquireJobLock = <A>(scope: string, work: () => Promise<A>) =>
   navigator.locks === undefined

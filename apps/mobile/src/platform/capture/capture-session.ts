@@ -56,7 +56,8 @@ export const onCaptureSessionActivate = (input: {
   readonly now?: number;
 }): Promise<void> => runMobileEffect(activateEffect(input));
 
-export const onCaptureSessionSignOut = (): Promise<void> => runMobileEffect(signOutEffect);
+export const onCaptureSessionSignOut = (now?: number): Promise<void> =>
+  runMobileEffect(signOutEffect(now));
 
 export const onCaptureSessionLost = (now?: number): Promise<void> =>
   runMobileEffect(sessionLostEffect(now));
@@ -133,9 +134,14 @@ const activateEffect = Effect.fn("CaptureSession.activate")(function* (input: {
   }
 });
 
-const signOutEffect = Effect.gen(function* () {
+const signOutEffect = Effect.fn("CaptureSession.signOut")(function* (now?: number) {
+  const wasEphemeral = ephemeralMode;
   activeUserId = null;
   ephemeralMode = false;
+  if (wasEphemeral) {
+    yield* sessionLostEffect(now);
+    return;
+  }
   sessionLostAt = null;
   yield* clearStamp(LOST_AT_KEY);
   yield* clearStamp(NEWEST_AT_KEY);
@@ -145,10 +151,9 @@ const signOutEffect = Effect.gen(function* () {
 const sessionLostEffect = Effect.fn("CaptureSession.sessionLost")(function* (now?: number) {
   const current = now ?? (yield* Clock.currentTimeMillis);
   const persisted = yield* readStamp(LOST_AT_KEY);
-  if (Option.isSome(persisted)) {
-    yield* sweepRetentionEffect(current);
-    return;
+  if (Option.isNone(persisted)) {
+    sessionLostAt = current;
+    yield* writeStamp(LOST_AT_KEY, current);
   }
-  sessionLostAt = current;
-  yield* writeStamp(LOST_AT_KEY, current);
+  yield* sweepRetentionEffect(current);
 });

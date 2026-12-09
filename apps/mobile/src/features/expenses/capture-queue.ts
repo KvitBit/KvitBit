@@ -16,6 +16,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
+import { recordCaptureActivity } from "../../platform/capture/capture-session";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import type { SavedFile, TransferResult, UploadRequest } from "../../platform/transfer";
 import { fromMobilePromise, requestKeyReplayWindowOpen } from "../../runtime/request-intent";
@@ -514,6 +515,7 @@ const stage = Effect.fn("CaptureQueue.stage")(function* (
       ? [...jobs, job]
       : Arr.map(jobs, (entry) => (entry === draft ? job : entry));
   yield* save(queue, scope, next, jobs);
+  yield* fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore);
   return { job, ...staged };
 });
 
