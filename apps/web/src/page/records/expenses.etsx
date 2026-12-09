@@ -1787,7 +1787,11 @@ const handleExpenseAutosaveConfirmed = (
   return {
     model: {
       ...model,
-      detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail) + 1, data: expense },
+      detail: {
+        _tag: "Loaded",
+        seq: Math.max(model.autosaveFloor, Remote.seqOf(model.detail)) + 1,
+        data: expense,
+      },
       editor: updated,
     },
     commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
@@ -1928,7 +1932,11 @@ const expenseSaveHandlers = (
     SavedExpense: ({ expense }) => ({
       model: {
         ...model,
-        detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail) + 1, data: expense },
+        detail: {
+          _tag: "Loaded",
+          seq: Math.max(model.autosaveFloor, Remote.seqOf(model.detail)) + 1,
+          data: expense,
+        },
         editor: null,
       },
       outMessage: Intent_.navigate(
