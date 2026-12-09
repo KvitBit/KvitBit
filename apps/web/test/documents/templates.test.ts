@@ -168,7 +168,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
     );
     expect(form.html).toContain('value="Měsíční podpora webu"');
     expect(form.html).toContain('value="Podpora"');
-    expect(form.html).toContain("Save template");
+    expect(form.html).not.toContain("Save template");
 
     const resumed = Templates.update(
       loaded.model,

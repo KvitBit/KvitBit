@@ -1723,6 +1723,135 @@ const renderTemplateUseError = (
         />,
       ];
 
+const templateFormMode = (
+  loaded: typeof TemplatesData.Type | undefined,
+  model: Model,
+  isNew: boolean,
+) => {
+  if (isNew) return { hasActiveSchedule: false, autosaves: false };
+  const existingId = model.route._tag === "Template" ? model.route.id : null;
+  const existing =
+    loaded === undefined || existingId === null
+      ? null
+      : Option.getOrNull(Arr.findFirst(loaded.templates, (tpl) => tpl.id === existingId));
+  const hasActiveSchedule = existing?.schedule !== null && existing?.schedule?.paused === false;
+  return { hasActiveSchedule, autosaves: !hasActiveSchedule };
+};
+
+const templateFormFooter = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  t: ReturnType<typeof translator>,
+  busy: boolean,
+  isNew: boolean,
+  hasActiveSchedule: boolean,
+) => (
+  <CardActions
+    start={
+      isNew ? undefined : (
+        <Button
+          label={txt(locale, "archiveTemplate")}
+          onClick={send(Message.OpenedArchiveDialog())}
+          variant="danger"
+        />
+      )
+    }
+  >
+    {(isNew || hasActiveSchedule) && (
+      <Button
+        label={isNew ? t.t("common.action.create") : t.t("common.action.saveChanges")}
+        onClick={send(Message.SubmittedTemplate())}
+        variant="primary"
+        busy={busy}
+      />
+    )}
+  </CardActions>
+);
+
+const templateVatOptions = (
+  t: ReturnType<typeof translator>,
+): ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> => [
+  {
+    value: "standard",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
+  },
+  {
+    value: "reduced",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
+  },
+  {
+    value: "reverse_charge",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
+  },
+  {
+    value: "exempt_intra_eu_goods",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
+  },
+  {
+    value: "outside_scope",
+    label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
+  },
+];
+
+const templateLineRow = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }>,
+  line: Model["lines"][number],
+) => (
+  <div
+    key={line.key}
+    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+  >
+    <TextField
+      id={`tl-desc-${line.key}`}
+      label={txt(locale, "lineDesc")}
+      value={line.description}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "description", value }))}
+    />
+    <TextField
+      id={`tl-qty-${line.key}`}
+      label={txt(locale, "lineQty")}
+      value={line.quantity}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "quantity", value }))}
+      mono={true}
+    />
+    <TextField
+      id={`tl-unit-${line.key}`}
+      label={txt(locale, "lineUnit")}
+      value={line.unit}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "unit", value }))}
+    />
+    <TextField
+      id={`tl-price-${line.key}`}
+      label={txt(locale, "linePrice")}
+      value={line.unitPrice}
+      onInput={(value) => send(Message.UpdatedLine({ key: line.key, field: "unitPrice", value }))}
+      mono={true}
+    />
+    <SelectField
+      id={`tl-vat-${line.key}`}
+      label={txt(locale, "lineVat")}
+      value={line.vat}
+      onChange={(value) =>
+        Arr.some(vatOptions, (option) => option.value === value)
+          ? send(Message.UpdatedLine({ key: line.key, field: "vat", value }))
+          : undefined
+      }
+      options={vatOptions}
+    />
+    <div class="flex items-center gap-1 pt-5.5">
+      <Button
+        label="×"
+        ariaLabel={txt(locale, "removeLine")}
+        onClick={send(Message.RemovedLine({ key: line.key }))}
+        variant="ghost"
+        small={true}
+      />
+    </div>
+  </div>
+);
+
 const renderTemplateForm = (
   send: Send<Message>,
   locale: PageContext["locale"],
@@ -1731,31 +1860,14 @@ const renderTemplateForm = (
   isNew: boolean,
 ) => {
   const t = translator(locale);
-  const vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> = [
-    {
-      value: "standard",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
-    },
-    {
-      value: "reduced",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
-    },
-    {
-      value: "reverse_charge",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
-    },
-    {
-      value: "exempt_intra_eu_goods",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
-    },
-    {
-      value: "outside_scope",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
-    },
-  ];
+  const { hasActiveSchedule, autosaves } = templateFormMode(loaded, model, isNew);
+  const vatOptions = templateVatOptions(t);
   return (
     <Card>
-      <div class={ui.stack}>
+      <div
+        class={ui.stack}
+        use={(el) => (autosaves ? el.on("focusout", send(Message.SubmittedTemplate())) : el)}
+      >
         {[
           <div class={ui.formGrid}>
             <TextField
@@ -1864,91 +1976,14 @@ const renderTemplateForm = (
               />,
             ]}
           />,
-          ...Arr.map(model.lines, (line) => (
-            <div
-              key={line.key}
-              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
-            >
-              <TextField
-                id={`tl-desc-${line.key}`}
-                label={txt(locale, "lineDesc")}
-                value={line.description}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "description", value }))
-                }
-              />
-              <TextField
-                id={`tl-qty-${line.key}`}
-                label={txt(locale, "lineQty")}
-                value={line.quantity}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "quantity", value }))
-                }
-                mono={true}
-              />
-              <TextField
-                id={`tl-unit-${line.key}`}
-                label={txt(locale, "lineUnit")}
-                value={line.unit}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "unit", value }))
-                }
-              />
-              <TextField
-                id={`tl-price-${line.key}`}
-                label={txt(locale, "linePrice")}
-                value={line.unitPrice}
-                onInput={(value) =>
-                  send(Message.UpdatedLine({ key: line.key, field: "unitPrice", value }))
-                }
-                mono={true}
-              />
-              <SelectField
-                id={`tl-vat-${line.key}`}
-                label={txt(locale, "lineVat")}
-                value={line.vat}
-                onChange={(value) =>
-                  Arr.some(vatOptions, (option) => option.value === value)
-                    ? send(Message.UpdatedLine({ key: line.key, field: "vat", value }))
-                    : undefined
-                }
-                options={vatOptions}
-              />
-              <div class="flex items-center gap-1 pt-5.5">
-                <Button
-                  label="×"
-                  ariaLabel={txt(locale, "removeLine")}
-                  onClick={send(Message.RemovedLine({ key: line.key }))}
-                  variant="ghost"
-                  small={true}
-                />
-              </div>
-            </div>
-          )),
+          ...Arr.map(model.lines, (line) => templateLineRow(send, locale, vatOptions, line)),
           <TextArea
             id="tpl-note"
             label={txt(locale, "noteLabel")}
             value={model.note}
             onInput={(value) => send(Message.ChangedNote({ value }))}
           />,
-          <CardActions
-            start={
-              isNew ? undefined : (
-                <Button
-                  label={txt(locale, "archiveTemplate")}
-                  onClick={send(Message.OpenedArchiveDialog())}
-                  variant="danger"
-                />
-              )
-            }
-          >
-            <Button
-              label={txt(locale, "saveTemplate")}
-              onClick={send(Message.SubmittedTemplate())}
-              variant="primary"
-              busy={model.busy}
-            />
-          </CardActions>,
+          templateFormFooter(send, locale, t, model.busy, isNew, hasActiveSchedule),
         ]}
       </div>
     </Card>
@@ -1984,7 +2019,7 @@ const renderScheduleTab = (
           }
         />
       )}
-      <div class={ui.stack}>
+      <div class={ui.stack} use={(el) => el.on("focusout", send(Message.SubmittedSchedule()))}>
         <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
           <TextField
             id="sched-count"
@@ -2073,12 +2108,7 @@ const renderScheduleTab = (
             ) : undefined
           }
         >
-          <Button
-            label={txt(locale, "saveSchedule")}
-            onClick={send(Message.SubmittedSchedule())}
-            variant="primary"
-            busy={model.busy}
-          />
+          {null}
         </CardActions>
       </div>
     </Card>

@@ -14,7 +14,6 @@ import { MailpitClient, type MailpitMessageDetail } from "../helpers/mailpit";
 import { normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
-const saveSettingsLabel = /^(Save changes|Uložit změny)$/;
 const removeOffsetLabel = /^Remove \+\d+$/;
 const daysOverduePattern = /(\d+) days overdue/;
 const fiveThousandPattern = /5,000\.00/;
@@ -52,7 +51,11 @@ const saveSettings = async (page: Page, workspaceId: string) => {
         new URL(response.url()).pathname === `/api/v1/workspaces/${workspaceId}/settings` &&
         response.request().method() === "PATCH",
     ),
-    page.getByRole("button", { name: saveSettingsLabel }).click(),
+    page
+      .locator("#main input, #main textarea, #main button")
+      .first()
+      .focus()
+      .then(() => page.locator("#main input, #main textarea, #main button").first().blur()),
   ]);
   expect(saved.ok(), await saved.text()).toBe(true);
 };

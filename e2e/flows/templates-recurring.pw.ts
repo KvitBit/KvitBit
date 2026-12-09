@@ -194,9 +194,10 @@ const editContactEmail = async (
 };
 
 const saveContactEditor = async (page: Page) => {
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.waitForURL((url) => url.searchParams.get("mode") !== "edit");
-  await expect(page.locator("#contact-email-0")).toBeHidden();
+  await page.locator("#contact-email-0").blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 const setContactEmail = async (
@@ -217,7 +218,7 @@ const fillSchedule = async (page: Page, startOn: string) => {
 };
 
 const clickSaveSchedule = async (page: Page) => {
-  await page.getByRole("button", { name: "Save schedule", exact: true }).click();
+  await page.locator("#sched-autosend").blur();
 };
 
 const submitSchedule = async (page: Page, startOn: string) => {
@@ -269,7 +270,7 @@ const createTemplateInUi = async (
   await page.locator('[id^="tl-price-"]').first().fill("3000.00");
   await selectUiOption(page.locator('[id^="tl-vat-"]').first(), "standard");
   await page.locator("#tpl-note").fill(template.note);
-  await page.getByRole("button", { name: "Save template", exact: true }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   const pattern = new RegExp(`^${templatesPath(ws)}/(?!new$)([^/]+)$`);
   // Creating navigates to the new template without a toast (templates.etsx onMutationSucceeded).
   await page.waitForURL((url) => pattern.test(url.pathname));

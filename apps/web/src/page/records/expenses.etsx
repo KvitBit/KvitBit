@@ -23,6 +23,7 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
+import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -32,6 +33,14 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { cachedGet, cachedList, Failure, request } from "../../app/api";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -503,6 +512,7 @@ const ExpenseEditorDraft = Schema.Struct({
   idempotencyKey: Schema.String,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  autosave: AutosaveModel,
 });
 type ExpenseEditorDraft = typeof ExpenseEditorDraft.Type;
 
@@ -610,6 +620,12 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedEditor: {},
   SavedExpense: { expense: ExpenseViewRecord },
   FailedSave: { failure: Failure },
+  AutosaveDue: { seq: Schema.Int },
+  BlurredEditor: {},
+  AutosaveConfirmed: { seq: Schema.Int, expense: ExpenseViewRecord },
+  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryAutosave: {},
+  ClickedReloadAutosave: {},
 
   SelectedAttachment: { id: Schema.String },
   ChangedZoom: { delta: Schema.Int },
@@ -984,6 +1000,85 @@ const removePaymentCommand = (
 
 // --- Editor builders -----------------------------------------------------------------------------
 
+const autosaveExpenseCommand = (
+  workspaceId: string,
+  ed: ExpenseEditorDraft,
+  seq: number,
+): PageCommand<Message> => {
+  const payload = buildExpensePayload(ed);
+  return apiCommand(
+    Message,
+    "ExpensesAutosave",
+    request(
+      (client) =>
+        ed.id === null
+          ? client.expenses.record({
+              params: { workspaceId: WorkspaceId.make(workspaceId) },
+              headers: { "idempotency-key": ed.idempotencyKey },
+              payload: ExpenseInput.make(payload),
+            })
+          : client.expenses.edit({
+              params: {
+                workspaceId: WorkspaceId.make(workspaceId),
+                expenseId: ExpenseId.make(ed.id),
+              },
+              headers: { "if-match": `"${ed.revision ?? 1}"` },
+              payload: ExpensePatch.make(payload),
+            }),
+      (raw): Message => Message.AutosaveConfirmed({ seq, expense: normalizeExpenseView(raw) }),
+      (failure): Message => Message.AutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+    ),
+  );
+};
+
+const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
+  if (ed.status === "complete") {
+    if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") return false;
+    const preview = computeExpensePreview(ed);
+    if (preview.difference !== null && Math.abs(preview.difference) > 0.001) return false;
+    return true;
+  }
+  return (
+    ed.id !== null ||
+    Str.trim(ed.supplierName) !== "" ||
+    Str.trim(ed.supplierIco) !== "" ||
+    Str.trim(ed.total) !== "" ||
+    Str.trim(ed.note) !== ""
+  );
+};
+
+const expenseGate = (ed: ExpenseEditorDraft) =>
+  autosaveGate({
+    valid: expenseValidForAutosave(ed),
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const expenseAutosaveRun = (wsId: string, ed: ExpenseEditorDraft) => ({
+  timer: "ExpensesAutosaveDebounce",
+  due: (seq: number): Message => Message.AutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => autosaveExpenseCommand(wsId, ed, seq),
+});
+
+const scheduleExpenseEdit = (
+  result: PageReturn<Model, Message>,
+  wsId: string | undefined,
+  input: AutosaveInput,
+): PageReturn<Model, Message> => {
+  const ed = result.model.editor;
+  if (ed === null || wsId === undefined) return result;
+  const step = Autosave.edit(ed.autosave, input);
+  const updated: ExpenseEditorDraft = { ...ed, autosave: step.state };
+  return {
+    ...result,
+    model: { ...result.model, editor: updated },
+    commands: [
+      ...(result.commands ?? []),
+      ...autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+    ],
+  };
+};
+
 const emptyEditor = (): ExpenseEditorDraft => {
   const today = todayIso();
   return {
@@ -1017,6 +1112,7 @@ const emptyEditor = (): ExpenseEditorDraft => {
     idempotencyKey: newIdempotencyKey("exp"),
     saving: false,
     error: null,
+    autosave: Autosave.init(),
   };
 };
 
@@ -1072,6 +1168,7 @@ const editorFromExpense = (e: ExpenseViewRecord): ExpenseEditorDraft => {
     idempotencyKey: newIdempotencyKey("exp"),
     saving: false,
     error: null,
+    autosave: Autosave.init(),
   };
 };
 
@@ -1450,26 +1547,35 @@ const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
         error: null,
         aresError: null,
       };
-      return updateExpenseEditorFx(model, nextEd, wsId, field, value);
+      const fxResult = updateExpenseEditorFx(model, nextEd, wsId, field, value);
+      return scheduleExpenseEdit(fxResult, wsId, field === "currency" ? "discrete" : "text");
     },
 
     ChangedExpenseStatus: ({ status }) => {
       if (model.editor === null) return { model };
-      return { model: { ...model, editor: { ...model.editor, status, error: null } } };
+      return scheduleExpenseEdit(
+        { model: { ...model, editor: { ...model.editor, status, error: null } } },
+        wsId,
+        "discrete",
+      );
     },
 
     ChangedDeductibilityMode: ({ mode }) => {
       if (model.editor === null) return { model };
-      return {
-        model: {
-          ...model,
-          editor: {
-            ...model.editor,
-            deductibilityMode: mode,
-            deductibilityPercent: mode === "full" ? "100" : mode === "none" ? "0" : "50",
+      return scheduleExpenseEdit(
+        {
+          model: {
+            ...model,
+            editor: {
+              ...model.editor,
+              deductibilityMode: mode,
+              deductibilityPercent: mode === "full" ? "100" : mode === "none" ? "0" : "50",
+            },
           },
         },
-      };
+        wsId,
+        "discrete",
+      );
     },
 
     AddedVatRow: () => {
@@ -1590,6 +1696,84 @@ const expenseLookupHandlers = (
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const expenseAutosaveHandlers = (model: Model, wsId: string | undefined) =>
+  ({
+    AutosaveDue: ({ seq }) => {
+      const ed = model.editor;
+      if (ed === null || wsId === undefined) return { model };
+      const step = Autosave.due(ed.autosave, seq, expenseGate(ed));
+      const updated: ExpenseEditorDraft = { ...ed, autosave: step.state };
+      return {
+        model: { ...model, editor: updated },
+        commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+      };
+    },
+
+    BlurredEditor: () => {
+      const ed = model.editor;
+      if (ed === null || wsId === undefined) return { model };
+      const step = Autosave.flush(ed.autosave, expenseGate(ed));
+      const updated: ExpenseEditorDraft = { ...ed, autosave: step.state };
+      return {
+        model: { ...model, editor: updated },
+        commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+      };
+    },
+
+    AutosaveConfirmed: ({ seq, expense }) => {
+      const ed = model.editor;
+      if (ed === null || wsId === undefined) return { model };
+      const withId: ExpenseEditorDraft = { ...ed, id: expense.id, revision: expense.revision };
+      const step = Autosave.settle(
+        withId.autosave,
+        seq,
+        { _tag: "Confirmed" },
+        expenseGate(withId),
+      );
+      const updated: ExpenseEditorDraft = { ...withId, autosave: step.state };
+      return {
+        model: {
+          ...model,
+          detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail) + 1, data: expense },
+          editor: updated,
+        },
+        commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+      };
+    },
+
+    AutosaveSettled: ({ seq, outcome }) => {
+      const ed = model.editor;
+      if (ed === null || wsId === undefined) return { model };
+      const step = Autosave.settle(ed.autosave, seq, outcome, expenseGate(ed));
+      const updated: ExpenseEditorDraft = { ...ed, autosave: step.state };
+      return {
+        model: { ...model, editor: updated },
+        commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+      };
+    },
+
+    ClickedRetryAutosave: () => {
+      const ed = model.editor;
+      if (ed === null || wsId === undefined) return { model };
+      const step = Autosave.retry(ed.autosave, expenseGate(ed));
+      const updated: ExpenseEditorDraft = { ...ed, autosave: step.state };
+      return {
+        model: { ...model, editor: updated },
+        commands: autosaveCommands(step.directive, expenseAutosaveRun(wsId, updated)),
+      };
+    },
+
+    ClickedReloadAutosave: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      const nextDetail = Remote.load(model.detail);
+      return {
+        model: { ...model, detail: nextDetail },
+        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
 const expenseSaveHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1659,6 +1843,8 @@ const expenseSaveHandlers = (
         model: { ...model, editor: { ...model.editor, saving: false, error: msg } },
       };
     },
+
+    ...expenseAutosaveHandlers(model, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
 const expenseAttachmentHandlers = (
@@ -2820,12 +3006,7 @@ const viewExpenseEditorActions = (
       />
     }
   >
-    <Button
-      label={tr.t("common.action.save")}
-      variant={"primary"}
-      type={"submit"}
-      busy={ed.saving}
-    />
+    {View.text("")}
   </CardActions>
 );
 
@@ -2840,10 +3021,6 @@ const viewExpenseEditor = (
   ed: ExpenseEditorDraft,
 ): Markup => {
   const preview = computeExpensePreview(ed);
-  const cancelHref =
-    route.id === "new"
-      ? href({ _tag: "Expenses", ws: route.ws, query: {} })
-      : href({ _tag: "Expense", ws: route.ws, id: route.id, mode: "view" });
 
   return (
     <Page>
@@ -2864,12 +3041,11 @@ const viewExpenseEditor = (
           />
         }
         actions={[
-          <LinkButton label={tr.t("common.action.cancel")} href={cancelHref} />,
-          <Button
-            label={tr.t("common.action.save")}
-            variant={"primary"}
-            busy={ed.saving}
-            onClick={send(Message.SubmittedEditor())}
+          <AutosaveStatus
+            locale={ctx.locale}
+            state={ed.autosave}
+            onRetry={send(Message.ClickedRetryAutosave())}
+            onReload={send(Message.ClickedReloadAutosave())}
           />,
         ]}
       />
@@ -2883,7 +3059,9 @@ const viewExpenseEditor = (
         <form
           class={ui.stack}
           use={(element) =>
-            element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
+            element
+              .on("submit", send(Message.BlurredEditor()), { preventDefault: true })
+              .on("focusout", send(Message.BlurredEditor()))
           }
         >
           {ed.error !== null && <Banner text={ed.error} tone={"error"} />}

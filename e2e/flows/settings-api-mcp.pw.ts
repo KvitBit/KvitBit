@@ -207,14 +207,18 @@ const editIssuingEntity = async ({ page, ws }: Session) => {
   await inSequence(Object.entries(entityEdits), ([field, value]) =>
     page.locator(`#kb-entity-${field}`).fill(value),
   );
-  const saved = await clickForResponse(
-    page,
-    page.getByRole("button", { name: "Save changes" }),
-    "PATCH",
-    `/api/v1/workspaces/${ws.id}/issuing-entity`,
-  );
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/issuing-entity` &&
+        response.request().method() === "PATCH",
+    ),
+    page.locator("#kb-entity-web").blur(),
+  ]);
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
-  await expectToast(page, changesSaved);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await Promise.all(
@@ -421,16 +425,22 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
 
 const pickTemplateAndFooter = async ({ page, ws }: Session, footer: string) => {
   await openSettings(page, ws, "branding");
-  // The first branding read resets the template and footer and enables Save in one update.
-  const save = page.getByRole("button", { name: "Save changes" });
-  await expect(save).toBeEnabled();
   const modern = page.locator('[data-template-option="modern_minimal"]');
   await modern.click();
   await expect(modern).toHaveAttribute("aria-pressed", "true");
   await page.locator("#kb-branding-footer").fill(footer);
-  const saved = await clickForResponse(page, save, "PATCH", `/api/v1/workspaces/${ws.id}/branding`);
+  const [saved] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/branding` &&
+        response.request().method() === "PATCH",
+    ),
+    page.locator("#kb-branding-footer").blur(),
+  ]);
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
-  await expectToast(page, changesSaved);
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 const uploadImage = async ({ page, ws }: Session, kind: "logo" | "stamp", toast: string) => {

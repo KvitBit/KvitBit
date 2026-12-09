@@ -5,10 +5,13 @@ import {
   TaxOfficeCode,
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import type { AutosaveModel } from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { type Translator, textOf, translator } from "../../app/i18n";
 import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
@@ -495,16 +498,23 @@ const viewYear = (v: View, today: string): Markup => {
 
 // --- Section ------------------------------------------------------------------------------------
 
-const saveButton = (v: View, testId: string): Markup => (
-  <Button
-    label={v.t.t("common.action.saveChanges")}
-    variant="primary"
-    busy={v.state.saving}
-    disabled={v.disabled}
-    testId={testId}
-    onClick={v.act(TaxProfileMessage.Save())}
-  />
-);
+const taxProfileAutosave = (v: View): AutosaveModel => {
+  const base = Autosave.init<NonNullable<View["state"]["failure"]>>("blurOnly");
+  if (v.state.saving) return { ...base, status: { _tag: "Saving", seq: 1, trailing: "None" } };
+  if (v.state.failure !== null) {
+    return {
+      ...base,
+      status: v.state.failure.staleRevision
+        ? { _tag: "Stale" }
+        : { _tag: "Failed", error: v.state.failure },
+    };
+  }
+  if (v.state.showErrors && v.hints.size > 0) {
+    return { ...base, status: { _tag: "ValidationError", hint: null } };
+  }
+  if (v.state.saved) return { ...base, status: { _tag: "Saved" } };
+  return base;
+};
 
 const statusBanners = (v: View): ReadonlyArray<Markup> => {
   const { t, state } = v;
@@ -533,13 +543,27 @@ const statusBanners = (v: View): ReadonlyArray<Markup> => {
   ];
 };
 
-const header = (v: View, editable: boolean, body: ReadonlyArray<Markup>): Markup => (
+const header = (
+  v: View,
+  ctx: PageContext,
+  editable: boolean,
+  body: ReadonlyArray<Markup>,
+): Markup => (
   <Card data-testid="tax-profile-panel">
     <CardTitle
       title={v.t.t("settings.taxProfile.title")}
       actions={[
         <Badge label={v.t.t("settings.taxProfile.optional")} tone="outline" />,
-        ...(editable ? [saveButton(v, "tax-profile-save")] : []),
+        ...(editable
+          ? [
+              <AutosaveStatus
+                locale={ctx.locale}
+                state={taxProfileAutosave(v)}
+                onRetry={v.act(TaxProfileMessage.Save())}
+                onReload={v.act(TaxProfileMessage.Reload())}
+              />,
+            ]
+          : []),
       ]}
     />
     <p class={ui.muted}>{v.t.t("settings.taxProfile.intro")}</p>
@@ -548,19 +572,16 @@ const header = (v: View, editable: boolean, body: ReadonlyArray<Markup>): Markup
 );
 
 const viewLoaded = (v: View, ctx: PageContext, editable: boolean): ReadonlyArray<Markup> => [
-  header(v, editable, statusBanners(v)),
+  header(v, ctx, editable, statusBanners(v)),
   viewTaxpayer(v),
   viewFamily(v),
   viewYear(v, ctx.today),
-  ...(editable
-    ? [<div class="flex justify-end">{saveButton(v, "tax-profile-save-bottom")}</div>]
-    : []),
 ];
 
-const viewWithoutData = (v: View, editable: boolean): Markup => {
+const viewWithoutData = (v: View, ctx: PageContext, editable: boolean): Markup => {
   const remote = v.state.remote;
   if (remote._tag === "Failed") {
-    return header(v, false, [
+    return header(v, ctx, false, [
       <Banner
         tone="error"
         text={textOf(v.t, remote.failure.text)}
@@ -573,7 +594,7 @@ const viewWithoutData = (v: View, editable: boolean): Markup => {
       />,
     ]);
   }
-  return header(v, editable, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
+  return header(v, ctx, editable, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
 };
 
 export const viewTaxProfile: {
@@ -595,10 +616,17 @@ export const viewTaxProfile: {
     ),
   };
   if (!canManageWorkspaceSettings(ctx)) {
-    return header(v, false, [<p>{t.t("settings.taxProfile.managersOnly")}</p>]);
+    return header(v, ctx, false, [<p>{t.t("settings.taxProfile.managersOnly")}</p>]);
   }
   if (Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)) {
-    return viewWithoutData(v, editable);
+    return viewWithoutData(v, ctx, editable);
   }
-  return <div class={ui.stack}>{viewLoaded(v, ctx, editable)}</div>;
+  return (
+    <div
+      class={ui.stack}
+      use={(el) => (editable ? el.on("focusout", v.act(TaxProfileMessage.Save())) : el)}
+    >
+      {viewLoaded(v, ctx, editable)}
+    </div>
+  );
 });

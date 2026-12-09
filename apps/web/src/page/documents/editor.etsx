@@ -2831,16 +2831,6 @@ const renderDraftActions = (
     writesWait(model) ||
     (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
   return [
-    ...(canWriteDraft(model, "save_draft", ws)
-      ? [
-          <Button
-            label={txt(locale, "saveDraft")}
-            onClick={send(Message.ClickedSaveDraft())}
-            busy={activeWrite && model.draftWrite?.intent === "save_draft"}
-            disabled={blockedFor("save_draft")}
-          />,
-        ]
-      : []),
     ...(canWriteDraft(model, "issue", ws)
       ? [
           <Button

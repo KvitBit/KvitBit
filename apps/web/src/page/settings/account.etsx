@@ -25,6 +25,7 @@ import {
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import { LocalStore } from "@kvitbit/ui-port/local";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -33,7 +34,16 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown, queuedWrite, request } from "../../app/api";
-import { apiCommand as cmd } from "../../app/commands";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+  autosaveHandlers,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
+import { apiCommand as cmd, type PageCommand } from "../../app/commands";
 import {
   loadOAuthSignIn,
   OAuthCallbackError,
@@ -111,6 +121,7 @@ const ProfileForm = Schema.Struct({
   savingProfile: Schema.Boolean,
   savingEmail: Schema.Boolean,
   emailSentTo: Schema.NullOr(Schema.String),
+  autosave: AutosaveModel,
 });
 
 const AppearanceState = Schema.Struct({
@@ -118,6 +129,7 @@ const AppearanceState = Schema.Struct({
   seedError: Schema.NullOr(Schema.String),
   saving: Schema.Boolean,
   dirty: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const LinkedOAuthAccount = Schema.Struct({
@@ -222,6 +234,15 @@ export const Message = UiSchema.TaggedEnum({
     seq: Schema.Int,
     pending: PendingEdit.pipe(Schema.Array, Schema.NullOr),
   },
+  AppearanceAutosaveDue: { seq: Schema.Int },
+  AppearanceAutosaveConfirmed: { seq: Schema.Int, data: AccountPreferences },
+  AppearanceAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryAppearanceAutosave: {},
+  ClickedReloadAppearanceAutosave: {},
+  ProfileAutosaveDue: { seq: Schema.Int },
+  BlurredProfileName: {},
+  ProfileAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryProfileAutosave: {},
   // Notifications
   GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
   FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
@@ -456,6 +477,48 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
+
+const cmdAutosavePreferences = (
+  prefs: Prefs,
+  revision: number,
+  seq: number,
+): PageCommand<Message> => {
+  const payload: AccountPreferencesPatch = {
+    locale: prefs.locale,
+    theme: {
+      mode: prefs.mode,
+      style: prefs.style,
+      contrast: prefs.contrast,
+      dynamicColor: false,
+      source: toThemeSource(prefs.theme),
+    },
+  };
+  return cmd(
+    Message,
+    "Account.AutosavePreferences",
+    queuedWrite(
+      "account.updatePreferences",
+      { expectedRevision: revision, payload },
+      autosaveHandlers({
+        confirmed: (data): Message => Message.AppearanceAutosaveConfirmed({ seq, data }),
+        settled: (outcome): Message => Message.AppearanceAutosaveSettled({ seq, outcome }),
+      }),
+    ),
+  );
+};
+
+const cmdAutosaveProfile = (name: string, seq: number): PageCommand<Message> =>
+  cmd(
+    Message,
+    "Account.AutosaveProfile",
+    authFetch(
+      "/update-user",
+      { method: "POST", body: { name } },
+      (): Message => Message.ProfileAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } }),
+      (failure): Message =>
+        Message.ProfileAutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+    ),
+  );
 
 const PREFERENCES = "account.updatePreferences";
 
@@ -785,12 +848,14 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       savingProfile: false,
       savingEmail: false,
       emailSentTo: null,
+      autosave: Autosave.init(),
     },
     appearance: {
       seedInput,
       seedError: null,
       saving: false,
       dirty: false,
+      autosave: Autosave.init(),
     },
     security: {
       passkeys: Remote.idle,
@@ -922,6 +987,84 @@ const reloadStalePreferences = (model: Model, failure: Failure): PageReturn<Mode
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+const appearanceAutosaveHandlers = (model: Model, ctx: PageContext) =>
+  ({
+    AppearanceAutosaveDue: ({ seq }) => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      const step = Autosave.due(
+        model.appearance.autosave,
+        seq,
+        appearanceGate(model, model.pending),
+      );
+      return {
+        model: { ...model, appearance: { ...model.appearance, autosave: step.state } },
+        commands: autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    AppearanceAutosaveConfirmed: ({ seq, data }) => {
+      const step = Autosave.settle(
+        model.appearance.autosave,
+        seq,
+        { _tag: "Confirmed" },
+        appearanceGate(model, model.pending),
+      );
+      const nextModel: Model = {
+        ...model,
+        preferences: { _tag: "Loaded", seq: Remote.seqOf(model.preferences) + 1, data },
+        appearance: { ...model.appearance, saving: false, dirty: false, autosave: step.state },
+      };
+      return {
+        model: nextModel,
+        commands: [
+          ...autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, data.revision)),
+        ],
+      };
+    },
+    AppearanceAutosaveSettled: ({ seq, outcome }) => {
+      const revision = confirmedRevision(model);
+      const step = Autosave.settle(
+        model.appearance.autosave,
+        seq,
+        outcome,
+        appearanceGate(model, model.pending),
+      );
+      return {
+        model: {
+          ...model,
+          appearance: { ...model.appearance, saving: false, autosave: step.state },
+        },
+        commands:
+          revision === undefined
+            ? []
+            : autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ClickedRetryAppearanceAutosave: () => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      const step = Autosave.retry(model.appearance.autosave, appearanceGate(model, model.pending));
+      return {
+        model: { ...model, appearance: { ...model.appearance, autosave: step.state } },
+        commands: autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ClickedReloadAppearanceAutosave: () => {
+      const preferences = Remote.load(model.preferences);
+      return {
+        model: {
+          ...model,
+          preferences,
+          appearance: {
+            ...model.appearance,
+            autosave: Autosave.reloaded(model.appearance.autosave),
+          },
+        },
+        commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
 const preferencesHandlers = (model: Model, ctx: PageContext) =>
   ({
     GotPreferences: ({ seq, data }) => ({
@@ -975,8 +1118,27 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
         { ...model, appearance: { ...model.appearance, saving: false }, actionFailure: failure },
         failure,
       ),
-    GotPendingPreferences: ({ seq, pending }) =>
-      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
+    GotPendingPreferences: ({ seq, pending }) => {
+      if (seq !== model.pendingSeq || pending === null) return { model };
+      const revision = confirmedRevision(model);
+      const step = Autosave.pendingChanged(
+        model.appearance.autosave,
+        appearanceGate(model, pending),
+      );
+      const nextModel: Model = {
+        ...model,
+        pending,
+        appearance: { ...model.appearance, autosave: step.state },
+      };
+      return {
+        model: nextModel,
+        commands:
+          revision === undefined
+            ? []
+            : autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ...appearanceAutosaveHandlers(model, ctx),
   }) satisfies Partial<UpdateHandlers>;
 
 /** Replaces loaded preferences in place; a toggle before the first load does nothing. */
@@ -1162,9 +1324,47 @@ const enrollHandlers = (model: Model) =>
 
 const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) =>
   ({
-    ChangedName: ({ value }) => ({
-      model: { ...model, profile: { ...model.profile, name: value } },
-    }),
+    ChangedName: ({ value }) => {
+      const step = Autosave.edit(model.profile.autosave, "text");
+      return {
+        model: { ...model, profile: { ...model.profile, name: value, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(value)),
+      };
+    },
+    ProfileAutosaveDue: ({ seq }) => {
+      const step = Autosave.due(model.profile.autosave, seq, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
+    BlurredProfileName: () => {
+      const step = Autosave.flush(model.profile.autosave, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
+    ProfileAutosaveSettled: ({ seq, outcome }) => {
+      const step = Autosave.settle(
+        model.profile.autosave,
+        seq,
+        outcome,
+        profileGate(model.profile.name),
+      );
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+        outMessage: outcome._tag === "Confirmed" ? Intent_.reloadSession() : undefined,
+      };
+    },
+    ClickedRetryProfileAutosave: () => {
+      const step = Autosave.retry(model.profile.autosave, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
     ChangedLocale: ({ locale }) => {
       // The language applies at once and has no Save of its own, so while an earlier edit waits
       // it is refused before applying; the re-read lets a retry go through once that edit synced.
@@ -1221,21 +1421,60 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const appearanceGate = (model: Model, pending: ReadonlyArray<PendingEdit>) =>
+  autosaveGate({
+    valid: confirmedRevision(model) !== undefined,
+    pending,
+    target: { _tag: "Kinds", kinds: [PREFERENCES] },
+  });
+
+const appearanceAutosaveRun = (prefs: Prefs, revision: number) => ({
+  timer: "AccountAppearanceAutosaveDebounce",
+  due: (seq: number): Message => Message.AppearanceAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => cmdAutosavePreferences(prefs, revision, seq),
+});
+
+const profileGate = (name: string) =>
+  autosaveGate({
+    valid: Str.trim(name) !== "",
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const profileAutosaveRun = (name: string) => ({
+  timer: "AccountProfileAutosaveDebounce",
+  due: (seq: number): Message => Message.ProfileAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => cmdAutosaveProfile(Str.trim(name), seq),
+});
+
+const editAppearance = (
+  model: Model,
+  nextPrefs: Prefs,
+  patch: Partial<Model["appearance"]> = {},
+): PageReturn<Model, Message> => {
+  const revision = confirmedRevision(model);
+  const step = Autosave.edit(model.appearance.autosave, "discrete");
+  return {
+    model: {
+      ...model,
+      appearance: { ...model.appearance, ...patch, dirty: true, autosave: step.state },
+    },
+    commands:
+      revision === undefined
+        ? []
+        : autosaveCommands(step.directive, appearanceAutosaveRun(nextPrefs, revision)),
+    outMessage: Intent_.setPrefs(nextPrefs),
+  };
+};
+
 const appearanceHandlers = (model: Model, ctx: PageContext) =>
   ({
-    SelectedPreset: ({ preset }) => {
-      const nextPrefs: Prefs = {
-        ...ctx.prefs,
-        theme: { _tag: "Preset", id: preset },
-      };
-      return {
-        model: {
-          ...model,
-          appearance: { ...model.appearance, seedError: null, dirty: true },
-        },
-        outMessage: Intent_.setPrefs(nextPrefs),
-      };
-    },
+    SelectedPreset: ({ preset }) =>
+      editAppearance(
+        model,
+        { ...ctx.prefs, theme: { _tag: "Preset", id: preset } },
+        { seedError: null },
+      ),
     ChangedSeedInput: ({ value }) => ({
       model: {
         ...model,
@@ -1258,35 +1497,15 @@ const appearanceHandlers = (model: Model, ctx: PageContext) =>
           },
         };
       }
-      const nextPrefs: Prefs = {
-        ...ctx.prefs,
-        theme: { _tag: "Seed", hex: normalized },
-      };
-      return {
-        model: {
-          ...model,
-          appearance: {
-            ...model.appearance,
-            seedInput: normalized,
-            seedError: null,
-            dirty: true,
-          },
-        },
-        outMessage: Intent_.setPrefs(nextPrefs),
-      };
+      return editAppearance(
+        model,
+        { ...ctx.prefs, theme: { _tag: "Seed", hex: normalized } },
+        { seedInput: normalized, seedError: null },
+      );
     },
-    SelectedStyle: ({ style }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, style }),
-    }),
-    SelectedMode: ({ mode }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, mode }),
-    }),
-    SelectedContrast: ({ contrast }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, contrast }),
-    }),
+    SelectedStyle: ({ style }) => editAppearance(model, { ...ctx.prefs, style }),
+    SelectedMode: ({ mode }) => editAppearance(model, { ...ctx.prefs, mode }),
+    SelectedContrast: ({ contrast }) => editAppearance(model, { ...ctx.prefs, contrast }),
   }) satisfies Partial<UpdateHandlers>;
 
 const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
@@ -1845,15 +2064,18 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           title={t.t("account.profile.title")}
           actions={[
             ...pendingBadge(model.pending, ctx.locale),
-            <Button
-              label={sCopy(ctx.locale, "account.profile.save")}
-              variant="primary"
-              busy={model.profile.savingProfile}
-              onClick={send(Message.ClickedSaveProfile())}
+            <AutosaveStatus
+              locale={ctx.locale}
+              state={model.profile.autosave}
+              onRetry={send(Message.ClickedRetryProfileAutosave())}
             />,
           ]}
         />
-        <div data-slot="form-grid" class={ui.formGridAuto}>
+        <div
+          data-slot="form-grid"
+          class={ui.formGridAuto}
+          use={(el) => el.on("focusout", send(Message.BlurredProfileName()))}
+        >
           <TextField
             id="kb-account-name"
             label={t.t("account.profile.name")}
@@ -2077,20 +2299,15 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           title={t.t("account.appearance.title")}
           actions={[
             ...pendingBadge(model.pending, ctx.locale),
-            <Button
-              label={sCopy(ctx.locale, "account.appearance.savePrefs")}
-              variant={"primary"}
-              busy={model.appearance.saving}
-              onClick={send(Message.ClickedSaveAppearance())}
+            <AutosaveStatus
+              locale={ctx.locale}
+              state={model.appearance.autosave}
+              onRetry={send(Message.ClickedRetryAppearanceAutosave())}
+              onReload={send(Message.ClickedReloadAppearanceAutosave())}
             />,
           ]}
         />
         {saveBlockedNote(model.pending, ctx.locale)}
-        <div class="contents">
-          {model.appearance.dirty && (
-            <Banner tone={"info"} text={t.t("account.appearance.unsaved")} />
-          )}
-        </div>
         {viewThemePresets(send, t, activePreset)}
         <TextField
           id={"kb-account-seed"}
@@ -2130,23 +2347,14 @@ const viewPasskeyTable = (
         header: t.t("common.field.name"),
         cell: (row) =>
           model.security.renamingId === row.id ? (
-            <div class={ui.row}>
+            <div
+              class={ui.row}
+              use={(el) => el.on("focusout", send(Message.ClickedConfirmRenamePasskey()))}
+            >
               <Input
                 value={model.security.renameValue}
                 aria-label={t.t("account.security.passkeyName")}
                 onInput={({ value }) => send(Message.ChangedRenamePasskey({ value }))}
-              />
-              <Button
-                label={t.t("common.action.save")}
-                small={true}
-                variant={"primary"}
-                onClick={send(Message.ClickedConfirmRenamePasskey())}
-              />
-              <Button
-                label={t.t("common.action.cancel")}
-                small={true}
-                variant={"ghost"}
-                onClick={send(Message.ClickedCancelRenamePasskey())}
               />
             </div>
           ) : (
