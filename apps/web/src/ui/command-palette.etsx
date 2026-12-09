@@ -278,7 +278,7 @@ export const CommandTrigger = ({
     aria-haspopup="dialog"
     class={cn(
       buttonVariants({ variant: look === "compact" ? "secondary" : "ghost", size: "small" }),
-      "gap-2 px-2",
+      "min-w-11 gap-2 px-2 md:min-w-8",
       look === "compact"
         ? "text-on-surface-variant @[640px]:min-w-40 @[640px]:justify-start"
         : undefined,

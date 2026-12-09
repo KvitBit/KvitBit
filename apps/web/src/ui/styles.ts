@@ -22,9 +22,9 @@ export const buttonVariants = cva(
           "bg-error text-on-error border-error hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_90%,var(--md-sys-color-surface))] active:bg-[color-mix(in_srgb,var(--md-sys-color-error)_84%,var(--md-sys-color-surface))]",
       },
       size: {
-        default: "min-h-9 px-3.5 text-sm",
-        small: "min-h-7 px-2.5 text-xs",
-        icon: "min-h-9 w-9 p-0 text-sm",
+        default: "min-h-11 px-3.5 text-sm md:min-h-9",
+        small: "min-h-11 px-2.5 text-xs md:min-h-8",
+        icon: "min-h-11 min-w-11 p-0 text-sm md:min-h-9 md:min-w-9",
       },
       block: {
         true: "w-full",
@@ -63,7 +63,7 @@ export const cardVariants = cva(
 );
 
 export const controlVariants = cva(
-  "w-full min-h-9 rounded-control border border-outline bg-surface-container-lowest px-2.5 py-1.5 text-on-surface transition-[border-color,box-shadow] duration-150 ease-out hover:border-on-surface-variant focus-visible:outline-none focus-visible:border-primary focus-visible:shadow-[0_0_0_1px_var(--md-sys-color-primary)] aria-[invalid=true]:border-error [[data-invalid]_&]:border-error disabled:opacity-50 disabled:cursor-not-allowed data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed",
+  "w-full min-h-11 rounded-control border border-outline bg-surface-container-lowest px-2.5 py-1.5 text-on-surface transition-[border-color,box-shadow] duration-150 ease-out hover:border-on-surface-variant focus-visible:outline-none focus-visible:border-primary focus-visible:shadow-[0_0_0_1px_var(--md-sys-color-primary)] aria-[invalid=true]:border-error [[data-invalid]_&]:border-error disabled:opacity-50 disabled:cursor-not-allowed data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed md:min-h-9",
   {
     variants: {
       kind: {
@@ -72,7 +72,7 @@ export const controlVariants = cva(
         textarea: "min-h-20 resize-y",
       },
       compact: {
-        true: "min-h-7.5 w-auto px-2 py-1 text-xs",
+        true: "min-h-11 w-auto px-2 py-1 text-xs md:min-h-8",
         false: "",
       },
     },
@@ -122,7 +122,7 @@ export const barToneVariants = cva("w-[min(1rem,45%)] min-h-px rounded-t-xs", {
 });
 
 export const chipVariants = cva(
-  "inline-flex min-h-7.5 cursor-pointer items-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45",
+  "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45 md:min-h-8",
   {
     variants: {
       active: {
@@ -136,7 +136,7 @@ export const chipVariants = cva(
 );
 
 export const segmentedButtonVariants = cva(
-  "grid cursor-pointer select-none place-items-center border-0 bg-transparent text-center text-xs text-on-surface-variant [&+&]:border-l [&+&]:border-outline-variant data-[checked]:text-on-primary-container aria-[checked=true]:text-on-primary-container [&[aria-checked=true]:not([data-checked])]:bg-primary-container",
+  "grid min-h-11 cursor-pointer select-none place-items-center border-0 bg-transparent text-center text-xs text-on-surface-variant md:min-h-8 [&+&]:border-l [&+&]:border-outline-variant data-[checked]:text-on-primary-container aria-[checked=true]:text-on-primary-container [&[aria-checked=true]:not([data-checked])]:bg-primary-container",
   {
     variants: {
       sizing: {
@@ -219,9 +219,9 @@ export const ui = {
   formGrid3: "grid grid-cols-1 gap-3 @[540px]:grid-cols-3",
   formGridAuto: "grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5",
   menuItem:
-    "flex w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2.5 py-2 text-left text-inherit no-underline hover:bg-surface-container focus-visible:bg-surface-container data-[highlighted]:bg-surface-container",
+    "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2.5 py-2 text-left text-inherit no-underline hover:bg-surface-container focus-visible:bg-surface-container data-[highlighted]:bg-surface-container md:min-h-9",
   navItem:
-    "flex items-center gap-2.5 rounded-control px-2.5 py-2 font-medium text-on-surface-variant no-underline hover:bg-surface-container hover:text-on-surface aria-[current=page]:bg-primary-container aria-[current=page]:text-on-primary-container",
+    "flex min-h-11 items-center gap-2.5 rounded-control px-2.5 py-2 font-medium text-on-surface-variant no-underline hover:bg-surface-container hover:text-on-surface aria-[current=page]:bg-primary-container aria-[current=page]:text-on-primary-container md:min-h-9",
   navItemMobile:
     "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-control px-0.5 py-1.5 text-[0.6875rem] font-medium text-on-surface-variant no-underline hover:bg-surface-container hover:text-on-surface aria-[current=page]:bg-primary-container aria-[current=page]:text-on-primary-container",
   kbd: "rounded-[4px] border border-outline-variant bg-surface-container-low px-[5px] py-0.5 font-mono text-[0.6875rem] leading-none text-on-surface-variant",

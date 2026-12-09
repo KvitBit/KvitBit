@@ -305,7 +305,7 @@
   color: var(--kb-google-button-foreground);
   border: 1px solid var(--kb-google-button-border);
   border-radius: 999px;
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 12px;
   gap: 10px;
   font:
@@ -322,7 +322,7 @@
 
 .kb-root button.kb-oauth-button {
   border-radius: 999px;
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 12px;
   gap: 10px;
 }
@@ -398,6 +398,19 @@
 @layer utilities {
   :where(tr, [data-entity-row]):has([data-row-primary]) {
     cursor: pointer;
+  }
+
+  td a[data-row-primary] {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  @media (width >= 768px) {
+    td a[data-row-primary] {
+      min-height: 36px;
+    }
   }
 
   [data-entity-row]:has([data-row-primary]):hover,
