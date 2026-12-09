@@ -1608,7 +1608,7 @@ const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
           },
         },
         wsId,
-        "discrete",
+        "text",
       );
     },
 
@@ -3241,10 +3241,18 @@ const viewExpenseEditor = (
               : withSubmit.on("focusout", send(Message.BlurredEditor()));
           }}
         >
-          {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
-          {ed.aresError !== null && <Banner text={ed.aresError} tone={"error"} />}
-          {viewExpenseSupplierForm(ctx, send, tr, ed)}
-          {viewExpenseDetailsForm(ctx, send, tr, ed, preview)}
+          {ed.error !== null && (
+            <div key={"expense-error"}>
+              <Banner text={ed.error} tone={"error"} />
+            </div>
+          )}
+          {ed.aresError !== null && (
+            <div key={"expense-ares-error"}>
+              <Banner text={ed.aresError} tone={"error"} />
+            </div>
+          )}
+          <div key={"expense-supplier"}>{viewExpenseSupplierForm(ctx, send, tr, ed)}</div>
+          <div key={"expense-details"}>{viewExpenseDetailsForm(ctx, send, tr, ed, preview)}</div>
         </form>
       </div>
     </Page>

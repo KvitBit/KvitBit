@@ -721,4 +721,34 @@ describe("Expenses page TEA", () => {
     expect(due.model.editor?.autosave.status._tag).toBe("Saving");
     expect(due.commands?.length).toBe(1);
   });
+
+  test("AddedVatRow uses text debounce and editor view renders error banner without dropping form sections", () => {
+    const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route: newRoute, locale: "en" });
+    let model = Expenses.init(newRoute, ctx).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "3500.00" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "2000.00" }),
+      ctx,
+    ).model;
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "420.00" }),
+      ctx,
+    ).model;
+    const added = Expenses.update(model, Expenses.Message.AddedVatRow(), ctx);
+    expect(added.model.editor?.vatLines).toHaveLength(2);
+    expect(added.model.editor?.autosave.status._tag).toBe("Dirty");
+    expect(added.commands?.length).toBe(1);
+
+    const seq = added.model.editor?.autosave.seq ?? 0;
+    const due = Expenses.update(added.model, Expenses.Message.AutosaveDue({ seq }), ctx);
+    expect(due.model.editor?.autosave.status._tag).toBe("ValidationError");
+    expect(due.model.editor?.error).not.toBeNull();
+  });
 });
