@@ -7,7 +7,7 @@ import { Archive, Pencil } from "lucide-react-native";
 import { useEffect } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
-import { EmptyState, IconButton, RemoteView, Screen } from "../../ui";
+import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
 import { useContactDetailData } from "./contact-detail-data";
@@ -221,7 +221,11 @@ function ExistingContactScreen(props: ExistingContactProps) {
       }}
       refreshing={contactRemote.state._tag === "Loading"}
     >
-      <RemoteView state={contactRemote.state} onRetry={contactRemote.reload}>
+      <RemoteView
+        state={contactRemote.state}
+        onRetry={contactRemote.reload}
+        loading={<DetailCardSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(contact) => <ExistingContactContent {...props} contact={contact} editing={editing} />}
       </RemoteView>
     </Screen>

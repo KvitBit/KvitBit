@@ -40,6 +40,7 @@ import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   Banner,
+  BrandingSkeleton,
   Button,
   Card,
   cn,
@@ -106,7 +107,11 @@ export function BrandingSection() {
   return (
     <View className="gap-4">
       <PersonalAppearanceSection />
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<BrandingSkeleton label={t("common.state.loading")} />}
+      >
         {(branding) => (
           <View className="gap-4">
             {!editable && <Banner text={t("settings.readOnly")} tone="info" />}

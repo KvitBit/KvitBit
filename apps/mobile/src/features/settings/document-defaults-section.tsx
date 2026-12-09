@@ -16,6 +16,7 @@ import { useRemote } from "../../runtime/api-runtime";
 import {
   Card,
   CurrencySelect,
+  FormSectionSkeleton,
   LocaleSelect,
   RemoteView,
   Section,
@@ -288,7 +289,11 @@ export function DocumentDefaultsSection() {
   };
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<FormSectionSkeleton fields={5} label={t("common.state.loading")} />}
+    >
       {() => (
         <View className="gap-4">
           <WorkspaceSettingsFeedback

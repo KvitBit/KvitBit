@@ -26,6 +26,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   Section,
@@ -119,7 +120,11 @@ export function CreditNoteCreatorScreen() {
           vi: "Chọn hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành",
         })}
       >
-        <RemoteView state={issuedRemote.state} onRetry={issuedRemote.reload}>
+        <RemoteView
+          state={issuedRemote.state}
+          onRetry={issuedRemote.reload}
+          loading={<ListSkeleton rows={4} label={t("common.state.loading")} />}
+        >
           {(page) => (
             <CreditSourceList
               items={page.items}

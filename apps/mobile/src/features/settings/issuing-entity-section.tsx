@@ -16,7 +16,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
-import { Banner, Button, Card, RemoteView, Section, Text, TextField } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  FormSectionSkeleton,
+  RemoteView,
+  Section,
+  Text,
+  TextField,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import {
@@ -45,6 +54,7 @@ import { type IssuingEntityData, parseWorkspaceView } from "./workspace-data";
 
 /** Settings -> Business details (flow 10.1): Issuing Entity form + ARES refresh with diff preview. */
 export function IssuingEntitySection() {
+  const { t } = useI18n();
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
@@ -110,7 +120,11 @@ export function IssuingEntitySection() {
   };
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<FormSectionSkeleton fields={6} label={t("common.state.loading")} />}
+    >
       {() => (
         <IssuingEntityForm
           draft={draft}

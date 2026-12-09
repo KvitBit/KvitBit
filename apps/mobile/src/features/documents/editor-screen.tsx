@@ -5,7 +5,15 @@ import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useApi } from "../../runtime/api-runtime";
-import { Banner, Button, Loading, RemoteView, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  Button,
+  DocumentEditorFooterSkeleton,
+  DocumentEditorSkeleton,
+  RemoteView,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useAutosave } from "../shared/use-autosave";
@@ -47,9 +55,16 @@ function useDocumentEditor(props: DocumentEditorProps) {
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
-  const form = useEditorDraft({ references, requestOwner });
+  const form = useEditorDraft({ props, references, requestOwner });
   const controls = useEditorControls();
-  useInitializeEditor({ props, references, draft: form.draft, setDraft: form.setDraft, controls });
+  const canSubmit = useInitializeEditor({
+    props,
+    references,
+    draft: form.draft,
+    setDraft: form.setRawDraft,
+    touchedFields: form.touchedFields,
+    controls,
+  });
   useEditorFx({ draft: form.draft, run: api.run, workspaceId: workspace.id, controls });
   const calculation = useEditorCalculation({
     draft: form.draft,
@@ -82,6 +97,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     },
     draft: form.draft,
     validation: calculation.validation,
+    canSubmit,
   });
 
   const isIssued = references.originalDoc?.status === "issued";
@@ -90,6 +106,8 @@ function useDocumentEditor(props: DocumentEditorProps) {
   draftRef.current = form.draft;
   const validationRef = useRef(calculation.validation);
   validationRef.current = calculation.validation;
+  const canSubmitRef = useRef(canSubmit);
+  canSubmitRef.current = canSubmit;
   const writesRef = useRef(writes);
   writesRef.current = writes;
 
@@ -99,7 +117,10 @@ function useDocumentEditor(props: DocumentEditorProps) {
     },
     getPayload: () => draftRef.current,
     validate: () => ({
-      valid: draftRef.current !== null && validationRef.current?.hasErrors === false,
+      valid:
+        canSubmitRef.current &&
+        draftRef.current !== null &&
+        validationRef.current?.hasErrors === false,
     }),
   });
 
@@ -107,9 +128,18 @@ function useDocumentEditor(props: DocumentEditorProps) {
   useEffect(() => {
     const prev = prevDraftRef.current;
     prevDraftRef.current = form.draft;
-    if (isIssued || isLocked || form.draft === null || prev === null || prev === form.draft) return;
+    if (
+      !canSubmit ||
+      isIssued ||
+      isLocked ||
+      form.draft === null ||
+      prev === null ||
+      prev === form.draft
+    ) {
+      return;
+    }
     autosave.markDirty("text");
-  }, [form.draft, isIssued, isLocked, autosave]);
+  }, [canSubmit, form.draft, isIssued, isLocked, autosave]);
 
   const handleReload = () => {
     if (props.mode === "new" && controls.savedDoc.current !== null) {
@@ -140,6 +170,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     writes,
     autosave,
     handleReload,
+    canSubmit,
     workspace,
     t: i18n.t,
   };
@@ -169,6 +200,15 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const isIssued = originalDoc?.status === "issued";
   const hasSavedTerms =
     props.mode === "new" || (editor.references.cachedTemplate?.seed ?? null) !== null;
+  const isLoading =
+    editor.form.draft === null &&
+    editor.form.templateLoadFailure === null &&
+    editor.controls.pendingCheckpoint === null &&
+    editor.references.sourceDocRemote.state._tag !== "Failed" &&
+    !(
+      editor.references.templateContactId !== null &&
+      editor.references.templateContactRemote.state._tag === "Failed"
+    );
   const showFooter =
     editor.form.draft !== null && !isLocked && editor.controls.pendingCheckpoint === null;
 
@@ -184,13 +224,15 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
         }
       }}
       footer={
-        showFooter ? (
+        showFooter && editor.canSubmit ? (
           <EditorFooter
             isIssued={isIssued}
             writes={editor.writes}
             autosave={editor.autosave}
             onReload={editor.handleReload}
           />
+        ) : isLoading || showFooter ? (
+          <DocumentEditorFooterSkeleton />
         ) : undefined
       }
     >
@@ -258,14 +300,22 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
   const { draft, templateLoadFailure } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
-      <RemoteView state={sourceDocRemote.state} onRetry={sourceDocRemote.reload}>
+      <RemoteView
+        state={sourceDocRemote.state}
+        onRetry={sourceDocRemote.reload}
+        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
+      >
         {() => null}
       </RemoteView>
     );
   }
   if (templateContactId !== null && templateContactRemote.state._tag === "Failed") {
     return (
-      <RemoteView state={templateContactRemote.state} onRetry={templateContactRemote.reload}>
+      <RemoteView
+        state={templateContactRemote.state}
+        onRetry={templateContactRemote.reload}
+        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
+      >
         {() => null}
       </RemoteView>
     );
@@ -286,7 +336,7 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
   if (templateLoadFailure !== null) {
     return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
-  return <Loading label={t("common.state.loading")} />;
+  return <DocumentEditorSkeleton label={t("common.state.loading")} />;
 }
 
 function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {

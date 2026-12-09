@@ -55,10 +55,12 @@ export function editorWrites({
   context,
   draft,
   validation,
+  canSubmit = true,
 }: {
   readonly context: EditorWriteContext;
   readonly draft: EditorDraft | null;
   readonly validation: EditorValidation | null;
+  readonly canSubmit?: boolean;
 }) {
   const {
     busyMode,
@@ -77,7 +79,13 @@ export function editorWrites({
   });
 
   const submit = Effect.fn("submitDocument")(function* (intent: WriteIntent) {
-    if (draft === null || validation === null || submitting.current || pendingCheckpoint !== null)
+    if (
+      !canSubmit ||
+      draft === null ||
+      validation === null ||
+      submitting.current ||
+      pendingCheckpoint !== null
+    )
       return;
     setValidationShown(true);
     setBannerError(null);

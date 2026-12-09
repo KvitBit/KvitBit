@@ -1,7 +1,15 @@
-import type { ContactId, DocumentId, DocumentView, FxRateView } from "@kvitbit/domain/contract";
+import {
+  type ContactId,
+  type DocumentId,
+  type DocumentView,
+  type FxRateView,
+  IsoDate,
+} from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
+import { parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import {
   type Dispatch,
   type SetStateAction,
@@ -12,15 +20,17 @@ import {
 } from "react";
 import { useReloadSignal } from "../../runtime/api-runtime";
 import { runFeatureEffect } from "../ui-effect";
-import type { WorkspaceDefaultsView } from "./codecs";
+import type { BankAccountOption, WorkspaceDefaultsView } from "./codecs";
 import {
   createEmptyLine,
+  defaultBankAccountId,
   defaultTreatmentForRegime,
   draftForNew,
   draftFromDocument,
   type EditableDocumentKind,
   type EditorDraft,
   type EditorLineDraft,
+  matchingBankAccounts,
 } from "./editor-model";
 import {
   type EditorReferences,
@@ -50,15 +60,95 @@ export interface EditorDraftFields {
   readonly isLocked: boolean;
 }
 
+function initialNewDraft(
+  props: DocumentEditorProps,
+  references: EditorReferences,
+): EditorDraft | null {
+  if (props.mode !== "new" || props.duplicateId !== undefined) return null;
+  const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+  const base = draftForNew({
+    kind: props.kind,
+    workspaceDefaults: references.workspaceDefaults,
+    contact: preselected,
+    bankAccounts: references.bankAccounts,
+    seriesList: references.seriesList,
+  });
+  return preselected === null && props.contactId !== undefined
+    ? { ...base, contactId: props.contactId }
+    : base;
+}
+
+export type NewDraftDefaultField =
+  | "currency"
+  | "dueOn"
+  | "language"
+  | "seriesId"
+  | "bankAccountId"
+  | "paymentMethod"
+  | "note";
+
+const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
+  "currency",
+  "dueOn",
+  "language",
+  "seriesId",
+  "bankAccountId",
+  "paymentMethod",
+  "note",
+];
+
+export function recordNewDraftTouchedFields({
+  touched,
+  prev,
+  next,
+}: {
+  readonly touched: Set<NewDraftDefaultField>;
+  readonly prev: EditorDraft | null;
+  readonly next: EditorDraft | null;
+}): void {
+  if (prev === null || next === null) return;
+  if (prev.contactId !== next.contactId) {
+    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
+    touched.delete("currency");
+    touched.delete("bankAccountId");
+    touched.delete("seriesId");
+    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
+    return;
+  }
+  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
+    if (prev[field] === next[field]) continue;
+    if (
+      field === "bankAccountId" &&
+      next.bankAccountId === null &&
+      prev.currency !== next.currency
+    ) {
+      continue;
+    }
+    touched.add(field);
+  }
+}
+
 export function useEditorDraft({
+  props,
   references,
   requestOwner,
 }: {
+  readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
 }) {
   const { originalDoc, setCachedTemplate } = references;
-  const [draft, setDraft] = useState<EditorDraft | null>(null);
+  const [draft, setRawDraft] = useState<EditorDraft | null>(() =>
+    initialNewDraft(props, references),
+  );
+  const touchedFields = useRef<Set<NewDraftDefaultField>>(new Set());
+  const setDraft = useCallback<SetEditorDraft>((update) => {
+    setRawDraft((prev) => {
+      const next = Predicate.isFunction(update) ? update(prev) : update;
+      recordNewDraftTouchedFields({ touched: touchedFields.current, prev, next });
+      return next;
+    });
+  }, []);
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
   );
@@ -97,7 +187,15 @@ export function useEditorDraft({
     };
   }, [draft, importDocId, importRevision, requestOwner, templateLoadSignal, setCachedTemplate]);
 
-  return { draft, setDraft, templateLoadFailure, setTemplateLoadFailure, reloadTemplate };
+  return {
+    draft,
+    setDraft,
+    setRawDraft,
+    touchedFields,
+    templateLoadFailure,
+    setTemplateLoadFailure,
+    reloadTemplate,
+  };
 }
 
 export function useEditorControls() {
@@ -160,95 +258,261 @@ export function useInitializeEditor({
   references,
   draft,
   setDraft,
+  touchedFields,
   controls: { savedDraft, reloadingFrom, setContactPickerOpen },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly draft: EditorDraft | null;
   readonly setDraft: SetEditorDraft;
+  readonly touchedFields: { readonly current: ReadonlySet<NewDraftDefaultField> };
   readonly controls: EditorControls;
-}) {
-  const {
-    workspaceDefaults,
-    bankAccounts,
-    seriesList,
-    contacts,
-    originalDoc,
-    cachedTemplate,
-    templateContactArchived,
-    sourceDocRemote,
-  } = references;
+}): boolean {
   const readyToInit = editorReferencesReady(references);
-  const importedSeed = cachedTemplate?.seed;
-  // Initialize editor state once all reference data has loaded.
+  const isFreshNew = props.mode === "new" && props.duplicateId === undefined;
+  const initialBaseline = useRef<EditorDraft | null>(isFreshNew ? draft : null);
+  const newDefaultsApplied = useRef(isFreshNew && readyToInit);
+  const [newDraftHydrated, setNewDraftHydrated] = useState(isFreshNew && readyToInit);
   useEffect(() => {
-    if (!readyToInit || draft !== null) return;
-    const reloadingFromDoc = reloadingFrom.current;
-    if (
-      reloadingFromDoc !== null &&
-      sourceDocRemote.state._tag === "Ready" &&
-      sourceDocRemote.state.value === reloadingFromDoc
-    ) {
-      return;
-    }
-    reloadingFrom.current = null;
-    if (originalDoc !== null) {
-      const initial = draftFromDocument(originalDoc, {
-        workspaceDefaults,
-        bankAccounts,
-        seriesList,
-        importedSeed: importedSeed ?? null,
+    if (!readyToInit) return;
+    if (props.mode === "new" && props.duplicateId === undefined) {
+      if (newDefaultsApplied.current) return;
+      newDefaultsApplied.current = true;
+      hydrateNewDraftDefaults({
+        props,
+        references,
+        baseline: initialBaseline.current,
+        touchedFields: touchedFields.current,
+        setDraft,
       });
-      const loaded = templateContactArchived ? { ...initial, contactId: null } : initial;
-      savedDraft.current = { draft: loaded, id: originalDoc.id, revision: originalDoc.revision };
-      setDraft(loaded);
-      if (templateContactArchived) setContactPickerOpen(true);
+      setNewDraftHydrated(true);
       return;
     }
-    if (
-      props.mode === "new" &&
-      props.duplicateId !== undefined &&
-      sourceDocRemote.state._tag === "Ready"
-    ) {
-      setDraft(
-        draftFromDocument(sourceDocRemote.state.value, {
-          workspaceDefaults,
-          bankAccounts,
-          seriesList,
-          duplicate: true,
-        }),
-      );
-      return;
-    }
-    if (props.mode === "new") {
-      const preselected = findEditorContact({ contacts, id: props.contactId });
-      setDraft(
-        draftForNew({
-          kind: props.kind,
-          workspaceDefaults,
-          contact: preselected,
-          bankAccounts,
-          seriesList,
-        }),
-      );
-    }
+    if (draft !== null) return;
+    initializeExistingDraft({
+      props,
+      references,
+      savedDraft,
+      reloadingFrom,
+      setDraft,
+      setContactPickerOpen,
+    });
   }, [
     readyToInit,
     draft,
     props,
-    sourceDocRemote.state,
+    references,
+    savedDraft,
+    reloadingFrom,
+    setDraft,
+    touchedFields,
+    setContactPickerOpen,
+  ]);
+  return !isFreshNew || newDraftHydrated;
+}
+
+function hydrateNewDraftDefaults({
+  props,
+  references,
+  baseline,
+  touchedFields,
+  setDraft,
+}: {
+  readonly props: Extract<DocumentEditorProps, { readonly mode: "new" }>;
+  readonly references: EditorReferences;
+  readonly baseline: EditorDraft | null;
+  readonly touchedFields: ReadonlySet<NewDraftDefaultField>;
+  readonly setDraft: SetEditorDraft;
+}) {
+  setDraft((current) => {
+    if (current === null || baseline === null) {
+      const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
+      return draftForNew({
+        kind: props.kind,
+        workspaceDefaults: references.workspaceDefaults,
+        contact: preselected,
+        bankAccounts: references.bankAccounts,
+        seriesList: references.seriesList,
+      });
+    }
+    return mergeLoadedNewDraftDefaults({
+      current,
+      baseline,
+      touchedFields,
+      fallbackContactId: props.contactId,
+      references,
+    });
+  });
+}
+
+function initializeExistingDraft({
+  props,
+  references,
+  savedDraft,
+  reloadingFrom,
+  setDraft,
+  setContactPickerOpen,
+}: {
+  readonly props: DocumentEditorProps;
+  readonly references: EditorReferences;
+  readonly savedDraft: EditorControls["savedDraft"];
+  readonly reloadingFrom: EditorControls["reloadingFrom"];
+  readonly setDraft: SetEditorDraft;
+  readonly setContactPickerOpen: EditorControls["setContactPickerOpen"];
+}) {
+  const {
+    originalDoc,
     workspaceDefaults,
     bankAccounts,
     seriesList,
-    contacts,
-    originalDoc,
-    importedSeed,
-    savedDraft,
-    reloadingFrom,
-    setContactPickerOpen,
-    setDraft,
+    cachedTemplate,
     templateContactArchived,
-  ]);
+    sourceDocRemote,
+  } = references;
+  const reloadingFromDoc = reloadingFrom.current;
+  if (
+    reloadingFromDoc !== null &&
+    sourceDocRemote.state._tag === "Ready" &&
+    sourceDocRemote.state.value === reloadingFromDoc
+  ) {
+    return;
+  }
+  reloadingFrom.current = null;
+  if (originalDoc !== null) {
+    const initial = draftFromDocument(originalDoc, {
+      workspaceDefaults,
+      bankAccounts,
+      seriesList,
+      importedSeed: cachedTemplate?.seed ?? null,
+    });
+    const loaded = templateContactArchived ? { ...initial, contactId: null } : initial;
+    savedDraft.current = { draft: loaded, id: originalDoc.id, revision: originalDoc.revision };
+    setDraft(loaded);
+    if (templateContactArchived) setContactPickerOpen(true);
+    return;
+  }
+  if (
+    props.mode === "new" &&
+    props.duplicateId !== undefined &&
+    sourceDocRemote.state._tag === "Ready"
+  ) {
+    setDraft(
+      draftFromDocument(sourceDocRemote.state.value, {
+        workspaceDefaults,
+        bankAccounts,
+        seriesList,
+        duplicate: true,
+      }),
+    );
+  }
+}
+
+export function mergeLoadedNewDraftDefaults({
+  current,
+  baseline,
+  touchedFields,
+  fallbackContactId,
+  today,
+  references,
+}: {
+  readonly current: EditorDraft;
+  readonly baseline: EditorDraft;
+  readonly touchedFields: ReadonlySet<NewDraftDefaultField>;
+  readonly fallbackContactId?: ContactId | undefined;
+  readonly today?: IsoDate | undefined;
+  readonly references: Pick<
+    EditorReferences,
+    "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
+  >;
+}): EditorDraft {
+  const userPickedContact = current.contactId !== baseline.contactId;
+  const activeContactId = userPickedContact
+    ? current.contactId
+    : (fallbackContactId ?? current.contactId);
+  const validIssuedOn = parseIsoDate(current.issuedOn) !== undefined;
+  const loaded = buildLoadedNewDraft({
+    current,
+    activeContactId,
+    dateBase: validIssuedOn ? IsoDate.make(current.issuedOn) : today,
+    references,
+  });
+  const keep = (field: NewDraftDefaultField) => touchedFields.has(field);
+  const currency = keep("currency") ? current.currency : loaded.currency;
+  return {
+    ...current,
+    contactId: activeContactId,
+    currency,
+    dueOn: keep("dueOn") || !validIssuedOn ? current.dueOn : loaded.dueOn,
+    language: keep("language") ? current.language : loaded.language,
+    seriesId: resolveMergedSeriesId(current.seriesId, loaded.seriesId, keep("seriesId")),
+    bankAccountId: resolveMergedBankAccountId(
+      references.bankAccounts,
+      currency,
+      current.bankAccountId,
+      keep("bankAccountId"),
+    ),
+    paymentMethod: keep("paymentMethod") ? current.paymentMethod : loaded.paymentMethod,
+    note: keep("note") ? current.note : loaded.note,
+  };
+}
+
+function buildLoadedNewDraft({
+  current,
+  activeContactId,
+  dateBase,
+  references: { contacts, workspaceDefaults, bankAccounts, seriesList },
+}: {
+  readonly current: EditorDraft;
+  readonly activeContactId: ContactId | null;
+  readonly dateBase: IsoDate | undefined;
+  readonly references: Pick<
+    EditorReferences,
+    "contacts" | "workspaceDefaults" | "bankAccounts" | "seriesList"
+  >;
+}): EditorDraft {
+  const contact = findEditorContact({ contacts, id: activeContactId });
+  if (dateBase !== undefined) {
+    return draftForNew({
+      kind: current.kind,
+      workspaceDefaults,
+      contact,
+      bankAccounts,
+      seriesList,
+      today: dateBase,
+    });
+  }
+  return draftForNew({
+    kind: current.kind,
+    workspaceDefaults,
+    contact,
+    bankAccounts,
+    seriesList,
+  });
+}
+
+function resolveMergedSeriesId(
+  currentSeriesId: EditorDraft["seriesId"],
+  loadedSeriesId: EditorDraft["seriesId"],
+  touched: boolean,
+): EditorDraft["seriesId"] {
+  if (touched && currentSeriesId !== null) return currentSeriesId;
+  return loadedSeriesId;
+}
+
+function resolveMergedBankAccountId(
+  bankAccounts: ReadonlyArray<BankAccountOption>,
+  currency: EditorDraft["currency"],
+  currentBankAccountId: EditorDraft["bankAccountId"],
+  touched: boolean,
+): EditorDraft["bankAccountId"] {
+  if (
+    touched &&
+    currentBankAccountId !== null &&
+    Arr.some(matchingBankAccounts(bankAccounts, currency), (b) => b.id === currentBankAccountId)
+  ) {
+    return currentBankAccountId;
+  }
+  return defaultBankAccountId(bankAccounts, currency);
 }
 
 export function useEditorLineActions({

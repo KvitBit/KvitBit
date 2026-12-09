@@ -17,6 +17,7 @@ import {
   RemoteView,
   Section,
   SegmentedChoice,
+  TaxRegimeSkeleton,
   Text,
   TextField,
   useOverlay,
@@ -290,7 +291,11 @@ export function TaxRegimeSection() {
   } = useTaxRegimeSettings();
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<TaxRegimeSkeleton editable={editable} />}
+    >
       {(raw) => {
         const parsed = parseWorkspaceView(raw);
         return (

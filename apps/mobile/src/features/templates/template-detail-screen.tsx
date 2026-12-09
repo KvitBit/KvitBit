@@ -19,6 +19,7 @@ import {
   Banner,
   Button,
   type Choice,
+  DetailCardSkeleton,
   IconButton,
   RemoteView,
   Screen,
@@ -383,7 +384,7 @@ function TemplateDetailContent({
   return (
     <>
       <TemplateTabs tab={tab} onChange={onTabChange} />
-      <RemoteView state={state} onRetry={reload}>
+      <RemoteView state={state} onRetry={reload} loading={<DetailCardSkeleton rows={4} />}>
         {(raw) => (
           <SavedTemplateContent
             raw={raw}

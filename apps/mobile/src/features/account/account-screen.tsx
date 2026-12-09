@@ -16,7 +16,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
-  Loading,
+  ListSkeleton,
   LocaleSelect,
   RemoteView,
   Screen,
@@ -309,7 +309,7 @@ function PasskeyList({
 }) {
   const { t } = useI18n();
   const { passkeys } = passkeyForm;
-  if (passkeys === null) return <Loading />;
+  if (passkeys === null) return <ListSkeleton rows={2} showTrailing={false} />;
   if (passkeys.length === 0) return <EmptyState title={t("account.security.noPasskeys")} />;
   return Arr.map(passkeys, (pk) => (
     <PasskeyRow key={pk.id} pk={pk} form={passkeyForm} busy={busy} />
@@ -465,7 +465,11 @@ function AccountDanger({
           <Text variant="bodyMedium">{t("account.danger.body")}</Text>
         </View>
 
-        <RemoteView state={workspaces.state} onRetry={workspaces.reload}>
+        <RemoteView
+          state={workspaces.state}
+          onRetry={workspaces.reload}
+          loading={<ListSkeleton rows={2} showLeading={false} showTrailing={false} />}
+        >
           {(list) =>
             list.length === 0 ? null : (
               <View>

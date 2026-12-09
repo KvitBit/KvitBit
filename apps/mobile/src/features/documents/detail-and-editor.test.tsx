@@ -221,6 +221,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let dropNext: string | null = null;
   let dropIssueBeforeCommit = false;
   let holdFxResponse: Promise<void> | null = null;
+  let holdWorkspaceResponse: Promise<void> | null = null;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
 
@@ -419,6 +420,11 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           return Response.json({ items: [], nextCursor: null });
         }
         if (req.method === "GET" && Str.endsWith(`/workspaces/${WS_ID}`)(url.pathname)) {
+          if (holdWorkspaceResponse !== null) {
+            const held = holdWorkspaceResponse;
+            holdWorkspaceResponse = null;
+            await held;
+          }
           return Response.json({
             slug: WS_SLUG,
             revision: 1,
@@ -524,6 +530,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     dropNext = null;
     dropIssueBeforeCommit = false;
     holdFxResponse = null;
+    holdWorkspaceResponse = null;
     templateTerms = null;
     wireDoc = makeWireDoc();
     mockParams = { id: DOC_ID };
@@ -888,6 +895,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         });
       }
     });
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+      "editor hydrated before issue",
+    );
     await click("editor-issue-button");
     await waitFor(
       () =>
@@ -907,6 +918,56 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(attempts[0]?.key).toMatch(uuidV7Pattern);
     expect(attempts[1]?.key).toBe(attempts[0]?.key);
     expect(committed.size).toBe(1);
+  });
+
+  test("gates new-draft submission until workspace references hydrate while keeping early edits", async () => {
+    const workspaceResponse = Promise.withResolvers<void>();
+    holdWorkspaceResponse = workspaceResponse.promise;
+    try {
+      await show(<DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />);
+      await waitFor(
+        () => root.container().querySelector('[data-testid="editor-line-desc-0"]') !== null,
+        "new draft form rendered immediately",
+      );
+      expect(root.container().querySelector('[data-testid="editor-save-button"]')).toBeNull();
+      expect(root.container().querySelector('[data-testid="editor-issue-button"]')).toBeNull();
+
+      await act(() => {
+        for (const [testId, value] of [
+          ["editor-line-desc-0", "Early edit"],
+          ["editor-line-price-0", "500"],
+        ] as const) {
+          const input = root.container().querySelector(`[data-testid="${testId}"]`);
+          reactEventHandler(
+            input,
+            "onChange",
+          )({
+            target: { value },
+          });
+        }
+      });
+
+      workspaceResponse.resolve();
+      await waitFor(
+        () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+        "issue button enabled after hydration",
+      );
+      expect(root.container().querySelector('[data-testid="editor-save-button"]')).toBeNull();
+      await waitFor(
+        () => Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+        "hydrated draft autosaved",
+      );
+      const saveCall = Option.getOrThrow(
+        Arr.findLast(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+      );
+      expect(saveCall.body).toMatchObject({
+        bankAccount: "01930000-0000-7000-8000-000000000302",
+        series: "01930000-0000-7000-8000-000000000601",
+        lines: [{ description: "Early edit" }],
+      });
+    } finally {
+      workspaceResponse.resolve();
+    }
   });
 
   test("issue retry keeps the successful PATCH revision and skips the already applied edit", async () => {
