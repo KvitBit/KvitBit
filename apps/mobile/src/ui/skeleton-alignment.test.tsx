@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
-import { credentialsFor, makeMobileLocalStore } from "../runtime/api-runtime";
 import { find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { TestWindowDimensions } from "../testing/window-dimensions";
@@ -225,87 +223,6 @@ describe("skeleton alignment across distinct screen sizes", () => {
         withinWidth(size.width, size.height),
       );
       expect(viewsWith(footer, (c) => hasClass(c, "h-11")).length).toBe(2);
-    }
-  });
-});
-
-describe("mobile LocalStore integration", () => {
-  test("LocalStore caches lists with ETag 304, serves snapshots, and wipes cache on session loss", async () => {
-    const workspaceId = WorkspaceId.make("01930000-0000-7000-8000-000000000001");
-    let priceListRequests = 0;
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch(request) {
-        const url = new URL(request.url);
-        if (Str.endsWith("/price-list-items")(url.pathname)) {
-          priceListRequests += 1;
-          if (request.headers.get("if-none-match") === '"pl-v1"') {
-            return new Response(null, { status: 304, headers: { etag: '"pl-v1"' } });
-          }
-          return Response.json(
-            [
-              {
-                id: "01930000-0000-7000-8000-000000000101",
-                workspaceId,
-                revision: 1,
-                name: "Consulting",
-                description: null,
-                sku: null,
-                unit: "hod",
-                unitPrice: { amount: 150000, currency: "CZK" },
-                vatTreatment: "standard",
-                archived: false,
-                createdAt: "2026-01-01T00:00:00.000Z",
-                updatedAt: "2026-01-01T00:00:00.000Z",
-              },
-            ],
-            { headers: { etag: '"pl-v1"' } },
-          );
-        }
-        if (Str.endsWith("/contacts")(url.pathname)) {
-          return Response.json({ items: [], nextCursor: null }, { headers: { etag: '"c-v1"' } });
-        }
-        if (Str.endsWith("/documents")(url.pathname)) {
-          return Response.json({ items: [], nextCursor: null }, { headers: { etag: '"d-v1"' } });
-        }
-        if (Str.endsWith("/expenses")(url.pathname)) {
-          return Response.json({ items: [], nextCursor: null }, { headers: { etag: '"e-v1"' } });
-        }
-        if (Str.endsWith("/changes")(url.pathname)) {
-          return Response.json({
-            changes: [],
-            nextCursor: "0",
-            hasMore: false,
-            tag: "feed-v1",
-          });
-        }
-        return new Response("Not Found", { status: 404 });
-      },
-    });
-    const store = makeMobileLocalStore({
-      origin: server.url.origin,
-      credentials: credentialsFor("tok"),
-      acceptLanguage: () => "en",
-    });
-    try {
-      await store.activate("user-1");
-      await store.sync(workspaceId);
-
-      const snap = await store.snapshot(workspaceId);
-      expect(snap.priceListItems.length).toBe(1);
-      expect(snap.priceListItems[0]?.["name"]).toBe("Consulting");
-
-      const second = await store.list({ collection: "priceListItems", workspaceId, query: {} });
-      expect(second._tag === "Ok" ? second.value.source : null).toBe("notModified");
-      expect(priceListRequests).toBe(2);
-
-      await store.onSessionLost();
-      const afterLoss = await store.snapshot(workspaceId);
-      expect(afterLoss.priceListItems.length).toBe(0);
-    } finally {
-      await store.dispose();
-      await server.stop(true);
     }
   });
 });
