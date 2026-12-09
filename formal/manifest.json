@@ -2459,7 +2459,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
@@ -2587,7 +2587,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "packages/ui-port/src/local/memory.ts",
@@ -2851,7 +2851,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3059,7 +3059,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3189,7 +3189,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3295,7 +3295,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
@@ -3380,7 +3380,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
-          "sha256": "f0790544b8f3dcfaa74caeec3a40a436e52e8c690c757897053e5d88ea4d35a9"
+          "sha256": "20372d4daea680f085a1aec31db7a00b7deed2ed248fbc66de7e26643244c333"
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
