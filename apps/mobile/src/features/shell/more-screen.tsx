@@ -1,26 +1,14 @@
-import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import {
-  AlertTriangle,
   BarChart3,
-  Bell,
-  BellRing,
   Building2,
   Check,
   ChevronRight,
-  FileInput,
   FileSpreadsheet,
   FileText,
-  Hash,
-  Info,
-  Key,
-  Landmark,
   LogOut,
-  Palette,
-  Plug,
   Plus,
-  ReceiptText,
   Tag,
   Users,
 } from "lucide-react-native";
@@ -51,41 +39,15 @@ import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
+import { SettingsMenuGroups } from "../settings/settings-menu";
 import { forkFeatureEffect } from "../ui-effect";
-import {
-  filterWorkspaces,
-  hiddenTabItems,
-  type MoreNavItem,
-  roleLabelKey,
-  SETTINGS_NAV_GROUPS,
-  type SettingsGroupId,
-  type SettingsNavGroup,
-} from "./more-model";
+import { filterWorkspaces, hiddenTabItems, type MoreNavItem, roleLabelKey } from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
   contacts: Users,
   templates: FileSpreadsheet,
   priceList: Tag,
   reports: BarChart3,
-};
-
-const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
-  issuingEntity: Building2,
-  taxRegime: ReceiptText,
-  taxProfile: ReceiptText,
-  bankAccounts: Landmark,
-  branding: Palette,
-  numbering: Hash,
-  documentDefaults: FileText,
-  reminders: Bell,
-  team: Users,
-  addressBooks: Users,
-  apiKeys: Key,
-  notifications: BellRing,
-  connectedApps: Plug,
-  importData: FileInput,
-  dangerZone: AlertTriangle,
-  about: Info,
 };
 
 function WorkspaceSwitcher() {
@@ -180,50 +142,6 @@ function renderWorkspaceOptions(
   });
 }
 
-function settingsGroupTitle(
-  id: SettingsGroupId,
-  local: ReturnType<typeof useI18n>["local"],
-): string {
-  switch (id) {
-    case "business":
-      return local({
-        cs: "Podnikání",
-        en: "Business",
-        pl: "Firma",
-        sk: "Podnikanie",
-        uk: "Бізнес",
-        vi: "Doanh nghiệp",
-      });
-    case "documents":
-      return local({
-        cs: "Doklady",
-        en: "Documents",
-        pl: "Dokumenty",
-        sk: "Doklady",
-        uk: "Документи",
-        vi: "Chứng từ",
-      });
-    case "team":
-      return local({
-        cs: "Tým a integrace",
-        en: "Team & integrations",
-        pl: "Zespół i integracje",
-        sk: "Tím a integrácie",
-        uk: "Команда та інтеграції",
-        vi: "Nhóm & tích hợp",
-      });
-    case "system":
-      return local({
-        cs: "Data a systém",
-        en: "Data & system",
-        pl: "Dane i system",
-        sk: "Dáta a systém",
-        uk: "Дані та система",
-        vi: "Dữ liệu & hệ thống",
-      });
-  }
-}
-
 function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> }) {
   const { t, local } = useI18n();
   const theme = useTheme();
@@ -276,39 +194,6 @@ function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> 
   );
 }
 
-function SettingsGroupCard({
-  group,
-  isAdminOrOwner,
-}: {
-  readonly group: SettingsNavGroup;
-  readonly isAdminOrOwner: boolean;
-}) {
-  const { workspace } = useWorkspace();
-  const { t, local } = useI18n();
-  const items = Arr.filter(group.items, (item) => item.section !== "importData" || isAdminOrOwner);
-
-  return (
-    <View testID={`more-settings-group-${group.id}`} className="gap-1.5">
-      <Text variant="labelMedium" color="onSurfaceVariant" className="mx-1">
-        {settingsGroupTitle(group.id, local)}
-      </Text>
-      <Card density="list">
-        {Arr.map(items, (item) => (
-          <ListRow
-            key={item.section}
-            testID={`more-settings-${item.section}`}
-            leading={SETTINGS_ICON[item.section]}
-            title={t(item.labelKey)}
-            onPress={() =>
-              navigate({ _tag: "Settings", ws: workspace.slug, section: item.section })
-            }
-          />
-        ))}
-      </Card>
-    </View>
-  );
-}
-
 function AccountSettingsGroupCard() {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
@@ -327,7 +212,6 @@ function MoreSettings({ includeAccount }: { readonly includeAccount: boolean }) 
   const { workspace } = useWorkspace();
   const { t } = useI18n();
   const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const groupPairs = Arr.chunksOf(SETTINGS_NAV_GROUPS, 2);
 
   return (
     <Section
@@ -338,20 +222,7 @@ function MoreSettings({ includeAccount }: { readonly includeAccount: boolean }) 
     >
       <View className="gap-4">
         {includeAccount && <AccountSettingsGroupCard />}
-        {Arr.map(groupPairs, (pair) => {
-          const [left, right] = pair;
-          if (left === undefined) return null;
-          if (right === undefined) {
-            return <SettingsGroupCard key={left.id} group={left} isAdminOrOwner={isAdminOrOwner} />;
-          }
-          return (
-            <SplitRow
-              key={`${left.id}-${right.id}`}
-              left={<SettingsGroupCard group={left} isAdminOrOwner={isAdminOrOwner} />}
-              right={<SettingsGroupCard group={right} isAdminOrOwner={isAdminOrOwner} />}
-            />
-          );
-        })}
+        <SettingsMenuGroups testIdPrefix="more-settings" />
       </View>
     </Section>
   );

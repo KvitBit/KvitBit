@@ -5,13 +5,7 @@ import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const [
-  { default: SettingsLayout },
-  { default: ReportsLayout },
-  { findAll, hostTree },
-  { TestProviders },
-] = await Promise.all([
-  import("../../app/w/[ws]/settings/_layout"),
+const [{ default: ReportsLayout }, { findAll, hostTree }, { TestProviders }] = await Promise.all([
   import("../../app/w/[ws]/reports/_layout"),
   import("../testing/element-tree"),
   import("../testing/providers"),
@@ -24,10 +18,6 @@ const declaredTabScreenNames = (element: ReactElement): ReadonlyArray<string> =>
 };
 
 describe("nested Tabs layouts", () => {
-  test("settings layout declares Tabs.Screen for every sibling route so Expo Router renders it", () => {
-    expect(declaredTabScreenNames(<SettingsLayout />)).toEqual(["index", "[section]"]);
-  });
-
   test("reports layout declares Tabs.Screen for every sibling route so Expo Router renders it", () => {
     expect(declaredTabScreenNames(<ReportsLayout />)).toEqual(["[report]"]);
   });

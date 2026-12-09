@@ -113,11 +113,11 @@ describe("SettingsScreen & static guards", () => {
       </TestProviders>
     );
 
-  test("phones reach settings from More, so sections offer Back; the wide rail lists Settings", () => {
+  test("settings sections always offer Back on compact and wide windows to return to Settings index", () => {
     const screen = <SettingsScreen sectionParam="issuing-entity" />;
     expect(backButtonsAt(390, screen, wrap("owner"))).toBe(1);
-    expect(backButtonsAt(600, screen, wrap("owner"))).toBe(0);
-    expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(0);
+    expect(backButtonsAt(600, screen, wrap("owner"))).toBe(1);
+    expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(1);
   });
 
   test("renders not-found empty state for unknown settings section", () => {

@@ -92,3 +92,7 @@ export const tabRootStackRouterOverride = createTabRootStackRouterOverride();
 export const accountTabRootStackRouterOverride = createTabRootStackRouterOverride({
   singularRouteName: "[tab]",
 });
+
+export const settingsTabRootStackRouterOverride = createTabRootStackRouterOverride({
+  singularRouteName: "[section]",
+});
