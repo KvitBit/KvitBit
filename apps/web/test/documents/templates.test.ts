@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
+import { failureFromUnknown } from "../../src/app/api";
 import { routes as demoRoutes } from "../../src/demo/documents";
 import { match } from "../../src/demo/router";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
@@ -488,5 +488,122 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(activeEdit.commands ?? []).toHaveLength(0);
+  });
+
+  test("scheduleAutosaveHandlers covers due, blur, confirm, settle, retry, reload, and guards", () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const noWsCtx = { ...ctx, workspace: null };
+    const initModel = Templates.init(editRoute, ctx).model;
+    const loaded = Templates.update(
+      initModel,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [sampleTemplate],
+          contacts: [],
+          activeTemplate: sampleTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+
+    // Trigger schedule edit to move scheduleAutosave to Pending
+    const edited = Templates.update(
+      loaded,
+      Templates.Message.ChangedStartOn({ value: "2026-02-01" }),
+      ctx,
+    ).model;
+    const seq1 = edited.scheduleAutosave.seq;
+
+    // ScheduleAutosaveDue -> Saving
+    const due = Templates.update(edited, Templates.Message.ScheduleAutosaveDue({ seq: seq1 }), ctx);
+    expect(due.commands?.length).toBe(1);
+
+    // ScheduleAutosaveConfirmed -> Clean and updates template in data
+    const confirmed = Templates.update(
+      due.model,
+      Templates.Message.ScheduleAutosaveConfirmed({
+        seq: seq1,
+        template: { ...sampleTemplate, revision: 3 },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.scheduleAutosave.status._tag).toBe("Saved");
+
+    // ScheduleAutosaveConfirmed with workspace: null still updates data
+    const confirmedNoWs = Templates.update(
+      due.model,
+      Templates.Message.ScheduleAutosaveConfirmed({
+        seq: seq1,
+        template: { ...sampleTemplate, revision: 4 },
+      }),
+      noWsCtx,
+    );
+    expect(confirmedNoWs.commands ?? []).toHaveLength(0);
+
+    // Edit again and flush on blur
+    const edited2 = Templates.update(
+      confirmed.model,
+      Templates.Message.ChangedEndOn({ value: "2027-01-01" }),
+      ctx,
+    ).model;
+    const blurred = Templates.update(edited2, Templates.Message.BlurredScheduleForm(), ctx);
+    expect(blurred.commands?.length).toBe(1);
+    const seq2 = blurred.model.scheduleAutosave.seq;
+
+    // ScheduleAutosaveSettled with failure
+    const failOutcome = {
+      _tag: "Failed",
+      error: failureFromUnknown(new Error("network")),
+    } as const;
+    const settled = Templates.update(
+      blurred.model,
+      Templates.Message.ScheduleAutosaveSettled({
+        seq: seq2,
+        outcome: failOutcome,
+      }),
+      ctx,
+    );
+    expect(settled.model.scheduleAutosave.status._tag).toBe("Failed");
+
+    // ClickedRetryScheduleAutosave
+    const retried = Templates.update(
+      settled.model,
+      Templates.Message.ClickedRetryScheduleAutosave(),
+      ctx,
+    );
+    expect(retried.commands?.length).toBe(1);
+
+    // ClickedReloadScheduleAutosave
+    const reloaded = Templates.update(
+      settled.model,
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      ctx,
+    );
+    expect(reloaded.commands?.length ?? 0).toBeGreaterThan(0);
+
+    // Guard paths with workspace: null
+    expect(
+      Templates.update(edited, Templates.Message.ScheduleAutosaveDue({ seq: seq1 }), noWsCtx)
+        .commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(edited, Templates.Message.BlurredScheduleForm(), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(
+        blurred.model,
+        Templates.Message.ScheduleAutosaveSettled({
+          seq: seq2,
+          outcome: failOutcome,
+        }),
+        noWsCtx,
+      ).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(settled.model, Templates.Message.ClickedRetryScheduleAutosave(), noWsCtx)
+        .commands ?? [],
+    ).toHaveLength(0);
   });
 });

@@ -1536,4 +1536,64 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(settled.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
     expect(settled.commands?.length ?? 0).toBeGreaterThan(0);
   });
+
+  test("autosaveEntityCommand sends issuing entity patch and handles success and failure", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "issuingEntity" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
+
+    // 1. Filled optional fields -> success
+    const editedFilled = Settings.update(
+      loaded,
+      Settings.Message.ChangedEntityField({ field: "name", value: "Novák Design Updated" }),
+      ctx,
+    ).model;
+    const dueFilled = Settings.update(
+      editedFilled,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(loaded.workspace._tag).toBe("Loaded");
+    expect(dueFilled.model.entityForm.autosave.status._tag).toBe("Saving");
+    expect(dueFilled.commands?.length).toBe(1);
+    const okMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okMsg._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+
+    const errMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json({ code: "internal", message: "boom" }, { status: 500 }),
+    });
+    expect(errMsg._tag).toBe("SettingsAutosaveSettled");
+
+    // 2. Blank optional fields -> exercises `|| null` and `|| "CZ"` fallbacks
+    const blankFields: Array<
+      "ico" | "dic" | "legalForm" | "registerEntry" | "country" | "email" | "phone" | "web"
+    > = ["ico", "dic", "legalForm", "registerEntry", "country", "email", "phone", "web"];
+    let blankModel = loaded;
+    for (const field of blankFields) {
+      blankModel = Settings.update(
+        blankModel,
+        Settings.Message.ChangedEntityField({ field, value: "" }),
+        ctx,
+      ).model;
+    }
+    const dueBlank = Settings.update(
+      blankModel,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(dueBlank.commands?.length).toBe(1);
+    const okBlank = await runCommand({
+      commands: dueBlank.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okBlank._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+  });
 });
