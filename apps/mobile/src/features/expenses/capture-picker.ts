@@ -47,7 +47,8 @@ interface PickerAsset {
 const assetToLocalFile = Effect.fn("CapturePicker.readAsset")(
   (asset: PickerAsset, fallbackName: string, fallbackMime: string) => {
     const name = asset.fileName ?? asset.name ?? fallbackName;
-    const contentType = asset.mimeType ?? mimeFromName(name, fallbackMime);
+    const mime = asset.mimeType === null || asset.mimeType === "" ? undefined : asset.mimeType;
+    const contentType = mime ?? mimeFromName(name, fallbackMime);
     const size = asset.fileSize ?? asset.size ?? 0;
     const source = { ref: asset.uri, name, contentType, size };
     // Leave rejected metadata for the caller to present alongside any accepted files.

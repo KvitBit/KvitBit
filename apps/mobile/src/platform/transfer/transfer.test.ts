@@ -54,6 +54,9 @@ mock.module("expo-file-system/legacy", () => ({
   },
 }));
 mock.module("expo-sharing", () => ({ shareAsync: () => Promise.resolve() }));
+mock.module("../capture/blob-store", () => ({
+  blobOf: () => Promise.resolve(new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])])),
+}));
 
 // The query keeps other files' fake-Transfer mock of "./transfer" off this import.
 const nativeSpecifier: string = "./transfer.ts?native";
@@ -152,5 +155,51 @@ describe("Transfer downloads", () => {
     expect(got._tag).toBe("Err");
     const tags = Arr.map([posted, got], (r) => (r._tag === "Err" ? r.error._tag : null));
     expect(tags[0]).toBe(tags[1]);
+  });
+
+  test("web upload attaches req.file.contentType when the stored blob has no MIME type", async () => {
+    const sent: Array<FormData> = [];
+    const originalXhr = globalThis.XMLHttpRequest;
+    class FakeXhr {
+      withCredentials = false;
+      status = 201;
+      responseText = '{"id":"att-1"}';
+      upload: { onprogress: ((e: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      open = () => undefined;
+      setRequestHeader = () => undefined;
+      getResponseHeader = () => null;
+      send(body: FormData) {
+        sent.push(body);
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    const xhrCtor: unknown = FakeXhr;
+    // biome-ignore lint/nursery/noUnsafeTypeAssertion: minimal XHR test double
+    globalThis.XMLHttpRequest = xhrCtor as typeof XMLHttpRequest;
+    try {
+      const transfer = web.makeTransfer(targets());
+      const uploaded = await transfer.upload({
+        path: "/workspaces/w/expenses/e1/attachments",
+        file: {
+          ref: "idb:user:receipt-1",
+          name: "receipt.png",
+          contentType: "image/png",
+          size: 4,
+          sha256: "abc",
+        },
+      });
+      expect(uploaded._tag).toBe("Ok");
+      const entry = sent[0]?.get("file");
+      if (!(entry instanceof File)) throw new Error("Expected multipart File entry");
+      expect(entry.name).toBe("receipt.png");
+      expect(entry.type).toBe("image/png");
+      expect(entry.size).toBe(4);
+    } finally {
+      globalThis.XMLHttpRequest = originalXhr;
+    }
   });
 });
