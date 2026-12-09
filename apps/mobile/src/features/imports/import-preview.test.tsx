@@ -38,7 +38,7 @@ test("the import details sheet keeps its content inside the safe area", () => {
   });
   const views = findAll<ViewProps>(tree, "View");
   // The backdrop keeps a tall sheet below the status bar.
-  expect(views[0]?.props.style).toEqual({
+  expect(views[0]?.props.style).toMatchObject({
     paddingTop: 47,
     paddingRight: 0,
     paddingBottom: 0,

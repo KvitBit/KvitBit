@@ -8,10 +8,10 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
-import { Image, Modal, View } from "react-native";
+import { Image, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Button, Card, Icon, IconButton, Section, Text } from "../../ui";
-import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { BackdropModal, Button, Card, Icon, IconButton, Section, Text } from "../../ui";
+import { useInsetPadding } from "../../ui/safe-area";
 import type { useImportWizard } from "./use-import";
 
 export function ChooseImportProvider({
@@ -151,35 +151,32 @@ export function ImportLossyDialog({
     wizard.include.contacts || wizard.include.documents || wizard.include.expenses;
   const padding = useInsetPadding({ base: 16 });
   return (
-    <Modal
-      animationType="fade"
-      transparent
-      onRequestClose={() => wizard.back(provider)}
-      {...FULL_WINDOW_MODAL}
+    <BackdropModal
+      onClose={() => wizard.back(provider)}
+      backdropClassName="justify-center"
+      backdropStyle={padding}
     >
-      <View className="flex-1 justify-center bg-black/40" style={padding}>
-        <Card>
-          <Text variant="titleLarge" accessibilityRole="header">
-            {copy.incomplete}
-          </Text>
-          <Text variant="bodyMedium">{copy.incompleteDetails}</Text>
-          <Text variant="bodySmall" color="onSurfaceVariant">
-            {Arr.join(
-              Arr.map(inspection.lossyWarnings, (warning) => warning.fileName),
-              ", ",
-            )}
-          </Text>
-          <Button label={copy.useXml} onPress={() => wizard.replaceLossy(review)} />
-          {canContinue && (
-            <Button
-              kind="outlined"
-              label={copy.continueLossy}
-              onPress={() => wizard.acceptLossy(review)}
-            />
+      <Card>
+        <Text variant="titleLarge" accessibilityRole="header">
+          {copy.incomplete}
+        </Text>
+        <Text variant="bodyMedium">{copy.incompleteDetails}</Text>
+        <Text variant="bodySmall" color="onSurfaceVariant">
+          {Arr.join(
+            Arr.map(inspection.lossyWarnings, (warning) => warning.fileName),
+            ", ",
           )}
-          <Button kind="text" label={copy.back} onPress={() => wizard.back(provider)} />
-        </Card>
-      </View>
-    </Modal>
+        </Text>
+        <Button label={copy.useXml} onPress={() => wizard.replaceLossy(review)} />
+        {canContinue && (
+          <Button
+            kind="outlined"
+            label={copy.continueLossy}
+            onPress={() => wizard.acceptLossy(review)}
+          />
+        )}
+        <Button kind="text" label={copy.back} onPress={() => wizard.back(provider)} />
+      </Card>
+    </BackdropModal>
   );
 }
