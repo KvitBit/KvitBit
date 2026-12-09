@@ -102,10 +102,72 @@ function useDocumentEditor(props: DocumentEditorProps) {
 
   const isIssued = references.originalDoc?.status === "issued";
   const isLocked = references.originalDoc?.locked === true;
-  const draftRef = useRef(form.draft);
-  draftRef.current = form.draft;
-  const validationRef = useRef(calculation.validation);
-  validationRef.current = calculation.validation;
+  const autosave = useDocumentAutosave({
+    draft: form.draft,
+    userEditVersion: form.userEditVersion,
+    validation: calculation.validation,
+    writes,
+    canSubmit,
+    isIssued,
+    isLocked,
+  });
+
+  const handleReload = () => {
+    if (props.mode === "new" && controls.savedDoc.current !== null) {
+      navigate(
+        { _tag: "DocumentEdit", ws: workspace.slug, id: controls.savedDoc.current.id },
+        { replace: true },
+      );
+      return;
+    }
+    controls.reloadingFrom.current =
+      references.sourceDocRemote.state._tag === "Ready"
+        ? references.sourceDocRemote.state.value
+        : null;
+    references.sourceDocRemote.reload();
+    controls.savedDraft.current = null;
+    controls.savedDoc.current = null;
+    form.setRawDraft(null);
+    autosave.markReloaded();
+  };
+
+  return {
+    references,
+    form,
+    controls,
+    calculation,
+    serverPreview,
+    lines,
+    writes,
+    autosave,
+    handleReload,
+    canSubmit,
+    workspace,
+    t: i18n.t,
+  };
+}
+
+function useDocumentAutosave({
+  draft,
+  userEditVersion,
+  validation,
+  writes,
+  canSubmit,
+  isIssued,
+  isLocked,
+}: {
+  readonly draft: ReturnType<typeof useEditorDraft>["draft"];
+  readonly userEditVersion: number;
+  readonly validation: { readonly hasErrors: boolean } | null;
+  readonly writes: Pick<ReturnType<typeof editorWrites>, "autosaveWrite">;
+  readonly canSubmit: boolean;
+  readonly isIssued: boolean;
+  readonly isLocked: boolean;
+}) {
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const validationRef = useRef(validation);
+  validationRef.current = validation;
   const canSubmitRef = useRef(canSubmit);
   canSubmitRef.current = canSubmit;
   const writesRef = useRef(writes);
@@ -124,56 +186,15 @@ function useDocumentEditor(props: DocumentEditorProps) {
     }),
   });
 
-  const prevDraftRef = useRef(form.draft);
+  const lastMarkedVersion = useRef(userEditVersion);
   useEffect(() => {
-    const prev = prevDraftRef.current;
-    prevDraftRef.current = form.draft;
-    if (
-      !canSubmit ||
-      isIssued ||
-      isLocked ||
-      form.draft === null ||
-      prev === null ||
-      prev === form.draft
-    ) {
-      return;
-    }
+    if (!canSubmit || isIssued || isLocked || draft === null) return;
+    if (userEditVersion === lastMarkedVersion.current) return;
+    lastMarkedVersion.current = userEditVersion;
     autosave.markDirty("text");
-  }, [canSubmit, form.draft, isIssued, isLocked, autosave]);
+  }, [canSubmit, draft, isIssued, isLocked, userEditVersion, autosave]);
 
-  const handleReload = () => {
-    if (props.mode === "new" && controls.savedDoc.current !== null) {
-      navigate(
-        { _tag: "DocumentEdit", ws: workspace.slug, id: controls.savedDoc.current.id },
-        { replace: true },
-      );
-      return;
-    }
-    controls.reloadingFrom.current =
-      references.sourceDocRemote.state._tag === "Ready"
-        ? references.sourceDocRemote.state.value
-        : null;
-    references.sourceDocRemote.reload();
-    controls.savedDraft.current = null;
-    controls.savedDoc.current = null;
-    form.setDraft(null);
-    autosave.markReloaded();
-  };
-
-  return {
-    references,
-    form,
-    controls,
-    calculation,
-    serverPreview,
-    lines,
-    writes,
-    autosave,
-    handleReload,
-    canSubmit,
-    workspace,
-    t: i18n.t,
-  };
+  return autosave;
 }
 
 type DocumentEditor = ReturnType<typeof useDocumentEditor>;

@@ -97,37 +97,6 @@ const NEW_DRAFT_DEFAULT_FIELDS: ReadonlyArray<NewDraftDefaultField> = [
   "note",
 ];
 
-export function recordNewDraftTouchedFields({
-  touched,
-  prev,
-  next,
-}: {
-  readonly touched: Set<NewDraftDefaultField>;
-  readonly prev: EditorDraft | null;
-  readonly next: EditorDraft | null;
-}): void {
-  if (prev === null || next === null) return;
-  if (prev.contactId !== next.contactId) {
-    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
-    touched.delete("currency");
-    touched.delete("bankAccountId");
-    touched.delete("seriesId");
-    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
-    return;
-  }
-  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
-    if (prev[field] === next[field]) continue;
-    if (
-      field === "bankAccountId" &&
-      next.bankAccountId === null &&
-      prev.currency !== next.currency
-    ) {
-      continue;
-    }
-    touched.add(field);
-  }
-}
-
 export function useEditorDraft({
   props,
   references,
@@ -142,12 +111,14 @@ export function useEditorDraft({
     initialNewDraft(props, references),
   );
   const touchedFields = useRef<Set<NewDraftDefaultField>>(new Set());
+  const [userEditVersion, setUserEditVersion] = useState(0);
   const setDraft = useCallback<SetEditorDraft>((update) => {
     setRawDraft((prev) => {
       const next = Predicate.isFunction(update) ? update(prev) : update;
       recordNewDraftTouchedFields({ touched: touchedFields.current, prev, next });
       return next;
     });
+    if (update !== null) setUserEditVersion((v) => v + 1);
   }, []);
   const [templateLoadFailure, setTemplateLoadFailure] = useState<"storage" | "revision" | null>(
     null,
@@ -192,10 +163,42 @@ export function useEditorDraft({
     setDraft,
     setRawDraft,
     touchedFields,
+    userEditVersion,
     templateLoadFailure,
     setTemplateLoadFailure,
     reloadTemplate,
   };
+}
+
+export function recordNewDraftTouchedFields({
+  touched,
+  prev,
+  next,
+}: {
+  readonly touched: Set<NewDraftDefaultField>;
+  readonly prev: EditorDraft | null;
+  readonly next: EditorDraft | null;
+}): void {
+  if (prev === null || next === null) return;
+  if (prev.contactId !== next.contactId) {
+    // applyContactDefaults overwrites these fields from the contact/workspace defaults.
+    touched.delete("currency");
+    touched.delete("bankAccountId");
+    touched.delete("seriesId");
+    if (parseIsoDate(next.issuedOn) !== undefined) touched.delete("dueOn");
+    return;
+  }
+  for (const field of NEW_DRAFT_DEFAULT_FIELDS) {
+    if (prev[field] === next[field]) continue;
+    if (
+      field === "bankAccountId" &&
+      next.bankAccountId === null &&
+      prev.currency !== next.currency
+    ) {
+      continue;
+    }
+    touched.add(field);
+  }
 }
 
 export function useEditorControls() {

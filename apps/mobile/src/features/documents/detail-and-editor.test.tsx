@@ -970,6 +970,20 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     }
   });
 
+  test("keeps untouched new draft clean after workspace defaults hydrate", async () => {
+    await show(<DocumentEditorScreen mode="new" kind="invoice" />);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+      "new draft hydrated",
+    );
+    await Bun.sleep(1350);
+    expect(root.container().querySelector('[testid="autosave-status"]')?.textContent).toBe("");
+    expect(root.container().textContent ?? "").not.toContain("Check fields");
+    expect(Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path))).toBe(
+      false,
+    );
+  });
+
   test("issue retry keeps the successful PATCH revision and skips the already applied edit", async () => {
     const path = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/issue`;
     wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
