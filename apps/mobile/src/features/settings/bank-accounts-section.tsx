@@ -1,5 +1,5 @@
 import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
-import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
@@ -42,6 +42,7 @@ import { type BankAccountData, parseBankAccountView } from "./workspace-data";
 
 interface BankAccountDraft {
   readonly id?: BankAccountId;
+  readonly revision?: number;
   readonly name: string;
   readonly iban: string;
   readonly bic: string;
@@ -155,6 +156,7 @@ function useBankAccountEditor(
   const openEdit = (account: BankAccountData) => {
     setDraft({
       id: account.id,
+      revision: account.revision,
       name: account.name ?? "",
       iban: account.iban,
       bic: account.bic ?? "",
@@ -193,7 +195,13 @@ function useBankAccountEditor(
       currency: account.currency,
       isDefault: true,
     });
-    const result = yield* updateBankAccount(api, workspaceId, account.id, payload);
+    const result = yield* updateBankAccount(
+      api,
+      workspaceId,
+      account.id,
+      account.revision,
+      payload,
+    );
     if (result._tag === "Ok") {
       reload();
       overlay.toast(t("common.toast.saved"));
@@ -223,7 +231,9 @@ function saveBankAccount(
     isDefault: draft.isDefault,
   });
 
-  if (draft.id !== undefined) return updateBankAccount(api, workspaceId, draft.id, payload);
+  if (draft.id !== undefined && draft.revision !== undefined) {
+    return updateBankAccount(api, workspaceId, draft.id, draft.revision, payload);
+  }
   return Effect.promise(() =>
     runRequestIntent(owner, "workspace/createBankAccount", payload, (key) =>
       api.run((client) =>
@@ -241,12 +251,14 @@ function updateBankAccount(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   bankAccountId: BankAccountId,
+  revision: number,
   payload: BankAccountInput,
 ) {
   return Effect.promise(() =>
     api.run((client) =>
       client.workspace.updateBankAccount({
         params: inWorkspace(workspaceId, { bankAccountId }),
+        headers: ifMatchHeaders(revision),
         payload,
       }),
     ),
@@ -279,6 +291,7 @@ function useBankAccountRemoval(
       api.run((client) =>
         client.workspace.removeBankAccount({
           params: inWorkspace(workspaceId, { bankAccountId: account.id }),
+          headers: ifMatchHeaders(account.revision),
           query: replacement === undefined ? {} : { replacement },
         }),
       ),

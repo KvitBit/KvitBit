@@ -24,9 +24,10 @@ const bankAccountIdOf = (view: BankAccountView): string | undefined =>
 const bankAccountWithId = (
   payload: BankAccountInput,
   id: BankAccountId,
-): BankAccountInput & { readonly id: BankAccountId } => {
+  expectedRevision: number,
+): BankAccountInput & { readonly id: BankAccountId; readonly expectedRevision: number } => {
   const fields = Predicate.isObject(payload) ? payload : {};
-  return { ...BankAccountInput.make(fields), id };
+  return { ...BankAccountInput.make(fields), id, expectedRevision };
 };
 
 const createBankAccountHandler = (workspaces: Workspaces["Service"]) =>
@@ -80,14 +81,26 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("createBankAccount", createBankAccountHandler(workspaces))
-      .handle("updateBankAccount", ({ params, payload }) =>
+      .handle("updateBankAccount", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          workspaces.saveBankAccount(caller, bankAccountWithId(payload, params.bankAccountId)),
+          withRevision(headers["if-match"], (expectedRevision) =>
+            workspaces.saveBankAccount(
+              caller,
+              bankAccountWithId(payload, params.bankAccountId, expectedRevision),
+            ),
+          ),
         ),
       )
-      .handle("removeBankAccount", ({ params, query }) =>
+      .handle("removeBankAccount", ({ params, headers, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
-          workspaces.removeBankAccount(caller, params.bankAccountId, query.replacement),
+          withRevision(headers["if-match"], (expectedRevision) =>
+            workspaces.removeBankAccount(
+              caller,
+              params.bankAccountId,
+              query.replacement,
+              expectedRevision,
+            ),
+          ),
         ),
       )
       .handle("listSeries", () => Effect.flatMap(RequestCaller, workspaces.listSeries))

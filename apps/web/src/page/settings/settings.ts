@@ -493,7 +493,7 @@ const rereadPending = (model: Model, wsId: WorkspaceId | undefined): PageReturn<
 
 const cmdSaveBankAccount = (
   workspaceId: WorkspaceId,
-  editingId: BankAccountId | null,
+  editing: { readonly id: BankAccountId; readonly revision: number } | null,
   payload: Schema.JsonObject,
 ) =>
   cmd(
@@ -501,7 +501,7 @@ const cmdSaveBankAccount = (
     "Settings.SaveBankAccount",
     req(
       (c) =>
-        editingId === null
+        editing === null
           ? Effect.flatMap(Api.uuidV7, (key) =>
               c.workspace.createBankAccount({
                 params: { workspaceId },
@@ -510,7 +510,8 @@ const cmdSaveBankAccount = (
               }),
             )
           : c.workspace.updateBankAccount({
-              params: { workspaceId, bankAccountId: editingId },
+              params: { workspaceId, bankAccountId: editing.id },
+              headers: Api.ifMatchHeaders(editing.revision),
               payload: BankAccountInput.make(payload),
             }),
       (raw) =>
@@ -528,6 +529,7 @@ const cmdSaveBankAccount = (
 const cmdRemoveBankAccount = (
   workspaceId: WorkspaceId,
   bankAccountId: BankAccountId,
+  revision: number,
   replacement: BankAccountId | undefined,
 ) =>
   cmd(
@@ -537,6 +539,7 @@ const cmdRemoveBankAccount = (
       (c) =>
         c.workspace.removeBankAccount({
           params: { workspaceId, bankAccountId },
+          headers: Api.ifMatchHeaders(revision),
           query: replacement === undefined ? {} : { replacement },
         }),
       () =>
@@ -1520,13 +1523,18 @@ const bankAccountRemovalHandlers = (
     }),
     ClickedConfirmRemoveBank: () => {
       if (wsId === undefined || model.bankForm.removingId === null) return { model };
+      const removingId = model.bankForm.removingId;
+      const found = Option.getOrUndefined(
+        Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === removingId),
+      );
+      if (found === undefined) return { model };
       const replacement =
         model.bankForm.replacementId !== ""
           ? BankAccountId.make(model.bankForm.replacementId)
           : undefined;
       return {
         model: { ...model, actionFailure: null },
-        commands: [cmdRemoveBankAccount(wsId, model.bankForm.removingId, replacement)],
+        commands: [cmdRemoveBankAccount(wsId, removingId, found.revision, replacement)],
       };
     },
     RemovedBank: ({ id, replacement }) => {
@@ -1592,6 +1600,31 @@ const savedBankAccount = (
   };
 };
 
+const saveBankAccountFromForm = (model: Model, wsId: WorkspaceId | undefined) => {
+  const f = model.bankForm;
+  if (wsId === undefined || Str.trim(f.iban) === "") return { model };
+  let editing: { readonly id: BankAccountId; readonly revision: number } | null = null;
+  if (f.editingId !== null) {
+    const found = Option.getOrUndefined(
+      Arr.findFirst(Remote.dataOf(model.bankAccounts) ?? [], (b) => b.id === f.editingId),
+    );
+    if (found === undefined) return { model };
+    editing = { id: found.id, revision: found.revision };
+  }
+  return {
+    model: { ...model, bankForm: { ...f, saving: true }, actionFailure: null },
+    commands: [
+      cmdSaveBankAccount(wsId, editing, {
+        name: Str.trim(f.name) || null,
+        iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
+        bic: Str.trim(f.bic) || null,
+        currency: f.currency,
+        isDefault: f.isDefault,
+      }),
+    ],
+  };
+};
+
 const bankAccountHandlers = (
   model: Model,
   t: ReturnType<typeof translator>,
@@ -1641,22 +1674,7 @@ const bankAccountHandlers = (
         },
       },
     }),
-    ClickedSaveBank: () => {
-      if (wsId === undefined || Str.trim(model.bankForm.iban) === "") return { model };
-      const f = model.bankForm;
-      return {
-        model: { ...model, bankForm: { ...f, saving: true }, actionFailure: null },
-        commands: [
-          cmdSaveBankAccount(wsId, f.editingId, {
-            name: Str.trim(f.name) || null,
-            iban: Str.toUpperCase(Str.replace(/\s+/g, "")(f.iban)),
-            bic: Str.trim(f.bic) || null,
-            currency: f.currency,
-            isDefault: f.isDefault,
-          }),
-        ],
-      };
-    },
+    ClickedSaveBank: () => saveBankAccountFromForm(model, wsId),
     SavedBank: ({ item }) => savedBankAccount(model, item, t),
     ClickedMakeBankDefault: ({ id }) => {
       if (wsId === undefined) return { model };
@@ -1667,13 +1685,17 @@ const bankAccountHandlers = (
       return {
         model: { ...model, actionFailure: null },
         commands: [
-          cmdSaveBankAccount(wsId, found.id, {
-            name: found.name,
-            iban: found.iban,
-            bic: found.bic,
-            currency: found.currency,
-            isDefault: true,
-          }),
+          cmdSaveBankAccount(
+            wsId,
+            { id: found.id, revision: found.revision },
+            {
+              name: found.name,
+              iban: found.iban,
+              bic: found.bic,
+              currency: found.currency,
+              isDefault: true,
+            },
+          ),
         ],
       };
     },

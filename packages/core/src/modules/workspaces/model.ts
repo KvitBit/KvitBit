@@ -267,6 +267,7 @@ export type SettingsPatchFields = typeof SettingsPatchFields.Type;
 /** Concrete `BankAccountInput` (opaque in the domain). */
 export const BankAccountFields = Schema.Struct({
   id: Schema.optional(BankAccountId),
+  expectedRevision: Schema.optional(Schema.Int),
   name: Schema.String.pipe(Schema.NullOr, Schema.optional),
   iban: Schema.String,
   bic: Schema.String.pipe(Schema.NullOr, Schema.optional),

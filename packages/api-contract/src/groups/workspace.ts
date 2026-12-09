@@ -114,22 +114,40 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       payload: BankAccountInput,
       success: Created(BankAccountView),
       error: [Invalid.schema, NotFound.schema, Conflict.schema, Unavailable.schema],
-    }).annotate(OpenApi.Summary, "Add a bank account"),
+    })
+      .annotate(OpenApi.Summary, "Add a bank account")
+      .annotate(Revisioned, true),
   )
   .add(
     HttpApiEndpoint.put("updateBankAccount", "/bank-accounts/:bankAccountId", {
       params: BankAccountParams,
+      headers: IfMatchHeaders,
       payload: BankAccountInput,
       success: BankAccountView,
-      error: [Invalid.schema, NotFound.schema, Conflict.schema, Unavailable.schema],
-    }).annotate(OpenApi.Summary, "Update a bank account"),
+      error: [
+        Invalid.schema,
+        NotFound.schema,
+        Conflict.schema,
+        ...RevisionedEdgeErrors,
+        Unavailable.schema,
+      ],
+    })
+      .annotate(OpenApi.Summary, "Update a bank account")
+      .annotate(Revisioned, true),
   )
   .add(
     HttpApiEndpoint.delete("removeBankAccount", "/bank-accounts/:bankAccountId", {
       params: BankAccountParams,
+      headers: IfMatchHeaders,
       query: { replacement: Schema.optional(BankAccountId) },
       success: NoContent,
-      error: [Conflict.schema, Invalid.schema, NotFound.schema, Unavailable.schema],
+      error: [
+        Conflict.schema,
+        Invalid.schema,
+        NotFound.schema,
+        ...RevisionedEdgeErrors,
+        Unavailable.schema,
+      ],
     }).annotate(OpenApi.Summary, "Remove a bank account"),
   )
   .add(

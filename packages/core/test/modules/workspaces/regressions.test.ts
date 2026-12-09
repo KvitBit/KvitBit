@@ -251,18 +251,26 @@ describe("bank accounts", () => {
       Effect.gen(function* () {
         const { ws, s, save } = yield* setup;
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
-        const edit = (name: string, k?: string) =>
-          as(s.admin)(
-            ws.saveBankAccount(
-              s.admin,
-              BankAccountInput.make({ id: a.id, iban: IBAN_CZ, currency: "CZK", name }),
-              k === undefined ? undefined : key(k),
+        const edit = (name: string, expectedRevision: number, k?: string) =>
+          Effect.flatMap(
+            as(s.admin)(
+              ws.saveBankAccount(
+                s.admin,
+                BankAccountInput.make({
+                  id: a.id,
+                  expectedRevision,
+                  iban: IBAN_CZ,
+                  currency: "CZK",
+                  name,
+                }),
+                k === undefined ? undefined : key(k),
+              ),
             ),
+            bankAccountView,
           );
-        yield* edit("První", "k1");
-        yield* edit("Druhý");
-        const result = yield* edit("První", "k1");
-        const repeated = yield* bankAccountView(result);
+        const first = yield* edit("První", a.revision, "k1");
+        const second = yield* edit("Druhý", first.revision);
+        const repeated = yield* edit("První", second.revision, "k1");
         expect(repeated.name).toBe("První");
         const result2 = yield* as(s.admin)(ws.current(s.admin));
         const current = yield* workspaceView(result2);

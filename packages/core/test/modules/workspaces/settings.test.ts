@@ -386,8 +386,28 @@ describe("bank accounts", () => {
           b.id,
           c.id,
         ]);
+        // Missing or stale expectedRevision fails with Conflict{revision_changed} (C2).
+        const missingRev = yield* failure(
+          save({ id: b.id, iban: IBAN_CZ_2, currency: "CZK", isDefault: true }),
+        );
+        expect(missingRev).toEqual(
+          Conflict.make({ reason: "revision_changed", currentRevision: b.revision }),
+        );
+        const staleRev = yield* failure(
+          save({
+            id: b.id,
+            expectedRevision: b.revision + 5,
+            iban: IBAN_CZ_2,
+            currency: "CZK",
+            isDefault: true,
+          }),
+        );
+        expect(staleRev).toEqual(
+          Conflict.make({ reason: "revision_changed", currentRevision: b.revision }),
+        );
         const result5 = yield* save({
           id: b.id,
+          expectedRevision: b.revision,
           iban: IBAN_CZ_2,
           currency: "CZK",
           isDefault: true,
@@ -395,9 +415,16 @@ describe("bank accounts", () => {
         // Explicit default switch, then an update of an unknown id is NotFound.
         const updated = yield* bankAccountView(result5);
         expect(updated.isDefault).toBe(true);
+        expect(updated.revision).toBe(b.revision + 1);
+        const staleRemove = yield* ws
+          .removeBankAccount(s.admin, BankAccountId.make(b.id), undefined, b.revision)
+          .pipe(as(s.admin), failure);
+        expect(staleRemove).toEqual(
+          Conflict.make({ reason: "revision_changed", currentRevision: updated.revision }),
+        );
         const missing = "01900000-0000-7000-8000-0000000fffff";
         const failureResult2 = yield* failure(
-          save({ id: missing, iban: IBAN_CZ, currency: "CZK" }),
+          save({ id: missing, expectedRevision: 1, iban: IBAN_CZ, currency: "CZK" }),
         );
         expect(failureResult2).toEqual(NotFound.make({ entity: "BankAccount", id: missing }));
       }),
