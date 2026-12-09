@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { NativeModules } from "react-native";
+import { JS_API_VERSION } from "../../updates/app-version";
 import { fetchChallenge, isExpired, solveChallenge } from "./bot-proof";
 import { blake2b, bytesToHex, createArgon2id, hexToBytes, pbkdf2Sha256, sha256 } from "./kdf";
 
@@ -94,7 +95,7 @@ describe("fetchChallenge", () => {
       const result = await fetchChallenge("https://kvitbit.test/", "magic_link", (url, init) => {
         requestedUrl = url;
         const headers = new Headers(init?.headers);
-        expect(headers.get("x-kvitbit-app-version")).toBe("15/5");
+        expect(headers.get("x-kvitbit-app-version")).toBe(`15/${JS_API_VERSION}`);
         expect(headers.get("accept")).toBe("application/json");
         expect(init?.credentials).toBe("include");
         return Promise.resolve(new Response(body, { status: 200 }));

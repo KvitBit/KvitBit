@@ -69,7 +69,10 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
 
 export const AutosaveFormKey = Schema.Literals([
   "entityForm",
+  "taxForm",
+  "bankForm",
   "brandingForm",
+  "numberingForm",
   "defaultsForm",
   "remindersForm",
 ]);
@@ -97,8 +100,8 @@ const EntityForm = Schema.Struct({
 const TaxRegimeForm = Schema.Struct({
   nextRegime: Schema.Literals(["vat_payer", "non_vat_payer", "identified_person"]),
   effectiveFrom: Schema.String,
-  confirmOpen: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const BankForm = Schema.Struct({
@@ -111,6 +114,7 @@ const BankForm = Schema.Struct({
   saving: Schema.Boolean,
   removingId: Schema.NullOr(BankAccountId),
   replacementId: Schema.String,
+  autosave: AutosaveModel,
 });
 
 const BrandingForm = Schema.Struct({
@@ -149,6 +153,7 @@ const NumberingForm = Schema.Struct({
   nextNumber: Schema.String,
   isDefault: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const DefaultsForm = Schema.Struct({
@@ -439,9 +444,6 @@ export const Message = UiSchema.TaggedEnum({
     regime: Schema.Literals(["vat_payer", "non_vat_payer", "identified_person"]),
   },
   ChangedTaxEffectiveFrom: { value: Schema.String },
-  ClickedAskChangeTaxRegime: {},
-  ClickedCancelTaxRegime: {},
-  ClickedConfirmTaxRegime: {},
 
   // Bank Accounts
   ChangedBankField: {
@@ -451,7 +453,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedBankCurrency: { currency: CurrencyCode },
   ToggledBankDefault: { checked: Schema.Boolean },
   ClickedEditBank: { id: BankAccountId },
-  ClickedResetBankForm: {},
+  ClickedNewBank: {},
   ClickedSaveBank: {},
   SavedBank: { item: BankAccount },
   ClickedMakeBankDefault: { id: BankAccountId },
@@ -498,7 +500,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedInsertToken: { token: Schema.String },
   ToggledSeriesDefault: { checked: Schema.Boolean },
   ClickedEditSeries: { id: NumberingSeriesId },
-  ClickedResetSeriesForm: {},
+  ClickedNewSeries: {},
   ClickedSaveSeries: {},
   SavedSeries: { item: NumberingSeriesView },
   ClickedMakeSeriesDefault: { id: NumberingSeriesId },
@@ -626,10 +628,13 @@ export const Message = UiSchema.TaggedEnum({
     data: WorkspaceDetail,
   },
   SettingsAutosaveConfirmedBranding: { seq: Schema.Int, data: BrandingView },
+  SettingsAutosaveConfirmedBank: { seq: Schema.Int, item: BankAccount },
+  SettingsAutosaveConfirmedSeries: { seq: Schema.Int, item: NumberingSeriesView },
   SettingsAutosaveSettled: {
     form: AutosaveFormKey,
     seq: Schema.Int,
     outcome: AutosaveOutcome,
+    targetId: Schema.optional(Schema.String),
   },
   ClickedRetrySettingsAutosave: { form: AutosaveFormKey },
   ClickedReloadSettingsAutosave: { form: AutosaveFormKey },

@@ -1,12 +1,14 @@
 import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
-import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { Plus, Trash2 } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
@@ -30,6 +32,12 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
+import { AutosaveStatus } from "../shared/autosave-status";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { canEditWorkspaceSettings } from "./permissions";
 import {
@@ -41,7 +49,7 @@ import {
 import { type BankAccountData, parseBankAccountView } from "./workspace-data";
 
 interface BankAccountDraft {
-  readonly id?: BankAccountId;
+  readonly editing?: { readonly id: BankAccountId; readonly revision: number };
   readonly name: string;
   readonly iban: string;
   readonly bic: string;
@@ -49,13 +57,9 @@ interface BankAccountDraft {
   readonly isDefault: boolean;
 }
 
-const emptyDraft = (): BankAccountDraft => ({
-  name: "",
-  iban: "",
-  bic: "",
-  currency: "CZK",
-  isDefault: false,
-});
+interface ExistingBankAccountDraft extends BankAccountDraft {
+  readonly editing: { readonly id: BankAccountId; readonly revision: number };
+}
 
 /** Settings -> Bank accounts (flow 10.3): CRUD, default per currency, replacement on removal. */
 export function BankAccountsSection() {
@@ -74,10 +78,18 @@ export function BankAccountsSection() {
   );
 
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const readyAccounts = remote.state._tag === "Ready" ? remote.state.value : null;
+  const parsedAccounts = useMemo(
+    () => (readyAccounts === null ? [] : Arr.filterMap(readyAccounts, parseBankAccountView)),
+    [readyAccounts],
+  );
 
   const feedback = { i18n, overlay, reload: remote.reload, setErrorState };
   const editor = useBankAccountEditor(api, workspace.id, editable, feedback);
-  const removal = useBankAccountRemoval(api, workspace.id, editable, feedback);
+  const removal = useBankAccountRemoval(api, workspace.id, editable, {
+    ...feedback,
+    onRemoved: editor.clearIfEditing,
+  });
 
   return (
     <RemoteView
@@ -85,13 +97,17 @@ export function BankAccountsSection() {
       onRetry={remote.reload}
       loading={<ListSkeleton rows={3} showLeading={false} />}
     >
-      {(rawAccounts) => (
+      {() => (
         <BankAccountsBody
-          accounts={Arr.filterMap(rawAccounts, parseBankAccountView)}
+          api={api}
+          workspaceId={workspace.id}
+          accounts={parsedAccounts}
           editable={editable}
           editor={editor}
           removal={removal}
           errorState={errorState}
+          setErrorState={setErrorState}
+          onReload={remote.reload}
         />
       )}
     </RemoteView>
@@ -99,21 +115,35 @@ export function BankAccountsSection() {
 }
 
 function BankAccountsBody({
+  api,
+  workspaceId,
   accounts,
   editable,
   editor,
   removal,
   errorState,
+  setErrorState,
+  onReload,
 }: {
+  api: ApiRunner;
+  workspaceId: WorkspaceId;
   accounts: readonly BankAccountData[];
   editable: boolean;
   editor: ReturnType<typeof useBankAccountEditor>;
   removal: ReturnType<typeof useBankAccountRemoval>;
   errorState: FormErrorState;
+  setErrorState: (error: FormErrorState) => void;
+  onReload: () => void;
 }) {
   const { t } = useI18n();
   const { replacementTarget } = removal;
   const { draft } = editor;
+  const editing = draft?.editing;
+  const latestAccount =
+    editing === undefined
+      ? null
+      : Option.getOrNull(Arr.findFirst(accounts, (account) => account.id === editing.id));
+
   return (
     <View className="gap-4">
       {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
@@ -122,8 +152,21 @@ function BankAccountsBody({
         <ReplacementCard accounts={accounts} target={replacementTarget} removal={removal} />
       )}
       <BankAccountList accounts={accounts} editable={editable} editor={editor} removal={removal} />
-      {editable && draft !== null && (
-        <BankAccountForm draft={draft} editor={editor} errorState={errorState} />
+      {editable && draft !== null && editing !== undefined && (
+        <BankAccountAutosaveForm
+          key={`${editing.id}-${editor.seedVersion}`}
+          api={api}
+          workspaceId={workspaceId}
+          initialDraft={{ ...draft, editing }}
+          latestAccount={latestAccount}
+          errorState={errorState}
+          setErrorState={setErrorState}
+          onSaved={onReload}
+          onReload={onReload}
+        />
+      )}
+      {editable && draft !== null && editing === undefined && (
+        <BankAccountCreateForm draft={draft} editor={editor} errorState={errorState} />
       )}
     </View>
   );
@@ -145,6 +188,7 @@ function useBankAccountEditor(
   const { t } = i18n;
   const { state: session } = useSession();
   const [draft, setDraft] = useState<BankAccountDraft | null>(null);
+  const [seedVersion, setSeedVersion] = useState(0);
   const [saving, setSaving] = useState(false);
 
   const openCreate = () => {
@@ -153,77 +197,121 @@ function useBankAccountEditor(
   };
 
   const openEdit = (account: BankAccountData) => {
-    setDraft({
-      id: account.id,
-      name: account.name ?? "",
-      iban: account.iban,
-      bic: account.bic ?? "",
-      currency: account.currency,
-      isDefault: account.isDefault,
-    });
+    setDraft(draftFromAccount(account));
     setErrorState(noFormError);
   };
 
-  const handleSave = Effect.fn("bank-accounts-section.handleSave")(function* () {
-    if (!editable || draft === null || session.status !== "signed-in" || saving === true) return;
+  const clearIfEditing = (id: BankAccountId) => {
+    setDraft((current) => (current?.editing?.id === id ? null : current));
+  };
+
+  const syncUpdatedAccount = (account: BankAccountData) => {
+    setDraft((current) => {
+      if (current?.editing?.id !== account.id) return current;
+      setSeedVersion((v) => v + 1);
+      return draftFromAccount(account);
+    });
+  };
+
+  const handleCreate = Effect.fn("bank-accounts-section.handleCreate")(function* () {
+    if (!editable || draft === null || draft.editing !== undefined || saving === true) return;
+    if (session.status !== "signed-in") return;
     const owner = requestOwner([api.origin, session.user.id, workspaceId]);
     if (owner === null) return;
     setSaving(true);
     setErrorState(noFormError);
-    const result = yield* saveBankAccount(api, workspaceId, owner, draft);
+    const result = yield* createBankAccount(api, workspaceId, owner, draft);
     setSaving(false);
-    if (result._tag === "Ok") {
-      setDraft(null);
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
+    if (result._tag !== "Ok") {
       setErrorState(formErrorFrom(result.error, i18n));
+      return;
     }
-  });
-
-  const handleMakeDefault = Effect.fn("bank-accounts-section.handleMakeDefault")(function* (
-    account: BankAccountData,
-  ) {
-    if (!editable) return;
-    setErrorState(noFormError);
-    const payload = BankAccountInput.make({
-      name: account.name,
-      iban: account.iban,
-      bic: account.bic,
-      currency: account.currency,
-      isDefault: true,
-    });
-    const result = yield* updateBankAccount(api, workspaceId, account.id, payload);
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
-
-  const close = () => {
     setDraft(null);
-    setErrorState(noFormError);
+    reload();
+    overlay.toast(t("common.toast.saved"));
+  });
+
+  const handleMakeDefault = useMakeDefaultBankAccount(
+    api,
+    workspaceId,
+    editable,
+    { i18n, overlay, reload, setErrorState },
+    syncUpdatedAccount,
+  );
+
+  return {
+    draft,
+    setDraft,
+    seedVersion,
+    saving,
+    openCreate,
+    openEdit,
+    clearIfEditing,
+    handleCreate,
+    handleMakeDefault,
   };
-  return { draft, setDraft, saving, openCreate, openEdit, handleSave, handleMakeDefault, close };
 }
 
-function saveBankAccount(
+function useMakeDefaultBankAccount(
   api: ApiRunner,
   workspaceId: WorkspaceId,
-  owner: string,
-  draft: BankAccountDraft,
+  editable: boolean,
+  { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  syncUpdatedAccount: (account: BankAccountData) => void,
 ) {
-  const payload = BankAccountInput.make({
+  return Effect.fn("bank-accounts-section.handleMakeDefault")(function* (account: BankAccountData) {
+    if (!editable) return;
+    setErrorState(noFormError);
+    const result = yield* makeAccountDefault(api, workspaceId, account);
+    if (result._tag !== "Ok") {
+      setErrorState(formErrorFrom(result.error, i18n));
+      return;
+    }
+    const parsed = Result.getOrUndefined(parseBankAccountView(result.value));
+    if (parsed !== undefined) syncUpdatedAccount(parsed);
+    reload();
+    overlay.toast(i18n.t("common.toast.saved"));
+  });
+}
+
+function emptyDraft(): BankAccountDraft {
+  return {
+    name: "",
+    iban: "",
+    bic: "",
+    currency: "CZK",
+    isDefault: false,
+  };
+}
+
+function draftFromAccount(account: BankAccountData): ExistingBankAccountDraft {
+  return {
+    editing: { id: account.id, revision: account.revision },
+    name: account.name ?? "",
+    iban: account.iban,
+    bic: account.bic ?? "",
+    currency: account.currency,
+    isDefault: account.isDefault,
+  };
+}
+
+function bankAccountInput(draft: BankAccountDraft): BankAccountInput {
+  return BankAccountInput.make({
     name: Str.trim(draft.name) || null,
     iban: Str.toUpperCase(Str.replace(/\s+/g, "")(draft.iban)),
     bic: Str.toUpperCase(Str.trim(draft.bic)) || null,
     currency: Str.toUpperCase(Str.trim(draft.currency)),
     isDefault: draft.isDefault,
   });
+}
 
-  if (draft.id !== undefined) return updateBankAccount(api, workspaceId, draft.id, payload);
+function createBankAccount(
+  api: ApiRunner,
+  workspaceId: WorkspaceId,
+  owner: string,
+  draft: BankAccountDraft,
+) {
+  const payload = bankAccountInput(draft);
   return Effect.promise(() =>
     runRequestIntent(owner, "workspace/createBankAccount", payload, (key) =>
       api.run((client) =>
@@ -237,16 +325,29 @@ function saveBankAccount(
   );
 }
 
+function makeAccountDefault(api: ApiRunner, workspaceId: WorkspaceId, account: BankAccountData) {
+  const payload = BankAccountInput.make({
+    name: account.name,
+    iban: account.iban,
+    bic: account.bic,
+    currency: account.currency,
+    isDefault: true,
+  });
+  return updateBankAccount(api, workspaceId, account.id, account.revision, payload);
+}
+
 function updateBankAccount(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   bankAccountId: BankAccountId,
+  revision: number,
   payload: BankAccountInput,
 ) {
   return Effect.promise(() =>
     api.run((client) =>
       client.workspace.updateBankAccount({
         params: inWorkspace(workspaceId, { bankAccountId }),
+        headers: ifMatchHeaders(revision),
         payload,
       }),
     ),
@@ -257,7 +358,13 @@ function useBankAccountRemoval(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   editable: boolean,
-  { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  {
+    i18n,
+    overlay,
+    reload,
+    setErrorState,
+    onRemoved,
+  }: BankAccountFeedback & { readonly onRemoved: (id: BankAccountId) => void },
 ) {
   const { t } = i18n;
   const [removingId, setRemovingId] = useState<BankAccountId | null>(null);
@@ -279,12 +386,14 @@ function useBankAccountRemoval(
       api.run((client) =>
         client.workspace.removeBankAccount({
           params: inWorkspace(workspaceId, { bankAccountId: account.id }),
+          headers: ifMatchHeaders(account.revision),
           query: replacement === undefined ? {} : { replacement },
         }),
       ),
     );
     setRemovingId(null);
     if (result._tag === "Ok") {
+      onRemoved(account.id);
       clearReplacement();
       reload();
       overlay.toast(t("common.toast.deleted"));
@@ -487,7 +596,111 @@ function BankAccountCard({
   );
 }
 
-function BankAccountForm({
+function BankAccountAutosaveForm({
+  api,
+  workspaceId,
+  initialDraft,
+  latestAccount,
+  errorState,
+  setErrorState,
+  onSaved,
+  onReload,
+}: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly initialDraft: ExistingBankAccountDraft;
+  readonly latestAccount: BankAccountData | null;
+  readonly errorState: FormErrorState;
+  readonly setErrorState: (error: FormErrorState) => void;
+  readonly onSaved: () => void;
+  readonly onReload: () => void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [draft, setDraft] = useState<ExistingBankAccountDraft>(initialDraft);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const [pendingReload, setPendingReload] = useState(false);
+  const reloadingFromRef = useRef<BankAccountData | null>(null);
+
+  useEffect(() => {
+    if (pendingReload === false || latestAccount === null) return;
+    if (latestAccount === reloadingFromRef.current) return;
+    setPendingReload(false);
+    reloadingFromRef.current = null;
+    const next = draftFromAccount(latestAccount);
+    draftRef.current = next;
+    setDraft(next);
+    setErrorState(noFormError);
+  }, [latestAccount, pendingReload, setErrorState]);
+
+  const autosave = useAutosave<ExistingBankAccountDraft, number>({
+    adapter: {
+      write: Effect.fnUntraced(function* (
+        current: ExistingBankAccountDraft,
+      ): Effect.fn.Return<AutosaveAdapterResult<number>> {
+        setErrorState(noFormError);
+        const result = yield* updateBankAccount(
+          api,
+          workspaceId,
+          current.editing.id,
+          current.editing.revision,
+          bankAccountInput(current),
+        );
+        if (result._tag === "Ok") {
+          const parsed = Result.getOrUndefined(parseBankAccountView(result.value));
+          onSaved();
+          return { _tag: "Confirmed", value: parsed?.revision };
+        }
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
+    },
+    getPayload: () => draftRef.current,
+    validate: () => ({ valid: Str.trim(draftRef.current.iban) !== "" }),
+    onConfirmed: (nextRevision) => {
+      if (nextRevision !== undefined) {
+        const updated: ExistingBankAccountDraft = {
+          ...draftRef.current,
+          editing: { ...draftRef.current.editing, revision: nextRevision },
+        };
+        draftRef.current = updated;
+        setDraft(updated);
+      }
+    },
+  });
+
+  const handleChange = (next: BankAccountDraft, kind: "text" | "discrete") => {
+    const updated: ExistingBankAccountDraft = { ...next, editing: draftRef.current.editing };
+    draftRef.current = updated;
+    setDraft(updated);
+    autosave.markDirty(kind);
+  };
+
+  const handleReload = () => {
+    reloadingFromRef.current = latestAccount;
+    setPendingReload(true);
+    onReload();
+    autosave.markReloaded();
+  };
+
+  return (
+    <Section title={t("common.action.edit")}>
+      <Card>
+        <BankAccountFields
+          draft={draft}
+          errorState={errorState}
+          onChangeTextField={(next) => handleChange(next, "text")}
+          onChangeDiscreteField={(next) => handleChange(next, "discrete")}
+          onBlurTextField={autosave.flush}
+        />
+        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={handleReload} />
+      </Card>
+    </Section>
+  );
+}
+
+function BankAccountCreateForm({
   draft,
   editor,
   errorState,
@@ -496,58 +709,84 @@ function BankAccountForm({
   readonly editor: ReturnType<typeof useBankAccountEditor>;
   readonly errorState: FormErrorState;
 }) {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const { setDraft, saving, handleSave, close } = editor;
+  const { t } = useI18n();
+  const { setDraft, saving, handleCreate } = editor;
   return (
-    <Section
-      title={draft.id === undefined ? t("settings.bankAccounts.add") : t("common.action.edit")}
-    >
+    <Section title={t("settings.bankAccounts.add")}>
       <Card>
-        <TextField
-          label={t("settings.bankAccounts.label")}
-          value={draft.name}
-          error={fieldErrorText(errorState, ["name"], i18n)}
-          onChangeText={(name) => setDraft({ ...draft, name })}
-        />
-        <TextField
-          label={t("common.field.iban")}
-          value={draft.iban}
-          autoCapitalize="characters"
-          error={fieldErrorText(errorState, ["iban"], i18n)}
-          onChangeText={(iban) => setDraft({ ...draft, iban })}
-        />
-        <TextField
-          label={t("common.field.bic")}
-          value={draft.bic}
-          autoCapitalize="characters"
-          error={fieldErrorText(errorState, ["bic"], i18n)}
-          onChangeText={(bic) => setDraft({ ...draft, bic })}
-        />
-        <CurrencySelect
-          label={t("common.field.currency")}
-          value={draft.currency}
-          onChange={(currency) => setDraft({ ...draft, currency })}
-        />
-        <SwitchRow
-          label={t("settings.bankAccounts.makeDefault", {
-            currency: draft.currency || "CZK",
-          })}
-          value={draft.isDefault}
-          onChange={(isDefault) => setDraft({ ...draft, isDefault })}
+        <BankAccountFields
+          draft={draft}
+          errorState={errorState}
+          onChangeTextField={setDraft}
+          onChangeDiscreteField={setDraft}
         />
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             testID="bank-account-save"
             kind="filled"
-            label={t("common.action.save")}
+            label={t("settings.bankAccounts.add")}
             busy={saving}
             disabled={Str.trim(draft.iban) === ""}
-            onPress={() => forkFeatureEffect(handleSave())}
+            onPress={() => forkFeatureEffect(handleCreate())}
           />
-          <Button kind="text" label={t("common.action.cancel")} onPress={close} />
         </View>
       </Card>
     </Section>
+  );
+}
+
+function BankAccountFields({
+  draft,
+  errorState,
+  onChangeTextField,
+  onChangeDiscreteField,
+  onBlurTextField,
+}: {
+  readonly draft: BankAccountDraft;
+  readonly errorState: FormErrorState;
+  readonly onChangeTextField: (draft: BankAccountDraft) => void;
+  readonly onChangeDiscreteField: (draft: BankAccountDraft) => void;
+  readonly onBlurTextField?: () => void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <>
+      <TextField
+        label={t("settings.bankAccounts.label")}
+        value={draft.name}
+        error={fieldErrorText(errorState, ["name"], i18n)}
+        onChangeText={(name) => onChangeTextField({ ...draft, name })}
+        onBlur={onBlurTextField}
+      />
+      <TextField
+        label={t("common.field.iban")}
+        value={draft.iban}
+        autoCapitalize="characters"
+        error={fieldErrorText(errorState, ["iban"], i18n)}
+        onChangeText={(iban) => onChangeTextField({ ...draft, iban })}
+        onBlur={onBlurTextField}
+      />
+      <TextField
+        label={t("common.field.bic")}
+        value={draft.bic}
+        autoCapitalize="characters"
+        error={fieldErrorText(errorState, ["bic"], i18n)}
+        onChangeText={(bic) => onChangeTextField({ ...draft, bic })}
+        onBlur={onBlurTextField}
+      />
+      <CurrencySelect
+        label={t("common.field.currency")}
+        value={draft.currency}
+        onChange={(currency) => onChangeDiscreteField({ ...draft, currency })}
+      />
+      <SwitchRow
+        label={t("settings.bankAccounts.makeDefault", {
+          currency: draft.currency || "CZK",
+        })}
+        value={draft.isDefault}
+        onChange={(isDefault) => onChangeDiscreteField({ ...draft, isDefault })}
+      />
+    </>
   );
 }

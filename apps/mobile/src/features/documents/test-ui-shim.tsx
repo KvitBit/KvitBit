@@ -202,6 +202,7 @@ function TextField(props: {
   readonly label: string;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
+  readonly onBlur?: () => void;
   readonly error?: string | null;
   readonly supporting?: string;
   readonly disabled?: boolean;
@@ -219,6 +220,7 @@ function TextField(props: {
         placeholder={props.placeholder}
         disabled={props.disabled === true}
         onChange={(e) => props.onChangeText(e.target.value)}
+        onBlur={props.onBlur}
       />
       {props.trailing}
       {props.action}

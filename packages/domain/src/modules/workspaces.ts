@@ -211,7 +211,10 @@ export class Workspaces extends Context.Service<
     ) => Effect.Effect<WorkspaceView, Invalid | Conflict | Unavailable | Forbidden>;
     readonly saveBankAccount: (
       caller: Caller,
-      input: BankAccountInput & { readonly id?: BankAccountId },
+      input: BankAccountInput & {
+        readonly id?: BankAccountId;
+        readonly expectedRevision?: number;
+      },
       opts?: RequestOptions,
     ) => Effect.Effect<BankAccountView, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     /**
@@ -223,6 +226,7 @@ export class Workspaces extends Context.Service<
       caller: Caller,
       id: BankAccountId,
       replacement?: BankAccountId,
+      expectedRevision?: number,
     ) => Effect.Effect<void, Invalid | NotFound | Conflict | Unavailable | Forbidden>;
     readonly configureSeries: (
       caller: Caller,

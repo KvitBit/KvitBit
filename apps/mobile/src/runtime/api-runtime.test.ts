@@ -4,6 +4,7 @@ import { UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { NativeModules } from "react-native";
+import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
 
 test("disposing a session runtime resolves an in-flight call as cancelled", async () => {
@@ -33,7 +34,7 @@ test("the session API sends the app version with existing auth and locale header
   try {
     await runtime.run((api) => api.config.getConfig());
     const headers = await received.promise;
-    expect(headers.get("x-kvitbit-app-version")).toBe("15/5");
+    expect(headers.get("x-kvitbit-app-version")).toBe(`15/${JS_API_VERSION}`);
     expect(headers.get("authorization")).toBe("Bearer token");
     expect(headers.get("accept-language")).toBe("en");
   } finally {

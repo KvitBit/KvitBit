@@ -256,27 +256,20 @@ const expectNonVatBaseline = async (session: Session): Promise<string> => {
   return text;
 };
 
-/** Switches to VAT payer from `effectiveFrom` through the Tax regime card and its dialog. */
+/** Switches to VAT payer from `effectiveFrom` through the autosaving Tax regime card. */
 const switchToVatPayer = async ({ page, ws }: Session, effectiveFrom: string) => {
   await openSettings(page, ws, "tax-regime");
-  // The first workspace read resets the tax form and enables this button in one update.
-  const schedule = page.getByRole("button", { name: "Schedule regime change" });
-  await expect(schedule).toBeEnabled();
+  const isEntityPatch = (res: { url: () => string; request: () => { method: () => string } }) =>
+    new URL(res.url()).pathname === `/api/v1/workspaces/${ws.id}/issuing-entity` &&
+    res.request().method() === "PATCH";
+  const effectiveInput = page.locator("#kb-tax-effective");
+  await expect(effectiveInput).toBeVisible();
+  await effectiveInput.fill(effectiveFrom);
+  const savedPromise = page.waitForResponse(isEntityPatch);
   await selectUiOption(page.locator("#kb-tax-regime-select"), "vat_payer");
-  await page.locator("#kb-tax-effective").fill(effectiveFrom);
-  await schedule.click();
-  const dialog = page.locator("#kb-tax-confirm-dialog");
-  await expect(dialog).toContainText("Change tax regime to VAT payer?");
-  await expect(dialog).toContainText(`From ${effectiveFrom}, new documents follow the new regime.`);
-  const saved = await clickForResponse(
-    page,
-    dialog.getByRole("button", { name: "Confirm" }),
-    "PATCH",
-    `/api/v1/workspaces/${ws.id}/issuing-entity`,
-  );
+  const saved = await savedPromise;
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
-  await expect(dialog).toBeHidden();
-  await expectToast(page, changesSaved);
+  await expect(page.locator("#kb-tax-confirm-dialog")).toHaveCount(0);
 
   const history = page.getByRole("table", { name: "Tax regime history" });
   await expect(history.getByRole("cell", { name: "VAT payer", exact: true })).toHaveCount(1);
@@ -360,12 +353,20 @@ const addEurAccount = async (
   await expect(bankRow(page, account.name)).toContainText("EUR");
 };
 
-const renameAccount = async ({ page }: Session, from: string, to: string) => {
+const renameAccount = async ({ page, ws }: Session, from: string, to: string) => {
   await bankRow(page, from).locator('[data-testid^="bank-account-edit-"]').click();
   await expect(page.locator("#kb-bank-iban")).toHaveValue(validIban);
-  await page.locator("#kb-bank-name").fill(to);
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expectToast(page, changesSaved);
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  const nameInput = page.locator("#kb-bank-name");
+  await nameInput.fill(to);
+  const savedPromise = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname.startsWith(`/api/v1/workspaces/${ws.id}/bank-accounts/`) &&
+      res.request().method() === "PUT",
+  );
+  await nameInput.blur();
+  const saved = await savedPromise;
+  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
   await expect(bankRow(page, to)).toContainText("Default for EUR");
   await expect(bankRow(page, from)).toHaveCount(0);
 };
@@ -408,13 +409,18 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
   // A pattern without a counter is blocked before it reaches the server.
   await pattern.fill("E2E-YYYY");
   await expect(page.getByText("Next numbers:")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  const savedPromise = page.waitForResponse(
+    (res) =>
+      new URL(res.url()).pathname.startsWith(`/api/v1/workspaces/${ws.id}/numbering-series/`) &&
+      res.request().method() === "PUT",
+  );
   await pattern.fill(seriesPattern);
   // The preview renders a fixed sample year, so only the shape is asserted.
   await expect(page.getByText(seriesPreviewPattern)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expectToast(page, changesSaved);
+  await pattern.blur();
+  const saved = await savedPromise;
+  expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
   await expect(
     page.getByRole("table", { name: "Numbering series" }).getByRole("row").filter({
       hasText: seriesPattern,

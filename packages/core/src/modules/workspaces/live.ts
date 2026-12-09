@@ -1478,10 +1478,15 @@ const lockBankAccountForSave = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo">,
   workspaceId: WorkspaceId,
   id: BankAccountId | undefined,
+  expectedRevision: number | undefined,
 ) {
   if (id === undefined) return null;
   const account = yield* services.repo.lockBankAccount(workspaceId, id);
   if (account.archived) return yield* NotFound.make({ entity: "BankAccount", id });
+  // An edit without expectedRevision is stale by definition (rule C2): report the current one.
+  if (expectedRevision === undefined || account.revision !== expectedRevision) {
+    return yield* Conflict.make({ reason: "revision_changed", currentRevision: account.revision });
+  }
   return account;
 });
 
@@ -1544,7 +1549,12 @@ const saveBankAccountLocked = Effect.fnUntraced(function* (
     currency: fields.currency,
   };
   const makeDefault = fields.isDefault === true;
-  const before = yield* lockBankAccountForSave(services, workspaceId, fields.id);
+  const before = yield* lockBankAccountForSave(
+    services,
+    workspaceId,
+    fields.id,
+    fields.expectedRevision,
+  );
   if (before !== null && bankAccountSaveIsNoop(workspace, before, details, makeDefault)) {
     return accountView(before, workspace); // idempotent by state (C6)
   }
@@ -1603,7 +1613,7 @@ const replacementBankAccount = Effect.fnUntraced(function* (
 
 const removeBankAccount = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "repo" | "references" | "store">,
-  ...[caller, id, replacement]: Parameters<WorkspacesImpl["removeBankAccount"]>
+  ...[caller, id, replacement, expectedRevision]: Parameters<WorkspacesImpl["removeBankAccount"]>
 ) {
   const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
     caller,
@@ -1614,6 +1624,13 @@ const removeBankAccount = Effect.fnUntraced(function* (
       const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
       const account = yield* services.repo.lockBankAccount(workspaceId, id);
       if (account.archived) return; // idempotent by state (C6)
+      // A removal without expectedRevision is stale by definition (rule C2): report the current one.
+      if (expectedRevision === undefined || account.revision !== expectedRevision) {
+        return yield* Conflict.make({
+          reason: "revision_changed",
+          currentRevision: account.revision,
+        });
+      }
       const substitute = yield* replacementBankAccount(services, account, replacement);
       const uses = yield* services.references.count(workspaceId, id);
       const isDefault = workspace.bankAccountByCurrency[account.currency] === id;
