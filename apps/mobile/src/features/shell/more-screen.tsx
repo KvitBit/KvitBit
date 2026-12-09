@@ -309,7 +309,21 @@ function SettingsGroupCard({
   );
 }
 
-function MoreSettings() {
+function AccountSettingsGroupCard() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+
+  return (
+    <View testID="more-settings-group-account" className="gap-1.5">
+      <Text variant="labelMedium" color="onSurfaceVariant" className="mx-1">
+        {t("account.title")}
+      </Text>
+      <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
+    </View>
+  );
+}
+
+function MoreSettings({ includeAccount }: { readonly includeAccount: boolean }) {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
   const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
@@ -323,6 +337,7 @@ function MoreSettings() {
       }
     >
       <View className="gap-4">
+        {includeAccount && <AccountSettingsGroupCard />}
         {Arr.map(groupPairs, (pair) => {
           const [left, right] = pair;
           if (left === undefined) return null;
@@ -421,24 +436,12 @@ export function MoreScreen() {
         </>
       )}
 
-      <MoreSettings />
+      <MoreSettings includeAccount={!isWide} />
 
       {isWide ? (
-        <SplitRow
-          left={
-            <Section title={t("account.title")}>
-              <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
-            </Section>
-          }
-          right={<View className="flex-1 justify-end pt-12">{signOutButton}</View>}
-          leftSpan={5}
-          rightSpan={3}
-        />
+        <View className="items-end pt-1">{signOutButton}</View>
       ) : (
         <>
-          <Section title={t("account.title")}>
-            <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
-          </Section>
           <LanguageSection />
           <View className="pt-1">{signOutButton}</View>
         </>

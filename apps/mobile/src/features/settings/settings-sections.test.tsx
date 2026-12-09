@@ -170,9 +170,13 @@ describe("SettingsScreen & static guards", () => {
     expect(allText(tree)).toContain("Only owners and admins can change these settings.");
   });
 
-  test("DangerZoneSection restricts non-owners", () => {
-    const tree = hostTree(<DangerZoneSection />, wrap("admin"));
-    expect(allText(tree)).toContain("Only the workspace owner can manage these actions.");
+  test("DangerZoneSection restricts workspace actions for non-owners while keeping Delete account", () => {
+    const adminTree = hostTree(<DangerZoneSection />, wrap("admin"));
+    expect(allText(adminTree)).toContain("Only the workspace owner can manage these actions.");
+    expect(allText(adminTree)).toContain("Delete account");
+
+    const ownerTree = hostTree(<DangerZoneSection />, wrap("owner"));
+    expect(allText(ownerTree)).toContain("Delete account");
   });
 });
 

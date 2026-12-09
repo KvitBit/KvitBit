@@ -4,6 +4,7 @@ import { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
@@ -145,7 +146,7 @@ describe("MoreScreen", () => {
     expect(text).toContain("Security");
     expect(text).toContain("Active sessions");
     expect(text).toContain("Notifications");
-    expect(text).toContain("Delete account");
+    expect(text).not.toContain("Delete account");
     expect(text).toContain("Sign out");
   });
 
@@ -244,14 +245,7 @@ describe("MoreScreen", () => {
     pushed.length = 0;
     const tree = renderMore(ws());
     const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    for (const tab of [
-      "profile",
-      "appearance",
-      "security",
-      "sessions",
-      "notifications",
-      "danger",
-    ] as const) {
+    for (const tab of ["profile", "appearance", "security", "sessions", "notifications"] as const) {
       const row = Option.getOrUndefined(
         Arr.findFirst(rows, (r) => r.props.testID === `more-account-${tab}`),
       );
@@ -264,7 +258,6 @@ describe("MoreScreen", () => {
       { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "security" } },
       { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "sessions" } },
       { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "notifications" } },
-      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "danger" } },
     ]);
   });
 
@@ -350,17 +343,21 @@ describe("MoreScreen", () => {
       </TestWindowDimensions.Provider>,
     );
     const compactViews = findAll<{ testID?: string }>(compactTree, "View");
-    for (const id of ["business", "documents", "team", "system"] as const) {
-      expect(Arr.some(compactViews, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(
-        true,
-      );
-    }
+    const groupIds = Arr.map(
+      Arr.filter(
+        compactViews,
+        (v) =>
+          v.props.testID !== undefined && Str.startsWith("more-settings-group-")(v.props.testID),
+      ),
+      (v) => Str.replace("more-settings-group-", "")(v.props.testID ?? ""),
+    );
+    expect(groupIds).toEqual(["account", "business", "documents", "team", "system"]);
     const compactPressables = findAll<{ testID?: string }>(compactTree, "Pressable");
     expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(true);
     expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-reports")).toBe(true);
   });
 
-  test("omits redundant sidebar shortcuts on wide screens while keeping workspace switcher, settings, account, language, and sign out", () => {
+  test("omits redundant sidebar shortcuts and account on wide screens while keeping workspace switcher, settings, language, and sign out", () => {
     const wideTree = renderMore(
       ws(),
       [ws()],
@@ -379,11 +376,12 @@ describe("MoreScreen", () => {
       true,
     );
     expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-importData")).toBe(true);
-    expect(Arr.some(pressables, (p) => p.props.testID === "more-account-profile")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-account-profile")).toBe(false);
     expect(Arr.some(pressables, (p) => p.props.testID === "more-language")).toBe(true);
     expect(Arr.some(pressables, (p) => p.props.testID === "more-sign-out")).toBe(true);
 
     const views = findAll<{ testID?: string }>(wideTree, "View");
+    expect(Arr.some(views, (v) => v.props.testID === "more-settings-group-account")).toBe(false);
     for (const id of ["business", "documents", "team", "system"] as const) {
       expect(Arr.some(views, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(true);
     }

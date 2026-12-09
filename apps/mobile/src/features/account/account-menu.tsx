@@ -1,19 +1,18 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import { Bell, MonitorSmartphone, Palette, Shield, Trash2, User } from "lucide-react-native";
+import { Bell, MonitorSmartphone, Palette, Shield, User } from "lucide-react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { openWorkspaceAccount } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { Card, type IconComponent, ListRow } from "../../ui";
-import { ACCOUNT_TABS, type AccountTab, accountTabTitleKey } from "./account-tab";
+import { ACCOUNT_MENU_TABS, type AccountTab, accountTabTitleKey } from "./account-tab";
 
-const ACCOUNT_TAB_ICON: Readonly<Record<AccountTab, IconComponent>> = {
+const ACCOUNT_TAB_ICON: Readonly<Record<Exclude<AccountTab, "danger">, IconComponent>> = {
   profile: User,
   appearance: Palette,
   security: Shield,
   sessions: MonitorSmartphone,
   notifications: Bell,
-  danger: Trash2,
 };
 
 export function AccountMenuCard(props: {
@@ -26,7 +25,7 @@ export function AccountMenuCard(props: {
 
   return (
     <Card density="list">
-      {Arr.map(ACCOUNT_TABS, (tab) => (
+      {Arr.map(ACCOUNT_MENU_TABS, (tab) => (
         <ListRow
           key={tab}
           testID={`${props.testIdPrefix}-${tab}`}

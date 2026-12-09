@@ -49,7 +49,7 @@ export function useAccountForms({
   const passkeys = useAccountPasskeys(auth, feedback);
   const password = useAccountPassword(auth, feedback);
   const sessions = useAccountSessions(auth, feedback);
-  const danger = useAccountDanger(auth, feedback, tab, userId, userEmail);
+  const danger = useAccountDanger({ auth, feedback, tab, userId, userEmail });
   return { feedback, profile, passkeys, password, sessions, danger };
 }
 
@@ -401,13 +401,19 @@ function filterSessions(sessions: ReadonlyArray<SessionView> | null, id: string)
   return Arr.filter(sessions, (s) => s.id !== id);
 }
 
-function useAccountDanger(
-  auth: AuthClient,
-  feedback: AccountFeedback,
-  tab: AccountTab,
-  userId: string | undefined,
-  userEmail: string | undefined,
-) {
+export function useAccountDanger({
+  auth,
+  feedback,
+  tab,
+  userId,
+  userEmail,
+}: {
+  readonly auth: AuthClient;
+  readonly feedback: AccountFeedback;
+  readonly tab: AccountTab;
+  readonly userId: string | undefined;
+  readonly userEmail: string | undefined;
+}) {
   const { t } = useI18n();
   const workspaces = useRemote(
     useMemo(

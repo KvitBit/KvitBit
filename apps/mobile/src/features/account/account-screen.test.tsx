@@ -22,7 +22,7 @@ import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import type { AuthClient, AuthResult, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
-import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
+import { ACCOUNT_MENU_TABS, ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
 let localSearchParams: Record<string, string | string[] | undefined> = {};
 const navigated: Href[] = [];
@@ -169,10 +169,10 @@ describe("AccountScreen", () => {
       "Security",
       "Active sessions",
       "Notifications",
-      "Delete account",
     ]) {
       expect(text).toContain(label);
     }
+    expect(text).not.toContain("Delete account");
     const rows = findAll<{
       testID?: string;
       accessibilityLabel?: string;
@@ -182,7 +182,7 @@ describe("AccountScreen", () => {
       Arr.findFirst(rows, (r) => r.props.testID === "account-sign-out"),
     );
     expect(signOut?.props.accessibilityLabel).toBe("Sign out");
-    for (const tab of ACCOUNT_TABS) {
+    for (const tab of ACCOUNT_MENU_TABS) {
       const row = Option.getOrUndefined(
         Arr.findFirst(rows, (r) => r.props.testID === `account-nav-${tab}`),
       );
@@ -190,7 +190,7 @@ describe("AccountScreen", () => {
       row?.props.onPress?.();
     }
     expect(navigated).toEqual(
-      Arr.map(ACCOUNT_TABS, (tab) => ({
+      Arr.map(ACCOUNT_MENU_TABS, (tab) => ({
         pathname: "/w/[ws]/account/[tab]",
         params: { ws: "acme", tab },
       })),

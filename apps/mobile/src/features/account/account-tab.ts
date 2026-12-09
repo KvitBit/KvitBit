@@ -18,6 +18,14 @@ export const ACCOUNT_TABS: ReadonlyArray<AccountTab> = [
   "danger",
 ];
 
+export const ACCOUNT_MENU_TABS: ReadonlyArray<Exclude<AccountTab, "danger">> = [
+  "profile",
+  "appearance",
+  "security",
+  "sessions",
+  "notifications",
+];
+
 export type AccountTabTitleKey =
   | "account.profile.title"
   | "account.appearance.title"
