@@ -112,7 +112,7 @@
     --kb-inset-right: env(safe-area-inset-right, 0px);
     --kb-inset-bottom: env(safe-area-inset-bottom, 0px);
     --kb-inset-left: env(safe-area-inset-left, 0px);
-    /* Viewport top of in-page content below the sticky workspace header (~3.75rem tall). */
+    /* Viewport top of in-page content below the sticky shell header (~3.75rem tall). */
     --kb-below-header: calc(3.75rem + var(--kb-inset-top));
   }
 
@@ -123,8 +123,13 @@
     scroll-padding-bottom: var(--kb-inset-bottom);
   }
 
-  /* Workspace header, plus room for a 2px focus outline at a 2px offset. */
-  html:has([data-slot="app"]) {
+  /* Public/account header is taller (up to 65px signed-in at >=768px) than the workspace header. */
+  html:has([data-slot="public"]) {
+    --kb-below-header: calc(4.125rem + var(--kb-inset-top));
+  }
+
+  /* Sticky shell header, plus room for a 2px focus outline at a 2px offset. */
+  html:has([data-slot="app"], [data-slot="public"]) {
     scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);
   }
 
