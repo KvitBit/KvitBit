@@ -1,5 +1,7 @@
 import { describe, expect, it as test } from "bun:test";
 import { IsoDate, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
+import { correctionOf } from "../../../../src/modules/reports/epo/correction";
+import { sortEntries } from "../../../../src/modules/reports/epo/shRows";
 import {
   amount2,
   epoDate,
@@ -7,6 +9,7 @@ import {
   escapeXml,
   hundredsDown,
   integerText,
+  roundWholeDown,
   roundWholeUp,
   veta,
   wholeCzk,
@@ -27,6 +30,8 @@ describe("EPO XML writer", () => {
     expect(d("-2.5").pipe(wholeCzk)).toBe("-3");
     expect(d("10.01").pipe(roundWholeUp, integerText)).toBe("11");
     expect(d("-10.99").pipe(roundWholeUp, integerText)).toBe("-10");
+    expect(d("10.99").pipe(roundWholeDown, integerText)).toBe("10");
+    expect(d("-10.01").pipe(roundWholeDown, integerText)).toBe("-11");
     expect(d("93235.70").pipe(hundredsDown, integerText)).toBe("93200");
     expect(d("-5").pipe(hundredsDown, integerText)).toBe("0");
   });
@@ -49,5 +54,56 @@ describe("EPO XML writer", () => {
 
   test("lists the filing types each form codes", () => {
     expect(TAX_FILING_TYPES.DPHSHV).toEqual(["R", "N"]);
+  });
+
+  test("correctionOf preserves corrective fields", () => {
+    const discoveredOn = IsoDate.make("2026-04-01");
+    const correction = correctionOf({
+      form: "DPHDP3",
+      filingType: "D",
+      year: 2026,
+      month: 3,
+      office: "451",
+      discoveredOn,
+      callReference: "REF-1",
+      reason: "late invoice",
+      lastKnownTax: 1000,
+      lastKnownLoss: 50,
+    });
+    expect(correction).toEqual({
+      discoveredOn,
+      callReference: "REF-1",
+      reason: "late invoice",
+      previousFilings: [],
+      lastKnownTax: 1000,
+      lastKnownLoss: 50,
+    });
+  });
+
+  test("sortEntries orders by country/VAT/code and puts storno before replacement", () => {
+    const a = {
+      row: {
+        country: "DE",
+        vatId: "123",
+        code: "0" as const,
+        count: 1,
+        number: "1",
+        value: d("100"),
+      },
+      storno: false,
+    };
+    const aStorno = { ...a, storno: true };
+    const b = {
+      row: {
+        country: "AT",
+        vatId: "999",
+        code: "0" as const,
+        count: 1,
+        number: "1",
+        value: d("50"),
+      },
+      storno: false,
+    };
+    expect(sortEntries([a, aStorno, b])).toEqual([b, aStorno, a]);
   });
 });
