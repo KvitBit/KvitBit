@@ -33,7 +33,7 @@
     "@kvitbit/domain": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
     "better-auth": "1.7.27",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.5-ab785fc",
     "effect": "4.2.0",
     "posthog-node": "^6.2.0"
   }
