@@ -97,17 +97,28 @@ const syncIntent = (scope: SyncScope, intent: Intent): SyncIntent => ({
 
 // --- Commands ------------------------------------------------------------------------------------
 
-/** Starts syncing the signed-in user's databases (and drops other users' caches). */
-export const activateCommand = (userId: string): SyncCommand =>
+type SignedIn = Extract<SessionState, { readonly _tag: "SignedIn" }>;
+
+/**
+ * Starts syncing the signed-in user's databases (and drops other users' databases). A
+ * shared-device session activates ephemeral: online only, nothing cached or queued.
+ */
+export const activateCommand = (session: SignedIn): SyncCommand =>
   Command.asNoop(
     shellCommand(
       Schema.Undefined,
       "Sync.Activate",
-      Effect.flatMap(LocalSession, (session) => session.activate(userId)).pipe(
-        Effect.as(undefined),
-      ),
+      Effect.flatMap(LocalSession, (local) =>
+        local.activate(session.user.id, { ephemeral: session.sharedDevice === true }),
+      ).pipe(Effect.as(undefined)),
     ),
   );
+
+/** A different user, or the same user switching between shared-device and kept-offline mode. */
+const activationChanged = (previous: SessionState, next: SignedIn): boolean =>
+  previous._tag !== "SignedIn" ||
+  previous.user.id !== next.user.id ||
+  (previous.sharedDevice === true) !== (next.sharedDevice === true);
 
 const loadIntents = (scopes: ReadonlyArray<SyncScope>): SyncCommand =>
   shellCommand(
@@ -250,16 +261,17 @@ export const startSignOut = (model: Model): SyncReturn =>
       }
     : { model };
 
-/** Activation when the signed-in user changes (sign-in, session load, hydration). */
+/**
+ * Activation when the signed-in user or its shared-device mode changes (sign-in, session load,
+ * hydration).
+ */
 export const activationFor: {
   (next: SessionState): (previous: SessionState) => ReadonlyArray<SyncCommand>;
   (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand>;
 } = Fn.dual(
   2,
   (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand> =>
-    next._tag === "SignedIn" && (previous._tag !== "SignedIn" || previous.user.id !== next.user.id)
-      ? [activateCommand(next.user.id)]
-      : [],
+    next._tag === "SignedIn" && activationChanged(previous, next) ? [activateCommand(next)] : [],
 );
 
 /**
@@ -274,7 +286,7 @@ export const activationOnSettle: {
   if (changed.length > 0 || next._tag !== "SignedIn" || !model.sync.status.needsSession) {
     return changed;
   }
-  return [activateCommand(next.user.id)];
+  return [activateCommand(next)];
 });
 
 /** The account was deleted: its outbox can never sync, so wipe every local database now. */

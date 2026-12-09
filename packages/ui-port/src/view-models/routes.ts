@@ -141,7 +141,10 @@ export const Route = Schema.Union([
   Schema.TaggedStruct("AndroidDownload", {}),
   Schema.TaggedStruct("Share", { token: ShareToken }),
   Schema.TaggedStruct("McpConsent", { consentId: Schema.String }),
-  Schema.TaggedStruct("Invitation", { token: Schema.String }),
+  Schema.TaggedStruct("Invitation", {
+    token: Schema.String,
+    accept: opt(Schema.Literal("1")),
+  }),
   Schema.TaggedStruct("Error", {
     kind: Schema.Literals(["not_found", "no_access", "server", "offline"]),
   }),
@@ -277,15 +280,13 @@ const pathOf = (r: Route): string => {
     case "McpConsent":
       return withQuery("/oauth/consent", [["consent_id", r.consentId]]);
     case "Invitation":
-      return `/invite/${enc(r.token)}`;
+      return withQuery(`/invite/${enc(r.token)}`, [["accept", r.accept]]);
     case "Error":
       return `/error/${kebab(r.kind)}`;
     case "CliAuthorize":
       return withQuery("/cli/authorize", [["token", r.token]]);
     case "Onboarding":
-      return withQuery("/onboarding", [
-        ["step", r.step === undefined ? undefined : String(r.step)],
-      ]);
+      return withQuery("/onboarding", [["step", r.step?.toString()]]);
     case "Account":
       return `/account/${r.tab}`;
   }
@@ -468,7 +469,9 @@ const twoSegmentRoute = (
       // Expo Router also accepts /consent/[consentId] (ui-port-contracts 2.10).
       return { _tag: "McpConsent", consentId: value };
     case "invite":
-      return { _tag: "Invitation", token: value };
+      return query.get("accept") === "1"
+        ? { _tag: "Invitation", token: value, accept: "1" }
+        : { _tag: "Invitation", token: value };
     case "error":
       return { _tag: "Error", kind: unkebab(value ?? "", ERROR_KINDS) };
     case "account":

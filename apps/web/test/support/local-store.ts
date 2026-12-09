@@ -263,6 +263,7 @@ const makeTestLocalStoreImpl = (
       }),
   },
   changes: Stream.empty,
+  deviceUnsynced: Effect.succeed(false),
   ...overrides,
 });
 

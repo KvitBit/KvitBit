@@ -35,13 +35,14 @@ import {
 } from "./ports";
 import { databaseName, type Intent, type StorageScope, scopeFromDatabase } from "./schema";
 
-/** One database: its cache and its outbox. */
+/** One database: its cache, its outbox and its lost-session stamp. */
 export interface MemoryDatabase {
   readonly cache: CacheState;
   readonly outbox: ReadonlyArray<Intent>;
+  readonly lostAt: Option.Option<number>;
 }
 
-const emptyDatabase: MemoryDatabase = { cache: emptyCache, outbox: [] };
+const emptyDatabase: MemoryDatabase = { cache: emptyCache, outbox: [], lostAt: Option.none() };
 
 /** The shared state of one simulated origin. */
 export interface Origin {
@@ -54,6 +55,8 @@ export interface Origin {
   /** `false`: storage cannot open (private mode, no IndexedDB). */
   readonly available: Ref.Ref<boolean>;
   readonly tabs: Ref.Ref<number>;
+  /** `localStorage`: one per origin, unlike `sessionStorage`, which each tab keeps. */
+  readonly localStorage: Ref.Ref<ReadonlyMap<string, string>>;
 }
 
 const makeOrigin: Effect.Effect<Origin> = Effect.gen(function* () {
@@ -66,6 +69,7 @@ const makeOrigin: Effect.Effect<Origin> = Effect.gen(function* () {
     reconnects: yield* PubSub.unbounded<void>(),
     available: yield* Ref.make(true),
     tabs: yield* Ref.make(0),
+    localStorage: yield* Ref.make<ReadonlyMap<string, string>>(new Map()),
   };
 });
 
@@ -115,6 +119,12 @@ const scopeStorage = (origin: Origin, name: string): ScopeStorage => ({
       ),
     ),
   wipeCache: modifyDatabase(origin, name, (db) => [undefined, { ...db, cache: emptyCache }]),
+  readLostAt: Effect.map(readDatabase(origin, name), (db) => db.lostAt),
+  updateLostAt: (f) =>
+    modifyDatabase(origin, name, (db) => {
+      const lostAt = f(db.lostAt);
+      return [lostAt, { ...db, lostAt }];
+    }),
 });
 
 const persistence = (origin: Origin): LocalPersistenceShape => ({
@@ -181,21 +191,21 @@ const coordination = (origin: Origin, tabId: number, locksAvailable: boolean) =>
     reconnects: Stream.fromPubSub(origin.reconnects),
   }) satisfies LocalCoordinationShape;
 
-const keyValue = Effect.map(
-  Ref.make<ReadonlyMap<string, string>>(new Map()),
-  (store): KeyValueShape => ({
-    get: (area, key) =>
-      Effect.map(Ref.get(store), (all) => Option.fromNullishOr(all.get(`${area}:${key}`))),
-    set: (area, key, value) =>
-      Ref.update(store, (all) => new Map(all).set(`${area}:${key}`, value)),
-    remove: (area, key) =>
-      Ref.update(store, (all) => {
-        const next = new Map(all);
-        next.delete(`${area}:${key}`);
-        return next;
-      }),
-  }),
-);
+const keyValue = (origin: Origin) =>
+  Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueShape => {
+    const store = (area: "local" | "session") => (area === "local" ? origin.localStorage : session);
+    return {
+      get: (area, key) =>
+        Effect.map(Ref.get(store(area)), (all) => Option.fromNullishOr(all.get(key))),
+      set: (area, key, value) => Ref.update(store(area), (all) => new Map(all).set(key, value)),
+      remove: (area, key) =>
+        Ref.update(store(area), (all) => {
+          const next = new Map(all);
+          next.delete(key);
+          return next;
+        }),
+    };
+  });
 
 /** A clock tests move by hand, and ids `00000000-…-<n>` in creation order. */
 export interface TestClock extends LocalClockShape {
@@ -225,7 +235,7 @@ const tab = Effect.fn("LocalMemory.tab")(function* (
   options: { readonly locksAvailable: boolean },
 ) {
   const id = yield* Ref.updateAndGet(origin.tabs, (n) => n + 1);
-  const values = yield* keyValue;
+  const values = yield* keyValue(origin);
   return Layer.mergeAll(
     Layer.succeed(LocalPersistence, persistence(origin)),
     Layer.succeed(LocalCoordination, coordination(origin, id, options.locksAvailable)),

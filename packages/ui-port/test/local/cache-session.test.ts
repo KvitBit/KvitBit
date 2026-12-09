@@ -109,7 +109,7 @@ const seed = (
     | { readonly _tag: "Workspace"; readonly userId: string; readonly workspaceId: string },
 ) =>
   Ref.update(origin.databases, (all) =>
-    new Map(all).set(databaseName(at), { cache: emptyCache, outbox: [] }),
+    new Map(all).set(databaseName(at), { cache: emptyCache, outbox: [], lostAt: Option.none() }),
   );
 
 const cacheOf = (origin: Origin) =>
@@ -308,7 +308,7 @@ describe("session loss and sign-out (LocalCache.tla CachesStayEmpty, NoSilentLos
           commitCache: (plan: CachePlan) =>
             Ref.set(a.engine.paused, true).pipe(Effect.andThen(storage.commitCache(plan))),
         };
-        yield* EngineContext.guardCache(a.engine, pausing).commitCache(
+        yield* EngineContext.guardCache(a.engine, scope, pausing).commitCache(
           CachePlanner.planRecord("contacts", "c-1", 1, {}, T0),
         );
         return (yield* cacheOf(origin)).records.size;

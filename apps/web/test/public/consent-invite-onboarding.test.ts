@@ -219,6 +219,29 @@ describe("CLI authorize page", () => {
 });
 
 describe("Workspace Invitation Landing page (Screen 05)", () => {
+  test("auto-accepts and navigates to the workspace when accept=1 is set for a signed-in user", () => {
+    const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending", accept: "1" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const initial = Invitation.init(route, ctx);
+    expect(initial.model.accepting).toBe(true);
+    expect(initial.model.acceptSeq).toBe(1);
+    expect(initial.commands?.length).toBeGreaterThanOrEqual(2);
+
+    const accepted = Invitation.update(
+      initial.model,
+      Invitation.Message.CompletedAccept({ seq: 1, workspace: DEMO_WORKSPACE }),
+      ctx,
+    );
+    expect(accepted.model.accepting).toBe(false);
+    expect(accepted.outMessage).toMatchObject({
+      _tag: "ReloadSession",
+      destination: { _tag: "Path", path: `/w/${DEMO_WORKSPACE.slug}`, replace: true },
+    });
+
+    const anonCtx = ctxFor({ route, locale: "en", session: anonymous });
+    expect(Invitation.init(route, anonCtx).model.accepting).toBe(false);
+  });
+
   test("passes the invitation token from the anonymous invitation page", async () => {
     const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
@@ -233,9 +256,14 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       Invitation.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
       ctx,
     ).model;
-    const ready = Invitation.update(
+    const peeked = Invitation.update(
       enabled,
       Invitation.Message.GotPeek({ seq: 1, peek }),
+      ctx,
+    ).model;
+    const ready = Invitation.update(
+      peeked,
+      Invitation.Message.GotSharedDevice({ sharedDevice: false }),
       ctx,
     ).model;
     const starting = Invitation.update(

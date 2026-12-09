@@ -8,15 +8,16 @@
 import { CachedList, CachedRecord, Checkpoint, Intent } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Exit from "effect/Exit";
-import type * as Option from "effect/Option";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
 import { commitCacheBody } from "./cache-body";
 import type { TxBody } from "./request";
-import { CACHE_STORES, CHECKPOINT_KEY, STORES, type StoreName } from "./schema";
+import { CACHE_STORES, CHECKPOINT_KEY, LOST_AT_KEY, STORES, type StoreName } from "./schema";
 
 const decodeIntents = Schema.decodeUnknownExit(Schema.Array(Intent));
+const LostAt = Schema.Finite;
 const bySeq = Order.mapInput(Order.Number, (intent: Intent) => intent.seq);
 
 /** Undecodable cache rows read as absent: the cache rehydrates from the server. */
@@ -63,6 +64,25 @@ const updateOutbox = <A>(
     return result;
   });
 
+/** An undecodable stamp reads as absent: the next lost-session boot stamps it again. */
+const readLostAt = readOne(STORES.retention, LOST_AT_KEY, LostAt);
+
+/** Runs `f` on the stored stamp and writes its result, in the same transaction. */
+const updateLostAt =
+  (f: (current: Option.Option<number>) => Option.Option<number>): TxBody<Option.Option<number>> =>
+  (tx, settle) => {
+    const store = tx.objectStore(STORES.retention);
+    const request = store.get(LOST_AT_KEY);
+    request.onsuccess = () => {
+      const next = f(Schema.decodeUnknownOption(LostAt)(request.result));
+      Option.match(next, {
+        onNone: () => store.delete(LOST_AT_KEY),
+        onSome: (lostAt) => store.put(lostAt, LOST_AT_KEY),
+      });
+      settle.ok(next);
+    };
+  };
+
 const wipeCache: TxBody<void> = (tx, settle) => {
   for (const store of CACHE_STORES) tx.objectStore(store).clear();
   settle.ok(undefined);
@@ -89,6 +109,17 @@ export const OUTBOX_WRITE = {
   durability: "strict",
 } as const;
 
+export const RETENTION_READ = {
+  stores: [STORES.retention],
+  mode: "readonly",
+  durability: "default",
+} as const;
+export const RETENTION_WRITE = {
+  stores: [STORES.retention],
+  mode: "readwrite",
+  durability: "strict",
+} as const;
+
 /** Every transaction body of a scope database, by `ScopeStorage` method. */
 export const Bodies = {
   readRecord,
@@ -97,5 +128,7 @@ export const Bodies = {
   readOutbox,
   updateOutbox,
   wipeCache,
+  readLostAt,
+  updateLostAt,
   commitCache: commitCacheBody,
 } as const;

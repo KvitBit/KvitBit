@@ -213,7 +213,7 @@ const setContactEmail = async (
 const fillSchedule = async (page: Page, startOn: string) => {
   await expect(page.locator("#sched-count")).toHaveValue("1");
   await page.locator("#sched-start").fill(startOn);
-  await page.locator("#sched-autosend").check();
+  await page.locator("#sched-autosend:defined").check();
 };
 
 const clickSaveSchedule = async (page: Page) => {

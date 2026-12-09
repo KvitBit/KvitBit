@@ -42,6 +42,10 @@ export interface Engine {
   readonly clock: LocalClockShape;
   readonly reactivity: Option.Option<Reactivity.Reactivity>;
   readonly user: Ref.Ref<Option.Option<string>>;
+  /** A shared-device session: online only, no cache or outbox writes (ADR-0014 "Retention"). */
+  readonly ephemeral: Ref.Ref<boolean>;
+  /** The latest session boundary this tab applied (its own or a notice's `at`). */
+  readonly sessionAt: Ref.Ref<number>;
   /** A 401 or a lost session paused the drainer until the next `activate`. */
   readonly paused: Ref.Ref<boolean>;
   readonly readOnly: Ref.Ref<boolean>;
@@ -54,6 +58,8 @@ export interface Engine {
   readonly settled: Ref.Ref<ReadonlyMap<string, Drained>>;
   readonly changes: PubSub.PubSub<LocalChange>;
   readonly status: SubscriptionRef.SubscriptionRef<SyncStatus>;
+  /** Held by `activate`: a write waits for an activation in flight instead of seeing its pause. */
+  readonly activation: Semaphore.Semaphore;
   /** One drain at a time in this tab; Web Locks serialise across tabs. */
   readonly drainGate: Semaphore.Semaphore;
   /** One feed sync at a time per tab: the tick and a page's `sync` would interleave pages. */
@@ -62,21 +68,25 @@ export interface Engine {
   readonly fibers: Scope.Scope;
 }
 
+/** Waits until no `activate` runs in this tab, so a write sees the session it settles on. */
+const settled = (engine: Engine) => engine.activation.withPermits(1)(Effect.void);
+
+/** The user whose databases this tab may write; none when signed out or on a shared device. */
+const storedUser = (engine: Engine) =>
+  Effect.map(
+    Effect.all([Ref.get(engine.user), Ref.get(engine.ephemeral)], { concurrency: 1 }),
+    ([user, ephemeral]) => (ephemeral ? Option.none<string>() : user),
+  );
+
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
 const workspaceScope = (engine: Engine, workspaceId: string) =>
   Effect.map(
-    Effect.all([Ref.get(engine.user), Ref.get(engine.paused)], { concurrency: 1 }),
+    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
     ([user, paused]) =>
       Option.map(
         Option.filter(user, () => !paused),
         (userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId }),
       ),
-  );
-
-const accountScope = (engine: Engine) =>
-  Effect.map(
-    Ref.get(engine.user),
-    Option.map((userId): StorageScope => ({ _tag: "Account", userId })),
   );
 
 /** Opens a scope's storage, recording a version change as read-only mode. */
@@ -95,30 +105,57 @@ const openStorage = (
       ),
     );
 
+/** Whether `scope`'s cache may take a commit: a session vouches for its user in this tab. */
+const mayCache = (engine: Engine, scope: StorageScope) =>
+  Effect.map(
+    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
+    ([user, paused]) => !paused && Option.contains(user, scope.userId),
+  );
+
 /**
- * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), so
- * no reply fetched under the old cookie is kept: reads, sync and the drainer's cache writes.
- * IndexedDB suspends between the check and the commit; a pause in between may already have
- * wiped, so the commit wipes again once it sees the pause.
+ * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), or
+ * no longer stores `scope`'s user (another user, a shared device), so no reply fetched under the
+ * old cookie is kept: reads, sync and the drainer's cache writes. IndexedDB suspends between the
+ * check and the commit; a pause in between may already have wiped, so the commit wipes again.
  */
-const guardCache = (engine: Engine, storage: ScopeStorage): ScopeStorage => ({
+const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage): ScopeStorage => ({
   ...storage,
   commitCache: (plan) =>
-    Effect.flatMap(Ref.get(engine.paused), (paused) =>
-      paused
-        ? Effect.void
-        : storage
-            .commitCache(plan)
-            .pipe(
-              Effect.andThen(Effect.when(storage.wipeCache, Ref.get(engine.paused))),
-              Effect.asVoid,
+    Effect.asVoid(
+      Effect.when(
+        storage.commitCache(plan).pipe(
+          Effect.andThen(
+            Effect.when(
+              storage.wipeCache,
+              Effect.map(mayCache(engine, scope), (still) => !still),
             ),
+          ),
+        ),
+        mayCache(engine, scope),
+      ),
     ),
 });
 
 /** A scope's storage for reads and sync, with `guardCache`. */
 const cacheStorage = (engine: Engine, scope: StorageScope) =>
-  Effect.map(openStorage(engine, scope), (storage) => guardCache(engine, storage));
+  Effect.map(openStorage(engine, scope), (storage) => guardCache(engine, scope, storage));
+
+/**
+ * Opens `scope` only while the origin still lists it: opening a dropped database would recreate
+ * it empty, without its stamp. Call it holding the scope's admission lock, which every drop holds.
+ */
+const openListed = Effect.fn("LocalEngine.openListed")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const scopes = yield* engine.persistence.scopes;
+  const name = databaseName(scope);
+  if (!Arr.some(scopes, (listed) => databaseName(listed) === name)) {
+    return Option.none<ScopeStorage>();
+  }
+  const storage = yield* openStorage(engine, scope);
+  return Option.some(storage);
+});
 
 /**
  * The checkpoint cursor to tag a read with (`CachePlanner.readAt`), read before the request.
@@ -199,7 +236,7 @@ const publish = Effect.fn("LocalEngine.publish")(function* (engine: Engine, chan
 });
 
 const userScopes = Effect.fn("LocalEngine.userScopes")(function* (engine: Engine) {
-  const user = yield* Ref.get(engine.user);
+  const user = yield* storedUser(engine);
   if (Option.isNone(user)) return Arr.empty<StorageScope>();
   // fail closed: a listing error must not read as "no scopes" (sign-out, the online guard)
   const scopes = yield* engine.persistence.scopes;
@@ -218,10 +255,13 @@ const allIntents = Effect.fn("LocalEngine.allIntents")(function* (engine: Engine
 });
 
 const syncMode = (engine: Engine) =>
-  Effect.map(Ref.get(engine.readOnly), (readOnly): SyncStatus["mode"] => {
-    if (readOnly) return "readOnly";
-    return engine.coordination.locksAvailable ? "queueing" : "readThrough";
-  });
+  Effect.map(
+    Effect.all([Ref.get(engine.readOnly), Ref.get(engine.ephemeral)], { concurrency: 1 }),
+    ([readOnly, ephemeral]): SyncStatus["mode"] => {
+      if (readOnly) return "readOnly";
+      return engine.coordination.locksAvailable && !ephemeral ? "queueing" : "readThrough";
+    },
+  );
 
 /** Recomputes the shell status; an unreadable outbox keeps the last counts. */
 const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: Engine) {
@@ -239,10 +279,12 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
 });
 
 export const EngineContext = {
+  settled,
+  storedUser,
   workspaceScope,
-  accountScope,
   cacheStorage,
   guardCache,
+  openListed,
   cursorBefore,
   tagRead,
   admissionLock,

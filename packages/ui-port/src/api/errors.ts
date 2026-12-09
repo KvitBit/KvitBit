@@ -127,7 +127,17 @@ const WIRE_ERRORS = [
   OriginRejected,
 ] as const;
 
-export const UiError = { offline, pendingSync, timeout, cancelled, unexpected } as const;
+/** The local store has no signed-in user: refuse before anything leaves under a stray cookie. */
+const signedOut: Unauthorized = Unauthorized.make({ reason: "missing" });
+
+export const UiError = {
+  offline,
+  pendingSync,
+  timeout,
+  cancelled,
+  unexpected,
+  signedOut,
+} as const;
 
 const isWireError: Predicate.Refinement<unknown, WireError> = (u): u is WireError =>
   Arr.some(WIRE_ERRORS, (ErrorClass) => Schema.is(ErrorClass)(u));
