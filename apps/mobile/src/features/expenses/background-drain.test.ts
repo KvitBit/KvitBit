@@ -19,7 +19,8 @@ import {
 import * as webBackgroundDrain from "../../platform/capture/background-drain.web";
 import type { CaptureStorage } from "../../platform/capture/capture-storage-port";
 import { done } from "../../platform/transfer/http";
-import { type ApiRunner, credentialsFor, makeApiRunner } from "../../runtime/api-runtime";
+import { credentialsFor, makeApiRunner } from "../../runtime/api-client-runtime";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { runBackgroundCaptureDrain } from "./background-drain";
 import { type CaptureFields, makeCaptureQueue } from "./capture-queue";
 import { readReceipt } from "./receipt-file";

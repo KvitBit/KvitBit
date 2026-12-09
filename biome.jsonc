@@ -928,6 +928,38 @@
       "linter": {
         "rules": { "correctness": { "noProcessGlobal": "off" }, "style": { "noProcessEnv": "off" } }
       }
+    },
+    // Mobile features and routes use LocalStore, never the transport or local adapter directly (ADR-0014).
+    {
+      "includes": [
+        "apps/mobile/src/features/**/*.ts",
+        "apps/mobile/src/features/**/*.tsx",
+        "apps/mobile/app/**/*.ts",
+        "apps/mobile/app/**/*.tsx",
+        "!apps/mobile/src/features/**/*.test.ts",
+        "!apps/mobile/src/features/**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/api/transport", "**/api/transport/**"],
+                    "message": "Only composition roots and apps/mobile/src/local use the transport; mobile features use LocalStore (ADR-0014)."
+                  },
+                  {
+                    "group": ["../**/local", "../**/local/**", "./**/local", "./**/local/**"],
+                    "message": "The mobile local adapter stays inside apps/mobile/src/local; import the ports from @kvitbit/ui-port/local (ADR-0014)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "javascript": {

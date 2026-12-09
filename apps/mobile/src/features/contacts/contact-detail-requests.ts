@@ -1,11 +1,6 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
-import {
-  describeError,
-  idempotencyHeaders,
-  ifMatchHeaders,
-  inWorkspace,
-} from "@kvitbit/ui-port/api";
+import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatDate, normalizeIco, validateIco } from "@kvitbit/ui-port/format";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -16,7 +11,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi } from "../../runtime/api-runtime";
+import { unwrapWritten, useApi } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
   completeRequestKey,
@@ -358,12 +353,15 @@ function persistContact(
       const revision = form.editingRevision;
       if (revision === null) return null;
       return yield* Effect.promise(() =>
-        api.run((client) =>
-          client.contacts.update({
-            params: inWorkspace(workspace.id, { contactId }),
-            headers: ifMatchHeaders(revision),
-            payload,
-          }),
+        api.store((store) =>
+          store
+            .write("contacts.update", {
+              workspaceId: workspace.id,
+              contactId,
+              expectedRevision: revision,
+              payload,
+            })
+            .pipe(Effect.flatMap(unwrapWritten)),
         ),
       );
     }
@@ -371,12 +369,14 @@ function persistContact(
     const operation = "contacts.create";
     const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
     const created = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.contacts.create({
-          params: inWorkspace(workspace.id),
-          headers: idempotencyHeaders(key),
-          payload,
-        }),
+      api.store((store) =>
+        store
+          .write("contacts.create", {
+            workspaceId: workspace.id,
+            requestKey: key,
+            payload,
+          })
+          .pipe(Effect.flatMap(unwrapWritten)),
       ),
     );
     if (settlesRequestIntent(created)) {
@@ -571,9 +571,9 @@ function applyRegistryChanges(
       setApplyingAres(true);
       const res = yield* Effect.promise(() =>
         api
-          .run((client) =>
+          .store((store) =>
             applyRegistryPreview({
-              contacts: client.contacts,
+              store,
               workspaceId: workspace.id,
               preview: aresDiff,
             }),
@@ -613,15 +613,18 @@ function openDuplicateContact(
       const ico = normalizeIco(draftIco);
       if (ico === "") return;
       const result = yield* Effect.promise(() =>
-        api.run((client) =>
+        api.store((store) =>
           findActiveContactByIco({
             ico,
             excludedId: contactId,
             loadPage: (cursor) =>
-              client.contacts.search({
-                params: inWorkspace(workspace.id),
-                query: { text: ico, cursor: cursor ?? undefined },
-              }),
+              store
+                .list({
+                  collection: "contacts",
+                  workspaceId: workspace.id,
+                  query: { text: ico, cursor: cursor ?? undefined },
+                })
+                .pipe(Effect.map((listed) => listed.value)),
           }),
         ),
       );

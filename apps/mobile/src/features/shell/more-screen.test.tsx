@@ -6,7 +6,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import type { Href } from "expo-router";
 import { act, type ReactElement } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";

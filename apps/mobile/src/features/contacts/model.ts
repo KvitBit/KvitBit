@@ -12,9 +12,9 @@ import {
   type WorkspaceId,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { ifMatchHeaders, inWorkspace, Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import { Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
 import { normalizeIco, normalizeVatId, validateIco } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import { OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -26,6 +26,7 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { unwrapWritten } from "../../runtime/api-runtime";
 import { canWriteWorkspace } from "../dashboard/model";
 import type { ReceivablesReportData } from "../reports/model";
 
@@ -456,19 +457,22 @@ const registryContactPatch = (items: ReadonlyArray<RegistryDiffItem>): ContactIn
 };
 
 export const applyRegistryPreview = ({
-  contacts,
+  store,
   workspaceId,
   preview,
 }: {
-  readonly contacts: Pick<KvitbitApiClient["contacts"], "update">;
+  readonly store: Pick<LocalStoreShape, "write">;
   readonly workspaceId: WorkspaceId;
   readonly preview: RegistryPreview;
 }) =>
-  contacts.update({
-    params: inWorkspace(workspaceId, { contactId: preview.contactId }),
-    headers: ifMatchHeaders(preview.revision),
-    payload: registryContactPatch(preview.items),
-  });
+  store
+    .write("contacts.update", {
+      workspaceId,
+      contactId: preview.contactId,
+      expectedRevision: preview.revision,
+      payload: registryContactPatch(preview.items),
+    })
+    .pipe(Effect.flatMap(unwrapWritten));
 
 export const findActiveContactByIco = Effect.fn("findActiveContactByIco")(function* <E>({
   ico,

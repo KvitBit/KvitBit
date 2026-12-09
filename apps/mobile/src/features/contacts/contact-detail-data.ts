@@ -1,10 +1,10 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
-import { useRemote } from "../../runtime/api-runtime";
+import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { parseDocumentSummaries, pragueToday } from "../dashboard/model";
 import { usePagedFeed } from "../dashboard/paged-feed";
 import { decodeReportView } from "../reports/model";
@@ -29,15 +29,15 @@ export function useContactDetailData({
 }
 
 function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | null) {
-  return useRemote(
+  return useStoreRemote(
     useMemo(
       () =>
         contactId === null
           ? null
-          : (client: KvitbitApiClient) =>
+          : (store: LocalStoreShape) =>
               Effect.map(
-                client.contacts.get({ params: inWorkspace(workspace.id, { contactId }) }),
-                (view) => parseContactView(view),
+                store.get({ collection: "contacts", workspaceId: workspace.id, id: contactId }),
+                (got) => parseContactView(got.value),
               ),
       [workspace.id, contactId],
     ),
@@ -45,18 +45,19 @@ function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | nu
 }
 
 function useContactDocuments(workspace: WorkspaceSummary, contactId: ContactId | null) {
-  return useRemote(
+  return useStoreRemote(
     useMemo(
       () =>
         contactId === null
           ? null
-          : (client: KvitbitApiClient) =>
+          : (store: LocalStoreShape) =>
               Effect.map(
-                client.documents.list({
-                  params: inWorkspace(workspace.id),
+                store.list({
+                  collection: "documents",
+                  workspaceId: workspace.id,
                   query: { contact: contactId, limit: 10 },
                 }),
-                (page) => parseDocumentSummaries(page.items),
+                (listed) => parseDocumentSummaries(listed.value.items),
               ),
       [workspace.id, contactId],
     ),
@@ -70,7 +71,7 @@ function useContactReceivables(workspace: WorkspaceSummary, contactId: ContactId
       () =>
         contactId === null
           ? null
-          : (client: KvitbitApiClient) =>
+          : (client: OnlineClient) =>
               Effect.map(
                 client.reports.run({
                   params: inWorkspace(workspace.id, { report: "receivables" }),
@@ -94,11 +95,11 @@ function useContactExpenses(
 ) {
   const loadedContactId = Option.getOrNull(RemoteOps.value(contactRemote.state))?.id ?? null;
   const loadExpenses = useCallback(
-    (client: KvitbitApiClient) =>
+    (store: LocalStoreShape) =>
       loadedContactId === null
         ? Effect.succeed([])
         : loadSupplierExpenses({
-            api: client,
+            store,
             workspaceId: workspace.id,
             contactId: loadedContactId,
           }),

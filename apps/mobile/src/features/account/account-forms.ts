@@ -1,5 +1,5 @@
 import type { UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -330,7 +330,7 @@ function useAccountDanger(
     useMemo(
       () =>
         tab === "danger" && userId !== undefined
-          ? (api: KvitbitApiClient) => api.myWorkspaces.listMine()
+          ? (api: OnlineClient) => api.myWorkspaces.listMine()
           : null,
       [tab, userId],
     ),

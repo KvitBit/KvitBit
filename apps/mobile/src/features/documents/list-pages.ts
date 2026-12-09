@@ -20,7 +20,7 @@ interface PageActions {
 }
 
 interface DocumentPageScope {
-  readonly run: ApiRunner["run"];
+  readonly store: ApiRunner["store"];
   readonly workspaceId: WorkspaceId;
   readonly initial: DocumentPageStep;
 }
@@ -79,8 +79,10 @@ const requestPage = Effect.fn("request")(function* (
   if (step.paged !== session.page) session.publish(step.paged);
 
   const response = yield* fromMobilePromise(() =>
-    scope.run((api) =>
-      api.documents.list({ params: { workspaceId: scope.workspaceId }, query: fetch.query }),
+    scope.store((store) =>
+      store
+        .list({ collection: "documents", workspaceId: scope.workspaceId, query: fetch.query })
+        .pipe(Effect.map((listed) => listed.value)),
     ),
   ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
   if (!session.active || fetch.seq !== session.page.seq) return;
@@ -100,14 +102,14 @@ export function useDocumentPages({
   readonly workspaceId: WorkspaceId;
   readonly query: DocumentListQuery;
 }) {
-  const { run } = useApi();
+  const { store } = useApi();
   const scope = useMemo(
     () => ({
-      run,
+      store,
       workspaceId,
       initial: Paged.init<DocumentSummaryView, DocumentListQuery>(query),
     }),
-    [run, workspaceId, query],
+    [store, workspaceId, query],
   );
   const [result, setResult] = useState(() => ({ scope, page: scope.initial.paged }));
   const actions = useRef(idlePageActions);

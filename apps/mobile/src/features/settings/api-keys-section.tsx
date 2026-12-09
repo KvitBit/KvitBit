@@ -1,7 +1,7 @@
 import type { AccessMode, ApiKeyCreate, ApiKeyCreated, ApiKeyView } from "@kvitbit/api-contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   type AreaLevel,
   presetAvailable,
@@ -112,7 +112,7 @@ function useApiKeysContext() {
     useMemo(
       () =>
         editable
-          ? (client: KvitbitApiClient) =>
+          ? (client: OnlineClient) =>
               client.apiKeys.listApiKeys({ params: inWorkspace(workspace.id) })
           : null,
       [workspace.id, editable],

@@ -8,8 +8,8 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useRemote } from "../../runtime/api-runtime";
+import { useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Banner,
@@ -44,13 +44,16 @@ export function CreditNoteCreatorScreen() {
   const { t, locale, local } = i18n;
   const submit = useCreditNoteSubmission(workspace, i18n);
 
-  const issuedRemote = useRemote(
+  const issuedRemote = useStoreRemote(
     useCallback(
-      (api: KvitbitApiClient) =>
-        api.documents.list({
-          params: { workspaceId: workspace.id },
-          query: { status: "issued", limit: 100 },
-        }),
+      (store: LocalStoreShape) =>
+        store
+          .list({
+            collection: "documents",
+            workspaceId: workspace.id,
+            query: { status: "issued", limit: 100 },
+          })
+          .pipe(Effect.map((listed) => listed.value)),
       [workspace.id],
     ),
   );
@@ -61,15 +64,15 @@ export function CreditNoteCreatorScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedDocRemote = useRemote(
+  const selectedDocRemote = useStoreRemote(
     useMemo(
       () =>
         selectedDocId === null
           ? null
-          : (api: KvitbitApiClient) =>
-              api.documents.get({
-                params: { workspaceId: workspace.id, documentId: selectedDocId },
-              }),
+          : (store: LocalStoreShape) =>
+              store
+                .get({ collection: "documents", workspaceId: workspace.id, id: selectedDocId })
+                .pipe(Effect.map((got) => got.value)),
       [workspace.id, selectedDocId],
     ),
   );

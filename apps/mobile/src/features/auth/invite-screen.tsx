@@ -1,7 +1,7 @@
 import { type InvitationPeek, InvitationToken } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { enumText } from "@kvitbit/ui-port/i18n";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -31,7 +31,7 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
       () =>
         token === null
           ? null
-          : (client: KvitbitApiClient) => client.invitations.peek({ params: { token } }),
+          : (client: OnlineClient) => client.invitations.peek({ params: { token } }),
       [token],
     ),
   );

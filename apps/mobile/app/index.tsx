@@ -1,6 +1,6 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { Redirect } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -32,7 +32,7 @@ export default function Index() {
   const shouldLoadWorkspaces = signedIn && onboardingChecked && !pendingOnboarding.pending;
   const workspaces = useRemote(
     useMemo(
-      () => (shouldLoadWorkspaces ? (api: KvitbitApiClient) => api.myWorkspaces.listMine() : null),
+      () => (shouldLoadWorkspaces ? (api: OnlineClient) => api.myWorkspaces.listMine() : null),
       [shouldLoadWorkspaces],
     ),
   );

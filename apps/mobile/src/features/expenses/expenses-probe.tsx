@@ -1,8 +1,9 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
 import { useCallback } from "react";
 import { useTransfer } from "../../platform/transfer";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useStoreRemote } from "../../runtime/api-runtime";
 
 export function ExpensesProbe(props: {
   readonly workspaceId: WorkspaceId;
@@ -14,10 +15,12 @@ export function ExpensesProbe(props: {
 }) {
   const api = useApi();
   const transfer = useTransfer();
-  const list = useRemote(
+  const list = useStoreRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.expenses.list({ params: { workspaceId: props.workspaceId }, query: {} }),
+      (store: LocalStoreShape) =>
+        store
+          .list({ collection: "expenses", workspaceId: props.workspaceId, query: {} })
+          .pipe(Effect.map((listed) => listed.value)),
       [props.workspaceId],
     ),
   );

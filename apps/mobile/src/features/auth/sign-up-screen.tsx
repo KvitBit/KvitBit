@@ -6,12 +6,13 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
@@ -292,9 +293,11 @@ function useSignUpActions({
   const returnTo = inviteReturnTo(invitation);
   const sendLink = (address: string) =>
     runFeatureEffect(sendPasskeyLink(auth, bot, address, { name: form.name, locale: i18n.locale }));
+  const api = useContext(ApiContext);
   const submit: SignUpSubmission = {
     i18n,
     origin,
+    withToken: api?.withToken,
     setBusy,
     setErrorBanner,
     auth,
@@ -338,6 +341,7 @@ function signUpScope(invitation: string | undefined, method: SignupMethod) {
 }
 
 interface SignUpSubmission extends SignUpServices {
+  readonly withToken?: ApiRunner["withToken"];
   readonly bot: BotProofHandle;
   readonly busy: boolean;
   readonly returnTo: string | null;
@@ -469,10 +473,10 @@ const submitWithPassword = Effect.fn("SignUpScreen.submitWithPassword")(function
 const joinInvitation = Effect.fn("joinInvitation")(function* (
   {
     i18n,
-    origin,
+    withToken,
     setBusy,
     setErrorBanner,
-  }: Pick<SignUpSubmission, "i18n" | "origin" | "setBusy" | "setErrorBanner">,
+  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
   rawToken: string,
   account: AuthSession,
 ) {
@@ -487,10 +491,8 @@ const joinInvitation = Effect.fn("joinInvitation")(function* (
   yield* Effect.gen(function* () {
     const joined = yield* Effect.promise(() =>
       acceptInvitedSignup({
-        origin,
-        locale: i18n.locale,
         token: token.value,
-        bearer: tokenStore.usesBearer ? account.token : null,
+        createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
       }),
     );
     if (joined._tag === "Err") {

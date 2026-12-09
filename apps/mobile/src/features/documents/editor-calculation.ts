@@ -1,6 +1,6 @@
 import { CurrencyCode, IsoDate, type WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { useEffect, useMemo } from "react";
 import type { useI18n } from "../../i18n/i18n-provider";
 import type { useApi } from "../../runtime/api-runtime";
@@ -178,7 +178,7 @@ export function useEditorServerPreview({
           ? null
           : {
               key: draft,
-              call: (api: KvitbitApiClient) =>
+              call: (api: OnlineClient) =>
                 api.documents.preview({
                   params: { workspaceId },
                   payload: buildDocumentInput(draft),

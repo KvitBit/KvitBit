@@ -1,7 +1,7 @@
 import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -66,7 +66,7 @@ export function BankAccountsSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.workspace.listBankAccounts({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),

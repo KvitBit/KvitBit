@@ -1,8 +1,8 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
 import type { ReportKind, WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -147,7 +147,7 @@ export function ReportsScreen(props: {
 
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.reports.run({
           params: { workspaceId: workspace.id, report: props.report },
           query: {

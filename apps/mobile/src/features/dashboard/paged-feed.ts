@@ -6,7 +6,7 @@ import {
   Remote as RemoteOps,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { useEffect, useState } from "react";
@@ -36,8 +36,8 @@ export const scanFeedPages = Effect.fn("scanFeedPages")(function* <A, E, F>({
   } while (cursor !== null);
 });
 
-export function usePagedFeed<A, E>(load: ((api: KvitbitApiClient) => Effect.Effect<A, E>) | null) {
-  const { run } = useApi();
+export function usePagedFeed<A, E>(load: ((store: LocalStoreShape) => Effect.Effect<A, E>) | null) {
+  const { store } = useApi();
   const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
   const [signal, reload] = useReloadSignal();
 
@@ -47,9 +47,9 @@ export function usePagedFeed<A, E>(load: ((api: KvitbitApiClient) => Effect.Effe
     setState((current) => RemoteOps.load(current));
 
     const scan = Effect.gen(function* () {
-      const client = yield* Effect.promise(() => run(Effect.succeed));
-      if (client._tag === "Err") return yield* Effect.fail(client.error);
-      return yield* load(client.value);
+      const localStore = yield* Effect.promise(() => store(Effect.succeed));
+      if (localStore._tag === "Err") return yield* Effect.fail(localStore.error);
+      return yield* load(localStore.value);
     });
     const interrupt = runFeatureCallback({
       effect: scan,
@@ -67,7 +67,7 @@ export function usePagedFeed<A, E>(load: ((api: KvitbitApiClient) => Effect.Effe
       cancelled = true;
       interrupt();
     };
-  }, [load, run, signal]);
+  }, [load, store, signal]);
 
   return { state, reload };
 }

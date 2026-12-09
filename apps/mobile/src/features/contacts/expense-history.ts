@@ -1,6 +1,6 @@
 import type { ContactId, ExpenseId, ExpenseSummary, WorkspaceId } from "@kvitbit/domain/contract";
-import { inWorkspace, pageQuery, UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import { pageQuery, UiError } from "@kvitbit/ui-port/api";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { feedRequest, scanFeedPages } from "../dashboard/paged-feed";
 import {
@@ -15,11 +15,11 @@ export type ContactExpense = Pick<
 >;
 
 export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* ({
-  api,
+  store,
   workspaceId,
   contactId,
 }: {
-  readonly api: KvitbitApiClient;
+  readonly store: LocalStoreShape;
   readonly workspaceId: WorkspaceId;
   readonly contactId: ContactId;
 }) {
@@ -28,7 +28,9 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
 
   yield* scanFeedPages({
     fetchPage: (cursor) =>
-      api.expenses.list({ params: inWorkspace(workspaceId), query: pageQuery({}, cursor) }),
+      store
+        .list({ collection: "expenses", workspaceId, query: pageQuery({}, cursor) })
+        .pipe(Effect.map((listed) => listed.value)),
     visit: Effect.fn("collectExpensePage")(function* (items: ReadonlyArray<ExpenseSummary>) {
       const ids: ExpenseId[] = [];
       for (const item of items) {
@@ -44,7 +46,11 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
       const details = yield* Effect.forEach(
         ids,
         (expenseId) =>
-          feedRequest(api.expenses.get({ params: { workspaceId, expenseId } })).pipe(
+          feedRequest(
+            store
+              .get({ collection: "expenses", workspaceId, id: expenseId })
+              .pipe(Effect.map((got) => got.value)),
+          ).pipe(
             Effect.flatMap((view) => {
               const detail = decodeExpenseDetail(view);
               return detail?.id === expenseId
@@ -52,10 +58,9 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
                 : Effect.fail(UiError.unexpected());
             }),
             // An expense can be removed between listing it and opening it.
-            Effect.catchTag("NotFound", (error) =>
-              error.entity === "Expense" && error.id === expenseId
-                ? Effect.succeed(null)
-                : Effect.fail(error),
+            Effect.catchIf(
+              (error) => "_tag" in error && error._tag === "NotFound",
+              () => Effect.succeed(null),
             ),
           ),
         { concurrency: 4 },

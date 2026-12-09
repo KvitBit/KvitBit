@@ -111,13 +111,13 @@ const readPending = Effect.fn("TemplateImport.readPending")(function* (slot: str
 });
 
 const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
-  run: ApiRunner["run"],
+  api: ApiRunner,
   workspace: WorkspaceSummary,
   templateId: TemplateId,
 ): Effect.fn.Return<ApiResult<TemplateSeed>, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
   const scope = { workspaceId: workspace.id };
   const template = yield* fromMobilePromise(() =>
-    run((api) => api.templates.get({ params: { ...scope, templateId } })),
+    api.run((client) => client.templates.get({ params: { ...scope, templateId } })),
   );
   if (template._tag === "Err") return template;
   const decoded = Schema.decodeUnknownOption(Source)(template.value["input"]);
@@ -126,10 +126,14 @@ const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
   const [contact, workspaceView, series] = yield* Effect.all(
     [
       fromMobilePromise(() =>
-        run((api) => api.contacts.get({ params: { ...scope, contactId: source.contact } })),
+        api.store((store) =>
+          store
+            .get({ collection: "contacts", workspaceId: workspace.id, id: source.contact })
+            .pipe(Effect.map((got) => got.value)),
+        ),
       ),
-      fromMobilePromise(() => run((api) => api.workspace.current({ params: scope }))),
-      fromMobilePromise(() => run((api) => api.workspace.listSeries({ params: scope }))),
+      fromMobilePromise(() => api.run((client) => client.workspace.current({ params: scope }))),
+      fromMobilePromise(() => api.run((client) => client.workspace.listSeries({ params: scope }))),
     ],
     { concurrency: "unbounded" },
   );
@@ -164,7 +168,7 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
   slot: string,
   workspace: WorkspaceSummary,
   templateId: TemplateId,
-  run: ApiRunner["run"],
+  api: ApiRunner,
 ) {
   if (pending !== null) {
     // A stored import may already have created its draft. Retry only within the replay window.
@@ -173,7 +177,7 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
     return ok({ value: pending });
   }
 
-  const resolved = yield* resolveSeed(run, workspace, templateId);
+  const resolved = yield* resolveSeed(api, workspace, templateId);
   if (resolved._tag === "Err") return resolved;
   const requestId = yield* uuidV7;
   const operation = `templates.use:${templateId}:${requestId}`;
@@ -187,12 +191,7 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
 });
 
 export const importTemplate = Effect.fn("TemplateImport.import")(
-  function* (
-    owner: string,
-    workspace: WorkspaceSummary,
-    templateId: TemplateId,
-    run: ApiRunner["run"],
-  ) {
+  function* (owner: string, workspace: WorkspaceSummary, templateId: TemplateId, api: ApiRunner) {
     const slot = yield* pendingSlot(owner, templateId);
     return yield* locked(
       slot,
@@ -205,14 +204,14 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
           slot,
           workspace,
           templateId,
-          run,
+          api,
         );
         if (prepared._tag === "Err") return prepared;
 
         const { seed, key, operation } = prepared.value;
         const result = yield* fromMobilePromise(() =>
-          run((api) =>
-            api.templates.use({
+          api.run((client) =>
+            client.templates.use({
               params: { workspaceId: workspace.id, templateId },
               headers: idempotencyHeaders(key),
               payload: payloadFor(seed),
