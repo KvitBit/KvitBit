@@ -14,25 +14,71 @@ import { updateCopy, updateStatus } from "./update-copy";
 import { type UpdateActionProps, UpdateProgress } from "./update-status";
 
 /**
- * Replaces the native splash when the server requires an update. The mark stays
- * at the splash position in every state; copy and actions scroll in the area
- * below it, so a longer message or an extra button never moves or covers it.
+ * Copy, progress bar, and actions below the splash mark for a required update,
+ * plus the Android hardware-back guard. Shared with `LaunchSplashSurface` so
+ * transitioning between updating and required keeps one `MarkLoader` mounted.
  */
-export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateActionProps) {
+export function RequiredUpdateBody({
+  activity,
+  onAccept,
+  onFallback,
+  textColor,
+}: UpdateActionProps & { readonly textColor: string }) {
   const { local } = useI18n();
-  const { effective } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const surface = launchUpdateSurface(effective.scheme);
   const kind = activity?.kind ?? "idle";
   const { message, action } = updateStatus[kind];
-  const animating = kind === "working" || kind === "downloading";
-  const tone = kind === "error" ? "error" : "default";
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
     return () => subscription.remove();
   }, []);
+
+  return (
+    <ScrollView
+      style={styles.belowMark}
+      contentContainerClassName="items-center gap-6"
+      contentContainerStyle={{
+        paddingTop: space.xl,
+        paddingBottom: insets.bottom + space.xl,
+        paddingLeft: insets.left + space.xl,
+        paddingRight: insets.right + space.xl,
+      }}
+    >
+      <Text variant="titleMedium" align="center" style={{ color: textColor }}>
+        {local(updateCopy.required)}
+      </Text>
+      {message !== undefined && (
+        <Text
+          variant="bodyMedium"
+          align="center"
+          accessibilityLiveRegion="polite"
+          style={{ color: textColor }}
+        >
+          {local(message)}
+        </Text>
+      )}
+      {activity?.kind === "downloading" && <UpdateProgress fraction={activity.fraction} />}
+      {action !== undefined && <Button label={local(action)} onPress={onAccept} />}
+      {action !== undefined && onFallback !== undefined && (
+        <Button kind="text" label={local(updateCopy.fallback)} onPress={onFallback} />
+      )}
+    </ScrollView>
+  );
+}
+
+/**
+ * Replaces the native splash when the server requires an update. The mark stays
+ * at the splash position in every state; copy and actions scroll in the area
+ * below it, so a longer message or an extra button never moves or covers it.
+ */
+export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateActionProps) {
+  const { effective } = useAppTheme();
+  const surface = launchUpdateSurface(effective.scheme);
+  const kind = activity?.kind ?? "idle";
+  const animating = kind === "working" || kind === "downloading";
+  const tone = kind === "error" ? "error" : "default";
 
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: surface.backgroundColor }]}>
@@ -45,35 +91,12 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
           tone={tone}
         />
       </SplashMarkAnchor>
-      <ScrollView
-        style={styles.belowMark}
-        contentContainerClassName="items-center gap-6"
-        contentContainerStyle={{
-          paddingTop: space.xl,
-          paddingBottom: insets.bottom + space.xl,
-          paddingLeft: insets.left + space.xl,
-          paddingRight: insets.right + space.xl,
-        }}
-      >
-        <Text variant="titleMedium" align="center" style={{ color: surface.textColor }}>
-          {local(updateCopy.required)}
-        </Text>
-        {message !== undefined && (
-          <Text
-            variant="bodyMedium"
-            align="center"
-            accessibilityLiveRegion="polite"
-            style={{ color: surface.textColor }}
-          >
-            {local(message)}
-          </Text>
-        )}
-        {activity?.kind === "downloading" && <UpdateProgress fraction={activity.fraction} />}
-        {action !== undefined && <Button label={local(action)} onPress={onAccept} />}
-        {action !== undefined && onFallback !== undefined && (
-          <Button kind="text" label={local(updateCopy.fallback)} onPress={onFallback} />
-        )}
-      </ScrollView>
+      <RequiredUpdateBody
+        activity={activity}
+        onAccept={onAccept}
+        onFallback={onFallback}
+        textColor={surface.textColor}
+      />
     </View>
   );
 }
