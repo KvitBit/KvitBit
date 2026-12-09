@@ -117,8 +117,11 @@ const mapAuthError = (
   }
   if (
     upper === "SOLE_OWNER" ||
+    upper === "WORKSPACE_OWNER" ||
     code === "sole_owner" ||
+    code === "workspace_owner" ||
     Str.includes("owns a workspace")(msg) ||
+    Str.includes("owned workspaces")(msg) ||
     Str.includes("transfer ownership")(msg)
   ) {
     return authInvalid("auth.sole_owner");

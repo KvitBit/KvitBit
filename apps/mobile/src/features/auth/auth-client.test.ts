@@ -478,4 +478,25 @@ describe("AuthClient", () => {
     });
     expect(order).toEqual(["auth:/delete-user", "afterDeleteAccount", "clear"]);
   });
+
+  test("deleteAccount maps 409 WORKSPACE_OWNER to auth.sole_owner instead of duplicate conflict", async () => {
+    const h = makeHarness(() => ({
+      ok: false,
+      status: 409,
+      body: {
+        code: "WORKSPACE_OWNER",
+        message: "Transfer or close owned workspaces before deleting your account.",
+      },
+      token: null,
+    }));
+    const result = await h.client.deleteAccount({ password: "secret" });
+    expect(result).toEqual({
+      _tag: "Err",
+      error: {
+        _tag: "Invalid",
+        issues: [{ path: [], code: "auth.sole_owner" }],
+      },
+    });
+    expect(h.getCleared()).toBe(0);
+  });
 });
