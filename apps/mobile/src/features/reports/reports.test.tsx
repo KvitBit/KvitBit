@@ -33,6 +33,7 @@ import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { loadOverdueDocuments } from "../dashboard/data";
 import { uiShim } from "../documents/test-ui-shim";
+import { DataExportCard } from "./data-export";
 import {
   buildReportExportRequest,
   decodeReportView,
@@ -361,7 +362,7 @@ describe("reports screen and API/export integration", () => {
     </TestProviders>
   );
 
-  test("ReportsScreen renders selector, period picker and CSV/PDF export actions via hostTree", async () => {
+  test("ReportsScreen renders selector, period picker and header export action via hostTree", async () => {
     const text = allText(
       hostTree(
         <ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />,
@@ -369,12 +370,13 @@ describe("reports screen and API/export integration", () => {
       ),
     );
     expect(text).toContain("Reports");
+    expect(text).toContain("Export");
     expect(text).toContain("VAT summary");
     expect(text).toContain("Profit");
     expect(text).toContain("Receivables");
     expect(text).toContain("2026-11");
-    expect(text).toContain("Export CSV");
-    expect(text).toContain("Export PDF");
+    expect(text).not.toContain("Workspace data export");
+    expect(text).not.toContain("Export CSV");
 
     const { ReportBody } = await import("./report-body");
     const receivables = decodeReportView(
@@ -512,6 +514,23 @@ describe("reports screen and API/export integration", () => {
     expect(transferFake.shared).toHaveLength(2);
   });
 
+  test("keeps workspace export off the Reports screen and opens report export from the header", async () => {
+    const text = () => root.container().textContent ?? "";
+    await root.render(
+      within(<ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />),
+    );
+    expect(text()).not.toContain("Workspace data export");
+    expect(text()).not.toContain("Export CSV");
+    const openBtn = root.container().querySelector('[data-testid="report-export-open"]');
+    expect(openBtn).not.toBeNull();
+    await act(() => {
+      if (openBtn instanceof HTMLElement) openBtn.click();
+    });
+    expect(text()).toContain("Export report");
+    expect(text()).toContain("Export CSV");
+    expect(text()).toContain("Export PDF");
+  });
+
   test("starts a workspace export, polls it until ready and shares the ZIP", async () => {
     installFakeTransfer(transferFake);
     transferFake.downloads.length = 0;
@@ -528,9 +547,7 @@ describe("reports screen and API/export integration", () => {
       await act(() => button(label)?.click());
     };
 
-    await root.render(
-      within(<ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />),
-    );
+    await root.render(within(<DataExportCard workspaceId={WS_ID} />));
     expect(text()).toContain("Workspace data export");
     await press("Export all data (ZIP)");
     await waitForRender({
@@ -565,9 +582,7 @@ describe("reports screen and API/export integration", () => {
     exportCalls.readyAfter = Number.POSITIVE_INFINITY;
     const text = () => root.container().textContent ?? "";
 
-    await root.render(
-      within(<ReportsScreen key="return" report="profit" initialPeriod={Period.make("2026-11")} />),
-    );
+    await root.render(within(<DataExportCard key="return" workspaceId={WS_ID} />));
     await waitForRender({
       check: () => exportCalls.polls >= 1 && Str.includes("Preparing export…")(text()),
       attempts: 400,
