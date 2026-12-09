@@ -15,7 +15,7 @@ import { useMemo } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Banner, Button, RemoteView, Section, SwitchRow, Text } from "../../ui";
+import { Banner, Button, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useWorkspaceOverrides } from "./use-workspace-overrides";
 import { WebhooksPanel } from "./webhooks";
@@ -99,7 +99,11 @@ export function WorkspaceNotifications() {
   return (
     <View className="gap-4">
       <Text variant="titleMedium">{t("workspace.notifications.title")}</Text>
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<ToggleListSkeleton rows={4} label={t("common.state.loading")} />}
+      >
         {({ prefs, push }) => {
           const channels = notificationChannels(push);
           return (

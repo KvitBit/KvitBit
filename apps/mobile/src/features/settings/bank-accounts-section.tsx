@@ -19,6 +19,7 @@ import {
   Card,
   CurrencySelect,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -79,7 +80,11 @@ export function BankAccountsSection() {
   const removal = useBankAccountRemoval(api, workspace.id, editable, feedback);
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ListSkeleton rows={3} showLeading={false} />}
+    >
       {(rawAccounts) => (
         <BankAccountsBody
           accounts={Arr.filterMap(rawAccounts, parseBankAccountView)}

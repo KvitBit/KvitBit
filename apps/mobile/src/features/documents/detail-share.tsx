@@ -5,7 +5,16 @@ import * as Arr from "effect/Array";
 import { Copy, Link2, Share2 } from "lucide-react-native";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
-import { Button, Card, EmptyState, ListRow, RemoteView, Section, Text } from "../../ui";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ListRow,
+  ListSkeleton,
+  RemoteView,
+  Section,
+  Text,
+} from "../../ui";
 import type { DetailActions } from "./detail-actions";
 import type { DetailRemotes } from "./detail-remotes";
 
@@ -165,7 +174,11 @@ function ShareViews({
 }) {
   return (
     <Section title={t("documents.share.views", { count: views })}>
-      <RemoteView state={shareViewsRemote.state} onRetry={shareViewsRemote.reload}>
+      <RemoteView
+        state={shareViewsRemote.state}
+        onRetry={shareViewsRemote.reload}
+        loading={<ListSkeleton rows={2} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(viewsPage) =>
           viewsPage.items.length === 0 ? (
             <EmptyState title={t("documents.share.noViews")} />

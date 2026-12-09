@@ -13,7 +13,7 @@ import {
   Button,
   EmptyState,
   ListRow,
-  Loading,
+  ListSkeleton,
   Screen,
   SegmentedChoice,
 } from "../../ui";
@@ -59,7 +59,8 @@ function InboxBody(props: {
   const { inbox } = props;
   const { items, nextCursor } = inbox.page;
   if (items.length === 0) {
-    if (inbox.loading) return <Loading label={t("common.state.loading")} />;
+    if (inbox.loading)
+      return <ListSkeleton rows={4} showLeading={false} label={t("common.state.loading")} />;
     if (inbox.error !== null) return null;
     return <EmptyState title={text(inboxEmptyText(inbox.tab))} />;
   }

@@ -14,6 +14,7 @@ import {
   Banner,
   Button,
   Card,
+  FormSectionSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -100,7 +101,11 @@ export function DangerZoneSection() {
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
       <Section title={t("settings.dangerZone.transfer")}>
-        <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>
+        <RemoteView
+          state={membersRemote.state}
+          onRetry={membersRemote.reload}
+          loading={<FormSectionSkeleton fields={2} label={t("common.state.loading")} />}
+        >
           {(members) => (
             <TransferOwnershipCard
               members={members}

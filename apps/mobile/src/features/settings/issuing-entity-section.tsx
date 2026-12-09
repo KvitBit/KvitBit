@@ -10,7 +10,17 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
-import { Banner, Button, Card, RemoteView, Section, Text, TextField, useOverlay } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  FormSectionSkeleton,
+  RemoteView,
+  Section,
+  Text,
+  TextField,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import {
@@ -81,7 +91,11 @@ export function IssuingEntitySection() {
   });
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<FormSectionSkeleton fields={6} label={t("common.state.loading")} />}
+    >
       {() => (
         <IssuingEntityForm
           draft={draft}

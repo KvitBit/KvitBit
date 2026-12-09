@@ -26,7 +26,7 @@ import { type LocalFile, useTransfer } from "../../platform/transfer";
 import type { RemoteHandle } from "../../runtime/api-runtime";
 import { type ApiRunner, useApi, useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { Banner, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
+import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { usePaymentMutation, useRequestMutation } from "../documents/request-mutation";
@@ -138,7 +138,11 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       }
     >
       {editor.bannerError !== null && <Banner text={editor.bannerError} />}
-      <RemoteView state={detailRemote.state} onRetry={detailRemote.reload}>
+      <RemoteView
+        state={detailRemote.state}
+        onRetry={detailRemote.reload}
+        loading={<DetailCardSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(raw) => (
           <ExpenseDetailView
             raw={raw}

@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { makeMobileLocalLayer, SiteOrigin } from "../local";
 import { ClockLive } from "../local/clock";
-import { LocalRemoteLive } from "../local/remote";
+import { LocalRemoteLive, withIfNoneMatch } from "../local/remote";
 import { mobileApiFetch } from "../updates/app-version";
 import type { ApiRunner } from "./api-context";
 
@@ -97,9 +97,12 @@ export const makeApiRunner: {
 
 function buildRuntime(input: SessionApiRunnerInput) {
   const { origin, credentials, acceptLanguage } = input;
-  const transportLayer = layerFetch({ baseUrl: origin, credentials, acceptLanguage }).pipe(
-    Layer.provideMerge(FetchHttpClient.layer),
-  );
+  const transportLayer = layerFetch({
+    baseUrl: origin,
+    credentials,
+    acceptLanguage,
+    transformClient: withIfNoneMatch,
+  }).pipe(Layer.provideMerge(FetchHttpClient.layer));
   const localLayer =
     (input.userId ?? null) !== null
       ? makeMobileLocalLayer(origin)

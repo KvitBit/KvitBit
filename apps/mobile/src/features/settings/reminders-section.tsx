@@ -9,7 +9,16 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Button, Card, RemoteView, Section, SwitchRow, Text, TextField } from "../../ui";
+import {
+  Button,
+  Card,
+  RemoteView,
+  Section,
+  SwitchRow,
+  Text,
+  TextField,
+  ToggleListSkeleton,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -161,7 +170,11 @@ export function RemindersSection() {
   });
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ToggleListSkeleton rows={3} label={t("common.state.loading")} />}
+    >
       {() => (
         <View className="gap-4">
           <WorkspaceSettingsFeedback

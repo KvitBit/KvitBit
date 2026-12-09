@@ -11,6 +11,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Section,
 } from "../../ui";
@@ -90,7 +91,11 @@ export function TemplateRuns({
   readonly workspaceSlug: WorkspaceSlug;
 }) {
   return (
-    <RemoteView state={state} onRetry={reload}>
+    <RemoteView
+      state={state}
+      onRetry={reload}
+      loading={<ListSkeleton rows={3} showLeading={false} />}
+    >
       {(page) => (
         <TemplateRunResults items={page.items} reload={reload} workspaceSlug={workspaceSlug} />
       )}

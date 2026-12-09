@@ -9,7 +9,14 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
 import { useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
-import { Banner, type Choice, RemoteView, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  type Choice,
+  DocumentDetailSkeleton,
+  RemoteView,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
@@ -107,7 +114,11 @@ export function DocumentDetailScreen() {
       refreshing={docRemote.state._tag === "Loading"}
     >
       {actionError !== null && <Banner text={actionError} />}
-      <RemoteView state={docRemote.state} onRetry={docRemote.reload}>
+      <RemoteView
+        state={docRemote.state}
+        onRetry={docRemote.reload}
+        loading={<DocumentDetailSkeleton label={t("common.state.loading")} />}
+      >
         {(doc) => (
           <DetailContent
             doc={doc}

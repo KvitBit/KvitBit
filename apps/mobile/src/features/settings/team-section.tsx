@@ -17,6 +17,7 @@ import {
   Banner,
   Button,
   Card,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -383,7 +384,11 @@ function TeamMembers(props: {
 }) {
   return (
     <Section title={props.actions.t("settings.team.members")}>
-      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+      <RemoteView
+        state={props.remote.state}
+        onRetry={props.remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} />}
+      >
         {(members) => (
           <View className="gap-4">
             {Arr.map(members, (member) => (
@@ -458,7 +463,11 @@ function TeamInvitations(props: {
 }) {
   return (
     <Section title={props.actions.t("settings.team.invitations")}>
-      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+      <RemoteView
+        state={props.remote.state}
+        onRetry={props.remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} />}
+      >
         {(invitations) =>
           invitations.length === 0 ? (
             <Card>

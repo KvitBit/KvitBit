@@ -1,3 +1,4 @@
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { MOBILE_NAV, type NavSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -22,7 +23,7 @@ import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
 import { hrefOf, param } from "../../../src/navigation/routes";
-import { useRemote } from "../../../src/runtime/api-runtime";
+import { useApi, useRemote } from "../../../src/runtime/api-runtime";
 import { useSession } from "../../../src/session/session-provider";
 import { useTheme } from "../../../src/theme/theme-provider";
 import type { IconComponent } from "../../../src/ui/icon";
@@ -127,6 +128,15 @@ export function WorkspaceTabs() {
   );
 }
 
+function useRememberAndPreloadWorkspace(slug: string, workspaceId: WorkspaceSummary["id"] | null) {
+  const api = useApi();
+  useEffect(() => {
+    if (workspaceId === null) return;
+    forkFeatureEffect(Effect.promise(() => lastWorkspace.write(slug)));
+    forkFeatureEffect(Effect.promise(() => api.session((s) => s.sync(workspaceId))));
+  }, [api, slug, workspaceId]);
+}
+
 export default function WorkspaceLayout() {
   const session = useSession();
   const { t, local } = useI18n();
@@ -139,13 +149,11 @@ export default function WorkspaceLayout() {
       [signedIn],
     ),
   );
-  const isMember =
-    signedIn &&
-    workspaces.state._tag === "Ready" &&
-    Arr.some(workspaces.state.value, (w) => w.slug === slug);
-  useEffect(() => {
-    if (isMember) forkFeatureEffect(Effect.promise(() => lastWorkspace.write(slug)));
-  }, [isMember, slug]);
+  const activeWorkspace =
+    signedIn && workspaces.state._tag === "Ready"
+      ? Option.getOrNull(Arr.findFirst(workspaces.state.value, (w) => w.slug === slug))
+      : null;
+  useRememberAndPreloadWorkspace(slug, activeWorkspace?.id ?? null);
   if (!signedIn) {
     const signInHref = hrefOf(
       returnTo === null ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo },

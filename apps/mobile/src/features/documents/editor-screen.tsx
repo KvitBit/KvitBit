@@ -4,7 +4,15 @@ import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useApi } from "../../runtime/api-runtime";
-import { Banner, Button, Loading, RemoteView, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  Button,
+  DocumentEditorFooterSkeleton,
+  DocumentEditorSkeleton,
+  RemoteView,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
 import { EditorLinesSection } from "./editor-lines";
@@ -44,9 +52,16 @@ function useDocumentEditor(props: DocumentEditorProps) {
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
-  const form = useEditorDraft({ references, requestOwner });
+  const form = useEditorDraft({ props, references, requestOwner });
   const controls = useEditorControls();
-  useInitializeEditor({ props, references, draft: form.draft, setDraft: form.setDraft, controls });
+  const canSubmit = useInitializeEditor({
+    props,
+    references,
+    draft: form.draft,
+    setDraft: form.setRawDraft,
+    touchedFields: form.touchedFields,
+    controls,
+  });
   useEditorFx({ draft: form.draft, run: api.run, workspaceId: workspace.id, controls });
   const calculation = useEditorCalculation({
     draft: form.draft,
@@ -79,6 +94,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     },
     draft: form.draft,
     validation: calculation.validation,
+    canSubmit,
   });
 
   return {
@@ -89,6 +105,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     serverPreview,
     lines,
     writes,
+    canSubmit,
     workspace,
     t: i18n.t,
   };
@@ -118,6 +135,15 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const isIssued = originalDoc?.status === "issued";
   const hasSavedTerms =
     props.mode === "new" || (editor.references.cachedTemplate?.seed ?? null) !== null;
+  const isLoading =
+    editor.form.draft === null &&
+    editor.form.templateLoadFailure === null &&
+    editor.controls.pendingCheckpoint === null &&
+    editor.references.sourceDocRemote.state._tag !== "Failed" &&
+    !(
+      editor.references.templateContactId !== null &&
+      editor.references.templateContactRemote.state._tag === "Failed"
+    );
   const showFooter =
     editor.form.draft !== null && !isLocked && editor.controls.pendingCheckpoint === null;
 
@@ -129,7 +155,13 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
           ? router.back()
           : navigate({ _tag: "Documents", ws: editor.workspace.slug, query: {} }, { replace: true })
       }
-      footer={showFooter ? <EditorFooter isIssued={isIssued} writes={editor.writes} /> : undefined}
+      footer={
+        showFooter && editor.canSubmit ? (
+          <EditorFooter isIssued={isIssued} writes={editor.writes} />
+        ) : isLoading || showFooter ? (
+          <DocumentEditorFooterSkeleton />
+        ) : undefined
+      }
     >
       <EditorContent
         editor={editor}
@@ -188,14 +220,22 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
   const { draft, templateLoadFailure } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
-      <RemoteView state={sourceDocRemote.state} onRetry={sourceDocRemote.reload}>
+      <RemoteView
+        state={sourceDocRemote.state}
+        onRetry={sourceDocRemote.reload}
+        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
+      >
         {() => null}
       </RemoteView>
     );
   }
   if (templateContactId !== null && templateContactRemote.state._tag === "Failed") {
     return (
-      <RemoteView state={templateContactRemote.state} onRetry={templateContactRemote.reload}>
+      <RemoteView
+        state={templateContactRemote.state}
+        onRetry={templateContactRemote.reload}
+        loading={<DocumentEditorSkeleton label={t("common.state.loading")} />}
+      >
         {() => null}
       </RemoteView>
     );
@@ -216,7 +256,7 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
   if (templateLoadFailure !== null) {
     return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
-  return <Loading label={t("common.state.loading")} />;
+  return <DocumentEditorSkeleton label={t("common.state.loading")} />;
 }
 
 function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {
