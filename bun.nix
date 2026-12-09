@@ -534,9 +534,17 @@
     url = "https://registry.npmjs.org/@effect/platform-bun/-/platform-bun-4.2.0.tgz";
     hash = "sha512-cfkZD1TAMFbLqujyMjTrMKiawBS3I6Yaf8piaGXdZvGSyMXYjnGoQaqxi0RB8BG53MWnGnEgprWgQUm/8Rzd9w==";
   };
+  "@effect/platform-node-shared@4.1.2" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.1.2.tgz";
+    hash = "sha512-wSwl9A/G1hcVvF8nLI+YfB3EyOIDvWS6+lsTZBkmgDnPBL7m8YWZF+1HD+mdEsb52SUGfukip46Q3gRwSdk3QA==";
+  };
   "@effect/platform-node-shared@4.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-node-shared/-/platform-node-shared-4.2.0.tgz";
     hash = "sha512-jDUwIMXXv+K0cGVg/3P/rFeDNbmPZw1gMwLBXIl8YWo4tExNtE2BI6fSpiFG2ivF8vQ80ee9IZZ0D2YMoTXIEg==";
+  };
+  "@effect/platform-node@4.1.2" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/platform-node/-/platform-node-4.1.2.tgz";
+    hash = "sha512-ye0UjxORdd5Qu3paZ1LljgGOALWHt7muP9VTpjUSCNfcesiB/Hm7wPJIvZeu4gnwpTe5BtEnO1VHngWqjJp8mA==";
   };
   "@effect/platform-node@4.2.0" = fetchurl {
     url = "https://registry.npmjs.org/@effect/platform-node/-/platform-node-4.2.0.tgz";
@@ -1926,6 +1934,10 @@
     url = "https://registry.npmjs.org/@xmldom/xmldom/-/xmldom-0.9.12.tgz";
     hash = "sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A==";
   };
+  "@xstate/effect@1.0.0-alpha.12" = fetchurl {
+    url = "https://registry.npmjs.org/@xstate/effect/-/effect-1.0.0-alpha.12.tgz";
+    hash = "sha512-D72whH2VWGnvMefc3CrylVwgqu2Ph2jfA861RG3gbLOk0mkXH8ZUn9h+IZO//xRKaCPFfKMXkXnqy4aIED1THg==";
+  };
   "abort-controller@3.0.0" = fetchurl {
     url = "https://registry.npmjs.org/abort-controller/-/abort-controller-3.0.0.tgz";
     hash = "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==";
@@ -2715,6 +2727,11 @@
     name = "issue-pool-dispatcher.tgz";
     url = "https://github.com/totalolage/issue-pool-dispatcher/tarball/9e7f337";
     hash = "sha512-9qA5FRPo1vvNTNmWwuASK7CpAdvMPvyZDk7eZHY6qYMkSttGLozP4mCGVd5bLJy7hghYmv2pRyGkbmKF44+5Qg==";
+  };
+  "github:totalolage-mutant-cafe-9ba3b01" = fetchurl {
+    name = "mutant-cafe-workspace.tgz";
+    url = "https://github.com/totalolage/mutant-cafe/tarball/9ba3b01";
+    hash = "sha512-HPLM3Fr9jH92tojf+WZyN0mcXZSTGAEwpUhAN3Cnj1KwhPAlgjHR6rVzQsduzHmM9q4RWGtl3qnIgJv5ZTuCfg==";
   };
   "graceful-fs@4.2.12" = fetchurl {
     url = "https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz";
@@ -4120,6 +4137,10 @@
   "xmlbuilder@15.1.1" = fetchurl {
     url = "https://registry.npmjs.org/xmlbuilder/-/xmlbuilder-15.1.1.tgz";
     hash = "sha512-yMqGBqtXyeN1e3TGYvgNgDVZ3j84W4cwkOXQswghol6APgZWaff9lnbvN7MHYJOiXsvGPXtjTYJEiC9J2wv9Eg==";
+  };
+  "xstate@6.0.0-alpha.73" = fetchurl {
+    url = "https://registry.npmjs.org/xstate/-/xstate-6.0.0-alpha.73.tgz";
+    hash = "sha512-Ru3g082hzyn2h1TspciGFgHplK35jZl6Sl808cspInc0xx/RsALM8sc3AoQpg2KusApD2HPlX7liaVnSxlMyHw==";
   };
   "xtend@4.0.2" = fetchurl {
     url = "https://registry.npmjs.org/xtend/-/xtend-4.0.2.tgz";
