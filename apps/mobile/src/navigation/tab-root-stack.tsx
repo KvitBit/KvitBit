@@ -6,8 +6,10 @@ import { tabRootStackRouterOverride } from "./tab-root-stack-router";
  * `tabRootStackRouterOverride` so `router.navigate` to the tab root resets
  * any deeper or stranded stack atomically without dispatching `POP_TO_TOP`.
  */
-export function TabRootStack() {
-  return (
-    <Stack screenOptions={{ headerShown: false }} UNSTABLE_router={tabRootStackRouterOverride} />
-  );
+export function TabRootStack({
+  router = tabRootStackRouterOverride,
+}: {
+  readonly router?: typeof tabRootStackRouterOverride;
+} = {}) {
+  return <Stack screenOptions={{ headerShown: false }} UNSTABLE_router={router} />;
 }
