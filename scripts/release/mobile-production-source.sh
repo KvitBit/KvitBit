@@ -99,7 +99,7 @@ if ! git merge-base --is-ancestor "$deployed" "$target" ||
   defer 'Automatic mobile source is outside the deployed-to-main range.'
 fi
 
-changed=$(bash scripts/release/deploy-relevant-diff.sh "$deployed" "$target")
+changed=$(bash scripts/release/backend-relevant-diff.sh "$deployed" "$target")
 if [[ -n "$changed" ]]; then
   [[ -n "$notify_sha" ]] || defer 'Automatic mobile source has changes awaiting production rollout.'
   target="$deployed"

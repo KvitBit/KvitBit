@@ -218,6 +218,8 @@
         "packages/cli/src/commands/login.ts",
         "packages/ui-port/src/local/**",
         "packages/db/drizzle/20261123175822_init/migration.sql",
+        "apps/mobile/release/mobile-production-source.test.ts",
+        "apps/mobile/release/ota-backend-closure.verify.test.ts",
         "apps/server/src/**",
         "apps/server/test/http/harness.ts",
         "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -226,6 +228,9 @@
         "infra/alchemy/alchemy.run.ts",
         "infra/alchemy/test/release.test.ts",
         "infra/alchemy/test/selfhost.test.ts",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/deploy-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh",
         ".github/workflows/deploy.yml"
       ],
       "outputs": []
@@ -561,6 +566,56 @@
       ],
       "outputs": []
     },
+    "//#formal:tlc:mobile-ota-gate": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/MobileOtaGate*",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:mobile-ota-gate": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/MobileOtaGate*",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:mobile-ota-closure": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "apps/mobile/release/ota-backend-closure.verify.test.ts",
+        "apps/mobile/release/mobile-production-source.test.ts",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/deploy-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh",
+        "scripts/release/record-production-backend.sh",
+        "apps/server/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "packages/**",
+        "Dockerfile",
+        "docker/**",
+        ".dockerignore",
+        "patches/**",
+        "package.json",
+        "bun.lock",
+        "tsconfig.base.json",
+        "tsconfig.effect.json",
+        "!**/*.md"
+      ],
+      "outputs": []
+    },
     "//#formal:all": {
       "dependsOn": [
         "//#formal:selftest",
@@ -568,7 +623,9 @@
         "//#formal:tlc:counter",
         "//#formal:tlc:lifecycle",
         "//#formal:tlc:release",
+        "//#formal:tlc:mobile-ota-gate",
         "//#formal:replay:release",
+        "//#formal:replay:mobile-ota-closure",
         "//#formal:tlc:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -724,7 +781,9 @@
         "//#formal:tlc:counter",
         "//#formal:wide:lifecycle",
         "//#formal:wide:release",
+        "//#formal:wide:mobile-ota-gate",
         "//#formal:replay:release",
+        "//#formal:replay:mobile-ota-closure",
         "//#formal:wide:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
