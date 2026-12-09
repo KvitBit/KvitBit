@@ -1,5 +1,6 @@
 import { I18n, type ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import { SETTINGS_SECTIONS } from "../page/settings/state";
 import type { Markup } from "../ui/html";
 import { Card, CardTitle, Skeleton, type SkeletonHeader, SkeletonTable } from "../ui/kit.etsx";
 import {
@@ -1064,24 +1065,6 @@ const reportsSkeleton = (
     REPORT_SKELETONS[route.report](locale),
   ];
 };
-
-const SETTINGS_SECTIONS: ReadonlyArray<ViewModels.SettingsSection> = [
-  "issuingEntity",
-  "taxRegime",
-  "taxProfile",
-  "bankAccounts",
-  "branding",
-  "numbering",
-  "documentDefaults",
-  "reminders",
-  "team",
-  "apiKeys",
-  "notifications",
-  "connectedApps",
-  "addressBooks",
-  "dangerZone",
-  "about",
-];
 
 const TABLE_SETTINGS = new Set<ViewModels.SettingsSection>([
   "bankAccounts",

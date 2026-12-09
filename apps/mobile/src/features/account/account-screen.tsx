@@ -24,7 +24,6 @@ import {
   SwitchRow,
   Text,
   TextField,
-  useWindowSizeClass,
 } from "../../ui";
 import type { AuthClient, PasskeyView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
@@ -42,7 +41,6 @@ export function AccountIndexScreen(props: {
   readonly authClient?: AuthClient;
 }) {
   const { t } = useI18n();
-  const { isWide } = useWindowSizeClass();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
   const { busy, handleSignOut } = useAccountFeedback(auth);
@@ -50,7 +48,7 @@ export function AccountIndexScreen(props: {
   return (
     <Screen
       title={t("account.title")}
-      back={!isWide}
+      back="compact-only"
       actions={
         <IconButton
           icon={LogOut}

@@ -20,7 +20,6 @@ import { useSession } from "../../session/session-provider";
 import { useTheme } from "../../theme/theme-provider";
 import {
   Badge,
-  Banner,
   Button,
   Card,
   type IconComponent,
@@ -291,8 +290,6 @@ export function MoreScreen() {
 
   return (
     <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
-      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
-
       {isWide ? (
         <SplitRow
           left={<WorkspaceSwitcher />}

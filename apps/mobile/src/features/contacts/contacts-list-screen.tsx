@@ -27,7 +27,6 @@ import {
   SwitchRow,
   TextField,
 } from "../../ui";
-import { useWindowSizeClass } from "../../ui/layout";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { forkFeatureEffect } from "../ui-effect";
@@ -72,8 +71,6 @@ export function ContactsListContent(props: ContactsListContentProps) {
 
   return (
     <View className="gap-4">
-      {props.workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
-
       <TextField
         label={t("common.field.search")}
         placeholder={t("contacts.list.search")}
@@ -315,8 +312,6 @@ function useContactPages(
 
 function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSummary }) {
   const { t } = useI18n();
-  // Phones reach Contacts from More; wide layouts list it in the rail.
-  const { isWide } = useWindowSizeClass();
   const writable = canWriteWorkspace(workspace);
   const [searchText, setSearchText] = useState("");
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
@@ -332,7 +327,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
   return (
     <Screen
       title={t("contacts.list.title")}
-      back={!isWide}
+      back="compact-only"
       onRefresh={onRefresh}
       refreshing={paged.status === "refreshing"}
       actions={

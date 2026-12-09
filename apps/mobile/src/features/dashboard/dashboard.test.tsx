@@ -664,11 +664,10 @@ describe("DashboardContent", () => {
     expect(text).toContain("Payment recorded");
   });
 
-  test("hides quick actions and shows closed banner for a closed workspace", () => {
+  test("hides quick actions for a closed workspace", () => {
     const tree = renderDashboard({ workspace: { ...baseWorkspace, closed: true } });
 
     const text = allText(tree);
-    expect(text).toContain("This workspace is closed. Everything is read only.");
     expect(text).not.toContain("Quick actions");
     expect(text).toContain("Nothing is overdue. Nice.");
   });

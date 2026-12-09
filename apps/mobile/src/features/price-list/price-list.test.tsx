@@ -340,7 +340,6 @@ describe("PriceListContent", () => {
     const text = allText(tree);
     expect(text).toContain("No items yet");
     expect(text).not.toContain("Add your first item");
-    expect(text).toContain("This workspace is closed. Everything is read only.");
   });
 });
 

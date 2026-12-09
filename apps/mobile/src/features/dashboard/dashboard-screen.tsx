@@ -12,7 +12,6 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import {
-  Banner,
   Card,
   type Choice,
   DashboardOverviewSkeleton,
@@ -147,12 +146,7 @@ export function DashboardContent(props: DashboardContentProps) {
       <DashboardReadyBody {...props} isWide={isWide} />
     );
 
-  return (
-    <View className="gap-4">
-      {workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
-      {body}
-    </View>
-  );
+  return <View className="gap-4">{body}</View>;
 }
 
 function GettingStarted({
