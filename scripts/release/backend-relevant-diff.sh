@@ -18,5 +18,6 @@ git diff --name-only --no-renames "$1" "$2" -- \
   packages/ui-port/src/format/number.ts \
   packages/ui-port/src/json.ts \
   scripts/release/record-production-backend.sh \
+  Dockerfile docker .dockerignore \
   package.json bun.lock patches tsconfig.base.json tsconfig.effect.json \
   ':!*.md' ':!*.test.*' ':!*.spec.*' ':!**/test/**' ':!**/testing/**'
