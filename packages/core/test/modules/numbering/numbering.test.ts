@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { NumberingSeriesId, WorkspaceId } from "@kvitbit/domain/contract";
-import { Conflict, DocumentId, Invalid, IsoDate, NotFound } from "@kvitbit/domain/contract";
+import type { WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  DocumentId,
+  Invalid,
+  IsoDate,
+  NotFound,
+  NumberingSeriesId,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -18,7 +25,7 @@ import {
   NumberingTestLayer,
 } from "../../../src/modules/numbering";
 import type { CoreStoreShape } from "../../../src/store/CoreStore";
-import { CoreStore, UniqueViolation } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
 import { rng, SEEDS } from "../../engines/random";
 import { ensureDocumentRow, member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
@@ -624,4 +631,85 @@ describe("NumberingSeries.override (D4)", () => {
       expect(exit).toEqual(Exit.succeed("ok"));
     },
   );
+});
+
+describe("NumberingSeries typed error propagation", () => {
+  const storeDown = StoreUnavailable.make({ cause: "db_down" });
+
+  test("override rejects invalid number strings with Invalid", async () => {
+    const exit = await scenario((s, tx) =>
+      Effect.flip(
+        tx(
+          s.override({
+            workspaceId: WORKSPACE_A,
+            kind: "invoice",
+            documentId: doc(1),
+            number: "",
+          }),
+        ),
+      ),
+    );
+    expect(Exit.isSuccess(exit) && exit.value).toBeInstanceOf(Invalid);
+  });
+
+  test("NumberingSeriesRepoMemory.get fails with NotFound for an unknown series id", async () => {
+    const exit = await runTest(
+      member("owner"),
+      Effect.gen(function* () {
+        const repo = yield* NumberingSeriesRepo;
+        const missingId = NumberingSeriesId.make("01900000-0000-7000-8000-000000000099");
+        return yield* Effect.flip(repo.get(WORKSPACE_A, missingId));
+      }).pipe(Effect.provide(NumberingSeriesRepoMemory)),
+    );
+    expect(Exit.isSuccess(exit) && exit.value).toBeInstanceOf(NotFound);
+  });
+
+  test("service operations propagate StoreUnavailable as typed StoreUnavailable", async () => {
+    const exit = await runTest(
+      member("owner"),
+      Effect.gen(function* () {
+        const failingRepo = {
+          get: () => Effect.fail(storeDown),
+          lock: () => Effect.fail(storeDown),
+          findDefault: () => Effect.fail(storeDown),
+          list: () => Effect.fail(storeDown),
+          insert: () => Effect.fail(storeDown),
+          update: () => Effect.fail(storeDown),
+        };
+        const withFailingRepo = <A, E>(eff: Effect.Effect<A, E, NumberingSeries>) =>
+          eff.pipe(
+            Effect.provide(Layer.fresh(NumberingSeriesLive)),
+            Effect.provideService(NumberingSeriesRepo, failingRepo),
+            Effect.flip,
+          );
+
+        const listErr = yield* withFailingRepo(
+          Effect.flatMap(NumberingSeries, (s) => s.list(WORKSPACE_A, TODAY)),
+        );
+        const ensureErr = yield* withFailingRepo(
+          Effect.flatMap(NumberingSeries, (s) => s.ensureDefaults(WORKSPACE_A, ["invoice"])),
+        );
+        const resolveErr = yield* withFailingRepo(
+          Effect.flatMap(NumberingSeries, (s) => s.resolve(WORKSPACE_A, "invoice")),
+        );
+        const configureErr = yield* withFailingRepo(
+          Effect.flatMap(NumberingSeries, (s) =>
+            s.configure(
+              WORKSPACE_A,
+              {
+                kind: "invoice",
+                name: "Main",
+                pattern: "YYYY-NNNN",
+                isDefault: true,
+                nextNumber: 1,
+              },
+              TODAY,
+            ),
+          ),
+        );
+        return [listErr, ensureErr, resolveErr, configureErr] as const;
+      }).pipe(Effect.provide(NumberingTestLayer)),
+    );
+    expect(exit).toEqual(Exit.succeed([storeDown, storeDown, storeDown, storeDown]));
+  });
 });

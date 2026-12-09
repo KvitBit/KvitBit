@@ -5,21 +5,26 @@ import {
   PriceListItemId,
   PriceListItemInput,
   RequestKey,
+  Unavailable,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
   type PriceListItemSaveInput,
   PriceListItems,
+  PriceListItemsLive,
   PriceListItemViewSchema,
+  PriceListLive,
+  PriceListRepo,
   PriceListTestLayer,
 } from "../../../src/modules/pricelist";
-import type { CoreStore } from "../../../src/store/CoreStore";
+import { type CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, runTest, shareVisitor, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import { as, failureOf, history, successOf } from "../contacts/harness";
@@ -396,5 +401,63 @@ describe("PriceListItems (Documents read port)", () => {
     const { saved, line, elsewhere } = successOf(exit);
     expect(line).toEqual(saved);
     expect(elsewhere).toMatchObject({ _tag: "NotFound", entity: "PriceListItem" });
+  });
+});
+
+describe("PriceList typed error propagation", () => {
+  const storeDown = StoreUnavailable.make({ cause: "db_down" });
+
+  test("save (create & edit), archive, list, and forLine propagate StoreUnavailable as typed errors", async () => {
+    const exit = await runTest(
+      owner,
+      Effect.gen(function* () {
+        const testCaller = yield* TestCaller;
+        const saved = yield* saveHour();
+        const baseRepo = yield* PriceListRepo;
+        const failingRepo = {
+          ...baseRepo,
+          insert: () => Effect.fail(storeDown),
+          update: () => Effect.fail(storeDown),
+          get: () => Effect.fail(storeDown),
+          list: () => Effect.fail(storeDown),
+        };
+        const withFailingRepo = <A, E>(
+          eff: Effect.Effect<A, E, PriceList | PriceListItems | TestCaller>,
+        ) =>
+          eff.pipe(
+            Effect.provide(
+              Layer.merge(Layer.fresh(PriceListLive), Layer.fresh(PriceListItemsLive)),
+            ),
+            Effect.provideService(PriceListRepo, failingRepo),
+            Effect.flip,
+          );
+
+        const createErr = yield* withFailingRepo(saveHour());
+        const editErr = yield* withFailingRepo(
+          Effect.flatMap(PriceList, (p) =>
+            p.save(
+              testCaller,
+              PriceListItemInput.make({ id: saved.id, expectedRevision: 1, name: "Y" }),
+            ),
+          ),
+        );
+        const archiveErr = yield* withFailingRepo(
+          Effect.flatMap(PriceList, (p) => p.archive(testCaller, saved.id)),
+        );
+        const listErr = yield* withFailingRepo(
+          Effect.flatMap(PriceList, (p) => p.list(testCaller)),
+        );
+        const forLineErr = yield* withFailingRepo(
+          Effect.flatMap(PriceListItems, (items) => items.forLine(WORKSPACE_A, saved.id)),
+        );
+        return [createErr, editErr, archiveErr, listErr, forLineErr] as const;
+      }).pipe(Effect.provide(PriceListTestLayer)),
+    );
+    const [createErr, editErr, archiveErr, listErr, forLineErr] = successOf(exit);
+    expect(createErr).toBeInstanceOf(Unavailable);
+    expect(editErr).toBeInstanceOf(Unavailable);
+    expect(archiveErr).toBeInstanceOf(Unavailable);
+    expect(listErr).toBeInstanceOf(Unavailable);
+    expect(forLineErr).toEqual(storeDown);
   });
 });
