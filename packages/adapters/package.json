@@ -51,7 +51,7 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/adapters"
   },
   "dependencies": {
-    "@better-auth/api-key": "1.7.27",
+    "@better-auth/api-key": "1.7.29",
     "@better-auth/cimd": "1.7.27",
     "@better-auth/oauth-provider": "1.7.27",
     "@better-auth/passkey": "1.7.27",
