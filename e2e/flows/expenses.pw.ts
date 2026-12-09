@@ -248,7 +248,12 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
           "aria-checked",
           "true",
         );
-        await saveExpense(page);
+        await page.locator("#exp-supplier-name").blur();
+        await expect(page.getByTestId("autosave-status")).toHaveAttribute(
+          "data-autosave",
+          "ValidationError",
+          { timeout: 10_000 },
+        );
         await expect(main(page).getByText(vatMismatchPattern)).toBeVisible();
         await expect(page).toHaveURL(newExpenseUrlPattern);
         await page.locator("#exp-total").fill("3540.00");
@@ -330,7 +335,8 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await fillVatRow(page, 0, { treatment: "standard", base: "1000.00", vat: "210.00" });
         await page.getByRole("radio", { name: "Complete expense" }).click();
         await saveExpense(page);
-        await expect(page).not.toHaveURL(editModePattern);
+        await expect(page).toHaveURL(editModePattern);
+        await page.goto(new URL(page.url()).pathname, { waitUntil: "domcontentloaded" });
         await expect(heading(page)).toHaveText(supplier);
         await expectBadge(page, "Complete");
         await expect(main(page)).toContainText(moneyPattern("1210", "00"));
@@ -407,7 +413,8 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await page.locator("#exp-category").fill("hosting");
         await page.locator("#exp-note").fill(`Receipt checked ${env.runId}`);
         await saveExpense(page);
-        await expect(page).not.toHaveURL(editModePattern);
+        await expect(page).toHaveURL(editModePattern);
+        await page.goto(new URL(page.url()).pathname, { waitUntil: "domcontentloaded" });
         await expect(detailValue(page, "Category")).toHaveText("hosting");
         await expect(detailValue(page, "Note")).toHaveText(`Receipt checked ${env.runId}`);
         await expect(selectedAttachment(page)).toContainText(photoName);

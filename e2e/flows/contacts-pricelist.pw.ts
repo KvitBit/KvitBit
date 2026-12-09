@@ -82,9 +82,16 @@ const lookUpIco = async (page: Page, ico: string) => {
   await button(page, "Look up").click();
 };
 
-const saveContact = async (page: Page, slug: string): Promise<string> => {
-  await button(page, "Save").click();
+const createContact = async (page: Page, slug: string): Promise<string> => {
+  await button(page, "Create").click();
   return currentContactId(page, slug);
+};
+
+const saveContactAutosave = async (page: Page) => {
+  await page.locator("#contact-name").blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 interface ForeignContact {
@@ -150,9 +157,16 @@ const priceRow = (page: Page, name: string): Locator =>
 const priceEditorForm = (page: Page): Locator =>
   page.locator("form").filter({ has: page.locator("#pli-name") });
 
-const savePriceItem = async (page: Page) => {
-  await button(priceEditorForm(page), "Save").click();
+const createPriceItem = async (page: Page) => {
+  await button(priceEditorForm(page), "Create").click();
   await expectToast(page, "Changes saved");
+};
+
+const savePriceItemAutosave = async (page: Page) => {
+  await page.locator("#pli-price").blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 /** Opens the editor of an existing row through its Edit button and checks it loaded that item. */
@@ -242,7 +256,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
       });
 
       await test.step("6.1 save opens the contact detail with the ARES refresh action", async () => {
-        await saveContact(page, ws.slug);
+        await createContact(page, ws.slug);
         await expect(heading(page)).toHaveText(alzaNamePattern);
         await expect(page.locator("#main")).toContainText(ALZA_ICO);
         await expect(button(page, "Refresh from ARES")).toBeVisible();
@@ -265,13 +279,13 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
 
       await test.step("6.2 saving without a name shows the validation error", async () => {
         await openNewContact(page, ws.slug);
-        await button(page, "Save").click();
+        await button(page, "Create").click();
         await expect(page.getByText("Enter a contact name.", { exact: true })).toBeVisible();
       });
 
       await test.step("6.2 manual German contact with DIČ, address and EUR default", async () => {
         await fillForeignContact(page, acme);
-        contactId = await saveContact(page, ws.slug);
+        contactId = await createContact(page, ws.slug);
         await expect(heading(page)).toHaveText(acme.name);
         const main = page.locator("#main");
         await expect(main).toContainText(acme.dic);
@@ -288,7 +302,9 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
           "EUR",
         );
         await page.locator("#contact-name").fill(renamed);
-        await saveContact(page, ws.slug);
+        await saveContactAutosave(page);
+        await expect(heading(page)).toHaveText(renamed);
+        await page.goto(`${contactsPath(ws.slug)}/${contactId}`, { waitUntil: "domcontentloaded" });
         await expect(heading(page)).toHaveText(renamed);
       });
 
@@ -330,14 +346,14 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await page.locator("#pli-name").fill(uxDesign.name);
         await page.locator("#pli-desc").fill(uxDesign.description);
         await page.locator("#pli-price").fill("eighteen hundred");
-        await button(priceEditorForm(page), "Save").click();
+        await button(priceEditorForm(page), "Create").click();
         await expect(
           page.getByText("Enter a valid price (e.g. 1500 or 70.50).", { exact: true }),
         ).toBeVisible();
         await page.locator("#pli-price").fill(uxDesign.unitPrice);
         await page.locator("#pli-unit").fill(uxDesign.unit);
         await selectUiOption(page.locator("#pli-vat"), "standard");
-        await savePriceItem(page);
+        await createPriceItem(page);
         const row = priceRow(page, uxDesign.name);
         await expect(row).toContainText("1,800.00");
         await expect(row).toContainText(uxDesign.unit);
@@ -359,7 +375,8 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await editPriceItem(page, uxDesign.name);
         await expect(page.locator("#pli-unit")).toHaveValue(uxDesign.unit);
         await page.locator("#pli-price").fill("1950");
-        await savePriceItem(page);
+        await savePriceItemAutosave(page);
+        await button(page, "Close").click();
         await expect(priceRow(page, uxDesign.name)).toContainText("1,950.00");
       });
 
@@ -404,7 +421,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await selectUiOption(editor.locator("#kb-address-book-kind"), "vcf_url");
         await editor.getByLabel("Name", { exact: true }).fill(name);
         await editor.getByLabel("HTTPS URL").fill("https://example.com/contacts.vcf");
-        await button(editor, "Save").click();
+        await button(editor, "Create").click();
         const row = page
           .getByRole("row")
           .filter({ has: page.getByRole("cell", { name, exact: true }) });
@@ -417,7 +434,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         const editor = addressBookEditor(page);
         await expect(editor.getByLabel("Name", { exact: true })).toHaveValue(name);
         await editor.getByLabel("Name", { exact: true }).fill(updated);
-        await button(editor, "Save").click();
+        await editor.getByLabel("Name", { exact: true }).blur();
         await expect(button(page, `Edit ${updated}`)).toBeVisible();
       });
 
