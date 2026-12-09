@@ -16,8 +16,6 @@ import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
 import { ActionButton, Button, LinkButton } from "../ui/kit.etsx";
 import {
-  ariaKeyshortcuts,
-  formatShortcut,
   SyncToasts,
   UiButton,
   UiMenu,
@@ -35,6 +33,7 @@ import type { Intent } from "./intent";
 import { NotificationBell, SystemNoticeBar } from "./notifications.etsx";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
+import { PaletteDialog, PaletteTrigger } from "./palette/view.etsx";
 import { CompactPrefs } from "./prefs-controls.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
@@ -287,7 +286,6 @@ const Switcher = ({ model, ctx, send }: ChromeProps): ShellMarkup => {
           look="menuTrigger"
           aria-expanded={String(model.switcherOpen)}
           aria-haspopup="menu"
-          aria-keyshortcuts={ariaKeyshortcuts("mod+k")}
           data-testid="workspace-switcher"
         >
           <span class="flex flex-col gap-0">
@@ -296,8 +294,7 @@ const Switcher = ({ model, ctx, send }: ChromeProps): ShellMarkup => {
             </span>
             <strong>{current?.name ?? "…"}</strong>
           </span>
-          <span class="inline-flex flex-none items-center gap-1.5 text-on-surface-variant">
-            <kbd class={ui.kbd}>{formatShortcut("mod+k")}</kbd>
+          <span class="inline-flex flex-none items-center text-on-surface-variant">
             <Icon name="chevron" />
           </span>
         </ActionButton>
@@ -339,17 +336,21 @@ const ToastRegion = ({
   model,
   locale,
   send,
+  aboveNav,
 }: {
   readonly model: Model;
   readonly locale: PageContext["locale"];
   readonly send: Send<Message>;
+  /** Workspace chrome shows the bottom nav below 901px; toasts must clear it. */
+  readonly aboveNav: boolean;
 }): ShellMarkup => (
   <UiToastRegion
     use={(builder) =>
       builder
         .class(
-          "fixed right-4 bottom-4 z-[60] flex max-w-[min(420px,calc(100vw-32px))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-sm [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-xs [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100",
+          "fixed right-[max(1rem,var(--kb-inset-right))] bottom-[max(1rem,var(--kb-inset-bottom))] z-[60] flex max-w-[min(420px,calc(100vw-max(1rem,var(--kb-inset-left))-max(1rem,var(--kb-inset-right))))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-sm [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-xs [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100 data-[above-nav=true]:max-[901px]:bottom-[calc(4.75rem+var(--kb-inset-bottom))]",
         )
+        .attr("data-above-nav", String(aboveNav))
         .attr("side", "bottom")
         .attr("align", "end")
         .onMount(
@@ -385,11 +386,28 @@ const PageOrSplash = ({
       handle={handle}
       ctx={ctx}
       path={model.path}
+      refresh={model.pageRefresh}
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
   ) : (
     <RouteSkeleton ctx={ctx} />
   );
+
+/** Share links take the shortcut only; signed-in pages get the labelled trigger. */
+const publicTrigger = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+): ReadonlyArray<ShellMarkup> =>
+  ctx.route._tag === "Share"
+    ? []
+    : [
+        <PaletteTrigger
+          locale={ctx.locale}
+          send={send}
+          look={model.session._tag === "SignedIn" ? "compact" : "subtle"}
+        />,
+      ];
 
 const PublicChrome = ({
   model,
@@ -404,7 +422,7 @@ const PublicChrome = ({
       : "/";
   return (
     <div class="@container flex min-h-dvh flex-col" data-slot="public">
-      <header class="@container flex items-center justify-between gap-2 border-b border-outline-variant px-3 py-3 @[480px]:gap-3 @[480px]:px-4 @[768px]:px-7 @[768px]:py-3.5">
+      <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
         <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
           <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
             <Mark size={22} />
@@ -415,8 +433,8 @@ const PublicChrome = ({
         </a>
         <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
           {[
+            ...publicTrigger(model, ctx, send),
             <CompactPrefs
-              t={tr(ctx)}
               prefs={ctx.prefs}
               onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
             />,
@@ -467,12 +485,15 @@ const PublicChrome = ({
           ]}
         </div>
       </header>
-      <main class="@container flex flex-1 flex-col" id="main">
+      <main
+        class="@container flex flex-1 flex-col pr-[var(--kb-inset-right)] pl-[var(--kb-inset-left)]"
+        id="main"
+      >
         {main}
       </main>
       <footer
         class={
-          "flex flex-wrap justify-between gap-4 border-t border-outline-variant px-4 py-3 text-xs text-on-surface-variant @[768px]:px-7 @[768px]:py-5 [&_a]:text-inherit"
+          "flex flex-wrap justify-between gap-4 border-t border-outline-variant [--kb-gutter:1rem] px-safe pt-3 pb-[calc(0.75rem+var(--kb-inset-bottom))] text-xs text-on-surface-variant @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-5 @[768px]:pb-[calc(1.25rem+var(--kb-inset-bottom))] [&_a]:text-inherit"
         }
       >
         <span class={ui.row}>
@@ -509,11 +530,11 @@ const WorkspaceChrome = ({
   send,
 }: ChromeProps & { readonly ws: string; readonly main: ShellMarkup }): ShellMarkup => (
   <div
-    class="grid min-h-dvh grid-cols-[minmax(0,1fr)] min-[901px]:grid-cols-[248px_minmax(0,1fr)]"
+    class="grid min-h-dvh grid-cols-[minmax(0,1fr)] min-[901px]:grid-cols-[calc(248px+var(--kb-inset-left))_minmax(0,1fr)]"
     data-slot="app"
   >
     <aside
-      class="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-outline-variant bg-surface-container-low px-3 py-3.5 min-[901px]:flex"
+      class="sticky top-0 hidden h-dvh flex-col gap-1 overflow-y-auto border-r border-outline-variant bg-surface-container-low pt-[calc(0.875rem+var(--kb-inset-top))] pr-3 pb-[calc(0.875rem+var(--kb-inset-bottom))] pl-[calc(0.75rem+var(--kb-inset-left))] min-[901px]:flex"
       data-slot="sidebar"
     >
       <div class="px-2 pt-1 pb-3">
@@ -542,8 +563,9 @@ const WorkspaceChrome = ({
         </UiButton>
       </div>
     </aside>
-    <div class="@container flex min-w-0 flex-col">
-      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] px-4 py-2.5 backdrop-blur-sm @[768px]:px-7">
+    {/* From 901px the sidebar owns the left edge, so this column drops the left inset. */}
+    <div class="@container flex min-w-0 flex-col [--kb-column-inset-left:var(--kb-inset-left)] min-[901px]:[--kb-column-inset-left:0px]">
+      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:1rem] px-safe pt-[calc(0.625rem+var(--kb-inset-top))] pb-2.5 backdrop-blur-sm @[768px]:[--kb-gutter:1.75rem]">
         <span class="flex min-w-0 items-center gap-2.5">
           <span class="inline-flex flex-none min-[901px]:hidden">
             <Mark size={22} />
@@ -551,20 +573,23 @@ const WorkspaceChrome = ({
           <Breadcrumbs ctx={ctx} />
         </span>
         <span class="flex items-center gap-1.5">
+          <PaletteTrigger locale={ctx.locale} send={send} look="compact" />
           <SyncIndicator model={model} ctx={ctx} send={send} />
           <NotificationBell model={model} ctx={ctx} send={send} />
           <CompactPrefs
-            t={tr(ctx)}
             prefs={ctx.prefs}
             onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
           />
         </span>
       </header>
-      <main class="@container grow" id="main">
+      <main
+        class="@container grow pr-[var(--kb-inset-right)] pl-[var(--kb-column-inset-left)] min-[901px]:pb-[var(--kb-inset-bottom)]"
+        id="main"
+      >
         {main}
       </main>
       <nav
-        class="sticky bottom-0 z-25 grid grid-cols-4 border-t border-outline-variant bg-surface-container px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[901px]:hidden"
+        class="sticky bottom-0 z-25 grid grid-cols-4 border-t border-outline-variant bg-surface-container pt-1.5 pr-[calc(0.25rem+var(--kb-inset-right))] pb-[calc(6px+var(--kb-inset-bottom))] pl-[calc(0.25rem+var(--kb-inset-left))] min-[901px]:hidden"
         data-slot="bottom-nav"
         aria-label={text(ctx.locale, "mainNav")}
       >
@@ -604,7 +629,8 @@ export const Shell = ({
       {model.session._tag === "SignedIn" && <SystemNoticeBar model={model} ctx={ctx} send={send} />}
       <SignOutConsent model={model} ctx={ctx} send={send} />
       {chrome}
-      <ToastRegion send={send} model={model} locale={ctx.locale} />
+      <PaletteDialog model={model} send={send} />
+      <ToastRegion send={send} model={model} locale={ctx.locale} aboveNav={"ws" in ctx.route} />
     </div>
   );
 };

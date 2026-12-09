@@ -5,13 +5,14 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { FileText, House, Menu, Receipt } from "lucide-react-native";
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, useEffect } from "react";
 import { BackHandler } from "react-native";
 import { hrefOf } from "../../navigation/routes";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { type OverlayObstruction, ReportObstructionContext } from "../../ui/overlay-context";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import {
@@ -25,6 +26,8 @@ import {
 const pushed: Href[] = [];
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
+  // The dock renders on a focused workspace screen.
+  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
   router: {
     back: () => undefined,
     canGoBack: () => false,
@@ -72,6 +75,7 @@ describe("floating-tab-bar-model", () => {
   test("lifts the dock 8 dp above the bottom inset and never onto a bare edge", () => {
     expect(dockGeometry({ bottom: 34, left: 0, right: 0 })).toEqual({
       bottom: 42,
+      top: 42 + DOCK_HEIGHT,
       side: 12,
       clearance: 42 + DOCK_HEIGHT + 24,
     });
@@ -151,6 +155,12 @@ describe("FloatingTabBarView", () => {
     ]);
     expect(byId(tree, "dock-tab-more")?.props.accessibilityState?.selected).toBe(true);
     expect(byId(tree, "dock-tab-index")?.props.accessibilityState?.selected).toBe(false);
+    expect(
+      Arr.filter(findAll(tree, "View"), (v) => v.props.testID === "tab-bit-active"),
+    ).toHaveLength(1);
+    expect(
+      Arr.filter(findAll(tree, "View"), (v) => v.props.testID === "tab-bit-inactive"),
+    ).toHaveLength(3);
     expect(byId(tree, "dock-tab-expenses")?.props.accessibilityLabel).toBe(
       "Expenses, 3 uploads pending",
     );
@@ -250,6 +260,23 @@ describe("FloatingTabBar", () => {
   };
   const query = (id: string) => root.container().querySelector(`[testid="${id}"]`);
   const press = (id: string) => act(async () => reactEventHandler(query(id), "onPress")());
+
+  test("reports the dock's top edge so bottom toasts and banners clear it", async () => {
+    const reports: Array<OverlayObstruction | undefined> = [];
+    const report = (_id: string, obstruction: OverlayObstruction | undefined) => {
+      reports.push(obstruction);
+    };
+    await root.render(
+      <ReportObstructionContext.Provider value={report}>
+        {harness().element(0)}
+      </ReportObstructionContext.Provider>,
+    );
+    expect(Arr.last(reports)).toEqual(
+      Option.some({ bottom: geometry.bottom + DOCK_HEIGHT, left: 0 }),
+    );
+    await root.render(null);
+    expect(Arr.last(reports)).toEqual(Option.some(undefined));
+  });
 
   test("tab presses emit tabPress and switch only to another tab", async () => {
     const h = harness();

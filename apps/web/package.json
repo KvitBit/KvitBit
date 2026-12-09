@@ -16,6 +16,7 @@
     "test:altcha": "bun test test/public/altcha.test.ts",
     "test:feedback": "bun test test/feedback",
     "test:local": "bun test test/local",
+    "test:palette": "bun test test/palette",
     "test:runtime": "bun test test/runtime",
     "test:verify": "bun test test/verify test/ssr.smoke.test.ts test/analytics.test.ts",
     "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/local-store-requests.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts test/public/docs.parity.test.ts test/public/shared-device.test.ts",

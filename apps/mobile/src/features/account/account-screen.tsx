@@ -1,20 +1,20 @@
-import type { ThemeContrast, ThemeMode, ThemeStyle } from "@kvitbit/domain/contract";
+import type { ThemeContrast, ThemeMode, ThemeStyle, WorkspaceSlug } from "@kvitbit/domain/contract";
 import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { KeyRound, LogOut, MonitorSmartphone, ShieldAlert, Trash2 } from "lucide-react-native";
+import { KeyRound, LogOut, ShieldAlert, Trash2 } from "lucide-react-native";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
-  Badge,
   Banner,
   Button,
   Card,
   EmptyState,
+  IconButton,
   ListRow,
   Loading,
   LocaleSelect,
@@ -25,17 +25,48 @@ import {
   SwitchRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
-import type { AuthClient, PasskeyView, SessionView } from "../auth/auth-port";
+import type { AuthClient, PasskeyView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
 import { NotificationPreferences } from "../notifications/notification-preferences";
 import { forkFeatureEffect } from "../ui-effect";
-import { useAccountForms } from "./account-forms";
-import type { AccountTab } from "./account-tab";
+import { useAccountFeedback, useAccountForms } from "./account-forms";
+import { AccountMenuCard } from "./account-menu";
+import { AccountSessions } from "./account-sessions";
+import { type AccountTab, accountTabTitleKey } from "./account-tab";
+
+export function AccountIndexScreen(props: {
+  readonly ws: WorkspaceSlug;
+  readonly authClient?: AuthClient;
+}) {
+  const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
+  const contextAuth = useAuthClient();
+  const auth = props.authClient ?? contextAuth;
+  const { busy, handleSignOut } = useAccountFeedback(auth);
+
+  return (
+    <Screen
+      title={t("account.title")}
+      back={!isWide}
+      actions={
+        <IconButton
+          icon={LogOut}
+          label={t("common.action.signOut")}
+          onPress={handleSignOut}
+          disabled={busy}
+          testID="account-sign-out"
+        />
+      }
+    >
+      <AccountMenuCard ws={props.ws} testIdPrefix="account-nav" />
+    </Screen>
+  );
+}
 
 export function AccountScreen(props: {
   readonly tab: AccountTab;
-  readonly onTabChange: (tab: AccountTab) => void;
   readonly authClient?: AuthClient;
 }) {
   const { t } = useI18n();
@@ -61,14 +92,7 @@ export function AccountScreen(props: {
   }, [props.tab, loadPasskeys, loadSessions, setErrorBanner]);
 
   const tabs = {
-    profile: (
-      <AccountProfile
-        form={profile}
-        busy={busy}
-        email={user?.email ?? null}
-        handleSignOut={handleSignOut}
-      />
-    ),
+    profile: <AccountProfile form={profile} busy={busy} email={user?.email ?? null} />,
     appearance: <AccountAppearance />,
     security: (
       <>
@@ -76,25 +100,30 @@ export function AccountScreen(props: {
         <PasswordSection form={password} busy={busy} />
       </>
     ),
-    sessions: <AccountSessions form={sessions} busy={busy} handleSignOut={handleSignOut} />,
+    sessions: (
+      <AccountSessions
+        sessions={sessions.sessions}
+        busy={busy}
+        onRevoke={sessions.handleRevokeSession}
+      />
+    ),
     notifications: <NotificationPreferences />,
     danger: <AccountDanger form={danger} busy={busy} />,
   };
   return (
-    <Screen title={t("account.title")} back>
-      <SegmentedChoice<AccountTab>
-        value={props.tab}
-        onChange={props.onTabChange}
-        choices={[
-          { value: "profile", label: t("account.profile.title") },
-          { value: "appearance", label: t("account.appearance.title") },
-          { value: "security", label: t("account.security.title") },
-          { value: "sessions", label: t("account.security.sessions") },
-          { value: "notifications", label: t("account.notifications.title") },
-          { value: "danger", label: t("account.danger.title") },
-        ]}
-      />
-
+    <Screen
+      title={t(accountTabTitleKey(props.tab))}
+      back
+      actions={
+        <IconButton
+          icon={LogOut}
+          label={t("common.action.signOut")}
+          onPress={handleSignOut}
+          disabled={busy}
+          testID="account-sign-out"
+        />
+      }
+    >
       {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
 
       {tabs[props.tab]}
@@ -106,12 +135,10 @@ function AccountProfile({
   form,
   busy,
   email,
-  handleSignOut,
 }: {
   readonly form: ReturnType<typeof useAccountForms>["profile"];
   readonly busy: boolean;
   readonly email: string | null;
-  readonly handleSignOut: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
   const {
@@ -170,26 +197,19 @@ function AccountProfile({
             autoCapitalize="none"
             disabled={busy}
             testID="account-new-email"
-          />
-          <Button
-            kind="tonal"
-            label={t("account.profile.changeEmail")}
-            onPress={handleChangeEmail}
-            disabled={Str.trim(newEmail).length === 0}
-            busy={busy}
-            testID="account-change-email"
+            action={
+              <Button
+                kind="tonal"
+                label={t("account.profile.changeEmail")}
+                onPress={handleChangeEmail}
+                disabled={Str.trim(newEmail).length === 0}
+                busy={busy}
+                testID="account-change-email"
+              />
+            }
           />
         </Card>
       </Section>
-
-      <Button
-        kind="outlined"
-        icon={LogOut}
-        label={t("common.action.signOut")}
-        onPress={handleSignOut}
-        busy={busy}
-        testID="account-sign-out"
-      />
     </>
   );
 }
@@ -265,25 +285,24 @@ function PasskeysSection({
   return (
     <Section title={t("account.security.passkeys")}>
       <Card>
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("account.security.passkeyName")}
-              value={newPasskeyName}
-              onChangeText={setNewPasskeyName}
-              disabled={busy}
-              testID="passkey-name-input"
+        <TextField
+          label={t("account.security.passkeyName")}
+          value={newPasskeyName}
+          onChangeText={setNewPasskeyName}
+          disabled={busy}
+          testID="passkey-name-input"
+          action={
+            <Button
+              kind="tonal"
+              icon={KeyRound}
+              label={t("common.action.add")}
+              accessibilityLabel={t("account.security.addPasskey")}
+              onPress={handleAddPasskey}
+              busy={busy}
+              testID="passkey-add-btn"
             />
-          </View>
-          <Button
-            kind="tonal"
-            icon={KeyRound}
-            label={t("account.security.addPasskey")}
-            onPress={handleAddPasskey}
-            busy={busy}
-            testID="passkey-add-btn"
-          />
-        </View>
+          }
+        />
 
         <PasskeyList passkeyForm={passkeyForm} busy={busy} />
       </Card>
@@ -329,22 +348,26 @@ function PasskeyRow({
   return (
     <View className="gap-1">
       {renamingId === pk.id ? (
-        <View className="flex-row items-end gap-2">
-          <View className="flex-1">
-            <TextField
-              label={t("account.security.passkeyName")}
-              value={renameText}
-              onChangeText={setRenameText}
-              disabled={busy}
-            />
-          </View>
-          <Button
-            label={t("common.action.save")}
-            onPress={() => handleRenamePasskey(pk.id)}
-            busy={busy}
-          />
-          <Button kind="text" label={t("common.action.cancel")} onPress={() => cancelRename()} />
-        </View>
+        <TextField
+          label={t("account.security.passkeyName")}
+          value={renameText}
+          onChangeText={setRenameText}
+          disabled={busy}
+          action={
+            <>
+              <Button
+                label={t("common.action.save")}
+                onPress={() => handleRenamePasskey(pk.id)}
+                busy={busy}
+              />
+              <Button
+                kind="text"
+                label={t("common.action.cancel")}
+                onPress={() => cancelRename()}
+              />
+            </>
+          }
+        />
       ) : (
         <>
           <ListRow leading={KeyRound} title={pk.name} subtitle={Str.slice(0, 10)(pk.createdAt)} />
@@ -432,100 +455,6 @@ function PasswordSection({
         />
       </Card>
     </Section>
-  );
-}
-
-function AccountSessions({
-  form,
-  busy,
-  handleSignOut,
-}: {
-  readonly form: ReturnType<typeof useAccountForms>["sessions"];
-  readonly busy: boolean;
-  readonly handleSignOut: () => void;
-}) {
-  const { t } = useI18n();
-  const { sessions, handleRevokeSession } = form;
-  return (
-    <Section
-      title={t("account.security.sessions")}
-      action={
-        <Button
-          kind="text"
-          label={t("account.security.signOutOthers")}
-          onPress={() => handleRevokeSession("others")}
-          disabled={busy}
-          testID="sessions-revoke-others"
-        />
-      }
-    >
-      <Card>
-        <SessionList sessions={sessions} busy={busy} onRevoke={handleRevokeSession} />
-      </Card>
-      <Button
-        kind="outlined"
-        icon={LogOut}
-        label={t("common.action.signOut")}
-        onPress={handleSignOut}
-        busy={busy}
-      />
-    </Section>
-  );
-}
-
-function SessionList({
-  sessions,
-  busy,
-  onRevoke,
-}: {
-  readonly sessions: ReadonlyArray<SessionView> | null;
-  readonly busy: boolean;
-  readonly onRevoke: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  if (sessions === null) return <Loading />;
-  if (sessions.length === 0) return <EmptyState title={t("common.state.empty")} />;
-  return Arr.map(sessions, (s) => <SessionRow key={s.id} s={s} busy={busy} onRevoke={onRevoke} />);
-}
-
-function SessionRow({
-  s,
-  busy,
-  onRevoke,
-}: {
-  readonly s: SessionView;
-  readonly busy: boolean;
-  readonly onRevoke: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <View className="gap-1">
-      <ListRow
-        leading={MonitorSmartphone}
-        title={s.userAgent ?? t("common.state.unknown")}
-        subtitle={Arr.join(
-          Arr.filter(
-            [s.ipAddress, Str.slice(0, 10)(s.createdAt)],
-            (part): part is string => part !== null && part !== "",
-          ),
-          " · ",
-        )}
-        badge={
-          s.current ? <Badge tone="info" label={t("account.security.thisDevice")} /> : undefined
-        }
-      />
-      {!s.current && (
-        <View className="flex-row justify-end gap-2">
-          <Button
-            kind="text"
-            label={t("account.security.revokeSession")}
-            onPress={() => onRevoke(s.id)}
-            disabled={busy}
-            testID={`session-revoke-${s.id}`}
-          />
-        </View>
-      )}
-    </View>
   );
 }
 

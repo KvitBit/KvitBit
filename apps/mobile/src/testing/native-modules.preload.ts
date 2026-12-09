@@ -7,6 +7,7 @@ import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { createContext, useContext } from "react";
+import { expoRouterStandIn } from "./expo-router-stand-in";
 import { TestWindowDimensions } from "./window-dimensions";
 
 // React Native defines `__DEV__` before any module runs, and Expo's modules
@@ -127,6 +128,7 @@ mock.module("react-native", () => ({
     View: "Animated.View",
     Text: "Animated.Text",
     Value: AnimatedValue,
+    createAnimatedComponent: <Component>(component: Component) => component,
     timing: stillAnimation,
     spring: stillAnimation,
     loop: stillAnimation,
@@ -245,6 +247,10 @@ mock.module("react-native-svg", () => ({
   Rect: svgElement("Rect"),
   Stop: svgElement("Stop"),
 }));
+
+// Seed expo-router before any test file loads so files that import it
+// transitively never evaluate the real module, regardless of test order.
+mock.module("expo-router", () => expoRouterStandIn());
 
 mock.module("expo-router/react-navigation", () => ({
   getHeaderTitle: (
@@ -365,5 +371,27 @@ mock.module("expo-document-picker", () => ({
   getDocumentAsync: () => resolve(() => ({ canceled: true, assets: null })),
 }));
 mock.module("expo-sharing", () => ({ shareAsync: unavailable }));
+mock.module("expo-updates", () => ({
+  isEnabled: false,
+  isEmbeddedLaunch: true,
+  runtimeVersion: null,
+  updateId: null,
+  createdAt: null,
+  useUpdates: () => ({ restartCount: 0 }),
+  checkForUpdateAsync: () =>
+    resolve(() => ({
+      isAvailable: false as const,
+      isRollBackToEmbedded: false as const,
+      manifest: undefined,
+      reason: undefined,
+    })),
+  fetchUpdateAsync: () =>
+    resolve(() => ({
+      isNew: false as const,
+      isRollBackToEmbedded: false as const,
+      manifest: undefined,
+    })),
+  reloadAsync: () => resolve(() => undefined),
+}));
 
 // Analytics clients are built on this stand-in in every test file.

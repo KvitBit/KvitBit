@@ -18,9 +18,11 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import type { IconComponent } from "../../ui/icon";
+import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { Text } from "../../ui/text";
 import { textStyle } from "../../ui/text-style";
+import { space } from "../../ui/tokens";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import {
   activeDockRoute,
@@ -31,7 +33,7 @@ import {
   DOCK_HEIGHT,
   type DockGeometry,
 } from "./floating-tab-bar-model";
-import { TabBarIcon, TabBarLabel } from "./tab-bar-item";
+import { TabBarIcon, TabBarIndicator, TabBarLabel } from "./tab-bar-item";
 
 /** The part of the tab navigator's `tabBar` props the dock uses. */
 export interface DockNavigator {
@@ -100,6 +102,7 @@ export function FloatingTabBar({
   readonly geometry: DockGeometry;
 }) {
   const { workspace } = useWorkspace();
+  useOverlayObstruction({ bottom: geometry.top, left: 0 });
   const actions = useMemo(() => createMenuActions(workspace), [workspace]);
   // The menu belongs to the tab it was opened on: any tab switch closes it for good.
   const [openOn, setOpenOn] = useState<number | null>(null);
@@ -159,7 +162,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
   // delivers touches inside a parent's bounds, so the menu must not overflow one.
   return (
     <>
-      <DockFade height={geometry.clearance} color={theme.colors.surface} />
+      <DockFade height={geometry.top + space.md} color={theme.colors.surface} />
       {props.menuOpen && (
         <Pressable
           testID="create-menu-scrim"
@@ -174,7 +177,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
           actions={props.actions}
           onPress={props.onPressAction}
           theme={theme}
-          position={{ right: geometry.side, bottom: geometry.bottom + DOCK_HEIGHT + DOCK_GAP }}
+          position={{ right: geometry.side, bottom: geometry.top + DOCK_GAP }}
         />
       )}
       <View
@@ -252,6 +255,7 @@ function DockItem({
         )}
       </View>
       <TabBarLabel label={tab.label} focused={focused} theme={theme} />
+      <TabBarIndicator focused={focused} theme={theme} />
     </Pressable>
   );
 }

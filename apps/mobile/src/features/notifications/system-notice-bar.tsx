@@ -13,6 +13,7 @@ import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Banner } from "../../ui";
+import { useWindowInsets, WindowInsetsProvider } from "../../ui/safe-area";
 import { space } from "../../ui/tokens";
 import { noticeTone } from "./model";
 import { useNotifications } from "./notifications-context";
@@ -52,10 +53,23 @@ export function SystemNoticeBarView(props: {
 /** Puts visible notices above `children`, which then start below the status bar inset. */
 export function SystemNoticeFrame(props: { readonly children: ReactNode }) {
   const { signedIn, dismissed, dismiss } = useNotifications();
-  const insets = useSafeAreaInsets();
   const notices = visibleSystemNotices({ notices: useSystemNotices({ signedIn }), dismissed });
+  return (
+    <SystemNoticeFrameView notices={notices} onDismiss={dismiss}>
+      {props.children}
+    </SystemNoticeFrameView>
+  );
+}
+
+export function SystemNoticeFrameView(props: {
+  readonly notices: ReadonlyArray<Notice>;
+  readonly onDismiss: (key: string) => void;
+  readonly children: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  const windowInsets = useWindowInsets();
   const inner = useMemo(() => ({ ...insets, top: 0 }), [insets]);
-  if (notices.length === 0) return props.children;
+  if (props.notices.length === 0) return props.children;
   return (
     <View className="flex-1 bg-surface">
       <View
@@ -65,11 +79,14 @@ export function SystemNoticeFrame(props: { readonly children: ReactNode }) {
           paddingRight: insets.right + space.lg,
         }}
       >
-        <SystemNoticeBarView notices={notices} onDismiss={dismiss} />
+        <SystemNoticeBarView notices={props.notices} onDismiss={props.onDismiss} />
       </View>
-      <SafeAreaInsetsContext.Provider value={inner}>
-        <View className="flex-1">{props.children}</View>
-      </SafeAreaInsetsContext.Provider>
+      {/* Modals below still cover the whole window, status bar included. */}
+      <WindowInsetsProvider value={windowInsets}>
+        <SafeAreaInsetsContext.Provider value={inner}>
+          <View className="flex-1">{props.children}</View>
+        </SafeAreaInsetsContext.Provider>
+      </WindowInsetsProvider>
     </View>
   );
 }

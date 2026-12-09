@@ -17,6 +17,8 @@ const FADE_LIFT = 24;
 export interface DockGeometry {
   /** Distance from the screen bottom to the dock's bottom edge. */
   readonly bottom: number;
+  /** Distance from the screen bottom to the dock's top edge. */
+  readonly top: number;
   /** Left and right margin of the dock row. */
   readonly side: number;
   /** Bottom padding scroll content needs to scroll clear of the dock and its fade. */
@@ -29,10 +31,12 @@ export const dockGeometry = (insets: {
   readonly right: number;
 }): DockGeometry => {
   const bottom = Math.max(insets.bottom, MIN_BOTTOM_INSET) + BOTTOM_LIFT;
+  const top = bottom + DOCK_HEIGHT;
   return {
     bottom,
+    top,
     side: Math.max(SIDE_MARGIN, insets.left, insets.right),
-    clearance: bottom + DOCK_HEIGHT + FADE_LIFT,
+    clearance: top + FADE_LIFT,
   };
 };
 

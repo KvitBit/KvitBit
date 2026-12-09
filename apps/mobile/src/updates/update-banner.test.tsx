@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { ReactElement } from "react";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { readAndroidAppInfo } from "./app-info";
 import { expoUpdatesStandIn } from "./expo-updates-stand-in";
 import type { NativeReleaseCheck } from "./native-release";
@@ -22,6 +23,7 @@ mock.module("expo-updates", () => expoUpdatesStandIn);
 const { allText, findAll, hostTree } = await import("../testing/element-tree");
 const { TestProviders } = await import("../testing/providers");
 const { UpdateBannerView } = await import("./update-banner");
+const { ObstructionContext } = await import("../ui/overlay-context");
 const { updateCopy } = await import("./update-copy");
 const { startUpdateChecks } = await import("./use-update-prompt");
 
@@ -39,6 +41,26 @@ describe("UpdateBannerView", () => {
         within,
       ),
     ).toBeNull();
+  });
+
+  test("sits above the system bar and the reported chrome, inside the side insets", () => {
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
+      />,
+      (node) =>
+        within(
+          <SafeAreaInsetsContext.Provider value={{ top: 47, right: 59, bottom: 34, left: 44 }}>
+            <ObstructionContext.Provider value={{ bottom: 106, left: 124 }}>
+              {node}
+            </ObstructionContext.Provider>
+          </SafeAreaInsetsContext.Provider>,
+        ),
+    );
+    const banner = findAll<{ style?: unknown }>(tree, "View")[0];
+    expect(banner?.props.style).toEqual({ bottom: 122, left: 140, right: 75 });
   });
 
   test("renders its copy in every Locale", () => {

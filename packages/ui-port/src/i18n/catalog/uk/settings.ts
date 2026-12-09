@@ -19,6 +19,27 @@ export const settings = {
   "settings.nav.connectedApps": "Підключені застосунки",
   "settings.nav.importData": "Імпорт даних",
   "settings.nav.dangerZone": "Небезпечна зона",
+  "settings.nav.about": "Про застосунок",
+
+  "settings.about.title": "Про застосунок",
+  "settings.about.app": "Застосунок",
+  "settings.about.version": "Версія",
+  "settings.about.platform": "Платформа",
+  "settings.about.runtimeVersion": "Версія runtime",
+  "settings.about.update": "Оновлення",
+  "settings.about.updateEmbedded": "Вбудоване",
+  "settings.about.updateOta": "OTA",
+  "settings.about.updateDate": "Дата оновлення",
+  "settings.about.installer": "Інсталятор",
+  "settings.about.packageId": "ID пакета",
+  "settings.about.apiOrigin": "Адреса API",
+  "settings.about.environment": "Середовище",
+  "settings.about.envDevelopment": "Розробка",
+  "settings.about.envProduction": "Продакшн",
+  "settings.about.passkeys": "Ключі доступу",
+  "settings.about.passkeysAvailable": "Доступні",
+  "settings.about.passkeysUnavailable": "Недоступні",
+  "settings.about.unknown": "Недоступно",
 
   "settings.issuingEntity.title": "Реквізити компанії",
   "settings.issuingEntity.intro":
@@ -243,6 +264,7 @@ export const settings = {
   "account.security.thisDevice": "Цей пристрій",
   "account.security.revokeSession": "Вийти",
   "account.security.lastActive": "Остання активність: {date}",
+  "account.security.mobileApp": "Застосунок Kvitbit",
 
   "account.danger.title": "Видалити обліковий запис",
   "account.danger.body":

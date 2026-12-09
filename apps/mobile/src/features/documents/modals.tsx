@@ -21,7 +21,7 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { useEffect, useMemo, useState } from "react";
-import { Modal, ScrollView, View } from "react-native";
+import { Modal, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
@@ -34,6 +34,9 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { useKeyboardInset, withKeyboardBottomPadding } from "../../ui/keyboard";
+import { KeyboardAwareScrollView } from "../../ui/keyboard-scroll-view";
+import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
 import {
   decimalToInputString,
   type LineItemView,
@@ -61,20 +64,36 @@ function DialogShell(props: {
 }) {
   const theme = useTheme();
   const c = theme.colors;
+  const keyboardInset = useKeyboardInset();
+  const padding = withKeyboardBottomPadding({
+    padding: useInsetPadding({ base: 16 }),
+    keyboardInset,
+    base: 16,
+  });
   return (
-    <Modal transparent visible={props.visible} animationType="fade" onRequestClose={props.onClose}>
+    <Modal
+      transparent
+      visible={props.visible}
+      animationType="fade"
+      onRequestClose={props.onClose}
+      {...FULL_WINDOW_MODAL}
+    >
       <View
-        className="flex-1 items-center justify-center p-4"
-        style={{ backgroundColor: `${c.scrim}66` }}
+        className="flex-1 items-center justify-center"
+        style={{ backgroundColor: `${c.scrim}66`, ...padding }}
       >
         <View
           className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
           style={{ borderRadius: theme.shape.panel + 12 }}
         >
           <Text variant="headlineSmall">{props.title}</Text>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-3">
+          <KeyboardAwareScrollView
+            keyboardInset={keyboardInset}
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-3"
+          >
             {props.children}
-          </ScrollView>
+          </KeyboardAwareScrollView>
           <View className="flex-row justify-end gap-2">{props.actions}</View>
         </View>
       </View>

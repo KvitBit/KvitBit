@@ -48,6 +48,7 @@ function IconButton(props: {
   readonly label: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;
+  readonly testID?: string;
 }) {
   return (
     <button
@@ -55,6 +56,7 @@ function IconButton(props: {
       aria-label={props.label}
       disabled={props.disabled === true}
       onClick={props.onPress}
+      data-testid={props.testID}
     >
       {props.label}
     </button>
@@ -204,6 +206,7 @@ function TextField(props: {
   readonly supporting?: string;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
+  readonly action?: ReactNode;
   readonly testID?: string;
   readonly placeholder?: string;
 }) {
@@ -218,6 +221,7 @@ function TextField(props: {
         onChange={(e) => props.onChangeText(e.target.value)}
       />
       {props.trailing}
+      {props.action}
       {(props.error ?? "") !== "" && <span>{props.error}</span>}
       {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
     </div>

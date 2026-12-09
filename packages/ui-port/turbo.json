@@ -5,6 +5,7 @@
     "test:suite": {
       "dependsOn": [
         "test:api",
+        "test:commands",
         "test:i18n",
         "test:local",
         "test:style",
@@ -16,6 +17,13 @@
     "test:api": {
       "dependsOn": ["^transit"],
       "inputs": ["package.json", "tsconfig.json", "src/api/**", "src/text.ts", "test/api/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:commands": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "tsconfig.json", "src/**", "test/commands/**"],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []

@@ -5,7 +5,15 @@
  * edits. `LocalSession` is the shell's side: who is signed in, the sign-out wipe, sync status.
  */
 
-import type { WorkspaceId } from "@kvitbit/domain/contract";
+import type {
+  ContactInput,
+  ContactView,
+  DocumentInput,
+  DocumentSummary,
+  ExpenseSummary,
+  PriceListItemView,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -53,11 +61,6 @@ export interface Got<C extends GettableCollection> {
 }
 
 /**
- * The outcome of `write`. Online, the store drains the new intent before returning, so a page
- * sees `Confirmed` (the server's value) or `Rejected` (the server's error, intent removed, the
- * page keeps the user's input). Offline, or when a drain is busy, it is `Queued`.
- */
-/**
  * A write's answer. `Queued`: offline, signed out mid-drain (401), rate limited or a 5xx; it
  * drains later. `Stale`: a 412; the intent waits in the outbox for the user (`resolve` or
  * `discard`). `Rejected`: the server refused it; the intent stays `Blocked` in the outbox, so a
@@ -80,6 +83,38 @@ export type LocalChange =
     }
   | { readonly _tag: "Outbox"; readonly scope: StorageScope };
 
+/** A queued create the server has not confirmed yet, as `snapshot` reports it. */
+export type PendingCreate =
+  | { readonly _tag: "Contact"; readonly intentId: string; readonly input: ContactInput }
+  | { readonly _tag: "Document"; readonly intentId: string; readonly input: DocumentInput };
+
+/**
+ * What this device holds for a Workspace, read without the network: the cached list pages the
+ * sync stored (summaries for documents and expenses) and the queued creates, oldest first.
+ * It is a hint, never a substitute for `list`: pages reflect the last rehydration, a feed
+ * tombstone drops the page that held the record (and the pages after it), and later creates
+ * reach it only on the next rehydration. `incomplete` names the collections whose stored pages
+ * did not reach their last page; search those on the server too.
+ */
+export interface LocalSnapshot {
+  readonly contacts: ReadonlyArray<ContactView>;
+  readonly documents: ReadonlyArray<DocumentSummary>;
+  readonly expenses: ReadonlyArray<ExpenseSummary>;
+  readonly priceListItems: ReadonlyArray<PriceListItemView>;
+  readonly pendingCreates: ReadonlyArray<PendingCreate>;
+  readonly incomplete: ReadonlyArray<CachedCollection>;
+}
+
+/** Nothing on the device (signed out, paused, storage unusable, or a test double). */
+export const EMPTY_SNAPSHOT: LocalSnapshot = {
+  contacts: [],
+  documents: [],
+  expenses: [],
+  priceListItems: [],
+  pendingCreates: [],
+  incomplete: ["contacts", "documents", "expenses", "priceListItems"],
+};
+
 export interface LocalStoreShape {
   /** The typed client minus store-owned endpoints; fails `PendingSync` on a queued aggregate. */
   readonly online: <A, E>(
@@ -91,6 +126,8 @@ export interface LocalStoreShape {
   readonly get: <C extends GettableCollection>(
     request: GetRequest<C>,
   ) => Effect.Effect<Got<C>, UiError>;
+  /** Cached rows and queued creates of a Workspace; reads storage only, never fails. */
+  readonly snapshot: (workspaceId: WorkspaceId) => Effect.Effect<LocalSnapshot>;
   /** Queues an offline-safe write (ADR-0014 table) and drains it when online. */
   readonly write: <K extends IntentKind>(
     kind: K,

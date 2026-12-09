@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Modal, ScrollView, Switch, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Banner, Button, Card, Text } from "../../ui";
+import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { importCategories, type useImportWizard } from "./use-import";
 
 const previewCounts = (
@@ -50,7 +51,7 @@ function WarningRows({ warnings }: { readonly warnings: readonly ImportWarning[]
   ));
 }
 
-function ImportDetailsSheet({
+export function ImportDetailsSheet({
   warnings,
   onClose,
 }: {
@@ -61,11 +62,16 @@ function ImportDetailsSheet({
   const copy = importCopy(locale);
   const skipped = Arr.filter(warnings, isSkippedImportItem);
   const notices = Arr.filter(warnings, (warning) => !isSkippedImportItem(warning));
+  const insets = useWindowInsets();
   return (
-    <Modal animationType="slide" transparent onRequestClose={onClose}>
-      <View className="flex-1 justify-end bg-black/40">
+    <Modal animationType="slide" transparent onRequestClose={onClose} {...FULL_WINDOW_MODAL}>
+      <View
+        className="flex-1 justify-end bg-black/40"
+        style={insetPadding({ insets, base: 0, edges: ["top"] })}
+      >
         <View
-          className="max-h-[80%] gap-3 rounded-t-2xl bg-surface p-4 pb-8"
+          className="max-h-[80%] gap-3 rounded-t-2xl bg-surface"
+          style={insetPadding({ insets, base: 16, edges: ["bottom", "left", "right"] })}
           accessibilityViewIsModal
         >
           <Text variant="titleLarge" accessibilityRole="header">

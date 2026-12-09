@@ -15,6 +15,7 @@ export interface ButtonProps {
   readonly disabled?: boolean;
   /** Shows a spinner and blocks presses (a save in flight). */
   readonly busy?: boolean;
+  readonly accessibilityLabel?: string;
   readonly accessibilityHint?: string;
   readonly testID?: string;
   readonly className?: string;
@@ -44,6 +45,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={a11y.accessibilityLabel}
       accessibilityState={{ disabled: inactive, busy: busy === true }}
       accessibilityHint={a11y.accessibilityHint}
       testID={a11y.testID}
@@ -57,7 +59,7 @@ export function Button({
         ) : icon === undefined ? null : (
           <Icon icon={icon} size={18} color={fg} />
         )}
-        <Text variant="labelLarge" color={fg}>
+        <Text variant="labelLarge" color={fg} numberOfLines={1}>
           {label}
         </Text>
       </View>
@@ -72,6 +74,7 @@ export function IconButton(props: {
   readonly disabled?: boolean;
   readonly children?: ReactNode;
   readonly className?: string;
+  readonly testID?: string;
 }) {
   return (
     <Pressable
@@ -80,6 +83,7 @@ export function IconButton(props: {
       disabled={props.disabled}
       onPress={props.onPress}
       hitSlop={4}
+      testID={props.testID}
       className={cn(
         "size-12 items-center justify-center active:opacity-60",
         props.disabled === true && "opacity-40",

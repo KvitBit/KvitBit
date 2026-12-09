@@ -44,8 +44,12 @@ interface LoaderNodeRefs {
   chevronMask: SvgTransformNode | null;
   stemRecoil: SvgTransformNode | null;
   chevron: SvgTransformNode | null;
+  tintGroup: SvgTransformNode | null;
   readonly units: readonly [UnitNodeRefs, UnitNodeRefs, UnitNodeRefs];
+  readonly tintUnit: UnitNodeRefs;
 }
+
+type MarkLoaderTone = "default" | "error" | "success";
 
 export interface MarkLoaderProps {
   /** Rendered height in dp; width scales proportionally to the 348×256 viewBox. Defaults to 36. */
@@ -53,6 +57,13 @@ export interface MarkLoaderProps {
   /** Override the optical master (defaults to the active theme surface scheme). */
   readonly master?: MarkMaster | undefined;
   readonly label?: string | undefined;
+  /**
+   * Whether the loader is actively animating. Defaults to `true`. When `false`, the mark rests
+   * statically on the canonical N2 mark; stopping settles onto it and starting eases out of it.
+   */
+  readonly animating?: boolean | undefined;
+  /** Visual tone for the mark's bit; `"error"` tints red and `"success"` tints green. */
+  readonly tone?: MarkLoaderTone | undefined;
   /**
    * Finish the current punch and rest on the canonical N2 mark (stem notch, chevron, fused bit)
    * instead of looping, then call `onSettled`. Under reduced motion it settles at once.
@@ -63,40 +74,54 @@ export interface MarkLoaderProps {
 
 /** Animated N2 Push-Fuse 2:1 brand loader using both optical masters and monochrome brand ink. */
 export function MarkLoader(props: MarkLoaderProps) {
-  const { effective } = useAppTheme();
+  const { effective, native } = useAppTheme();
   const master: MarkMaster = props.master ?? effective.scheme;
   const fill = master === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
+  const tone: MarkLoaderTone = props.tone ?? "default";
+  const tintFill = useTintFill(tone, native.colors.error, native.extended.paid.color);
   const height = props.height ?? 36;
   const width = Math.round((height * LOADER_GRID_WIDTH) / LOADER_GRID_HEIGHT);
   const reduced = useReducedMotion();
+  const animating = props.animating !== false;
   const settling = props.settling === true;
-  const pulseOpacity = usePulseOpacity(reduced && !settling);
+  const running = animating && !settling;
+  const role = running || settling ? "progressbar" : undefined;
+  const pulseOpacity = usePulseOpacity(reduced && running);
   const nodesRef = useRef<LoaderNodeRefs>(createLoaderRefs());
   const onSettledRef = useRef(props.onSettled);
   useEffect(() => {
     onSettledRef.current = props.onSettled;
   });
-  const runRef = useLoaderFrames(!(reduced || settling), master, nodesRef);
-  useLoaderSettle({ reduced, settling, master, nodesRef, runRef, onSettledRef });
+  const runRef = useLoaderFrames(!reduced && running, master, nodesRef);
+  useLoaderSettle({ reduced, animating, settling, master, nodesRef, runRef, onSettledRef });
+  useBitTint(tone, reduced, nodesRef);
   const idBase = Str.replaceAll(":", "")(useId());
 
   if (reduced) {
     return (
       <Animated.View
-        accessibilityRole="progressbar"
+        accessibilityRole={role}
         accessibilityLabel={props.label}
         style={{ opacity: pulseOpacity }}
       >
-        <StaticCanonicalMark master={master} fill={fill} width={width} height={height} />
+        <StaticCanonicalMark
+          master={master}
+          fill={fill}
+          bitFill={tone === "default" ? fill : tintFill}
+          width={width}
+          height={height}
+        />
       </Animated.View>
     );
   }
 
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
+    <View accessibilityRole={role} accessibilityLabel={props.label}>
       <AnimatedPushFuseMark
         master={master}
         fill={fill}
+        tintFill={tintFill}
+        tintOpacity={tone === "default" ? 0 : 1}
         width={width}
         height={height}
         idBase={idBase}
@@ -121,7 +146,9 @@ const createLoaderRefs = (): LoaderNodeRefs => ({
   chevronMask: null,
   stemRecoil: null,
   chevron: null,
+  tintGroup: null,
   units: [createUnitRefs(), createUnitRefs(), createUnitRefs()],
+  tintUnit: createUnitRefs(),
 });
 
 const setNodeTranslation = (node: SvgTransformNode | null, x: number, y = 0): void => {
@@ -134,13 +161,26 @@ const setNodeTranslation = (node: SvgTransformNode | null, x: number, y = 0): vo
   node.setNativeProps({ matrix: [1, 0, 0, 1, x, y] });
 };
 
+const setNodeOpacity = (node: SvgTransformNode | null, opacity: number): void => {
+  if (node === null || !(node.setNativeProps instanceof globalThis.Function)) return;
+  if (Platform.OS === "web") {
+    Reflect.apply(node.setNativeProps, node, [{ style: { opacity } }]);
+    return;
+  }
+  node.setNativeProps({ opacity });
+};
+
 const applyUnitFrame = (nodes: UnitNodeRefs, unit: LoaderUnitFrame): void => {
   setNodeTranslation(nodes.ride, unit.rideX);
   setNodeTranslation(nodes.half1, unit.half1X);
   setNodeTranslation(nodes.half2, unit.half2X);
 };
 
-const applyLoaderFrame = (nodes: LoaderNodeRefs, frame: LoaderFrame): void => {
+const applyLoaderFrame = (
+  nodes: LoaderNodeRefs,
+  frame: LoaderFrame,
+  tintUnitIndex: 0 | 1 | 2 = 0,
+): void => {
   setNodeTranslation(nodes.divot0, frame.divots[0].x, frame.divots[0].y);
   setNodeTranslation(nodes.divot1, frame.divots[1].x, frame.divots[1].y);
   setNodeTranslation(nodes.notch0, frame.notches[0].x, frame.notches[0].y);
@@ -151,6 +191,7 @@ const applyLoaderFrame = (nodes: LoaderNodeRefs, frame: LoaderFrame): void => {
   applyUnitFrame(nodes.units[0], frame.units[0]);
   applyUnitFrame(nodes.units[1], frame.units[1]);
   applyUnitFrame(nodes.units[2], frame.units[2]);
+  applyUnitFrame(nodes.tintUnit, frame.units[tintUnitIndex]);
 };
 
 const useReducedMotion = (): boolean => {
@@ -256,6 +297,7 @@ const useLoaderFrames = (
 
 interface LoaderSettleInput {
   readonly reduced: boolean;
+  readonly animating: boolean;
   readonly settling: boolean;
   readonly master: MarkMaster;
   readonly nodesRef: RefObject<LoaderNodeRefs>;
@@ -263,26 +305,39 @@ interface LoaderSettleInput {
   readonly onSettledRef: RefObject<(() => void) | undefined>;
 }
 
-/** Plays the settle from the loader's last frame and reports, once, when the canonical mark is reached. */
+/** Plays the settle from the loader's last frame onto the canonical mark, reporting once when `settling`. */
 const useLoaderSettle = (input: LoaderSettleInput): void => {
-  const { reduced, settling, master, nodesRef, runRef, onSettledRef } = input;
+  const { reduced, animating, settling, master, nodesRef, runRef, onSettledRef } = input;
   const reportedRef = useRef<boolean>(false);
   useEffect(() => {
     if (!settling) {
       reportedRef.current = false;
-      return;
     }
+    if (animating && !settling) return;
     const report = () => {
-      if (reportedRef.current === true) return;
+      if (!settling || reportedRef.current === true) return;
       reportedRef.current = true;
       onSettledRef.current?.();
     };
     if (reduced) {
+      runRef.current = 0;
       report();
       return;
     }
-    return playSettle({ master, runMs: runRef.current, nodesRef, onSettled: report });
-  }, [reduced, settling, master, nodesRef, runRef, onSettledRef]);
+    if (!settling && runRef.current <= 0) {
+      applyLoaderFrame(nodesRef.current, LOADER_REST_FRAME);
+      return;
+    }
+    return playSettle({
+      master,
+      runMs: runRef.current,
+      nodesRef,
+      onSettled: () => {
+        runRef.current = 0;
+        report();
+      },
+    });
+  }, [reduced, animating, settling, master, nodesRef, runRef, onSettledRef]);
 };
 
 const playSettle = (input: {
@@ -298,14 +353,61 @@ const playSettle = (input: {
       applyLoaderFrame(
         input.nodesRef.current,
         sampleLoaderSettleFrame({ plan, settleMs: progress * LOADER_SETTLE_MS }),
+        plan.parkedUnit,
       ),
     onDone: input.onSettled,
   });
 };
 
+const useTintFill = (tone: MarkLoaderTone, errorColor: string, successColor: string): string => {
+  const [lastTint, setLastTint] = useState<"error" | "success">(() =>
+    tone === "success" ? "success" : "error",
+  );
+  if (tone !== "default" && tone !== lastTint) {
+    setLastTint(tone);
+  }
+  return lastTint === "success" ? successColor : errorColor;
+};
+
+const smoothstep = (x: number): number => {
+  const c = Math.min(1, Math.max(0, x));
+  return c * c * (3 - 2 * c);
+};
+
+/** Smoothly cross-fades the bit's status tint layer in and out without React per-frame re-renders. */
+const useBitTint = (
+  tone: MarkLoaderTone,
+  reduced: boolean,
+  nodesRef: RefObject<LoaderNodeRefs>,
+): void => {
+  const target = tone === "default" ? 0 : 1;
+  const tintRef = useRef(target);
+  useEffect(() => {
+    const from = tintRef.current;
+    if (reduced || from === target) {
+      tintRef.current = target;
+      setNodeOpacity(nodesRef.current.tintGroup, target);
+      return;
+    }
+    return startFrameClock({
+      durationMs: Math.round(Math.abs(target - from) * LOADER_SETTLE_MS),
+      onFrame: (progress) => {
+        const next = from + (target - from) * smoothstep(progress);
+        tintRef.current = next;
+        setNodeOpacity(nodesRef.current.tintGroup, next);
+      },
+      onDone: () => {
+        tintRef.current = target;
+        setNodeOpacity(nodesRef.current.tintGroup, target);
+      },
+    });
+  }, [target, reduced, nodesRef]);
+};
+
 const StaticCanonicalMark = (props: {
   readonly master: MarkMaster;
   readonly fill: string;
+  readonly bitFill?: string | undefined;
   readonly width: number;
   readonly height: number;
 }) => {
@@ -315,7 +417,7 @@ const StaticCanonicalMark = (props: {
       <G fill={props.fill}>
         <Path d={stem} />
         <Path d={chevron} />
-        <Path d={bit} />
+        <Path d={bit} fill={props.bitFill ?? props.fill} />
       </G>
     </Svg>
   );
@@ -358,12 +460,16 @@ const CubeUnit = (props: {
 const AnimatedPushFuseMark = (props: {
   readonly master: MarkMaster;
   readonly fill: string;
+  readonly tintFill: string;
+  readonly tintOpacity: number;
   readonly width: number;
   readonly height: number;
   readonly idBase: string;
   readonly nodes: LoaderNodeRefs;
 }) => {
   const m = loaderMasters[props.master];
+  // Captured once on mount so tone changes animate via setNativeProps instead of snapping.
+  const [initialTintOpacity] = useState(props.tintOpacity);
   // Transforms start on LOADER_REST_FRAME: the first painted frame is the native splash logo.
   const divotX = m.stemRight - 7;
   const fadeId = `kv-fade-${props.idBase}`;
@@ -481,6 +587,16 @@ const AnimatedPushFuseMark = (props: {
           <CubeUnit unit={LOADER_REST_FRAME.units[0]} bitX={m.bitX} nodes={props.nodes.units[0]} />
           <CubeUnit unit={LOADER_REST_FRAME.units[1]} bitX={m.bitX} nodes={props.nodes.units[1]} />
           <CubeUnit unit={LOADER_REST_FRAME.units[2]} bitX={m.bitX} nodes={props.nodes.units[2]} />
+        </G>
+        <G<Record<never, never>>
+          ref={(node) => {
+            props.nodes.tintGroup = node;
+          }}
+          fill={props.tintFill}
+          opacity={initialTintOpacity}
+          mask={`url(#${rightMaskId})`}
+        >
+          <CubeUnit unit={LOADER_REST_FRAME.units[0]} bitX={m.bitX} nodes={props.nodes.tintUnit} />
         </G>
       </G>
     </Svg>

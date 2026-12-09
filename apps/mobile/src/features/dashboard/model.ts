@@ -66,14 +66,14 @@ const isoOf = (year: number, month: number, day: number): IsoDate =>
 const lastDayOfMonth = (year: number, month: number): number =>
   DateTime.toPartsUtc(DateTime.endOf(DateTime.makeUnsafe({ year, month, day: 1 }), "month")).day;
 
-/** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
-export const pragueToday = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): IsoDate => {
+/** The calendar date in Europe/Prague (`YYYY-MM-DD`) of an instant. */
+export const pragueDate = (at: Date): IsoDate => {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: BUSINESS_TIME_ZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(now);
+  }).formatToParts(at);
   const year =
     Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "year"))?.value ?? "2026";
   const month =
@@ -81,6 +81,10 @@ export const pragueToday = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())
   const day = Option.getOrUndefined(Arr.findFirst(parts, (p) => p.type === "day"))?.value ?? "01";
   return IsoDate.make(`${year}-${month}-${day}`);
 };
+
+/** Current calendar date in Europe/Prague (`YYYY-MM-DD`). */
+export const pragueToday = (now: Date = DateTime.toDateUtc(DateTime.nowUnsafe())): IsoDate =>
+  pragueDate(now);
 
 /** Inclusive `[from, to]` ISO dates and canonical `Period` string for a dashboard preset. */
 export const periodRange: {

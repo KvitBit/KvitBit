@@ -1,4 +1,4 @@
-import { describeError, type UiError } from "@kvitbit/ui-port/api";
+import type { UiError } from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -8,7 +8,9 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
+import { authErrorText } from "../auth/auth-error-text";
 import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
+import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { runFeatureEffect } from "../ui-effect";
 import { confirmsOwnEmail } from "./account-delete-confirm";
 import type { AccountTab } from "./account-tab";
@@ -37,12 +39,13 @@ export function useAccountForms({
   return { feedback, profile, passkeys, password, sessions, danger };
 }
 
-function useAccountFeedback(auth: AuthClient) {
+export function useAccountFeedback(auth: AuthClient) {
   const { text } = useI18n();
+  const confirmSignOut = useConfirmSignOut();
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const reportError = useCallback(
-    (error: UiError) => setErrorBanner(text(describeError(error).text)),
+    (error: UiError) => setErrorBanner(text(authErrorText(error))),
     [text],
   );
 
@@ -65,10 +68,13 @@ function useAccountFeedback(auth: AuthClient) {
   const handleSignOut = () =>
     runFeatureEffect(
       Effect.gen(function* () {
+        const confirmed = yield* confirmSignOut();
+        if (confirmed === false) return;
         setBusy(true);
-        yield* Effect.promise(() => auth.signOut());
-        setBusy(false);
-        navigate({ _tag: "SignIn" }, { replace: true });
+        yield* Effect.promise(() => auth.signOut()).pipe(
+          Effect.tap(() => Effect.sync(() => navigate({ _tag: "SignIn" }, { replace: true }))),
+          Effect.ensuring(Effect.sync(() => setBusy(false))),
+        );
       }),
     );
 

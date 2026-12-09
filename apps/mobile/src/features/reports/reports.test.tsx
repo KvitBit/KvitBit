@@ -21,6 +21,8 @@ import {
 import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
+import { SessionProvider } from "../../session/session-provider";
+import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
@@ -186,6 +188,32 @@ describe("reports model", () => {
     if (vat.report !== "vat_summary") throw new Error("Expected a VAT summary");
     expect(vat.totals.payable.amount).toBe("1600.00");
     expect(vat.output).toHaveLength(1);
+  });
+});
+
+describe("ReportsScreen back navigation", () => {
+  const within = (node: ReactElement) => (
+    <TestProviders overlay={recordedOverlay()}>
+      <SessionProvider>
+        <ApiProvider token={null}>
+          <WorkspaceProvider
+            workspace={WORKSPACE}
+            workspaces={[WORKSPACE]}
+            reload={() => undefined}
+          >
+            {node}
+          </WorkspaceProvider>
+        </ApiProvider>
+      </SessionProvider>
+    </TestProviders>
+  );
+
+  test("phones reach Reports from More, so it offers Back; the wide rail lists it", () => {
+    const screen = <ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />;
+    // The period stepper's previous-period button is also labelled Back.
+    expect(backButtonsAt(390, screen, within)).toBe(2);
+    expect(backButtonsAt(600, screen, within)).toBe(1);
+    expect(backButtonsAt(1280, screen, within)).toBe(1);
   });
 });
 

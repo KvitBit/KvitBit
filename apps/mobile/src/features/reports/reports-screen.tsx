@@ -25,6 +25,7 @@ import {
   SegmentedChoice,
   Text,
   useOverlay,
+  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
@@ -132,6 +133,7 @@ export function ReportsScreen(props: {
 }) {
   const { workspace } = useWorkspace();
   const { t, locale } = useI18n();
+  const { isWide } = useWindowSizeClass();
 
   const [period, setPeriod] = useState<Period>(() => props.initialPeriod ?? currentMonthPeriod());
   const [groupBy, setGroupBy] = useState<ReportGroupBy>("month");
@@ -189,7 +191,7 @@ export function ReportsScreen(props: {
   return (
     <Screen
       title={t("reports.suite.title")}
-      back
+      back={!isWide}
       onRefresh={remote.reload}
       refreshing={remote.state._tag === "Loading"}
     >

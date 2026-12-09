@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { Funnel } from "lucide-react-native";
 import type { ReactElement } from "react";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { allText, find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import {
@@ -15,6 +16,25 @@ import {
 } from "./filters";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
+
+// Landscape iPhone with the Dynamic Island on one side; every edge differs to catch swaps.
+const INSETS = { top: 47, right: 59, bottom: 34, left: 44 };
+
+const withInsets = (node: ReactElement) => (
+  <TestProviders>
+    <SafeAreaInsetsContext.Provider value={INSETS}>{node}</SafeAreaInsetsContext.Provider>
+  </TestProviders>
+);
+
+interface ModalProps {
+  readonly statusBarTranslucent?: boolean;
+  readonly navigationBarTranslucent?: boolean;
+}
+
+interface ViewProps {
+  readonly testID?: string;
+  readonly style?: object;
+}
 
 interface PressableProps {
   readonly accessibilityRole?: string;
@@ -164,6 +184,46 @@ describe("filter kit", () => {
     const centredModal = find<{ visible: boolean; animationType: string }>(centred, "Modal");
     expect(centredModal?.props.visible).toBe(false);
     expect(centredModal?.props.animationType).toBe("fade");
+  });
+
+  test("FilterSheet draws edge to edge and keeps both placements inside the safe area", () => {
+    const sheet = (placement: "bottom" | "center") =>
+      hostTree(
+        <FilterSheet
+          visible
+          placement={placement}
+          title="Filters"
+          closeLabel="Close"
+          onClose={() => undefined}
+          testID="sheet"
+        >
+          <FilterChip label="Body" selected={false} onPress={() => undefined} />
+        </FilterSheet>,
+        withInsets,
+      );
+    const edgeToEdge = { statusBarTranslucent: true, navigationBarTranslucent: true };
+
+    const bottom = sheet("bottom");
+    expect(find<ModalProps>(bottom, "Modal")?.props).toMatchObject(edgeToEdge);
+    const views = findAll<ViewProps>(bottom, "View");
+    // The backdrop clears the status bar and side cutouts; the sheet clears the home indicator.
+    expect(views[0]?.props.style).toMatchObject({
+      paddingTop: 47,
+      paddingRight: 59,
+      paddingBottom: 0,
+      paddingLeft: 44,
+    });
+    const panel = Arr.findFirst(views, (view) => view.props.testID === "sheet");
+    expect(Option.getOrUndefined(panel)?.props.style).toMatchObject({ paddingBottom: 42 });
+
+    const centre = sheet("center");
+    expect(find<ModalProps>(centre, "Modal")?.props).toMatchObject(edgeToEdge);
+    expect(findAll<ViewProps>(centre, "View")[0]?.props.style).toMatchObject({
+      paddingTop: 63,
+      paddingRight: 75,
+      paddingBottom: 50,
+      paddingLeft: 60,
+    });
   });
 
   test("ChoiceList marks the current option checked and reports a new choice", () => {

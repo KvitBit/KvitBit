@@ -39,6 +39,7 @@ export function LaunchUpdateScreen(props: LaunchUpdateScreenProps) {
           height={SPLASH_MARK_HEIGHT}
           master={surface.master}
           label={message}
+          tone={props.settling === true ? "success" : "default"}
           settling={props.settling}
           onSettled={props.onSettled}
         />

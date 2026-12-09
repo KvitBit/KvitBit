@@ -20,6 +20,9 @@ export interface RevealPaint {
   readonly stem: Matrix;
   readonly chevron: Matrix;
   readonly bit: Matrix;
+  /** Optional status tint over the bit (e.g. post-update green) that fades out as it expands. */
+  readonly bitTint: Matrix;
+  readonly bitTintOpacity: number;
   /**
    * The negative K clipped to the growing bit. The group stays in screen space and its paths
    * reuse the stem and chevron transforms, so no two updates must land together to keep its shape.
@@ -46,16 +49,32 @@ export interface RevealPaint {
 
 const when = (visible: boolean, m: Affine): Matrix => toMatrix(visible ? m : undefined);
 
+const smoothstep = (x: number): number => {
+  const c = Math.min(1, Math.max(0, x));
+  return c * c * (3 - 2 * c);
+};
+
+/** Holds full tint while the bit is small (z = 1) and fades to 0 as it expands to flood. */
+const bitTintAt = (z: number, zMax: number): number => {
+  if (z <= 1.001) return 1;
+  const span = Math.log(Math.max(zMax, 2));
+  const t = Math.min(1, Math.max(0, (Math.log(z) / span) * 1.15));
+  return 1 - smoothstep(t);
+};
+
 export const revealPaint = ({
   layout,
   frame,
+  tinted = false,
 }: {
   readonly layout: SplashRevealLayout;
   readonly frame: SplashRevealFrame;
+  readonly tinted?: boolean | undefined;
 }): RevealPaint => {
   const mark = frame.phase === "mark";
   const hold = frame.phase === "negative";
   const negative = mark && frame.z > 1.001;
+  const bitTintOpacity = tinted && mark ? bitTintAt(frame.z, layout.zMax) : 0;
   const flash = frame.flash > 0.01 ? frame.flash : 0;
   return {
     dimOpacity: frame.appDim,
@@ -63,6 +82,8 @@ export const revealPaint = ({
     stem: when(mark, frame.stem),
     chevron: when(mark, frame.chevron),
     bit: when(mark, frame.bit),
+    bitTint: when(bitTintOpacity > 0, frame.bit),
+    bitTintOpacity,
     // Parked while the group is hidden, so they cost no native commits until the bit grows.
     negative: when(negative, IDENTITY),
     clipBit: when(negative, frame.bit),
@@ -96,6 +117,7 @@ export interface RevealNodes {
   stem: SvgNode | null;
   chevron: SvgNode | null;
   bit: SvgNode | null;
+  bitTint: SvgNode | null;
   negative: SvgNode | null;
   clipBit: SvgNode | null;
   negativeStem: SvgNode | null;
@@ -116,6 +138,7 @@ export const createRevealNodes = (): RevealNodes => ({
   stem: null,
   chevron: null,
   bit: null,
+  bitTint: null,
   negative: null,
   clipBit: null,
   negativeStem: null,
@@ -157,7 +180,7 @@ const MATRIX_NODES = [
   "stripChevron",
 ] as const;
 
-type NamedNode = (typeof MATRIX_NODES)[number] | "dim" | "seamCut" | "seams";
+type NamedNode = (typeof MATRIX_NODES)[number] | "bitTint" | "dim" | "seamCut" | "seams";
 
 /** One native update: a named node, or a strip group by its index in `layout.strips`. */
 export interface PaintUpdate {
@@ -224,6 +247,7 @@ const nodeProps = (paint: RevealPaint): ReadonlyArray<readonly [NamedNode | numb
   return [
     ["dim", { opacity: paint.dimOpacity }],
     ...Arr.map(MATRIX_NODES, (name) => [name, { matrix: paint[name] }] as const),
+    ["bitTint", { matrix: paint.bitTint, opacity: paint.bitTintOpacity }],
     ...Arr.map(paint.strips, (matrix, index) => [index, { matrix }] as const),
     ["seamCut", { ...seam, strokeWidth: paint.seamCutWidth }],
     ["seams", { ...seam, strokeWidth: paint.seamWidth }],

@@ -311,6 +311,31 @@ describe("AuthClient", () => {
     expect(await h.client.passkeySignIn()).toEqual({ _tag: "Cancelled" });
   });
 
+  test("passkeyAdd returns Cancelled quietly and never verifies when user dismisses sheet", async () => {
+    const h = makeHarness(
+      () => ({ status: 200, ok: true, body: { challenge: "abc" }, token: null }),
+      { create: async () => ({ _tag: "Cancelled" }) },
+    );
+    expect(await h.client.passkeyAdd("Pixel 9")).toEqual({ _tag: "Cancelled" });
+    expect(Arr.map(h.calls, ({ path }) => path)).toEqual(["/passkey/generate-register-options"]);
+  });
+
+  test("passkey ceremony failures report auth.passkey_failed", async () => {
+    const h = makeHarness(
+      () => ({ status: 200, ok: true, body: { challenge: "abc" }, token: null }),
+      {
+        get: async () => ({ _tag: "Failed", message: "NotConfigured" }),
+        create: async () => ({ _tag: "Failed", message: "UnknownError" }),
+      },
+    );
+    const failed = {
+      _tag: "Err",
+      error: { _tag: "Invalid", issues: [{ path: [], code: "auth.passkey_failed" }] },
+    } as const;
+    expect(await h.client.passkeySignIn()).toEqual(failed);
+    expect(await h.client.passkeyAdd("Pixel 9")).toEqual(failed);
+  });
+
   test("passkeySignIn and passkeyAdd run full Better Auth ceremony", async () => {
     const h = makeHarness((path) => {
       if (path === "/passkey/generate-authenticate-options") {

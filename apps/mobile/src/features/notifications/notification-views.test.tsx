@@ -10,9 +10,11 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { ReactElement } from "react";
-import { Switch } from "react-native";
+import { Switch, View } from "react-native";
+import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -21,7 +23,8 @@ mock.module("expo-router", () => expoRouterStandIn());
 
 const { NotificationBellView } = await import("./notification-bell");
 const { NotificationPreferencesView } = await import("./notification-preferences");
-const { SystemNoticeBarView } = await import("./system-notice-bar");
+const { SystemNoticeBarView, SystemNoticeFrameView } = await import("./system-notice-bar");
+const { useInsetPadding } = await import("../../ui/safe-area");
 const { PushDevicesView } = await import("./push-devices");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
@@ -161,5 +164,43 @@ describe("SystemNoticeBarView", () => {
     );
     expect(allText(tree)).toContain("Maintenance tonight");
     expect(allText(tree)).toContain("Dismiss");
+  });
+});
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
+function InsetProbe() {
+  const local = useSafeAreaInsets();
+  const modal = useInsetPadding({ base: 16 });
+  return <View testID="probe" style={{ marginTop: local.top, paddingTop: modal.paddingTop }} />;
+}
+
+describe("SystemNoticeFrameView", () => {
+  test("moves screens below the notices but keeps modals clear of the status bar", () => {
+    const tree = hostTree(
+      <SafeAreaInsetsContext.Provider value={{ top: 59, right: 0, bottom: 34, left: 0 }}>
+        <SystemNoticeFrameView
+          notices={[
+            { id: "n1", dismissible: false, severity: "info", text: { en: "Hi", cs: "Ahoj" } },
+          ]}
+          onDismiss={() => undefined}
+        >
+          <InsetProbe />
+        </SystemNoticeFrameView>
+      </SafeAreaInsetsContext.Provider>,
+      within,
+    );
+    const probe = Arr.findFirst(
+      findAll<{ testID?: string; style?: unknown }>(tree, "View"),
+      (view) => view.props.testID === "probe",
+    );
+    expect(
+      probe.pipe(
+        Option.map((view) => view.props.style),
+        Option.getOrUndefined,
+      ),
+    ).toEqual({
+      marginTop: 0,
+      paddingTop: 59 + 16,
+    });
   });
 });

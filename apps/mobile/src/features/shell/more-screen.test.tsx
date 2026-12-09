@@ -137,8 +137,25 @@ describe("MoreScreen", () => {
     expect(text).toContain("Connected apps");
     expect(text).toContain("Danger zone");
     expect(text).toContain("Profile");
+    expect(text).toContain("Appearance");
     expect(text).toContain("Security");
+    expect(text).toContain("Active sessions");
+    expect(text).toContain("Notifications");
+    expect(text).toContain("Delete account");
     expect(text).toContain("Sign out");
+  });
+
+  test("renders Sign out as a danger button", () => {
+    const tree = renderMore(ws());
+    const signOut = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; className?: string }>(tree, "Pressable"),
+        (p) => p.props.testID === "more-sign-out",
+      ),
+    );
+    expect(allText(signOut)).toBe("Sign out");
+    expect(signOut?.props.className).toContain("bg-error");
+    expect(signOut?.props.className).not.toContain("border-outline");
   });
 
   test("navigates to hidden tab and settings section when rows are pressed", () => {
@@ -212,17 +229,31 @@ describe("MoreScreen", () => {
     expect(pushed).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
   });
 
-  test("opens Account inside the active workspace", () => {
+  test("opens every Account screen inside the active workspace", () => {
     pushed.length = 0;
     const tree = renderMore(ws());
     const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    const appearance = Option.getOrUndefined(
-      Arr.findFirst(rows, (row) => row.props.testID === "more-account-appearance"),
-    );
-    expect(appearance).toBeDefined();
-    appearance?.props.onPress?.();
+    for (const tab of [
+      "profile",
+      "appearance",
+      "security",
+      "sessions",
+      "notifications",
+      "danger",
+    ] as const) {
+      const row = Option.getOrUndefined(
+        Arr.findFirst(rows, (r) => r.props.testID === `more-account-${tab}`),
+      );
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+    }
     expect(pushed).toEqual([
-      { pathname: "/w/[ws]/account", params: { ws: "acme", tab: "appearance" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "profile" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "appearance" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "security" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "sessions" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "notifications" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "danger" } },
     ]);
   });
 

@@ -90,6 +90,7 @@ export const SettingsSection = Schema.Literals([
   "connectedApps",
   "importData",
   "dangerZone",
+  "about",
 ]);
 export type SettingsSection = typeof SettingsSection.Type;
 
@@ -530,6 +531,8 @@ const workspaceDetail = (
   query: Map<string, string>,
 ): unknown => {
   switch (section) {
+    case "account":
+      return Schema.is(WorkspaceSlug)(ws) ? { _tag: "Account", tab: id } : undefined;
     case "templates":
       return withDefined({
         _tag: "Template",

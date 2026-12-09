@@ -14,6 +14,7 @@ import {
   User,
   Users,
 } from "lucide-react-native";
+import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
@@ -21,6 +22,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import { Badge, type IconComponent, Text } from "../../ui";
+import { useOverlayObstruction } from "../../ui/overlay-obstruction";
 import { cn } from "../../ui/styles";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useCaptureQueueSummary } from "../expenses/use-expense-capture";
@@ -103,7 +105,7 @@ const ACCOUNT_ENTRY: NavEntry = {
   section: "account",
   icon: User,
   pathSegment: "account",
-  onPress: (ws) => openWorkspaceAccount({ ws, tab: "profile" }),
+  onPress: (ws) => openWorkspaceAccount({ ws }),
 };
 
 const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): boolean => {
@@ -222,10 +224,7 @@ const expensesBadge = (id: string, pendingCount: number, hasBlocked: boolean) =>
 
 function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps) {
   return (
-    <SafeAreaView
-      edges={["top", "left", "bottom"]}
-      className="w-20 border-r border-outline-variant bg-surface-container-low px-1.5 py-3"
-    >
+    <View className="w-20 flex-1 px-1.5 py-3">
       <ScrollView className="flex-1" contentContainerClassName="gap-1">
         {Arr.map([...PRIMARY_ENTRIES, ...SECONDARY_ENTRIES], (entry) => (
           <RailItem
@@ -247,16 +246,13 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
         active={isActiveEntry(pathname, ws, ACCOUNT_ENTRY.pathSegment)}
         onPress={() => ACCOUNT_ENTRY.onPress(ws)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocked }: NavPaneProps) {
   return (
-    <SafeAreaView
-      edges={["top", "left", "bottom"]}
-      className="w-55 border-r border-outline-variant bg-surface-container-low px-3 py-3"
-    >
+    <View className="w-55 flex-1 px-3 py-3">
       <Pressable
         accessibilityRole="button"
         onPress={() => navigate({ _tag: "More", ws })}
@@ -298,7 +294,7 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
           onPress={() => ACCOUNT_ENTRY.onPress(ws)}
         />
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -313,5 +309,16 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
     pendingCount: captureSummary.pendingCount,
     hasBlocked: captureSummary.hasBlocked,
   };
-  return mode === "rail" ? <NavigationRail {...paneProps} /> : <NavigationDrawer {...paneProps} />;
+  const [width, setWidth] = useState(0);
+  useOverlayObstruction({ bottom: 0, left: width });
+  // The pane grows by the left inset instead of squeezing its fixed-width content behind a cutout.
+  return (
+    <SafeAreaView
+      edges={["top", "left", "bottom"]}
+      className="shrink-0 border-r border-outline-variant bg-surface-container-low"
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+    >
+      {mode === "rail" ? <NavigationRail {...paneProps} /> : <NavigationDrawer {...paneProps} />}
+    </SafeAreaView>
+  );
 }

@@ -15,6 +15,7 @@ import {
 } from "@kvitbit/ui-port/api/transport";
 import {
   type CachedCollection,
+  EMPTY_SNAPSHOT,
   type GetRequest,
   type GettableCollection,
   type IntentKind,
@@ -235,6 +236,7 @@ const makeTestLocalStoreImpl = (
   online: (call) => call(client),
   list: (request) => Effect.map(listFrom(client, request), read),
   get: (request) => Effect.map(getFrom(client, request), read),
+  snapshot: () => Effect.succeed(EMPTY_SNAPSHOT),
   write: (kind, input) => {
     requestKeys += 1;
     const intentId = `test-intent-${requestKeys}`;

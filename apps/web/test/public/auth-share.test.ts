@@ -43,6 +43,42 @@ const failureOf = (tag: string, freshBotProof = false): Failure => ({
   requestId: null,
 });
 
+/** Runs the passkey sign-in command against a browser prompt rejecting with a DOMException name. */
+const signInWithPasskeyRejectedWith = async (errorName: string) => {
+  const route: Auth.Route = { _tag: "SignIn" };
+  const ctx = ctxFor({ route, locale: "en", session: anonymous });
+  const initial = Auth.init(route, ctx);
+  const started = Auth.update(initial.model, Auth.Message.ClickedPasskeySignIn(), ctx);
+  const previousConstructor = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
+  const previousCredentials = Object.getOwnPropertyDescriptor(navigator, "credentials");
+  Object.defineProperty(globalThis, "PublicKeyCredential", {
+    configurable: true,
+    value: class PublicKeyCredentialFixture {},
+  });
+  Object.defineProperty(navigator, "credentials", {
+    configurable: true,
+    value: { get: () => Promise.reject(new DOMException("The prompt was closed.", errorName)) },
+  });
+  const fetch = mockWire((request) => {
+    if (new URL(request.url).pathname !== "/api/auth/passkey/generate-authenticate-options") {
+      throw new Error(`Unexpected auth request: ${request.url}`);
+    }
+    return Response.json({ challenge: "AQID", rpId: "localhost" });
+  });
+  try {
+    const command = Arr.findFirst(started.commands ?? [], (c) => c._tag === "Effect");
+    const reply = await run(command.pipe(Option.getOrUndefined));
+    return { seq: started.model.submitSeq, reply, model: Auth.update(started.model, reply, ctx) };
+  } finally {
+    fetch.mockRestore();
+    if (previousCredentials === undefined) Reflect.deleteProperty(navigator, "credentials");
+    else Object.defineProperty(navigator, "credentials", previousCredentials);
+    if (previousConstructor === undefined)
+      Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+    else Object.defineProperty(globalThis, "PublicKeyCredential", previousConstructor);
+  }
+};
+
 const decodeDemoShare = (token: string): SharedDocumentView => {
   const found = match(publicDemoRoutes, "GET", `/api/v1/share/${token}`);
   if (found === undefined) throw new Error(`missing demo share route for ${token}`);
@@ -530,6 +566,76 @@ describe("Auth page (Screen 02)", () => {
     } finally {
       fetch.mockRestore();
     }
+  });
+
+  test.each(["NotAllowedError", "AbortError"])(
+    "a passkey sign-in prompt dismissed with %s returns to the form quietly",
+    async (name) => {
+      const { seq, reply, model } = await signInWithPasskeyRejectedWith(name);
+      expect(reply).toEqual(Auth.Message.CancelledPasskeySignIn({ seq }));
+      expect(model.model.submitting).toBe(false);
+      expect(model.model.submitFailure).toBeNull();
+      expect(model.model.localError).toBeNull();
+      expect(model.model.botProof._tag).toBe("Solving");
+      expect(model.commands?.length).toBeGreaterThan(0);
+    },
+  );
+
+  test.each(["password", "magic_link"] as const)(
+    "cancelling passkey sign-in restarts bot proof so %s sign-in still submits",
+    (method) => {
+      const route: Auth.Route = { _tag: "SignIn" };
+      const ctx = ctxFor({ route, locale: "en", session: anonymous });
+      let state = Auth.init(route, ctx).model;
+      if (method !== "password") {
+        state = Auth.update(state, Auth.Message.SelectedSignInMethod({ method }), ctx).model;
+      }
+      state = Auth.update(
+        state,
+        Auth.Message.ChangedEmail({ value: "jane@example.com" }),
+        ctx,
+      ).model;
+      if (method === "password") {
+        state = Auth.update(
+          state,
+          Auth.Message.ChangedPassword({ value: "correct-horse-battery" }),
+          ctx,
+        ).model;
+      }
+      const started = Auth.update(state, Auth.Message.ClickedPasskeySignIn(), ctx);
+      const cancelled = Auth.update(
+        started.model,
+        Auth.Message.CancelledPasskeySignIn({ seq: started.model.submitSeq }),
+        ctx,
+      );
+      expect(cancelled.model.botProof).toEqual({
+        _tag: "Solving",
+        seq: cancelled.model.botSeq,
+      });
+      expect(cancelled.commands?.length).toBeGreaterThan(0);
+
+      const solved = Auth.update(
+        cancelled.model,
+        Auth.Message.GotBotProof({
+          seq: cancelled.model.botSeq,
+          status: "solved",
+          header: "proof-after-cancel",
+          reason: null,
+        }),
+        ctx,
+      );
+      const submitted = Auth.update(solved.model, Auth.Message.SubmittedSignIn(), ctx);
+      expect(submitted.model.localError).toBeNull();
+      expect(submitted.model.submitting).toBe(true);
+      expect(submitted.commands?.length).toBeGreaterThan(0);
+    },
+  );
+
+  test("a passkey sign-in prompt that fails for another reason shows the failure", async () => {
+    const { reply, model } = await signInWithPasskeyRejectedWith("SecurityError");
+    expect(reply._tag).toBe("FailedSubmit");
+    expect(model.model.submitting).toBe(false);
+    expect(model.model.submitFailure).not.toBeNull();
   });
 
   test("post-auth intents reload before honoring a destination", () => {

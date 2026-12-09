@@ -1,22 +1,54 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { act, type ReactElement } from "react";
+import * as Str from "effect/String";
+import type { Href } from "expo-router";
+import { act, type ReactElement, type ReactNode } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
+import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
+import { backButtonsAt } from "../../testing/back-buttons";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
+import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
-import type { AuthClient } from "../auth/auth-port";
+import { recordedOverlay } from "../../testing/recorded-overlay";
+import type { Overlay } from "../../ui/overlay";
+import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import type { AuthClient, SessionView } from "../auth/auth-port";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
-import { parseAccountTab } from "./account-tab";
+import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
-mock.module("expo-router", () => expoRouterStandIn());
+let localSearchParams: Record<string, string | string[] | undefined> = {};
+const pushed: Href[] = [];
+const replaced: string[] = [];
+mock.module("expo-router", () => {
+  const standIn = expoRouterStandIn();
+  return {
+    ...standIn,
+    useLocalSearchParams: () => localSearchParams,
+    router: {
+      ...standIn.router,
+      push: (href: Href) => {
+        pushed.push(href);
+      },
+      replace: (href: string) => {
+        replaced.push(href);
+      },
+    },
+  };
+});
 
 const realUi = { ...(await import("../../ui")) };
-const { AccountScreen } = await import("./account-screen");
+const { AccountIndexScreen, AccountScreen } = await import("./account-screen");
+const { default: AccountRoute } = await import("../../../app/account/[tab]");
+const { default: WorkspaceAccountIndexRoute } = await import("../../../app/w/[ws]/account/index");
+const { default: WorkspaceAccountTabRoute } = await import("../../../app/w/[ws]/account/[tab]");
+const { AccountSessions } = await import("./account-sessions");
 
 const fakeAuth: AuthClient = {
   signUpEmail: async () => ({ _tag: "Ok", value: null }),
@@ -40,67 +72,181 @@ const fakeAuth: AuthClient = {
   deleteAccount: async () => ({ _tag: "Ok", value: undefined }),
 };
 
-const within = (node: ReactElement) => (
-  <TestProviders>
+const workspace: WorkspaceSummary = {
+  id: WorkspaceId.make("01937c7a-0000-7000-8000-769446044ae9"),
+  slug: WorkspaceSlug.make("acme"),
+  name: "Acme s.r.o.",
+  role: "owner",
+  memberCount: 2,
+  taxRegime: "vat_payer",
+  closed: false,
+};
+
+const within = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
+  <TestProviders overlay={overlay}>
     <SessionProvider origin="https://kvitbit.test">
-      <ApiProvider token={null} origin="https://kvitbit.test">
-        {node}
-      </ApiProvider>
+      <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
+        <ApiProvider token={null} origin="https://kvitbit.test">
+          {node}
+        </ApiProvider>
+      </WorkspaceProvider>
     </SessionProvider>
   </TestProviders>
 );
 
+const signedInSession: Session = {
+  state: {
+    status: "signed-in",
+    user: { id: "user-1", email: "filip@example.com", name: "Filip", emailVerified: true },
+    token: "tok",
+  },
+  origin: "https://kvitbit.test",
+  auth: async () => ({ status: 200, ok: true, body: null, token: null }),
+  signedIn: async () => true,
+  refresh: async () => undefined,
+  clear: async () => undefined,
+};
+
+const withinSignedIn = (node: ReactElement, overlay: Overlay = recordedOverlay()) => (
+  <TestProviders overlay={overlay}>
+    <SessionContext.Provider value={signedInSession}>
+      <WorkspaceProvider workspace={workspace} workspaces={[workspace]} reload={() => undefined}>
+        <ApiProvider token="tok" origin="https://kvitbit.test">
+          {node}
+        </ApiProvider>
+      </WorkspaceProvider>
+    </SessionContext.Provider>
+  </TestProviders>
+);
+
 describe("AccountScreen", () => {
+  test("index drops Back beside the wide workspace rail; leaf account screens always keep Back", () => {
+    localSearchParams = {};
+    expect(backButtonsAt(390, <WorkspaceAccountIndexRoute />, within)).toBe(1);
+    expect(backButtonsAt(600, <WorkspaceAccountIndexRoute />, within)).toBe(0);
+    expect(backButtonsAt(1280, <WorkspaceAccountIndexRoute />, within)).toBe(0);
+    expect(backButtonsAt(390, <WorkspaceAccountTabRoute />, within)).toBe(1);
+    expect(backButtonsAt(600, <WorkspaceAccountTabRoute />, within)).toBe(1);
+    expect(backButtonsAt(1280, <WorkspaceAccountTabRoute />, within)).toBe(1);
+    expect(backButtonsAt(390, <AccountRoute />, within)).toBe(1);
+    expect(backButtonsAt(1280, <AccountRoute />, within)).toBe(1);
+  });
+
+  test("legacy ?tab= query on WorkspaceAccountIndexRoute renders that sub-screen with Back", () => {
+    localSearchParams = { tab: "security" };
+    const tree = hostTree(<WorkspaceAccountIndexRoute />, within);
+    const header = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ accessibilityRole?: string }>(tree, "Text"),
+        (el) => el.props.accessibilityRole === "header",
+      ),
+    );
+    expect(allText(header)).toBe("Security");
+    expect(backButtonsAt(1280, <WorkspaceAccountIndexRoute />, within)).toBe(1);
+    localSearchParams = {};
+  });
+
+  test("AccountIndexScreen lists all account screens with email subtitle and header Sign out", () => {
+    pushed.length = 0;
+    const tree = hostTree(
+      <AccountIndexScreen ws={workspace.slug} authClient={fakeAuth} />,
+      withinSignedIn,
+    );
+    const text = allText(tree);
+    for (const label of [
+      "Profile",
+      "filip@example.com",
+      "Appearance",
+      "Security",
+      "Active sessions",
+      "Notifications",
+      "Delete account",
+    ]) {
+      expect(text).toContain(label);
+    }
+    const rows = findAll<{
+      testID?: string;
+      accessibilityLabel?: string;
+      onPress?: () => void;
+    }>(tree, "Pressable");
+    const signOut = Option.getOrUndefined(
+      Arr.findFirst(rows, (r) => r.props.testID === "account-sign-out"),
+    );
+    expect(signOut?.props.accessibilityLabel).toBe("Sign out");
+    for (const tab of ACCOUNT_TABS) {
+      const row = Option.getOrUndefined(
+        Arr.findFirst(rows, (r) => r.props.testID === `account-nav-${tab}`),
+      );
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+    }
+    expect(pushed).toEqual(
+      Arr.map(ACCOUNT_TABS, (tab) => ({
+        pathname: "/w/[ws]/account/[tab]",
+        params: { ws: "acme", tab },
+      })),
+    );
+  });
+
+  test("shows each tab's title in the AppBar header", () => {
+    const expectedTitles = {
+      profile: "Profile",
+      appearance: "Appearance",
+      security: "Security",
+      sessions: "Active sessions",
+      notifications: "Notifications",
+      danger: "Delete account",
+    } as const;
+    for (const tab of ACCOUNT_TABS) {
+      const tree = hostTree(<AccountScreen tab={tab} authClient={fakeAuth} />, within);
+      const header = Option.getOrUndefined(
+        Arr.findFirst(
+          findAll<{ accessibilityRole?: string }>(tree, "Text"),
+          (el) => el.props.accessibilityRole === "header",
+        ),
+      );
+      expect(allText(header)).toBe(expectedTitles[tab]);
+    }
+  });
+
   test("parseAccountTab falls back to profile", () => {
     expect(parseAccountTab("security")).toBe("security");
     expect(parseAccountTab("notifications")).toBe("notifications");
     expect(parseAccountTab("unknown")).toBe("profile");
   });
 
-  test("renders profile, appearance, security, sessions, and danger tabs", () => {
+  test("renders profile, appearance, security, sessions, and danger screens without a tab switcher", () => {
     const profileText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="profile" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="profile" authClient={fakeAuth} />, within),
     );
     expect(profileText).toContain("Your name");
     expect(profileText).toContain("Change email");
-    expect(profileText).toContain("Sign out");
+    expect(profileText).not.toContain("Active sessions");
+    expect(profileText).not.toContain("Delete account");
 
     const appearanceText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="appearance" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="appearance" authClient={fakeAuth} />, within),
     );
     expect(appearanceText).toContain("Mode");
     expect(appearanceText).toContain("Style");
     expect(appearanceText).toContain("Contrast");
+    expect(appearanceText).not.toContain("Active sessions");
+    expect(appearanceText).not.toContain("Delete account");
 
     const securityText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="security" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="security" authClient={fakeAuth} />, within),
     );
     expect(securityText).toContain("Passkeys");
-    expect(securityText).toContain("Add passkey");
+    expect(securityText).toContain("Passkey name");
     expect(securityText).toContain("Change password");
 
     const sessionsText = allText(
-      hostTree(
-        <AccountScreen onTabChange={() => undefined} tab="sessions" authClient={fakeAuth} />,
-        within,
-      ),
+      hostTree(<AccountScreen tab="sessions" authClient={fakeAuth} />, within),
     );
     expect(sessionsText).toContain("Active sessions");
     expect(sessionsText).toContain("Sign out other sessions");
 
-    const dangerTree = hostTree(
-      <AccountScreen onTabChange={() => undefined} tab="danger" authClient={fakeAuth} />,
-      within,
-    );
+    const dangerTree = hostTree(<AccountScreen tab="danger" authClient={fakeAuth} />, within);
     expect(allText(dangerTree)).toContain("Delete my account");
     const delBtn = Option.getOrUndefined(
       Arr.findFirst(
@@ -109,6 +255,160 @@ describe("AccountScreen", () => {
       ),
     );
     expect(delBtn?.props.disabled).toBe(true);
+  });
+
+  test("puts Add passkey in the Passkey name field's stretch row", () => {
+    const tree = hostTree(<AccountScreen tab="security" authClient={fakeAuth} />, within);
+    const row = Option.getOrUndefined(
+      Arr.findLast(
+        findAll<{ className?: string }>(tree, "View"),
+        (view) =>
+          Str.includes("items-stretch")(view.props.className ?? "") &&
+          Arr.some(findAll(view, "TextInput"), (el) => el.props.testID === "passkey-name-input"),
+      ),
+    );
+    const buttons = findAll<{ testID?: string; accessibilityLabel?: string }>(row, "Pressable");
+    expect(Arr.map(buttons, (el) => el.props.testID)).toEqual(["passkey-add-btn"]);
+    expect(allText(buttons[0])).toBe("Add");
+    expect(buttons[0]?.props.accessibilityLabel).toBe("Add passkey");
+  });
+
+  test("puts Sign out in the header as an icon button on every tab", () => {
+    for (const tab of ACCOUNT_TABS) {
+      const pressables = findAll<{ testID?: string; accessibilityLabel?: string }>(
+        hostTree(<AccountScreen tab={tab} authClient={fakeAuth} />, within),
+        "Pressable",
+      );
+      const signOuts = Arr.filter(
+        pressables,
+        (el) => el.props.accessibilityLabel === "Sign out" || allText(el) === "Sign out",
+      );
+      expect(Arr.map(signOuts, (el) => el.props.testID)).toEqual(["account-sign-out"]);
+      expect(allText(signOuts[0])).toBe("");
+    }
+  });
+});
+
+const FIREFOX_MAC =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:160.0) Gecko/20100101 Firefox/160.0";
+
+const sessionView = (overrides: Partial<SessionView> & Pick<SessionView, "id">): SessionView => ({
+  current: false,
+  userAgent: null,
+  ipAddress: null,
+  createdAt: "2026-11-01T08:00:00.000Z",
+  updatedAt: "2026-11-01T08:00:00.000Z",
+  expiresAt: "2026-12-31T08:00:00.000Z",
+  ...overrides,
+});
+
+interface NodeProps {
+  readonly testID?: string;
+  readonly className?: string;
+  readonly disabled?: boolean;
+  readonly accessibilityRole?: string;
+  readonly accessibilityLabel?: string;
+  readonly onPress?: () => void;
+}
+
+const sessionsTree = (
+  sessions: ReadonlyArray<SessionView> | null,
+  onRevoke: (id: string) => void = () => undefined,
+) => hostTree(<AccountSessions sessions={sessions} busy={false} onRevoke={onRevoke} />, within);
+
+const sessionRows = (tree: ReactNode) =>
+  Arr.filter(findAll<NodeProps>(tree, "View"), (el) =>
+    Str.startsWith("session-row-")(el.props.testID ?? ""),
+  );
+
+const pressableIn = (tree: ReactNode, testID: string) =>
+  Option.getOrUndefined(
+    Arr.findFirst(findAll<NodeProps>(tree, "Pressable"), (el) => el.props.testID === testID),
+  );
+
+describe("AccountSessions", () => {
+  test("lists this device first with readable names and an inline Sign out on other rows", () => {
+    const onRevoke = mock((_id: string) => undefined);
+    const tree = sessionsTree(
+      [
+        sessionView({
+          id: "fx",
+          userAgent: FIREFOX_MAC,
+          ipAddress: "203.0.113.7",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        }),
+        sessionView({
+          id: "app",
+          current: true,
+          userAgent: "okhttp/4.9.2",
+          ipAddress: "198.51.100.4",
+          updatedAt: "2026-12-03T09:00:00.000Z",
+        }),
+        sessionView({ id: "blank", userAgent: "", updatedAt: "2026-11-20T10:00:00.000Z" }),
+      ],
+      onRevoke,
+    );
+    const rows = sessionRows(tree);
+    expect(Arr.map(rows, (row) => row.props.testID)).toEqual([
+      "session-row-app",
+      "session-row-fx",
+      "session-row-blank",
+    ]);
+    const [app, firefox, blank] = rows;
+
+    const appText = allText(app);
+    for (const part of ["Kvitbit app", "Android", "198.51.100.4", "This device"]) {
+      expect(appText).toContain(part);
+    }
+    expect(appText).not.toContain("okhttp");
+    expect(pressableIn(app, "session-revoke-app")).toBeUndefined();
+
+    const firefoxText = allText(firefox);
+    for (const part of ["Firefox", "macOS", "203.0.113.7", "Last active 1 Dec 2026"]) {
+      expect(firefoxText).toContain(part);
+    }
+    expect(firefoxText).not.toContain("Mozilla");
+    expect(allText(blank)).toContain("Unknown device");
+
+    // The button sits in the row's trailing action slot, not on a line of its own below it.
+    const actionSlot = Option.getOrUndefined(
+      Arr.findFirst(findAll<NodeProps>(firefox, "View"), (el) => el.props.className === "shrink-0"),
+    );
+    const revoke = pressableIn(actionSlot, "session-revoke-fx");
+    expect(allText(revoke)).toBe("Sign out");
+    expect(revoke?.props.className).toContain("border-outline");
+    expect(revoke?.props.disabled).toBe(false);
+    revoke?.props.onPress?.();
+    expect(onRevoke).toHaveBeenCalledWith("fx");
+
+    expect(Arr.map(rows, (row) => Str.includes("border-b")(row.props.className ?? ""))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(false);
+  });
+
+  test("disables Sign out other sessions when this device is the only session", () => {
+    const tree = sessionsTree([
+      sessionView({ id: "app", current: true, userAgent: "okhttp/4.9.2" }),
+    ]);
+    expect(sessionRows(tree)).toHaveLength(1);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(true);
+  });
+
+  test("shows a list skeleton while sessions load", () => {
+    const tree = sessionsTree(null);
+    expect(sessionRows(tree)).toHaveLength(0);
+    expect(
+      Arr.some(
+        findAll<NodeProps>(tree, "View"),
+        (el) =>
+          el.props.accessibilityRole === "progressbar" &&
+          el.props.accessibilityLabel === "Loading…",
+      ),
+    ).toBe(true);
+    expect(pressableIn(tree, "sessions-revoke-others")?.props.disabled).toBe(true);
   });
 });
 
@@ -121,13 +421,49 @@ describe("AccountScreen profile draft", () => {
     mock.module("../../ui", () => realUi);
   });
 
+  const addPasskeyWith = async (result: Awaited<ReturnType<AuthClient["passkeyAdd"]>>) => {
+    const passkeyAdd = mock<AuthClient["passkeyAdd"]>(async () => result);
+    await root.render(
+      within(
+        <AccountScreen
+          onTabChange={() => undefined}
+          tab="security"
+          authClient={{ ...fakeAuth, passkeyAdd }}
+        />,
+      ),
+    );
+    await act(async () => {
+      const add = root.container().querySelector('[data-testid="passkey-add-btn"]');
+      reactEventHandler(add, "onClick")();
+      await Promise.resolve();
+    });
+    return { passkeyAdd, text: root.container().textContent ?? "" };
+  };
+
+  test("a cancelled passkey prompt shows no error banner", async () => {
+    const { passkeyAdd, text } = await addPasskeyWith({ _tag: "Cancelled" });
+    expect(passkeyAdd).toHaveBeenCalledWith("Passkey");
+    expect(text).not.toContain("Some fields need your attention.");
+    expect(text).not.toContain("The passkey could not be used");
+  });
+
+  test("a failed passkey prompt shows the passkey copy, not the generic field error", async () => {
+    const { passkeyAdd, text } = await addPasskeyWith({
+      _tag: "Err",
+      error: { _tag: "Invalid", issues: [{ path: [], code: "auth.passkey_failed" }] },
+    });
+    expect(passkeyAdd).toHaveBeenCalledWith("Passkey");
+    expect(text).toContain(
+      "The passkey could not be used. Try again or use another sign-in method.",
+    );
+    expect(text).not.toContain("Some fields need your attention.");
+  });
+
   test("keeps the email draft across tabs and submits the trimmed address", async () => {
     const response = Promise.withResolvers<Awaited<ReturnType<AuthClient["changeEmail"]>>>();
     const changeEmail = mock<AuthClient["changeEmail"]>(() => response.promise);
     const auth = { ...fakeAuth, changeEmail };
-    const profile = within(
-      <AccountScreen onTabChange={() => undefined} tab="profile" authClient={auth} />,
-    );
+    const profile = within(<AccountScreen tab="profile" authClient={auth} />);
     const email = () =>
       root.container().querySelector<HTMLInputElement>('[data-testid="account-new-email"]');
     await root.render(profile);
@@ -135,9 +471,7 @@ describe("AccountScreen profile draft", () => {
     await act(() => {
       reactEventHandler(email(), "onChange")({ target: { value: "  new@example.com  " } });
     });
-    await root.render(
-      within(<AccountScreen onTabChange={() => undefined} tab="appearance" authClient={auth} />),
-    );
+    await root.render(within(<AccountScreen tab="appearance" authClient={auth} />));
     await root.render(profile);
     expect(email()?.value).toBe("  new@example.com  ");
 
@@ -155,5 +489,53 @@ describe("AccountScreen profile draft", () => {
     });
     expect(email()?.value).toBe("");
     expect(email()?.disabled).toBe(false);
+  });
+
+  describe("header Sign out", () => {
+    beforeEach(() => {
+      replaced.length = 0;
+    });
+
+    const pressSignOut = async (answer: boolean) => {
+      const overlay = recordedOverlay();
+      overlay.answer = answer;
+      const confirm = spyOn(overlay, "confirm");
+      const signOut = mock<AuthClient["signOut"]>(fakeAuth.signOut);
+      await root.render(
+        within(<AccountScreen tab="sessions" authClient={{ ...fakeAuth, signOut }} />, overlay),
+      );
+      await act(async () => {
+        const button = root.container().querySelector('[data-testid="account-sign-out"]');
+        reactEventHandler(button, "onClick")();
+        await Effect.runPromise(eventually(() => confirm.mock.calls.length > 0));
+      });
+      return { confirm, signOut };
+    };
+
+    test("asks for a destructive confirmation, then signs out and returns to sign-in", async () => {
+      const { confirm, signOut } = await pressSignOut(true);
+      expect(confirm).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Sign out", confirmLabel: "Sign out", destructive: true }),
+      );
+      await act(() => Effect.runPromise(eventually(() => replaced.length > 0)));
+      expect(signOut).toHaveBeenCalledTimes(1);
+      expect(replaced).toEqual(["/sign-in"]);
+      const button = root
+        .container()
+        .querySelector<HTMLButtonElement>('[data-testid="account-sign-out"]');
+      expect(button?.disabled).toBe(false);
+    });
+
+    test("does nothing when the confirmation is cancelled", async () => {
+      const { confirm, signOut } = await pressSignOut(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await act(() => Effect.runPromise(Effect.sleep(5)));
+      expect(signOut).not.toHaveBeenCalled();
+      expect(replaced).toEqual([]);
+      const button = root
+        .container()
+        .querySelector<HTMLButtonElement>('[data-testid="account-sign-out"]');
+      expect(button?.disabled).toBe(false);
+    });
   });
 });

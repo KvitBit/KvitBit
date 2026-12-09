@@ -1,10 +1,11 @@
 import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Banner, EmptyState, Screen } from "../../ui";
+import { Banner, EmptyState, Screen, useWindowSizeClass } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
+import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
 import { BankAccountsSection } from "./bank-accounts-section";
@@ -68,6 +69,8 @@ const renderSection = (section: SettingsSection) => {
       return <ImportWizard />;
     case "dangerZone":
       return <DangerZoneSection />;
+    case "about":
+      return <AboutSection />;
   }
 };
 
@@ -75,6 +78,7 @@ const renderSection = (section: SettingsSection) => {
 export function SettingsScreen(props: { readonly sectionParam: string | undefined }) {
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const section = parseSettingsSection(props.sectionParam);
 
   if (section === null) {
@@ -102,7 +106,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
   }
 
   return (
-    <Screen title={t(sectionTitleKey(section))} back>
+    <Screen title={t(sectionTitleKey(section))} back={!isWide}>
       {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
       {renderSection(section)}
     </Screen>

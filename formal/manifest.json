@@ -742,7 +742,7 @@
       "coveredFiles": [
         {
           "path": "infra/alchemy/src/release/migrations.ts",
-          "sha256": "8d8f50b84e186497d47befcbcd65a7e8df6bafa0ea8be6bd103aff0b748c5e33"
+          "sha256": "6a90920a2d4ae03eb0303eeb8d03d1f5dda700793d83d0228484e8c8bf49669d"
         },
         {
           "path": "infra/alchemy/src/release/migration-contracts.ts",
@@ -750,7 +750,7 @@
         },
         {
           "path": "infra/alchemy/test/release.test.ts",
-          "sha256": "9772f1dd172cc6617853d99436e6635fc181170364dbd5d057bcc7fd3dcc59e4"
+          "sha256": "02ccef68b0116b510201adbff2dac0e3a926c165f656c8cc065b2d316ddec521"
         },
         {
           "path": "infra/alchemy/src/release/contraction.ts",

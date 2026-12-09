@@ -32,8 +32,11 @@ export const openWorkspaceAccount = ({
   tab,
 }: {
   readonly ws: WorkspaceSlug;
-  readonly tab: AccountTab;
-}): void => router.push({ pathname: "/w/[ws]/account", params: { ws, tab } });
+  readonly tab?: AccountTab;
+}): void =>
+  tab === undefined
+    ? router.push({ pathname: "/w/[ws]/account", params: { ws } })
+    : router.push({ pathname: "/w/[ws]/account/[tab]", params: { ws, tab } });
 
 /** Expo Router search params can be arrays; ui-port wants the first value. */
 export const param = (value: string | ReadonlyArray<string> | undefined): string | undefined =>

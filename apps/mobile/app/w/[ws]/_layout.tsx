@@ -31,7 +31,7 @@ import { RemoteView } from "../../../src/ui/remote-view";
 import { Screen } from "../../../src/ui/screen";
 import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
-import { TabBarClearance } from "../../../src/ui/tab-bar-clearance";
+import { NO_TAB_BAR, TabBarClearance } from "../../../src/ui/tab-bar-clearance";
 import { lastWorkspace } from "../../../src/workspace/last-workspace";
 import { WorkspaceProvider } from "../../../src/workspace/workspace-provider";
 
@@ -90,7 +90,9 @@ export function WorkspaceTabs() {
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
       {isWide && <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} />}
-      <TabBarClearance.Provider value={docked ? geometry.clearance : 0}>
+      <TabBarClearance.Provider
+        value={docked ? { dockTop: geometry.top, content: geometry.clearance } : NO_TAB_BAR}
+      >
         <View className="min-w-0 flex-1">
           <Tabs
             backBehavior="history"

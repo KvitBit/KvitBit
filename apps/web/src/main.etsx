@@ -23,6 +23,15 @@ import {
   updateNotifications,
 } from "./app/notifications";
 import type { PageContext } from "./app/page";
+import { initialPalette } from "./app/palette/schema";
+import { paletteSubscriptions } from "./app/palette/subscription";
+import {
+  closePalette,
+  isPaletteMessage,
+  type PaletteMessage,
+  type PaletteReturn,
+  updatePalette,
+} from "./app/palette/update";
 import { type Prefs, persistPrefs } from "./app/prefs";
 import { Flags, Message, Model, type Toast } from "./app/root";
 import {
@@ -50,12 +59,9 @@ import {
 } from "./app/sync";
 import { browserDates } from "./app/utc-date";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
-import { matchesShortcut } from "./ui/sdk";
 
 import type { BrowserTools } from "./webmcp/context";
 import { webMcpSubscriptions } from "./webmcp/subscription";
-
-const macIphoneIpadPattern = /Mac|iPhone|iPad|iPod/i;
 
 export { Flags, Message, Model } from "./app/root";
 
@@ -104,7 +110,7 @@ export class Navigate extends Command.Service<Navigate>()("@kvitbit/web/Navigate
 const navigate = (path: string, replace = false) =>
   Command.asNoop(Navigate.make({ path, replace }));
 
-type ShellMessage = Exclude<Message, NotificationMessage | SyncMessage>;
+type ShellMessage = Exclude<Message, NotificationMessage | SyncMessage | PaletteMessage>;
 type ShellCommand = Command.Command<Message | Component.Noop, RunApi | RunShell | Navigate>;
 interface UpdateReturn {
   readonly model: Model;
@@ -294,6 +300,8 @@ const initRoute = (flags: Flags): UpdateReturn => {
       nextToastId: 1,
       notifications: initialNotifications,
       sync: initialSync,
+      palette: initialPalette,
+      pageRefresh: 0,
     },
     flags.path,
   );
@@ -356,10 +364,6 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
       return { model: { ...model, switcherOpen: !model.switcherOpen } };
     case "ClosedSwitcher":
       return { model: { ...model, switcherOpen: false } };
-    case "PressedSwitcherShortcut":
-      return "ws" in model.route
-        ? { model: { ...model, switcherOpen: !model.switcherOpen } }
-        : { model };
     case "ClickedSignOut":
       return startSignOut(model);
     case "CompletedSignOut":
@@ -369,30 +373,42 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
   }
 };
 
-const updateImpl = (model: Model, message: Message): UpdateReturn => {
+/** Applies the palette's follow-up shell messages (toast, navigation, sign-out) in order. */
+const fromPalette = (result: PaletteReturn): UpdateReturn =>
+  Arr.reduce(
+    result.follow ?? [],
+    { model: result.model, commands: result.commands ?? [] },
+    (done: UpdateReturn, message: Message): UpdateReturn => {
+      const next = updateImpl(done.model, message);
+      return { model: next.model, commands: [...(done.commands ?? []), ...(next.commands ?? [])] };
+    },
+  );
+
+function dispatch(model: Model, message: Message): UpdateReturn {
+  if (isPaletteMessage(message)) return fromPalette(updatePalette(model, message));
   if (isNotificationMessage(message)) return fromNotifications(updateNotifications(model, message));
   return isSyncMessage(message) ? updateSync(model, message) : updateShell(model, message);
+}
+
+/** The open palette holds the session's records, so a session that ends closes it. */
+const closeOnSessionEnd = (before: Model, next: UpdateReturn): UpdateReturn => {
+  const ended =
+    before.session._tag === "SignedIn" &&
+    next.model.session._tag !== "SignedIn" &&
+    next.model.palette.open;
+  if (!ended) return next;
+  const closed = closePalette(next.model);
+  return { model: closed.model, commands: [...(next.commands ?? []), ...(closed.commands ?? [])] };
 };
+
+function updateImpl(model: Model, message: Message): UpdateReturn {
+  return closeOnSessionEnd(model, dispatch(model, message));
+}
 
 export const update: {
   (message: Message): (model: Model) => UpdateReturn;
   (model: Model, message: Message): UpdateReturn;
 } = Fn.dual(2, updateImpl);
-const isApplePlatform = (): boolean =>
-  globalThis.navigator !== undefined &&
-  macIphoneIpadPattern.test(navigator.platform || navigator.userAgent);
-
-const shortcut = Subscription.make(
-  "workspace-switcher",
-  Stream.suspend(() =>
-    Stream.fromEventListener<KeyboardEvent>(globalThis, "keydown").pipe(
-      Stream.filter((event) => !event.repeat && matchesShortcut(event, "mod+k", isApplePlatform())),
-      Stream.tap((event) => Effect.sync(() => event.preventDefault())),
-      Stream.map(() => Message.PressedSwitcherShortcut()),
-    ),
-  ),
-);
-
 const changedDate = Subscription.make(
   "utc-date",
   browserDates.pipe(Stream.map((today) => Message.ChangedDate({ today }))),
@@ -425,7 +441,7 @@ export const makeApp = (browserTools?: BrowserTools) => {
         ),
         (route) => Message.ChangedUrl({ path: BrowserRoutes.print(route) }),
       ),
-      shortcut,
+      ...paletteSubscriptions(model),
       changedDate,
       ...feedbackSubscription(model),
       ...notificationsSubscription(model),

@@ -297,6 +297,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedNewPasskeyName: { value: Schema.String },
   ClickedAddPasskey: {},
   AddedPasskey: {},
+  CancelledAddPasskey: {},
   FailedAddPasskey: { failure: Failure },
   ClickedStartRenamePasskey: { id: Schema.String, currentName: Schema.String },
   ChangedRenamePasskey: { value: Schema.String },
@@ -619,6 +620,7 @@ const cmdAddPasskey = (name: string) =>
                 },
               }),
       ),
+      Effect.catchTag("PasskeyCancelled", () => Effect.succeed(Message.CancelledAddPasskey())),
       Effect.catch((e) =>
         Effect.succeed<Message>(Message.FailedAddPasskey({ failure: failureFromUnknown(e) })),
       ),
@@ -1461,6 +1463,10 @@ const passkeyHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
         outMessage: Intent_.toast(t.t("account.security.passkeyAdded")),
       };
     },
+    // Flow 1.5: a dismissed prompt is not an error; the form stays as the user left it.
+    CancelledAddPasskey: () => ({
+      model: { ...model, security: { ...model.security, addingPasskey: false } },
+    }),
     FailedAddPasskey: ({ failure }) => ({
       model: {
         ...model,

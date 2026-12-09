@@ -1,12 +1,15 @@
 import * as Arr from "effect/Array";
 import { Check, Search, X } from "lucide-react-native";
-import { type ReactNode, useState } from "react";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import type { EdgeInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-provider";
 import { IconButton } from "./button";
 import type { Choice } from "./controls";
 import { Icon, type IconComponent } from "./icon";
+import { useKeyboardFocus, useKeyboardInset, withKeyboardBottomPadding } from "./keyboard";
+import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
+import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "./safe-area";
 import { cn, cva, fieldBoxVariants } from "./styles";
 import { Text, textStyle } from "./text";
 
@@ -22,8 +25,11 @@ export function SearchField(props: {
 }) {
   const theme = useTheme();
   const [focused, setFocused] = useState<boolean>(false);
+  const containerRef = useRef<ComponentRef<typeof View>>(null);
+  const keyboardFocus = useKeyboardFocus(containerRef);
   return (
     <View
+      ref={containerRef}
       className={cn(
         fieldBoxVariants({ state: focused === true ? "focused" : "idle" }),
         "min-h-12 pl-3",
@@ -38,8 +44,14 @@ export function SearchField(props: {
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
         placeholderTextColor={theme.colors.onSurfaceVariant}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          setFocused(true);
+          keyboardFocus.onFocus();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          keyboardFocus.onBlur();
+        }}
         returnKeyType="search"
         autoCorrect={false}
         className="min-w-0 flex-1 px-2 py-2 text-on-surface"
@@ -122,6 +134,15 @@ export function FilterChip(props: {
   );
 }
 
+/**
+ * A bottom sheet runs to the bottom edge and pads that inset inside itself; a dialog keeps 16dp
+ * inside every inset. Side insets narrow the backdrop, so a centred max-width sheet gets no extra.
+ */
+const backdropPadding = (insets: EdgeInsets, bottom: boolean) =>
+  bottom
+    ? insetPadding({ insets, base: 0, edges: ["top", "left", "right"] })
+    : insetPadding({ insets, base: 16 });
+
 /** Modal filter surface: a bottom sheet on phones, a centred dialog for wide pickers. */
 export function FilterSheet(props: {
   readonly visible: boolean;
@@ -135,19 +156,34 @@ export function FilterSheet(props: {
   readonly testID?: string;
 }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useWindowInsets();
+  const keyboardInset = useKeyboardInset();
   const bottom = props.placement !== "center";
   const radius = theme.shape.panel + 12;
+  const bottomBackdrop = backdropPadding(insets, true);
+  const backdropPad = bottom
+    ? keyboardInset > 0
+      ? { ...bottomBackdrop, paddingBottom: keyboardInset }
+      : bottomBackdrop
+    : withKeyboardBottomPadding({
+        padding: backdropPadding(insets, false),
+        keyboardInset,
+        base: 16,
+      });
   return (
     <Modal
       transparent
       visible={props.visible}
       animationType={bottom ? "slide" : "fade"}
       onRequestClose={props.onClose}
+      {...FULL_WINDOW_MODAL}
     >
       <View
-        className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center p-4")}
-        style={{ backgroundColor: `${theme.colors.scrim}66` }}
+        className={cn("flex-1", bottom ? "justify-end" : "items-center justify-center")}
+        style={{
+          backgroundColor: `${theme.colors.scrim}66`,
+          ...backdropPad,
+        }}
       >
         <Pressable
           accessible={false}
@@ -166,7 +202,7 @@ export function FilterSheet(props: {
               ? {
                   borderTopLeftRadius: radius,
                   borderTopRightRadius: radius,
-                  paddingBottom: insets.bottom + 8,
+                  paddingBottom: (keyboardInset > 0 ? 0 : insets.bottom) + 8,
                 }
               : { borderRadius: radius }
           }
@@ -183,12 +219,13 @@ export function FilterSheet(props: {
             {props.headerAction}
             <IconButton icon={X} label={props.closeLabel} onPress={props.onClose} />
           </View>
-          <ScrollView
+          <KeyboardAwareScrollView
+            keyboardInset={keyboardInset}
             keyboardShouldPersistTaps="handled"
             contentContainerClassName="gap-4 px-6 pb-4"
           >
             {props.children}
-          </ScrollView>
+          </KeyboardAwareScrollView>
           {props.footer !== undefined && (
             <View className="border-outline-variant border-t px-6 pt-3 pb-4">{props.footer}</View>
           )}
