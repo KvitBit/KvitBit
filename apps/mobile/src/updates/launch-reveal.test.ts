@@ -81,6 +81,15 @@ describe("launch reveal state machine", () => {
     expect(run([gate("checking", "web"), gate("ready", "web")])).toEqual({ kind: "done" });
   });
 
+  test("OTA-reloaded launches skip the splash reveal after restoring", () => {
+    expect(
+      run([
+        { kind: "gate", gate: "restoring", platform: "android", restarted: true },
+        { kind: "gate", gate: "ready", platform: "android", restarted: true },
+      ]),
+    ).toEqual({ kind: "done" });
+  });
+
   test("gates are idempotent and stray events are ignored", () => {
     for (const state of [
       initialLaunchReveal,

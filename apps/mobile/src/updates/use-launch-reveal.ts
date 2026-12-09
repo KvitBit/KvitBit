@@ -1,3 +1,4 @@
+import * as Updates from "expo-updates";
 import { useCallback, useReducer } from "react";
 import { Platform } from "react-native";
 import {
@@ -24,7 +25,13 @@ export interface LaunchRevealState {
  */
 export function useLaunchReveal(gate: LaunchGate): LaunchRevealState {
   const [stored, dispatch] = useReducer(reduce, initialLaunchReveal);
-  const event = { kind: "gate", gate, platform: Platform.OS } as const;
+  const { restartCount } = Updates.useUpdates();
+  const event = {
+    kind: "gate",
+    gate,
+    platform: Platform.OS,
+    restarted: restartCount > 0,
+  } as const;
   const reveal = nextLaunchReveal({ state: stored, event });
   if (reveal !== stored && reveal.kind !== stored.kind) dispatch(event);
   const settled = useCallback(() => dispatch({ kind: "settled" }), []);

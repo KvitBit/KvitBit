@@ -19,26 +19,38 @@ export type LaunchReveal =
   | { readonly kind: "done" };
 
 export type LaunchRevealEvent =
-  | { readonly kind: "gate"; readonly gate: LaunchGate; readonly platform: string }
+  | {
+      readonly kind: "gate";
+      readonly gate: LaunchGate;
+      readonly platform: string;
+      readonly restarted?: boolean;
+    }
   | { readonly kind: "settled" }
   | { readonly kind: "revealed" };
 
 export const initialLaunchReveal: LaunchReveal = { kind: "pending" };
 
-const onReady = (state: LaunchReveal, platform: string): LaunchReveal => {
+const onReady = (state: LaunchReveal, platform: string, restarted: boolean): LaunchReveal => {
   if (state.kind === "updating") return { kind: "settling" };
-  // Web has no native splash screen to reveal from.
+  // Web and OTA-reloaded launches have no native splash screen to reveal from.
   if (state.kind === "pending") {
-    return platform === "web" ? { kind: "done" } : { kind: "revealing", entry: "splash" };
+    return platform === "web" || restarted
+      ? { kind: "done" }
+      : { kind: "revealing", entry: "splash" };
   }
   return state;
 };
 
 /** Applying the same gate twice is a no-op, so the navigator can apply it during render. */
-const onGate = (state: LaunchReveal, gate: LaunchGate, platform: string): LaunchReveal => {
+const onGate = (
+  state: LaunchReveal,
+  gate: LaunchGate,
+  platform: string,
+  restarted: boolean,
+): LaunchReveal => {
   if (gate === "required") return state.kind === "done" ? state : { kind: "done" };
   if (gate === "updating") return state.kind === "updating" ? state : { kind: "updating" };
-  if (gate === "ready") return onReady(state, platform);
+  if (gate === "ready") return onReady(state, platform, restarted);
   return state;
 };
 
@@ -49,7 +61,9 @@ export const nextLaunchReveal = ({
   readonly state: LaunchReveal;
   readonly event: LaunchRevealEvent;
 }): LaunchReveal => {
-  if (event.kind === "gate") return onGate(state, event.gate, event.platform);
+  if (event.kind === "gate") {
+    return onGate(state, event.gate, event.platform, event.restarted ?? false);
+  }
   if (event.kind === "settled") {
     return state.kind === "settling" ? { kind: "revealing", entry: "updating" } : state;
   }
