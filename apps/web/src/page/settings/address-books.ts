@@ -191,7 +191,11 @@ const replaceBooks = (
         books === undefined
           ? model.addressBooks
           : { _tag: "Loaded", seq: Remote.seqOf(model.addressBooks) + 1, data: update(books) },
-      addressBookEditor: { ...initialAddressBookEditor, detail: model.addressBookEditor.detail },
+      addressBookEditor: {
+        ...initialAddressBookEditor,
+        detail: model.addressBookEditor.detail,
+        autosave: Autosave.reloaded(model.addressBookEditor.autosave),
+      },
     },
   };
 };

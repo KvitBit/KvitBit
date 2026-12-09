@@ -1138,10 +1138,13 @@ const settleReadFailure = (
     remote._tag === "Refreshing" && remote.seq === seq
       ? { ...model.refreshFailures, [key]: failure }
       : model.refreshFailures;
+  const isCurrent =
+    (remote._tag === "Loading" || remote._tag === "Refreshing") && remote.seq === seq;
   const clearReloading =
-    key === "branding"
+    isCurrent &&
+    (key === "branding"
       ? model.autosaveReloading === "brandingForm"
-      : model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm";
+      : model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm");
   const autosaveReloading = clearReloading ? null : model.autosaveReloading;
   return key === "workspace"
     ? {

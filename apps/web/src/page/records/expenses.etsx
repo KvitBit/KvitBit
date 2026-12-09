@@ -549,6 +549,7 @@ export const Model = Schema.Struct({
   confirmRemovePaymentId: Schema.NullOr(Schema.String),
   removePaymentReason: Schema.String,
   removingPayment: Schema.Boolean,
+  autosaveFloor: Schema.Int,
 });
 export type Model = typeof Model.Type;
 
@@ -1086,7 +1087,7 @@ const scheduleExpenseEdit = (
   };
 };
 
-const emptyEditor = (): ExpenseEditorDraft => {
+const emptyEditor = (autosaveFloor = 0): ExpenseEditorDraft => {
   const today = todayIso();
   return {
     id: null,
@@ -1119,7 +1120,7 @@ const emptyEditor = (): ExpenseEditorDraft => {
     idempotencyKey: newIdempotencyKey("exp"),
     saving: false,
     error: null,
-    autosave: Autosave.init(),
+    autosave: { ...Autosave.init(), seq: autosaveFloor },
   };
 };
 
@@ -1136,7 +1137,7 @@ const expenseFxDraft = (fx: ExpenseViewRecord["fx"]) => ({
   fxFixingDate: fx?.fixingDate ?? null,
 });
 
-const editorFromExpense = (e: ExpenseViewRecord): ExpenseEditorDraft => {
+const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEditorDraft => {
   const deduction = e.deductibility;
   const dedMode = deduction === "full" || deduction === "none" ? deduction : "partial";
   const dedPct =
@@ -1175,7 +1176,7 @@ const editorFromExpense = (e: ExpenseViewRecord): ExpenseEditorDraft => {
     idempotencyKey: newIdempotencyKey("exp"),
     saving: false,
     error: null,
-    autosave: Autosave.init(),
+    autosave: { ...Autosave.init(), seq: autosaveFloor },
   };
 };
 
@@ -1203,6 +1204,7 @@ export const init: {
     confirmRemovePaymentId: null,
     removePaymentReason: "",
     removingPayment: false,
+    autosaveFloor: 0,
   };
 
   if (route._tag === "Expenses") {
@@ -1434,7 +1436,7 @@ const expenseDetailHandlers = (
         model: {
           ...model,
           detail: nextDetail,
-          editor: shouldEdit ? editorFromExpense(expense) : model.editor,
+          editor: shouldEdit ? editorFromExpense(expense, model.autosaveFloor) : model.editor,
           selectedAttachmentId: firstAtt,
         },
       };
@@ -2279,16 +2281,18 @@ const handleChangedExpenseRoute = (
     return { model: { ...model, route: nextRoute } };
   }
   const next = init(nextRoute, ctx);
-  if (model.editor !== null && next.model.editor !== null) {
-    return {
-      ...next,
-      model: {
-        ...next.model,
-        editor: { ...next.model.editor, autosave: Autosave.reloaded(model.editor.autosave) },
-      },
-    };
-  }
-  return next;
+  const floor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
+  return {
+    ...next,
+    model: {
+      ...next.model,
+      autosaveFloor: floor,
+      editor:
+        next.model.editor === null
+          ? null
+          : { ...next.model.editor, autosave: { ...next.model.editor.autosave, seq: floor } },
+    },
+  };
 };
 
 export const update: {
