@@ -8,6 +8,7 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Str from "effect/String";
 
 import { OutboxReducer } from "../outbox";
 import type { ScopeStorage, StorageError } from "../ports";
@@ -64,11 +65,11 @@ const RESUMED_KEY = "kvitbit.session-resumed";
 
 const parseResumed = (stored: Option.Option<string>): { userId: string; epoch: number } | null => {
   if (Option.isNone(stored)) return null;
-  const sep = stored.value.lastIndexOf(":");
-  if (sep <= 0) return null;
-  const epoch = Number(stored.value.slice(sep + 1));
+  const sep = Str.lastIndexOf(":")(stored.value);
+  if (Option.isNone(sep) || sep.value <= 0) return null;
+  const epoch = Number(Str.slice(sep.value + 1)(stored.value));
   return Number.isSafeInteger(epoch) && epoch > 0
-    ? { userId: stored.value.slice(0, sep), epoch }
+    ? { userId: Str.slice(0, sep.value)(stored.value), epoch }
     : null;
 };
 
@@ -121,7 +122,7 @@ const isLiveForUser = (
 
 /** This tab crossed a session boundary now: notices posted before it are stale here. */
 const markBoundary = (engine: Engine) =>
-  Effect.flatMap(nextEpoch(engine), (epoch) => Effect.as(Ref.set(engine.sessionAt, epoch), epoch));
+  Effect.tap(nextEpoch(engine), (epoch) => Ref.set(engine.sessionAt, epoch));
 
 /**
  * Runs `use` on `scope`'s storage holding its admission lock, and only while the origin still

@@ -747,12 +747,12 @@ const reissueSessionCookie = (
   return authPromise(() => setSessionCookie(ctx, fresh, dontRemember));
 };
 
-const hasDontRememberCookie = (ctx: EndpointContext): boolean => {
+const hasDontRememberCookie = (ctx: EndpointContext, queued: Headers | undefined): boolean => {
   const name = ctx.context.authCookies.dontRememberToken.name;
   const reqCookie = ctx.request?.headers.get("cookie") ?? "";
-  if (reqCookie.includes(`${name}=`)) return true;
-  const queued = ctx.context.responseHeaders?.getSetCookie() ?? [];
-  return Arr.some(queued, (entry) => Str.startsWith(`${name}=`)(entry));
+  if (Str.includes(`${name}=`)(reqCookie)) return true;
+  const entries = queued?.getSetCookie() ?? [];
+  return Arr.some(entries, (entry) => Str.startsWith(`${name}=`)(entry));
 };
 
 const sharedSession = (ctx: EndpointContext) =>
@@ -841,7 +841,7 @@ const sharedDeviceHook = (requests: SharedDeviceRequests): AfterHook => ({
         if (fresh !== null) {
           if (fresh.session["sharedDevice"] === true) {
             yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, true);
-          } else if (hasDontRememberCookie(ctx)) {
+          } else if (hasDontRememberCookie(ctx, ctx.context.responseHeaders)) {
             yield* reissueSessionCookie(ctx, fresh, ctx.context.responseHeaders, false);
           }
         }
