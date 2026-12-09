@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import type { StackRouter } from "expo-router";
 
@@ -12,10 +13,10 @@ const navigateTargetName = (action: {
 }): string | undefined => {
   if (action.type !== "NAVIGATE") return undefined;
   const payload = action.payload;
-  if (!(Predicate.isObject(payload) && "name" in payload && Predicate.isString(payload.name))) {
+  if (!(Predicate.isObject(payload) && "name" in payload && Predicate.isString(payload["name"]))) {
     return undefined;
   }
-  return payload.name;
+  return payload["name"];
 };
 
 /**
@@ -69,9 +70,10 @@ export const createTabRootStackRouterOverride =
 
       if (options?.singularRouteName !== targetName) return result;
 
-      const keptBefore = nextState.routes
-        .slice(0, nextIndex)
-        .filter((route) => route.name !== targetName);
+      const keptBefore = Arr.filter(
+        nextState.routes.slice(0, nextIndex),
+        (route) => route.name !== targetName,
+      );
       if (keptBefore.length === nextIndex) return result;
 
       return {

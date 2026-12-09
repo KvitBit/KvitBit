@@ -13,6 +13,10 @@ const routers: {
   readonly TabRouter: typeof TabRouter;
 } = await import("expo-router/build/react-navigation/routers/index.js");
 
+const expoStack: {
+  readonly StackRouter: typeof StackRouter;
+} = await import("expo-router/build/layouts/stack-router.js");
+
 type StackRouterInstance = ReturnType<typeof StackRouter>;
 type TabRouterInstance = ReturnType<typeof TabRouter>;
 type StackState = Parameters<StackRouterInstance["getStateForAction"]>[0];
@@ -342,41 +346,8 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
 
   test("accountTabRootStackRouterOverride replaces [tab] on NAVIGATE without breaking wide-screen Back or index reset", () => {
     const accountRoutes = ["index", "[tab]"] as const;
-    const baseRouter = routers.StackRouter({});
-    // Simulate expo-router's StackRouter creating a new [tab] route when params change.
-    const expoStackLike = {
-      getStateForAction: (
-        state: StackState,
-        action: Parameters<StackRouterInstance["getStateForAction"]>[1],
-        options: Parameters<StackRouterInstance["getStateForAction"]>[2],
-      ) => {
-        if (
-          action.type === "NAVIGATE" &&
-          Predicate.isObject(action.payload) &&
-          "name" in action.payload &&
-          action.payload.name === "[tab]"
-        ) {
-          const params =
-            "params" in action.payload && Predicate.isObject(action.payload.params)
-              ? action.payload.params
-              : undefined;
-          const nextRoute = {
-            key: `[tab]-${String(params?.tab ?? "")}`,
-            name: "[tab]",
-            params,
-          };
-          return {
-            state: {
-              ...state,
-              index: state.routes.length,
-              routes: [...state.routes, nextRoute],
-            },
-          };
-        }
-        return baseRouter.getStateForAction(state, action, options);
-      },
-    };
-    const accountRouter = accountTabRootStackRouterOverride(expoStackLike);
+    const baseRouter = expoStack.StackRouter({ initialRouteName: "index" });
+    const accountRouter = accountTabRootStackRouterOverride(baseRouter);
     const opts = routerOptions(accountRoutes);
 
     // Narrow-screen: mounted at [[tab]{security}], NAVIGATE to [tab]{profile} -> [[tab]{profile}] (index: 0)
@@ -385,6 +356,7 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
       type: "stack",
       key: "stack-account",
       index: 0,
+      routeKeySeq: 0,
       routeNames: [...accountRoutes],
       routes: [{ key: "[tab]-security", name: "[tab]", params: { ws: "acme", tab: "security" } }],
     };
@@ -396,11 +368,15 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
     expect(Predicate.isObject(narrowNext)).toBe(true);
     if (!Predicate.isObject(narrowNext)) return;
     expect(narrowNext.state.index).toBe(0);
-    expect(narrowNext.state.routes.map((r) => [r.name, r.params])).toEqual([
+    expect(Arr.map(narrowNext.state.routes, (r) => [r.name, r.params])).toEqual([
       ["[tab]", { ws: "acme", tab: "profile" }],
     ]);
     // GO_BACK from [[tab]{profile}] bubbles (returns null / non-object)
-    expect(Predicate.isObject(baseRouter.getStateForAction(narrowNext.state, { type: "GO_BACK" }, opts))).toBe(false);
+    expect(
+      Predicate.isObject(
+        accountRouter.getStateForAction(narrowNext.state, { type: "GO_BACK" }, opts),
+      ),
+    ).toBe(false);
 
     // Wide-screen: [index, [tab]{security}] + NAVIGATE [tab]{profile} -> [index, [tab]{profile}] (index: 1)
     const wideState: StackState = {
@@ -408,6 +384,7 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
       type: "stack",
       key: "stack-account",
       index: 1,
+      routeKeySeq: 0,
       routeNames: [...accountRoutes],
       routes: [
         { key: "index-1", name: "index", params: { ws: "acme" } },
@@ -422,14 +399,14 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
     expect(Predicate.isObject(wideNext)).toBe(true);
     if (!Predicate.isObject(wideNext)) return;
     expect(wideNext.state.index).toBe(1);
-    expect(wideNext.state.routes.map((r) => r.name)).toEqual(["index", "[tab]"]);
+    expect(Arr.map(wideNext.state.routes, (r) => r.name)).toEqual(["index", "[tab]"]);
 
     // Wide-screen Back pops back to [index]
-    const wideBack = baseRouter.getStateForAction(wideNext.state, { type: "GO_BACK" }, opts);
+    const wideBack = accountRouter.getStateForAction(wideNext.state, { type: "GO_BACK" }, opts);
     expect(Predicate.isObject(wideBack)).toBe(true);
     if (!Predicate.isObject(wideBack)) return;
     expect(wideBack.state.index).toBe(0);
-    expect(wideBack.state.routes.map((r) => r.name)).toEqual(["index"]);
+    expect(Arr.map(wideBack.state.routes, (r) => r.name)).toEqual(["index"]);
 
     // NAVIGATE index from [index, [tab]{profile}] collapses to [index] (index: 0)
     const resetToIndex = accountRouter.getStateForAction(
@@ -440,6 +417,6 @@ describe("tabRootStackRouterOverride (real expo-router reducers)", () => {
     expect(Predicate.isObject(resetToIndex)).toBe(true);
     if (!Predicate.isObject(resetToIndex)) return;
     expect(resetToIndex.state.index).toBe(0);
-    expect(resetToIndex.state.routes.map((r) => r.name)).toEqual(["index"]);
+    expect(Arr.map(resetToIndex.state.routes, (r) => r.name)).toEqual(["index"]);
   });
 });
