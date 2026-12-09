@@ -205,3 +205,9 @@ test("the standard trade-register line localizes from and to every Locale", () =
   }
   expect(localizeRegisterEntry("Spisová značka C 1234", "vi")).toBe("Spisová značka C 1234");
 });
+
+test("formatEmailDate zero-pads unpadded single-digit day and month for pl, uk, and vi", () => {
+  expect(formatEmailDate("pl")("2026-5-7")).toBe("07.05.2026");
+  expect(formatEmailDate("uk")("2026-5-7")).toBe("07.05.2026");
+  expect(formatEmailDate("vi")("2026-5-7")).toBe("07/05/2026");
+});
