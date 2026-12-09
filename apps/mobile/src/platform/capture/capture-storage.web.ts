@@ -8,7 +8,11 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
-import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
+import {
+  isCaptureEphemeral,
+  recordCaptureActivity,
+  registerCapturePurgeHook,
+} from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
 const DB_NAME = "kvitbit-expense-capture";
@@ -109,43 +113,44 @@ registerCapturePurgeHook({
   purgeOtherUsers: purgeOtherUserJobs,
 });
 
-export const captureStorage: CaptureStorage = {
-  load: (scope) =>
-    runMobileEffect(
-      inStore<unknown>("readonly", (store) => store.get(scope)).pipe(
-        Effect.flatMap((value) => {
-          if (value === undefined || value === null) return Effect.succeed(null);
-          return isStoredQueue(value)
-            ? Effect.succeed(value)
-            : Effect.fail(
-                PlatformOperationFailed.make({ cause: "Invalid receipt queue in storage" }),
-              );
+const loadJob = (scope: string) =>
+  inStore<unknown>("readonly", (store) => store.get(scope)).pipe(
+    Effect.flatMap((value) => {
+      if (value === undefined || value === null) return Effect.succeed(null);
+      return isStoredQueue(value)
+        ? Effect.succeed(value)
+        : Effect.fail(PlatformOperationFailed.make({ cause: "Invalid receipt queue in storage" }));
+    }),
+  );
+
+const saveJob = (scope: string, value: string, previous: string) =>
+  isCaptureEphemeral()
+    ? Effect.fail(
+        PlatformOperationFailed.make({
+          cause: "Capture persistence disabled in shared-device mode",
         }),
-      ),
-    ),
-  save: (scope, value, previous) =>
-    runMobileEffect(
-      isCaptureEphemeral()
-        ? Effect.fail(
-            PlatformOperationFailed.make({
-              cause: "Capture persistence disabled in shared-device mode",
-            }),
-          )
-        : inStore<unknown>("readwrite", (store) => {
-            const latest = store.get(scope);
-            latest.onsuccess = () => {
-              if ((latest.result ?? "[]") === previous) store.put(value, scope);
-              else store.transaction.abort();
-            };
-            return latest;
-          }).pipe(Effect.asVoid),
-    ),
-  lock: (scope, work) =>
-    runMobileEffect(
-      navigator.locks === undefined
-        ? Effect.fail(PlatformOperationFailed.make({ cause: "Web Locks unavailable" }))
-        : fromMobilePromise(() =>
-            navigator.locks.request(`kvitbit-expense-capture:${scope}`, work),
-          ).pipe(Effect.mapError((error) => PlatformOperationFailed.make({ cause: error.cause }))),
-    ),
+      )
+    : inStore<unknown>("readwrite", (store) => {
+        const latest = store.get(scope);
+        latest.onsuccess = () => {
+          if ((latest.result ?? "[]") === previous) store.put(value, scope);
+          else store.transaction.abort();
+        };
+        return latest;
+      }).pipe(
+        Effect.andThen(fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore)),
+        Effect.asVoid,
+      );
+
+const acquireJobLock = <A>(scope: string, work: () => Promise<A>) =>
+  navigator.locks === undefined
+    ? Effect.fail(PlatformOperationFailed.make({ cause: "Web Locks unavailable" }))
+    : fromMobilePromise(() =>
+        navigator.locks.request(`kvitbit-expense-capture:${scope}`, work),
+      ).pipe(Effect.mapError((error) => PlatformOperationFailed.make({ cause: error.cause })));
+
+export const captureStorage: CaptureStorage = {
+  load: (scope) => runMobileEffect(loadJob(scope)),
+  save: (scope, value, previous) => runMobileEffect(saveJob(scope, value, previous)),
+  lock: (scope, work) => runMobileEffect(acquireJobLock(scope, work)),
 };

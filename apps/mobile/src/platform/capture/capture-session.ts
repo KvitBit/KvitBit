@@ -1,10 +1,12 @@
 /**
  * Session lifecycle bridge for the expense-capture queue (ADR-0014).
  * Keeps capture jobs and receipt blobs aligned with LocalSession:
- * - ephemeral (shared-device) sessions write nothing to persistent storage;
+ * - ephemeral (shared-device) sessions write nothing to persistent storage and preserve any
+ *   earlier normal-session retention stamp;
  * - signing in as a different user retires other users' capture queues;
  * - signing out wipes the user's capture queue and blobs;
- * - lost sessions persist `lostAt` once and sweep expired captures after 72 h.
+ * - lost sessions persist `lostAt` once and sweep expired captures at
+ *   `max(newestCaptureAt + 168 h, lostAt + 72 h)` with future-clock clamping.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clock from "effect/Clock";
@@ -14,8 +16,10 @@ import * as Schema from "effect/Schema";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 
 const LOST_AT_KEY = "kvitbit.capture-lost-at";
-const RETENTION_MS = 72 * 60 * 60 * 1000;
-const decodeLostAt = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Finite));
+const NEWEST_AT_KEY = "kvitbit.capture-newest-at";
+const LOST_RETENTION_MS = 72 * 60 * 60 * 1000;
+const NEWEST_RETENTION_MS = 168 * 60 * 60 * 1000;
+const decodeStamp = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Finite));
 
 export interface CapturePurgeHook {
   readonly purgeAll: () => Promise<void>;
@@ -40,6 +44,9 @@ export const captureSessionLostAt = (): number | null => sessionLostAt;
 
 export const activeCaptureUserId = (): string | null => activeUserId;
 
+export const recordCaptureActivity = (now?: number): Promise<void> =>
+  runMobileEffect(recordActivityEffect(now));
+
 export const sweepCaptureRetention = (now?: number): Promise<boolean> =>
   runMobileEffect(sweepRetentionEffect(now));
 
@@ -54,17 +61,17 @@ export const onCaptureSessionSignOut = (): Promise<void> => runMobileEffect(sign
 export const onCaptureSessionLost = (now?: number): Promise<void> =>
   runMobileEffect(sessionLostEffect(now));
 
-const readPersistedLostAt = fromMobilePromise(() => AsyncStorage.getItem(LOST_AT_KEY)).pipe(
-  Effect.map((raw) => (raw === null ? Option.none<number>() : decodeLostAt(raw))),
-  Effect.orElseSucceed(() => Option.none<number>()),
-);
+const readStamp = (key: string) =>
+  fromMobilePromise(() => AsyncStorage.getItem(key)).pipe(
+    Effect.map((raw) => (raw === null ? Option.none<number>() : decodeStamp(raw))),
+    Effect.orElseSucceed(() => Option.none<number>()),
+  );
 
-const writePersistedLostAt = (stamp: number) =>
-  fromMobilePromise(() => AsyncStorage.setItem(LOST_AT_KEY, String(stamp))).pipe(Effect.ignore);
+const writeStamp = (key: string, stamp: number) =>
+  fromMobilePromise(() => AsyncStorage.setItem(key, String(stamp))).pipe(Effect.ignore);
 
-const clearPersistedLostAt = fromMobilePromise(() => AsyncStorage.removeItem(LOST_AT_KEY)).pipe(
-  Effect.ignore,
-);
+const clearStamp = (key: string) =>
+  fromMobilePromise(() => AsyncStorage.removeItem(key)).pipe(Effect.ignore);
 
 const runPurgeAll = Effect.gen(function* () {
   for (const hook of hooks) {
@@ -72,17 +79,37 @@ const runPurgeAll = Effect.gen(function* () {
   }
 });
 
+const clampPersistedStamp = Effect.fn("CaptureSession.clampStamp")(function* (
+  key: string,
+  current: number,
+) {
+  const stored = yield* readStamp(key);
+  if (Option.isNone(stored)) return Option.none<number>();
+  const clamped = Math.min(stored.value, current);
+  if (clamped !== stored.value) yield* writeStamp(key, clamped);
+  return Option.some(clamped);
+});
+
+const recordActivityEffect = Effect.fn("CaptureSession.recordActivity")(function* (now?: number) {
+  const current = now ?? (yield* Clock.currentTimeMillis);
+  yield* writeStamp(NEWEST_AT_KEY, current);
+});
+
 const sweepRetentionEffect = Effect.fn("CaptureSession.sweepRetention")(function* (now?: number) {
   const current = now ?? (yield* Clock.currentTimeMillis);
-  const persisted = yield* readPersistedLostAt;
-  if (Option.isNone(persisted)) return false;
-  const clamped = Math.min(persisted.value, current);
-  if (clamped !== persisted.value) yield* writePersistedLostAt(clamped);
-  sessionLostAt = clamped;
-  if (current < clamped + RETENTION_MS) return false;
+  const lostAt = yield* clampPersistedStamp(LOST_AT_KEY, current);
+  if (Option.isNone(lostAt)) return false;
+  sessionLostAt = lostAt.value;
+  const newestAt = yield* clampPersistedStamp(NEWEST_AT_KEY, current);
+  const lostDeadline = lostAt.value + LOST_RETENTION_MS;
+  const expiry = Option.isSome(newestAt)
+    ? Math.max(newestAt.value + NEWEST_RETENTION_MS, lostDeadline)
+    : lostDeadline;
+  if (current < expiry) return false;
   yield* runPurgeAll;
   sessionLostAt = null;
-  yield* clearPersistedLostAt;
+  yield* clearStamp(LOST_AT_KEY);
+  yield* clearStamp(NEWEST_AT_KEY);
   return true;
 });
 
@@ -93,8 +120,10 @@ const activateEffect = Effect.fn("CaptureSession.activate")(function* (input: {
 }) {
   yield* sweepRetentionEffect(input.now);
   ephemeralMode = input.ephemeral ?? false;
-  sessionLostAt = null;
-  yield* clearPersistedLostAt;
+  if (!ephemeralMode) {
+    sessionLostAt = null;
+    yield* clearStamp(LOST_AT_KEY);
+  }
   activeUserId = input.userId;
   for (const hook of hooks) {
     if (hook.purgeOtherUsers !== undefined) {
@@ -108,20 +137,18 @@ const signOutEffect = Effect.gen(function* () {
   activeUserId = null;
   ephemeralMode = false;
   sessionLostAt = null;
-  yield* clearPersistedLostAt;
+  yield* clearStamp(LOST_AT_KEY);
+  yield* clearStamp(NEWEST_AT_KEY);
   yield* runPurgeAll;
 });
 
 const sessionLostEffect = Effect.fn("CaptureSession.sessionLost")(function* (now?: number) {
   const current = now ?? (yield* Clock.currentTimeMillis);
-  const persisted = yield* readPersistedLostAt;
+  const persisted = yield* readStamp(LOST_AT_KEY);
   if (Option.isSome(persisted)) {
-    const clamped = Math.min(persisted.value, current);
-    sessionLostAt = clamped;
-    if (clamped !== persisted.value) yield* writePersistedLostAt(clamped);
     yield* sweepRetentionEffect(current);
     return;
   }
   sessionLostAt = current;
-  yield* writePersistedLostAt(current);
+  yield* writeStamp(LOST_AT_KEY, current);
 });

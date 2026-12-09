@@ -10,7 +10,11 @@ import {
   onCaptureSessionLost,
   onCaptureSessionSignOut,
 } from "../platform/capture/capture-session";
-import { SessionContext, type SignedOutReason } from "../session/session-context";
+import {
+  SessionContext,
+  type SessionState,
+  type SignedOutReason,
+} from "../session/session-context";
 import {
   credentialsFor,
   makeSessionApiRunner,
@@ -78,18 +82,7 @@ export function ApiProvider(props: {
   return <ApiContext.Provider value={runner}>{props.children}</ApiContext.Provider>;
 }
 
-function sessionDetails(
-  state:
-    | { readonly status: "restoring" }
-    | { readonly status: "signed-out"; readonly reason?: SignedOutReason }
-    | {
-        readonly status: "signed-in";
-        readonly user: { readonly id: string };
-        readonly sharedDevice?: boolean;
-      }
-    | undefined,
-  ephemeralOverride: boolean | undefined,
-) {
+function sessionDetails(state: SessionState | undefined, ephemeralOverride: boolean | undefined) {
   const userId = state?.status === "signed-in" ? state.user.id : null;
   const ephemeral =
     ephemeralOverride ?? (state?.status === "signed-in" && state.sharedDevice === true);

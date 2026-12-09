@@ -16,6 +16,9 @@ import { readSessionUser, readSharedDevice } from "./session-user";
 import { tokenStore } from "./token-store";
 
 function restoredSession(response: AuthResponse, token: string | null): SessionState {
+  if (!response.ok && response.status !== 401) {
+    return { status: "signed-out", reason: "offline" };
+  }
   const user = response.ok ? readSessionUser(response.body) : null;
   if (user === null) return { status: "signed-out", reason: "session-lost" };
   return {

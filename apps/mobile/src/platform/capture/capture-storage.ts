@@ -3,7 +3,11 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
-import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
+import {
+  isCaptureEphemeral,
+  recordCaptureActivity,
+  registerCapturePurgeHook,
+} from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
 const storage = fromMobilePromise(() => import("@react-native-async-storage/async-storage")).pipe(
@@ -54,6 +58,7 @@ const save = Effect.fn("CaptureStorage.save")(function* (
   if (latest !== previous)
     return yield* PlatformOperationFailed.make({ cause: "Receipt queue changed while saving" });
   yield* fromMobilePromise(() => store.setItem(key, value));
+  yield* fromMobilePromise(() => recordCaptureActivity()).pipe(Effect.ignore);
 });
 
 export const captureStorage: CaptureStorage = {

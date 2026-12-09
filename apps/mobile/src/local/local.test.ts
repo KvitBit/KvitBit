@@ -18,6 +18,7 @@ import {
   onCaptureSessionActivate,
   onCaptureSessionLost,
   onCaptureSessionSignOut,
+  recordCaptureActivity,
   registerCapturePurgeHook,
   sweepCaptureRetention,
 } from "../platform/capture/capture-session";
@@ -178,24 +179,47 @@ describe("mobile local adapters", () => {
       expect(isCaptureEphemeral()).toBe(true);
       expect(events).toEqual(["purgeOther:user-a"]);
 
-      await onCaptureSessionLost(1_000);
-      await onCaptureSessionLost(2_000);
-      expect(captureSessionLostAt()).toBe(1_000);
-      expect(await sweepCaptureRetention(2_000)).toBe(false);
-      expect(await sweepCaptureRetention(1_000 + 72 * 60 * 60 * 1000)).toBe(true);
+      await recordCaptureActivity(0);
+      await onCaptureSessionLost(1 * 60 * 60 * 1000);
+      // Ephemeral activation preserves the earlier normal-session lostAt stamp.
+      await onCaptureSessionActivate({
+        userId: "user-a",
+        ephemeral: true,
+        now: 2 * 60 * 60 * 1000,
+      });
+      expect(captureSessionLostAt()).toBe(1 * 60 * 60 * 1000);
+      // At 73h (< 168h from newest capture at t=0), capture is still retained.
+      expect(await sweepCaptureRetention(73 * 60 * 60 * 1000)).toBe(false);
+      // At 168h, capture expires and is purged.
+      expect(await sweepCaptureRetention(168 * 60 * 60 * 1000)).toBe(true);
       expect(captureSessionLostAt()).toBeNull();
-      expect(events).toEqual(["purgeOther:user-a", "purgeAll"]);
+      expect(events).toEqual(["purgeOther:user-a", "purgeOther:user-a", "purgeAll"]);
 
-      await onCaptureSessionActivate({ userId: "user-b", ephemeral: false, now: 3_000 });
+      await onCaptureSessionActivate({
+        userId: "user-b",
+        ephemeral: false,
+        now: 169 * 60 * 60 * 1000,
+      });
       expect(activeCaptureUserId()).toBe("user-b");
       expect(isCaptureEphemeral()).toBe(false);
       expect(captureSessionLostAt()).toBeNull();
-      expect(events).toEqual(["purgeOther:user-a", "purgeAll", "purgeOther:user-b"]);
+      expect(events).toEqual([
+        "purgeOther:user-a",
+        "purgeOther:user-a",
+        "purgeAll",
+        "purgeOther:user-b",
+      ]);
 
       await onCaptureSessionSignOut();
       expect(activeCaptureUserId()).toBeNull();
       expect(isCaptureEphemeral()).toBe(false);
-      expect(events).toEqual(["purgeOther:user-a", "purgeAll", "purgeOther:user-b", "purgeAll"]);
+      expect(events).toEqual([
+        "purgeOther:user-a",
+        "purgeOther:user-a",
+        "purgeAll",
+        "purgeOther:user-b",
+        "purgeAll",
+      ]);
     } finally {
       unregister();
     }
