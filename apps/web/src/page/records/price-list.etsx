@@ -528,10 +528,16 @@ const handlePriceListAutosaveConfirmed = (
     { _tag: "Confirmed" },
     priceListGate(withRev),
   );
-  if (withRev.closingAfterSave && step.directive._tag === "None") {
+  if (withRev.closingAfterSave && step.state.status._tag === "Saved") {
     return { model: { ...model, items: nextItems, editor: null } };
   }
-  return applyPriceListAutosaveStep({ ...model, items: nextItems }, withRev, wsId, step);
+  const nextClosing = withRev.closingAfterSave && step.state.status._tag === "Saving";
+  return applyPriceListAutosaveStep(
+    { ...model, items: nextItems },
+    { ...withRev, closingAfterSave: nextClosing },
+    wsId,
+    step,
+  );
 };
 
 const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
@@ -563,11 +569,12 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
     AutosaveSettled: ({ seq, outcome }) => {
       const ed = model.editor;
       if (ed === null || ed.id === null || wsId === undefined) return { model };
+      const cleared: EditorDraft = { ...ed, closingAfterSave: false };
       return applyPriceListAutosaveStep(
         model,
-        ed,
+        cleared,
         wsId,
-        Autosave.settle(ed.autosave, seq, outcome, priceListGate(ed)),
+        Autosave.settle(cleared.autosave, seq, outcome, priceListGate(cleared)),
       );
     },
 
@@ -653,7 +660,7 @@ const handleClosePriceListEditor = (
     return { model: { ...model, editor: null } };
   }
   const step = Autosave.flush(ed.autosave, priceListGate(ed));
-  if (step.state.status._tag === "Saving" || Autosave.needsLeaveGuard(step.state)) {
+  if (step.state.status._tag === "Saving") {
     const updated: EditorDraft = { ...ed, autosave: step.state, closingAfterSave: true };
     return {
       model: { ...model, editor: updated },
@@ -685,7 +692,12 @@ const editorHandlers = (
 
     ChangedField: ({ field, value }) => {
       if (model.editor === null) return { model };
-      const nextEd: EditorDraft = { ...model.editor, [field]: value, error: null };
+      const nextEd: EditorDraft = {
+        ...model.editor,
+        [field]: value,
+        error: null,
+        closingAfterSave: false,
+      };
       if (nextEd.id === null || wsId === undefined) return { model: { ...model, editor: nextEd } };
       const input: AutosaveInput = field === "currency" || field === "vat" ? "discrete" : "text";
       const step = Autosave.edit(nextEd.autosave, input);

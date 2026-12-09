@@ -1,4 +1,4 @@
-import { UiSchema, View } from "@effect/ui";
+import { Subscription, UiSchema, View } from "@effect/ui";
 /**
  * Expenses screen (Screens 13 & 14, routes `Expenses` | `ExpenseCapture` | `Expense`).
  * Czech term: Náklady (#171).
@@ -30,6 +30,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
 import { cachedGet, cachedList, Failure, request } from "../../app/api";
@@ -552,6 +553,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  ChangedExpenseRoute: { route: RouteCases.Expense },
   LoadedList: { seq: Schema.Int, items: Schema.Array(ExpenseSummaryRecord) },
   FailedList: { seq: Schema.Int, failure: Failure },
   ChangedSearch: { value: Schema.String },
@@ -2240,6 +2242,24 @@ const expenseRemovePaymentHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const handleChangedExpenseRoute = (
+  model: Model,
+  nextRoute: Extract<Route, { readonly _tag: "Expense" }>,
+  ctx: PageContext,
+): PageReturn<Model, Message> => {
+  if (
+    model.route._tag === "Expense" &&
+    model.route.id === nextRoute.id &&
+    model.route.mode === nextRoute.mode
+  ) {
+    return { model };
+  }
+  if (nextRoute.id !== "new" && model.editor !== null && model.editor.id === nextRoute.id) {
+    return { model: { ...model, route: nextRoute } };
+  }
+  return init(nextRoute, ctx);
+};
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -2249,6 +2269,7 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
+    ChangedExpenseRoute: ({ route: nextRoute }) => handleChangedExpenseRoute(model, nextRoute, ctx),
     ...expenseListHandlers(model, wsId),
     ...expenseCaptureHandlers(model, ctx, tr, route, wsId),
     ...expenseDetailHandlers(model, ctx, route, wsId),
@@ -2262,6 +2283,17 @@ export const update: {
     ...expenseRemovePaymentHandlers(model, ctx, tr, wsId),
   } satisfies UpdateHandlers);
 });
+
+export { instanceKey } from "./expense-instance-key";
+
+export const subscriptions = ({ route }: PageContext) =>
+  route._tag === "Expense"
+    ? [
+        Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
+          Stream.make(Message.ChangedExpenseRoute({ route })),
+        ),
+      ]
+    : [];
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;
