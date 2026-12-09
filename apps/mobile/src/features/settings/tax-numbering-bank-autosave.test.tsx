@@ -553,16 +553,77 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     await act(() => {
       root.container().querySelector<HTMLButtonElement>('[data-testid="autosave-reload"]')?.click();
     });
-    await Effect.runPromise(eventually(() => !Str.includes("Stale revision")(text()), text));
+    await Effect.runPromise(
+      eventually(() => findInputByValue(root.container(), "Server Updated") !== null, text),
+    );
 
-    // Create mode: single Add button, no Cancel button.
+    // Follow-up edit after 412 Reload sends the reloaded revision "5".
+    const reloadedNameInput = findInputByValue(root.container(), "Server Updated");
+    await act(() => {
+      setInputValue(reloadedNameInput, "After Reload");
+      blurInput(reloadedNameInput);
+    });
+    await waitForRender({
+      check: () => accountUpdates.length === 6,
+      attempts: 200,
+      label: "bank account post-reload edit",
+    });
+    expect(accountUpdates[5]?.ifMatch).toBe('"5"');
+
+    // Unmount flush when switching to Add refreshes the list with the saved name.
+    await act(() => {
+      setInputValue(reloadedNameInput, "Flushed On Switch");
+    });
     await act(() => {
       root
         .container()
         .querySelector<HTMLButtonElement>('[data-testid="bank-account-add"]')
         ?.click();
     });
+    await waitForRender({
+      check: () => accountUpdates.length === 7,
+      attempts: 200,
+      label: "bank account switch flush",
+    });
+    await Effect.runPromise(eventually(() => Str.includes("Flushed On Switch")(text()), text));
     expect(root.container().querySelector('[data-testid="bank-account-save"]')).not.toBeNull();
     expect(hasButtonWithText(root.container(), "Cancel")).toBe(false);
+  });
+
+  test("BankAccountsSection card-level Make default syncs open edit form revision", async () => {
+    currentAccounts = [makeBankAccount(2, { isDefault: false })];
+    accountUpdates = [];
+    nextAccountStatus = null;
+
+    await renderInWorkspace(<BankAccountsSection key="bank-make-default-sync" />);
+    const text = () => root.container().textContent ?? "";
+    await Effect.runPromise(eventually(() => Str.includes("Main CZK")(text()), text));
+
+    await act(() => {
+      findButtonByText(root.container(), "Edit").click();
+    });
+    await act(() => {
+      findButtonByText(root.container(), "Make default for CZK").click();
+    });
+    await waitForRender({
+      check: () => accountUpdates.length === 1,
+      attempts: 200,
+      label: "card-level make default",
+    });
+    expect(accountUpdates[0]?.ifMatch).toBe('"2"');
+    await Effect.runPromise(eventually(() => Str.includes("Default for CZK")(text()), text));
+
+    // Next edit in the open form uses the bumped revision "3".
+    const nameInput = findInputByValue(root.container(), "Main CZK");
+    await act(() => {
+      setInputValue(nameInput, "After Default");
+      blurInput(nameInput);
+    });
+    await waitForRender({
+      check: () => accountUpdates.length === 2,
+      attempts: 200,
+      label: "edit after card-level make default",
+    });
+    expect(accountUpdates[1]?.ifMatch).toBe('"3"');
   });
 });

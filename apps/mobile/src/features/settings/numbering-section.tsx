@@ -331,14 +331,16 @@ function NumberingSeriesAutosaveEditor({
       ): Effect.fn.Return<AutosaveAdapterResult<void>> {
         setErrorState(noFormError);
         const result = yield* updateSeries(api, workspaceId, current);
-        if (result._tag === "Ok") return { _tag: "Confirmed" };
+        if (result._tag === "Ok") {
+          onSaved();
+          return { _tag: "Confirmed" };
+        }
         setErrorState(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },
     getPayload: () => draftRef.current,
     validate: () => ({ valid: isSeriesDraftValid(draftRef.current) }),
-    onConfirmed: onSaved,
   });
 
   const handleChange = (next: SeriesDraft, kind: "text" | "discrete") => {

@@ -61,23 +61,6 @@ interface ExistingBankAccountDraft extends BankAccountDraft {
   readonly editing: { readonly id: BankAccountId; readonly revision: number };
 }
 
-const emptyDraft = (): BankAccountDraft => ({
-  name: "",
-  iban: "",
-  bic: "",
-  currency: "CZK",
-  isDefault: false,
-});
-
-const draftFromAccount = (account: BankAccountData): ExistingBankAccountDraft => ({
-  editing: { id: account.id, revision: account.revision },
-  name: account.name ?? "",
-  iban: account.iban,
-  bic: account.bic ?? "",
-  currency: account.currency,
-  isDefault: account.isDefault,
-});
-
 /** Settings -> Bank accounts (flow 10.3): CRUD, default per currency, replacement on removal. */
 export function BankAccountsSection() {
   const { workspace } = useWorkspace();
@@ -98,7 +81,10 @@ export function BankAccountsSection() {
 
   const feedback = { i18n, overlay, reload: remote.reload, setErrorState };
   const editor = useBankAccountEditor(api, workspace.id, editable, feedback);
-  const removal = useBankAccountRemoval(api, workspace.id, editable, feedback);
+  const removal = useBankAccountRemoval(api, workspace.id, editable, {
+    ...feedback,
+    onRemoved: editor.clearIfEditing,
+  });
 
   return (
     <RemoteView
@@ -163,7 +149,7 @@ function BankAccountsBody({
       <BankAccountList accounts={accounts} editable={editable} editor={editor} removal={removal} />
       {editable && draft !== null && editing !== undefined && (
         <BankAccountAutosaveForm
-          key={editing.id}
+          key={`${editing.id}-${editor.seedVersion}`}
           api={api}
           workspaceId={workspaceId}
           initialDraft={{ ...draft, editing }}
@@ -197,6 +183,7 @@ function useBankAccountEditor(
   const { t } = i18n;
   const { state: session } = useSession();
   const [draft, setDraft] = useState<BankAccountDraft | null>(null);
+  const [seedVersion, setSeedVersion] = useState(0);
   const [saving, setSaving] = useState(false);
 
   const openCreate = () => {
@@ -209,59 +196,98 @@ function useBankAccountEditor(
     setErrorState(noFormError);
   };
 
+  const clearIfEditing = (id: BankAccountId) => {
+    setDraft((current) => (current?.editing?.id === id ? null : current));
+  };
+
+  const syncUpdatedAccount = (account: BankAccountData) => {
+    setDraft((current) => {
+      if (current?.editing?.id !== account.id) return current;
+      setSeedVersion((v) => v + 1);
+      return draftFromAccount(account);
+    });
+  };
+
   const handleCreate = Effect.fn("bank-accounts-section.handleCreate")(function* () {
-    if (
-      !editable ||
-      draft === null ||
-      draft.editing !== undefined ||
-      session.status !== "signed-in" ||
-      saving === true
-    ) {
-      return;
-    }
+    if (!editable || draft === null || draft.editing !== undefined || saving === true) return;
+    if (session.status !== "signed-in") return;
     const owner = requestOwner([api.origin, session.user.id, workspaceId]);
     if (owner === null) return;
     setSaving(true);
     setErrorState(noFormError);
     const result = yield* createBankAccount(api, workspaceId, owner, draft);
     setSaving(false);
-    if (result._tag === "Ok") {
-      setDraft(null);
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
+    if (result._tag !== "Ok") {
       setErrorState(formErrorFrom(result.error, i18n));
+      return;
     }
+    setDraft(null);
+    reload();
+    overlay.toast(t("common.toast.saved"));
   });
 
-  const handleMakeDefault = Effect.fn("bank-accounts-section.handleMakeDefault")(function* (
-    account: BankAccountData,
-  ) {
+  const handleMakeDefault = useMakeDefaultBankAccount(
+    api,
+    workspaceId,
+    editable,
+    { i18n, overlay, reload, setErrorState },
+    syncUpdatedAccount,
+  );
+
+  return {
+    draft,
+    setDraft,
+    seedVersion,
+    saving,
+    openCreate,
+    openEdit,
+    clearIfEditing,
+    handleCreate,
+    handleMakeDefault,
+  };
+}
+
+function useMakeDefaultBankAccount(
+  api: ApiRunner,
+  workspaceId: WorkspaceId,
+  editable: boolean,
+  { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  syncUpdatedAccount: (account: BankAccountData) => void,
+) {
+  return Effect.fn("bank-accounts-section.handleMakeDefault")(function* (account: BankAccountData) {
     if (!editable) return;
     setErrorState(noFormError);
-    const payload = BankAccountInput.make({
-      name: account.name,
-      iban: account.iban,
-      bic: account.bic,
-      currency: account.currency,
-      isDefault: true,
-    });
-    const result = yield* updateBankAccount(
-      api,
-      workspaceId,
-      account.id,
-      account.revision,
-      payload,
-    );
-    if (result._tag === "Ok") {
-      reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
+    const result = yield* makeAccountDefault(api, workspaceId, account);
+    if (result._tag !== "Ok") {
       setErrorState(formErrorFrom(result.error, i18n));
+      return;
     }
+    const parsed = Result.getOrUndefined(parseBankAccountView(result.value));
+    if (parsed !== undefined) syncUpdatedAccount(parsed);
+    reload();
+    overlay.toast(i18n.t("common.toast.saved"));
   });
+}
 
-  return { draft, setDraft, saving, openCreate, openEdit, handleCreate, handleMakeDefault };
+function emptyDraft(): BankAccountDraft {
+  return {
+    name: "",
+    iban: "",
+    bic: "",
+    currency: "CZK",
+    isDefault: false,
+  };
+}
+
+function draftFromAccount(account: BankAccountData): ExistingBankAccountDraft {
+  return {
+    editing: { id: account.id, revision: account.revision },
+    name: account.name ?? "",
+    iban: account.iban,
+    bic: account.bic ?? "",
+    currency: account.currency,
+    isDefault: account.isDefault,
+  };
 }
 
 function bankAccountInput(draft: BankAccountDraft): BankAccountInput {
@@ -294,6 +320,17 @@ function createBankAccount(
   );
 }
 
+function makeAccountDefault(api: ApiRunner, workspaceId: WorkspaceId, account: BankAccountData) {
+  const payload = BankAccountInput.make({
+    name: account.name,
+    iban: account.iban,
+    bic: account.bic,
+    currency: account.currency,
+    isDefault: true,
+  });
+  return updateBankAccount(api, workspaceId, account.id, account.revision, payload);
+}
+
 function updateBankAccount(
   api: ApiRunner,
   workspaceId: WorkspaceId,
@@ -316,7 +353,13 @@ function useBankAccountRemoval(
   api: ApiRunner,
   workspaceId: WorkspaceId,
   editable: boolean,
-  { i18n, overlay, reload, setErrorState }: BankAccountFeedback,
+  {
+    i18n,
+    overlay,
+    reload,
+    setErrorState,
+    onRemoved,
+  }: BankAccountFeedback & { readonly onRemoved: (id: BankAccountId) => void },
 ) {
   const { t } = i18n;
   const [removingId, setRemovingId] = useState<BankAccountId | null>(null);
@@ -345,6 +388,7 @@ function useBankAccountRemoval(
     );
     setRemovingId(null);
     if (result._tag === "Ok") {
+      onRemoved(account.id);
       clearReplacement();
       reload();
       overlay.toast(t("common.toast.deleted"));
@@ -572,11 +616,13 @@ function BankAccountAutosaveForm({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const [pendingReload, setPendingReload] = useState(false);
+  const reloadingFromRef = useRef<BankAccountData | null>(null);
 
   useEffect(() => {
     if (pendingReload === false || latestAccount === null) return;
-    if (latestAccount.revision === draftRef.current.editing.revision) return;
+    if (latestAccount === reloadingFromRef.current) return;
     setPendingReload(false);
+    reloadingFromRef.current = null;
     const next = draftFromAccount(latestAccount);
     draftRef.current = next;
     setDraft(next);
@@ -598,6 +644,7 @@ function BankAccountAutosaveForm({
         );
         if (result._tag === "Ok") {
           const parsed = Result.getOrUndefined(parseBankAccountView(result.value));
+          onSaved();
           return { _tag: "Confirmed", value: parsed?.revision };
         }
         setErrorState(formErrorFrom(result.error, i18n));
@@ -615,7 +662,6 @@ function BankAccountAutosaveForm({
         draftRef.current = updated;
         setDraft(updated);
       }
-      onSaved();
     },
   });
 
@@ -627,6 +673,7 @@ function BankAccountAutosaveForm({
   };
 
   const handleReload = () => {
+    reloadingFromRef.current = latestAccount;
     setPendingReload(true);
     onReload();
     autosave.markReloaded();
