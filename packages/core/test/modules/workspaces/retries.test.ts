@@ -98,8 +98,8 @@ describe("idempotent by state (C6)", () => {
           ),
         );
         const account = yield* bankAccountView(saveBankAccountResult);
-        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id));
-        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id));
+        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id, undefined, account.revision));
+        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id, undefined, account.revision));
         yield* as(s.owner)(ws.close(s.owner, "Acme s.r.o."));
         yield* as(s.owner)(ws.close(s.owner, "Acme s.r.o."));
         const entries = yield* history(s.workspaceId);

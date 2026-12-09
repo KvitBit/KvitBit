@@ -170,8 +170,8 @@ describe("bank accounts", () => {
         as(s.admin)(ws.saveBankAccount(s.admin, BankAccountInput.make(input))),
         bankAccountView,
       );
-    const remove = (id: BankAccountId, replacement?: BankAccountId) =>
-      as(s.admin)(ws.removeBankAccount(s.admin, id, replacement));
+    const remove = (id: BankAccountId, replacement?: BankAccountId, expectedRevision = 1) =>
+      as(s.admin)(ws.removeBankAccount(s.admin, id, replacement, expectedRevision));
     return { ws, s, save, remove };
   });
 

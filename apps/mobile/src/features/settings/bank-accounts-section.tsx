@@ -41,8 +41,7 @@ import {
 import { type BankAccountData, parseBankAccountView } from "./workspace-data";
 
 interface BankAccountDraft {
-  readonly id?: BankAccountId;
-  readonly revision?: number;
+  readonly editing?: { readonly id: BankAccountId; readonly revision: number };
   readonly name: string;
   readonly iban: string;
   readonly bic: string;
@@ -155,8 +154,7 @@ function useBankAccountEditor(
 
   const openEdit = (account: BankAccountData) => {
     setDraft({
-      id: account.id,
-      revision: account.revision,
+      editing: { id: account.id, revision: account.revision },
       name: account.name ?? "",
       iban: account.iban,
       bic: account.bic ?? "",
@@ -231,8 +229,8 @@ function saveBankAccount(
     isDefault: draft.isDefault,
   });
 
-  if (draft.id !== undefined && draft.revision !== undefined) {
-    return updateBankAccount(api, workspaceId, draft.id, draft.revision, payload);
+  if (draft.editing !== undefined) {
+    return updateBankAccount(api, workspaceId, draft.editing.id, draft.editing.revision, payload);
   }
   return Effect.promise(() =>
     runRequestIntent(owner, "workspace/createBankAccount", payload, (key) =>
@@ -514,7 +512,7 @@ function BankAccountForm({
   const { setDraft, saving, handleSave, close } = editor;
   return (
     <Section
-      title={draft.id === undefined ? t("settings.bankAccounts.add") : t("common.action.edit")}
+      title={draft.editing === undefined ? t("settings.bankAccounts.add") : t("common.action.edit")}
     >
       <Card>
         <TextField

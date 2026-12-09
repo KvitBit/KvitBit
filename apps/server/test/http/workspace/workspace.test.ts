@@ -223,14 +223,20 @@ describe("workspace group", () => {
     expect(updatedAcc1.revision).toBe(acc1.revision + 1);
     expect(updatedRes.headers.get("etag")).toBe(`"${updatedAcc1.revision}"`);
 
-    // Removing without If-Match -> 428; stale If-Match -> 412; default without replacement -> 409
+    // Removing without If-Match -> 428; weak -> 422; stale -> 412 + ETag; default without replacement -> 409
     const removeMissingPre = await req(`/bank-accounts/${acc1.id}`, "DELETE");
     expect(removeMissingPre.status).toBe(428);
+
+    const removeWeakPre = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
+      "if-match": 'W/"2"',
+    });
+    expect(removeWeakPre.status).toBe(422);
 
     const removeStalePre = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
       "if-match": `"${acc1.revision}"`,
     });
     expect(removeStalePre.status).toBe(412);
+    expect(removeStalePre.headers.get("etag")).toBe(`"${updatedAcc1.revision}"`);
 
     const blocked = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
       "if-match": `"${updatedAcc1.revision}"`,

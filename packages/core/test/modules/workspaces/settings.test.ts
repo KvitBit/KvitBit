@@ -416,6 +416,12 @@ describe("bank accounts", () => {
         const updated = yield* bankAccountView(result5);
         expect(updated.isDefault).toBe(true);
         expect(updated.revision).toBe(b.revision + 1);
+        const missingRemoveRev = yield* ws
+          .removeBankAccount(s.admin, BankAccountId.make(b.id))
+          .pipe(as(s.admin), failure);
+        expect(missingRemoveRev).toEqual(
+          Conflict.make({ reason: "revision_changed", currentRevision: updated.revision }),
+        );
         const staleRemove = yield* ws
           .removeBankAccount(s.admin, BankAccountId.make(b.id), undefined, b.revision)
           .pipe(as(s.admin), failure);
@@ -463,8 +469,8 @@ describe("bank accounts", () => {
         const a = yield* save({ iban: IBAN_CZ, currency: "CZK" });
         const b = yield* save({ iban: IBAN_CZ_2, currency: "CZK" });
         const eur = yield* save({ iban: IBAN_DE, currency: "EUR" });
-        const remove = (id: BankAccountId, replacement?: BankAccountId) =>
-          as(s.admin)(ws.removeBankAccount(s.admin, id, replacement));
+        const remove = (id: BankAccountId, replacement?: BankAccountId, expectedRevision = 1) =>
+          as(s.admin)(ws.removeBankAccount(s.admin, id, replacement, expectedRevision));
         const failureResult = yield* failure(remove(a.id));
         // a is the CZK default and b exists: in use.
         expect(failureResult).toEqual(

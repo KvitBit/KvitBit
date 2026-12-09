@@ -82,9 +82,9 @@ workspace current GET {ws} 200 E
 workspace updateIssuingEntity PATCH {ws}/issuing-entity 200 ME
 workspace updateSettings PATCH {ws}/settings 200 ME
 workspace listBankAccounts GET {ws}/bank-accounts 200 -
-workspace createBankAccount POST {ws}/bank-accounts 201 I
-workspace updateBankAccount PUT {ws}/bank-accounts/:bankAccountId 200 -
-workspace removeBankAccount DELETE {ws}/bank-accounts/:bankAccountId 204 -
+workspace createBankAccount POST {ws}/bank-accounts 201 IE
+workspace updateBankAccount PUT {ws}/bank-accounts/:bankAccountId 200 ME
+workspace removeBankAccount DELETE {ws}/bank-accounts/:bankAccountId 204 M
 workspace listSeries GET {ws}/numbering-series 200 -
 workspace createSeries POST {ws}/numbering-series 201 I
 workspace updateSeries PUT {ws}/numbering-series/:seriesId 200 -

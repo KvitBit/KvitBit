@@ -1624,7 +1624,8 @@ const removeBankAccount = Effect.fnUntraced(function* (
       const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
       const account = yield* services.repo.lockBankAccount(workspaceId, id);
       if (account.archived) return; // idempotent by state (C6)
-      if (expectedRevision !== undefined && account.revision !== expectedRevision) {
+      // A removal without expectedRevision is stale by definition (rule C2): report the current one.
+      if (expectedRevision === undefined || account.revision !== expectedRevision) {
         return yield* Conflict.make({
           reason: "revision_changed",
           currentRevision: account.revision,
