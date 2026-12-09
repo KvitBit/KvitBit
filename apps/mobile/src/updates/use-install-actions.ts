@@ -158,11 +158,14 @@ const installRequiredNative = Effect.fn("installRequiredNative")(function* (
 ) {
   const { managedBy, release } = context;
   if (managedBy !== null) {
-    return yield* openManagingInstaller(
-      context,
-      managedBy,
-      compatibleApk({ requirement: required, offer: release }),
-    );
+    const cached = compatibleApk({ requirement: required, offer: release });
+    const compatible =
+      cached ??
+      compatibleApk({
+        requirement: getUpgradeRequired() ?? required,
+        offer: yield* findRequiredRelease(context, required),
+      });
+    return yield* openManagingInstaller(context, managedBy, compatible);
   }
   const offer = yield* findRequiredRelease(context, required);
   const compatible = compatibleApk({ requirement: getUpgradeRequired() ?? required, offer });
@@ -177,10 +180,12 @@ const openManagingInstaller = Effect.fnUntraced(function* (
   packageName: string,
   offer: NativeUpdateOffer | undefined,
 ) {
-  const url = offer === undefined ? null : installerFallbackUrl({ offer, origin, packageName });
+  const url =
+    offer === undefined
+      ? new URL("/android", origin).href
+      : installerFallbackUrl({ offer, origin, packageName });
   if (updater !== undefined) return yield* updater.openInstaller(packageName, url);
-  if (url !== null) return yield* openBrowser(url);
-  return yield* NativeUpdateError.make({ reason: "release-unavailable" });
+  return yield* openBrowser(url);
 });
 
 function installerFallbackUrl({

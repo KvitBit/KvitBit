@@ -206,13 +206,19 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
-  test("opens the external updater even when release metadata is unavailable", async () => {
+  test("opens the external updater with the Android download page fallback when release metadata is unavailable", async () => {
     const fixture = nativeFixture(managedInstaller, false);
     try {
       await root.render(<Probe requirement={required} />);
       await pressUpdate();
-      await waitForState("none:idle");
-      expect(fixture.calls).toEqual([["external", managedInstaller, null]]);
+      await waitForRender({
+        check: () => fixture.calls.length > 0 && readState() === "none:idle",
+        attempts: 100,
+        label: "external updater fallback",
+      });
+      expect(fixture.calls).toEqual([
+        ["external", managedInstaller, "http://10.0.2.2:8080/android"],
+      ]);
       expect(root.container().querySelector('[aria-label="Download in browser"]')).toBeNull();
     } finally {
       await root.render(null);
