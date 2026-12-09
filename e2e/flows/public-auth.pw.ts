@@ -341,8 +341,9 @@ test.describe("Group 1: account management", () => {
             promptCancelledFlag,
           );
           // Flow 1.5: cancelling is not an error; the form is usable again with no banner.
+          // The UI SDK keeps an empty assertive announcer (`role="alert"`) mounted on every page.
           await expect(add).not.toHaveAttribute("aria-busy", "true");
-          await expect(page.getByRole("alert")).toHaveCount(0);
+          await expect(page.getByRole("alert").filter({ hasText: nonBlankPattern })).toHaveCount(0);
           await expect(page.locator("#kb-passkey-name")).toHaveValue("Cancelled passkey");
           await expect(page.getByText("Cancelled passkey")).toHaveCount(0);
         });
