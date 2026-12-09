@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { Plus, Trash2 } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
@@ -78,6 +78,11 @@ export function BankAccountsSection() {
   );
 
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const readyAccounts = remote.state._tag === "Ready" ? remote.state.value : null;
+  const parsedAccounts = useMemo(
+    () => (readyAccounts === null ? [] : Arr.filterMap(readyAccounts, parseBankAccountView)),
+    [readyAccounts],
+  );
 
   const feedback = { i18n, overlay, reload: remote.reload, setErrorState };
   const editor = useBankAccountEditor(api, workspace.id, editable, feedback);
@@ -92,11 +97,11 @@ export function BankAccountsSection() {
       onRetry={remote.reload}
       loading={<ListSkeleton rows={3} showLeading={false} />}
     >
-      {(rawAccounts) => (
+      {() => (
         <BankAccountsBody
           api={api}
           workspaceId={workspace.id}
-          accounts={Arr.filterMap(rawAccounts, parseBankAccountView)}
+          accounts={parsedAccounts}
           editable={editable}
           editor={editor}
           removal={removal}

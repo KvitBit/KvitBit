@@ -144,6 +144,11 @@ function blurInput(input: HTMLInputElement) {
   input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 }
 
+function hasInputWithValue(container: HTMLElement, value: string): boolean {
+  const inputs = Array.from(container.querySelectorAll<HTMLInputElement>("input"));
+  return Option.isSome(Arr.findFirst(inputs, (node) => node.value === value));
+}
+
 function findInputByValue(container: HTMLElement, value: string): HTMLInputElement {
   const inputs = Array.from(container.querySelectorAll<HTMLInputElement>("input"));
   const input = Option.getOrNull(Arr.findFirst(inputs, (node) => node.value === value));
@@ -554,7 +559,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
       root.container().querySelector<HTMLButtonElement>('[data-testid="autosave-reload"]')?.click();
     });
     await Effect.runPromise(
-      eventually(() => findInputByValue(root.container(), "Server Updated") !== null, text),
+      eventually(() => hasInputWithValue(root.container(), "Server Updated"), text),
     );
 
     // Follow-up edit after 412 Reload sends the reloaded revision "5".

@@ -185,6 +185,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let backendBookId: string | null = null;
   const backendSwitches: unknown[] = [];
   let bookDetail: Promise<Response> | null = null;
+  let bookDetailPutCount = 0;
   let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
   beforeAll(() => {
@@ -217,9 +218,9 @@ describe("Settings sections wired to KvitbitApi", () => {
           path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books/${testBook.id}` &&
           bookDetail !== null
         ) {
-          return req.method === "GET"
-            ? bookDetail
-            : Response.json({ ...testBook, revision: testBook.revision + 1 });
+          if (req.method === "GET") return bookDetail;
+          if (req.method === "PUT") bookDetailPutCount += 1;
+          return Response.json({ ...testBook, revision: testBook.revision + 1 });
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
           return Response.json({
@@ -538,8 +539,14 @@ describe("Settings sections wired to KvitbitApi", () => {
         setValue.call(name, "Locally edited name");
         name.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      const putCountBefore = bookDetailPutCount;
       await act(() => onBlockedBack());
-      await Effect.runPromise(eventually(() => !Str.includes("HTTPS URL")(text()), text));
+      await Effect.runPromise(
+        eventually(
+          () => !Str.includes("HTTPS URL")(text()) && bookDetailPutCount > putCountBefore,
+          text,
+        ),
+      );
       expect(confirmTitles).toEqual([]);
     } finally {
       detail.resolve(Response.json(testBook));
