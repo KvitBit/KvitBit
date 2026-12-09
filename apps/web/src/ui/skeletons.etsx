@@ -119,7 +119,11 @@ export const SkeletonKpi = ({
       ) : (
         <Skeleton width="52%" height="1.125rem" />
       )}
-      <Skeleton width={valueWidth} height="1.75rem" />
+      <Skeleton
+        width={valueWidth}
+        height="var(--kb-kpi-skeleton-h)"
+        class="[--kb-kpi-skeleton-h:1.5rem] @[180px]:[--kb-kpi-skeleton-h:1.75rem]"
+      />
     </div>
   </Card>
 );

@@ -472,7 +472,7 @@ const text = copy({
 });
 
 const PAGE_SHELL_CLASS =
-  "mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12";
+  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12";
 
 const BusyPage = ({
   label,

@@ -15,6 +15,9 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
   test("Dashboard session splash matches Dashboard loaded chrome in en and cs", async () => {
     const en = await renderPath(`/w/${WS}`, { locale: "en", session: unknownSession });
     expect(en.html).toContain('aria-busy="true"');
+    expect(en.html).toContain(
+      "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12",
+    );
     expect(en.html).toContain("kb-skeleton");
     expect(en.html).toContain("Dashboard");
     expect(en.html).toContain("Revenue (period)");
