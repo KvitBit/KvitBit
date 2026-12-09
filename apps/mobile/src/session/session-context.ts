@@ -6,7 +6,12 @@ import type { SessionUser } from "./session-user";
 export type SessionState =
   | { readonly status: "restoring" }
   | { readonly status: "signed-out" }
-  | { readonly status: "signed-in"; readonly user: SessionUser; readonly token: string | null };
+  | {
+      readonly status: "signed-in";
+      readonly user: SessionUser;
+      readonly token: string | null;
+      readonly sharedDevice?: boolean;
+    };
 
 export interface Session {
   readonly state: SessionState;

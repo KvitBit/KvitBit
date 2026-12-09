@@ -1,3 +1,4 @@
+import type { AccountPreferencesPatch } from "@kvitbit/api-contract";
 import {
   type BrandingView,
   DEFAULT_THEME_PRESET,
@@ -170,23 +171,16 @@ function useSyncAccountPreferences() {
       if (prefsRemote.state._tag !== "Ready") return;
       const current = prefsRemote.state.value;
       const result = yield* Effect.promise(() =>
-        api.store((store) =>
-          store
-            .write("account.updatePreferences", {
-              expectedRevision: current.revision,
-              payload: {
-                locale: patch.locale,
-                theme: {
-                  ...current.theme,
-                  mode: nextPref.mode,
-                  style: nextPref.style,
-                  contrast: nextPref.contrast,
-                  dynamicColor: nextPref.dynamicColor,
-                },
-              },
-            })
-            .pipe(Effect.flatMap(unwrapWritten)),
-        ),
+        saveAccountPreferences(api, current.revision, {
+          locale: patch.locale,
+          theme: {
+            ...current.theme,
+            mode: nextPref.mode,
+            style: nextPref.style,
+            contrast: nextPref.contrast,
+            dynamicColor: nextPref.dynamicColor,
+          },
+        }),
       );
       if (result._tag === "Ok") {
         prefsRemote.set(result.value);
@@ -342,6 +336,18 @@ function useBrandingForm(
   };
 }
 
+function saveAccountPreferences(
+  api: ApiRunner,
+  expectedRevision: number,
+  payload: AccountPreferencesPatch,
+) {
+  return api.store((store) =>
+    store
+      .write("account.updatePreferences", { expectedRevision, payload })
+      .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Account" } }))),
+  );
+}
+
 function updateBranding(
   api: ApiRunner,
   workspaceId: WorkspaceId,
@@ -356,7 +362,7 @@ function updateBranding(
           expectedRevision: revision,
           payload,
         })
-        .pipe(Effect.flatMap(unwrapWritten)),
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
     ),
   );
 }

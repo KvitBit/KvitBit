@@ -10,14 +10,16 @@ import {
   layerFetch,
   sessionCookie,
 } from "@kvitbit/ui-port/api/transport";
-import { LocalSession, LocalStore } from "@kvitbit/ui-port/local";
+import { LocalEngine, LocalMemory, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import { makeMobileLocalLayer } from "../local";
+import { makeMobileLocalLayer, SiteOrigin } from "../local";
+import { ClockLive } from "../local/clock";
+import { LocalRemoteLive } from "../local/remote";
 import { mobileApiFetch } from "../updates/app-version";
 import type { ApiRunner } from "./api-context";
 
@@ -31,27 +33,7 @@ export interface ApiRunnerOptions {
   readonly userId?: string | null;
   /** Shared-device ephemeral mode (ADR-0014). */
   readonly ephemeral?: boolean;
-  /** When true and `userId` is null, caller owns `LocalSession.activate` / `signOut`. */
-  readonly deferActivation?: boolean;
 }
-
-function makeEnsureActivated(options?: ApiRunnerOptions): Effect.Effect<void, never, LocalSession> {
-  const initialUserId = options?.userId ?? null;
-  let autoActivated = options?.deferActivation === true && initialUserId === null;
-  const targetUser = initialUserId ?? "ephemeral-runner";
-  const isEphemeral = initialUserId === null ? true : (options?.ephemeral ?? false);
-  return Effect.suspend(() => {
-    if (autoActivated) return Effect.void;
-    autoActivated = true;
-    return LocalSession.pipe(
-      Effect.flatMap((s) => s.activate(targetUser, { ephemeral: isEphemeral })),
-      Effect.ignore,
-    );
-  });
-}
-
-const foldExit = <A>(exit: Exit.Exit<ApiResult<A>, never>): ApiResult<A> =>
-  Exit.isSuccess(exit) ? exit.value : exit.cause.pipe(fromCause, err);
 
 export interface SessionApiRunnerInput extends ApiRunnerOptions {
   readonly origin: string;
@@ -61,24 +43,12 @@ export interface SessionApiRunnerInput extends ApiRunnerOptions {
 
 export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRunner => {
   const { origin, credentials, acceptLanguage } = input;
-  const transportLayer = layerFetch({ baseUrl: origin, credentials, acceptLanguage }).pipe(
-    Layer.provideMerge(FetchHttpClient.layer),
-  );
-  const runtime = ManagedRuntime.make(
-    makeMobileLocalLayer(origin).pipe(Layer.provideMerge(transportLayer)),
-  );
+  const runtime = buildRuntime(input);
   const ensureActivated = makeEnsureActivated(input);
   const runEffect = <A, E>(
     effect: Effect.Effect<A, E, LocalStore | LocalSession>,
     activate = true,
-  ): Promise<ApiResult<A>> => {
-    const program = activate ? ensureActivated.pipe(Effect.andThen(effect)) : effect;
-    return runtime
-      .runPromiseExit(
-        attempt(program.pipe(Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch))),
-      )
-      .then(foldExit);
-  };
+  ): Promise<ApiResult<A>> => executeInRuntime(runtime, ensureActivated, effect, activate);
 
   return {
     origin,
@@ -100,3 +70,72 @@ export const makeApiRunner: {
   (origin: string, credentials: Credentials, acceptLanguage: () => Locale): SessionApiRunner =>
     makeSessionApiRunner({ origin, credentials, acceptLanguage }),
 );
+
+function buildRuntime(input: SessionApiRunnerInput) {
+  const { origin, credentials, acceptLanguage } = input;
+  const transportLayer = layerFetch({ baseUrl: origin, credentials, acceptLanguage }).pipe(
+    Layer.provideMerge(FetchHttpClient.layer),
+  );
+  const localLayer =
+    (input.userId ?? null) !== null
+      ? makeMobileLocalLayer(origin)
+      : makeIsolatedMemoryLayer(origin);
+  return ManagedRuntime.make(localLayer.pipe(Layer.provideMerge(transportLayer)));
+}
+
+function executeInRuntime<A, E>(
+  runtime: ReturnType<typeof buildRuntime>,
+  ensureActivated: Effect.Effect<void, never, LocalSession>,
+  effect: Effect.Effect<A, E, LocalStore | LocalSession>,
+  activate: boolean,
+): Promise<ApiResult<A>> {
+  const program = activate ? ensureActivated.pipe(Effect.andThen(effect)) : effect;
+  return runtime
+    .runPromiseExit(
+      attempt(program.pipe(Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch))),
+    )
+    .then(foldExit);
+}
+
+/**
+ * Isolated in-memory layer for unauthenticated/public/test runners without a `userId`.
+ * Never touches AsyncStorage or IndexedDB, so it can never drop a real user's persisted scopes.
+ */
+function makeIsolatedMemoryLayer(origin: string) {
+  return Layer.unwrap(
+    Effect.map(
+      Effect.flatMap(LocalMemory.makeOrigin, (memOrigin) =>
+        LocalMemory.tab(memOrigin, { locksAvailable: false }),
+      ),
+      (ports) =>
+        LocalEngine.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ports,
+              LocalRemoteLive.pipe(Layer.provide(Layer.succeed(SiteOrigin)(origin))),
+              ClockLive,
+            ),
+          ),
+        ),
+    ),
+  );
+}
+
+function makeEnsureActivated(options?: ApiRunnerOptions): Effect.Effect<void, never, LocalSession> {
+  const userId = options?.userId ?? null;
+  let activated = false;
+  const targetUser = userId ?? "isolated-memory-runner";
+  const isEphemeral = userId === null ? true : (options?.ephemeral ?? false);
+  return Effect.suspend(() => {
+    if (activated) return Effect.void;
+    activated = true;
+    return LocalSession.pipe(
+      Effect.flatMap((s) => s.activate(targetUser, { ephemeral: isEphemeral })),
+      Effect.ignore,
+    );
+  });
+}
+
+function foldExit<A>(exit: Exit.Exit<ApiResult<A>, never>): ApiResult<A> {
+  return Exit.isSuccess(exit) ? exit.value : exit.cause.pipe(fromCause, err);
+}

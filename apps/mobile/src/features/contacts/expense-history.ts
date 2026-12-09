@@ -58,9 +58,10 @@ export const loadSupplierExpenses = Effect.fn("loadSupplierExpenses")(function* 
                 : Effect.fail(UiError.unexpected());
             }),
             // An expense can be removed between listing it and opening it.
-            Effect.catchIf(
-              (error) => "_tag" in error && error._tag === "NotFound",
-              () => Effect.succeed(null),
+            Effect.catchTag("NotFound", (error) =>
+              error.entity === "Expense" && error.id === expenseId
+                ? Effect.succeed(null)
+                : Effect.fail(error),
             ),
           ),
         { concurrency: 4 },

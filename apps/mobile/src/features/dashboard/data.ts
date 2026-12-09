@@ -97,9 +97,10 @@ const loadDocumentActivity = (
   ).pipe(
     Effect.map(([detail, payments, views]) => documentActivity(document, detail, payments, views)),
     // A document can disappear between the list and activity reads.
-    Effect.catchIf(
-      (error) => "_tag" in error && error._tag === "NotFound",
-      () => Effect.succeed([]),
+    Effect.catchTag("NotFound", (error) =>
+      error.entity === "Document" && error.id === document.id
+        ? Effect.succeed([])
+        : Effect.fail(error),
     ),
   );
 };

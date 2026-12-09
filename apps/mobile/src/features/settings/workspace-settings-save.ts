@@ -36,7 +36,9 @@ export function useWorkspaceSettingsSave({
             expectedRevision: revision,
             payload,
           })
-          .pipe(Effect.flatMap(unwrapWritten)),
+          .pipe(
+            Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } })),
+          ),
       ),
     );
     setSaving(false);

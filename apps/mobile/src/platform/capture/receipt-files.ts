@@ -2,9 +2,48 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as EffectString from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { tryPlatform } from "../platform-effect";
+import { PlatformOperationFailed, tryPlatform } from "../platform-effect";
+import {
+  activeCaptureUserId,
+  isCaptureEphemeral,
+  registerCapturePurgeHook,
+} from "./capture-session";
 
 const fs = fromMobilePromise(() => import("expo-file-system"));
+
+const purgeAllFiles = (): Promise<void> =>
+  runMobileEffect(
+    fs.pipe(
+      Effect.flatMap(({ Directory, Paths }) =>
+        tryPlatform(() => {
+          const root = new Directory(Paths.document, "expense-capture");
+          if (root.exists) root.delete();
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
+const purgeOtherUserFiles = (userId: string): Promise<void> =>
+  runMobileEffect(
+    fs.pipe(
+      Effect.flatMap(({ Directory, Paths }) =>
+        tryPlatform(() => {
+          const root = new Directory(Paths.document, "expense-capture");
+          if (!root.exists) return;
+          for (const entry of root.list()) {
+            if (entry.name !== userId) entry.delete();
+          }
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
+registerCapturePurgeHook({
+  purgeAll: purgeAllFiles,
+  purgeOtherUsers: purgeOtherUserFiles,
+});
 
 const read = Effect.fn("ReceiptFiles.read")(function* (ref: string, limit: number) {
   const { File } = yield* fs;
@@ -17,9 +56,15 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
   name: string,
   bytes: Uint8Array<ArrayBuffer>,
 ) {
+  if (isCaptureEphemeral()) {
+    return yield* PlatformOperationFailed.make({
+      cause: "Capture persistence disabled in shared-device mode",
+    });
+  }
   const { Directory, File, Paths } = yield* fs;
+  const userSegment = activeCaptureUserId() ?? "anon";
   const directory = yield* tryPlatform(() => {
-    const dir = new Directory(Paths.document, "expense-capture", key);
+    const dir = new Directory(Paths.document, "expense-capture", userSegment, key);
     dir.create({ idempotent: true, intermediates: true });
     return dir;
   });

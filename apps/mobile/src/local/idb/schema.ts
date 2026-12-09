@@ -1,3 +1,5 @@
+import type { StorageScope } from "@kvitbit/ui-port/local";
+
 /**
  * The scope database layout. Rows are the ui-port schemas' JSON forms and decode on every read.
  * Upgrades branch on `oldVersion` (ADR-0014 invariant 2): add a `version < n` step, never edit
@@ -36,8 +38,6 @@ const upgradeScope = (db: IDBDatabase, oldVersion: number): void => {
   }
   if (oldVersion < 2) db.createObjectStore(STORES.retention);
 };
-
-import type { StorageScope } from "@kvitbit/ui-port/local";
 
 export const PWA_DATABASE_PREFIX = "kvitbit-pwa:";
 

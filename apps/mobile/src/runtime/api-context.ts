@@ -16,6 +16,7 @@ import type {
   LocalSessionShape,
   LocalStoreShape,
   OnlineClient,
+  OutboxScope,
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
@@ -48,19 +49,23 @@ export interface ApiRunner {
   readonly credentials: ApiCredentials;
 }
 
-export const unwrapWritten = <K extends IntentKind>(
-  written: Written<K>,
-): Effect.Effect<WriteValue<K>, UiError> => {
-  switch (written._tag) {
-    case "Confirmed":
-      return Effect.succeed(written.value);
-    case "Queued":
-      return Effect.fail(UiError.offline);
-    case "Stale":
-    case "Rejected":
-      return Effect.fail(written.error);
-  }
-};
+export const unwrapWritten =
+  ({
+    store,
+    scope,
+  }: {
+    readonly store: Pick<LocalStoreShape, "discard">;
+    readonly scope: OutboxScope;
+  }) =>
+  <K extends IntentKind>(written: Written<K>): Effect.Effect<WriteValue<K>, UiError> => {
+    if (written._tag === "Confirmed") return Effect.succeed(written.value);
+    const discard =
+      written.intent === null
+        ? Effect.void
+        : store.discard(scope, written.intent.id).pipe(Effect.ignore);
+    const error = written._tag === "Queued" ? UiError.offline : written.error;
+    return discard.pipe(Effect.andThen(Effect.fail(error)));
+  };
 
 export const ApiContext = createContext<ApiRunner | null>(null);
 

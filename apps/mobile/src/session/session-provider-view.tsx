@@ -12,12 +12,18 @@ import { apiOrigin } from "../config/env";
 import { forkMobileEffect, fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
 import { type AuthResponse, makeAuthFetch } from "./auth-http";
 import { type Session, SessionContext, type SessionState } from "./session-context";
-import { readSessionUser } from "./session-user";
+import { readSessionUser, readSharedDevice } from "./session-user";
 import { tokenStore } from "./token-store";
 
 function restoredSession(response: AuthResponse, token: string | null): SessionState {
   const user = response.ok ? readSessionUser(response.body) : null;
-  return user === null ? { status: "signed-out" } : { status: "signed-in", user, token };
+  if (user === null) return { status: "signed-out" };
+  return {
+    status: "signed-in",
+    user,
+    token,
+    sharedDevice: readSharedDevice(response.body),
+  };
 }
 
 function useRestoreSession<E>(

@@ -361,7 +361,11 @@ function persistContact(
               expectedRevision: revision,
               payload,
             })
-            .pipe(Effect.flatMap(unwrapWritten)),
+            .pipe(
+              Effect.flatMap(
+                unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+              ),
+            ),
         ),
       );
     }
@@ -376,7 +380,11 @@ function persistContact(
             requestKey: key,
             payload,
           })
-          .pipe(Effect.flatMap(unwrapWritten)),
+          .pipe(
+            Effect.flatMap(
+              unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+            ),
+          ),
       ),
     );
     if (settlesRequestIntent(created)) {

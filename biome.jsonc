@@ -945,7 +945,26 @@
             "noRestrictedImports": {
               "level": "error",
               "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
                 "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*",
+                      "**/core/src/modules/documents/deliveries/steps*",
+                      "**/core/src/modules/documents/reminders/select*",
+                      "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
+                      "**/core/src/modules/notifications/digests*",
+                      "**/core/src/modules/recurring/issuance*",
+                      "**/core/src/modules/addressBooks/probe*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  },
                   {
                     "group": ["**/api/transport", "**/api/transport/**"],
                     "message": "Only composition roots and apps/mobile/src/local use the transport; mobile features use LocalStore (ADR-0014)."

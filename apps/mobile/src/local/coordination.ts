@@ -1,22 +1,20 @@
 /**
- * Native `LocalCoordination`: single-process mutex per database (`locksAvailable: true`) and an
- * in-process PubSub for post-commit notices.
+ * Native `LocalCoordination`: single-process mutex per database (`locksAvailable: true`).
+ * Single-process native has no sibling tabs, so `notify` is a no-op and `notices` is empty
+ * (matching `BroadcastChannel`, which never echoes a tab's own notices back to itself).
  */
 
 import {
   LocalCoordination,
   type LocalCoordinationShape,
   type LockOutcome,
-  type StoreNotice,
 } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 const make = Effect.fn("LocalCoordination.native")(function* () {
-  const pubsub = yield* PubSub.unbounded<StoreNotice>();
   const locks = new Map<string, Semaphore.Semaphore>();
   const semaphoreFor = (database: string): Effect.Effect<Semaphore.Semaphore> =>
     Effect.suspend(() => {
@@ -57,8 +55,8 @@ const make = Effect.fn("LocalCoordination.native")(function* () {
   const coordination: LocalCoordinationShape = {
     locksAvailable: true,
     withLock,
-    notify: (notice) => PubSub.publish(pubsub, notice).pipe(Effect.asVoid),
-    notices: Stream.fromPubSub(pubsub),
+    notify: () => Effect.void,
+    notices: Stream.empty,
     online: Effect.succeed(true),
     reconnects: Stream.empty,
   };

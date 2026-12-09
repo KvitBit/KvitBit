@@ -461,7 +461,7 @@ export const applyRegistryPreview = ({
   workspaceId,
   preview,
 }: {
-  readonly store: Pick<LocalStoreShape, "write">;
+  readonly store: Pick<LocalStoreShape, "write" | "discard">;
   readonly workspaceId: WorkspaceId;
   readonly preview: RegistryPreview;
 }) =>
@@ -472,7 +472,7 @@ export const applyRegistryPreview = ({
       expectedRevision: preview.revision,
       payload: registryContactPatch(preview.items),
     })
-    .pipe(Effect.flatMap(unwrapWritten));
+    .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } })));
 
 export const findActiveContactByIco = Effect.fn("findActiveContactByIco")(function* <E>({
   ico,

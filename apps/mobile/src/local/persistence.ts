@@ -1,20 +1,22 @@
 /**
  * Native `LocalPersistence` backed by `@react-native-async-storage/async-storage`.
- * Each scope is stored under `kvitbit-native:<userId>:<workspaceId|account>` and tracked in
- * `kvitbit-native:scopes` so sign-out and different-user wipes drop every scope cleanly.
+ * Each scope stores cache, outbox, and `lostAt` under separate keys so a cache wipe or decode
+ * failure never touches the outbox, and `commitCache` delegates to `CachePlanner.applyCachePlan`.
  */
 
 import {
-  type CachedCollection,
   CachedList,
   CachedRecord,
   type CachePlan,
+  CachePlanner,
+  type CacheState,
   Checkpoint,
   Intent,
   LocalPersistence,
   type LocalPersistenceShape,
   type PersistenceEvent,
   type ScopeStorage,
+  StorageAborted,
   type StorageError,
   type StorageScope,
   StorageUnavailable,
@@ -33,182 +35,27 @@ import * as Str from "effect/String";
 const PREFIX = "kvitbit-native:scope:";
 const REGISTRY_KEY = "kvitbit-native:scopes";
 
-const ScopePayload = Schema.Struct({
+const CachePayload = Schema.Struct({
   records: Schema.Array(CachedRecord),
   lists: Schema.Array(CachedList),
   checkpoint: Schema.NullOr(Checkpoint),
-  outbox: Schema.Array(Intent),
-  lostAt: Schema.NullOr(Schema.Finite),
 });
 
-type ScopePayload = typeof ScopePayload.Type;
+type CachePayload = typeof CachePayload.Type;
 
-const decodePayload = Schema.decodeUnknownOption(Schema.fromJsonString(ScopePayload));
-const encodePayload = Schema.encodeEffect(Schema.fromJsonString(ScopePayload));
+const OutboxPayload = Schema.Array(Intent);
+const LostAtPayload = Schema.NullOr(Schema.Finite);
+
+const decodeCache = Schema.decodeUnknownOption(Schema.fromJsonString(CachePayload));
+const encodeCache = Schema.encodeEffect(Schema.fromJsonString(CachePayload));
+const decodeOutbox = Schema.decodeUnknownEffect(Schema.fromJsonString(OutboxPayload));
+const encodeOutbox = Schema.encodeEffect(Schema.fromJsonString(OutboxPayload));
+const decodeLostAt = Schema.decodeUnknownOption(Schema.fromJsonString(LostAtPayload));
+const encodeLostAt = Schema.encodeEffect(Schema.fromJsonString(LostAtPayload));
 const decodeScopeList = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
 const encodeScopeList = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
-
-const emptyPayload = (): ScopePayload => ({
-  records: [],
-  lists: [],
-  checkpoint: null,
-  outbox: [],
-  lostAt: null,
-});
-
-const scopeKey = (scope: StorageScope): string =>
-  scope._tag === "Account"
-    ? `${PREFIX}${scope.userId}:account`
-    : `${PREFIX}${scope.userId}:${scope.workspaceId}`;
-
-const parseScopeKey = (key: string): Option.Option<StorageScope> => {
-  if (!Str.startsWith(PREFIX)(key)) return Option.none();
-  const rest = Str.slice(PREFIX.length)(key);
-  const cut = Option.getOrElse(Str.lastIndexOf(":")(rest), () => -1);
-  const userId = Str.slice(0, cut)(rest);
-  const last = Str.slice(cut + 1)(rest);
-  if (cut <= 0 || last === "") return Option.none();
-  return Option.some(
-    last === "account"
-      ? { _tag: "Account", userId }
-      : { _tag: "Workspace", userId, workspaceId: last },
-  );
-};
-
-const unavailable = (cause: unknown): StorageError =>
-  StorageUnavailable.make({ reason: cause instanceof Error ? cause.message : String(cause) });
-
-const getItem = (key: string): Effect.Effect<string | null, StorageError> =>
-  Effect.tryPromise({ try: () => AsyncStorage.getItem(key), catch: unavailable });
-
-const setItem = (key: string, value: string): Effect.Effect<void, StorageError> =>
-  Effect.tryPromise({ try: () => AsyncStorage.setItem(key, value), catch: unavailable });
-
-const removeItem = (key: string): Effect.Effect<void, StorageError> =>
-  Effect.tryPromise({ try: () => AsyncStorage.removeItem(key), catch: unavailable });
-
-const loadPayload = (key: string): Effect.Effect<ScopePayload, StorageError> =>
-  getItem(key).pipe(
-    Effect.map((raw) =>
-      raw === null ? emptyPayload() : Option.getOrElse(decodePayload(raw), emptyPayload),
-    ),
-  );
-
-const savePayload = (key: string, payload: ScopePayload): Effect.Effect<void, StorageError> =>
-  encodePayload(payload).pipe(
-    Effect.mapError(unavailable),
-    Effect.flatMap((json) => setItem(key, json)),
-  );
-
-const loadRegistry: Effect.Effect<ReadonlyArray<string>, StorageError> = getItem(REGISTRY_KEY).pipe(
-  Effect.map((raw) => (raw === null ? [] : Option.getOrElse(decodeScopeList(raw), () => []))),
-);
-
-const recordScope = (key: string): Effect.Effect<void, StorageError> =>
-  loadRegistry.pipe(
-    Effect.flatMap((keys) =>
-      encodeScopeList([...keys, key]).pipe(
-        Effect.mapError(unavailable),
-        Effect.flatMap((json) => setItem(REGISTRY_KEY, json)),
-        Effect.when(Effect.succeed(!keys.includes(key))),
-        Effect.asVoid,
-      ),
-    ),
-  );
-
-const forgetScope = (key: string): Effect.Effect<void, StorageError> =>
-  loadRegistry.pipe(
-    Effect.flatMap((keys) =>
-      encodeScopeList(Arr.filter(keys, (item) => item !== key)).pipe(
-        Effect.mapError(unavailable),
-        Effect.flatMap((json) => setItem(REGISTRY_KEY, json)),
-        Effect.when(Effect.succeed(keys.includes(key))),
-        Effect.asVoid,
-      ),
-    ),
-  );
-
-const recordKey = (collection: CachedCollection, id: string): string => `${collection}:${id}`;
-const listKey = (collection: CachedCollection, key: string): string => `${collection}:${key}`;
-
-const applyCachePlan = (current: ScopePayload, plan: CachePlan): ScopePayload => {
-  const storedCursor = current.checkpoint?.cursor ?? null;
-  const cursorMoved = Option.isSome(plan.readAtCursor) && plan.readAtCursor.value !== storedCursor;
-  const records = new Map<string, CachedRecord>(
-    Arr.map(current.records, (r) => [recordKey(r.collection, r.id), r] as const),
-  );
-  for (const put of plan.putRecords) {
-    const key = recordKey(put.collection, put.id);
-    const existing = records.get(key);
-    if (existing !== undefined && existing.revision > put.revision) continue;
-    records.set(key, cursorMoved ? { ...put, stale: true } : put);
-  }
-  for (const del of plan.deleteRecords) records.delete(recordKey(del.collection, del.id));
-  for (const stale of plan.staleRecords) {
-    const key = recordKey(stale.collection, stale.id);
-    const existing = records.get(key);
-    if (existing !== undefined) records.set(key, { ...existing, stale: true });
-  }
-  const lists = new Map<string, CachedList>(
-    Arr.map(current.lists, (l) => [listKey(l.collection, l.key), l] as const),
-  );
-  if (!cursorMoved) {
-    for (const put of plan.putLists) lists.set(listKey(put.collection, put.key), put);
-  }
-  for (const drop of plan.dropListsWith) {
-    for (const [key, list] of lists) {
-      if (list.collection === drop.collection && list.ids.includes(drop.id)) lists.delete(key);
-    }
-  }
-  const canUpdateCheckpoint =
-    Option.isSome(plan.checkpoint) &&
-    (Option.isNone(plan.checkpointAfter) || plan.checkpointAfter.value === storedCursor);
-  return {
-    ...current,
-    records: Array.from(records.values()),
-    lists: Array.from(lists.values()),
-    checkpoint: canUpdateCheckpoint ? plan.checkpoint.value : current.checkpoint,
-  };
-};
-
-function makeScopeStorage(key: string, lock: Semaphore.Semaphore): ScopeStorage {
-  const read = <A>(project: (payload: ScopePayload) => A) =>
-    lock.withPermits(1)(loadPayload(key).pipe(Effect.map(project)));
-  const modify = <A>(update: (current: ScopePayload) => readonly [ScopePayload, A]) =>
-    lock.withPermits(1)(
-      loadPayload(key).pipe(
-        Effect.flatMap((current) => {
-          const [next, result] = update(current);
-          return savePayload(key, next).pipe(Effect.as(result));
-        }),
-      ),
-    );
-  return {
-    readRecord: (collection, id) =>
-      read((p) => Arr.findFirst(p.records, (r) => r.collection === collection && r.id === id)),
-    readList: (collection, listId) =>
-      read((p) => Arr.findFirst(p.lists, (l) => l.collection === collection && l.key === listId)),
-    readCheckpoint: read((p) => Option.fromNullishOr(p.checkpoint)),
-    commitCache: (plan) => modify((current) => [applyCachePlan(current, plan), undefined] as const),
-    readOutbox: read((p) => p.outbox),
-    updateOutbox: (f) =>
-      modify((current) => {
-        const [outbox, result] = f(current.outbox);
-        return [{ ...current, outbox }, result] as const;
-      }),
-    wipeCache: modify(
-      (current) => [{ ...current, records: [], lists: [], checkpoint: null }, undefined] as const,
-    ),
-    readLostAt: read((p) => Option.fromNullishOr(p.lostAt)),
-    updateLostAt: (f) =>
-      modify((current) => {
-        const next = f(Option.fromNullishOr(current.lostAt));
-        return [{ ...current, lostAt: Option.getOrNull(next) }, next] as const;
-      }),
-  };
-}
 
 export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPersistence)(
   Effect.gen(function* () {
@@ -223,7 +70,13 @@ export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPer
       },
       drop: (scope) => {
         const key = scopeKey(scope);
-        return lock.withPermits(1)(removeItem(key).pipe(Effect.andThen(forgetScope(key))));
+        return lock.withPermits(1)(
+          removeItem(cacheKeyFor(key)).pipe(
+            Effect.andThen(removeItem(outboxKeyFor(key))),
+            Effect.andThen(removeItem(lostAtKeyFor(key))),
+            Effect.andThen(forgetScope(key)),
+          ),
+        );
       },
       scopes: lock
         .withPermits(1)(loadRegistry)
@@ -234,3 +87,218 @@ export const defaultLayer: Layer.Layer<LocalPersistence> = Layer.effect(LocalPer
     return persistence;
   }),
 );
+
+function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage {
+  const locked = <A>(effect: Effect.Effect<A, StorageError>) => lock.withPermits(1)(effect);
+  return {
+    readRecord: (collection, id) =>
+      locked(
+        loadCache(base).pipe(
+          Effect.map((c) =>
+            Arr.findFirst(c.records, (r) => r.collection === collection && r.id === id),
+          ),
+        ),
+      ),
+    readList: (collection, listId) =>
+      locked(
+        loadCache(base).pipe(
+          Effect.map((c) =>
+            Arr.findFirst(c.lists, (l) => l.collection === collection && l.key === listId),
+          ),
+        ),
+      ),
+    readCheckpoint: locked(
+      loadCache(base).pipe(Effect.map((c) => Option.fromNullishOr(c.checkpoint))),
+    ),
+    commitCache: (plan: CachePlan) =>
+      locked(
+        loadCache(base).pipe(
+          Effect.flatMap((current) =>
+            saveCache(
+              base,
+              fromCacheState(CachePlanner.applyCachePlan(toCacheState(current), plan)),
+            ),
+          ),
+        ),
+      ),
+    readOutbox: locked(loadOutbox(base)),
+    updateOutbox: (f) =>
+      locked(
+        loadOutbox(base).pipe(
+          Effect.flatMap((current) => {
+            const [next, result] = f(current);
+            return saveOutbox(base, next).pipe(Effect.as(result));
+          }),
+        ),
+      ),
+    wipeCache: locked(removeItem(cacheKeyFor(base))),
+    readLostAt: locked(loadLostAt(base)),
+    updateLostAt: (f) =>
+      locked(
+        loadLostAt(base).pipe(
+          Effect.flatMap((current) => {
+            const next = f(current);
+            return saveLostAt(base, next).pipe(Effect.as(next));
+          }),
+        ),
+      ),
+  };
+}
+
+function emptyCache(): CachePayload {
+  return { records: [], lists: [], checkpoint: null };
+}
+
+function scopeKey(scope: StorageScope): string {
+  return scope._tag === "Account"
+    ? `${PREFIX}${scope.userId}:account`
+    : `${PREFIX}${scope.userId}:${scope.workspaceId}`;
+}
+
+function cacheKeyFor(base: string) {
+  return `${base}:cache`;
+}
+
+function outboxKeyFor(base: string) {
+  return `${base}:outbox`;
+}
+
+function lostAtKeyFor(base: string) {
+  return `${base}:lostAt`;
+}
+
+function parseScopeKey(key: string): Option.Option<StorageScope> {
+  if (!Str.startsWith(PREFIX)(key)) return Option.none();
+  const rest = Str.slice(PREFIX.length)(key);
+  const cut = Option.getOrElse(Str.lastIndexOf(":")(rest), () => -1);
+  const userId = Str.slice(0, cut)(rest);
+  const last = Str.slice(cut + 1)(rest);
+  if (cut <= 0 || last === "") return Option.none();
+  return Option.some(
+    last === "account"
+      ? { _tag: "Account", userId }
+      : { _tag: "Workspace", userId, workspaceId: last },
+  );
+}
+
+function unavailable(cause: unknown): StorageError {
+  return StorageUnavailable.make({
+    reason: cause instanceof Error ? cause.message : String(cause),
+  });
+}
+
+function aborted(cause: unknown): StorageError {
+  return StorageAborted.make({
+    reason: cause instanceof Error ? cause.message : String(cause),
+  });
+}
+
+function getItem(key: string): Effect.Effect<string | null, StorageError> {
+  return Effect.tryPromise({ try: () => AsyncStorage.getItem(key), catch: unavailable });
+}
+
+function setItem(key: string, value: string): Effect.Effect<void, StorageError> {
+  return Effect.tryPromise({ try: () => AsyncStorage.setItem(key, value), catch: unavailable });
+}
+
+function removeItem(key: string): Effect.Effect<void, StorageError> {
+  return Effect.tryPromise({ try: () => AsyncStorage.removeItem(key), catch: unavailable });
+}
+
+function loadCache(base: string): Effect.Effect<CachePayload, StorageError> {
+  return getItem(cacheKeyFor(base)).pipe(
+    Effect.map((raw) =>
+      raw === null ? emptyCache() : Option.getOrElse(decodeCache(raw), emptyCache),
+    ),
+  );
+}
+
+function saveCache(base: string, payload: CachePayload): Effect.Effect<void, StorageError> {
+  return encodeCache(payload).pipe(
+    Effect.mapError(aborted),
+    Effect.flatMap((json) => setItem(cacheKeyFor(base), json)),
+  );
+}
+
+function loadOutbox(base: string): Effect.Effect<ReadonlyArray<Intent>, StorageError> {
+  return getItem(outboxKeyFor(base)).pipe(
+    Effect.flatMap((raw) =>
+      raw === null ? Effect.succeed([]) : decodeOutbox(raw).pipe(Effect.mapError(aborted)),
+    ),
+  );
+}
+
+function saveOutbox(
+  base: string,
+  intents: ReadonlyArray<Intent>,
+): Effect.Effect<void, StorageError> {
+  return encodeOutbox(intents).pipe(
+    Effect.mapError(aborted),
+    Effect.flatMap((json) => setItem(outboxKeyFor(base), json)),
+  );
+}
+
+function loadLostAt(base: string): Effect.Effect<Option.Option<number>, StorageError> {
+  return getItem(lostAtKeyFor(base)).pipe(
+    Effect.map((raw) =>
+      raw === null
+        ? Option.none()
+        : Option.fromNullishOr(Option.getOrElse(decodeLostAt(raw), () => null)),
+    ),
+  );
+}
+
+function saveLostAt(base: string, value: Option.Option<number>): Effect.Effect<void, StorageError> {
+  return value.pipe(
+    Option.getOrNull,
+    encodeLostAt,
+    Effect.mapError(aborted),
+    Effect.flatMap((json) => setItem(lostAtKeyFor(base), json)),
+  );
+}
+
+const loadRegistry: Effect.Effect<ReadonlyArray<string>, StorageError> = getItem(REGISTRY_KEY).pipe(
+  Effect.map((raw) => (raw === null ? [] : Option.getOrElse(decodeScopeList(raw), () => []))),
+);
+
+function recordScope(key: string): Effect.Effect<void, StorageError> {
+  return loadRegistry.pipe(
+    Effect.flatMap((keys) =>
+      encodeScopeList([...keys, key]).pipe(
+        Effect.mapError(unavailable),
+        Effect.flatMap((json) => setItem(REGISTRY_KEY, json)),
+        Effect.when(Effect.succeed(!keys.includes(key))),
+        Effect.asVoid,
+      ),
+    ),
+  );
+}
+
+function forgetScope(key: string): Effect.Effect<void, StorageError> {
+  return loadRegistry.pipe(
+    Effect.flatMap((keys) =>
+      encodeScopeList(Arr.filter(keys, (item) => item !== key)).pipe(
+        Effect.mapError(unavailable),
+        Effect.flatMap((json) => setItem(REGISTRY_KEY, json)),
+        Effect.when(Effect.succeed(keys.includes(key))),
+        Effect.asVoid,
+      ),
+    ),
+  );
+}
+
+function toCacheState(payload: CachePayload): CacheState {
+  return {
+    records: new Map(Arr.map(payload.records, (r) => [`${r.collection}:${r.id}`, r] as const)),
+    lists: new Map(Arr.map(payload.lists, (l) => [`${l.collection}:${l.key}`, l] as const)),
+    checkpoint: Option.fromNullishOr(payload.checkpoint),
+  };
+}
+
+function fromCacheState(state: CacheState): CachePayload {
+  return {
+    records: Array.from(state.records.values()),
+    lists: Array.from(state.lists.values()),
+    checkpoint: Option.getOrNull(state.checkpoint),
+  };
+}

@@ -160,7 +160,11 @@ const handleDiscard = Effect.fn("handleDiscard")(function* (
           documentId: doc.id,
           expectedRevision: doc.revision,
         })
-        .pipe(Effect.flatMap(unwrapWritten)),
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
     ),
   );
   setBusyAction(null);

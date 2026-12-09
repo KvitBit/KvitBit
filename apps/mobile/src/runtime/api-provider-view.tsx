@@ -2,8 +2,12 @@ import * as Effect from "effect/Effect";
 import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { apiOrigin } from "../config/env";
 import { useI18n } from "../i18n/i18n-provider";
+import "../platform/capture/blob-store";
+import "../platform/capture/capture-storage";
+import "../platform/capture/receipt-files";
 import {
   onCaptureSessionActivate,
+  onCaptureSessionLost,
   onCaptureSessionSignOut,
 } from "../platform/capture/capture-session";
 import { SessionContext } from "../session/session-context";
@@ -17,11 +21,35 @@ const activateSession = (runner: SessionApiRunner, userId: string, ephemeral: bo
     Effect.ignore,
   );
 
-const signOutSession = (runner: SessionApiRunner) =>
+const signOutAndDispose = (runner: SessionApiRunner) =>
   fromMobilePromise(() => runner.session((s) => s.signOut("discardUnsynced"))).pipe(
     Effect.andThen(fromMobilePromise(onCaptureSessionSignOut)),
+    Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
     Effect.ignore,
   );
+
+const reconcileRunner = (
+  prev: { readonly userId: string | null; readonly runner: SessionApiRunner } | null,
+  next: {
+    readonly userId: string | null;
+    readonly runner: SessionApiRunner;
+    readonly ephemeral: boolean;
+    readonly status: string | undefined;
+  },
+) => {
+  const signedOutFromActive =
+    prev !== null && prev.userId !== null && next.userId === null && next.status === "signed-out";
+  if (signedOutFromActive) {
+    forkMobileEffect(signOutAndDispose(prev.runner));
+  } else if (prev !== null && prev.runner !== next.runner) {
+    forkMobileEffect(fromMobilePromise(prev.runner.dispose).pipe(Effect.ignore));
+  }
+  if (next.userId !== null) {
+    forkMobileEffect(activateSession(next.runner, next.userId, next.ephemeral));
+  } else if (!signedOutFromActive && next.status === "signed-out") {
+    forkMobileEffect(fromMobilePromise(() => onCaptureSessionLost()).pipe(Effect.ignore));
+  }
+};
 
 export function ApiProvider(props: {
   readonly children: ReactNode;
@@ -37,8 +65,13 @@ export function ApiProvider(props: {
   const origin = props.origin ?? apiOrigin();
   const session = useContext(SessionContext);
   const userId = session?.state.status === "signed-in" ? session.state.user.id : null;
-  const ephemeral = props.ephemeral ?? false;
-  const prevUserIdRef = useRef<string | null>(null);
+  const ephemeral =
+    props.ephemeral ??
+    (session?.state.status === "signed-in" && session.state.sharedDevice === true);
+  const prevRef = useRef<{
+    readonly userId: string | null;
+    readonly runner: SessionApiRunner;
+  } | null>(null);
 
   const runner = useMemo(
     () =>
@@ -53,22 +86,20 @@ export function ApiProvider(props: {
   );
 
   useEffect(() => {
-    const prevUserId = prevUserIdRef.current;
-    prevUserIdRef.current = userId;
-    if (userId !== null) {
-      forkMobileEffect(activateSession(runner, userId, ephemeral));
-      return;
-    }
-    if (prevUserId !== null && session?.state.status === "signed-out") {
-      forkMobileEffect(signOutSession(runner));
-    }
+    const prev = prevRef.current;
+    prevRef.current = { userId, runner };
+    reconcileRunner(prev, { userId, runner, ephemeral, status: session?.state.status });
   }, [runner, userId, ephemeral, session?.state.status]);
 
   useEffect(
     () => () => {
-      fromMobilePromise(runner.dispose).pipe(Effect.ignore, forkMobileEffect);
+      const current = prevRef.current;
+      if (current !== null) {
+        prevRef.current = null;
+        forkMobileEffect(fromMobilePromise(current.runner.dispose).pipe(Effect.ignore));
+      }
     },
-    [runner],
+    [],
   );
   return <ApiContext.Provider value={runner}>{props.children}</ApiContext.Provider>;
 }

@@ -6,10 +6,17 @@
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed, tryPlatform } from "../platform-effect";
-import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
+import {
+  activeCaptureUserId,
+  isCaptureEphemeral,
+  registerCapturePurgeHook,
+} from "./capture-session";
+
+const isStringKey = Schema.is(Schema.String);
 
 const DB_NAME = "kvitbit-capture";
 const STORE = "blobs";
@@ -71,6 +78,31 @@ const run = <A>(
     ),
   );
 
+const purgeOtherUserBlobs = (userId: string): Promise<void> =>
+  runMobileEffect(
+    openDb().pipe(
+      Effect.flatMap((db) =>
+        Effect.callback<void, PlatformOperationFailed>((resume) => {
+          const tx = db.transaction(STORE, "readwrite");
+          const store = tx.objectStore(STORE);
+          const keysReq = store.getAllKeys();
+          const prefix = `${userId}:`;
+          keysReq.onsuccess = () => {
+            for (const key of keysReq.result) {
+              if (isStringKey(key) && !EffectString.startsWith(prefix)(key)) {
+                store.delete(key);
+              }
+            }
+          };
+          tx.oncomplete = () => resume(Effect.void);
+          tx.onabort = () => resume(Effect.void);
+          tx.onerror = () => resume(Effect.void);
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
 registerCapturePurgeHook({
   purgeAll: () =>
     runMobileEffect(
@@ -79,6 +111,7 @@ registerCapturePurgeHook({
         Effect.orElseSucceed(() => undefined),
       ),
     ),
+  purgeOtherUsers: purgeOtherUserBlobs,
 });
 
 const read = Effect.fn("BlobStore.read")(function* (ref: string) {
@@ -97,19 +130,18 @@ export const blobOf = (ref: string): Promise<Blob | null> =>
 export const putBlob: {
   (blob: Blob): (key: string) => Promise<string>;
   (key: string, blob: Blob): Promise<string>;
-} = Fn.dual(
-  2,
-  (key: string, blob: Blob): Promise<string> =>
-    runMobileEffect(
-      isCaptureEphemeral()
-        ? Effect.fail(
-            PlatformOperationFailed.make({
-              cause: "Capture persistence disabled in shared-device mode",
-            }),
-          )
-        : run("readwrite", (store) => store.put(blob, key)).pipe(Effect.as(`idb:${key}`)),
-    ),
-);
+} = Fn.dual(2, (key: string, blob: Blob): Promise<string> => {
+  const scopedKey = `${activeCaptureUserId() ?? "anon"}:${key}`;
+  return runMobileEffect(
+    isCaptureEphemeral()
+      ? Effect.fail(
+          PlatformOperationFailed.make({
+            cause: "Capture persistence disabled in shared-device mode",
+          }),
+        )
+      : run("readwrite", (store) => store.put(blob, scopedKey)).pipe(Effect.as(`idb:${scopedKey}`)),
+  );
+});
 
 const remove = Effect.fn("BlobStore.remove")(function* (ref: string) {
   if (EffectString.startsWith("idb:")(ref)) {
