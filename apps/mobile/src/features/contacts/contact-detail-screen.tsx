@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { Archive, Pencil } from "lucide-react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate, param } from "../../navigation/routes";
+import { backOrReplace, navigate, param } from "../../navigation/routes";
 import { EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
@@ -91,7 +91,7 @@ function WorkspaceContactDetail({
           onCancel={() => {
             if (guards.savingRef.current) return;
             lookup.invalidateLookup();
-            navigate({ _tag: "Contacts", ws: workspace.slug, query: {} });
+            backOrReplace({ _tag: "Contacts", ws: workspace.slug, query: {} });
           }}
         />
       </Screen>
