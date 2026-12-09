@@ -67,8 +67,13 @@ describe("safe-area tokens and rules", () => {
     expect(css).toContain("scroll-padding-top: var(--kb-inset-top);");
     expect(css).toContain("scroll-padding-bottom: var(--kb-inset-bottom);");
     expect(css).toContain("--kb-below-header: calc(3.75rem + var(--kb-inset-top));");
-    expect(css).toContain('html:has([data-slot="app"], [data-slot="public"])');
-    expect(css).toContain("scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);");
+    const [stickyScrollPadding = ""] = blocks(
+      css,
+      /html:has\(\[data-slot="app"\],\s*\[data-slot="public"\]\)\s*\{([^}]*)\}/g,
+    );
+    expect(stickyScrollPadding).toContain(
+      "scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);",
+    );
     expect(css).toContain("scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));");
   });
 
@@ -300,6 +305,9 @@ describe("rendered chrome pads by the insets", () => {
 
   test("public header, main, footer and toasts", async () => {
     const { html } = await renderPath("/legal/terms", { locale: "en", session: anonymous });
+    const publicShell = classOf(html, 'data-slot="public"');
+    expect(publicShell).not.toContain("overflow-hidden");
+    expect(publicShell).not.toContain("overflow-auto");
     expect(
       missingTokens(html, "<header", [
         "sticky",
@@ -307,7 +315,8 @@ describe("rendered chrome pads by the insets", () => {
         "z-20",
         "bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)]",
         "backdrop-blur-sm",
-        "pt-[calc(0.75rem+var(--kb-inset-top))]",
+        "pt-[calc(0.625rem+var(--kb-inset-top))]",
+        "pb-2.5",
         "px-safe",
       ]),
     ).toEqual([]);

@@ -422,7 +422,7 @@ const PublicChrome = ({
       : "/";
   return (
     <div class="@container flex min-h-dvh flex-col" data-slot="public">
-      <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.75rem+var(--kb-inset-top))] pb-3 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem] @[768px]:pt-[calc(0.875rem+var(--kb-inset-top))] @[768px]:pb-3.5">
+      <header class="@container sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] [--kb-gutter:0.75rem] px-safe pt-[calc(0.625rem+var(--kb-inset-top))] pb-2.5 backdrop-blur-sm @[480px]:gap-3 @[480px]:[--kb-gutter:1rem] @[768px]:[--kb-gutter:1.75rem]">
         <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
           <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
             <Mark size={22} />
