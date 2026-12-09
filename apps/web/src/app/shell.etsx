@@ -435,7 +435,6 @@ const PublicChrome = ({
           {[
             ...publicTrigger(model, ctx, send),
             <CompactPrefs
-              t={tr(ctx)}
               prefs={ctx.prefs}
               onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
             />,
@@ -578,7 +577,6 @@ const WorkspaceChrome = ({
           <SyncIndicator model={model} ctx={ctx} send={send} />
           <NotificationBell model={model} ctx={ctx} send={send} />
           <CompactPrefs
-            t={tr(ctx)}
             prefs={ctx.prefs}
             onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
           />
