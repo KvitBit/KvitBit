@@ -1040,12 +1040,6 @@ const autosaveExpenseCommand = (
 };
 
 const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
-  if (
-    Str.trim(ed.supplierIco) !== "" &&
-    Result.isFailure(Format.validateIco(Format.normalizeIco(ed.supplierIco)))
-  ) {
-    return false;
-  }
   if (ed.status === "complete") {
     if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") return false;
     const preview = computeExpensePreview(ed);
@@ -3238,11 +3232,14 @@ const viewExpenseEditor = (
         {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
         <form
           class={ui.stack}
-          use={(element) =>
-            element
-              .on("submit", send(Message.BlurredEditor()), { preventDefault: true })
-              .on("focusout", send(Message.BlurredEditor()))
-          }
+          use={(element) => {
+            const withSubmit = element.on("submit", send(Message.BlurredEditor()), {
+              preventDefault: true,
+            });
+            return ed.id === null
+              ? withSubmit
+              : withSubmit.on("focusout", send(Message.BlurredEditor()));
+          }}
         >
           {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
           {ed.aresError !== null && <Banner text={ed.aresError} tone={"error"} />}

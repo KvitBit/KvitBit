@@ -1032,6 +1032,15 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
   const brandingData = Remote.dataOf(model.branding);
   const ws = Remote.dataOf(model.workspace);
 
+  if (isInitialRead(model.branding)) {
+    return (
+      <Card>
+        <CardTitle title={t.t("settings.branding.title")} />
+        <SkeletonFieldGrid fields={4} gridClass={ui.formGridAuto} />
+      </Card>
+    );
+  }
+
   return (
     <div
       class={

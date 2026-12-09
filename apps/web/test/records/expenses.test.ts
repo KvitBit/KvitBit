@@ -480,7 +480,7 @@ describe("Expenses page TEA", () => {
     expect(m.editor?.supplierContactId).toBeNull();
     m = Expenses.update(
       m,
-      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "27082440" }),
+      Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
       ctx,
     ).model;
     m = Expenses.update(
@@ -689,24 +689,36 @@ describe("Expenses page TEA", () => {
     expect(saved.outMessage).toBeDefined();
   });
 
-  test("invalid supplier IČO blocks autosave on blur so ARES validation error stays visible", () => {
+  test("new complete expense keeps ARES error visible and allows non-Czech manual IČO once complete", () => {
     const newRoute: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
     const ctx = ctxFor({ route: newRoute, locale: "en" });
     let model = Expenses.init(newRoute, ctx).model;
     model = Expenses.update(
       model,
-      Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
-      ctx,
-    ).model;
-    model = Expenses.update(
-      model,
       Expenses.Message.ChangedEditorField({ field: "supplierIco", value: "12345678" }),
       ctx,
     ).model;
-    const blurred = Expenses.update(model, Expenses.Message.BlurredEditor(), ctx);
-    expect(blurred.model.editor?.autosave.status._tag).toBe("ValidationError");
-    expect(blurred.commands ?? []).toHaveLength(0);
-    const lookedUp = Expenses.update(blurred.model, Expenses.Message.ClickedAresLookup(), ctx);
+    expect(model.editor?.error).toBeNull();
+    const lookedUp = Expenses.update(model, Expenses.Message.ClickedAresLookup(), ctx);
     expect(lookedUp.model.editor?.aresError).toBe("Enter a valid 8-digit Czech IČO.");
+    let completed = Expenses.update(
+      lookedUp.model,
+      Expenses.Message.ChangedEditorField({ field: "total", value: "1210.00" }),
+      ctx,
+    ).model;
+    completed = Expenses.update(
+      completed,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "base", value: "1000.00" }),
+      ctx,
+    ).model;
+    completed = Expenses.update(
+      completed,
+      Expenses.Message.ChangedVatRow({ index: 0, field: "vat", value: "210.00" }),
+      ctx,
+    ).model;
+    const seq = completed.editor?.autosave.seq ?? 0;
+    const due = Expenses.update(completed, Expenses.Message.AutosaveDue({ seq }), ctx);
+    expect(due.model.editor?.autosave.status._tag).toBe("Saving");
+    expect(due.commands?.length).toBe(1);
   });
 });

@@ -1422,7 +1422,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {
     const s1 = await renderPath(`/w/${WS}/settings/branding`, { locale: "cs", session: signedIn });
-    expect(s1.html).toContain('data-slot="pdf-mini-classic"');
+    expect(s1.html).toContain("Vzhled");
     const s2 = await renderPath(`/w/${WS}/settings/api-keys`, { locale: "en", session: signedIn });
     expect(s2.html).toContain("API keys");
     const s3 = await renderPath(`/w/${WS}/more`, { locale: "cs", session: signedIn });
@@ -1597,33 +1597,61 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(okBlank._tag).toBe("SettingsAutosaveConfirmedWorkspace");
   });
 
-  test("GotBranding does not overwrite brandingForm after the user edits template", () => {
+  test("viewBranding gates controls on initial branding read and preserves non-default fields on edit", async () => {
     const brandingRoute = { _tag: "Settings" as const, ws: WS, section: "branding" as const };
     const ctx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
     const init = Settings.init(brandingRoute, ctx);
-    const edited = Settings.update(
+    const loadingHtml = await renderText((send) => Settings.view(init.model, ctx, send));
+    expect(loadingHtml).not.toContain('data-template-option="modern_minimal"');
+
+    const loaded = Settings.update(
       init.model,
-      Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
-      ctx,
-    );
-    expect(edited.model.brandingForm.pdfTemplate).toBe("modern_minimal");
-    const arrived = Settings.update(
-      edited.model,
       Settings.Message.GotBranding({
         seq: 1,
         data: {
           pdfTemplate: "classic",
-          accentColor: "#111111",
-          footerText: null,
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
           logo: null,
           stamp: null,
-          theme: null,
+          theme: { _tag: "Preset", id: "ocean" },
           resolvedTheme: null,
-          revision: 1,
+          revision: 2,
         },
       }),
       ctx,
+    ).model;
+    const edited = Settings.update(
+      loaded,
+      Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
+      ctx,
     );
-    expect(arrived.model.brandingForm.pdfTemplate).toBe("modern_minimal");
+    const seq = edited.model.brandingForm.autosave.seq;
+    const due = Settings.update(
+      edited.model,
+      Settings.Message.SettingsAutosaveDue({ form: "brandingForm", seq }),
+      ctx,
+    );
+    expect(due.model.brandingForm.autosave.status._tag).toBe("Saving");
+    let bodyText = "";
+    await runCommand({
+      commands: due.commands,
+      fetch: async (request) => {
+        bodyText = await request.clone().text();
+        return Response.json({
+          pdfTemplate: "modern_minimal",
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
+          logo: null,
+          stamp: null,
+          theme: { _tag: "Preset", id: "ocean" },
+          resolvedTheme: null,
+          revision: 3,
+        });
+      },
+    });
+    expect(bodyText).toContain('"pdfTemplate":"modern_minimal"');
+    expect(bodyText).toContain('"accentColor":"#2563EB"');
+    expect(bodyText).toContain('"footerText":"Existing legal footer"');
   });
 });

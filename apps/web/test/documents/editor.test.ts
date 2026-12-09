@@ -1351,6 +1351,12 @@ describe("DocumentEditor due term toggle", () => {
       );
       expect(loaded.model.dirty).toBe(true);
       expect(loaded.commands?.length ?? 0).toBeGreaterThan(0);
+      const due = Editor.update(
+        loaded.model,
+        Editor.Message.AutosaveDue({ seq: loaded.model.previewSeq }),
+        ctx,
+      );
+      expect(due.model.draftWrite?.operation._tag).toBe("Create");
     });
   });
 });
