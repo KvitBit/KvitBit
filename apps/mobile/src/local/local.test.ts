@@ -7,6 +7,7 @@ import {
   StorageAborted,
 } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -22,6 +23,7 @@ import {
   registerCapturePurgeHook,
   sweepCaptureRetention,
 } from "../platform/capture/capture-session";
+import { fromMobilePromise, runMobileEffect, runMobileSync } from "../runtime/request-intent";
 import { defaultLayer as nativeCoordinationLayer } from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
 import { parseScope } from "./idb/persistence.web";
@@ -223,6 +225,26 @@ describe("mobile local adapters", () => {
         "purgeOther:user-b",
         "purgeAll",
       ]);
+
+      // Ephemeral sign-out via fromMobilePromise must not leak AbortSignal as `now`.
+      const recentNow = runMobileSync(Clock.currentTimeMillis);
+      const recentLostAt = recentNow - 60_000;
+      await recordCaptureActivity(recentNow - 120_000);
+      await onCaptureSessionLost(recentLostAt);
+      await onCaptureSessionActivate({ userId: "user-a", ephemeral: true });
+      const beforeWithStamp = events.length;
+      await runMobileEffect(fromMobilePromise(onCaptureSessionSignOut));
+      expect(captureSessionLostAt()).toBe(recentLostAt);
+      expect(events.length).toBe(beforeWithStamp);
+      expect(await sweepCaptureRetention(recentNow + 168 * 60 * 60 * 1000)).toBe(true);
+
+      // Ephemeral sign-out via fromMobilePromise with no prior lostAt starts a finite retention clock.
+      await recordCaptureActivity(recentNow - 120_000);
+      await onCaptureSessionActivate({ userId: "user-a", ephemeral: true });
+      await runMobileEffect(fromMobilePromise(onCaptureSessionSignOut));
+      const startedLostAt = captureSessionLostAt();
+      expect(Number.isFinite(startedLostAt)).toBe(true);
+      expect(await sweepCaptureRetention((startedLostAt ?? 0) + 168 * 60 * 60 * 1000)).toBe(true);
     } finally {
       unregister();
     }

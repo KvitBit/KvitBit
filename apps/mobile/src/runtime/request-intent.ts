@@ -35,8 +35,12 @@ class MobileBridgeError extends Schema.TaggedError<
   cause: Schema.Unknown,
 }) {}
 
+// Wrap in a zero-arg thunk so Effect.tryPromise never injects an AbortSignal into optional params.
 export const fromMobilePromise = <A>(tryPromise: () => Promise<A>) =>
-  Effect.tryPromise({ try: tryPromise, catch: (cause) => MobileBridgeError.make({ cause }) });
+  Effect.tryPromise({
+    try: () => tryPromise(),
+    catch: (cause) => MobileBridgeError.make({ cause }),
+  });
 
 const withWebLock = <A, E>(slot: string, work: Effect.Effect<A, E>) => {
   const locks = globalThis.navigator?.locks;

@@ -107,7 +107,7 @@ const activateSession = (runner: SessionApiRunner, userId: string, ephemeral: bo
 
 const signOutAndDispose = (runner: SessionApiRunner) =>
   fromMobilePromise(() => runner.session((s) => s.signOut("discardUnsynced"))).pipe(
-    Effect.andThen(fromMobilePromise(onCaptureSessionSignOut)),
+    Effect.andThen(fromMobilePromise(() => onCaptureSessionSignOut())),
     Effect.ensuring(fromMobilePromise(runner.dispose).pipe(Effect.ignore)),
     Effect.ignore,
   );
