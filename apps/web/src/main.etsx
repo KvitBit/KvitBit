@@ -214,6 +214,7 @@ const signedOut = (model: Model): UpdateReturn => {
     {
       ...model,
       session: { _tag: "Anonymous" },
+      sessionNotice: null,
       notifications: initialNotifications,
       sync: initialSync,
       pendingNav: null,
@@ -233,11 +234,20 @@ const reloadSession = (model: Model, pendingNav: PendingNavigation | null): Upda
 };
 
 const settleSessionRoute = (model: Model, session: Model["session"]): UpdateReturn => {
+  if (
+    session._tag === "Unavailable" &&
+    session.failure.tag === "RateLimited" &&
+    model.session._tag === "SignedIn"
+  ) {
+    return {
+      model: { ...model, waitingForSession: false, sessionNotice: session.failure },
+    };
+  }
   const pendingNav = model.pendingNav;
   if (session._tag === "Unavailable" && pendingNav !== null) {
-    return { model: { ...model, session, waitingForSession: false } };
+    return { model: { ...model, session, sessionNotice: null, waitingForSession: false } };
   }
-  const next = { ...model, session, pendingNav: null };
+  const next = { ...model, session, sessionNotice: null, pendingNav: null };
   if (session._tag !== "SignedIn" || pendingNav === null) return mountRoute(next, model.path);
   const path =
     pendingNav._tag === "Path"
@@ -254,12 +264,13 @@ const settleSessionRoute = (model: Model, session: Model["session"]): UpdateRetu
 /** Settles the route for a session and activates the local store when the user changed. */
 const settleSession = (model: Model, session: Model["session"]): UpdateReturn => {
   const settled = settleSessionRoute(model, session);
+  const nextSession = settled.model.session;
   return {
     model: settled.model,
     commands: [
       ...(settled.commands ?? []),
-      ...activationOnSettle(model, session),
-      ...sessionLossFor(model.session, session),
+      ...activationOnSettle(model, nextSession),
+      ...sessionLossFor(model.session, nextSession),
     ],
   };
 };
@@ -290,6 +301,7 @@ const initRoute = (flags: Flags): UpdateReturn => {
       route: routeFromPath(flags.path),
       prefs: flags.prefs,
       session: flags.session,
+      sessionNotice: null,
       waitingForSession: false,
       sessionSeq: 1,
       pendingNav: null,
@@ -351,10 +363,9 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
     case "LoadedSession":
       return message.seq === model.sessionSeq ? settleSession(model, message.state) : { model };
     case "ClickedRetrySession":
-      return model.session._tag === "Unavailable" &&
-        model.pendingNav !== null &&
-        !model.waitingForSession
-        ? reloadSession(model, model.pendingNav)
+      return !model.waitingForSession &&
+        (model.session._tag === "Unavailable" || model.sessionNotice !== null)
+        ? reloadSession({ ...model, sessionNotice: null }, model.pendingNav)
         : { model };
     case "ChangedPrefs":
       return setPrefs(model, message.prefs);

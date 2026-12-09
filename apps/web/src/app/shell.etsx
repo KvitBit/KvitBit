@@ -14,7 +14,7 @@ import * as Str from "effect/String";
 import { Lockup, Mark } from "../ui/brand.etsx";
 import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
-import { ActionButton, Button, LinkButton } from "../ui/kit.etsx";
+import { ActionButton, Banner, Button, LinkButton } from "../ui/kit.etsx";
 import {
   SyncToasts,
   UiButton,
@@ -26,7 +26,7 @@ import {
   UiToastRegion,
 } from "../ui/sdk";
 import { buttonVariants, cn, ui } from "../ui/styles";
-import type { PageServices } from "./api";
+import type { Failure, PageServices } from "./api";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
 import type { Intent } from "./intent";
@@ -365,23 +365,54 @@ const ToastRegion = ({
   />
 );
 
+const SessionFailureBanner = ({
+  ctx,
+  failure,
+  send,
+}: {
+  readonly ctx: PageContext;
+  readonly failure: Failure;
+  readonly send: Send<Message>;
+}): ShellMarkup => (
+  <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-2 @[768px]:px-7 @[768px]:pt-6">
+    <Banner
+      tone={failure.tag === "RateLimited" ? "warning" : "error"}
+      text={textOf(tr(ctx), failure.text)}
+      action={
+        <Button
+          {...{
+            label: tr(ctx).t("common.action.retry"),
+            onClick: send(Message.ClickedRetrySession()),
+            small: true,
+          }}
+        />
+      }
+    />
+  </div>
+);
+
+const inlineSessionFailure = (model: Model): Failure | null =>
+  model.sessionNotice ??
+  (model.session._tag === "Unavailable" && model.session.failure.tag === "RateLimited"
+    ? model.session.failure
+    : null);
+
 const PageOrSplash = ({
   model,
   ctx,
   send,
   handle,
-}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup =>
-  !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
-    <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
-      <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
-      <Button
-        {...{
-          label: tr(ctx).t("common.action.retry"),
-          onClick: send(Message.ClickedRetrySession()),
-        }}
-      />
-    </div>
-  ) : !model.waitingForSession ? (
+}: ChromeProps & { readonly handle: Html.H<Message> }): ShellMarkup => {
+  if (
+    !model.waitingForSession &&
+    model.pendingNav !== null &&
+    model.session._tag === "Unavailable"
+  ) {
+    return <SessionFailureBanner ctx={ctx} failure={model.session.failure} send={send} />;
+  }
+  if (model.waitingForSession) return <RouteSkeleton ctx={ctx} />;
+  const notice = inlineSessionFailure(model);
+  const page = (
     <RoutePage
       handle={handle}
       ctx={ctx}
@@ -389,9 +420,16 @@ const PageOrSplash = ({
       refresh={model.pageRefresh}
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
-  ) : (
-    <RouteSkeleton ctx={ctx} />
   );
+  return notice === null ? (
+    page
+  ) : (
+    <div class="contents">
+      <SessionFailureBanner ctx={ctx} failure={notice} send={send} />
+      {page}
+    </div>
+  );
+};
 
 /** Share links take the shortcut only; signed-in pages get the labelled trigger. */
 const publicTrigger = (
