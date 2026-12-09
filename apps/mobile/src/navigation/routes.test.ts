@@ -33,17 +33,13 @@ describe("mobile navigation routes", () => {
     canGoBackValue = false;
   });
 
-  test("switches, dismisses nested stack, and replaces root for stack-backed tab roots", () => {
+  test("uses router.navigate for stack-backed tab roots without dispatching dismissAll", () => {
     navigate({ _tag: "Contacts", ws, query: {} });
     navigate({ _tag: "Documents", ws, query: { status: "issued" } });
 
     expect(calls).toEqual([
       { method: "navigate", href: "/w/acme/contacts" },
-      { method: "dismissAll" },
-      { method: "replace", href: "/w/acme/contacts" },
       { method: "navigate", href: "/w/acme/documents?status=issued" },
-      { method: "dismissAll" },
-      { method: "replace", href: "/w/acme/documents?status=issued" },
     ]);
   });
 

@@ -16,9 +16,9 @@ interface NavigationOptions {
 }
 
 /**
- * Stack-backed tab roots switch tabs via `router.navigate`, pop any deeper stack via
- * `router.dismissAll`, and replace position 0 via `router.replace` so neither a stale
- * detail screen nor a stranded non-index root (e.g. `contacts/new`) remains below `index`.
+ * Stack-backed tab roots use `router.navigate`. Their nested `TabRootStack`
+ * overrides `NAVIGATE` to `index` to reset any deeper or stranded stack
+ * atomically without dispatching `POP_TO_TOP`.
  */
 const STACK_TAB_ROOTS: ReadonlySet<Route["_tag"]> = new Set([
   "Documents",
@@ -40,12 +40,6 @@ export const isStackTabRoot = (route: Route): boolean => STACK_TAB_ROOTS.has(rou
 export const isFlatTabDestination = (route: Route): boolean =>
   FLAT_TAB_DESTINATIONS.has(route._tag);
 
-const openStackTabRoot = (href: string): void => {
-  router.navigate(href);
-  router.dismissAll();
-  router.replace(href);
-};
-
 export const navigate: {
   (options?: NavigationOptions): (route: Route) => void;
   (route: Route, options?: NavigationOptions): void;
@@ -54,8 +48,7 @@ export const navigate: {
   (route: Route, options: NavigationOptions = {}) => {
     const href = hrefOf(route);
     if (options.replace === true) router.replace(href);
-    else if (isStackTabRoot(route)) openStackTabRoot(href);
-    else if (isFlatTabDestination(route)) router.navigate(href);
+    else if (isStackTabRoot(route) || isFlatTabDestination(route)) router.navigate(href);
     else router.push(href);
   },
 );
