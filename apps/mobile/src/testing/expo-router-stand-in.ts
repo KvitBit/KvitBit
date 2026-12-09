@@ -86,7 +86,7 @@ const unusedExports = {
   router: {
     back: unusedExport,
     canGoBack: unusedExport,
-    dismissTo: unusedExport,
+    dismissAll: unusedExport,
     navigate: unusedExport,
     push: unusedExport,
     replace: unusedExport,

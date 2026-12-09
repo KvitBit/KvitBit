@@ -5,7 +5,7 @@ import type { Href } from "expo-router";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 
 const calls: Array<{
-  readonly method: "back" | "dismissTo" | "navigate" | "push" | "replace";
+  readonly method: "back" | "dismissAll" | "navigate" | "push" | "replace";
   readonly href?: Href;
 }> = [];
 let canGoBackValue = false;
@@ -15,7 +15,7 @@ mock.module("expo-router", () => ({
   router: {
     back: () => calls.push({ method: "back" }),
     canGoBack: () => canGoBackValue,
-    dismissTo: (href: Href) => calls.push({ method: "dismissTo", href }),
+    dismissAll: () => calls.push({ method: "dismissAll" }),
     navigate: (href: Href) => calls.push({ method: "navigate", href }),
     push: (href: Href) => calls.push({ method: "push", href }),
     replace: (href: Href) => calls.push({ method: "replace", href }),
@@ -33,17 +33,17 @@ describe("mobile navigation routes", () => {
     canGoBackValue = false;
   });
 
-  test("uses router.dismissTo for stack-backed tab roots (contacts, templates, documents, expenses)", () => {
+  test("switches, dismisses nested stack, and replaces root for stack-backed tab roots", () => {
     navigate({ _tag: "Contacts", ws, query: {} });
-    navigate({ _tag: "Templates", ws });
-    navigate({ _tag: "Documents", ws, query: {} });
-    navigate({ _tag: "Expenses", ws, query: {} });
+    navigate({ _tag: "Documents", ws, query: { status: "issued" } });
 
     expect(calls).toEqual([
-      { method: "dismissTo", href: "/w/acme/contacts" },
-      { method: "dismissTo", href: "/w/acme/templates" },
-      { method: "dismissTo", href: "/w/acme/documents" },
-      { method: "dismissTo", href: "/w/acme/expenses" },
+      { method: "navigate", href: "/w/acme/contacts" },
+      { method: "dismissAll" },
+      { method: "replace", href: "/w/acme/contacts" },
+      { method: "navigate", href: "/w/acme/documents?status=issued" },
+      { method: "dismissAll" },
+      { method: "replace", href: "/w/acme/documents?status=issued" },
     ]);
   });
 
