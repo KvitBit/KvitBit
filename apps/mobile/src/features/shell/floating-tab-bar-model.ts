@@ -1,5 +1,6 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import { type NavSection, navLabelKey, type Route } from "@kvitbit/ui-port/view-models";
+import * as Str from "effect/String";
 import { canWriteWorkspace } from "../dashboard/model";
 
 /** Dock and Create button height (and the Create button width), in dp. */
@@ -46,6 +47,31 @@ export const DOCK_ROUTE: Readonly<Partial<Record<NavSection, string>>> = {
   documents: "documents",
   expenses: "expenses",
   more: "more",
+};
+
+const TOP_LEVEL_DOCK_SEGMENTS: ReadonlySet<string> = new Set(["documents", "expenses", "more"]);
+
+/**
+ * True only on the four top-level tab routes (Home, Documents, Expenses, More).
+ * Pushed stack, detail, form, and settings routes hide the floating dock so it
+ * never obscures controls near the bottom edge or steals vertical viewport.
+ */
+export const isTopLevelDockRoute = ({
+  pathname,
+  ws,
+}: {
+  readonly pathname: string;
+  readonly ws: string;
+}): boolean => {
+  const withoutTrailing =
+    Str.endsWith("/")(pathname) && pathname.length > 1 ? Str.slice(0, -1)(pathname) : pathname;
+  const normalized = Str.startsWith("/app/w/")(withoutTrailing)
+    ? Str.slice(4)(withoutTrailing)
+    : withoutTrailing;
+  const base = `/w/${ws}`;
+  if (normalized === base) return true;
+  if (!Str.startsWith(`${base}/`)(normalized)) return false;
+  return TOP_LEVEL_DOCK_SEGMENTS.has(Str.slice(base.length + 1)(normalized));
 };
 
 /** Dock label: the Dashboard destination is "Home" on the phone dock. */
