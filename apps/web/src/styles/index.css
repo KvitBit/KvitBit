@@ -123,6 +123,11 @@
     scroll-padding-bottom: var(--kb-inset-bottom);
   }
 
+  /* Public/account header is taller (up to 65px signed-in at >=768px) than the workspace header. */
+  html:has([data-slot="public"]) {
+    --kb-below-header: calc(4.125rem + var(--kb-inset-top));
+  }
+
   /* Sticky shell header, plus room for a 2px focus outline at a 2px offset. */
   html:has([data-slot="app"], [data-slot="public"]) {
     scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);

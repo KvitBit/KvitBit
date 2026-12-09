@@ -67,6 +67,8 @@ describe("safe-area tokens and rules", () => {
     expect(css).toContain("scroll-padding-top: var(--kb-inset-top);");
     expect(css).toContain("scroll-padding-bottom: var(--kb-inset-bottom);");
     expect(css).toContain("--kb-below-header: calc(3.75rem + var(--kb-inset-top));");
+    expect(css).toContain('html:has([data-slot="public"])');
+    expect(css).toContain("--kb-below-header: calc(4.125rem + var(--kb-inset-top));");
     expect(css).toContain('html:has([data-slot="app"], [data-slot="public"])');
     expect(css).toContain("scroll-padding-top: calc(var(--kb-below-header) + 0.25rem);");
     expect(css).toContain("scroll-padding-bottom: calc(4.25rem + var(--kb-inset-bottom));");
