@@ -32,9 +32,8 @@ import { ScreenSkeleton } from "../src/ui/skeleton";
 import {
   hidesNativeSplash,
   type LaunchLayers,
-  LaunchUpdateScreen,
+  LaunchSplashSurface,
   launchLayers,
-  RequiredUpdateScreen,
   resolveLaunchGate,
   SplashRevealOverlay,
   UpdateBannerView,
@@ -79,21 +78,18 @@ function Navigator() {
     if (splashHidden) hideSplash();
   }, [splashHidden]);
 
-  const base = launchBase(
-    layers,
-    () => (
-      <Animated.View style={[styles.fill, { transform: [{ scale: appScale }] }]}>
-        <AppRoutes token={signedInToken(session.state)} appUpdate={appUpdate} />
-      </Animated.View>
-    ),
-    appUpdate,
-  );
-  // The loader keeps the second slot from "updating" through "settling", so it never remounts.
+  const base = launchBase(layers, () => (
+    <Animated.View style={[styles.fill, { transform: [{ scale: appScale }] }]}>
+      <AppRoutes token={signedInToken(session.state)} appUpdate={appUpdate} />
+    </Animated.View>
+  ));
+  // The splash surface keeps the second slot across splash, loader, settling, and required so MarkLoader never remounts.
   return (
     <>
       {base}
       {launchOverlay(layers.overlay, {
         appScale,
+        appUpdate,
         settled: launch.settled,
         revealed: launch.revealed,
       })}
@@ -104,20 +100,7 @@ function Navigator() {
 const signedInToken = (state: ReturnType<typeof useSession>["state"]): string | null =>
   state.status === "signed-in" ? state.token : null;
 
-function launchBase(
-  layers: LaunchLayers,
-  routes: () => ReactNode,
-  appUpdate: ReturnType<typeof useAppUpdate>,
-): ReactNode {
-  if (layers.base === "required") {
-    return (
-      <RequiredUpdateScreen
-        activity={appUpdate.activity}
-        onAccept={appUpdate.accept}
-        onFallback={appUpdate.fallback}
-      />
-    );
-  }
+function launchBase(layers: LaunchLayers, routes: () => ReactNode): ReactNode {
   if (layers.base === "skeleton") return <ScreenSkeleton />;
   return layers.base === "routes" ? routes() : null;
 }
@@ -126,12 +109,26 @@ function launchOverlay(
   overlay: LaunchLayers["overlay"],
   handlers: {
     readonly appScale: Animated.Value;
+    readonly appUpdate: ReturnType<typeof useAppUpdate>;
     readonly settled: () => void;
     readonly revealed: () => void;
   },
 ): ReactNode {
-  if (overlay === "loader" || overlay === "settling") {
-    return <LaunchUpdateScreen settling={overlay === "settling"} onSettled={handlers.settled} />;
+  if (
+    overlay === "splash" ||
+    overlay === "loader" ||
+    overlay === "settling" ||
+    overlay === "required"
+  ) {
+    return (
+      <LaunchSplashSurface
+        mode={overlay}
+        activity={handlers.appUpdate.activity}
+        onAccept={handlers.appUpdate.accept}
+        onFallback={handlers.appUpdate.fallback}
+        onSettled={handlers.settled}
+      />
+    );
   }
   if (overlay === "none") return null;
   return (
