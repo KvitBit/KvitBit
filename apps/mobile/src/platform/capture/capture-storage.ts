@@ -1,19 +1,53 @@
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Str from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { PlatformOperationFailed } from "../platform-effect";
+import { isCaptureEphemeral, registerCapturePurgeHook } from "./capture-session";
 import type { CaptureStorage } from "./capture-storage-port";
 
 const storage = fromMobilePromise(() => import("@react-native-async-storage/async-storage")).pipe(
   Effect.map((module) => module.default),
 );
-const keyFor = (scope: string) => `expense-capture:v1:${scope}`;
+const PREFIX = "expense-capture:v1:";
+const keyFor = (scope: string) => `${PREFIX}${scope}`;
 const locks = new Map<string, Promise<unknown>>();
+
+const purgeKeys = (predicate: (key: string) => boolean): Promise<void> =>
+  runMobileEffect(
+    storage.pipe(
+      Effect.flatMap((store) =>
+        fromMobilePromise(() => store.getAllKeys()).pipe(
+          Effect.flatMap((keys) => {
+            const matching = Arr.filter(keys, (k) => Str.startsWith(PREFIX)(k) && predicate(k));
+            return Effect.forEach(
+              matching,
+              (key) => fromMobilePromise(() => store.removeItem(key)),
+              { concurrency: 1, discard: true },
+            );
+          }),
+        ),
+      ),
+      Effect.asVoid,
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
+registerCapturePurgeHook({
+  purgeAll: () => purgeKeys(() => true),
+  purgeOtherUsers: (userId) => purgeKeys((key) => !Str.includes(`"${userId}"`)(key)),
+});
 
 const save = Effect.fn("CaptureStorage.save")(function* (
   scope: string,
   value: string,
   previous: string,
 ) {
+  if (isCaptureEphemeral()) {
+    return yield* PlatformOperationFailed.make({
+      cause: "Capture persistence disabled in shared-device mode",
+    });
+  }
   const store = yield* storage;
   const key = keyFor(scope);
   const latest = (yield* fromMobilePromise(() => store.getItem(key))) ?? "[]";

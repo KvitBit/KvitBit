@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as MutableRef from "effect/MutableRef";
 import { apiOrigin } from "../../config/env";
 import type { Transfer } from "../../platform/transfer";
-import { type ApiRunner, credentialsFor, makeApiRunner } from "../../runtime/api-runtime";
+import type { ApiCredentials, ApiRunner } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { type AuthFetch, makeAuthFetch } from "../../session/auth-http";
 import { readSessionUser } from "../../session/session-user";
@@ -211,6 +211,9 @@ const drainWritableWorkspaces = Effect.fn("BackgroundCapture.drainWritableWorksp
   );
 });
 
+const credentialsFor = (token: string | null): ApiCredentials =>
+  token === null ? { _tag: "SessionCookie" } : { _tag: "Bearer", token };
+
 const createTransfer = Effect.fn("BackgroundCapture.createTransfer")(function* (
   deps: BackgroundDrainDeps,
   origin: string,
@@ -223,11 +226,7 @@ const createTransfer = Effect.fn("BackgroundCapture.createTransfer")(function* (
   return makeTransfer({ origin, credentials: credentialsFor(token) });
 });
 
-const createApi = (origin: string, token: string | null) =>
-  // The drain reports only status tags, never server-localized text, so its locale is fixed.
-  makeApiRunner(origin, credentialsFor(token), () => "en");
-
-const disposeApi = (api: ReturnType<typeof createApi>) =>
+const disposeApi = (api: ApiRunner & { readonly dispose: () => Promise<void> }) =>
   fromMobilePromise(() => api.dispose()).pipe(Effect.catch((error) => Effect.die(error.cause)));
 
 const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
@@ -249,7 +248,8 @@ const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
   if (session.status !== "ok") return noWork(session.status);
 
   const { user, token, authorization } = session;
-  const api = (deps.createApi ?? createApi)(origin, token);
+  if (deps.createApi === undefined) return noWork("error");
+  const api = deps.createApi(origin, token);
   const transfer = yield* createTransfer(deps, origin, token);
   const network = makeNetwork(api, transfer, authorization, isOnline);
   return yield* drainWritableWorkspaces(user.id, api, queue, network, authorization).pipe(

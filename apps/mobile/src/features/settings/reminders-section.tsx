@@ -1,6 +1,6 @@
 import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Plus, X } from "lucide-react-native";
@@ -146,7 +146,7 @@ export function RemindersSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );

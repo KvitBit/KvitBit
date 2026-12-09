@@ -1,6 +1,6 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import { CalendarClock, FileText, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
@@ -154,8 +154,7 @@ export function TemplatesListScreen() {
 
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.templates.list({ params: { workspaceId: workspace.id } }),
+      (client: OnlineClient) => client.templates.list({ params: { workspaceId: workspace.id } }),
       [workspace.id],
     ),
   );

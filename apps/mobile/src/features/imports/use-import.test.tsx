@@ -2,7 +2,7 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import { act } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";

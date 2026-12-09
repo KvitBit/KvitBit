@@ -1,5 +1,5 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -20,7 +20,7 @@ import {
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
 
-const listMine = (api: KvitbitApiClient) => api.myWorkspaces.listMine();
+const listMine = (api: OnlineClient) => api.myWorkspaces.listMine();
 
 export function InboxScreen() {
   const workspaces = useRemote(listMine);

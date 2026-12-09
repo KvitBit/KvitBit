@@ -1,7 +1,6 @@
 import { BRANDING_IMAGE_MAX_BYTES, BRANDING_IMAGE_TYPES } from "@kvitbit/api-contract";
 import { type BrandingImage, ImageRef, type WorkspaceId } from "@kvitbit/domain/contract";
 import { type ApiResult, err, ok, UiError } from "@kvitbit/ui-port/api";
-import type { Credentials } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -10,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Platform } from "react-native";
 import { apiUrl, authHeaders, errorFromResponse } from "../../platform/transfer/http";
+import type { ApiCredentials } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { mobileApiFetch } from "../../updates/app-version";
 
@@ -89,7 +89,7 @@ const decodeImageRef = Schema.decodeOption(Schema.fromJsonString(ImageRef));
 export const uploadBrandingImage = Effect.fn("Settings.uploadBrandingImage")(
   function* (params: {
     readonly origin: string;
-    readonly credentials: Credentials;
+    readonly credentials: ApiCredentials;
     readonly workspaceId: WorkspaceId;
     readonly image: BrandingImage;
     readonly file: PickedBrandingImage;

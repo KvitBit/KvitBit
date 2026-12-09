@@ -1,6 +1,6 @@
 import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   digestRows,
   notificationChannels,
@@ -23,7 +23,7 @@ import {
 import { type Preferences, useNotificationTiming } from "./use-notification-timing";
 
 /** Preferences plus push transport status; a failed check reads as push disabled. */
-const getPreferences = (api: KvitbitApiClient) =>
+const getPreferences = (api: OnlineClient) =>
   Effect.all(
     {
       prefs: api.notifications.getPreferences(),

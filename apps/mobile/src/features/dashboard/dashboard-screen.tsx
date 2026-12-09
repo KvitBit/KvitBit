@@ -1,6 +1,6 @@
 import type { DashboardView, ReportKind, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -10,7 +10,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useRemote } from "../../runtime/api-runtime";
+import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import {
   Banner,
   Card,
@@ -209,7 +209,7 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
 
   const dashboard = useRemote(
     useCallback(
-      (api: KvitbitApiClient) =>
+      (api: OnlineClient) =>
         api.reports.dashboard({
           params: inWorkspace(workspace.id),
           query: { from: range.from, to: range.to },
@@ -220,21 +220,21 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
 
   const overdueDocs = useRemote(
     useCallback(
-      (api: KvitbitApiClient) =>
+      (api: OnlineClient) =>
         loadOverdueDocuments({ api, workspaceId: workspace.id, query: { from: today, to: today } }),
       [workspace.id, today],
     ),
   );
 
-  const recentDocs = useRemote(
+  const recentDocs = useStoreRemote(
     useCallback(
-      (api: KvitbitApiClient) => loadRecentDocuments({ api, workspaceId: workspace.id }),
+      (store: LocalStoreShape) => loadRecentDocuments({ store, workspaceId: workspace.id }),
       [workspace.id],
     ),
   );
 
   const loadActivity = useCallback(
-    (api: KvitbitApiClient) => loadWorkspaceActivity({ api, workspaceId: workspace.id }),
+    (store: LocalStoreShape) => loadWorkspaceActivity({ store, workspaceId: workspace.id }),
     [workspace.id],
   );
   const activity = usePagedFeed(loadActivity);
@@ -306,14 +306,18 @@ function dashboardScreenTitle(
 
 function useExpensePresence(workspace: WorkspaceSummary) {
   const canWrite = canWriteWorkspace(workspace);
-  return useRemote(
+  return useStoreRemote(
     useMemo(
       () =>
         canWrite
-          ? (api: KvitbitApiClient) =>
+          ? (store: LocalStoreShape) =>
               Effect.map(
-                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
-                (page) => page.items.length > 0 || page.nextCursor !== null,
+                store.list({
+                  collection: "expenses",
+                  workspaceId: workspace.id,
+                  query: { limit: 1 },
+                }),
+                (listed) => listed.value.items.length > 0 || listed.value.nextCursor !== null,
               )
           : null,
       [workspace.id, canWrite],

@@ -1,7 +1,7 @@
 /** Workspace webhooks (ADR-0011); the panel renders only for owners and admins. */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   NOTIFICATION_TOPICS,
   toggleDraftTopic,
@@ -221,7 +221,7 @@ function LoadedWebhooks(props: Parameters<typeof useWebhooks>[0]) {
   );
 }
 
-const loadWebhooks = (workspaceId: WorkspaceId) => (api: KvitbitApiClient) =>
+const loadWebhooks = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
   api.workspaceNotifications.listWebhooks({ params: inWorkspace(workspaceId) });
 
 export function WebhooksPanel(props: { readonly workspaceId: WorkspaceId }) {

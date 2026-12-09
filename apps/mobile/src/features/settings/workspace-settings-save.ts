@@ -1,8 +1,7 @@
 import type { WorkspaceId, WorkspaceSettingsPatch, WorkspaceView } from "@kvitbit/domain/contract";
-import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi } from "../../runtime/api-runtime";
+import { unwrapWritten, useApi } from "../../runtime/api-runtime";
 import {
   type AutosaveAdapterResult,
   type AutosaveValidation,
@@ -14,6 +13,25 @@ import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feed
 interface SettingsPayload {
   readonly revision: number;
   readonly patch: WorkspaceSettingsPatch;
+}
+
+function writeWorkspaceSettings(
+  api: ReturnType<typeof useApi>,
+  workspaceId: WorkspaceId,
+  revision: number,
+  payload: WorkspaceSettingsPatch,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("workspace.updateSettings", {
+          workspaceId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
 }
 
 export function useWorkspaceSettingsAutosave({
@@ -38,25 +56,17 @@ export function useWorkspaceSettingsAutosave({
 
   return useAutosave<SettingsPayload, WorkspaceView>({
     adapter: {
-      write: ({ revision, patch }) => {
-        if (!editable) return Effect.succeed({ _tag: "Confirmed" });
+      write: Effect.fnUntraced(function* ({
+        revision,
+        patch,
+      }: SettingsPayload): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
+        if (!editable) return { _tag: "Confirmed" };
         setErrorState(noFormError);
-        return Effect.promise(() =>
-          api.run((client) =>
-            client.workspace.updateSettings({
-              params: inWorkspace(workspaceId),
-              headers: ifMatchHeaders(revision),
-              payload: patch,
-            }),
-          ),
-        ).pipe(
-          Effect.map((result): AutosaveAdapterResult<WorkspaceView> => {
-            if (result._tag === "Ok") return { _tag: "Confirmed", value: result.value };
-            setErrorState(formErrorFrom(result.error, i18n));
-            return autosaveOutcomeFromError(result.error);
-          }),
-        );
-      },
+        const result = yield* writeWorkspaceSettings(api, workspaceId, revision, patch);
+        if (result._tag === "Ok") return { _tag: "Confirmed", value: result.value };
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
     },
     getPayload: () => ({ revision: getRevision(), patch: makePatch() }),
     validate,

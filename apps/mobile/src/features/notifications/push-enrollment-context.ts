@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import type { ApiRunner } from "../../runtime/api-client-runtime";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { forkFeatureEffect } from "../ui-effect";

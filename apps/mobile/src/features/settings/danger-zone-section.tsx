@@ -1,6 +1,6 @@
 import type { MemberView, UserId } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -178,8 +178,7 @@ function useOwnershipTransfer(
     useMemo(
       () =>
         canTransfer
-          ? (client: KvitbitApiClient) =>
-              client.team.listMembers({ params: inWorkspace(workspace.id) })
+          ? (client: OnlineClient) => client.team.listMembers({ params: inWorkspace(workspace.id) })
           : null,
       [workspace.id, canTransfer],
     ),

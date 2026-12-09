@@ -1,22 +1,118 @@
 /**
  * The PWA's file store (ui-port-contracts 5.3 Capture.persist, PWA column): queued receipts live
  * in IndexedDB under `idb:<key>` refs so they survive reloads; other refs are object URLs.
+ * Handlers are attached synchronously in the same turn as `open()` / `transaction()` (ADR-0014).
  */
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
-import { tryPlatform } from "../platform-effect";
-import { inIndexedStore, openIndexedStore } from "./indexed-db.web";
+import { PlatformOperationFailed, tryPlatform } from "../platform-effect";
+import {
+  activeCaptureUserId,
+  isCaptureEphemeral,
+  registerCapturePurgeHook,
+} from "./capture-session";
 
+const isStringKey = Schema.is(Schema.String);
+
+const DB_NAME = "kvitbit-capture";
 const STORE = "blobs";
-const db = openIndexedStore(STORE)("kvitbit-capture");
 
-const run = <A>(mode: IDBTransactionMode, requestFor: (store: IDBObjectStore) => IDBRequest<A>) =>
-  db.pipe(
-    Effect.flatMap((database) => inIndexedStore({ name: STORE, mode, requestFor })(database)),
+let cachedDb: IDBDatabase | null = null;
+
+const openDb = (): Effect.Effect<IDBDatabase, PlatformOperationFailed> =>
+  Effect.callback<IDBDatabase, PlatformOperationFailed>((resume) => {
+    if (cachedDb !== null) {
+      resume(Effect.succeed(cachedDb));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    };
+    request.onblocked = () => {
+      resume(Effect.fail(PlatformOperationFailed.make({ cause: "Blob DB upgrade blocked" })));
+    };
+    request.onerror = () => {
+      resume(Effect.fail(PlatformOperationFailed.make({ cause: request.error })));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        if (cachedDb === db) cachedDb = null;
+      };
+      db.onclose = () => {
+        if (cachedDb === db) cachedDb = null;
+      };
+      cachedDb = db;
+      resume(Effect.succeed(db));
+    };
+  });
+
+const run = <A>(
+  mode: IDBTransactionMode,
+  requestFor: (store: IDBObjectStore) => IDBRequest<A>,
+): Effect.Effect<A, PlatformOperationFailed> =>
+  openDb().pipe(
+    Effect.flatMap((db) =>
+      Effect.callback<A, PlatformOperationFailed>((resume) => {
+        const tx = db.transaction(STORE, mode);
+        const request = requestFor(tx.objectStore(STORE));
+        tx.oncomplete = () => resume(Effect.succeed(request.result));
+        tx.onabort = () =>
+          resume(
+            Effect.fail(
+              PlatformOperationFailed.make({
+                cause: tx.error ?? request.error ?? "IndexedDB transaction aborted",
+              }),
+            ),
+          );
+        tx.onerror = () =>
+          resume(Effect.fail(PlatformOperationFailed.make({ cause: tx.error ?? request.error })));
+      }),
+    ),
   );
+
+const purgeOtherUserBlobs = (userId: string): Promise<void> =>
+  runMobileEffect(
+    openDb().pipe(
+      Effect.flatMap((db) =>
+        Effect.callback<void, PlatformOperationFailed>((resume) => {
+          const tx = db.transaction(STORE, "readwrite");
+          const store = tx.objectStore(STORE);
+          const keysReq = store.getAllKeys();
+          const prefix = `${userId}:`;
+          keysReq.onsuccess = () => {
+            for (const key of keysReq.result) {
+              if (isStringKey(key) && !EffectString.startsWith(prefix)(key)) {
+                store.delete(key);
+              }
+            }
+          };
+          tx.oncomplete = () => resume(Effect.void);
+          tx.onabort = () => resume(Effect.void);
+          tx.onerror = () => resume(Effect.void);
+        }),
+      ),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
+registerCapturePurgeHook({
+  purgeAll: () =>
+    runMobileEffect(
+      run("readwrite", (store) => store.clear()).pipe(
+        Effect.asVoid,
+        Effect.orElseSucceed(() => undefined),
+      ),
+    ),
+  purgeOtherUsers: purgeOtherUserBlobs,
+});
 
 const read = Effect.fn("BlobStore.read")(function* (ref: string) {
   if (EffectString.startsWith("idb:")(ref)) {
@@ -34,13 +130,18 @@ export const blobOf = (ref: string): Promise<Blob | null> =>
 export const putBlob: {
   (blob: Blob): (key: string) => Promise<string>;
   (key: string, blob: Blob): Promise<string>;
-} = Fn.dual(
-  2,
-  (key: string, blob: Blob): Promise<string> =>
-    runMobileEffect(
-      run("readwrite", (store) => store.put(blob, key)).pipe(Effect.as(`idb:${key}`)),
-    ),
-);
+} = Fn.dual(2, (key: string, blob: Blob): Promise<string> => {
+  const scopedKey = `${activeCaptureUserId() ?? "anon"}:${key}`;
+  return runMobileEffect(
+    isCaptureEphemeral()
+      ? Effect.fail(
+          PlatformOperationFailed.make({
+            cause: "Capture persistence disabled in shared-device mode",
+          }),
+        )
+      : run("readwrite", (store) => store.put(blob, scopedKey)).pipe(Effect.as(`idb:${scopedKey}`)),
+  );
+});
 
 const remove = Effect.fn("BlobStore.remove")(function* (ref: string) {
   if (EffectString.startsWith("idb:")(ref)) {

@@ -1,3 +1,4 @@
+import type { AccountPreferencesPatch } from "@kvitbit/api-contract";
 import {
   type BrandingView,
   DEFAULT_THEME_PRESET,
@@ -15,8 +16,8 @@ import type {
   PdfTemplate,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import { inWorkspace } from "@kvitbit/ui-port/api";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   contrastNameText,
   modeNameText,
@@ -33,8 +34,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
-import type { RemoteHandle } from "../../runtime/api-client-runtime";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import type { RemoteHandle } from "../../runtime/api-runtime";
+import { type ApiRunner, unwrapWritten, useApi, useRemote } from "../../runtime/api-runtime";
 import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
@@ -93,8 +94,7 @@ export function BrandingSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.branding.getBranding({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.branding.getBranding({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );
@@ -157,21 +157,16 @@ function writeAccountPreferences(
   },
 ) {
   return Effect.promise(() =>
-    api.run((client) =>
-      client.me.updatePreferences({
-        headers: ifMatchHeaders(current.revision),
-        payload: {
-          locale: next.locale,
-          theme: {
-            ...current.theme,
-            mode: next.mode,
-            style: next.style,
-            contrast: next.contrast,
-            dynamicColor: next.dynamicColor,
-          },
-        },
-      }),
-    ),
+    saveAccountPreferences(api, current.revision, {
+      locale: next.locale,
+      theme: {
+        ...current.theme,
+        mode: next.mode,
+        style: next.style,
+        contrast: next.contrast,
+        dynamicColor: next.dynamicColor,
+      },
+    }),
   ).pipe(
     Effect.map((result) =>
       result._tag === "Ok"
@@ -186,7 +181,7 @@ function useSyncAccountPreferences() {
   const { setLocale } = useI18n();
   const appTheme = useAppTheme();
   const prefsRemote = useRemote(
-    useCallback((client: KvitbitApiClient) => client.me.getPreferences({}), []),
+    useCallback((client: OnlineClient) => client.me.getPreferences({}), []),
   );
   const prefsRef = useRef(prefsRemote.state._tag === "Ready" ? prefsRemote.state.value : null);
   syncPrefsRef(prefsRef, prefsRemote.state);
@@ -496,6 +491,18 @@ function useBrandingAutosave({
   });
 }
 
+function saveAccountPreferences(
+  api: ApiRunner,
+  expectedRevision: number,
+  payload: AccountPreferencesPatch,
+) {
+  return api.store((store) =>
+    store
+      .write("account.updatePreferences", { expectedRevision, payload })
+      .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Account" } }))),
+  );
+}
+
 function updateBranding(
   api: ApiRunner,
   workspaceId: WorkspaceId,
@@ -503,12 +510,14 @@ function updateBranding(
   payload: BrandingPatch,
 ) {
   return Effect.promise(() =>
-    api.run((client) =>
-      client.branding.updateBranding({
-        params: inWorkspace(workspaceId),
-        headers: ifMatchHeaders(revision),
-        payload,
-      }),
+    api.store((store) =>
+      store
+        .write("branding.updateBranding", {
+          workspaceId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
     ),
   );
 }

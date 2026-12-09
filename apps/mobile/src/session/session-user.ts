@@ -11,6 +11,8 @@ export interface SessionUser {
 }
 
 const sessionResponse = Schema.Struct({
+  sharedDevice: Schema.optional(Schema.Unknown),
+  session: Schema.optional(Schema.Struct({ sharedDevice: Schema.optional(Schema.Unknown) })),
   user: Schema.Struct({
     id: Schema.String,
     email: Schema.String,
@@ -18,6 +20,12 @@ const sessionResponse = Schema.Struct({
     emailVerified: Schema.optional(Schema.Unknown),
   }),
 });
+
+export const readSharedDevice = <Body>(body: Body): boolean =>
+  Option.match(Schema.decodeUnknownOption(sessionResponse)(body), {
+    onNone: () => false,
+    onSome: (parsed) => parsed.sharedDevice === true || parsed.session?.sharedDevice === true,
+  });
 
 export const readSessionUser = <Body>(body: Body): SessionUser | null =>
   Option.match(Schema.decodeUnknownOption(sessionResponse)(body), {

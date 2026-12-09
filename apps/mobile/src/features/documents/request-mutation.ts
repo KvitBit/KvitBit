@@ -1,6 +1,6 @@
 import type { RequestKey, WorkspaceId } from "@kvitbit/domain/contract";
 import { type ApiResult, describeError, err, UiError, uuidV7 } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -32,7 +32,7 @@ export function useRequestMutation(workspaceId: WorkspaceId) {
     <A, E, P>(
       operation: string,
       payload: P,
-      call: (api: KvitbitApiClient, key: RequestKey) => Effect.Effect<A, E>,
+      call: (api: OnlineClient, key: RequestKey) => Effect.Effect<A, E>,
     ): Promise<ApiResult<A>> =>
       owner === null
         ? runFeatureEffect(Effect.succeed(err(UiError.cancelled)))
@@ -57,7 +57,7 @@ const submitPayment = Effect.fn("submitPayment")(function* <A, E, P>({
   readonly target: string;
   readonly slot: string;
   readonly payload: P;
-  readonly call: (api: KvitbitApiClient, key: RequestKey) => Effect.Effect<A, E>;
+  readonly call: (api: OnlineClient, key: RequestKey) => Effect.Effect<A, E>;
   readonly run: ApiRunner["run"];
 }) {
   const scope = yield* fromMobilePromise(() => AsyncStorage.getItem(slot));

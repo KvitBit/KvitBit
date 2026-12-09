@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { act, type ReactElement, type ReactNode } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { backButtonsAt } from "../../testing/back-buttons";

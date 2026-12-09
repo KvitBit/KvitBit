@@ -1,0 +1,162 @@
+/**
+ * Pure React context and hooks for `LocalStore` and `LocalSession` in `apps/mobile`.
+ * This module has zero runtime dependency on `@kvitbit/ui-port/api/transport` or
+ * `apps/mobile/src/local` so `apps/mobile/src/features/**` cannot transitively reach them
+ * (ADR-0014 guarding layer 4).
+ */
+import {
+  type ApiResult,
+  err,
+  type Remote,
+  Remote as RemoteOps,
+  UiError,
+} from "@kvitbit/ui-port/api";
+import type {
+  IntentKind,
+  LocalSessionShape,
+  LocalStoreShape,
+  OnlineClient,
+  OutboxScope,
+  WriteValue,
+  Written,
+} from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import type * as Redacted from "effect/Redacted";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { forkMobileEffect, fromMobilePromise } from "./request-intent";
+
+export type ApiCredentials =
+  | { readonly _tag: "SessionCookie" }
+  | { readonly _tag: "Bearer"; readonly token: string | Redacted.Redacted<string> };
+
+export type ApiCall<A, E> = (api: OnlineClient) => Effect.Effect<A, E, never>;
+export type StoreCall<A, E> = (store: LocalStoreShape) => Effect.Effect<A, E, never>;
+export type SessionCall<A, E> = (session: LocalSessionShape) => Effect.Effect<A, E, never>;
+
+export interface ApiRunner {
+  /** Runs one online-only call through `LocalStore.online` (guarded against queued edits). */
+  readonly run: <A, E>(call: ApiCall<A, E>) => Promise<ApiResult<A>>;
+  /** Runs one `LocalStore` operation (`list`, `get`, `write`, `snapshot`, `outbox`, ...). */
+  readonly store: <A, E>(call: StoreCall<A, E>) => Promise<ApiResult<A>>;
+  /** Runs one `LocalSession` operation (`activate`, `signOut`, `onSessionLost`, ...). */
+  readonly session: <A, E>(call: SessionCall<A, E>) => Promise<ApiResult<A>>;
+  /** Creates a short-lived runner with a different bearer/cookie token (e.g. post-signup invite accept). */
+  readonly withToken?: (
+    token: string | null,
+  ) => ApiRunner & { readonly dispose: () => Promise<void> };
+  readonly origin: string;
+  readonly credentials: ApiCredentials;
+}
+
+export const unwrapWritten =
+  ({
+    store,
+    scope,
+  }: {
+    readonly store: Pick<LocalStoreShape, "discard">;
+    readonly scope: OutboxScope;
+  }) =>
+  <K extends IntentKind>(written: Written<K>): Effect.Effect<WriteValue<K>, UiError> => {
+    if (written._tag === "Confirmed") return Effect.succeed(written.value);
+    const fallbackError =
+      written._tag === "Queued"
+        ? written.intent.state._tag === "NeedsSignIn"
+          ? UiError.signedOut
+          : UiError.offline
+        : written.error;
+    if (written.intent === null) return Effect.fail(fallbackError);
+    return store.discard(scope, written.intent.id).pipe(
+      Effect.catchIf(
+        (discardErr) => discardErr._tag !== "PendingSync",
+        () => Effect.void,
+      ),
+      Effect.andThen(Effect.fail(fallbackError)),
+    );
+  };
+
+export const ApiContext = createContext<ApiRunner | null>(null);
+
+export const useApi = (): ApiRunner => {
+  const value = Option.fromNullOr(useContext(ApiContext));
+  return Option.getOrThrowWith(value, () => new Error("useApi needs an ApiProvider"));
+};
+
+export interface RemoteHandle<A> {
+  readonly state: Remote<A>;
+  readonly reload: () => void;
+  /** Replaces the loaded value locally (after a save returned the new view). */
+  readonly set: (value: A) => void;
+}
+
+export function useReloadSignal() {
+  const [controller, setController] = useState(() => new AbortController());
+  const latest = useRef(controller);
+  const reload = useCallback(() => {
+    latest.current.abort();
+    const next = new AbortController();
+    latest.current = next;
+    setController(next);
+  }, []);
+  return [controller.signal, reload] as const;
+}
+
+/**
+ * Loads a stable online `call` on mount and when it changes, keeping the stale value while
+ * reloading. Pass `null` to stay idle (a missing parameter).
+ */
+export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
+  const { run } = useApi();
+  const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
+  const [signal, reload] = useReloadSignal();
+  useEffect(() => {
+    if (call === null || signal.aborted) return;
+    let live = true;
+    setState((s) => RemoteOps.load(s));
+    forkMobileEffect(
+      fromMobilePromise(() => run(call)).pipe(
+        Effect.orElseSucceed(() => err(UiError.offline)),
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (live && !signal.aborted) setState((s) => RemoteOps.fromResult(s, result));
+          }),
+        ),
+      ),
+    );
+    return () => {
+      live = false;
+    };
+  }, [call, run, signal]);
+  const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
+  return { state, reload, set };
+}
+
+/**
+ * Loads a stable `LocalStore` `call` (`list`, `get`, `snapshot`, ...) on mount and when it
+ * changes, keeping the stale value while reloading. Pass `null` to stay idle.
+ */
+export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle<A> {
+  const { store } = useApi();
+  const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
+  const [signal, reload] = useReloadSignal();
+  useEffect(() => {
+    if (call === null || signal.aborted) return;
+    let live = true;
+    setState((s) => RemoteOps.load(s));
+    forkMobileEffect(
+      fromMobilePromise(() => store(call)).pipe(
+        Effect.orElseSucceed(() => err(UiError.offline)),
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (live && !signal.aborted) setState((s) => RemoteOps.fromResult(s, result));
+          }),
+        ),
+      ),
+    );
+    return () => {
+      live = false;
+    };
+  }, [call, store, signal]);
+  const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
+  return { state, reload, set };
+}

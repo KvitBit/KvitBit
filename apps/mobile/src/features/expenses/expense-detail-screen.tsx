@@ -8,8 +8,8 @@ import type {
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
 import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -24,8 +24,8 @@ import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
-import type { RemoteHandle } from "../../runtime/api-client-runtime";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import type { RemoteHandle } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
@@ -182,13 +182,15 @@ function ExpenseDetailActions({
 }
 
 function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: ExpenseId | null) {
-  const detailRemote = useRemote(
+  const detailRemote = useStoreRemote(
     useMemo(
       () =>
         expenseId === null
           ? null
-          : (client: KvitbitApiClient) =>
-              client.expenses.get({ params: { workspaceId, expenseId } }),
+          : (store: LocalStoreShape) =>
+              store
+                .get({ collection: "expenses", workspaceId, id: expenseId })
+                .pipe(Effect.map((got) => got.value)),
       [workspaceId, expenseId],
     ),
   );
@@ -198,7 +200,7 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
       () =>
         expenseId === null
           ? null
-          : (client: KvitbitApiClient) =>
+          : (client: OnlineClient) =>
               client.payments.listForExpense({ params: { workspaceId, expenseId } }),
       [workspaceId, expenseId],
     ),

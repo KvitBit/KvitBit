@@ -15,7 +15,8 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
-import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
+import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -87,9 +88,9 @@ describe("price list model", () => {
 
     const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
     const reload = () =>
-      api.run((client) =>
+      api.store((store) =>
         reloadPriceListItem({
-          priceList: client.priceList,
+          store,
           workspaceId: workspace.id,
           editingId: sampleItem.id,
         }),

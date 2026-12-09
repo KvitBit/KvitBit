@@ -32,7 +32,7 @@ import {
   fakeTransfer,
   useFakeTransfer as registerFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";

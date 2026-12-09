@@ -1,5 +1,5 @@
 import { InvitationToken } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
@@ -12,7 +12,7 @@ import { EmptyState, RemoteView, Screen } from "../src/ui";
 function InvitedSignUp({ token }: { readonly token: InvitationToken }) {
   const { t } = useI18n();
   const invite = useRemote(
-    useCallback((api: KvitbitApiClient) => api.invitations.peek({ params: { token } }), [token]),
+    useCallback((api: OnlineClient) => api.invitations.peek({ params: { token } }), [token]),
   );
   return (
     <RemoteView state={invite.state} onRetry={invite.reload}>

@@ -1,5 +1,5 @@
 import { type ApiResult, err, UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -19,7 +19,7 @@ export type ServerPreview<A> =
  */
 export interface PreviewRequest<A, E> {
   readonly key: unknown;
-  readonly call: (api: KvitbitApiClient) => Effect.Effect<A, E, never>;
+  readonly call: (api: OnlineClient) => Effect.Effect<A, E, never>;
 }
 
 /** Rows in a totals preview (net, VAT, gross), so its loading state keeps the same height. */
@@ -86,7 +86,7 @@ export function useServerPreview<A, E>(request: PreviewRequest<A, E> | null): Se
 /** Builds the server preview request for a dialog's current, locally valid values. */
 export type PreviewCall<V, A> = (
   values: V,
-) => (api: KvitbitApiClient) => Effect.Effect<A, unknown, never>;
+) => (api: OnlineClient) => Effect.Effect<A, unknown, never>;
 
 /** Previews `values` while the dialog is open and its values pass local validation. */
 export function useValuesPreview<V, A>(input: {

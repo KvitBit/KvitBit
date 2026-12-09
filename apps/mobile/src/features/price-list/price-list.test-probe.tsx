@@ -1,5 +1,5 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
-import type { makeApiRunner } from "../../runtime/api-runtime";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { usePriceList } from "./use-price-list";
 
 export function PriceListProbe({
@@ -7,7 +7,7 @@ export function PriceListProbe({
   workspaceId,
   sink,
 }: {
-  readonly api: ReturnType<typeof makeApiRunner>;
+  readonly api: ApiRunner;
   readonly workspaceId: WorkspaceId;
   readonly sink: (value: ReturnType<typeof usePriceList>) => void;
 }) {

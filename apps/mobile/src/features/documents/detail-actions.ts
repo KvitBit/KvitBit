@@ -19,7 +19,7 @@ import { Share } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
 import type { Transfer } from "../../platform/transfer";
-import type { ApiRunner } from "../../runtime/api-runtime";
+import { type ApiRunner, unwrapWritten } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Overlay } from "../../ui/overlay-context";
 import { runFeatureEffect } from "../ui-effect";
@@ -44,6 +44,7 @@ interface DetailActionContext {
   readonly workspace: WorkspaceSummary;
   readonly i18n: I18n;
   readonly run: ApiRunner["run"];
+  readonly store: ApiRunner["store"];
   readonly requestOwner: ReturnType<typeof useRequestOwner>;
   readonly runMutation: ReturnType<typeof useRequestMutation>;
   readonly runPayment: ReturnType<typeof usePaymentMutation>;
@@ -133,11 +134,31 @@ const handleIssue = Effect.fn("handleIssue")(function* (
   overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
 }, runFeatureEffect);
 
+function discardDraftDocument(
+  store: DetailActionContext["store"],
+  workspaceId: DetailActionContext["workspace"]["id"],
+  doc: DocumentView,
+) {
+  return fromMobilePromise(() =>
+    store((s) =>
+      s
+        .write("documents.discardDraft", {
+          workspaceId,
+          documentId: doc.id,
+          expectedRevision: doc.revision,
+        })
+        .pipe(
+          Effect.flatMap(unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId } })),
+        ),
+    ),
+  );
+}
+
 const handleDiscard = Effect.fn("handleDiscard")(function* (
   context: DetailActionContext,
   doc: DocumentView,
 ) {
-  const { workspace, i18n, run, overlay, setBusyAction, setActionError, reportError } = context;
+  const { workspace, i18n, store, overlay, setBusyAction, setActionError, reportError } = context;
   const { t } = i18n;
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
@@ -151,14 +172,7 @@ const handleDiscard = Effect.fn("handleDiscard")(function* (
   if (!confirmed) return;
   setBusyAction("discard");
   setActionError(null);
-  const result = yield* fromMobilePromise(() =>
-    run((api) =>
-      api.documents.discardDraft({
-        params: { workspaceId: workspace.id, documentId: doc.id },
-        headers: ifMatchHeaders(doc.revision),
-      }),
-    ),
-  );
+  const result = yield* discardDraftDocument(store, workspace.id, doc);
   setBusyAction(null);
   if (result._tag === "Err") {
     reportError(requestErrorText(result.error, i18n));

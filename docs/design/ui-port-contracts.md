@@ -920,7 +920,7 @@ Failure mapping:
 | Error | Job state |
 |---|---|
 | `Offline`, `Timeout`, `Unavailable`, `RateLimited`, 5xx | `Backoff` |
-| `Unauthorized` | `NeedsSignIn`; resumes after sign-in to the same account. A different account sees the job as `Blocked` with "Captured by another account" and can only discard it. |
+| `Unauthorized` | `NeedsSignIn`; resumes after sign-in to the same account (within the ADR-0014 retention window). Signing in as a different account retires other accounts' capture jobs and blobs immediately. |
 | `Forbidden`, `NotFound` on the Workspace | `Blocked`: "You no longer have access to <workspace>". The user can export the files (share sheet) or discard. |
 | `Invalid` on fields | `Blocked` with field errors; opening the job shows the Expense editor (screen 14) with the job's fields. |
 | `Invalid{attachment.*}`, `PayloadTooLarge` on one file | that file `Rejected`; the job continues. |
@@ -933,6 +933,7 @@ Rules:
 - Q3. The job is pinned to the Workspace that was active at capture. Switching Workspace does not move it. The queue badge in the Shell counts jobs across all Workspaces.
 - Q4. On Android, a best-effort background drain registers with `expo-background-task` (WorkManager). The foreground drain is the guarantee; background drain only shortens the wait.
 - Q5. Exactly-once is a test: a property test kills the replay at every step boundary (before and after each request, before and after each persist) and asserts one Expense and one attachment per distinct file hash.
+- Q6. Mobile and PWA run on `@kvitbit/ui-port/local` (`LocalStore` + `LocalSession`, ADR-0014): capture storage obeys the unified session lifecycle (`ephemeral` shared-device sessions persist nothing, sign-out wipes the user's capture jobs and blobs, different-user sign-in retires other users' queues, and the PWA adapter uses synchronous-handler IndexedDB and fail-closed Web Locks).
 
 Online capture uses the same protocol with no wait, so there is one code path. Web (`apps/web`) has no queue: drag-and-drop uploads run directly with `Transfer.upload` and show an error row on failure.
 

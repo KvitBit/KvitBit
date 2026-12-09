@@ -8,6 +8,7 @@ import {
   BellRing,
   Building2,
   Check,
+  ChevronRight,
   FileInput,
   FileSpreadsheet,
   FileText,
@@ -24,10 +25,11 @@ import {
   Users,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
+import { useTheme } from "../../theme/theme-provider";
 import {
   Badge,
   Banner,
@@ -38,8 +40,10 @@ import {
   LocaleSelect,
   Screen,
   Section,
+  SplitRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AccountMenuCard } from "../account/account-menu";
@@ -48,7 +52,15 @@ import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
 import { forkFeatureEffect } from "../ui-effect";
-import { filterWorkspaces, hiddenTabItems, roleLabelKey, SETTINGS_NAV_ITEMS } from "./more-model";
+import {
+  filterWorkspaces,
+  hiddenTabItems,
+  type MoreNavItem,
+  roleLabelKey,
+  SETTINGS_NAV_GROUPS,
+  type SettingsGroupId,
+  type SettingsNavGroup,
+} from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
   contacts: Users,
@@ -168,24 +180,120 @@ function renderWorkspaceOptions(
   });
 }
 
-function MoreSettings() {
-  const { workspace } = useWorkspace();
-  const { t } = useI18n();
-  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const settings = Arr.filter(
-    SETTINGS_NAV_ITEMS,
-    (item) => item.section !== "importData" || isAdminOrOwner,
-  );
+function settingsGroupTitle(
+  id: SettingsGroupId,
+  local: ReturnType<typeof useI18n>["local"],
+): string {
+  switch (id) {
+    case "business":
+      return local({
+        cs: "Podnikání",
+        en: "Business",
+        pl: "Firma",
+        sk: "Podnikanie",
+        uk: "Бізнес",
+        vi: "Doanh nghiệp",
+      });
+    case "documents":
+      return local({
+        cs: "Doklady",
+        en: "Documents",
+        pl: "Dokumenty",
+        sk: "Doklady",
+        uk: "Документи",
+        vi: "Chứng từ",
+      });
+    case "team":
+      return local({
+        cs: "Tým a integrace",
+        en: "Team & integrations",
+        pl: "Zespół i integracje",
+        sk: "Tím a integrácie",
+        uk: "Команда та інтеграції",
+        vi: "Nhóm & tích hợp",
+      });
+    case "system":
+      return local({
+        cs: "Data a systém",
+        en: "Data & system",
+        pl: "Dane i system",
+        sk: "Dáta a systém",
+        uk: "Дані та система",
+        vi: "Dữ liệu & hệ thống",
+      });
+  }
+}
+
+function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> }) {
+  const { t, local } = useI18n();
+  const theme = useTheme();
+  const rows = Arr.chunksOf(items, 2);
 
   return (
     <Section
-      title={t("settings.title")}
-      action={
-        isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
-      }
+      title={local({
+        cs: "Agenda",
+        en: "Workspace",
+        pl: "Przestrzeń robocza",
+        sk: "Pracovný priestor",
+        uk: "Робочий простір",
+        vi: "Không gian làm việc",
+      })}
     >
+      <View className="gap-2">
+        {Arr.map(rows, (pair) => (
+          <View
+            key={Arr.join(
+              Arr.map(pair, (item) => item.id),
+              "-",
+            )}
+            className="flex-row gap-2"
+          >
+            {Arr.map(pair, (item) => {
+              const Icon = HIDDEN_TAB_ICON[item.id] ?? FileText;
+              const label = t(item.labelKey);
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`more-nav-${item.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  onPress={() => navigate(item.route)}
+                  className="min-h-14 flex-1 flex-row items-center gap-2.5 rounded-panel border border-outline-variant bg-surface-container px-3.5 py-3 active:opacity-85"
+                >
+                  <Icon size={18} color={theme.colors.onSurfaceVariant} />
+                  <Text variant="row" numberOfLines={2} className="flex-1">
+                    {label}
+                  </Text>
+                  <ChevronRight size={16} color={theme.colors.onSurfaceVariant} />
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </Section>
+  );
+}
+
+function SettingsGroupCard({
+  group,
+  isAdminOrOwner,
+}: {
+  readonly group: SettingsNavGroup;
+  readonly isAdminOrOwner: boolean;
+}) {
+  const { workspace } = useWorkspace();
+  const { t, local } = useI18n();
+  const items = Arr.filter(group.items, (item) => item.section !== "importData" || isAdminOrOwner);
+
+  return (
+    <View testID={`more-settings-group-${group.id}`} className="gap-1.5">
+      <Text variant="labelMedium" color="onSurfaceVariant" className="mx-1">
+        {settingsGroupTitle(group.id, local)}
+      </Text>
       <Card density="list">
-        {Arr.map(settings, (item) => (
+        {Arr.map(items, (item) => (
           <ListRow
             key={item.section}
             testID={`more-settings-${item.section}`}
@@ -197,6 +305,56 @@ function MoreSettings() {
           />
         ))}
       </Card>
+    </View>
+  );
+}
+
+function MoreSettings() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
+  const groupPairs = Arr.chunksOf(SETTINGS_NAV_GROUPS, 2);
+
+  return (
+    <Section
+      title={t("settings.title")}
+      action={
+        isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
+      }
+    >
+      <View className="gap-4">
+        {Arr.map(groupPairs, (pair) => {
+          const [left, right] = pair;
+          if (left === undefined) return null;
+          if (right === undefined) {
+            return <SettingsGroupCard key={left.id} group={left} isAdminOrOwner={isAdminOrOwner} />;
+          }
+          return (
+            <SplitRow
+              key={`${left.id}-${right.id}`}
+              left={<SettingsGroupCard group={left} isAdminOrOwner={isAdminOrOwner} />}
+              right={<SettingsGroupCard group={right} isAdminOrOwner={isAdminOrOwner} />}
+            />
+          );
+        })}
+      </View>
+    </Section>
+  );
+}
+
+function LanguageSection() {
+  const { t, locale, setLocale } = useI18n();
+  return (
+    <Section title={t("account.profile.language")}>
+      <Card>
+        <LocaleSelect
+          label={t("account.profile.language")}
+          value={locale}
+          onChange={setLocale}
+          testID="more-language"
+          hideLabel
+        />
+      </Card>
     </Section>
   );
 }
@@ -206,7 +364,8 @@ export function MoreScreen() {
   const { workspace, reload } = useWorkspace();
   const session = useSession();
   const pushEnrollment = usePushEnrollment();
-  const { t, locale, setLocale, local } = useI18n();
+  const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const confirmSignOut = useConfirmSignOut();
 
   const [signingOut, setSigningOut] = useState(false);
@@ -231,65 +390,59 @@ export function MoreScreen() {
       }),
     );
 
+  const signOutButton = (
+    <Button
+      testID="more-sign-out"
+      kind="danger"
+      icon={LogOut}
+      label={t("common.action.signOut")}
+      busy={signingOut}
+      onPress={() => {
+        handleSignOut();
+      }}
+    />
+  );
+
   return (
     <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
       {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
 
-      <WorkspaceSwitcher />
-
-      <Section
-        title={local({
-          cs: "Agenda",
-          en: "Workspace",
-          pl: "Przestrzeń robocza",
-          sk: "Pracovný priestor",
-          uk: "Робочий простір",
-          vi: "Không gian làm việc",
-        })}
-      >
-        <Card density="list">
-          {Arr.map(hiddenTabs, (item) => (
-            <ListRow
-              key={item.id}
-              testID={`more-nav-${item.id}`}
-              leading={HIDDEN_TAB_ICON[item.id] ?? FileText}
-              title={t(item.labelKey)}
-              onPress={() => navigate(item.route)}
-            />
-          ))}
-        </Card>
-      </Section>
+      {isWide ? (
+        <SplitRow
+          left={<WorkspaceSwitcher />}
+          right={<LanguageSection />}
+          leftSpan={5}
+          rightSpan={3}
+        />
+      ) : (
+        <>
+          <WorkspaceSwitcher />
+          <HiddenTabsGrid items={hiddenTabs} />
+        </>
+      )}
 
       <MoreSettings />
 
-      <Section title={t("account.title")}>
-        <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
-      </Section>
-
-      <Section title={t("account.profile.language")}>
-        <Card>
-          <LocaleSelect
-            label={t("account.profile.language")}
-            value={locale}
-            onChange={setLocale}
-            testID="more-language"
-            hideLabel
-          />
-        </Card>
-      </Section>
-
-      <View className="pt-1">
-        <Button
-          testID="more-sign-out"
-          kind="danger"
-          icon={LogOut}
-          label={t("common.action.signOut")}
-          busy={signingOut}
-          onPress={() => {
-            handleSignOut();
-          }}
+      {isWide ? (
+        <SplitRow
+          left={
+            <Section title={t("account.title")}>
+              <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
+            </Section>
+          }
+          right={<View className="flex-1 justify-end pt-12">{signOutButton}</View>}
+          leftSpan={5}
+          rightSpan={3}
         />
-      </View>
+      ) : (
+        <>
+          <Section title={t("account.title")}>
+            <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
+          </Section>
+          <LanguageSection />
+          <View className="pt-1">{signOutButton}</View>
+        </>
+      )}
     </Screen>
   );
 }

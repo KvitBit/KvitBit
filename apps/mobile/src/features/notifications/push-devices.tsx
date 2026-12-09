@@ -1,8 +1,8 @@
 /** Connected push devices (ADR-0010): list, send a test push, remove. */
 import type { PushDeviceId } from "@kvitbit/domain/contract";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDateTime } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type PushDeviceRow, pushDeviceRows, pushTestText } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import type { ReactNode } from "react";
@@ -15,7 +15,7 @@ import type { PushPermission } from "./native-push";
 import { usePushEnrollment } from "./push-enrollment-context";
 import { type PushDevicesState, usePushDevices } from "./use-push-devices";
 
-const listDevices = (api: KvitbitApiClient) => api.notifications.listPushDevices();
+const listDevices = (api: OnlineClient) => api.notifications.listPushDevices();
 
 export function PushDevicesView(
   props: PushDevicesState & {

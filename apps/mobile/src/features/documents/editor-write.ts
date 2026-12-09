@@ -14,8 +14,8 @@ import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import type { useApi } from "../../runtime/api-runtime";
-import { fromMobilePromise } from "../../runtime/request-intent";
+import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
+import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import type { useOverlay } from "../../ui";
 import type { useWorkspace } from "../../workspace/workspace-provider";
 import { type AutosaveAdapterResult, autosaveOutcomeFromError } from "../shared/use-autosave";
@@ -43,6 +43,7 @@ interface EditorWriteContext {
   i18n: ReturnType<typeof useI18n>;
   overlay: ReturnType<typeof useOverlay>;
   run: ReturnType<typeof useApi>["run"];
+  store: ReturnType<typeof useApi>["store"];
   runMutation: ReturnType<typeof useRequestMutation>;
   requestOwner: ReturnType<typeof useRequestOwner>;
   references: EditorReferences;
@@ -192,8 +193,35 @@ function writeNewDocument(context: EditorWriteContext, input: DocumentInput, int
       }),
     );
   }
-  return runMutation("documents.createDraft", input, (api, key) =>
-    api.documents.createDraft({ params, headers: idempotencyHeaders(key), payload: input }),
+  const owner = context.requestOwner;
+  if (owner === null) {
+    return context.store((s) =>
+      s
+        .write("documents.createDraft", {
+          workspaceId: workspace.id,
+          payload: input,
+        })
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
+    );
+  }
+  return runRequestIntent(owner, "documents.createDraft", input, (key) =>
+    context.store((s) =>
+      s
+        .write("documents.createDraft", {
+          workspaceId: workspace.id,
+          requestKey: key,
+          payload: input,
+        })
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
+    ),
   );
 }
 

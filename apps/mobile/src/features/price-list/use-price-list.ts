@@ -8,7 +8,7 @@ import {
   optimisticList,
   UiError,
 } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -17,7 +17,7 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
-import { type useApi, useRemote } from "../../runtime/api-runtime";
+import { type useApi, useStoreRemote } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
   completeRequestKey,
@@ -54,18 +54,19 @@ function usePriceListRows(
   searchText: string,
   includeArchived: boolean,
 ) {
-  const itemsRemote = useRemote(
+  const itemsRemote = useStoreRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (store: LocalStoreShape) =>
         Effect.map(
-          client.priceList.list({
-            params: inWorkspace(workspaceId),
+          store.list({
+            collection: "priceListItems",
+            workspaceId,
             query: {
               text: Str.trim(searchText) || undefined,
               includeArchived,
             },
           }),
-          parsePriceListItems,
+          (listed) => parsePriceListItems(listed.value),
         ),
       [workspaceId, searchText, includeArchived],
     ),
@@ -519,9 +520,9 @@ function useReloadPriceListItem({ api, workspaceId, rows, draft }: PriceListMuta
           setBannerError(null);
           const result = yield* Effect.promise(() =>
             api
-              .run((client) =>
+              .store((store) =>
                 reloadPriceListItem({
-                  priceList: client.priceList,
+                  store,
                   workspaceId,
                   editingId,
                 }),

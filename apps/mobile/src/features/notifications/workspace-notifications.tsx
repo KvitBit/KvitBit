@@ -1,7 +1,7 @@
 /** Workspace Settings → Notifications: own overrides, and webhooks for owners/admins (ADR-0011). */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   canManageWebhooks,
   notificationChannels,
@@ -80,7 +80,7 @@ function LoadedOverrides(props: Parameters<typeof useWorkspaceOverrides>[0]) {
 }
 
 /** Overrides plus whether push is on; a failed status check reads as push disabled. */
-const loadOverrides = (workspaceId: WorkspaceId) => (api: KvitbitApiClient) =>
+const loadOverrides = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
   Effect.all(
     {
       prefs: api.workspaceNotifications.getPreferences({ params: inWorkspace(workspaceId) }),

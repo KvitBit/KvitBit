@@ -1,7 +1,7 @@
 import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contract";
 import type { ApiResult, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -47,7 +47,7 @@ export function AddressBooksSection() {
   const { local } = useI18n();
   const backend = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.addressBooks.getBackend({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
@@ -128,7 +128,7 @@ function AddressBookManager({
   const [selection, select] = useState<Selection | null>(null);
   const books = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.addressBooks.list({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.addressBooks.list({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );
@@ -173,6 +173,7 @@ function AddressBookManager({
         discardThen={discardThen}
         onCancel={dismiss}
         onComplete={complete}
+        onUpdated={books.reload}
       />
     );
   }
@@ -304,6 +305,7 @@ function useAddressBookBack(open: boolean, close: () => void) {
 interface DetailActions {
   readonly onCancel: () => void;
   readonly onComplete: () => void;
+  readonly onUpdated?: () => void;
   readonly onDirty: (dirty: boolean) => void;
   readonly onSaving: (saving: boolean) => void;
   readonly discardThen: (action: () => void) => void;
@@ -393,7 +395,7 @@ function AddressBookDetail({
   const { workspace } = useWorkspace();
   const detail = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.addressBooks.get({ params: inWorkspace(workspace.id, { bookId: id }) }),
       [workspace.id, id],
     ),
@@ -480,7 +482,11 @@ function AddressBookDetailSkeleton({
   );
 }
 
-function useAddressBookAutosave(book: AddressBookView | null, onDirty: (dirty: boolean) => void) {
+function useAddressBookAutosave(
+  book: AddressBookView | null,
+  onDirty: (dirty: boolean) => void,
+  onUpdated?: () => void,
+) {
   const { workspace } = useWorkspace();
   const api = useApi();
   const payloadRef = useRef<ReturnType<typeof addressBookPayload>>(undefined);
@@ -503,12 +509,13 @@ function useAddressBookAutosave(book: AddressBookView | null, onDirty: (dirty: b
             }),
           ),
         ).pipe(
-          Effect.map(
-            (result): AutosaveAdapterResult<AddressBookView> =>
-              result._tag === "Ok"
-                ? { _tag: "Confirmed", value: result.value }
-                : autosaveOutcomeFromError(result.error),
-          ),
+          Effect.map((result): AutosaveAdapterResult<AddressBookView> => {
+            if (result._tag === "Ok") {
+              onUpdated?.();
+              return { _tag: "Confirmed", value: result.value };
+            }
+            return autosaveOutcomeFromError(result.error);
+          }),
         );
       },
     },
@@ -541,7 +548,11 @@ function AddressBookEditor({
   readonly removable?: boolean;
 }) {
   const mutation = useAddressBookMutation(book, actions.onComplete, actions.onSaving);
-  const { autosave, handleChange } = useAddressBookAutosave(book, actions.onDirty);
+  const { autosave, handleChange } = useAddressBookAutosave(
+    book,
+    actions.onDirty,
+    actions.onUpdated,
+  );
 
   const handleReload = () => {
     onReload?.();

@@ -1,5 +1,5 @@
 import { IsoDate, type WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { useCallback } from "react";
 import { useTransfer } from "../../platform/transfer";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
@@ -17,7 +17,7 @@ export function ReportsProbe(props: {
   const transfer = useTransfer();
   const vat = useRemote(
     useCallback(
-      (c: KvitbitApiClient) =>
+      (c: OnlineClient) =>
         c.reports.run({
           params: { workspaceId: props.workspaceId, report: "vat_summary" },
           query: { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-30") },

@@ -1,5 +1,5 @@
 import type { ContactRole, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { describeError, inWorkspace, Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
+import { describeError, Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -259,16 +259,19 @@ function useContactPages(
           if (step.fetch === null) return;
           const { seq, query } = step.fetch;
           const result = yield* Effect.promise(() =>
-            api.run((client) =>
-              client.contacts.search({
-                params: inWorkspace(workspaceId),
-                query: {
-                  text: query.text,
-                  role: query.role,
-                  cursor: query.cursor,
-                  limit: query.limit,
-                },
-              }),
+            api.store((store) =>
+              store
+                .list({
+                  collection: "contacts",
+                  workspaceId,
+                  query: {
+                    text: query.text,
+                    role: query.role,
+                    cursor: query.cursor,
+                    limit: query.limit,
+                  },
+                })
+                .pipe(Effect.map((listed) => listed.value)),
             ),
           );
           const mapped =
