@@ -356,7 +356,13 @@ const priceListAutosaveRun = (wsId: string, draft: EditorDraft) => ({
   write: (seq: number): PageCommand<Message> => autosaveItemCommand(wsId, draft, seq),
 });
 
-const emptyDraft = (): EditorDraft => ({
+const defaultVatForRegime = (
+  regime: NonNullable<PageContext["workspace"]>["taxRegime"] | undefined,
+): string => (regime === undefined || regime === "vat_payer" ? "standard" : "outside_scope");
+
+const emptyDraft = (
+  regime: NonNullable<PageContext["workspace"]>["taxRegime"] | undefined,
+): EditorDraft => ({
   id: null,
   revision: null,
   name: "",
@@ -364,7 +370,7 @@ const emptyDraft = (): EditorDraft => ({
   unit: "hod",
   unitPrice: "",
   currency: "CZK",
-  vat: "standard",
+  vat: defaultVatForRegime(regime),
   idempotencyKey: newIdempotencyKey("pli"),
   saving: false,
   error: null,
@@ -681,7 +687,7 @@ const editorHandlers = (
 ) =>
   ({
     ClickedNew: () => ({
-      model: { ...model, editor: emptyDraft() },
+      model: { ...model, editor: emptyDraft(ctx.workspace?.taxRegime) },
     }),
 
     ClickedEdit: ({ item }) => ({
@@ -1077,19 +1083,22 @@ const priceListEditorGrid = (
       placeholder={tr.t("common.unit.hour")}
       onInput={(value) => send(Message.ChangedField({ field: "unit", value }))}
     />
-    <SelectField
-      id={"pli-vat"}
-      label={tr.t("common.field.vat")}
-      value={ed.vat}
-      options={[
-        { value: "", label: tLocal(ctx.locale, "vatDefault") },
-        ...Arr.map(VAT_TREATMENTS, (v) => ({
-          value: v,
-          label: formatVatLabel(ctx.locale, v),
-        })),
-      ]}
-      onChange={(value) => send(Message.ChangedField({ field: "vat", value }))}
-    />
+    <div class="@[540px]:col-span-2">
+      <SelectField
+        id={"pli-vat"}
+        class="min-w-[min(100%,18rem)]"
+        label={tr.t("common.field.vat")}
+        value={ed.vat}
+        options={[
+          { value: "", label: tLocal(ctx.locale, "vatDefault") },
+          ...Arr.map(VAT_TREATMENTS, (v) => ({
+            value: v,
+            label: formatVatLabel(ctx.locale, v),
+          })),
+        ]}
+        onChange={(value) => send(Message.ChangedField({ field: "vat", value }))}
+      />
+    </div>
   </div>
 );
 
