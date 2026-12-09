@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { TemplateId } from "@kvitbit/domain";
+import { IsoDate, TemplateId } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -605,5 +605,94 @@ describe("Templates & Recurring page (Screen 12)", () => {
       Templates.update(settled.model, Templates.Message.ClickedRetryScheduleAutosave(), noWsCtx)
         .commands ?? [],
     ).toHaveLength(0);
+  });
+
+  test("defaults template line VAT to outside_scope in non-VAT workspaces (J20)", () => {
+    const route: Templates.Route = { _tag: "Template", ws: WS, id: "new", tab: "template" };
+    const nonVatWs = { ...DEMO_WORKSPACE, taxRegime: "non_vat_payer" as const };
+    const vatCtx = ctxFor({ route, locale: "en" });
+    const nonVatCtx = { ...vatCtx, workspace: nonVatWs };
+
+    const vatInit = Templates.init(route, vatCtx).model;
+    expect(vatInit.lines[0]?.vat).toBe("standard");
+
+    let model = Templates.init(route, nonVatCtx).model;
+    expect(model.lines[0]?.vat).toBe("outside_scope");
+
+    model = Templates.update(model, Templates.Message.AddedLine(), nonVatCtx).model;
+    expect(model.lines).toHaveLength(2);
+    expect(model.lines[1]?.vat).toBe("outside_scope");
+
+    // Removing the only remaining line replaces it with an outside_scope line.
+    const firstLine = model.lines[0];
+    expect(firstLine).toBeDefined();
+    if (firstLine === undefined) return;
+    const singleLine = { ...model, lines: [firstLine] };
+    const afterRemove = Templates.update(
+      singleLine,
+      Templates.Message.RemovedLine({ key: firstLine.key }),
+      nonVatCtx,
+    ).model;
+    expect(afterRemove.lines[0]?.vat).toBe("outside_scope");
+  });
+
+  test("maps vat.not_allowed_for_regime in run history to localized copy and edit link (J21)", async () => {
+    const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "runs" };
+    const ctxEn = ctxFor({ route, locale: "en" });
+    const ctxCs = ctxFor({ route, locale: "cs" });
+    let model = Templates.init(route, ctxEn).model;
+    model = Templates.update(
+      model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [sampleTemplate],
+          contacts: [],
+          activeTemplate: sampleTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctxEn,
+    ).model;
+    model = Templates.update(
+      model,
+      Templates.Message.RunsLoaded({
+        seq: 1,
+        append: false,
+        page: {
+          items: [
+            {
+              occurrence: IsoDate.make("2026-12-01"),
+              outcome: "failed",
+              at: "2026-12-01T08:00:00Z",
+              document: null,
+              delivery: null,
+              failure: "vat.not_allowed_for_regime",
+            },
+            {
+              occurrence: IsoDate.make("2026-11-01"),
+              outcome: "failed",
+              at: "2026-11-01T08:00:00Z",
+              document: null,
+              delivery: null,
+              failure: "fx.rate_missing",
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+      ctxEn,
+    ).model;
+
+    const { html: htmlEn } = await renderTemplates(model, ctxEn);
+    expect(htmlEn).toContain("This VAT treatment is not available for your tax regime.");
+    expect(htmlEn).toContain("Edit template");
+    expect(htmlEn).toContain(`/w/${WS}/templates/${TPL_ID}`);
+    expect(htmlEn).not.toContain("vat.not_allowed_for_regime");
+    expect(htmlEn).toContain("fx.rate_missing");
+
+    const { html: htmlCs } = await renderTemplates(model, ctxCs);
+    expect(htmlCs).toContain("Tento režim DPH není pro váš daňový režim dostupný.");
+    expect(htmlCs).toContain("Upravit šablonu");
   });
 });

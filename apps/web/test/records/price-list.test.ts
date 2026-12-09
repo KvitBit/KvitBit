@@ -334,4 +334,43 @@ describe("PriceList page TEA", () => {
     expect(msg._tag).toBe("AutosaveConfirmed");
     expect(bodyText).toContain('"unitPrice":"2100"');
   });
+
+  test("defaults new price list item VAT to outside_scope in non-VAT workspaces and spans VAT select (J22)", async () => {
+    const route: PriceList.Route = { _tag: "PriceList", ws: WS };
+    const vatCtx = ctxFor({ route, locale: "en" });
+    expect(vatCtx.workspace).not.toBeNull();
+    if (vatCtx.workspace === null) return;
+    const nonVatCtx = {
+      ...vatCtx,
+      workspace: { ...vatCtx.workspace, taxRegime: "non_vat_payer" as const },
+    };
+
+    const vatModel = PriceList.update(
+      PriceList.init(route, vatCtx).model,
+      PriceList.Message.ClickedNew(),
+      vatCtx,
+    ).model;
+    expect(vatModel.editor?.vat).toBe("standard");
+
+    const nonVatModel = PriceList.update(
+      PriceList.init(route, nonVatCtx).model,
+      PriceList.Message.ClickedNew(),
+      nonVatCtx,
+    ).model;
+    expect(nonVatModel.editor?.vat).toBe("outside_scope");
+
+    const page = definePage("NewPriceListVatFixture", {
+      ...PriceList,
+      init(r, c) {
+        const { model } = PriceList.init(r, c);
+        return { model: PriceList.update(model, PriceList.Message.ClickedNew(), c).model };
+      },
+    });
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(page, vatCtx).pipe(Effect.provide(testRunApi())),
+    );
+    expect(html).toContain("@[540px]:col-span-2");
+    expect(html).toContain("min-w-[min(100%,18rem)]");
+    expect(html).toContain("Standard rate, 21% today");
+  });
 });

@@ -13,6 +13,7 @@ import {
   type LineInput,
   PaymentMethod,
   RecurringRunView,
+  type TaxRegime,
   TemplateId,
   type TemplateInput,
   type VatTreatment,
@@ -163,6 +164,7 @@ const CopyTable: Copy<
   | "runsEmpty"
   | "runsCaption"
   | "runsLoadMore"
+  | "runEditTemplate"
   | "runColOccurrence"
   | "runColOutcome"
   | "runColFinished"
@@ -233,6 +235,7 @@ const CopyTable: Copy<
     runsEmpty: "Tento rozvrh zatím nemá žádné záznamy běhů.",
     runsCaption: "Historie běhů šablony",
     runsLoadMore: "Načíst další",
+    runEditTemplate: "Upravit šablonu",
     runColOccurrence: "Datum výskytu",
     runColOutcome: "Výsledek",
     runColFinished: "Dokončeno",
@@ -303,6 +306,7 @@ const CopyTable: Copy<
     runsEmpty: "No scheduled runs yet.",
     runsCaption: "Template run history",
     runsLoadMore: "Load more",
+    runEditTemplate: "Edit template",
     runColOccurrence: "Occurrence",
     runColOutcome: "Outcome",
     runColFinished: "Finished",
@@ -374,6 +378,7 @@ const CopyTable: Copy<
     runsEmpty: "Harmonogram nie ma jeszcze uruchomień.",
     runsCaption: "Historia uruchomień szablonu",
     runsLoadMore: "Wczytaj więcej",
+    runEditTemplate: "Edytuj szablon",
     runColOccurrence: "Zaplanowano na",
     runColOutcome: "Wynik",
     runColFinished: "Zakończono",
@@ -444,6 +449,7 @@ const CopyTable: Copy<
     runsEmpty: "Zatiaľ žiadne spustenia.",
     runsCaption: "História spustení šablóny",
     runsLoadMore: "Načítať ďalšie",
+    runEditTemplate: "Upraviť šablónu",
     runColOccurrence: "Termín",
     runColOutcome: "Výsledok",
     runColFinished: "Dokončené",
@@ -516,6 +522,7 @@ const CopyTable: Copy<
     runsEmpty: "Запусків ще не було.",
     runsCaption: "Історія запусків шаблону",
     runsLoadMore: "Завантажити ще",
+    runEditTemplate: "Редагувати шаблон",
     runColOccurrence: "Запланована дата",
     runColOutcome: "Результат",
     runColFinished: "Завершено",
@@ -586,6 +593,7 @@ const CopyTable: Copy<
     runsEmpty: "Chưa có lần chạy theo lịch nào.",
     runsCaption: "Lịch sử các lần chạy của mẫu",
     runsLoadMore: "Tải thêm",
+    runEditTemplate: "Chỉnh sửa mẫu",
     runColOccurrence: "Ngày dự kiến",
     runColOutcome: "Kết quả",
     runColFinished: "Hoàn tất",
@@ -728,13 +736,16 @@ export const Message = UiSchema.TaggedEnum({
 });
 export type Message = typeof Message.Type;
 
-const emptyLine = (n: number): TemplateLineForm => ({
+const defaultVatForRegime = (regime: TaxRegime | undefined): TemplateLineForm["vat"] =>
+  regime === undefined || regime === "vat_payer" ? "standard" : "outside_scope";
+
+const emptyLine = (n: number, regime: TaxRegime | undefined): TemplateLineForm => ({
   key: `tl${n}`,
   description: "",
   quantity: "1",
   unit: "ks",
   unitPrice: "0",
-  vat: "standard",
+  vat: defaultVatForRegime(regime),
 });
 
 const sourceDocumentId = (route: Route) =>
@@ -838,14 +849,18 @@ const scheduleCadence = (
   return { count: String(every.months), unit: "months" };
 };
 
-const hydrateTemplateForm = (model: Model, tpl: TemplateViewData): Model => {
+const hydrateTemplateForm = (
+  model: Model,
+  tpl: TemplateViewData,
+  regime: TaxRegime | undefined,
+): Model => {
   const lines: Array<TemplateLineForm> = Arr.map(tpl.input.lines, (l, idx) => ({
     key: `tl-${idx + 1}`,
     description: l.description ?? "",
     quantity: l.quantity !== undefined && l.quantity !== null ? decimalToInput(l.quantity) : "",
     unit: l.unit ?? "",
     unitPrice: l.unitPrice !== undefined ? decimalToInput(l.unitPrice) : "0",
-    vat: l.vat ?? "standard",
+    vat: l.vat ?? defaultVatForRegime(regime),
   }));
   const cad = tpl.schedule !== null ? scheduleCadence(tpl.schedule.every) : null;
   return {
@@ -858,7 +873,7 @@ const hydrateTemplateForm = (model: Model, tpl: TemplateViewData): Model => {
     paymentMethod: tpl.input.paymentMethod ?? "bank_transfer",
     pricesIncludeVat: tpl.input.pricesIncludeVat ?? false,
     note: tpl.input.note ?? "",
-    lines: lines.length > 0 ? lines : [emptyLine(1)],
+    lines: lines.length > 0 ? lines : [emptyLine(1, regime)],
     nextLineKey: lines.length + 1,
     cadenceCount: cad?.count ?? "1",
     cadenceUnit: cad?.unit ?? "months",
@@ -916,7 +931,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     paymentMethod: "bank_transfer",
     pricesIncludeVat: false,
     note: "",
-    lines: [emptyLine(1)],
+    lines: [emptyLine(1, ctx.workspace?.taxRegime)],
     nextLineKey: 2,
     cadenceCount: "1",
     cadenceUnit: "months",
@@ -1352,7 +1367,7 @@ const templateFieldHandlers = (
       scheduleTemplateEdit(
         {
           ...model,
-          lines: [...model.lines, emptyLine(model.nextLineKey)],
+          lines: [...model.lines, emptyLine(model.nextLineKey, ws?.taxRegime)],
           nextLineKey: model.nextLineKey + 1,
         },
         ws,
@@ -1375,7 +1390,7 @@ const templateFieldHandlers = (
           ...model,
           lines:
             model.lines.length <= 1
-              ? [emptyLine(model.nextLineKey)]
+              ? [emptyLine(model.nextLineKey, ws?.taxRegime)]
               : Arr.filter(model.lines, (l) => l.key !== key),
           nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
         },
@@ -1428,7 +1443,7 @@ const updateImpl = (
   const loaded = Remote.dataOf(model.data);
 
   return Message.match(message, {
-    Loaded: (reply) => onLoaded(model, reply),
+    Loaded: (reply) => onLoaded(model, ws, reply),
     Failed: ({ seq, failure }) => ({
       model: { ...model, data: Remote.fail(model.data, seq, failure) },
     }),
@@ -1475,11 +1490,15 @@ const updateImpl = (
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 };
 
-const onLoaded = (model: Model, { seq, data }: Extract<Message, { readonly _tag: "Loaded" }>) => {
+const onLoaded = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "Loaded" }>,
+) => {
   const nextData = Remote.succeed(model.data, seq, data);
   let next: Model = { ...model, data: nextData };
   if (data.activeTemplate !== null) {
-    next = hydrateTemplateForm(next, data.activeTemplate);
+    next = hydrateTemplateForm(next, data.activeTemplate, ws?.taxRegime);
   } else if (data.sourceDoc !== null) {
     next = hydrateFromDocument(next, data.sourceDoc);
   }
@@ -2577,7 +2596,12 @@ const renderRunsBody = (
   if (runs.data.items.length === 0) return <EmptyState title={txt(locale, "runsEmpty")} />;
   return (
     <div class="flex flex-col gap-3">
-      {renderRunsTable(locale, slug, runs.data.items)}
+      {renderRunsTable(
+        locale,
+        slug,
+        Option.getOrNull(runsTemplateId(model.route)),
+        runs.data.items,
+      )}
       {runs.data.nextCursor !== null && (
         <div class="flex justify-end">
           <Button
@@ -2600,9 +2624,36 @@ const runHeaders = (locale: PageContext["locale"]): ReadonlyArray<SkeletonHeader
   txt(locale, "runColFailure"),
 ];
 
+const renderRunFailure = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  templateId: TemplateId | null,
+  failure: string | null,
+): Markup | string => {
+  if (failure === null) return "—";
+  if (failure === "vat.not_allowed_for_regime") {
+    const t = translator(locale);
+    return (
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span>{t.t("issue.vat.not_allowed_for_regime")}</span>
+        {templateId !== null && (
+          <a
+            class="font-medium text-primary underline underline-offset-2 hover:opacity-80"
+            href={href({ _tag: "Template", ws: slug, id: templateId, tab: "template" })}
+          >
+            {txt(locale, "runEditTemplate")}
+          </a>
+        )}
+      </div>
+    );
+  }
+  return <Mono value={failure} />;
+};
+
 const renderRunsTable = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
+  templateId: TemplateId | null,
   runs: ReadonlyArray<RecurringRunView>,
 ) => {
   const t = translator(locale);
@@ -2663,7 +2714,7 @@ const renderRunsTable = (
         },
         {
           header: txt(locale, "runColFailure"),
-          cell: (r) => (r.failure === null ? "—" : <Mono value={r.failure} />),
+          cell: (r) => renderRunFailure(locale, slug, templateId, r.failure),
         },
       ]}
     />
