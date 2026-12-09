@@ -380,11 +380,37 @@ describe("MoreScreen", () => {
     );
     expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-importData")).toBe(true);
     expect(Arr.some(pressables, (p) => p.props.testID === "more-account-profile")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-language")).toBe(true);
     expect(Arr.some(pressables, (p) => p.props.testID === "more-sign-out")).toBe(true);
 
     const views = findAll<{ testID?: string }>(wideTree, "View");
     for (const id of ["business", "documents", "team", "system"] as const) {
       expect(Arr.some(views, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(true);
     }
+
+    const mediumBoundaryTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 600, height: 800, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const mediumPressables = findAll<{ testID?: string }>(mediumBoundaryTree, "Pressable");
+    expect(Arr.some(mediumPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(false);
+
+    const compactBoundaryTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 599, height: 800, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const compactBoundaryPressables = findAll<{ testID?: string }>(
+      compactBoundaryTree,
+      "Pressable",
+    );
+    expect(Arr.some(compactBoundaryPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(
+      true,
+    );
   });
 });

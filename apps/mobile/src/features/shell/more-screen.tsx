@@ -259,10 +259,10 @@ function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> 
                   accessibilityRole="button"
                   accessibilityLabel={label}
                   onPress={() => navigate(item.route)}
-                  className="min-h-14 flex-1 flex-row items-center gap-2.5 rounded-md border border-outline-variant bg-surface-container px-3.5 py-3 active:opacity-85"
+                  className="min-h-14 flex-1 flex-row items-center gap-2.5 rounded-panel border border-outline-variant bg-surface-container px-3.5 py-3 active:opacity-85"
                 >
                   <Icon size={18} color={theme.colors.onSurfaceVariant} />
-                  <Text variant="row" numberOfLines={1} className="flex-1">
+                  <Text variant="row" numberOfLines={2} className="flex-1">
                     {label}
                   </Text>
                   <ChevronRight size={16} color={theme.colors.onSurfaceVariant} />
@@ -322,7 +322,7 @@ function MoreSettings() {
         isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
       }
     >
-      <View className="gap-3">
+      <View className="gap-4">
         {Arr.map(groupPairs, (pair) => {
           const [left, right] = pair;
           if (left === undefined) return null;
