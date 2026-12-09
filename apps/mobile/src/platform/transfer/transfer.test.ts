@@ -3,6 +3,7 @@ import { bearer } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
 import { NativeModules } from "react-native";
+import { JS_API_VERSION } from "../../updates/app-version";
 
 interface Seen {
   readonly method: string;
@@ -122,14 +123,14 @@ describe("Transfer downloads", () => {
           path: "/api/v1/workspaces/w/branding/preview-pdf",
           auth: "Bearer tok",
           body: '{"kind":"invoice","language":"en"}',
-          appVersion: "15/5",
+          appVersion: `15/${JS_API_VERSION}`,
         },
         {
           method: "GET",
           path: "/api/v1/workspaces/w/branding/logo",
           auth: "Bearer tok",
           body: "",
-          appVersion: "15/5",
+          appVersion: `15/${JS_API_VERSION}`,
         },
       ]);
       expect(posted).toMatchObject({
