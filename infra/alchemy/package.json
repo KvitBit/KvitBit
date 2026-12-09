@@ -26,7 +26,7 @@
     "@distilled.cloud/neon": "1.0.0-rc.20",
     "@effect/platform-bun": "4.2.0",
     "@effect/platform-node": "4.2.0",
-    "alchemy": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.test-export-fix-4",
     "effect": "4.2.0"
   }
 }
