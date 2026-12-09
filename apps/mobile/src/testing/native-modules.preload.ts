@@ -162,6 +162,7 @@ mock.module("react-native", () => ({
     dismissedAction: "dismissedAction",
   },
   Alert: { alert: () => undefined },
+  Appearance: { getColorScheme: () => "light" },
   useColorScheme: () => "light",
   useWindowDimensions: () => useContext(TestWindowDimensions),
 }));
