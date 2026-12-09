@@ -315,7 +315,7 @@ SignIn(t, w, e) ==
   /\ eph' = [eph EXCEPT ![t] = e]
   /\ paused' = [paused EXCEPT ![t] = TRUE]
   /\ sat' = [sat EXCEPT ![t] = Epoch(0)]
-  /\ res' = IF e THEN [u \in Users |-> IF u = w THEN res[u] ELSE NoEpoch]
+  /\ res' = IF e THEN [u \in Users |-> NoEpoch]
             ELSE [u \in Users |-> IF u = w THEN Max(res[u], Epoch(0)) ELSE NoEpoch]
   /\ ended' = ended \ {w}
   /\ cnt' = [cnt EXCEPT !.signIns = @ + 1]
@@ -468,8 +468,11 @@ Hear(t) ==
                         n.k>>
             /\ UNCHANGED res
        [] u = None ->
-            /\ SetStore(IF ~n.e /\ n.ep >= res[n.w] /\ res[n.w] > 0 /\ Bug # "activated_no_resume"
-                        THEN Own(St, n.w, FALSE) ELSE St)
+            /\ SetStore(CASE n.e /\ n.ep >= res[n.w] /\ Bug # "ephemeral_notice_no_wipe" ->
+                               [St EXCEPT !.db[n.w].cache = FALSE]
+                          [] ~n.e /\ n.ep >= res[n.w] /\ res[n.w] > 0 /\ Bug # "activated_no_resume" ->
+                               Own(St, n.w, FALSE)
+                          [] OTHER -> St)
             /\ inbox' = ib
             /\ sat' = heard
             /\ act' = <<"Hear", t, "ignored", n.k>>
@@ -477,23 +480,28 @@ Hear(t) ==
        [] u = n.w ->
             \* onActivated, same user: adopt the ephemeral flag, wipe the
             \* user's caches (shared) or resume its databases, unpause, drain
-            \* unless shared
-            /\ eph' = [eph EXCEPT ![t] = n.e]
-            /\ IF CanDrain(s0, su)
-                 THEN /\ DrainOn(s0, t, su, ib, n.ep, 0)
-                      /\ res' = IF cookie = None THEN [x \in Users |-> NoEpoch] ELSE res
-                 ELSE /\ SetStore(s0)
-                      /\ paused' = [paused EXCEPT ![t] = FALSE]
-                      /\ inbox' = ib
-                      /\ sat' = heard
-                      /\ UNCHANGED res
-            /\ act' = <<"Hear", t,
-                        CASE CanDrain(s0, su) -> "resumed-" \o DrainCode(su)
-                          [] db[u].cache /\ ~s0.db[u].cache -> "resumed-wiped"
-                          [] Stamped(St, u) /\ ~Stamped(s0, u) -> "resumed-unstamped"
-                          [] OTHER -> "resumed",
-                        n.k>>
-            /\ UNCHANGED user
+            \* unless shared; ignore if no longer live/current
+            IF (n.e /\ n.ep < res[u]) \/ (~n.e /\ (res[u] = 0 \/ n.ep < res[u]))
+            THEN /\ inbox' = ib
+                 /\ sat' = heard
+                 /\ act' = <<"Hear", t, "ignored", n.k>>
+                 /\ UNCHANGED <<user, eph, paused, res, db, wr, seen, rloss, flags>>
+            ELSE /\ eph' = [eph EXCEPT ![t] = n.e]
+                 /\ IF CanDrain(s0, su)
+                      THEN /\ DrainOn(s0, t, su, ib, n.ep, 0)
+                           /\ res' = IF cookie = None THEN [x \in Users |-> NoEpoch] ELSE res
+                      ELSE /\ SetStore(s0)
+                           /\ paused' = [paused EXCEPT ![t] = FALSE]
+                           /\ inbox' = ib
+                           /\ sat' = heard
+                           /\ UNCHANGED res
+                 /\ act' = <<"Hear", t,
+                             CASE CanDrain(s0, su) -> "resumed-" \o DrainCode(su)
+                               [] db[u].cache /\ ~s0.db[u].cache -> "resumed-wiped"
+                               [] Stamped(St, u) /\ ~Stamped(s0, u) -> "resumed-unstamped"
+                               [] OTHER -> "resumed",
+                             n.k>>
+                 /\ UNCHANGED user
        [] Bug = "activated_keeps_user" ->
             /\ paused' = [paused EXCEPT ![t] = TRUE]
             /\ inbox' = ib
