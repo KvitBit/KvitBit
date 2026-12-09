@@ -390,9 +390,9 @@
     url = "https://registry.npmjs.org/@better-auth/oauth-provider/-/oauth-provider-1.7.27.tgz";
     hash = "sha512-OWw+bgmg5nyODINIlUaycT1MzjqxIWR8htOkT3nJMc9E7ONRZ0yTjJ97UERW93AhiAKRRQ/bpjFOSIL+hIrJRw==";
   };
-  "@better-auth/passkey@1.7.27" = fetchurl {
-    url = "https://registry.npmjs.org/@better-auth/passkey/-/passkey-1.7.27.tgz";
-    hash = "sha512-AxIZYumw/mM/ecPcybNBovDleJ9ohg8V0UpXY1A2m+FjJiyBtMztwfoQFAERf/vipqTUXIaucaaxLA9f+mwiFg==";
+  "@better-auth/passkey@1.7.29" = fetchurl {
+    url = "https://registry.npmjs.org/@better-auth/passkey/-/passkey-1.7.29.tgz";
+    hash = "sha512-KEXLrEWik83dji9hdWoMlRIZIyZ6mDK19Mh2leZte4ClcymWk+fyMgd4uZZvwn/QMlFqX5ZUykj4rUCp8/1N4w==";
   };
   "@better-auth/prisma-adapter@1.7.27" = fetchurl {
     url = "https://registry.npmjs.org/@better-auth/prisma-adapter/-/prisma-adapter-1.7.27.tgz";
