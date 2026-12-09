@@ -20,7 +20,13 @@ import {
   searchRemote,
 } from "../../src/app/palette/commands";
 import { paletteRows, subjectTitle } from "../../src/app/palette/rows";
-import { done, failed, type RunOutcome, SHELL_COMMANDS } from "../../src/app/palette/run/contract";
+import {
+  cancelled,
+  done,
+  failed,
+  type RunOutcome,
+  SHELL_COMMANDS,
+} from "../../src/app/palette/run/contract";
 import type { PaletteKey, PaletteSnapshot } from "../../src/app/palette/schema";
 import { shellRun } from "../../src/app/palette/update";
 import { defaultPrefs } from "../../src/app/prefs";
@@ -367,6 +373,17 @@ describe("execution", () => {
     expect(after.pageRefresh).toBe(running.pageRefresh);
     // Back on the confirmation, ready to try again.
     expect(after.palette.step._tag).toBe("Confirm");
+  });
+
+  test("a cancelled run returns to the palette quietly with no error or toast", () => {
+    const running = archiving();
+    const result = reply(running, cancelled());
+    expect(result.model.palette.open).toBe(true);
+    expect(result.model.palette.status).toBeNull();
+    expect(result.model.palette.retry).toBeNull();
+    expect(result.model.palette.step._tag).toBe("Confirm");
+    expect(result.model.pageRefresh).toBe(running.pageRefresh);
+    expect(result.model.toasts).toEqual([]);
   });
 
   test("retrying a retryable failure reuses its request key; anything else mints a new one", async () => {

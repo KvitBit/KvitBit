@@ -135,6 +135,7 @@ export const Message = UiSchema.TaggedEnum({
   },
   FailedSubmit: { seq: Remote.Seq, failure: Failure },
   FailedPasskeyUnsupported: { seq: Remote.Seq },
+  CancelledPasskeySignIn: { seq: Remote.Seq },
 });
 export type Message = typeof Message.Type;
 
@@ -406,6 +407,9 @@ const runPasskeyAuth = (seq: Remote.Seq) =>
           ? Message.FailedPasskeyUnsupported({ seq })
           : Message.CompletedSubmit({ seq, action: "sign_in_passkey" }),
       ),
+      Effect.catchTag("PasskeyCancelled", () =>
+        Effect.succeed(Message.CancelledPasskeySignIn({ seq })),
+      ),
       Effect.catch((e) =>
         Effect.succeed(Message.FailedSubmit({ seq, failure: failureFromUnknown(e) })),
       ),
@@ -603,6 +607,9 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     CompletedInvitationSignUp: (event) => completeInvitationSignUp(model, event),
     FailedInvitationSignUp: (event) => failInvitationSignUp(model, event),
     FailedSubmit: (event) => failAuthSubmission(model, event),
+    // Flow 1.5: a dismissed prompt returns to the form with no error banner,
+    // and restarts bot proof so password and magic-link submit stay usable.
+    CancelledPasskeySignIn: ({ seq }) => cancelPasskeySignIn(model, seq),
     FailedPasskeyUnsupported: ({ seq }) =>
       seq !== model.submitSeq
         ? { model }
@@ -614,6 +621,19 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
             },
           },
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+const cancelPasskeySignIn = (model: Model, seq: Remote.Seq): PageReturn<Model, Message> => {
+  if (seq !== model.submitSeq) return { model };
+  const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
+  if (scope === null || isBotProofReady(model.botProof)) {
+    return { model: { ...model, submitting: false } };
+  }
+  const botSeq = model.botSeq + 1;
+  return {
+    model: { ...model, submitting: false, botSeq, botProof: { _tag: "Solving", seq: botSeq } },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
 
 const selectSignUpMethod = (
   model: Model,

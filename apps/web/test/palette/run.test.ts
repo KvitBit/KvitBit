@@ -454,4 +454,37 @@ describe("palette runners", () => {
       navigate: href({ _tag: "Document", ws: ws.slug, id: DOC_ID, tab: "share" }),
     });
   });
+
+  test("passkey.add returns Cancelled quietly when the browser prompt is dismissed", async () => {
+    answering(() =>
+      Response.json({
+        challenge: "dGVzdC1jaGFsbGVuZ2U",
+        rp: { name: "KvitBit", id: "localhost" },
+        user: { id: "dXNlci0x", name: "jana@example.test", displayName: "Jana" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      }),
+    );
+    const prevPkc = Object.getOwnPropertyDescriptor(globalThis, "PublicKeyCredential");
+    const prevCreds = Object.getOwnPropertyDescriptor(navigator, "credentials");
+    Object.defineProperty(globalThis, "PublicKeyCredential", {
+      configurable: true,
+      value: class FakePublicKeyCredential {},
+    });
+    Object.defineProperty(navigator, "credentials", {
+      configurable: true,
+      value: {
+        create: () =>
+          Promise.reject(new DOMException("The operation was cancelled.", "NotAllowedError")),
+      },
+    });
+    try {
+      const outcome = await run(request({ id: "passkey.add" }));
+      expect(outcome).toEqual({ _tag: "Cancelled" });
+    } finally {
+      if (prevPkc !== undefined) Object.defineProperty(globalThis, "PublicKeyCredential", prevPkc);
+      else Reflect.deleteProperty(globalThis, "PublicKeyCredential");
+      if (prevCreds !== undefined) Object.defineProperty(navigator, "credentials", prevCreds);
+      else Reflect.deleteProperty(navigator, "credentials");
+    }
+  });
 });

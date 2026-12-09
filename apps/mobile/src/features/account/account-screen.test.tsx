@@ -316,6 +316,44 @@ describe("AccountScreen profile draft", () => {
     mock.module("../../ui", () => realUi);
   });
 
+  const addPasskeyWith = async (result: Awaited<ReturnType<AuthClient["passkeyAdd"]>>) => {
+    const passkeyAdd = mock<AuthClient["passkeyAdd"]>(async () => result);
+    await root.render(
+      within(
+        <AccountScreen
+          onTabChange={() => undefined}
+          tab="security"
+          authClient={{ ...fakeAuth, passkeyAdd }}
+        />,
+      ),
+    );
+    await act(async () => {
+      const add = root.container().querySelector('[data-testid="passkey-add-btn"]');
+      reactEventHandler(add, "onClick")();
+      await Promise.resolve();
+    });
+    return { passkeyAdd, text: root.container().textContent ?? "" };
+  };
+
+  test("a cancelled passkey prompt shows no error banner", async () => {
+    const { passkeyAdd, text } = await addPasskeyWith({ _tag: "Cancelled" });
+    expect(passkeyAdd).toHaveBeenCalledWith("Passkey");
+    expect(text).not.toContain("Some fields need your attention.");
+    expect(text).not.toContain("The passkey could not be used");
+  });
+
+  test("a failed passkey prompt shows the passkey copy, not the generic field error", async () => {
+    const { passkeyAdd, text } = await addPasskeyWith({
+      _tag: "Err",
+      error: { _tag: "Invalid", issues: [{ path: [], code: "auth.passkey_failed" }] },
+    });
+    expect(passkeyAdd).toHaveBeenCalledWith("Passkey");
+    expect(text).toContain(
+      "The passkey could not be used. Try again or use another sign-in method.",
+    );
+    expect(text).not.toContain("Some fields need your attention.");
+  });
+
   test("keeps the email draft across tabs and submits the trimmed address", async () => {
     const response = Promise.withResolvers<Awaited<ReturnType<AuthClient["changeEmail"]>>>();
     const changeEmail = mock<AuthClient["changeEmail"]>(() => response.promise);

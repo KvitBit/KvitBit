@@ -13,7 +13,7 @@ import { type Failure, sendAuthRequest } from "../../api";
 import { downloadFile } from "../../browser";
 import { href } from "../../routing";
 import { performPasskeyRegistration } from "../../webauthn";
-import { done, failed, type Runner, type RunRequest } from "./contract";
+import { cancelled, done, failed, type Runner, type RunRequest } from "./contract";
 import { toast } from "./copy";
 import { ico, param, runner, text, tokenFrom } from "./support";
 
@@ -48,10 +48,14 @@ const passkeyUnsupported: Failure = {
 /** The WebAuthn ceremony runs from the palette's confirming key press, like the settings button. */
 const passkeyAdd = runner(
   Effect.fn("palette.passkey.add")(function* (request: RunRequest) {
-    const result = yield* performPasskeyRegistration("");
-    return result.supported
-      ? done({ toast: toast(request.locale, "passkeyAdded"), refresh: true })
-      : failed(passkeyUnsupported);
+    return yield* performPasskeyRegistration("").pipe(
+      Effect.map((result) =>
+        result.supported
+          ? done({ toast: toast(request.locale, "passkeyAdded"), refresh: true })
+          : failed(passkeyUnsupported),
+      ),
+      Effect.catchTag("PasskeyCancelled", () => Effect.succeed(cancelled())),
+    );
   }),
 );
 
