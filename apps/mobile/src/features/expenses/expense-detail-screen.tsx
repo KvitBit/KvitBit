@@ -296,7 +296,7 @@ function usePendingBackOnSettle(
       setPendingBack(false);
       setMode("view");
       setBannerError(null);
-    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+    } else if (tag !== "Dirty" && tag !== "Saving") {
       setPendingBack(false);
     }
   }, [pendingBack, setBannerError, setMode, setPendingBack, tag]);
@@ -373,9 +373,17 @@ function useExpenseEditorCallbacks(params: {
   }, [autosave, detailRemote, forceSyncRef, setBannerError, setFieldErrors]);
 
   const backFromEdit = useCallback(() => {
-    setPendingBack(true);
-    autosave.flush();
-  }, [autosave, setPendingBack]);
+    const tag = autosave.state.status._tag;
+    if (tag === "Dirty" || tag === "Saving") {
+      setPendingBack(true);
+      autosave.flush();
+      return;
+    }
+    setPendingBack(false);
+    setMode("view");
+    setBannerError(null);
+    autosave.markReloaded();
+  }, [autosave, setBannerError, setMode, setPendingBack]);
 
   return { onFieldChange, startEdit, reloadFromServer, backFromEdit };
 }

@@ -81,11 +81,12 @@ function WorkspaceContactDetail({
     contactRemote: data.contactRemote,
   };
   const requests = useContactRequests({ context, draft, lookup });
+  const { markDirty } = requests.autosave;
   useEffect(() => {
     if (contactId !== null && draft.restoredRegistryDraft > 0) {
-      requests.autosave.markDirty("discrete");
+      markDirty("discrete");
     }
-  }, [contactId, draft.restoredRegistryDraft, requests.autosave]);
+  }, [contactId, draft.restoredRegistryDraft, markDirty]);
   const editor = contactEditorProps(data, draft, lookup, requests, contactId !== null);
 
   if (contactId === null) {

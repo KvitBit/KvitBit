@@ -366,10 +366,18 @@ function useBrandingForm(
   const stateRef = useRef({ pdfTemplate, accentColor, footerText, themeSource, revision });
   stateRef.current = { pdfTemplate, accentColor, footerText, themeSource, revision };
   const hydratedRef = useRef(false);
+  const reloadingFromRef = useRef<BrandingView | null>(null);
 
   useEffect(() => {
-    if (remote.state._tag !== "Ready" || hydratedRef.current) return;
+    if (
+      remote.state._tag !== "Ready" ||
+      remote.state.refreshing ||
+      hydratedRef.current ||
+      remote.state.value === reloadingFromRef.current
+    )
+      return;
     hydratedRef.current = true;
+    reloadingFromRef.current = null;
     const b = remote.state.value;
     setPdfTemplateState(b.pdfTemplate);
     setAccentColorState(b.accentColor);
@@ -423,6 +431,7 @@ function useBrandingForm(
     setCustomSeed,
     autosave,
     onReload: () => {
+      reloadingFromRef.current = remote.state._tag === "Ready" ? remote.state.value : null;
       hydratedRef.current = false;
       remote.reload();
       autosave.markReloaded();

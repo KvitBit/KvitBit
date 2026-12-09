@@ -111,10 +111,17 @@ function useDocumentEditor(props: DocumentEditorProps) {
   }, [form.draft, isIssued, isLocked, autosave]);
 
   const handleReload = () => {
+    if (props.mode === "new" && controls.savedDoc.current !== null) {
+      navigate(
+        { _tag: "DocumentEdit", ws: workspace.slug, id: controls.savedDoc.current.id },
+        { replace: true },
+      );
+      return;
+    }
+    references.sourceDocRemote.reload();
     controls.savedDraft.current = null;
     controls.savedDoc.current = null;
     form.setDraft(null);
-    references.sourceDocRemote.reload();
     autosave.markReloaded();
   };
 

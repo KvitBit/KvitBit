@@ -639,21 +639,44 @@ function applySavedPriceListItem(
   itemsRemote.reload();
 }
 
-function usePendingCloseOnSettle(
-  pendingClose: boolean,
-  tag: ReturnType<typeof usePriceListAutosave>["state"]["status"]["_tag"],
-  setPendingClose: (pending: boolean) => void,
-  closeEditor: () => void,
+function usePriceListClose(
+  draft: ReturnType<typeof usePriceListDraft>,
+  autosave: ReturnType<typeof usePriceListAutosave>,
+  dirtyRef: { current: boolean },
 ) {
+  const [pendingClose, setPendingClose] = useState<boolean>(false);
+  const tag = autosave.state.status._tag;
+
   useEffect(() => {
+    if (tag !== "Dirty" && tag !== "Saving") {
+      dirtyRef.current = false;
+    }
     if (!pendingClose) return;
     if (tag === "Saved" || tag === "Clean") {
       setPendingClose(false);
-      closeEditor();
-    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+      draft.closeEditor();
+    } else if (tag !== "Dirty" && tag !== "Saving") {
       setPendingClose(false);
     }
-  }, [closeEditor, pendingClose, setPendingClose, tag]);
+  }, [dirtyRef, draft, pendingClose, tag]);
+
+  const closeEditor = useCallback(() => {
+    const current = draft.formRef.current;
+    if (current === null || current.editingId === null) {
+      draft.closeEditor();
+      return;
+    }
+    if (dirtyRef.current || tag === "Dirty" || tag === "Saving") {
+      setPendingClose(true);
+      autosave.flush();
+      return;
+    }
+    setPendingClose(false);
+    draft.closeEditor();
+    autosave.markReloaded();
+  }, [autosave, dirtyRef, draft, tag]);
+
+  return { closeEditor, clearPendingClose: () => setPendingClose(false) };
 }
 
 export function usePriceList({
@@ -676,41 +699,29 @@ export function usePriceList({
   const handleArchive = useArchivePriceListItem({ api, workspaceId, includeArchived, rows, draft });
   const reloadItem = useReloadPriceListItem({ api, workspaceId, rows, draft });
 
+  const dirtyRef = useRef(false);
+  const { closeEditor, clearPendingClose } = usePriceListClose(draft, autosave, dirtyRef);
+
   const handleChangeForm = useCallback(
     (updater: (prev: PriceListFormState) => PriceListFormState, input: AutosaveInput = "text") => {
       const next = draft.updateForm(updater);
-      if (next !== null && next.editingId !== null) autosave.markDirty(input);
+      if (next !== null && next.editingId !== null) {
+        dirtyRef.current = true;
+        autosave.markDirty(input);
+      }
     },
     [autosave, draft],
-  );
-
-  const [pendingClose, setPendingClose] = useState<boolean>(false);
-
-  usePendingCloseOnSettle(
-    pendingClose,
-    autosave.state.status._tag,
-    setPendingClose,
-    draft.closeEditor,
   );
 
   const openEdit = useCallback(
     (item: PriceListItemRecord) => {
-      setPendingClose(false);
+      clearPendingClose();
+      dirtyRef.current = false;
       draft.openEdit(item);
       autosave.markReloaded();
     },
-    [autosave, draft],
+    [autosave, clearPendingClose, draft],
   );
-
-  const closeEditor = useCallback(() => {
-    const current = draft.formRef.current;
-    if (current === null || current.editingId === null) {
-      draft.closeEditor();
-      return;
-    }
-    setPendingClose(true);
-    autosave.flush();
-  }, [autosave, draft]);
 
   const handleReload = useCallback(() => {
     reloadItem();

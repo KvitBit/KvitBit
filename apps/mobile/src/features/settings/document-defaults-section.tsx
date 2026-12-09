@@ -60,10 +60,18 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
   const [revision, setRevision] = useState(1);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
   const hydratedRef = useRef(false);
+  const reloadingFromRef = useRef<WorkspaceView | null>(null);
 
   useEffect(() => {
-    if (state._tag !== "Ready" || hydratedRef.current) return;
+    if (
+      state._tag !== "Ready" ||
+      state.refreshing ||
+      hydratedRef.current ||
+      state.value === reloadingFromRef.current
+    )
+      return;
     hydratedRef.current = true;
+    reloadingFromRef.current = null;
     const parsed = parseWorkspaceView(state.value);
     const { defaults } = parsed;
     setDraft({
@@ -80,6 +88,7 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
   }, [state]);
 
   const resetHydration = () => {
+    reloadingFromRef.current = state._tag === "Ready" ? state.value : null;
     hydratedRef.current = false;
   };
 

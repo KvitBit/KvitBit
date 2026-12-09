@@ -256,7 +256,7 @@ function usePasskeyRenameAutosave(
     if (tag === "Saved" || tag === "Clean") {
       setPendingClose(false);
       setRenamingId(null);
-    } else if (tag === "Failed" || tag === "Stale" || tag === "ValidationError") {
+    } else if (tag !== "Dirty" && tag !== "Saving") {
       setPendingClose(false);
     }
   }, [pendingClose, renameAutosave.state.status._tag]);

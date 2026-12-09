@@ -3,7 +3,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ContactFormErrorCode,
   type ContactFormState,
@@ -68,7 +68,7 @@ export function useContactDraft({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [staleRevision, setStaleRevision] = useState<boolean>(false);
   const [duplicateIco, setDuplicateIco] = useState<boolean>(false);
-  const restoredRegistryDraft = useHydrateContactForm(loadedRecord, setForm);
+  const restoredRegistryDraft = useHydrateContactForm(loadedRecord, form, setForm);
 
   const handleChangeForm = useCallback(
     (updater: (prev: ContactFormState) => ContactFormState) => {
@@ -135,28 +135,24 @@ export function useContactDraft({
 
 function useHydrateContactForm(
   loadedRecord: ContactRecord | null,
+  form: ContactFormState,
   setForm: (updater: (current: ContactFormState) => ContactFormState) => void,
 ): number {
   const [restoredCount, setRestoredCount] = useState<number>(0);
+  const revisionRef = useRef(form.editingRevision);
+  revisionRef.current = form.editingRevision;
   useEffect(() => {
-    if (loadedRecord === null) return;
-    let restored = false;
-    setForm((current) => {
-      const next = hydrateContactForm(current, loadedRecord);
-      if (next.restored) restored = true;
-      return next.form;
-    });
-    if (restored) setRestoredCount((count) => count + 1);
+    if (loadedRecord === null || revisionRef.current !== null) return;
+    const stashed = takeRegistryDraft(loadedRecord);
+    if (stashed !== null) {
+      revisionRef.current = stashed.editingRevision;
+      setForm(() => stashed);
+      setRestoredCount((count) => count + 1);
+      return;
+    }
+    const next = contactFormFromRecord(loadedRecord);
+    revisionRef.current = next.editingRevision;
+    setForm(() => next);
   }, [loadedRecord, setForm]);
   return restoredCount;
-}
-
-function hydrateContactForm(
-  current: ContactFormState,
-  record: ContactRecord,
-): { readonly form: ContactFormState; readonly restored: boolean } {
-  if (current.editingRevision !== null) return { form: current, restored: false };
-  const stashed = takeRegistryDraft(record);
-  if (stashed !== null) return { form: stashed, restored: true };
-  return { form: contactFormFromRecord(record), restored: false };
 }

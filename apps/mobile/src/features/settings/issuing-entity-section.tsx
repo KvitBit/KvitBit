@@ -1,5 +1,11 @@
 import { IssuingEntityPatch, type WorkspaceId, type WorkspaceView } from "@kvitbit/domain/contract";
-import { describeError, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import {
+  describeError,
+  ifMatchHeaders,
+  inWorkspace,
+  type Remote,
+  type UiError,
+} from "@kvitbit/ui-port/api";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
@@ -55,18 +61,14 @@ export function IssuingEntitySection() {
   const ares = useAresLookup(draft, setDraft);
   const revisionRef = useRef(revision);
   revisionRef.current = revision;
-  const hydratedRef = useRef(false);
-
-  useEffect(() => {
-    if (remote.state._tag !== "Ready" || hydratedRef.current) return;
-    hydratedRef.current = true;
-    const parsed = parseWorkspaceView(remote.state.value);
-    draftRef.current = parsed.issuingEntity;
-    revisionRef.current = parsed.revision;
-    setDraft(parsed.issuingEntity);
-    setRevision(parsed.revision);
-    setErrorState(noFormError);
-  }, [remote.state, setDraft, draftRef]);
+  const { resetHydration } = useHydrateIssuingEntity(
+    remote.state,
+    draftRef,
+    revisionRef,
+    setDraft,
+    setRevision,
+    setErrorState,
+  );
 
   const autosave = useIssuingEntityAutosave({
     workspaceId: workspace.id,
@@ -95,7 +97,7 @@ export function IssuingEntitySection() {
   };
 
   const handleReload = () => {
-    hydratedRef.current = false;
+    resetHydration();
     remote.reload();
     autosave.markReloaded();
   };
@@ -123,6 +125,43 @@ export function IssuingEntitySection() {
       )}
     </RemoteView>
   );
+}
+
+function useHydrateIssuingEntity(
+  state: Remote<WorkspaceView, UiError>,
+  draftRef: { current: IssuingEntityData | null },
+  revisionRef: { current: number },
+  setDraft: (next: IssuingEntityData | null) => void,
+  setRevision: (rev: number) => void,
+  setErrorState: (err: FormErrorState) => void,
+) {
+  const hydratedRef = useRef(false);
+  const reloadingFromRef = useRef<WorkspaceView | null>(null);
+
+  useEffect(() => {
+    if (
+      state._tag !== "Ready" ||
+      state.refreshing ||
+      hydratedRef.current ||
+      state.value === reloadingFromRef.current
+    )
+      return;
+    hydratedRef.current = true;
+    reloadingFromRef.current = null;
+    const parsed = parseWorkspaceView(state.value);
+    draftRef.current = parsed.issuingEntity;
+    revisionRef.current = parsed.revision;
+    setDraft(parsed.issuingEntity);
+    setRevision(parsed.revision);
+    setErrorState(noFormError);
+  }, [state, draftRef, revisionRef, setDraft, setRevision, setErrorState]);
+
+  const resetHydration = () => {
+    reloadingFromRef.current = state._tag === "Ready" ? state.value : null;
+    hydratedRef.current = false;
+  };
+
+  return { resetHydration };
 }
 
 function useIssuingEntityAutosave({

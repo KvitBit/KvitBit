@@ -116,8 +116,10 @@ export function useContactRequests({
   readonly lookup: RegistryLookup;
 }) {
   const services = { api: useApi(), overlay: useOverlay(), i18n: useI18n() };
+  const formRef = useRef(draft.form);
+  formRef.current = draft.form;
   const save = useSaveContact(context, draft, lookup.invalidateLookup, services);
-  const autosave = useContactAutosave(context, draft, services);
+  const autosave = useContactAutosave(context, draft, formRef, services);
   const archive = useArchiveContact(context, services);
   const registry = useContactRegistryChanges(context, draft, services);
 
@@ -126,7 +128,9 @@ export function useContactRequests({
     editor: {
       ...save,
       onLookupAres: () =>
-        startRegistryLookup(context, draft, lookup, services, () => autosave.markDirty("discrete")),
+        startRegistryLookup(context, draft, formRef, lookup, services, () =>
+          autosave.markDirty("discrete"),
+        ),
       onOpenContactsSearch: () => openDuplicateContact(context, services, draft.form.ico),
     },
     detail: { ...archive, ...registry },
@@ -136,13 +140,14 @@ export function useContactRequests({
 function startRegistryLookup(
   context: ContactRequestContext,
   draft: ContactDraft,
+  formRef: { current: ContactFormState },
   lookup: RegistryLookup,
   services: RequestServices,
   onApplied?: () => void,
 ) {
   return context.contactId === null
     ? createFromIco(context, draft, lookup, services)
-    : lookupRegistry(context, draft, lookup, services, onApplied);
+    : lookupRegistry(context, draft, formRef, lookup, services, onApplied);
 }
 
 /** Validates the typed IČO and starts a lookup; `null` when the editor cannot look up now. */
@@ -218,6 +223,7 @@ function createFromIco(
 function lookupRegistry(
   context: ContactRequestContext,
   draft: ContactDraft,
+  formRef: { current: ContactFormState },
   lookup: RegistryLookup,
   { api, i18n }: RequestServices,
   onApplied?: () => void,
@@ -235,15 +241,16 @@ function lookupRegistry(
       if (lookupSequence.current !== sequence) return;
       setLookingUpAres(false);
       if (res._tag === "Ok") {
-        let applied = false;
-        setForm((prev) => {
-          if (Str.toUpperCase(Str.trim(prev.country)) === "CZ" && normalizeIco(prev.ico) === ico) {
-            applied = true;
-            return applyRegistryToForm(prev, res.value);
-          }
-          return prev;
-        });
-        if (applied) onApplied?.();
+        const current = formRef.current;
+        if (
+          Str.toUpperCase(Str.trim(current.country)) === "CZ" &&
+          normalizeIco(current.ico) === ico
+        ) {
+          const next = applyRegistryToForm(current, res.value);
+          formRef.current = next;
+          setForm(next);
+          onApplied?.();
+        }
         setAresNotice(registrySuccessNotice(ico, res.value, i18n));
         return;
       }
@@ -291,10 +298,9 @@ function registryFailureNotice(
 function useContactAutosave(
   context: ContactRequestContext,
   draft: ContactDraft,
+  formRef: { current: ContactFormState },
   services: RequestServices,
 ) {
-  const formRef = useRef(draft.form);
-  formRef.current = draft.form;
   return useAutosave<ContactFormState, ContactRecord>({
     adapter: { write: (form) => writeExistingContact(context, draft, form, services) },
     getPayload: () => formRef.current,
