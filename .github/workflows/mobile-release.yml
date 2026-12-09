@@ -98,6 +98,7 @@ on:
       - "scripts/release/mobile-release.ts"
       - "scripts/release/mobile-auto-release.ts"
       - "scripts/release/mobile-production-source.sh"
+      - "scripts/release/backend-relevant-diff.sh"
       - "scripts/release/deploy-relevant-diff.sh"
       - "scripts/release/record-production-backend.sh"
 
