@@ -570,15 +570,18 @@ describe("council fixes", () => {
   test("hearing its own user's sign-in clears a stamp a paused tab set", async () => {
     const result = await run(
       Effect.gen(function* () {
-        const { tab, origin, server } = yield* setup();
+        const { tab, origin, server, clock } = yield* setup();
         yield* tab.session.onSessionLost;
         yield* goOffline(origin, server);
         yield* tab.store.write("contacts.create", create("Queued"));
         const stamped = (yield* database(origin))?.lostAt.pipe(Option.isSome);
+        const other = yield* Fake.openTab(origin, server, clock);
+        yield* other.session.activate(USER);
         yield* LocalEngine.onNotice(tab.engine, {
           database: `kvitbit-web:${USER}:account`,
           store: "activated",
           generation: 1,
+          epoch: yield* Ref.get(other.engine.sessionAt),
         });
         return { stamped, after: (yield* database(origin))?.lostAt };
       }),
@@ -713,5 +716,65 @@ describe("council fixes", () => {
       }),
     );
     expect(result).toEqual({ lostAt: Option.none(), outbox: 1 });
+  });
+
+  test("a lagging tab wiping cache on activatedEphemeral after forgetting its user leaves no cache", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab: a, origin, server, clock } = yield* setup();
+        Fake.serverPut(server, "c-1", "Acme");
+        const b = yield* Fake.openTab(origin, server, clock);
+        yield* b.session.activate("user-2");
+        const c = yield* Fake.openTab(origin, server, clock);
+        yield* c.session.activate(USER, { ephemeral: true });
+        yield* a.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
+        const epochC = yield* Ref.get(c.engine.sessionAt);
+        yield* LocalEngine.onNotice(a.engine, {
+          database: "kvitbit-web:user-2:account",
+          store: "activated",
+          generation: 1,
+          epoch: epochC - 1,
+        });
+        yield* LocalEngine.onNotice(a.engine, {
+          database: `kvitbit-web:${USER}:account`,
+          store: "activatedEphemeral",
+          generation: 2,
+          epoch: epochC,
+        });
+        return (yield* database(origin))?.cache.records.size;
+      }),
+    );
+    expect(result).toBe(0);
+  });
+
+  test("a pre-loss activated notice does not clear lostAt or extend retention after onSessionLost", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab: b, origin, server, clock } = yield* setup();
+        const a = yield* Fake.openTab(origin, server, clock);
+        yield* a.session.activate(USER);
+        const activatedEpoch = yield* Ref.get(a.engine.sessionAt);
+        yield* goOffline(origin, server);
+        yield* a.store.write("contacts.create", create("Queued"));
+        yield* a.session.onSessionLost;
+        const day0 = (yield* database(origin))?.lostAt;
+        yield* clock.advance(48 * HOUR);
+        yield* LocalEngine.onNotice(b.engine, {
+          database: `kvitbit-web:${USER}:account`,
+          store: "activated",
+          generation: 1,
+          epoch: activatedEpoch,
+        });
+        yield* LocalEngine.onNotice(b.engine, {
+          database: `kvitbit-web:${USER}:account`,
+          store: "session",
+          generation: 2,
+          epoch: activatedEpoch + 1,
+        });
+        return { day0, after: (yield* database(origin))?.lostAt };
+      }),
+    );
+    expect(result.day0).toEqual(result.after);
+    expect(result.day0 && Option.isSome(result.day0)).toBe(true);
   });
 });

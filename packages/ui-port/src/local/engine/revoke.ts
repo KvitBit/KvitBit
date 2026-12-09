@@ -86,15 +86,6 @@ const markResumed = (engine: Engine, userId: string, epoch: number) =>
 /** Drops the origin's live-stored-user marker when the session ends or another user signs in. */
 const clearResumed = (engine: Engine) => engine.keyValue.remove("local", RESUMED_KEY);
 
-/** Drops the marker if it belongs to another user (an ephemeral sign-in keeps its own user's). */
-const clearOtherResumed = (engine: Engine, userId: string) =>
-  Effect.flatMap(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
-    const prev = parseResumed(stored);
-    return engine.keyValue
-      .remove("local", RESUMED_KEY)
-      .pipe(Effect.when(Effect.succeed(prev !== null && prev.userId !== userId)), Effect.asVoid);
-  });
-
 /** Whether a notice's epoch is at or after the last stored activation of `userId`. */
 const isCurrentForUser = (
   engine: Engine,
@@ -257,7 +248,6 @@ export const Revoke = {
   markBoundary,
   markResumed,
   clearResumed,
-  clearOtherResumed,
   isCurrentForUser,
   isLiveForUser,
   withListed,

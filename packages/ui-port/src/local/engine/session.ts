@@ -22,7 +22,6 @@ import { Revoke } from "./revoke";
 
 const { allIntents, refreshStatus, storageFailure, userScopes, withAdmission } = EngineContext;
 const {
-  clearOtherResumed,
   clearResumed,
   isCurrentForUser,
   isLiveForUser,
@@ -135,7 +134,7 @@ const adopt = Effect.fn("LocalEngine.adopt")(function* (
 ) {
   yield* Ref.set(engine.paused, true);
   const epoch = yield* markBoundary(engine);
-  yield* ephemeral ? clearOtherResumed(engine, userId) : markResumed(engine, userId, epoch);
+  yield* ephemeral ? clearResumed(engine) : markResumed(engine, userId, epoch);
   const previous = yield* Ref.get(engine.user);
   if (!Option.contains(previous, userId)) yield* forgetUser(engine);
   yield* Ref.set(engine.user, Option.some(userId));
@@ -197,7 +196,11 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
 ) {
   const user = yield* Ref.get(engine.user);
   if (Option.isNone(user)) {
-    if (!ephemeral && (yield* isLiveForUser(engine, userId, noticeEpoch))) {
+    if (ephemeral) {
+      if (yield* isCurrentForUser(engine, userId, noticeEpoch)) {
+        yield* wipeUserCaches(engine, userId);
+      }
+    } else if (yield* isLiveForUser(engine, userId, noticeEpoch)) {
       yield* resumeUser(engine, userId);
     }
     return;
@@ -210,6 +213,10 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
     }
     return yield* refreshStatus(engine);
   }
+  const ok = ephemeral
+    ? yield* isCurrentForUser(engine, userId, noticeEpoch)
+    : yield* isLiveForUser(engine, userId, noticeEpoch);
+  if (!ok) return;
   yield* Ref.set(engine.ephemeral, ephemeral);
   // a shared-device session keeps no cache, including one this tab wrote before it heard; a
   // stored one is live again, so a stamp this tab set while paused must not outlive it
