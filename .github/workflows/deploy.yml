@@ -5,10 +5,8 @@ permissions:
   contents: read
 
 on:
-  schedule:
-    # Coalesce prod deploys onto a 30-minute cadence; check-pending skips when
-    # main has no undeployed deploy-relevant commits.
-    - cron: "*/30 * * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -73,7 +71,7 @@ jobs:
       should_deploy: ${{ steps.check.outputs.should_deploy }}
     steps:
       - name: Checkout main for commit diff
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'push'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -84,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
