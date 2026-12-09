@@ -38,32 +38,23 @@ import { runFeatureEffect } from "../ui-effect";
 import { parseDocumentSummary, parseLineView, todayIsoPrague } from "./codecs";
 import { requestErrorText, useRequestMutation } from "./request-mutation";
 
-export function CreditNoteCreatorScreen() {
-  const { workspace } = useWorkspace();
-  const i18n = useI18n();
-  const { t, locale, local } = i18n;
-  const submit = useCreditNoteSubmission(workspace, i18n);
-
+function useCreditSourceQueries(
+  workspaceId: WorkspaceSummary["id"],
+  selectedDocId: DocumentId | null,
+) {
   const issuedRemote = useStoreRemote(
     useCallback(
       (store: LocalStoreShape) =>
         store
           .list({
             collection: "documents",
-            workspaceId: workspace.id,
+            workspaceId,
             query: { status: "issued", limit: 100 },
           })
           .pipe(Effect.map((listed) => listed.value)),
-      [workspace.id],
+      [workspaceId],
     ),
   );
-
-  const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
-  const [reason, setReason] = useState("");
-  const [correctedOn, setCorrectedOn] = useState<string>(() => todayIsoPrague());
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   const selectedDocRemote = useStoreRemote(
     useMemo(
       () =>
@@ -71,11 +62,27 @@ export function CreditNoteCreatorScreen() {
           ? null
           : (store: LocalStoreShape) =>
               store
-                .get({ collection: "documents", workspaceId: workspace.id, id: selectedDocId })
+                .get({ collection: "documents", workspaceId, id: selectedDocId })
                 .pipe(Effect.map((got) => got.value)),
-      [workspace.id, selectedDocId],
+      [workspaceId, selectedDocId],
     ),
   );
+  return { issuedRemote, selectedDocRemote };
+}
+
+export function CreditNoteCreatorScreen() {
+  const { workspace } = useWorkspace();
+  const i18n = useI18n();
+  const { t, locale, local } = i18n;
+  const submit = useCreditNoteSubmission(workspace, i18n);
+
+  const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
+  const [reason, setReason] = useState("");
+  const [correctedOn, setCorrectedOn] = useState<string>(() => todayIsoPrague());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const { issuedRemote, selectedDocRemote } = useCreditSourceQueries(workspace.id, selectedDocId);
 
   return (
     <Screen

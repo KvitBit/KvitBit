@@ -341,59 +341,82 @@ function saveContact(
   );
 }
 
+function updateExistingContact(
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: NonNullable<ContactRequestContext["contactId"]>,
+  revision: number,
+  payload: ReturnType<typeof buildContactInput>,
+  api: RequestServices["api"],
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.update", {
+          workspaceId,
+          contactId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+function writeNewContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  requestKey: string,
+  payload: ReturnType<typeof buildContactInput>,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.create", {
+          workspaceId,
+          requestKey,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+const createNewContact = Effect.fn("createNewContact")(function* (
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  payload: ReturnType<typeof buildContactInput>,
+  { api, overlay, i18n: { t } }: RequestServices,
+  owner: NonNullable<ReturnType<typeof requestOwner>>,
+) {
+  const operation = "contacts.create";
+  const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
+  const created = yield* writeNewContact(api, workspaceId, key, payload);
+  if (settlesRequestIntent(created)) {
+    yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
+      Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
+    );
+  }
+  return created;
+});
+
 function persistContact(
   { contactId, workspace }: ContactRequestContext,
   form: ContactFormState,
-  { api, overlay, i18n: { t } }: RequestServices,
+  services: RequestServices,
   owner: ReturnType<typeof requestOwner> | null,
 ) {
   const payload = buildContactInput(form);
-  return Effect.gen(function* () {
-    if (contactId !== null) {
-      const revision = form.editingRevision;
-      if (revision === null) return null;
-      return yield* Effect.promise(() =>
-        api.store((store) =>
-          store
-            .write("contacts.update", {
-              workspaceId: workspace.id,
-              contactId,
-              expectedRevision: revision,
-              payload,
-            })
-            .pipe(
-              Effect.flatMap(
-                unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
-              ),
-            ),
-        ),
-      );
-    }
-    if (owner === null) return null;
-    const operation = "contacts.create";
-    const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
-    const created = yield* Effect.promise(() =>
-      api.store((store) =>
-        store
-          .write("contacts.create", {
-            workspaceId: workspace.id,
-            requestKey: key,
-            payload,
-          })
-          .pipe(
-            Effect.flatMap(
-              unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
-            ),
-          ),
-      ),
+  if (contactId !== null) {
+    if (form.editingRevision === null) return Effect.succeed(null);
+    return updateExistingContact(
+      workspace.id,
+      contactId,
+      form.editingRevision,
+      payload,
+      services.api,
     );
-    if (settlesRequestIntent(created)) {
-      yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-        Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
-      );
-    }
-    return created;
-  });
+  }
+  if (owner === null) return Effect.succeed(null);
+  return createNewContact(workspace.id, payload, services, owner);
 }
 
 function contactSaved(
@@ -611,6 +634,30 @@ function applyRegistryChanges(
   );
 }
 
+function lookupDuplicateContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: ContactRequestContext["contactId"],
+  ico: string,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      findActiveContactByIco({
+        ico,
+        excludedId: contactId,
+        loadPage: (cursor) =>
+          store
+            .list({
+              collection: "contacts",
+              workspaceId,
+              query: { text: ico, cursor: cursor ?? undefined },
+            })
+            .pipe(Effect.map((listed) => listed.value)),
+      }),
+    ),
+  );
+}
+
 function openDuplicateContact(
   { contactId, workspace, mounted }: ContactRequestContext,
   { api, overlay, i18n: { t, text } }: RequestServices,
@@ -620,22 +667,7 @@ function openDuplicateContact(
     Effect.gen(function* () {
       const ico = normalizeIco(draftIco);
       if (ico === "") return;
-      const result = yield* Effect.promise(() =>
-        api.store((store) =>
-          findActiveContactByIco({
-            ico,
-            excludedId: contactId,
-            loadPage: (cursor) =>
-              store
-                .list({
-                  collection: "contacts",
-                  workspaceId: workspace.id,
-                  query: { text: ico, cursor: cursor ?? undefined },
-                })
-                .pipe(Effect.map((listed) => listed.value)),
-          }),
-        ),
-      );
+      const result = yield* lookupDuplicateContact(api, workspace.id, contactId, ico);
       if (!mounted.current) return;
       if (result._tag === "Err") {
         overlay.toast(text(describeError(result.error).text));

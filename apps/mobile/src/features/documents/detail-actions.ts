@@ -134,6 +134,26 @@ const handleIssue = Effect.fn("handleIssue")(function* (
   overlay.toast(t("documents.issue.done", { number: result.value.number ?? "" }));
 }, runFeatureEffect);
 
+function discardDraftDocument(
+  store: DetailActionContext["store"],
+  workspaceId: DetailActionContext["workspace"]["id"],
+  doc: DocumentView,
+) {
+  return fromMobilePromise(() =>
+    store((s) =>
+      s
+        .write("documents.discardDraft", {
+          workspaceId,
+          documentId: doc.id,
+          expectedRevision: doc.revision,
+        })
+        .pipe(
+          Effect.flatMap(unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId } })),
+        ),
+    ),
+  );
+}
+
 const handleDiscard = Effect.fn("handleDiscard")(function* (
   context: DetailActionContext,
   doc: DocumentView,
@@ -152,21 +172,7 @@ const handleDiscard = Effect.fn("handleDiscard")(function* (
   if (!confirmed) return;
   setBusyAction("discard");
   setActionError(null);
-  const result = yield* fromMobilePromise(() =>
-    store((s) =>
-      s
-        .write("documents.discardDraft", {
-          workspaceId: workspace.id,
-          documentId: doc.id,
-          expectedRevision: doc.revision,
-        })
-        .pipe(
-          Effect.flatMap(
-            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
-          ),
-        ),
-    ),
-  );
+  const result = yield* discardDraftDocument(store, workspace.id, doc);
   setBusyAction(null);
   if (result._tag === "Err") {
     reportError(requestErrorText(result.error, i18n));

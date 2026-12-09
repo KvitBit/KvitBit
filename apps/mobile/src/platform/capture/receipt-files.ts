@@ -51,6 +51,12 @@ const read = Effect.fn("ReceiptFiles.read")(function* (ref: string, limit: numbe
   return file.size > limit ? null : yield* fromMobilePromise(() => file.bytes());
 });
 
+const resolveReceiptFilename = (name: string): string => {
+  // The multipart uploader uses the last URI segment as the filename.
+  const basename = EffectString.trim(EffectString.replace(/[/\\]/g, "-")(name));
+  return basename === "" || basename === "." || basename === ".." ? "receipt" : basename;
+};
+
 const save = Effect.fn("ReceiptFiles.save")(function* (
   key: string,
   name: string,
@@ -68,15 +74,7 @@ const save = Effect.fn("ReceiptFiles.save")(function* (
     dir.create({ idempotent: true, intermediates: true });
     return dir;
   });
-  // The multipart uploader uses the last URI segment as the filename.
-  const basename = EffectString.trim(EffectString.replace(/[/\\]/g, "-")(name));
-  const file = yield* tryPlatform(
-    () =>
-      new File(
-        directory,
-        basename === "" || basename === "." || basename === ".." ? "receipt" : basename,
-      ),
-  );
+  const file = yield* tryPlatform(() => new File(directory, resolveReceiptFilename(name)));
   yield* fromMobilePromise(() => file.write(bytes)).pipe(
     Effect.tapError(() => Effect.ignore(tryPlatform(() => directory.delete()))),
   );

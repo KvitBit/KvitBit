@@ -470,39 +470,46 @@ const submitWithPassword = Effect.fn("SignUpScreen.submitWithPassword")(function
   yield* joinInvitation(actions, invitation, result.value);
 });
 
-const joinInvitation = Effect.fn("joinInvitation")(function* (
+const completeInvitedSignup = Effect.fn("completeInvitedSignup")(function* (
   {
     i18n,
     withToken,
-    setBusy,
     setErrorBanner,
-  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
+  }: Pick<SignUpSubmission, "i18n" | "withToken" | "setErrorBanner">,
+  token: InvitationToken,
+  account: AuthSession,
+) {
+  const joined = yield* Effect.promise(() =>
+    acceptInvitedSignup({
+      token,
+      createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
+    }),
+  );
+  if (joined._tag === "Err") {
+    setErrorBanner(i18n.text(describeError(joined.error).text));
+    return;
+  }
+  yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
+  navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
+});
+
+const joinInvitation = Effect.fn("joinInvitation")(function* (
+  actions: Pick<SignUpSubmission, "i18n" | "withToken" | "setBusy" | "setErrorBanner">,
   rawToken: string,
   account: AuthSession,
 ) {
-  setBusy(true);
-  setErrorBanner(null);
+  actions.setBusy(true);
+  actions.setErrorBanner(null);
   const token = Schema.decodeOption(InvitationToken)(rawToken);
   if (token._tag === "None") {
-    setErrorBanner(i18n.t("auth.genericError"));
-    setBusy(false);
+    actions.setErrorBanner(actions.i18n.t("auth.genericError"));
+    actions.setBusy(false);
     return;
   }
-  yield* Effect.gen(function* () {
-    const joined = yield* Effect.promise(() =>
-      acceptInvitedSignup({
-        token: token.value,
-        createRunner: () => withToken?.(tokenStore.usesBearer ? account.token : null),
-      }),
-    );
-    if (joined._tag === "Err") {
-      setErrorBanner(i18n.text(describeError(joined.error).text));
-      return;
-    }
-    yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
-    navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
-  }).pipe(
-    Effect.catchCause(() => Effect.sync(() => setErrorBanner(i18n.t("auth.genericError")))),
-    Effect.ensuring(Effect.sync(() => setBusy(false))),
+  yield* completeInvitedSignup(actions, token.value, account).pipe(
+    Effect.catchCause(() =>
+      Effect.sync(() => actions.setErrorBanner(actions.i18n.t("auth.genericError"))),
+    ),
+    Effect.ensuring(Effect.sync(() => actions.setBusy(false))),
   );
 });

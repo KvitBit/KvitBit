@@ -6,6 +6,25 @@ import { unwrapWritten, useApi } from "../../runtime/api-runtime";
 import { useOverlay } from "../../ui";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
+function writeWorkspaceSettings(
+  api: ReturnType<typeof useApi>,
+  workspaceId: WorkspaceId,
+  revision: number,
+  payload: WorkspaceSettingsPatch,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("workspace.updateSettings", {
+          workspaceId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
 export function useWorkspaceSettingsSave({
   workspaceId,
   onSaved,
@@ -26,21 +45,7 @@ export function useWorkspaceSettingsSave({
   ) {
     setSaving(true);
     setErrorState(noFormError);
-    const payload = makePatch();
-
-    const result = yield* Effect.promise(() =>
-      api.store((store) =>
-        store
-          .write("workspace.updateSettings", {
-            workspaceId,
-            expectedRevision: revision,
-            payload,
-          })
-          .pipe(
-            Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } })),
-          ),
-      ),
-    );
+    const result = yield* writeWorkspaceSettings(api, workspaceId, revision, makePatch());
     setSaving(false);
     if (result._tag === "Ok") {
       onSaved(result.value);
