@@ -12,6 +12,7 @@ import {
 } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
+import * as Struct from "effect/Struct";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
@@ -282,6 +283,31 @@ const updateDocument = Effect.fnUntraced(function* (
     : edited;
 });
 
+function writeDraftPatch(
+  context: EditorWriteContext,
+  documentId: DocumentId,
+  expectedRevision: number,
+  patch: DocumentPatch,
+) {
+  return context.store((s) =>
+    s
+      .write("documents.editDraft", {
+        workspaceId: context.workspace.id,
+        documentId,
+        expectedRevision,
+        payload: Struct.omit(patch, ["number", "refreshParties"]),
+      })
+      .pipe(
+        Effect.flatMap(
+          unwrapWritten({
+            store: s,
+            scope: { _tag: "Workspace", workspaceId: context.workspace.id },
+          }),
+        ),
+      ),
+  );
+}
+
 const autosaveEditDraft = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
@@ -300,15 +326,7 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
     return { _tag: "Confirmed" as const, value: originalDoc };
   }
   const { id, revision } = originalDoc;
-  const result = yield* fromMobilePromise(() =>
-    context.run((api) =>
-      api.documents.edit({
-        params: { workspaceId: context.workspace.id, documentId: id },
-        headers: ifMatchHeaders(revision),
-        payload: patch,
-      }),
-    ),
-  );
+  const result = yield* fromMobilePromise(() => writeDraftPatch(context, id, revision, patch));
   if (result._tag === "Err") {
     applyWriteError(context, result.error, false);
     return autosaveOutcomeFromError(result.error);
@@ -327,13 +345,15 @@ const editDocument = Effect.fnUntraced(function* (
 ) {
   const { id, revision } = originalDoc;
   const result = yield* fromMobilePromise(() =>
-    context.run((api) =>
-      api.documents.edit({
-        params: { workspaceId: context.workspace.id, documentId: id },
-        headers: ifMatchHeaders(revision),
-        payload: patch,
-      }),
-    ),
+    originalDoc.status === "draft"
+      ? writeDraftPatch(context, id, revision, patch)
+      : context.run((api) =>
+          api.documents.edit({
+            params: { workspaceId: context.workspace.id, documentId: id },
+            headers: ifMatchHeaders(revision),
+            payload: patch,
+          }),
+        ),
   );
   if (result._tag === "Err") {
     applyWriteError(context, result.error, false);
