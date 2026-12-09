@@ -818,6 +818,10 @@
     url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.17.tgz";
     hash = "sha512-onJvBi90uwLj69F1EaVPmPeds/ndxc2/vNc0Z5n8rqcMKToMyLxGaL3Be6yf7OVjPhGvoDj+LWQ/IcbpN1hnoA==";
   };
+  "@expo/metro-runtime@58.0.18" = fetchurl {
+    url = "https://registry.npmjs.org/@expo/metro-runtime/-/metro-runtime-58.0.18.tgz";
+    hash = "sha512-sX6RpFOsqFumkV1e7t+ev2yksQmAG30nQsYJUOTOj8sBdWeTZgc7QVggAwR00a8XniLWh+QP4Gc0Ey6oTq49Dw==";
+  };
   "@expo/metro@58.0.0" = fetchurl {
     url = "https://registry.npmjs.org/@expo/metro/-/metro-58.0.0.tgz";
     hash = "sha512-PMD640ihB0C3Oqm0AnDVJ/8qF2cKbRUEqGuSOr4tM/OTb9ktxsQqsiSSSeaOEgdCZBq20AxRS0d6WHNhhH2P+g==";
@@ -2550,9 +2554,9 @@
     url = "https://registry.npmjs.org/expo-notifications/-/expo-notifications-58.1.10.tgz";
     hash = "sha512-yhuNo16PrN4XYp5xgHWvClbh+Gri5vHvWE2KC05VW8BOKEaOCOcooK/5I7IouNszZ/0d5pylrj/dzHcDrSb9xA==";
   };
-  "expo-router@58.0.33" = fetchurl {
-    url = "https://registry.npmjs.org/expo-router/-/expo-router-58.0.33.tgz";
-    hash = "sha512-964hR/xwQgSyNq6BqM3QiiHR11uHmzbqB6eu3b055xRRIB6xIjD79L6yiUa3187hei4iDKfeMXJyToJ9TqEa+g==";
+  "expo-router@58.0.34" = fetchurl {
+    url = "https://registry.npmjs.org/expo-router/-/expo-router-58.0.34.tgz";
+    hash = "sha512-Wo6x2L6QKKIwiPq5wuIQMwlNfRV1BLmwWFcoFHtc0UVV2kQc8r6iu3DxRV+mw0rlIlzQfCQXa7jh4So/1rXvKw==";
   };
   "expo-secure-store@58.0.3" = fetchurl {
     url = "https://registry.npmjs.org/expo-secure-store/-/expo-secure-store-58.0.3.tgz";
@@ -2561,6 +2565,10 @@
   "expo-server@58.1.0" = fetchurl {
     url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.0.tgz";
     hash = "sha512-jo7I6uHnP5OQYKx3+7lbpdVVnOEwFj2ryDkQdauUQSwgh2HuMUkiFXWUIVe01ts6DLRoff5U0Tv+uNb3CMq/kw==";
+  };
+  "expo-server@58.1.1" = fetchurl {
+    url = "https://registry.npmjs.org/expo-server/-/expo-server-58.1.1.tgz";
+    hash = "sha512-8ide8YcjOorxVBgTDokQwtq0u3etk/a01pixnosN3SdNVNerDsx3EwoQM47WYUSEn7KEQFh8r85auyvYRkbyQQ==";
   };
   "expo-sharing@58.0.24" = fetchurl {
     url = "https://registry.npmjs.org/expo-sharing/-/expo-sharing-58.0.24.tgz";
