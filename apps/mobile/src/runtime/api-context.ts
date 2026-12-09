@@ -107,7 +107,9 @@ export function useReloadSignal() {
  */
 export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
   const { run } = useApi();
-  const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
+  const [state, setState] = useState<Remote<A>>(() =>
+    call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
+  );
   const [signal, reload] = useReloadSignal();
   useEffect(() => {
     if (call === null || signal.aborted) return;
@@ -137,7 +139,9 @@ export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
  */
 export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle<A> {
   const { store } = useApi();
-  const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
+  const [state, setState] = useState<Remote<A>>(() =>
+    call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
+  );
   const [signal, reload] = useReloadSignal();
   useEffect(() => {
     if (call === null || signal.aborted) return;

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
+import { ApiContext, type ApiRunner, useRemote, useStoreRemote } from "../runtime/api-context";
 import { find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { TestWindowDimensions } from "../testing/window-dimensions";
+import { RemoteView } from "./remote-view";
 import {
   BrandingSkeleton,
   CardListSkeleton,
@@ -225,4 +228,62 @@ describe("skeleton alignment across distinct screen sizes", () => {
       expect(viewsWith(footer, (c) => hasClass(c, "h-11")).length).toBe(2);
     }
   });
+
+  test("useRemote and useStoreRemote render their RemoteView skeleton on first synchronous paint", () => {
+    const neverSettled = Promise.withResolvers<never>().promise;
+    const stubRunner: ApiRunner = {
+      run: () => neverSettled,
+      store: () => neverSettled,
+      session: () => neverSettled,
+      origin: "https://kvitbit.test",
+      credentials: { _tag: "SessionCookie" },
+    };
+
+    const withApi = (node: ReactElement) => (
+      <TestProviders>
+        <ApiContext.Provider value={stubRunner}>{node}</ApiContext.Provider>
+      </TestProviders>
+    );
+
+    const hasProgressbar = (node: ReactElement) =>
+      Option.isSome(
+        Arr.findFirst(
+          findAll<{ readonly accessibilityRole?: string }>(hostTree(node, withApi), "View"),
+          (n) => n.props.accessibilityRole === "progressbar",
+        ),
+      );
+
+    expect(hasProgressbar(createElement(useRemoteProbe, { active: true }))).toBe(true);
+    expect(hasProgressbar(createElement(useStoreProbe, { active: true }))).toBe(true);
+    expect(hasProgressbar(createElement(useRemoteProbe, { active: false }))).toBe(false);
+    expect(hasProgressbar(createElement(useStoreProbe, { active: false }))).toBe(false);
+  });
 });
+
+const pendingCall = () => Effect.never;
+
+function useRemoteProbe({ active }: { readonly active: boolean }) {
+  const remote = useRemote(active ? pendingCall : null);
+  return (
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<DetailCardSkeleton label="Loading" />}
+    >
+      {() => null}
+    </RemoteView>
+  );
+}
+
+function useStoreProbe({ active }: { readonly active: boolean }) {
+  const remote = useStoreRemote(active ? pendingCall : null);
+  return (
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<DetailCardSkeleton label="Loading" />}
+    >
+      {() => null}
+    </RemoteView>
+  );
+}
