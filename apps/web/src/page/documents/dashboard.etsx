@@ -527,16 +527,16 @@ export const view: {
 } = Fn.dual(3, viewImpl);
 
 const renderKpis = (locale: PageContext["locale"], dashData: DashboardView | undefined) => {
-  const dashKpisClass = "grid grid-cols-1 gap-3 @[520px]:grid-cols-2 @[760px]:grid-cols-4";
+  const dashKpisClass = "grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4";
   return dashData === undefined ? (
-    <div class={dashKpisClass} aria-busy={String(true)}>
+    <div class={dashKpisClass} data-slot="dashboard-kpis" aria-busy={String(true)}>
       <SkeletonKpi label={txt(locale, "kpiRevenue")} />
       <SkeletonKpi label={txt(locale, "kpiUnpaid")} />
       <SkeletonKpi label={txt(locale, "kpiOverdue")} />
       <SkeletonKpi label={txt(locale, "kpiExpenses")} />
     </div>
   ) : (
-    <div class={dashKpisClass}>
+    <div class={dashKpisClass} data-slot="dashboard-kpis">
       <Kpi label={txt(locale, "kpiRevenue")} value={fmtMoney(locale, dashData.revenue)} />
       <Kpi label={txt(locale, "kpiUnpaid")} value={fmtMoney(locale, dashData.unpaid)} />
       <Kpi

@@ -472,7 +472,7 @@ const text = copy({
 });
 
 const PAGE_SHELL_CLASS =
-  "mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12";
+  "@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12";
 
 const BusyPage = ({
   label,
@@ -495,7 +495,10 @@ const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
     subtitle={text(locale, "dashSubtitle")}
     actionWidths={["7.5rem", "7.5rem"]}
   />,
-  <div class="grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4">
+  <div
+    class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4"
+    data-slot="dashboard-kpis"
+  >
     <SkeletonKpi label={text(locale, "kpiRevenue")} />
     <SkeletonKpi label={text(locale, "kpiUnpaid")} />
     <SkeletonKpi label={text(locale, "kpiOverdue")} />
