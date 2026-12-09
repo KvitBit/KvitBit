@@ -24,6 +24,7 @@ import { uiShim } from "../documents/test-ui-shim";
 import { ACCOUNT_TABS, parseAccountTab } from "./account-tab";
 
 let localSearchParams: Record<string, string | string[] | undefined> = {};
+const navigated: Href[] = [];
 const pushed: Href[] = [];
 const replaced: string[] = [];
 mock.module("expo-router", () => {
@@ -33,6 +34,9 @@ mock.module("expo-router", () => {
     useLocalSearchParams: () => localSearchParams,
     router: {
       ...standIn.router,
+      navigate: (href: Href) => {
+        navigated.push(href);
+      },
       push: (href: Href) => {
         pushed.push(href);
       },
@@ -147,6 +151,7 @@ describe("AccountScreen", () => {
   });
 
   test("AccountIndexScreen lists all account screens with email subtitle and header Sign out", () => {
+    navigated.length = 0;
     pushed.length = 0;
     const tree = hostTree(
       <AccountIndexScreen ws={workspace.slug} authClient={fakeAuth} />,
@@ -180,12 +185,13 @@ describe("AccountScreen", () => {
       expect(row).toBeDefined();
       row?.props.onPress?.();
     }
-    expect(pushed).toEqual(
+    expect(navigated).toEqual(
       Arr.map(ACCOUNT_TABS, (tab) => ({
         pathname: "/w/[ws]/account/[tab]",
         params: { ws: "acme", tab },
       })),
     );
+    expect(pushed).toEqual([]);
   });
 
   test("shows each tab's title in the AppBar header", () => {

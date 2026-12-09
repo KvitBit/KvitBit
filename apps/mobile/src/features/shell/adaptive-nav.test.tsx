@@ -15,6 +15,7 @@ import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 
 let currentPathname = "/w/acme";
+const navigated: Href[] = [];
 const pushed: Href[] = [];
 mock.module("expo-router", () => {
   const standIn = expoRouterStandIn();
@@ -22,6 +23,9 @@ mock.module("expo-router", () => {
     ...standIn,
     router: {
       ...standIn.router,
+      navigate: (href: Href) => {
+        navigated.push(href);
+      },
       push: (href: Href) => {
         pushed.push(href);
       },
@@ -107,6 +111,7 @@ describe("AdaptiveWorkspaceNav", () => {
   test.each(["rail", "drawer"] as const)(
     "%s opens Account index and stays active on both index and sub-screen",
     (mode) => {
+      navigated.length = 0;
       pushed.length = 0;
       for (const path of ["/w/acme/account", "/w/acme/account/security"]) {
         currentPathname = path;
@@ -125,10 +130,11 @@ describe("AdaptiveWorkspaceNav", () => {
         expect(accountButton?.props.accessibilityState?.selected).toBe(true);
         accountButton?.props.onPress?.();
       }
-      expect(pushed).toEqual([
+      expect(navigated).toEqual([
         { pathname: "/w/[ws]/account", params: { ws: "acme" } },
         { pathname: "/w/[ws]/account", params: { ws: "acme" } },
       ]);
+      expect(pushed).toEqual([]);
       currentPathname = "/w/acme";
     },
   );
