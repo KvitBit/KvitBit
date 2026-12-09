@@ -3261,9 +3261,9 @@
     url = "https://registry.npmjs.org/node-releases/-/node-releases-2.0.66.tgz";
     hash = "sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==";
   };
-  "nodemailer@10.6.1" = fetchurl {
-    url = "https://registry.npmjs.org/nodemailer/-/nodemailer-10.6.1.tgz";
-    hash = "sha512-d7kfFfS/tR4Aca+SBvRaQ+MXKNv7d2JiRe5TxaRcFT/kYMh4GGPnW9aKksTIEvyEbA7d/7HYWE4YPDEHxzJj/g==";
+  "nodemailer@10.6.3" = fetchurl {
+    url = "https://registry.npmjs.org/nodemailer/-/nodemailer-10.6.3.tgz";
+    hash = "sha512-Dv3Q5hYfKOhVzrs6NeJDJm29wurE9pgoVLu7u/o7yvyRQxh1TFTVMPmBtgAZA7SS3SP2nC3RcwMf7vgxlyc21g==";
   };
   "noxcturnal@0.1.14" = fetchurl {
     url = "https://registry.npmjs.org/noxcturnal/-/noxcturnal-0.1.14.tgz";
