@@ -76,19 +76,21 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
                 acceptInvitation(api, token, { setBusy, setActionError, text: i18n.text }),
               );
             },
-            onSignOut: () => {
-              runFeatureEffect(
-                Effect.gen(function* () {
-                  setBusy(true);
-                  yield* Effect.promise(() => auth.signOut());
-                  setBusy(false);
-                }),
-              );
-            },
+            onSignOut: () => signOutForInvitation(auth, setBusy),
           })
         }
       </RemoteView>
     </Screen>
+  );
+}
+
+function signOutForInvitation(auth: AuthClient, setBusy: (busy: boolean) => void) {
+  runFeatureEffect(
+    Effect.gen(function* () {
+      setBusy(true);
+      yield* Effect.promise(() => auth.signOut());
+      setBusy(false);
+    }),
   );
 }
 
