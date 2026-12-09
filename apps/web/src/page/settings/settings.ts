@@ -1040,6 +1040,7 @@ const initialModel = (route: Route, ctx: PageContext): Model => ({
   webhooks: Remote.idle,
   pending: [],
   pendingSeq: 0,
+  autosaveReloading: null,
   ...initialSettingsForms(ctx),
 });
 
@@ -1149,12 +1150,14 @@ const gotBranding = (
 ): PageReturn<Model, Message> => {
   const next = Remote.succeed(model.branding, seq, data);
   if (next === model.branding) return { model };
+  const reloadingBranding = model.autosaveReloading === "brandingForm";
   const loaded = {
     ...model,
     branding: next,
     refreshFailures: { ...model.refreshFailures, branding: null },
+    autosaveReloading: reloadingBranding ? null : model.autosaveReloading,
   };
-  if (model.branding._tag === "Refreshing") return { model: loaded };
+  if (model.branding._tag === "Refreshing" && !reloadingBranding) return { model: loaded };
   const themeChoice =
     data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
   const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";
@@ -1230,16 +1233,20 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
     GotWorkspace: ({ seq, data }) => {
       const next = Remote.succeed(model.workspace, seq, data);
       if (next === model.workspace) return { model };
-      const loaded = {
-        ...model,
-        workspace: next,
-        refreshFailures: { ...model.refreshFailures, workspace: null },
-      };
+      const reloading =
+        model.autosaveReloading !== null && model.autosaveReloading !== "brandingForm"
+          ? model.autosaveReloading
+          : null;
+      const base =
+        reloading !== null
+          ? resetReloadedWorkspaceForm(model, reloading, data)
+          : reconcileWorkspaceForms(model, data);
       return {
         model: {
-          ...reconcileWorkspaceForms(model, data),
-          workspace: loaded.workspace,
-          refreshFailures: loaded.refreshFailures,
+          ...base,
+          workspace: next,
+          refreshFailures: { ...model.refreshFailures, workspace: null },
+          autosaveReloading: reloading !== null ? null : model.autosaveReloading,
         },
       };
     },
@@ -2902,12 +2909,31 @@ const applySettingsAutosaveStep = (
   };
 };
 
+const resetReloadedWorkspaceForm = (
+  model: Model,
+  form: Exclude<AutosaveFormKey, "brandingForm">,
+  data: WorkspaceDetail,
+): Model => {
+  const reconciled = reconcileWorkspaceForms(model, data);
+  const synced = syncFormsFromWorkspace(model, data);
+  const emailTexts =
+    form === "defaultsForm"
+      ? { ...reconciled.emailTexts, document: synced.emailTexts.document }
+      : form === "remindersForm"
+        ? { ...reconciled.emailTexts, reminder: synced.emailTexts.reminder }
+        : reconciled.emailTexts;
+  return { ...reconciled, [form]: synced[form], emailTexts };
+};
+
 const reloadSettingsAutosave = (
   model: Model,
   form: AutosaveFormKey,
   wsId: WorkspaceId,
 ): PageReturn<Model, Message> => {
-  const next = withFormAutosave(model, form, Autosave.reloaded(model[form].autosave));
+  const next: Model = {
+    ...withFormAutosave(model, form, Autosave.reloaded(model[form].autosave)),
+    autosaveReloading: form,
+  };
   if (form === "brandingForm") {
     const branding = Remote.load(next.branding);
     return {
@@ -2919,6 +2945,17 @@ const reloadSettingsAutosave = (
   return {
     model: { ...next, workspace },
     commands: [cmdLoadWorkspace(wsId, Remote.seqOf(workspace))],
+  };
+};
+
+const withRereadPending = (
+  result: PageReturn<Model, Message>,
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const reread = rereadPending(result.model, wsId);
+  return {
+    model: reread.model,
+    commands: [...(result.commands ?? []), ...(reread.commands ?? [])],
   };
 };
 
@@ -2942,18 +2979,64 @@ const handleConfirmedWorkspaceAutosave = (
         ? { ...model.remindersForm, paymentTaxDocumentAutoSend: autoSend }
         : model.remindersForm,
   };
-  return applySettingsAutosaveStep(
-    withWs,
-    form,
-    wsId,
-    Autosave.settle(
-      withWs[form].autosave,
-      seq,
-      { _tag: "Confirmed" },
-      settingsAutosaveGate(withWs, form),
+  return withRereadPending(
+    applySettingsAutosaveStep(
+      withWs,
+      form,
+      wsId,
+      Autosave.settle(
+        withWs[form].autosave,
+        seq,
+        { _tag: "Confirmed" },
+        settingsAutosaveGate(withWs, form),
+      ),
     ),
+    wsId,
   );
 };
+
+const handleConfirmedBrandingAutosave = (
+  model: Model,
+  seq: number,
+  data: Extract<Message, { _tag: "GotBranding" }>["data"],
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> => {
+  const withBr: Model = {
+    ...model,
+    branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
+  };
+  return withRereadPending(
+    applySettingsAutosaveStep(
+      withBr,
+      "brandingForm",
+      wsId,
+      Autosave.settle(
+        withBr.brandingForm.autosave,
+        seq,
+        { _tag: "Confirmed" },
+        settingsAutosaveGate(withBr, "brandingForm"),
+      ),
+    ),
+    wsId,
+  );
+};
+
+const handleSettledSettingsAutosave = (
+  model: Model,
+  form: AutosaveFormKey,
+  seq: number,
+  outcome: Extract<Message, { _tag: "SettingsAutosaveSettled" }>["outcome"],
+  wsId: WorkspaceId,
+): PageReturn<Model, Message> =>
+  withRereadPending(
+    applySettingsAutosaveStep(
+      model,
+      form,
+      wsId,
+      Autosave.settle(model[form].autosave, seq, outcome, settingsAutosaveGate(model, form)),
+    ),
+    wsId,
+  );
 
 const settingsAutosaveHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
@@ -2979,33 +3062,12 @@ const settingsAutosaveHandlers = (model: Model, wsId: WorkspaceId | undefined) =
       wsId === undefined
         ? { model }
         : handleConfirmedWorkspaceAutosave(model, form, seq, data, wsId),
-    SettingsAutosaveConfirmedBranding: ({ seq, data }) => {
-      if (wsId === undefined) return { model };
-      const withBr: Model = {
-        ...model,
-        branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
-      };
-      return applySettingsAutosaveStep(
-        withBr,
-        "brandingForm",
-        wsId,
-        Autosave.settle(
-          withBr.brandingForm.autosave,
-          seq,
-          { _tag: "Confirmed" },
-          settingsAutosaveGate(withBr, "brandingForm"),
-        ),
-      );
-    },
+    SettingsAutosaveConfirmedBranding: ({ seq, data }) =>
+      wsId === undefined ? { model } : handleConfirmedBrandingAutosave(model, seq, data, wsId),
     SettingsAutosaveSettled: ({ form, seq, outcome }) =>
       wsId === undefined
         ? { model }
-        : applySettingsAutosaveStep(
-            model,
-            form,
-            wsId,
-            Autosave.settle(model[form].autosave, seq, outcome, settingsAutosaveGate(model, form)),
-          ),
+        : handleSettledSettingsAutosave(model, form, seq, outcome, wsId),
     ClickedRetrySettingsAutosave: ({ form }) =>
       wsId === undefined
         ? { model }

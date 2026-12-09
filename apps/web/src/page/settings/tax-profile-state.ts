@@ -143,8 +143,8 @@ export const TaxProfileMessage = UiSchema.TaggedEnum({
   ChangedChildMonths: { id: Schema.String, field: ChildMonthsField, value: Schema.String },
   Save: {},
   Blurred: {},
-  Saved: { data: TaxProfileView },
-  FailedSave: { failure: Failure },
+  Saved: { seq: Schema.Int, data: TaxProfileView },
+  FailedSave: { seq: Schema.Int, failure: Failure },
 });
 export type TaxProfileMessage = typeof TaxProfileMessage.Type;
 

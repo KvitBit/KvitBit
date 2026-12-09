@@ -1104,4 +1104,106 @@ describe("Account & Security page (Screen 22)", () => {
       expect(buttonAt).toBeGreaterThan(inputAt);
     }
   });
+
+  test("appearance Stale reload emits setPrefs from server data and passkey rename uses Autosave + cancel", async () => {
+    const appRoute: Account.Route = { _tag: "Account", tab: "appearance" };
+    const appCtx = ctxFor({ route: appRoute, locale: "en" });
+    const appInit = Account.init(appRoute, appCtx).model;
+    const reloading = Account.update(
+      appInit,
+      Account.Message.ClickedReloadAppearanceAutosave(),
+      appCtx,
+    );
+    expect(reloading.model.appearance.reloading).toBe(true);
+    const reloaded = Account.update(
+      reloading.model,
+      Account.Message.GotPreferences({
+        seq: Remote.seqOf(reloading.model.preferences),
+        data: {
+          locale: "cs",
+          theme: {
+            mode: "dark",
+            style: "cozy",
+            contrast: "high",
+            dynamicColor: false,
+            source: { _tag: "Seed", seed: "#123456" },
+          },
+          resolvedTheme: null,
+          revision: 4,
+        },
+      }),
+      appCtx,
+    );
+    expect(reloaded.model.appearance.reloading).toBe(false);
+    expect(reloaded.outMessage).toEqual({
+      _tag: "SetPrefs",
+      prefs: {
+        ...appCtx.prefs,
+        locale: "cs",
+        mode: "dark",
+        style: "cozy",
+        contrast: "high",
+        theme: { _tag: "Seed", hex: "#123456" },
+      },
+    });
+
+    const secRoute: Account.Route = { _tag: "Account", tab: "security" };
+    const secCtx = ctxFor({ route: secRoute, locale: "en" });
+    const secLoaded = Account.update(
+      Account.init(secRoute, secCtx).model,
+      Account.Message.GotPasskeys({
+        seq: 1,
+        items: [
+          { id: "pk-1", name: "Laptop", createdAt: "2026-11-01T00:00:00.000Z", deviceType: null },
+        ],
+      }),
+      secCtx,
+    ).model;
+    const started = Account.update(
+      secLoaded,
+      Account.Message.ClickedStartRenamePasskey({ id: "pk-1", currentName: "Laptop" }),
+      secCtx,
+    ).model;
+    const edited = Account.update(
+      started,
+      Account.Message.ChangedRenamePasskey({ value: "Work Laptop" }),
+      secCtx,
+    ).model;
+    expect(edited.security.renameAutosave.status._tag).toBe("Dirty");
+
+    const saving = Account.update(edited, Account.Message.ClickedConfirmRenamePasskey(), secCtx);
+    expect(saving.model.security.renameAutosave.status._tag).toBe("Saving");
+    expect(saving.commands).toHaveLength(1);
+    const saveSeq =
+      saving.model.security.renameAutosave.status._tag === "Saving"
+        ? saving.model.security.renameAutosave.status.seq
+        : -1;
+
+    const failed = Account.update(
+      saving.model,
+      Account.Message.FailedRenamePasskey({
+        seq: saveSeq,
+        failure: {
+          tag: "Unavailable",
+          surface: "banner",
+          text: { key: "common.error.offline" },
+          retryable: true,
+          freshBotProof: false,
+          staleRevision: false,
+          issues: [],
+          requestId: null,
+        },
+      }),
+      secCtx,
+    ).model;
+    expect(failed.security.renameAutosave.status._tag).toBe("Failed");
+    expect(await renderText((send) => Account.view(failed, secCtx, send))).toContain(
+      'data-testid="autosave-status"',
+    );
+
+    const cancelled = Account.update(failed, Account.Message.ClickedCancelRenamePasskey(), secCtx);
+    expect(cancelled.model.security.renamingId).toBeNull();
+    expect(cancelled.model.security.renameAutosave.status._tag).toBe("Clean");
+    expect(cancelled.commands ?? []).toEqual([]);
+  });
 });

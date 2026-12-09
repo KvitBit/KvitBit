@@ -3,6 +3,7 @@ import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import type { Failure } from "../../app/api";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { copy, textOf, translator } from "../../app/i18n";
 import {
   canManageWorkspaceSettings,
@@ -285,9 +286,48 @@ const canRemoveBook = (
   return b.backend !== "byo" || b.addressBookId !== book.id;
 };
 
+const editorFooter = (
+  editor: Model["addressBookEditor"],
+  isCreate: boolean,
+  canRemove: boolean,
+  saveDisabled: boolean,
+  ctx: PageContext,
+  send: Send<Message>,
+): Markup => {
+  const t = translator(ctx.locale);
+  return (
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      {!isCreate && (
+        <AutosaveStatus
+          locale={ctx.locale}
+          state={editor.autosave}
+          onRetry={send(Message.RetryAddressBookAutosave())}
+          onReload={send(Message.ReloadAddressBookAutosave())}
+        />
+      )}
+      {canRemove && (
+        <Button
+          label={t.t("common.action.remove")}
+          variant="danger"
+          disabled={editor.busy || !canEditSettings(ctx)}
+          onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
+        />
+      )}
+      {isCreate && (
+        <Button
+          label={t.t("common.action.create")}
+          type="submit"
+          variant="primary"
+          disabled={saveDisabled}
+          busy={editor.busy}
+        />
+      )}
+    </div>
+  );
+};
+
 const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const local = localOf(ctx);
-  const t = translator(ctx.locale);
   const editor = model.addressBookEditor;
   const book = editor.bookId === null ? undefined : Remote.dataOf(editor.detail);
   const canRemove = canRemoveBook(book, model.contactsBackend);
@@ -320,25 +360,7 @@ const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup
           }}
         >
           {editorBody(editor, ctx, send)}
-          <div class="flex flex-wrap justify-end gap-2">
-            {canRemove && (
-              <Button
-                label={t.t("common.action.remove")}
-                variant="danger"
-                disabled={editor.busy || !canEditSettings(ctx)}
-                onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
-              />
-            )}
-            {isCreate && (
-              <Button
-                label={t.t("common.action.create")}
-                type="submit"
-                variant="primary"
-                disabled={saveDisabled}
-                busy={editor.busy}
-              />
-            )}
-          </div>
+          {editorFooter(editor, isCreate, canRemove, saveDisabled, ctx, send)}
         </form>,
       ]}
       actions={[]}

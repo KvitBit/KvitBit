@@ -258,6 +258,7 @@ export const Model = Schema.Struct({
     confirming: Schema.Boolean,
     failure: Schema.NullOr(Failure),
     createKey: Schema.NullOr(Schema.String),
+    autosave: AutosaveModel,
   }),
   taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
@@ -288,6 +289,8 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** The latest outbox read; a `GotPending` for an older read is dropped. */
   pendingSeq: Schema.Int,
+  /** Set by `ClickedReloadSettingsAutosave` so the reload replaces the stale draft. */
+  autosaveReloading: Schema.NullOr(AutosaveFormKey),
 });
 export type Model = typeof Model.Type;
 
@@ -357,11 +360,18 @@ export const Message = UiSchema.TaggedEnum({
   ChangeAddressBookKind: { kind: AddressBookKind },
   ClearAddressBookCredentials: { clear: Schema.Boolean },
   SaveAddressBook: {},
-  SavedAddressBook: { book: AddressBookView },
+  SavedAddressBook: { book: AddressBookView, seq: Schema.optional(Schema.Int) },
   ConfirmRemoveAddressBook: { confirming: Schema.Boolean },
   RemoveAddressBook: {},
   RemovedAddressBook: { bookId: Schema.String },
-  FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+  FailedAddressBookMutation: {
+    failure: Failure,
+    createKey: Schema.NullOr(Schema.String),
+    seq: Schema.optional(Schema.Int),
+  },
+  AddressBookAutosaveDue: { seq: Schema.Int },
+  RetryAddressBookAutosave: {},
+  ReloadAddressBookAutosave: {},
 
   OpenedSection: { section: RouteCases.Settings.fields.section },
 

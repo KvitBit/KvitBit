@@ -1,12 +1,13 @@
 import { Command } from "@effect/ui";
 import type { TaxProfile, WorkspaceId } from "@kvitbit/domain/contract";
 import { Api } from "@kvitbit/ui-port";
-import { Autosave } from "@kvitbit/ui-port/view-models";
+import { Autosave, type AutosaveStep } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-import { request } from "../../app/api";
+import { type Failure, request } from "../../app/api";
+import { autosaveFailure, autosaveGate } from "../../app/autosave";
 import { apiCommand, type PageCommand } from "../../app/commands";
 import {
   canManageWorkspaceSettings,
@@ -46,7 +47,12 @@ const loadProfile = (workspaceId: WorkspaceId, seq: number) =>
     ),
   );
 
-const saveProfile = (workspaceId: WorkspaceId, revision: number, payload: TaxProfile) =>
+const saveProfile = (
+  workspaceId: WorkspaceId,
+  revision: number,
+  payload: TaxProfile,
+  seq: number,
+) =>
   apiCommand(
     TaxProfileMessage,
     "Settings.SaveTaxProfile",
@@ -57,8 +63,8 @@ const saveProfile = (workspaceId: WorkspaceId, revision: number, payload: TaxPro
           headers: Api.ifMatchHeaders(revision),
           payload,
         }),
-      (data): TaxProfileMessage => TaxProfileMessage.Saved({ data }),
-      (failure) => TaxProfileMessage.FailedSave({ failure }),
+      (data): TaxProfileMessage => TaxProfileMessage.Saved({ seq, data }),
+      (failure) => TaxProfileMessage.FailedSave({ seq, failure }),
     ),
   );
 
@@ -158,33 +164,84 @@ const reload = (state: TaxProfileState, id: WorkspaceId | undefined): Result => 
 
 /** A hint inside a tax year: Save switches to that year so the field is visible. */
 const YEAR_PATH = /^years\.(\d{4})\./u;
+const EMPTY_TARGET = { _tag: "Kinds", kinds: [] } as const;
 
-const save = (state: TaxProfileState, ctx: PageContext, id: WorkspaceId | undefined): Result => {
-  const current = Remote.dataOf(state.remote);
-  if (id === undefined || current === undefined || state.saving) return { model: state };
-  const hints = hintsOf(state.draft, ctx.today);
+const gateOf = (state: TaxProfileState, ctx: PageContext) => {
+  const first = Arr.head(hintsOf(state.draft, ctx.today));
   const payload = payloadOf(state.draft);
-  const first = Arr.head(hints);
-  if (Option.isSome(first) || Option.isNone(payload)) {
-    const year = Option.flatMap(first, (hint) =>
-      Option.fromNullishOr(YEAR_PATH.exec(hint.path)?.[1]),
-    );
+  return {
+    first,
+    payload,
+    gate: autosaveGate({
+      valid: Option.isNone(first) && Option.isSome(payload),
+      pending: [],
+      target: EMPTY_TARGET,
+    }),
+  };
+};
+
+const yearFromHint = (first: Option.Option<{ readonly path: string }>, fallback: string): string =>
+  Option.getOrElse(
+    Option.flatMap(first, (hint) => Option.fromNullishOr(YEAR_PATH.exec(hint.path)?.[1])),
+    () => fallback,
+  );
+
+const applyAutosaveStep = (
+  state: TaxProfileState,
+  step: AutosaveStep<Failure>,
+  id: WorkspaceId | undefined,
+  payload: Option.Option<TaxProfile>,
+  first: Option.Option<{ readonly path: string }>,
+): Result => {
+  const current = Remote.dataOf(state.remote);
+  if (
+    step.directive._tag === "Write" &&
+    id !== undefined &&
+    current !== undefined &&
+    Option.isSome(payload)
+  ) {
+    return {
+      model: { ...state, saving: true, failure: null, saved: false, autosave: step.state },
+      commands: [saveProfile(id, current.revision, payload.value, step.directive.seq)],
+    };
+  }
+  if (step.state.status._tag === "ValidationError") {
     return {
       model: {
         ...state,
+        saving: false,
         showErrors: true,
         saved: false,
-        year: Option.getOrElse(year, () => state.year),
+        year: yearFromHint(first, state.year),
+        autosave: step.state,
       },
     };
   }
   return {
-    model: { ...state, saving: true, failure: null, saved: false },
-    commands: [saveProfile(id, current.revision, payload.value)],
+    model: { ...state, saving: step.state.status._tag === "Saving", autosave: step.state },
   };
 };
 
-const remoteHandlers = (state: TaxProfileState, id: WorkspaceId | undefined) =>
+const flushOrRetry = (
+  state: TaxProfileState,
+  ctx: PageContext,
+  id: WorkspaceId | undefined,
+  allowRetry: boolean,
+): Result => {
+  if (id === undefined || Remote.dataOf(state.remote) === undefined) return { model: state };
+  const { first, payload, gate } = gateOf(state, ctx);
+  const canRetry =
+    allowRetry &&
+    (state.autosave.status._tag === "Failed" ||
+      (state.autosave.status._tag === "WaitingToSync" &&
+        state.autosave.status.reason === "PendingSync"));
+  const step = canRetry
+    ? Autosave.retry(state.autosave, gate)
+    : Autosave.flush(state.autosave, gate);
+  return applyAutosaveStep(state, step, id, payload, first);
+};
+
+const remoteHandlers = (state: TaxProfileState, ctx: PageContext, id: WorkspaceId | undefined) =>
   ({
     Got: ({ seq, data }) => {
       const remote = Remote.succeed(state.remote, seq, data);
@@ -194,6 +251,7 @@ const remoteHandlers = (state: TaxProfileState, id: WorkspaceId | undefined) =>
           ...state,
           remote,
           draft: draftOf(data.profile),
+          saving: false,
           failure: null,
           showErrors: false,
           autosave: Autosave.reloaded(state.autosave),
@@ -204,32 +262,34 @@ const remoteHandlers = (state: TaxProfileState, id: WorkspaceId | undefined) =>
       model: { ...state, remote: Remote.fail(state.remote, seq, failure) },
     }),
     Reload: () => reload(state, id),
-    Saved: ({ data }) => ({
-      model: {
+    Saved: ({ seq, data }) => {
+      const { first, payload, gate } = gateOf(state, ctx);
+      const step = Autosave.settle(state.autosave, seq, { _tag: "Confirmed" }, gate);
+      const settled = step.state.status._tag === "Saved";
+      const next: TaxProfileState = {
         ...state,
         remote: { _tag: "Loaded", seq: Remote.seqOf(state.remote) + 1, data },
-        draft: state.autosave.status._tag === "Dirty" ? state.draft : draftOf(data.profile),
+        draft: settled ? draftOf(data.profile) : state.draft,
         saving: false,
         showErrors: false,
         failure: null,
-        saved: true,
-        autosave:
-          state.autosave.status._tag === "Dirty"
-            ? state.autosave
-            : { ...state.autosave, status: { _tag: "Saved" } },
-      },
-    }),
-    FailedSave: ({ failure }) => ({
-      model: {
-        ...state,
-        saving: false,
-        failure,
-        autosave: {
-          ...state.autosave,
-          status: failure.staleRevision ? { _tag: "Stale" } : { _tag: "Failed", error: failure },
+        saved: settled,
+        autosave: step.state,
+      };
+      return applyAutosaveStep(next, step, id, payload, first);
+    },
+    FailedSave: ({ seq, failure }) => {
+      const { gate } = gateOf(state, ctx);
+      const step = Autosave.settle(state.autosave, seq, autosaveFailure(failure), gate);
+      return {
+        model: {
+          ...state,
+          saving: false,
+          failure,
+          autosave: step.state,
         },
-      },
-    }),
+      };
+    },
   }) satisfies Partial<Handlers>;
 
 /** Replies and reads; every other message edits and needs an editor with no save in flight. */
@@ -253,10 +313,9 @@ const updateTaxProfile = (
   if (!(READS.has(message._tag) || canEdit)) return { model: state };
   return TaxProfileMessage.match(message, {
     ...draftHandlers(state),
-    ...remoteHandlers(state, id),
-    Save: () => save(state, ctx, id),
-    Blurred: () =>
-      state.autosave.status._tag === "Dirty" ? save(state, ctx, id) : { model: state },
+    ...remoteHandlers(state, ctx, id),
+    Save: () => flushOrRetry(state, ctx, id, true),
+    Blurred: () => flushOrRetry(state, ctx, id, false),
   } satisfies Handlers);
 };
 
