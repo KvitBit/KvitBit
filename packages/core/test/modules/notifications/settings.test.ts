@@ -4,6 +4,7 @@ import {
   defaultSettings,
   digestSlot,
   dueDigest,
+  isClockTime,
   isTimeZone,
   type NotificationSettings,
   nextDigestSlot,
@@ -11,6 +12,7 @@ import {
   resolvePreference,
   storedDigestMode,
 } from "../../../src/modules/notifications/settings";
+import { switchedDigest } from "../../../src/modules/notifications/settings-repo";
 
 const U = UserId.make("01960000-0000-7000-8000-000000000001");
 const quiet = (start: string, end: string, enabled = true): NotificationSettings => ({
@@ -155,5 +157,30 @@ describe("notification timing (ADR-0011)", () => {
     expect(storedDigestMode({ channel: "email", requested: undefined, previous: "weekly" })).toBe(
       "weekly",
     );
+  });
+
+  test("isClockTime accepts HH:MM in 00:00..23:59 and rejects malformed times", () => {
+    expect(isClockTime("00:00")).toBe(true);
+    expect(isClockTime("23:59")).toBe(true);
+    expect(isClockTime("24:00")).toBe(false);
+    expect(isClockTime("12:60")).toBe(false);
+    expect(isClockTime("9:00")).toBe(false);
+    expect(isClockTime("not-a-time")).toBe(false);
+  });
+
+  test("switchedDigest returns the new digest kind only when email switches to daily or weekly", () => {
+    expect(switchedDigest({ channel: "email", digestMode: "daily", previous: "instant" })).toBe(
+      "daily",
+    );
+    expect(switchedDigest({ channel: "email", digestMode: "weekly", previous: "daily" })).toBe(
+      "weekly",
+    );
+    expect(switchedDigest({ channel: "email", digestMode: "daily", previous: "daily" })).toBeNull();
+    expect(
+      switchedDigest({ channel: "email", digestMode: "instant", previous: "daily" }),
+    ).toBeNull();
+    expect(
+      switchedDigest({ channel: "push", digestMode: "daily", previous: "instant" }),
+    ).toBeNull();
   });
 });
