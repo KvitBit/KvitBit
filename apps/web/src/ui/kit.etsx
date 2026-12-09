@@ -1036,10 +1036,18 @@ export const Kpi = (o: {
   readonly value: string;
   readonly note?: Markup | string;
 }): Markup => (
-  <Card<never>>
-    <div class="flex flex-col gap-1.5">
+  <Card<never> class="@container min-w-0">
+    <div class="flex min-w-0 flex-col gap-1.5">
       <span class="text-xs text-on-surface-variant">{o.label}</span>
-      <span class={cn("font-display text-xl leading-7", ui.num)}>{o.value}</span>
+      <span
+        class={cn(
+          "font-display text-base leading-6 break-words @[180px]:text-xl @[180px]:leading-7",
+          ui.num,
+          "whitespace-normal @[180px]:whitespace-nowrap",
+        )}
+      >
+        {o.value}
+      </span>
       {o.note !== undefined && <span class={cn(ui.small, ui.muted)}>{o.note}</span>}
     </div>
   </Card>

@@ -21,6 +21,9 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(en.html).toContain("Unpaid");
     expect(en.html).toContain("Overdue");
     expect(en.html).toContain("Expenses (period)");
+    expect(en.html).toContain(
+      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+    );
     expect(en.html).toContain("Cashflow (12 months)");
     expect(en.html).toContain('data-slot="bar-chart"');
     expect(en.html).toContain("Recent activity");
@@ -41,6 +44,9 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     const en = await renderPath(`/w/${WS}`, { locale: "en", session: signedIn });
     expect(en.html).toContain("Revenue (period)");
     expect(en.html).toContain("Expenses (period)");
+    expect(en.html).toContain(
+      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+    );
     expect(en.html).toContain('data-slot="bar-chart"');
     expect(en.html).toContain("Incoming");
     expect(en.html).toContain("Outgoing");

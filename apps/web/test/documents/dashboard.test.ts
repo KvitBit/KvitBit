@@ -135,6 +135,16 @@ describe("Dashboard page (Screen 08)", () => {
     expect(html).toContain('data-slot="checklist-cta"');
   });
 
+  test("renders KPI cards in a 2-column tile grid from 360px container width with overflow-safe typography", async () => {
+    const { html } = await renderLoaded("en", sampleDashboard);
+    expect(html).toContain(
+      'class="grid grid-cols-1 gap-3 @[360px]:grid-cols-2 @[760px]:grid-cols-4" data-slot="dashboard-kpis"',
+    );
+    expect(html).toContain("@container min-w-0");
+    expect(html).toContain("@[180px]:text-xl");
+    expect(html).toContain("whitespace-normal @[180px]:whitespace-nowrap");
+  });
+
   test("init loads dashboard and recent documents", () => {
     const options = { locale: "cs", _tag: "SignIn" } as const;
     const ctx = ctxFor({ ...options, route });
