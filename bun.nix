@@ -3569,9 +3569,9 @@
     url = "https://registry.npmjs.org/react-native-screens/-/react-native-screens-4.30.1.tgz";
     hash = "sha512-wLzZSQpvMx3FxIlDnb6raDJjsv2x45tFLGFz8RFUvxHzsKU9dWOkZYv9fy2siWtFf3eWGcRh66hL+o+dHhRJLQ==";
   };
-  "react-native-svg@15.16.0" = fetchurl {
-    url = "https://registry.npmjs.org/react-native-svg/-/react-native-svg-15.16.0.tgz";
-    hash = "sha512-uh8yktufYeRU3W9Omi8+SPyLF9BVN4JmLflSgc9oOcKkSKk/S5JUmmTjKZq/L8GHfQUtCvcu/W6X4xhEfBBAjQ==";
+  "react-native-svg@15.16.2" = fetchurl {
+    url = "https://registry.npmjs.org/react-native-svg/-/react-native-svg-15.16.2.tgz";
+    hash = "sha512-rmTypF/Sdmy71MUUdKLgwSe2YgjWHbSLmM1+r1/QY24zpwVI5NMrbljs27zmXyy+tYAMtq6VnUuNwmnjNF71Tw==";
   };
   "react-native-web@0.21.4" = fetchurl {
     url = "https://registry.npmjs.org/react-native-web/-/react-native-web-0.21.4.tgz";
