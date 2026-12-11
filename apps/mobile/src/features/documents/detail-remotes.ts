@@ -1,7 +1,8 @@
 import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
 import { useCallback, useMemo } from "react";
-import { useRemote } from "../../runtime/api-runtime";
+import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 
 export type DetailTab = "preview" | "payments" | "share" | "history";
 
@@ -14,15 +15,15 @@ export function useDetailRemotes({
   readonly documentId: DocumentId | null;
   readonly tab: DetailTab;
 }) {
-  const docRemote = useRemote(
+  const docRemote = useStoreRemote(
     useMemo(
       () =>
         documentId === null
           ? null
-          : (api: KvitbitApiClient) =>
-              api.documents.get({
-                params: { workspaceId, documentId },
-              }),
+          : (store: LocalStoreShape) =>
+              store
+                .get({ collection: "documents", workspaceId, id: documentId })
+                .pipe(Effect.map((got) => got.value)),
       [workspaceId, documentId],
     ),
   );
@@ -32,7 +33,7 @@ export function useDetailRemotes({
       () =>
         documentId === null
           ? null
-          : (api: KvitbitApiClient) =>
+          : (api: OnlineClient) =>
               api.payments.listForDocument({
                 params: { workspaceId, documentId },
               }),
@@ -45,7 +46,7 @@ export function useDetailRemotes({
       () =>
         documentId === null || tab !== "history"
           ? null
-          : (api: KvitbitApiClient) =>
+          : (api: OnlineClient) =>
               api.documents.history({
                 params: { workspaceId, documentId },
               }),
@@ -58,7 +59,7 @@ export function useDetailRemotes({
       () =>
         documentId === null || tab !== "share"
           ? null
-          : (api: KvitbitApiClient) =>
+          : (api: OnlineClient) =>
               api.shareLinks.views({
                 params: { workspaceId, documentId },
                 query: { limit: 50 },

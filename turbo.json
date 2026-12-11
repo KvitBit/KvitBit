@@ -219,6 +219,8 @@
         "packages/cli/src/commands/login.ts",
         "packages/ui-port/src/local/**",
         "packages/db/drizzle/20261123175822_init/migration.sql",
+        "apps/mobile/release/mobile-production-source.test.ts",
+        "apps/mobile/release/ota-backend-closure.verify.test.ts",
         "apps/server/src/**",
         "apps/server/test/http/harness.ts",
         "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -227,6 +229,9 @@
         "infra/alchemy/alchemy.run.ts",
         "infra/alchemy/test/release.test.ts",
         "infra/alchemy/test/selfhost.test.ts",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/deploy-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh",
         ".github/workflows/deploy.yml"
       ],
       "outputs": []
@@ -325,6 +330,50 @@
         "formal/manifest.json",
         "formal/local-outbox/LocalCache.tla",
         "formal/local-outbox/LocalCache*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-retention": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-resume": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:tlc:local-signins": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -441,6 +490,21 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:replay:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession_witness*.cfg",
+        "formal/local-outbox/localSession.replay.test.ts",
+        "formal/local-outbox/tlcTrace.testkit.ts",
+        "packages/ui-port/src/**",
+        "packages/ui-port/test/local/support.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:replay:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -503,6 +567,56 @@
       ],
       "outputs": []
     },
+    "//#formal:tlc:mobile-ota-gate": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/MobileOtaGate*",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:mobile-ota-gate": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/MobileOtaGate*",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:mobile-ota-closure": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "apps/mobile/release/ota-backend-closure.verify.test.ts",
+        "apps/mobile/release/mobile-production-source.test.ts",
+        "scripts/release/backend-relevant-diff.sh",
+        "scripts/release/deploy-relevant-diff.sh",
+        "scripts/release/mobile-production-source.sh",
+        "scripts/release/record-production-backend.sh",
+        "apps/server/src/**",
+        "apps/mobile/src/**",
+        "apps/mobile/app/**",
+        "packages/**",
+        "Dockerfile",
+        "docker/**",
+        ".dockerignore",
+        "patches/**",
+        "package.json",
+        "bun.lock",
+        "tsconfig.base.json",
+        "tsconfig.effect.json",
+        "!**/*.md"
+      ],
+      "outputs": []
+    },
     "//#formal:all": {
       "dependsOn": [
         "//#formal:selftest",
@@ -510,7 +624,9 @@
         "//#formal:tlc:counter",
         "//#formal:tlc:lifecycle",
         "//#formal:tlc:release",
+        "//#formal:tlc:mobile-ota-gate",
         "//#formal:replay:release",
+        "//#formal:replay:mobile-ota-closure",
         "//#formal:tlc:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -518,6 +634,10 @@
         "//#formal:tlc:idempotency",
         "//#formal:tlc:local-outbox",
         "//#formal:tlc:local-cache",
+        "//#formal:tlc:local-session",
+        "//#formal:tlc:local-retention",
+        "//#formal:tlc:local-resume",
+        "//#formal:tlc:local-signins",
         "//#formal:tlc:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -527,6 +647,7 @@
         "//#formal:replay:idempotency",
         "//#formal:replay:local-outbox",
         "//#formal:replay:local-cache",
+        "//#formal:replay:local-session",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:tlc:cli-auth",
         "//#formal:replay:cli-auth"
@@ -599,6 +720,39 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:wide:local-session": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:local-retention": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:local-resume": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/local-outbox/LocalSession.tla",
+        "formal/local-outbox/LocalSession*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:wide:cli-auth-keyring": {
       "inputs": [
         "formal/run-formal.ts",
@@ -628,7 +782,9 @@
         "//#formal:tlc:counter",
         "//#formal:wide:lifecycle",
         "//#formal:wide:release",
+        "//#formal:wide:mobile-ota-gate",
         "//#formal:replay:release",
+        "//#formal:replay:mobile-ota-closure",
         "//#formal:wide:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -636,6 +792,10 @@
         "//#formal:wide:idempotency",
         "//#formal:wide:local-outbox",
         "//#formal:wide:local-cache",
+        "//#formal:wide:local-session",
+        "//#formal:wide:local-retention",
+        "//#formal:wide:local-resume",
+        "//#formal:tlc:local-signins",
         "//#formal:wide:cli-auth-keyring",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
@@ -645,6 +805,7 @@
         "//#formal:replay:idempotency",
         "//#formal:replay:local-outbox",
         "//#formal:replay:local-cache",
+        "//#formal:replay:local-session",
         "//#formal:replay:cli-auth-keyring",
         "//#formal:wide:cli-auth",
         "//#formal:replay:cli-auth"

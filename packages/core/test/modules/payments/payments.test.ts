@@ -25,15 +25,18 @@ import {
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { DocumentSender } from "../../../src/modules/documents";
 import {
   PaymentFixtures,
+  PaymentsLive,
   PaymentsRepo,
   PaymentViewData,
   reportPayment,
 } from "../../../src/modules/payments";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { account, member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import { as, CZK, dec, EUR, fixing, invoiceInput, str } from "../documents/fixtures";
 import { run } from "./fixtures";
@@ -863,5 +866,172 @@ describe("reports read", () => {
       ["in", "2026-11-01", "10"],
       ["out", TODAY, "5"],
     ]);
+  });
+});
+
+describe("typed error propagation", () => {
+  const storeDown = StoreUnavailable.make({ cause: "db_down" });
+
+  test("listFor and remove propagate StoreUnavailable as typed Unavailable", async () => {
+    const [listErr, removeErr] = ok(
+      await run({
+        body: Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const inv = yield* issueInvoice();
+          const recorded = yield* pay(inv.id, "10");
+          const paymentId = view(recorded.payment).id;
+          const baseRepo = yield* PaymentsRepo;
+          const failingRepo = {
+            ...baseRepo,
+            liveFor: () => Effect.fail(storeDown),
+            getForUpdate: () => Effect.fail(storeDown),
+          };
+          const listFailure = yield* Effect.flatMap(Payments, (p) =>
+            p.listFor(testCaller, { document: inv.id }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(PaymentsRepo, failingRepo),
+            Effect.flip,
+          );
+          const removeFailure = yield* Effect.flatMap(Payments, (p) =>
+            p.remove(testCaller, paymentId, "reason"),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(PaymentsRepo, failingRepo),
+            Effect.flip,
+          );
+          return [listFailure, removeFailure] as const;
+        }),
+      }),
+    );
+    expect(listErr).toBeInstanceOf(Unavailable);
+    expect(removeErr).toBeInstanceOf(Unavailable);
+  });
+
+  test("record on document and expense propagates StoreUnavailable from PaymentsRepo.insert", async () => {
+    const [docErr, expErr, expAuditErr] = ok(
+      await run({
+        body: Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const f = yield* PaymentFixtures;
+          yield* f.putExpense({ workspaceId: WS, id: EXPENSE, currency: CZK, gross: dec("100") });
+          const inv = yield* issueInvoice();
+          const baseRepo = yield* PaymentsRepo;
+          const failingRepo = { ...baseRepo, insert: () => Effect.fail(storeDown) };
+          const docFailure = yield* Effect.flatMap(Payments, (p) =>
+            p.record(testCaller, { target: { document: inv.id }, amount: czk("10") }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(PaymentsRepo, failingRepo),
+            Effect.flip,
+          );
+          const expFailure = yield* Effect.flatMap(Payments, (p) =>
+            p.record(testCaller, { target: { expense: EXPENSE }, amount: czk("10") }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(PaymentsRepo, failingRepo),
+            Effect.flip,
+          );
+          const baseStore = yield* CoreStore;
+          const expAuditFailure = yield* Effect.flatMap(Payments, (p) =>
+            p.record(testCaller, { target: { expense: EXPENSE }, amount: czk("10") }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(CoreStore, {
+              ...baseStore,
+              audit: {
+                ...baseStore.audit,
+                append: (ws, entry) =>
+                  entry.subject.entity === "Expense"
+                    ? Effect.fail(storeDown)
+                    : baseStore.audit.append(ws, entry),
+              },
+            }),
+            Effect.flip,
+          );
+          return [docFailure, expFailure, expAuditFailure] as const;
+        }),
+      }),
+    );
+    expect(docErr).toBeInstanceOf(Unavailable);
+    expect(expErr).toBeInstanceOf(Unavailable);
+    expect(expAuditErr).toBeInstanceOf(Unavailable);
+  });
+
+  test("auto-send propagates Unavailable, Forbidden, and audit StoreUnavailable as typed errors", async () => {
+    const [unavailErr, forbiddenErr, skipAuditConflictErr, skipAuditInvalidErr] = ok(
+      await run({
+        body: Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const f = yield* PaymentFixtures;
+          yield* f.setAutoSend(WS, true);
+          const pf = yield* issueProforma();
+
+          const baseSender = yield* DocumentSender;
+          const runWithSender = (senderError: Unavailable | Forbidden | Conflict) =>
+            Effect.flatMap(Payments, (p) =>
+              p.record(testCaller, { target: { document: pf.id }, amount: czk("10") }),
+            ).pipe(
+              Effect.provide(Layer.fresh(PaymentsLive)),
+              Effect.provideService(DocumentSender, {
+                ...baseSender,
+                send: () => Effect.fail(senderError),
+              }),
+              Effect.flip,
+            );
+
+          const unavailExpected = Unavailable.make({
+            dependency: "database",
+            retryAfterSeconds: 1,
+          });
+          const forbExpected = Forbidden.make({ action: "document.send" });
+          const unavail = yield* runWithSender(unavailExpected);
+          const forb = yield* runWithSender(forbExpected);
+
+          const baseStore = yield* CoreStore;
+          const failSkipAuditStore = {
+            ...baseStore,
+            audit: {
+              ...baseStore.audit,
+              append: (ws: typeof WS, entry: Parameters<typeof baseStore.audit.append>[1]) =>
+                entry.action === "payment.autoSendSkipped"
+                  ? Effect.fail(storeDown)
+                  : baseStore.audit.append(ws, entry),
+            },
+          };
+          const skipAuditConflict = yield* Effect.flatMap(Payments, (p) =>
+            p.record(testCaller, { target: { document: pf.id }, amount: czk("10") }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(DocumentSender, {
+              ...baseSender,
+              send: () => Effect.fail(Conflict.make({ reason: "illegal_transition" })),
+            }),
+            Effect.provideService(CoreStore, failSkipAuditStore),
+            Effect.flip,
+          );
+          const skipAuditInvalid = yield* Effect.flatMap(Payments, (p) =>
+            p.record(testCaller, { target: { document: pf.id }, amount: czk("10") }),
+          ).pipe(
+            Effect.provide(Layer.fresh(PaymentsLive)),
+            Effect.provideService(DocumentSender, {
+              ...baseSender,
+              send: () =>
+                Effect.fail(
+                  Invalid.make({ issues: [{ path: ["to"], code: "request.malformed" }] }),
+                ),
+            }),
+            Effect.provideService(CoreStore, failSkipAuditStore),
+            Effect.flip,
+          );
+
+          return [unavail, forb, skipAuditConflict, skipAuditInvalid] as const;
+        }),
+      }),
+    );
+    expect(unavailErr).toEqual(Unavailable.make({ dependency: "database", retryAfterSeconds: 1 }));
+    expect(forbiddenErr).toEqual(Forbidden.make({ action: "document.send" }));
+    expect(skipAuditConflictErr).toBeInstanceOf(Unavailable);
+    expect(skipAuditInvalidErr).toBeInstanceOf(Unavailable);
   });
 });

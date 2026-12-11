@@ -398,4 +398,112 @@ describe("Contacts page TEA", () => {
       expect(html).not.toContain(">112<");
     }
   });
+
+  test("contactAutosaveHandlers covers due, blur, confirm, settle, retry, reload, and guards", () => {
+    const editRoute: Contacts.Route = {
+      _tag: "Contact",
+      ws: WS,
+      id: ContactId.make(SAMPLE_CONTACT.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const noWsCtx = { ...ctx, workspace: null };
+    const initModel = Contacts.init(editRoute, ctx).model;
+    const loaded = Contacts.update(
+      initModel,
+      Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT, pending: [] }),
+      ctx,
+    ).model;
+    expect(loaded.editor).not.toBeNull();
+
+    // Edit name to schedule autosave
+    const edited = Contacts.update(
+      loaded,
+      Contacts.Message.ChangedEditorField({ field: "name", value: "Nordic Craft Updated" }),
+      ctx,
+    ).model;
+    const seq1 = edited.editor?.autosave.seq ?? 0;
+
+    // AutosaveDue -> triggers save
+    const due = Contacts.update(edited, Contacts.Message.AutosaveDue({ seq: seq1 }), ctx);
+    expect(due.commands?.length).toBe(1);
+
+    // AutosaveConfirmed -> updates revision and detail
+    const confirmed = Contacts.update(
+      due.model,
+      Contacts.Message.AutosaveConfirmed({
+        seq: seq1,
+        contact: { ...SAMPLE_CONTACT, name: "Nordic Craft Updated", revision: 3 },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.editor?.revision).toBe(3);
+    expect(confirmed.model.editor?.autosave.status._tag).toBe("Saved");
+
+    // Edit again and flush on BlurredEditor
+    const edited2 = Contacts.update(
+      confirmed.model,
+      Contacts.Message.ChangedEditorField({ field: "phone", value: "+420 999 888 777" }),
+      ctx,
+    ).model;
+    const blurred = Contacts.update(edited2, Contacts.Message.BlurredEditor(), ctx);
+    expect(blurred.commands?.length).toBe(1);
+    const seq2 = blurred.model.editor?.autosave.seq ?? 0;
+
+    // AutosaveSettled with failure
+    const failOutcome = {
+      _tag: "Failed",
+      error: failureFromUnknown(new Error("offline")),
+    } as const;
+    const settled = Contacts.update(
+      blurred.model,
+      Contacts.Message.AutosaveSettled({
+        seq: seq2,
+        outcome: failOutcome,
+      }),
+      ctx,
+    );
+    expect(settled.model.editor?.autosave.status._tag).toBe("Failed");
+
+    // ClickedRetryAutosave
+    const retried = Contacts.update(settled.model, Contacts.Message.ClickedRetryAutosave(), ctx);
+    expect(retried.commands?.length).toBe(1);
+
+    // ClickedReloadAutosave
+    const reloaded = Contacts.update(settled.model, Contacts.Message.ClickedReloadAutosave(), ctx);
+    expect(reloaded.commands?.length).toBe(1);
+
+    // Guard paths with workspace: null
+    expect(
+      Contacts.update(edited, Contacts.Message.AutosaveDue({ seq: seq1 }), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Contacts.update(edited, Contacts.Message.BlurredEditor(), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Contacts.update(
+        due.model,
+        Contacts.Message.AutosaveConfirmed({ seq: seq1, contact: SAMPLE_CONTACT }),
+        noWsCtx,
+      ).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Contacts.update(
+        blurred.model,
+        Contacts.Message.AutosaveSettled({
+          seq: seq2,
+          outcome: failOutcome,
+        }),
+        noWsCtx,
+      ).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Contacts.update(settled.model, Contacts.Message.ClickedRetryAutosave(), noWsCtx).commands ??
+        [],
+    ).toHaveLength(0);
+    expect(
+      Contacts.update(settled.model, Contacts.Message.ClickedReloadAutosave(), noWsCtx).commands ??
+        [],
+    ).toHaveLength(0);
+  });
 });

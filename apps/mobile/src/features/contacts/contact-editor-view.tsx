@@ -4,10 +4,10 @@ import {
   ISO_CURRENCY_OPTIONS,
   type PaymentMethod,
 } from "@kvitbit/domain/contract";
-import { type FieldIssue, issuesAt, partitionIssues } from "@kvitbit/ui-port/api";
+import { type FieldIssue, issuesAt, partitionIssues, type UiError } from "@kvitbit/ui-port/api";
 import { type AddressField, applyAddressInputChange, legalFormHint } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
-import { OverrideForm } from "@kvitbit/ui-port/view-models";
+import { type Autosave, type AutosaveInput, OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { Building2, Plus, Search, Trash2 } from "lucide-react-native";
@@ -29,6 +29,7 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { AutosaveStatus } from "../shared/autosave-status";
 import {
   COMMON_COUNTRIES,
   CONTACT_PAYMENT_METHODS,
@@ -42,7 +43,10 @@ const INHERIT = "__inherit__";
 interface ContactEditorViewProps {
   readonly isNew: boolean;
   readonly form: ContactFormState;
-  readonly onChangeForm: (updater: (prev: ContactFormState) => ContactFormState) => void;
+  readonly onChangeForm: (
+    updater: (prev: ContactFormState) => ContactFormState,
+    input?: AutosaveInput,
+  ) => void;
   readonly clientErrors: Readonly<Partial<Record<string, ContactFormErrorCode>>>;
   readonly serverIssues: ReadonlyArray<FieldIssue>;
   readonly bannerError: string | null;
@@ -56,9 +60,15 @@ interface ContactEditorViewProps {
     readonly tone: "info" | "warning" | "error";
     readonly text: string;
   } | null;
-  readonly onSave: () => void;
-  readonly onCancel: () => void;
+  readonly onSave?: (() => void) | undefined;
   readonly saving: boolean;
+  readonly autosave?:
+    | {
+        readonly state: Autosave<UiError>;
+        readonly onRetry: () => void;
+        readonly onReload: () => void;
+      }
+    | undefined;
 }
 
 type ContactFieldsProps = Pick<ContactEditorViewProps, "form" | "onChangeForm">;
@@ -319,17 +329,19 @@ function ContactRegistryFields(
         placeholder="27074358"
         error={fieldError(["ico"])}
         testID="contact-ico-input"
+        action={
+          czech ? (
+            <Button
+              kind="tonal"
+              icon={Search}
+              label={t("contacts.editor.lookup")}
+              busy={props.lookingUpAres}
+              onPress={props.onLookupAres}
+              testID="contact-ares-lookup"
+            />
+          ) : undefined
+        }
       />
-      {czech && (
-        <Button
-          kind="tonal"
-          icon={Search}
-          label={t("contacts.editor.lookup")}
-          busy={props.lookingUpAres}
-          onPress={props.onLookupAres}
-          testID="contact-ares-lookup"
-        />
-      )}
       {czech && props.aresNotice !== null && (
         <Banner tone={props.aresNotice.tone} text={props.aresNotice.text} />
       )}
@@ -536,12 +548,14 @@ function ContactBillingEmails(props: ContactFieldsProps & Pick<ContactEditorView
           autoCapitalize="none"
           placeholder="billing@example.com"
           error={emailError}
-        />
-        <Button
-          kind="outlined"
-          icon={Plus}
-          label={t("contacts.editor.addEmail")}
-          onPress={addEmail}
+          action={
+            <Button
+              kind="outlined"
+              icon={Plus}
+              label={t("contacts.editor.addEmail")}
+              onPress={addEmail}
+            />
+          }
         />
       </Card>
     </Section>
@@ -709,23 +723,28 @@ function ContactReminderOverride({ form, onChangeForm, fieldError }: ValidatedCo
 }
 
 function ContactEditorActions(
-  props: Pick<ContactEditorViewProps, "saving" | "staleRevision" | "onSave" | "onCancel">,
+  props: Pick<ContactEditorViewProps, "isNew" | "saving" | "onSave" | "autosave">,
 ) {
   const { t } = useI18n();
+  if (!props.isNew) {
+    if (props.autosave === undefined) return null;
+    return (
+      <View className="mt-1">
+        <AutosaveStatus
+          state={props.autosave.state}
+          onRetry={props.autosave.onRetry}
+          onReload={props.autosave.onReload}
+        />
+      </View>
+    );
+  }
   return (
     <View className="mt-1 flex-row flex-wrap gap-2">
       <Button
-        label={t("common.action.save")}
+        label={t("common.action.create")}
         busy={props.saving}
-        disabled={props.staleRevision}
-        onPress={props.onSave}
+        onPress={() => props.onSave?.()}
         testID="contact-save-button"
-      />
-      <Button
-        kind="outlined"
-        label={t("common.action.cancel")}
-        disabled={props.saving}
-        onPress={props.onCancel}
       />
     </View>
   );

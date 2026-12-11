@@ -21,11 +21,12 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { useEffect, useMemo, useState } from "react";
-import { Modal, View } from "react-native";
+import { View } from "react-native";
 import type { LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
 import {
+  BackdropModal,
   Banner,
   Button,
   LocaleSelect,
@@ -36,7 +37,7 @@ import {
 } from "../../ui";
 import { useKeyboardInset, withKeyboardBottomPadding } from "../../ui/keyboard";
 import { KeyboardAwareScrollView } from "../../ui/keyboard-scroll-view";
-import { FULL_WINDOW_MODAL, useInsetPadding } from "../../ui/safe-area";
+import { useInsetPadding } from "../../ui/safe-area";
 import {
   decimalToInputString,
   type LineItemView,
@@ -63,7 +64,6 @@ function DialogShell(props: {
   readonly actions: React.ReactNode;
 }) {
   const theme = useTheme();
-  const c = theme.colors;
   const keyboardInset = useKeyboardInset();
   const padding = withKeyboardBottomPadding({
     padding: useInsetPadding({ base: 16 }),
@@ -71,33 +71,22 @@ function DialogShell(props: {
     base: 16,
   });
   return (
-    <Modal
-      transparent
-      visible={props.visible}
-      animationType="fade"
-      onRequestClose={props.onClose}
-      {...FULL_WINDOW_MODAL}
-    >
+    <BackdropModal visible={props.visible} onClose={props.onClose} backdropStyle={padding}>
       <View
-        className="flex-1 items-center justify-center"
-        style={{ backgroundColor: `${c.scrim}66`, ...padding }}
+        className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
+        style={{ borderRadius: theme.shape.panel + 12 }}
       >
-        <View
-          className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
-          style={{ borderRadius: theme.shape.panel + 12 }}
+        <Text variant="headlineSmall">{props.title}</Text>
+        <KeyboardAwareScrollView
+          keyboardInset={keyboardInset}
+          keyboardShouldPersistTaps="handled"
+          contentContainerClassName="gap-3"
         >
-          <Text variant="headlineSmall">{props.title}</Text>
-          <KeyboardAwareScrollView
-            keyboardInset={keyboardInset}
-            keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-3"
-          >
-            {props.children}
-          </KeyboardAwareScrollView>
-          <View className="flex-row justify-end gap-2">{props.actions}</View>
-        </View>
+          {props.children}
+        </KeyboardAwareScrollView>
+        <View className="flex-row justify-end gap-2">{props.actions}</View>
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }
 

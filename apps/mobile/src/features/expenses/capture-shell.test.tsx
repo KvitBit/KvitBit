@@ -17,7 +17,7 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot } from "../../testing/client-root";
@@ -69,6 +69,7 @@ const expensesBadge = (): DockBadge | undefined => {
 mock.module("expo-router", () => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => ({ ws: layoutWsSlug }),
+    usePathname: () => `/w/${layoutWsSlug}`,
   }),
   Tabs: Object.assign(recordTabs, { Screen: recordTabOptions }),
   Redirect: RedirectMock,

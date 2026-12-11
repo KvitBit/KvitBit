@@ -12,12 +12,14 @@ import {
 } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
+import * as Struct from "effect/Struct";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import type { useApi } from "../../runtime/api-runtime";
-import { fromMobilePromise } from "../../runtime/request-intent";
+import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
+import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import type { useOverlay } from "../../ui";
 import type { useWorkspace } from "../../workspace/workspace-provider";
+import { type AutosaveAdapterResult, autosaveOutcomeFromError } from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import {
   buildDocumentInput,
@@ -42,6 +44,7 @@ interface EditorWriteContext {
   i18n: ReturnType<typeof useI18n>;
   overlay: ReturnType<typeof useOverlay>;
   run: ReturnType<typeof useApi>["run"];
+  store: ReturnType<typeof useApi>["store"];
   runMutation: ReturnType<typeof useRequestMutation>;
   requestOwner: ReturnType<typeof useRequestOwner>;
   references: EditorReferences;
@@ -52,10 +55,12 @@ export function editorWrites({
   context,
   draft,
   validation,
+  canSubmit = true,
 }: {
   readonly context: EditorWriteContext;
   readonly draft: EditorDraft | null;
   readonly validation: EditorValidation | null;
+  readonly canSubmit?: boolean;
 }) {
   const {
     busyMode,
@@ -74,7 +79,13 @@ export function editorWrites({
   });
 
   const submit = Effect.fn("submitDocument")(function* (intent: WriteIntent) {
-    if (draft === null || validation === null || submitting.current || pendingCheckpoint !== null)
+    if (
+      !canSubmit ||
+      draft === null ||
+      validation === null ||
+      submitting.current ||
+      pendingCheckpoint !== null
+    )
       return;
     setValidationShown(true);
     setBannerError(null);
@@ -98,7 +109,49 @@ export function editorWrites({
     );
   }, runFeatureEffect);
 
-  return { submit, retryCheckpoint, busyMode };
+  const autosaveWrite = (currentDraft: EditorDraft | null) =>
+    autosaveDraftWrite(context, currentDraft);
+
+  return { submit, retryCheckpoint, busyMode, autosaveWrite };
+}
+
+function autosaveDraftWrite(
+  context: EditorWriteContext,
+  currentDraft: EditorDraft | null,
+): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
+  const { pendingCheckpoint, setBannerError, setServerIssues, submitting } = context.controls;
+  return Effect.gen(function* () {
+    if (currentDraft === null || submitting.current || pendingCheckpoint !== null) {
+      return { _tag: "Confirmed" as const };
+    }
+    setBannerError(null);
+    setServerIssues([]);
+    if (context.mode === "new" && context.controls.savedDraft.current === null) {
+      const input = buildDocumentInput(currentDraft);
+      const result = yield* fromMobilePromise(() => writeNewDocument(context, input, "save"));
+      if (result._tag === "Err") {
+        applyWriteError(context, result.error, true);
+        return autosaveOutcomeFromError(result.error);
+      }
+      const created = result.value;
+      context.references.sourceDocRemote.set(created);
+      context.controls.savedDoc.current = created;
+      context.controls.savedDraft.current = {
+        draft: currentDraft,
+        id: created.id,
+        revision: created.revision,
+      };
+      return { _tag: "Confirmed" as const, value: created };
+    }
+    return yield* autosaveEditDraft(context, currentDraft);
+  }).pipe(
+    Effect.orElseSucceed(
+      (): AutosaveAdapterResult<DocumentView> => ({
+        _tag: "Failed",
+        error: { _tag: "Offline" },
+      }),
+    ),
+  );
 }
 
 const saveOrIssue = Effect.fn("saveOrIssue")(function* (
@@ -107,7 +160,7 @@ const saveOrIssue = Effect.fn("saveOrIssue")(function* (
   intent: WriteIntent,
 ) {
   const saved =
-    context.mode === "new"
+    context.mode === "new" && context.controls.savedDraft.current === null
       ? yield* createDocument(context, draft, intent)
       : yield* updateDocument(context, draft, intent);
   if (saved === null) return;
@@ -149,8 +202,35 @@ function writeNewDocument(context: EditorWriteContext, input: DocumentInput, int
       }),
     );
   }
-  return runMutation("documents.createDraft", input, (api, key) =>
-    api.documents.createDraft({ params, headers: idempotencyHeaders(key), payload: input }),
+  const owner = context.requestOwner;
+  if (owner === null) {
+    return context.store((s) =>
+      s
+        .write("documents.createDraft", {
+          workspaceId: workspace.id,
+          payload: input,
+        })
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
+    );
+  }
+  return runRequestIntent(owner, "documents.createDraft", input, (key) =>
+    context.store((s) =>
+      s
+        .write("documents.createDraft", {
+          workspaceId: workspace.id,
+          requestKey: key,
+          payload: input,
+        })
+        .pipe(
+          Effect.flatMap(
+            unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
+    ),
   );
 }
 
@@ -166,12 +246,21 @@ const createDocument = Effect.fnUntraced(function* (
   return null;
 });
 
+function liveDocument(context: EditorWriteContext): DocumentView | null {
+  const saved = context.controls.savedDoc.current;
+  const original = context.references.originalDoc;
+  if (saved !== null && (original === null || saved.revision >= original.revision)) {
+    return saved;
+  }
+  return original;
+}
+
 const updateDocument = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
   intent: WriteIntent,
 ) {
-  const { originalDoc } = context.references;
+  const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return null;
   if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
@@ -202,6 +291,60 @@ const updateDocument = Effect.fnUntraced(function* (
     : edited;
 });
 
+function writeDraftPatch(
+  context: EditorWriteContext,
+  documentId: DocumentId,
+  expectedRevision: number,
+  patch: DocumentPatch,
+) {
+  return context.store((s) =>
+    s
+      .write("documents.editDraft", {
+        workspaceId: context.workspace.id,
+        documentId,
+        expectedRevision,
+        payload: Struct.omit(patch, ["number", "refreshParties"]),
+      })
+      .pipe(
+        Effect.flatMap(
+          unwrapWritten({
+            store: s,
+            scope: { _tag: "Workspace", workspaceId: context.workspace.id },
+          }),
+        ),
+      ),
+  );
+}
+
+const autosaveEditDraft = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+) {
+  const originalDoc = liveDocument(context);
+  const base = context.controls.savedDraft.current;
+  if (originalDoc === null || base === null) return { _tag: "Confirmed" as const };
+  if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
+    return { _tag: "Stale" as const };
+  }
+  const patch =
+    base.draft === draft
+      ? {}
+      : buildDocumentPatch(draft, base.draft, originalDoc, context.workspace.role);
+  if (EffectRecord.keys<string, DocumentPatch[keyof DocumentPatch]>(patch).length === 0) {
+    return { _tag: "Confirmed" as const, value: originalDoc };
+  }
+  const { id, revision } = originalDoc;
+  const result = yield* fromMobilePromise(() => writeDraftPatch(context, id, revision, patch));
+  if (result._tag === "Err") {
+    applyWriteError(context, result.error, false);
+    return autosaveOutcomeFromError(result.error);
+  }
+  const ack = yield* acknowledgeWrite(context, draft, result.value, id, revision, patch);
+  return ack === null
+    ? ({ _tag: "Failed", error: { _tag: "Offline" } } as const)
+    : ({ _tag: "Confirmed", value: ack } as const);
+});
+
 const editDocument = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
@@ -210,13 +353,15 @@ const editDocument = Effect.fnUntraced(function* (
 ) {
   const { id, revision } = originalDoc;
   const result = yield* fromMobilePromise(() =>
-    context.run((api) =>
-      api.documents.edit({
-        params: { workspaceId: context.workspace.id, documentId: id },
-        headers: ifMatchHeaders(revision),
-        payload: patch,
-      }),
-    ),
+    originalDoc.status === "draft"
+      ? writeDraftPatch(context, id, revision, patch)
+      : context.run((api) =>
+          api.documents.edit({
+            params: { workspaceId: context.workspace.id, documentId: id },
+            headers: ifMatchHeaders(revision),
+            payload: patch,
+          }),
+        ),
   );
   if (result._tag === "Err") {
     applyWriteError(context, result.error, false);
@@ -257,6 +402,7 @@ const acknowledgeWrite = Effect.fnUntraced(function* (
 ) {
   const { id, revision } = updated;
   context.references.sourceDocRemote.set(updated);
+  context.controls.savedDoc.current = updated;
   context.controls.savedDraft.current = { draft, id, revision };
   return (yield* recordWrite(context, originalId, patch, baseRevision, revision)) ? updated : null;
 });

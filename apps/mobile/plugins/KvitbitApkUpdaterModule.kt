@@ -1,5 +1,6 @@
 package com.kvitbit.app
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -285,7 +286,15 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
 
   private fun launchInstaller(packageName: String): Boolean = runCatching {
     val packageManager = context.packageManager
-    if (Build.VERSION.SDK_INT >= 33) {
+    if (Build.VERSION.SDK_INT >= 34) {
+      val sender = packageManager.getLaunchIntentSenderForPackage(packageName)
+      val options = ActivityOptions.makeBasic()
+        .setPendingIntentBackgroundActivityStartMode(
+          ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        )
+        .toBundle()
+      (context.currentActivity ?: context).startIntentSender(sender, null, 0, 0, 0, options)
+    } else if (Build.VERSION.SDK_INT >= 33) {
       packageManager.getLaunchIntentSenderForPackage(packageName)
         .sendIntent(context, 0, null, null, null)
     } else {

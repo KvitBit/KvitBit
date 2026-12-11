@@ -1,5 +1,7 @@
+import { brandColors } from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Appearance } from "react-native";
 import { fromMobilePromise } from "../runtime/request-intent";
 
 /** The update information the foreground check uses. */
@@ -26,9 +28,20 @@ export type ReadyUpdate =
   | { readonly kind: "update"; readonly updateId: string }
   | { readonly kind: "embedded" };
 
+/** Options passed to `expo-updates` to suppress its default white/blue-spinner reload screen. */
+export interface OtaReloadScreenOptions {
+  readonly backgroundColor?: string;
+  readonly fade?: boolean;
+  readonly spinner?: {
+    readonly enabled?: boolean;
+  };
+}
+
 /** The reload handle `expo-updates` exposes once an update is fetched. */
 export interface OtaUpdateReloadSource {
-  readonly reloadAsync: () => Promise<void>;
+  readonly reloadAsync: (options?: {
+    readonly reloadScreenOptions?: OtaReloadScreenOptions;
+  }) => Promise<void>;
 }
 
 export type OtaFetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
@@ -41,9 +54,18 @@ export const readyUpdateFromFetch = (fetched: OtaFetchResult): ReadyUpdate | und
   return fetched.isNew ? ({ kind: "update", updateId: fetched.manifest.id } as const) : undefined;
 };
 
-/** Reloads the app into the fetched update. */
+/** Brand-matched reload screen options with Expo's default spinner disabled. */
+export const otaReloadScreenOptions = (
+  scheme: "light" | "dark" = Appearance.getColorScheme() === "dark" ? "dark" : "light",
+): OtaReloadScreenOptions => ({
+  backgroundColor: scheme === "dark" ? brandColors.iconTile : brandColors.splashBackground,
+  spinner: { enabled: false },
+  fade: false,
+});
+
+/** Reloads the app into the fetched update without flashing Expo's default spinner screen. */
 export const reloadIntoUpdate = (updates: OtaUpdateReloadSource) =>
-  fromMobilePromise(() => updates.reloadAsync());
+  fromMobilePromise(() => updates.reloadAsync({ reloadScreenOptions: otaReloadScreenOptions() }));
 
 /**
  * Asks the update server for a JS update and downloads it. Resolves what a

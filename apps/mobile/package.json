@@ -18,7 +18,7 @@
     "test:suite": ":",
     "test:release": "bun test release",
     "test:pwa": "bun test scripts",
-    "test:core": "bun test src/config src/i18n src/platform src/runtime src/session src/theme src/ui src/updates",
+    "test:core": "bun test src/config src/i18n src/local src/navigation src/platform src/runtime src/session src/theme src/ui src/updates",
     "test:features": "bun test src/features",
     "release:apk": "bun ../../scripts/release/mobile-release.ts build",
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/mobile"

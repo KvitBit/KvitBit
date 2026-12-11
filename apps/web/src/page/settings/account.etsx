@@ -25,6 +25,7 @@ import {
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import { LocalStore } from "@kvitbit/ui-port/local";
+import { Autosave } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -33,7 +34,16 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown, queuedWrite, request } from "../../app/api";
-import { apiCommand as cmd } from "../../app/commands";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveFailure,
+  autosaveGate,
+  autosaveHandlers,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
+import { apiCommand as cmd, type PageCommand } from "../../app/commands";
 import {
   loadOAuthSignIn,
   OAuthCallbackError,
@@ -111,6 +121,7 @@ const ProfileForm = Schema.Struct({
   savingProfile: Schema.Boolean,
   savingEmail: Schema.Boolean,
   emailSentTo: Schema.NullOr(Schema.String),
+  autosave: AutosaveModel,
 });
 
 const AppearanceState = Schema.Struct({
@@ -118,6 +129,8 @@ const AppearanceState = Schema.Struct({
   seedError: Schema.NullOr(Schema.String),
   saving: Schema.Boolean,
   dirty: Schema.Boolean,
+  reloading: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const LinkedOAuthAccount = Schema.Struct({
@@ -145,6 +158,7 @@ const SecurityState = Schema.Struct({
   addingPasskey: Schema.Boolean,
   renamingId: Schema.NullOr(Schema.String),
   renameValue: Schema.String,
+  renameAutosave: AutosaveModel,
   removingId: Schema.NullOr(Schema.String),
   removingPasskey: Schema.Boolean,
   currentPassword: Schema.String,
@@ -222,6 +236,15 @@ export const Message = UiSchema.TaggedEnum({
     seq: Schema.Int,
     pending: PendingEdit.pipe(Schema.Array, Schema.NullOr),
   },
+  AppearanceAutosaveDue: { seq: Schema.Int },
+  AppearanceAutosaveConfirmed: { seq: Schema.Int, data: AccountPreferences },
+  AppearanceAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryAppearanceAutosave: {},
+  ClickedReloadAppearanceAutosave: {},
+  ProfileAutosaveDue: { seq: Schema.Int },
+  BlurredProfileName: {},
+  ProfileAutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryProfileAutosave: {},
   // Notifications
   GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
   FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
@@ -297,12 +320,15 @@ export const Message = UiSchema.TaggedEnum({
   ChangedNewPasskeyName: { value: Schema.String },
   ClickedAddPasskey: {},
   AddedPasskey: {},
+  CancelledAddPasskey: {},
   FailedAddPasskey: { failure: Failure },
   ClickedStartRenamePasskey: { id: Schema.String, currentName: Schema.String },
   ChangedRenamePasskey: { value: Schema.String },
   ClickedConfirmRenamePasskey: {},
+  ClickedRetryRenamePasskey: {},
   ClickedCancelRenamePasskey: {},
-  RenamedPasskey: { id: Schema.String, name: Schema.String },
+  RenamedPasskey: { id: Schema.String, name: Schema.String, seq: Schema.optional(Schema.Int) },
+  FailedRenamePasskey: { id: Schema.String, seq: Schema.Int, failure: Failure },
   ClickedAskRemovePasskey: { id: Schema.String },
   ClickedCancelRemovePasskey: {},
   ClickedConfirmRemovePasskey: {},
@@ -456,6 +482,66 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
 
 const toThemeSource = (choice: ThemeChoice): ThemeSource =>
   choice._tag === "Preset" ? { _tag: "Preset", id: choice.id } : { _tag: "Seed", seed: choice.hex };
+
+const fromThemeSource = (source: ThemeSource | null, fallback: ThemeChoice): ThemeChoice =>
+  source === null
+    ? fallback
+    : source._tag === "Preset"
+      ? { _tag: "Preset", id: source.id }
+      : source._tag === "Seed"
+        ? { _tag: "Seed", hex: source.seed }
+        : fallback;
+
+const prefsFromAccount = (data: AccountPreferences, current: Prefs): Prefs => ({
+  ...current,
+  locale: data.locale ?? current.locale,
+  mode: data.theme.mode,
+  style: data.theme.style,
+  contrast: data.theme.contrast,
+  theme: fromThemeSource(data.theme.source, current.theme),
+});
+
+const cmdAutosavePreferences = (
+  prefs: Prefs,
+  revision: number,
+  seq: number,
+): PageCommand<Message> => {
+  const payload: AccountPreferencesPatch = {
+    locale: prefs.locale,
+    theme: {
+      mode: prefs.mode,
+      style: prefs.style,
+      contrast: prefs.contrast,
+      dynamicColor: false,
+      source: toThemeSource(prefs.theme),
+    },
+  };
+  return cmd(
+    Message,
+    "Account.AutosavePreferences",
+    queuedWrite(
+      "account.updatePreferences",
+      { expectedRevision: revision, payload },
+      autosaveHandlers({
+        confirmed: (data): Message => Message.AppearanceAutosaveConfirmed({ seq, data }),
+        settled: (outcome): Message => Message.AppearanceAutosaveSettled({ seq, outcome }),
+      }),
+    ),
+  );
+};
+
+const cmdAutosaveProfile = (name: string, seq: number): PageCommand<Message> =>
+  cmd(
+    Message,
+    "Account.AutosaveProfile",
+    authFetch(
+      "/update-user",
+      { method: "POST", body: { name } },
+      (): Message => Message.ProfileAutosaveSettled({ seq, outcome: { _tag: "Confirmed" } }),
+      (failure): Message =>
+        Message.ProfileAutosaveSettled({ seq, outcome: autosaveFailure(failure) }),
+    ),
+  );
 
 const PREFERENCES = "account.updatePreferences";
 
@@ -619,21 +705,22 @@ const cmdAddPasskey = (name: string) =>
                 },
               }),
       ),
+      Effect.catchTag("PasskeyCancelled", () => Effect.succeed(Message.CancelledAddPasskey())),
       Effect.catch((e) =>
         Effect.succeed<Message>(Message.FailedAddPasskey({ failure: failureFromUnknown(e) })),
       ),
     ),
   );
 
-const cmdRenamePasskey = (id: string, name: string) =>
+const cmdRenamePasskey = (id: string, name: string, seq: number) =>
   cmd(
     Message,
     "Account.RenamePasskey",
     authFetch(
       "/passkey/update-passkey",
       { method: "POST", body: { id, name } },
-      (): Message => Message.RenamedPasskey({ id, name }),
-      (failure): Message => Message.FailedAction({ failure }),
+      (): Message => Message.RenamedPasskey({ id, name, seq }),
+      (failure): Message => Message.FailedRenamePasskey({ id, seq, failure }),
     ),
   );
 
@@ -785,12 +872,15 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       savingProfile: false,
       savingEmail: false,
       emailSentTo: null,
+      autosave: Autosave.init(),
     },
     appearance: {
       seedInput,
       seedError: null,
       saving: false,
       dirty: false,
+      reloading: false,
+      autosave: Autosave.init(),
     },
     security: {
       passkeys: Remote.idle,
@@ -798,6 +888,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       addingPasskey: false,
       renamingId: null,
       renameValue: "",
+      renameAutosave: Autosave.init("blurOnly"),
       removingId: null,
       removingPasskey: false,
       currentPassword: "",
@@ -922,13 +1013,132 @@ const reloadStalePreferences = (model: Model, failure: Failure): PageReturn<Mode
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+const appearanceAutosaveHandlers = (model: Model, ctx: PageContext) =>
+  ({
+    AppearanceAutosaveDue: ({ seq }) => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      const step = Autosave.due(
+        model.appearance.autosave,
+        seq,
+        appearanceGate(model, model.pending),
+      );
+      return {
+        model: { ...model, appearance: { ...model.appearance, autosave: step.state } },
+        commands: autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    AppearanceAutosaveConfirmed: ({ seq, data }) => {
+      const step = Autosave.settle(
+        model.appearance.autosave,
+        seq,
+        { _tag: "Confirmed" },
+        appearanceGate(model, model.pending),
+      );
+      const nextModel: Model = {
+        ...model,
+        preferences: { _tag: "Loaded", seq: Remote.seqOf(model.preferences) + 1, data },
+        appearance: { ...model.appearance, saving: false, dirty: false, autosave: step.state },
+      };
+      return {
+        model: nextModel,
+        commands: [
+          ...autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, data.revision)),
+        ],
+      };
+    },
+    AppearanceAutosaveSettled: ({ seq, outcome }) => {
+      const revision = confirmedRevision(model);
+      const step = Autosave.settle(
+        model.appearance.autosave,
+        seq,
+        outcome,
+        appearanceGate(model, model.pending),
+      );
+      return {
+        model: {
+          ...model,
+          appearance: { ...model.appearance, saving: false, autosave: step.state },
+        },
+        commands:
+          revision === undefined
+            ? []
+            : autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ClickedRetryAppearanceAutosave: () => {
+      const revision = confirmedRevision(model);
+      if (revision === undefined) return { model };
+      const step = Autosave.retry(model.appearance.autosave, appearanceGate(model, model.pending));
+      return {
+        model: { ...model, appearance: { ...model.appearance, autosave: step.state } },
+        commands: autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ClickedReloadAppearanceAutosave: () => {
+      const preferences = Remote.load(model.preferences);
+      return {
+        model: {
+          ...model,
+          preferences,
+          appearance: {
+            ...model.appearance,
+            reloading: true,
+            autosave: Autosave.reloaded(model.appearance.autosave),
+          },
+        },
+        commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
+const gotPreferences = (
+  model: Model,
+  ctx: PageContext,
+  seq: number,
+  data: AccountPreferences,
+): PageReturn<Model, Message> => {
+  const nextPrefs = Remote.succeed(model.preferences, seq, data);
+  if (nextPrefs === model.preferences) return { model };
+  const nextModel: Model = {
+    ...model,
+    preferences: nextPrefs,
+    appearance: { ...model.appearance, reloading: false },
+  };
+  if (model.appearance.reloading) {
+    const serverPrefs = prefsFromAccount(data, ctx.prefs);
+    const seedInput =
+      serverPrefs.theme._tag === "Seed" ? serverPrefs.theme.hex : nextModel.appearance.seedInput;
+    return {
+      model: {
+        ...nextModel,
+        appearance: { ...nextModel.appearance, seedInput, seedError: null, dirty: false },
+      },
+      outMessage: Intent_.setPrefs(serverPrefs),
+    };
+  }
+  if (model.appearance.autosave.status._tag === "Dirty") {
+    const step = Autosave.flush(
+      model.appearance.autosave,
+      appearanceGate(nextModel, nextModel.pending),
+    );
+    return {
+      model: { ...nextModel, appearance: { ...nextModel.appearance, autosave: step.state } },
+      commands: autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, data.revision)),
+    };
+  }
+  return { model: nextModel };
+};
+
 const preferencesHandlers = (model: Model, ctx: PageContext) =>
   ({
-    GotPreferences: ({ seq, data }) => ({
-      model: { ...model, preferences: Remote.succeed(model.preferences, seq, data) },
-    }),
+    GotPreferences: ({ seq, data }) => gotPreferences(model, ctx, seq, data),
     FailedPreferences: ({ seq, failure }) => ({
-      model: { ...model, preferences: Remote.fail(model.preferences, seq, failure) },
+      model: {
+        ...model,
+        preferences: Remote.fail(model.preferences, seq, failure),
+        appearance: { ...model.appearance, reloading: false },
+      },
     }),
     ClickedSaveAppearance: () => {
       const revision = confirmedRevision(model);
@@ -975,8 +1185,27 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
         { ...model, appearance: { ...model.appearance, saving: false }, actionFailure: failure },
         failure,
       ),
-    GotPendingPreferences: ({ seq, pending }) =>
-      seq !== model.pendingSeq || pending === null ? { model } : { model: { ...model, pending } },
+    GotPendingPreferences: ({ seq, pending }) => {
+      if (seq !== model.pendingSeq || pending === null) return { model };
+      const revision = confirmedRevision(model);
+      const step = Autosave.pendingChanged(
+        model.appearance.autosave,
+        appearanceGate(model, pending),
+      );
+      const nextModel: Model = {
+        ...model,
+        pending,
+        appearance: { ...model.appearance, autosave: step.state },
+      };
+      return {
+        model: nextModel,
+        commands:
+          revision === undefined
+            ? []
+            : autosaveCommands(step.directive, appearanceAutosaveRun(ctx.prefs, revision)),
+      };
+    },
+    ...appearanceAutosaveHandlers(model, ctx),
   }) satisfies Partial<UpdateHandlers>;
 
 /** Replaces loaded preferences in place; a toggle before the first load does nothing. */
@@ -1162,9 +1391,47 @@ const enrollHandlers = (model: Model) =>
 
 const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) =>
   ({
-    ChangedName: ({ value }) => ({
-      model: { ...model, profile: { ...model.profile, name: value } },
-    }),
+    ChangedName: ({ value }) => {
+      const step = Autosave.edit(model.profile.autosave, "text");
+      return {
+        model: { ...model, profile: { ...model.profile, name: value, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(value)),
+      };
+    },
+    ProfileAutosaveDue: ({ seq }) => {
+      const step = Autosave.due(model.profile.autosave, seq, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
+    BlurredProfileName: () => {
+      const step = Autosave.flush(model.profile.autosave, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
+    ProfileAutosaveSettled: ({ seq, outcome }) => {
+      const step = Autosave.settle(
+        model.profile.autosave,
+        seq,
+        outcome,
+        profileGate(model.profile.name),
+      );
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+        outMessage: outcome._tag === "Confirmed" ? Intent_.reloadSession() : undefined,
+      };
+    },
+    ClickedRetryProfileAutosave: () => {
+      const step = Autosave.retry(model.profile.autosave, profileGate(model.profile.name));
+      return {
+        model: { ...model, profile: { ...model.profile, autosave: step.state } },
+        commands: autosaveCommands(step.directive, profileAutosaveRun(model.profile.name)),
+      };
+    },
     ChangedLocale: ({ locale }) => {
       // The language applies at once and has no Save of its own, so while an earlier edit waits
       // it is refused before applying; the re-read lets a retry go through once that edit synced.
@@ -1221,21 +1488,60 @@ const profileHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const appearanceGate = (model: Model, pending: ReadonlyArray<PendingEdit>) =>
+  autosaveGate({
+    valid: confirmedRevision(model) !== undefined,
+    pending,
+    target: { _tag: "Kinds", kinds: [PREFERENCES] },
+  });
+
+const appearanceAutosaveRun = (prefs: Prefs, revision: number) => ({
+  timer: "AccountAppearanceAutosaveDebounce",
+  due: (seq: number): Message => Message.AppearanceAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => cmdAutosavePreferences(prefs, revision, seq),
+});
+
+const profileGate = (name: string) =>
+  autosaveGate({
+    valid: Str.trim(name) !== "",
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const profileAutosaveRun = (name: string) => ({
+  timer: "AccountProfileAutosaveDebounce",
+  due: (seq: number): Message => Message.ProfileAutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => cmdAutosaveProfile(Str.trim(name), seq),
+});
+
+const editAppearance = (
+  model: Model,
+  nextPrefs: Prefs,
+  patch: Partial<Model["appearance"]> = {},
+): PageReturn<Model, Message> => {
+  const revision = confirmedRevision(model);
+  const step = Autosave.edit(model.appearance.autosave, "discrete");
+  return {
+    model: {
+      ...model,
+      appearance: { ...model.appearance, ...patch, dirty: true, autosave: step.state },
+    },
+    commands:
+      revision === undefined
+        ? []
+        : autosaveCommands(step.directive, appearanceAutosaveRun(nextPrefs, revision)),
+    outMessage: Intent_.setPrefs(nextPrefs),
+  };
+};
+
 const appearanceHandlers = (model: Model, ctx: PageContext) =>
   ({
-    SelectedPreset: ({ preset }) => {
-      const nextPrefs: Prefs = {
-        ...ctx.prefs,
-        theme: { _tag: "Preset", id: preset },
-      };
-      return {
-        model: {
-          ...model,
-          appearance: { ...model.appearance, seedError: null, dirty: true },
-        },
-        outMessage: Intent_.setPrefs(nextPrefs),
-      };
-    },
+    SelectedPreset: ({ preset }) =>
+      editAppearance(
+        model,
+        { ...ctx.prefs, theme: { _tag: "Preset", id: preset } },
+        { seedError: null },
+      ),
     ChangedSeedInput: ({ value }) => ({
       model: {
         ...model,
@@ -1258,81 +1564,172 @@ const appearanceHandlers = (model: Model, ctx: PageContext) =>
           },
         };
       }
-      const nextPrefs: Prefs = {
-        ...ctx.prefs,
-        theme: { _tag: "Seed", hex: normalized },
-      };
-      return {
-        model: {
-          ...model,
-          appearance: {
-            ...model.appearance,
-            seedInput: normalized,
-            seedError: null,
-            dirty: true,
-          },
-        },
-        outMessage: Intent_.setPrefs(nextPrefs),
-      };
+      return editAppearance(
+        model,
+        { ...ctx.prefs, theme: { _tag: "Seed", hex: normalized } },
+        { seedInput: normalized, seedError: null },
+      );
     },
-    SelectedStyle: ({ style }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, style }),
-    }),
-    SelectedMode: ({ mode }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, mode }),
-    }),
-    SelectedContrast: ({ contrast }) => ({
-      model: { ...model, appearance: { ...model.appearance, dirty: true } },
-      outMessage: Intent_.setPrefs({ ...ctx.prefs, contrast }),
-    }),
+    SelectedStyle: ({ style }) => editAppearance(model, { ...ctx.prefs, style }),
+    SelectedMode: ({ mode }) => editAppearance(model, { ...ctx.prefs, mode }),
+    SelectedContrast: ({ contrast }) => editAppearance(model, { ...ctx.prefs, contrast }),
   }) satisfies Partial<UpdateHandlers>;
+
+const passkeyRenameGate = (name: string) =>
+  autosaveGate({
+    valid: name !== "",
+    pending: [],
+    target: { _tag: "Kinds", kinds: [] },
+  });
+
+const confirmRenamePasskey = (model: Model, allowRetry: boolean): PageReturn<Model, Message> => {
+  const id = model.security.renamingId;
+  const name = Str.trim(model.security.renameValue);
+  if (id === null) return { model };
+  const current = Option.getOrUndefined(
+    Arr.findFirst(Remote.dataOf(model.security.passkeys) ?? [], (p) => p.id === id),
+  );
+  if (name === "" || current?.name === name) {
+    return {
+      model: {
+        ...model,
+        security: {
+          ...model.security,
+          renamingId: null,
+          renameValue: "",
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
+        },
+      },
+    };
+  }
+  const gate = passkeyRenameGate(name);
+  const step = allowRetry
+    ? Autosave.retry(model.security.renameAutosave, gate)
+    : Autosave.flush(model.security.renameAutosave, gate);
+  const next: Model = {
+    ...model,
+    actionFailure: null,
+    security: { ...model.security, renameAutosave: step.state },
+  };
+  return step.directive._tag === "Write"
+    ? { model: next, commands: [cmdRenamePasskey(id, name, step.directive.seq)] }
+    : { model: next };
+};
+
+const renamedPasskey = (
+  model: Model,
+  ctx: PageContext,
+  id: string,
+  name: string,
+  seq: number | undefined,
+): PageReturn<Model, Message> => {
+  const existing = Remote.dataOf(model.security.passkeys) ?? [];
+  const passkeysSeq = Remote.seqOf(model.security.passkeys) + 1;
+  const passkeys = {
+    _tag: "Refreshing",
+    seq: passkeysSeq,
+    data: Arr.map(existing, (p) => (p.id === id ? { ...p, name } : p)),
+  } as const;
+  if (model.security.renamingId !== id) {
+    return {
+      model: { ...model, security: { ...model.security, passkeys } },
+      commands: [cmdLoadPasskeys(passkeysSeq, ctx.locale)],
+      outMessage: Intent_.toast(sCopy(ctx.locale, "account.security.passkeyRenamed")),
+    };
+  }
+  const trimmed = Str.trim(model.security.renameValue);
+  const step =
+    seq === undefined
+      ? undefined
+      : Autosave.settle(
+          model.security.renameAutosave,
+          seq,
+          { _tag: "Confirmed" },
+          passkeyRenameGate(trimmed),
+        );
+  const done = step === undefined || step.state.status._tag === "Saved";
+  const commands =
+    step !== undefined && step.directive._tag === "Write"
+      ? [
+          cmdLoadPasskeys(passkeysSeq, ctx.locale),
+          cmdRenamePasskey(id, trimmed, step.directive.seq),
+        ]
+      : [cmdLoadPasskeys(passkeysSeq, ctx.locale)];
+  return {
+    model: {
+      ...model,
+      security: {
+        ...model.security,
+        renamingId: done ? null : id,
+        renameValue: done ? "" : model.security.renameValue,
+        renameAutosave: done ? Autosave.reloaded(model.security.renameAutosave) : step.state,
+        passkeys,
+      },
+    },
+    commands,
+    outMessage: Intent_.toast(sCopy(ctx.locale, "account.security.passkeyRenamed")),
+  };
+};
+
+const failedRenamePasskey = (
+  model: Model,
+  id: string,
+  seq: number,
+  failure: Failure,
+): PageReturn<Model, Message> => {
+  if (model.security.renamingId !== id) return { model };
+  const step = Autosave.settle(
+    model.security.renameAutosave,
+    seq,
+    autosaveFailure(failure),
+    passkeyRenameGate(Str.trim(model.security.renameValue)),
+  );
+  return {
+    model: {
+      ...model,
+      security: { ...model.security, renameAutosave: step.state },
+    },
+  };
+};
 
 const passkeyManagementHandlers = (model: Model, ctx: PageContext) =>
   ({
     ClickedStartRenamePasskey: ({ id, currentName }) => ({
       model: {
         ...model,
-        security: { ...model.security, renamingId: id, renameValue: currentName },
+        security: {
+          ...model.security,
+          renamingId: id,
+          renameValue: currentName,
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
+        },
       },
     }),
     ChangedRenamePasskey: ({ value }) => ({
-      model: { ...model, security: { ...model.security, renameValue: value } },
+      model: {
+        ...model,
+        security: {
+          ...model.security,
+          renameValue: value,
+          renameAutosave: Autosave.edit(model.security.renameAutosave, "text").state,
+        },
+      },
     }),
     ClickedCancelRenamePasskey: () => ({
-      model: { ...model, security: { ...model.security, renamingId: null, renameValue: "" } },
-    }),
-    ClickedConfirmRenamePasskey: () => {
-      const id = model.security.renamingId;
-      const name = Str.trim(model.security.renameValue);
-      if (id === null || name === "") return { model };
-      return {
-        model: { ...model, actionFailure: null },
-        commands: [cmdRenamePasskey(id, name)],
-      };
-    },
-    RenamedPasskey: ({ id, name }) => {
-      const existing = Remote.dataOf(model.security.passkeys) ?? [];
-      const seq = Remote.seqOf(model.security.passkeys) + 1;
-      return {
-        model: {
-          ...model,
-          security: {
-            ...model.security,
-            renamingId: null,
-            renameValue: "",
-            passkeys: {
-              _tag: "Refreshing",
-              seq,
-              data: Arr.map(existing, (p) => (p.id === id ? { ...p, name } : p)),
-            },
-          },
+      model: {
+        ...model,
+        security: {
+          ...model.security,
+          renamingId: null,
+          renameValue: "",
+          renameAutosave: Autosave.reloaded(model.security.renameAutosave),
         },
-        commands: [cmdLoadPasskeys(seq, ctx.locale)],
-        outMessage: Intent_.toast(sCopy(ctx.locale, "account.security.passkeyRenamed")),
-      };
-    },
+      },
+    }),
+    ClickedConfirmRenamePasskey: () => confirmRenamePasskey(model, false),
+    ClickedRetryRenamePasskey: () => confirmRenamePasskey(model, true),
+    RenamedPasskey: ({ id, name, seq }) => renamedPasskey(model, ctx, id, name, seq),
+    FailedRenamePasskey: ({ id, seq, failure }) => failedRenamePasskey(model, id, seq, failure),
     ClickedAskRemovePasskey: ({ id }) =>
       canRemovePasskey(model.security, id)
         ? { model: { ...model, security: { ...model.security, removingId: id } } }
@@ -1461,6 +1858,10 @@ const passkeyHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
         outMessage: Intent_.toast(t.t("account.security.passkeyAdded")),
       };
     },
+    // Flow 1.5: a dismissed prompt is not an error; the form stays as the user left it.
+    CancelledAddPasskey: () => ({
+      model: { ...model, security: { ...model.security, addingPasskey: false } },
+    }),
     FailedAddPasskey: ({ failure }) => ({
       model: {
         ...model,
@@ -1845,15 +2246,18 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           title={t.t("account.profile.title")}
           actions={[
             ...pendingBadge(model.pending, ctx.locale),
-            <Button
-              label={sCopy(ctx.locale, "account.profile.save")}
-              variant="primary"
-              busy={model.profile.savingProfile}
-              onClick={send(Message.ClickedSaveProfile())}
+            <AutosaveStatus
+              locale={ctx.locale}
+              state={model.profile.autosave}
+              onRetry={send(Message.ClickedRetryProfileAutosave())}
             />,
           ]}
         />
-        <div data-slot="form-grid" class={ui.formGridAuto}>
+        <div
+          data-slot="form-grid"
+          class={ui.formGridAuto}
+          use={(el) => el.on("focusout", send(Message.BlurredProfileName()))}
+        >
           <TextField
             id="kb-account-name"
             label={t.t("account.profile.name")}
@@ -2077,20 +2481,15 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           title={t.t("account.appearance.title")}
           actions={[
             ...pendingBadge(model.pending, ctx.locale),
-            <Button
-              label={sCopy(ctx.locale, "account.appearance.savePrefs")}
-              variant={"primary"}
-              busy={model.appearance.saving}
-              onClick={send(Message.ClickedSaveAppearance())}
+            <AutosaveStatus
+              locale={ctx.locale}
+              state={model.appearance.autosave}
+              onRetry={send(Message.ClickedRetryAppearanceAutosave())}
+              onReload={send(Message.ClickedReloadAppearanceAutosave())}
             />,
           ]}
         />
         {saveBlockedNote(model.pending, ctx.locale)}
-        <div class="contents">
-          {model.appearance.dirty && (
-            <Banner tone={"info"} text={t.t("account.appearance.unsaved")} />
-          )}
-        </div>
         {viewThemePresets(send, t, activePreset)}
         <TextField
           id={"kb-account-seed"}
@@ -2130,23 +2529,25 @@ const viewPasskeyTable = (
         header: t.t("common.field.name"),
         cell: (row) =>
           model.security.renamingId === row.id ? (
-            <div class={ui.row}>
+            <div
+              class={ui.row}
+              use={(el) =>
+                el
+                  .on("focusout", send(Message.ClickedConfirmRenamePasskey()))
+                  .on("keydown", (event) =>
+                    event.key === "Escape" ? send(Message.ClickedCancelRenamePasskey()) : undefined,
+                  )
+              }
+            >
               <Input
                 value={model.security.renameValue}
                 aria-label={t.t("account.security.passkeyName")}
                 onInput={({ value }) => send(Message.ChangedRenamePasskey({ value }))}
               />
-              <Button
-                label={t.t("common.action.save")}
-                small={true}
-                variant={"primary"}
-                onClick={send(Message.ClickedConfirmRenamePasskey())}
-              />
-              <Button
-                label={t.t("common.action.cancel")}
-                small={true}
-                variant={"ghost"}
-                onClick={send(Message.ClickedCancelRenamePasskey())}
+              <AutosaveStatus
+                locale={t.locale}
+                state={model.security.renameAutosave}
+                onRetry={send(Message.ClickedRetryRenamePasskey())}
               />
             </div>
           ) : (

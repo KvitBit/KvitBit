@@ -15,7 +15,6 @@ import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Banner,
-  Button,
   SearchableSelect,
   Section,
   SegmentedChoice,
@@ -23,6 +22,8 @@ import {
   Text,
   TextField,
 } from "../../ui";
+import { AutosaveStatus } from "../shared/autosave-status";
+import type { UseAutosaveResult } from "../shared/use-autosave";
 
 interface QuietHoursValue {
   readonly enabled: boolean;
@@ -34,11 +35,13 @@ export interface NotificationTimingViewProps {
   readonly timeZone: string;
   readonly quiet: QuietHoursValue;
   readonly quietError: UiText | null;
+  readonly quietAutosave?: UseAutosaveResult | undefined;
   readonly digest: ReadonlyArray<DigestRow>;
   readonly error: UiError | null;
   readonly onTimeZone: (zone: string) => void;
   readonly onQuietEdit: (quiet: QuietHoursValue) => void;
   readonly onQuietCommit: (quiet: QuietHoursValue) => void;
+  readonly onQuietBlur?: (() => void) | undefined;
   readonly onDigest: (topic: AlertTopic, mode: DigestMode) => void;
 }
 
@@ -61,6 +64,7 @@ function QuietHoursSection(props: NotificationTimingViewProps) {
                 label={t("account.notifications.quietHours.start")}
                 value={quiet.start}
                 onChangeText={(start) => props.onQuietEdit({ ...quiet, start })}
+                onBlur={props.onQuietBlur}
               />
             </View>
             <View className="flex-1">
@@ -68,16 +72,15 @@ function QuietHoursSection(props: NotificationTimingViewProps) {
                 label={t("account.notifications.quietHours.end")}
                 value={quiet.end}
                 onChangeText={(end) => props.onQuietEdit({ ...quiet, end })}
+                onBlur={props.onQuietBlur}
               />
             </View>
           </View>
           {props.quietError !== null && <Banner tone="error" text={text(props.quietError)} />}
-          <Button
-            label={t("common.action.save")}
-            kind="tonal"
-            onPress={() => props.onQuietCommit(quiet)}
-          />
         </View>
+      )}
+      {props.quietAutosave !== undefined && (
+        <AutosaveStatus state={props.quietAutosave.state} onRetry={props.quietAutosave.retry} />
       )}
     </Section>
   );

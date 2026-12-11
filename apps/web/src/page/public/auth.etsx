@@ -10,7 +10,7 @@ import { Command, UiSchema } from "@effect/ui";
  * Plain user-facing copy per DESIGN.md (no "PoW" or "Local cryptographic" jargon).
  */
 import { BotScope, OAuthProviderId } from "@kvitbit/api-contract";
-import { InvitationPeek, InvitationToken, WorkspaceSummary } from "@kvitbit/domain";
+import { InvitationPeek, InvitationToken } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -46,6 +46,13 @@ import {
   isBotProofReady,
 } from "./_altcha";
 import { callApi, failureMessage, fieldIssue } from "./_shared.etsx";
+import {
+  deviceUnsyncedBanner,
+  loadDeviceUnsynced,
+  loadSharedDevice,
+  rememberSharedDevice,
+  sharedDeviceBox,
+} from "./_shared-device.etsx";
 
 export const Route = Schema.Union([
   RouteCases.SignUp,
@@ -82,6 +89,10 @@ export const Model = Schema.Struct({
   resetDone: Schema.Boolean,
   resent: Schema.Boolean,
   invitation: InvitationRemote,
+  /** The shared-device box: `null` until the remembered choice loads or the user picks one. */
+  sharedDevice: Schema.NullOr(Schema.Boolean),
+  /** Some account's changes wait in this browser (`LocalStore.deviceUnsynced`). */
+  deviceUnsynced: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
@@ -97,6 +108,10 @@ export const Message = UiSchema.TaggedEnum({
   ChangedPassword: { value: Schema.String },
   ChangedConfirmPassword: { value: Schema.String },
   ToggledTerms: { checked: Schema.Boolean },
+  ToggledSharedDevice: { checked: Schema.Boolean },
+  GotSharedDevice: { sharedDevice: Schema.Boolean },
+  GotDeviceUnsynced: { deviceUnsynced: Schema.Boolean },
+  RememberedSharedDevice: {},
   SelectedSignInMethod: { method: SignInMethod },
   SelectedSignUpMethod: { method: SignUpMethod },
   GotBotProof: {
@@ -109,8 +124,6 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetryInvitation: {},
   GotInvitation: { seq: Remote.Seq, peek: InvitationPeek },
   FailedInvitation: { seq: Remote.Seq, failure: Failure },
-  CompletedInvitationSignUp: { seq: Remote.Seq, workspace: WorkspaceSummary },
-  FailedInvitationSignUp: { seq: Remote.Seq },
   SubmittedSignUp: {},
   SubmittedSignIn: {},
   ClickedPasskeySignIn: {},
@@ -135,6 +148,7 @@ export const Message = UiSchema.TaggedEnum({
   },
   FailedSubmit: { seq: Remote.Seq, failure: Failure },
   FailedPasskeyUnsupported: { seq: Remote.Seq },
+  CancelledPasskeySignIn: { seq: Remote.Seq },
 });
 export type Message = typeof Message.Type;
 
@@ -319,18 +333,6 @@ const PeekInviteCmd = defineApiCommand({
     ),
 });
 
-const AcceptSignedUpInviteCmd = defineApiCommand({
-  message: Message,
-  name: "AuthAcceptSignedUpInvite",
-  args: { token: Schema.String, seq: Remote.Seq },
-  execute: ({ token, seq }) =>
-    callApi(
-      (client) => client.invitations.accept({ params: { token: InvitationToken.make(token) } }),
-      (workspace) => Message.CompletedInvitationSignUp({ seq, workspace }),
-      () => Message.FailedInvitationSignUp({ seq }),
-    ),
-});
-
 const AuthAction = Schema.Literals([
   "sign_up",
   "sign_up_passkey",
@@ -361,31 +363,47 @@ const AuthPostCmd = defineApiCommand({
     path: AuthPath,
     body: Schema.JsonObject,
     altchaHeader: Schema.NullOr(Schema.String),
+    /** The box's state on a sign-in start, or "remembered" for a request that signs in later. */
+    sharedDevice: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Literal("remembered")])),
   },
-  execute: ({ seq, action, path, body, altchaHeader }) =>
-    authFetch(
-      path,
-      { method: "POST", body, altchaHeader: altchaHeader ?? undefined },
-      (json) =>
-        Message.CompletedSubmit({
-          seq,
-          action,
-          sessionEstablished: isAuthenticatedResponse(json),
-        }),
-      (failure) => Message.FailedSubmit({ seq, failure }),
+  execute: ({ seq, action, path, body, altchaHeader, sharedDevice }) =>
+    Effect.flatMap(
+      sharedDevice === "remembered" ? loadSharedDevice : Effect.succeed(sharedDevice === true),
+      (marked) =>
+        authFetch(
+          path,
+          { method: "POST", body, altchaHeader: altchaHeader ?? undefined, sharedDevice: marked },
+          (json) =>
+            Message.CompletedSubmit({
+              seq,
+              action,
+              sessionEstablished: isAuthenticatedResponse(json),
+            }),
+          (failure) => Message.FailedSubmit({ seq, failure }),
+        ),
     ),
 });
 
 const AuthGetCmd = defineApiCommand({
   message: Message,
   name: "AuthGet",
-  args: { seq: Remote.Seq, action: AuthAction, path: AuthPath },
-  execute: ({ seq, action, path }) =>
-    authFetch<ReturnType<typeof Message.CompletedSubmit> | ReturnType<typeof Message.FailedSubmit>>(
-      path,
-      { method: "GET" },
-      () => Message.CompletedSubmit({ seq, action }),
-      (failure) => Message.FailedSubmit({ seq, failure }),
+  args: {
+    seq: Remote.Seq,
+    action: AuthAction,
+    path: AuthPath,
+    /** The request signs the user in: mark it with the device's remembered choice. */
+    signsIn: Schema.Boolean,
+  },
+  execute: ({ seq, action, path, signsIn }) =>
+    Effect.flatMap(signsIn ? loadSharedDevice : Effect.succeed(false), (sharedDevice) =>
+      authFetch<
+        ReturnType<typeof Message.CompletedSubmit> | ReturnType<typeof Message.FailedSubmit>
+      >(
+        path,
+        { method: "GET", sharedDevice },
+        () => Message.CompletedSubmit({ seq, action }),
+        (failure) => Message.FailedSubmit({ seq, failure }),
+      ),
     ),
 });
 
@@ -396,20 +414,47 @@ const restartBotProof = (scope: BotScope, seq: Remote.Seq) => [
   startBotProof(scope, seq),
 ];
 
-const runPasskeyAuth = (seq: Remote.Seq) =>
+const runPasskeyAuth = (seq: Remote.Seq, sharedDevice: boolean) =>
   apiCommand(
     Message,
     "AuthPasskey",
-    performPasskeyAuthentication.pipe(
+    performPasskeyAuthentication(sharedDevice).pipe(
       Effect.map((out) =>
         !out.supported
           ? Message.FailedPasskeyUnsupported({ seq })
           : Message.CompletedSubmit({ seq, action: "sign_in_passkey" }),
       ),
+      Effect.catchTag("PasskeyCancelled", () =>
+        Effect.succeed(Message.CancelledPasskeySignIn({ seq })),
+      ),
       Effect.catch((e) =>
         Effect.succeed(Message.FailedSubmit({ seq, failure: failureFromUnknown(e) })),
       ),
     ),
+  );
+
+const isSharedDevice = (model: Model): boolean => model.sharedDevice === true;
+
+/** A sign-in start waits for the remembered choice, so it never goes out unmarked by mistake. */
+const startHeld = (model: Model): boolean => model.submitting || model.sharedDevice === null;
+
+const loadSharedDeviceCmd = apiCommand(
+  Message,
+  "Auth.SharedDevice",
+  Effect.map(loadSharedDevice, (sharedDevice) => Message.GotSharedDevice({ sharedDevice })),
+);
+
+const loadDeviceUnsyncedCmd = apiCommand(
+  Message,
+  "Auth.DeviceUnsynced",
+  Effect.map(loadDeviceUnsynced, (deviceUnsynced) => Message.GotDeviceUnsynced({ deviceUnsynced })),
+);
+
+const rememberSharedDeviceCmd = (checked: boolean) =>
+  apiCommand(
+    Message,
+    "Auth.RememberSharedDevice",
+    Effect.as(rememberSharedDevice(checked), Message.RememberedSharedDevice()),
   );
 
 const invitationPath = (model: Model) =>
@@ -441,6 +486,8 @@ const initialModel = (route: Route): Model => ({
   resetDone: false,
   resent: false,
   invitation: Remote.idle,
+  sharedDevice: null,
+  deviceUnsynced: false,
 });
 
 const initAuthLink = (
@@ -459,7 +506,14 @@ const initAuthLink = (
       : `/magic-link/verify?token=${encodeURIComponent(route.token)}`;
   return {
     model: { ...model, submitSeq: 1 },
-    commands: [AuthGetCmd({ seq: 1, action: "verify_link", path: verifyPath })],
+    commands: [
+      AuthGetCmd({
+        seq: 1,
+        action: "verify_link",
+        path: verifyPath,
+        signsIn: route.kind === "magic",
+      }),
+    ],
   };
 };
 
@@ -477,6 +531,7 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
   }
   if (route._tag === "SignIn" || route._tag === "SignUp") {
     commands.push(apiCommand(Message, "Auth.OAuthConfig", loadOAuthSignIn(Message.GotOAuthConfig)));
+    commands.push(loadSharedDeviceCmd, loadDeviceUnsyncedCmd);
   }
   return {
     model: {
@@ -500,7 +555,7 @@ const submitOAuth = (
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
   const { route } = model;
-  if (!Arr.contains(model.oauthProviders, provider) || model.submitting) return { model };
+  if (!Arr.contains(model.oauthProviders, provider) || startHeld(model)) return { model };
   if (route._tag !== "SignUp" && route._tag !== "SignIn") return { model };
   if (route._tag === "SignUp" && !model.acceptedTerms) {
     return { model: { ...model, localError: local(ctx.locale, "termsRequired") } };
@@ -520,6 +575,7 @@ const submitOAuth = (
           callbackURL: callback ?? "/",
           errorPath: href(route),
           invitationToken: invitation,
+          sharedDevice: isSharedDevice(model),
         }).pipe(Effect.map((redirected) => Message.StartedOAuth({ provider, redirected }))),
       ),
     ],
@@ -569,6 +625,15 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     ToggledTerms: ({ checked }) => ({
       model: { ...model, acceptedTerms: checked, localError: null },
     }),
+    ToggledSharedDevice: ({ checked }) => ({
+      model: { ...model, sharedDevice: checked },
+      commands: [rememberSharedDeviceCmd(checked)],
+    }),
+    GotSharedDevice: ({ sharedDevice }) => ({
+      model: { ...model, sharedDevice: model.sharedDevice ?? sharedDevice },
+    }),
+    GotDeviceUnsynced: ({ deviceUnsynced }) => ({ model: { ...model, deviceUnsynced } }),
+    RememberedSharedDevice: () => ({ model }),
     SelectedSignUpMethod: (event) => selectSignUpMethod(model, event),
     SelectedSignInMethod: (event) => selectSignInMethod(model, event),
     GotBotProof: (event) => applyBotProof(model, event),
@@ -600,9 +665,10 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     SubmittedResetRequest: () => submitResetRequest(model, ctx),
     SubmittedResetConfirm: () => submitResetConfirm(model, ctx),
     CompletedSubmit: (event) => completeAuthSubmission(model, ctx, event),
-    CompletedInvitationSignUp: (event) => completeInvitationSignUp(model, event),
-    FailedInvitationSignUp: (event) => failInvitationSignUp(model, event),
     FailedSubmit: (event) => failAuthSubmission(model, event),
+    // Flow 1.5: a dismissed prompt returns to the form with no error banner,
+    // and restarts bot proof so password and magic-link submit stay usable.
+    CancelledPasskeySignIn: ({ seq }) => cancelPasskeySignIn(model, seq),
     FailedPasskeyUnsupported: ({ seq }) =>
       seq !== model.submitSeq
         ? { model }
@@ -614,6 +680,19 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
             },
           },
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+const cancelPasskeySignIn = (model: Model, seq: Remote.Seq): PageReturn<Model, Message> => {
+  if (seq !== model.submitSeq) return { model };
+  const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
+  if (scope === null || isBotProofReady(model.botProof)) {
+    return { model: { ...model, submitting: false } };
+  }
+  const botSeq = model.botSeq + 1;
+  return {
+    model: { ...model, submitting: false, botSeq, botProof: { _tag: "Solving", seq: botSeq } },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
 
 const selectSignUpMethod = (
   model: Model,
@@ -677,7 +756,7 @@ const selectSignInMethod = (
 };
 
 const submitSignUp = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
-  if (model.submitting || model.route._tag !== "SignUp") return { model };
+  if (startHeld(model) || model.route._tag !== "SignUp") return { model };
   const route = model.route;
   const invite = invitationPath(model);
   const peek = Remote.dataOf(model.invitation);
@@ -731,13 +810,14 @@ const submitSignUp = (model: Model, ctx: PageContext): PageReturn<Model, Message
             }
           : signUpBody,
         altchaHeader: botProofHeader(model.botProof) ?? null,
+        sharedDevice: isSharedDevice(model),
       }),
     ],
   };
 };
 
 const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
-  if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod === "passkey") {
+  if (startHeld(model) || model.route._tag !== "SignIn" || model.signInMethod === "passkey") {
     return { model };
   }
   const email = Str.trim(model.email);
@@ -767,6 +847,7 @@ const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message
             callbackURL: safeReturnTo(model.route.returnTo) ?? magicSignInCallback,
           },
           altchaHeader: botProofHeader(model.botProof) ?? null,
+          sharedDevice: isSharedDevice(model),
         }),
       ],
     };
@@ -786,6 +867,7 @@ const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message
         path: "/sign-in/email",
         body: { email, password: model.password },
         altchaHeader: botProofHeader(model.botProof) ?? null,
+        sharedDevice: isSharedDevice(model),
       }),
     ],
   };
@@ -845,6 +927,8 @@ const submitResetConfirm = (model: Model, ctx: PageContext): PageReturn<Model, M
         path: "/reset-password",
         body: { token: route.token ?? "", newPassword: model.password },
         altchaHeader: null,
+        // The server signs a verified user in after the reset.
+        sharedDevice: "remembered",
       }),
     ],
   };
@@ -899,7 +983,7 @@ const retryInvitation = (model: Model): PageReturn<Model, Message> => {
 };
 
 const submitPasskeySignIn = (model: Model): PageReturn<Model, Message> => {
-  if (model.submitting || model.route._tag !== "SignIn") {
+  if (startHeld(model) || model.route._tag !== "SignIn") {
     return { model };
   }
   const seq = model.submitSeq + 1;
@@ -914,7 +998,7 @@ const submitPasskeySignIn = (model: Model): PageReturn<Model, Message> => {
       localError: null,
       submitFailure: null,
     },
-    commands: [stopBotProof(), runPasskeyAuth(seq)],
+    commands: [stopBotProof(), runPasskeyAuth(seq, isSharedDevice(model))],
   };
 };
 
@@ -939,9 +1023,15 @@ const completeAuthSubmission = (
     case "sign_up": {
       if (sessionEstablished === true) {
         if (model.route._tag === "SignUp" && model.route.invitation !== undefined) {
+          // The invitation page accepts once the shell has activated the new session; the local
+          // store refuses writes before that.
           return {
-            model: { ...model, password: "" },
-            commands: [AcceptSignedUpInviteCmd({ token: model.route.invitation, seq })],
+            model: { ...model, submitting: false, password: "" },
+            outMessage: Intent_.reloadSession({
+              _tag: "Path",
+              path: href({ _tag: "Invitation", token: model.route.invitation, accept: "1" }),
+              replace: true,
+            }),
           };
         }
         return {
@@ -1003,34 +1093,6 @@ const completeAuthSubmission = (
           }
         : { model: { ...model, submitting: false, resetDone: true } };
   }
-};
-
-const completeInvitationSignUp = (
-  model: Model,
-  { seq, workspace }: Extract<Message, { readonly _tag: "CompletedInvitationSignUp" }>,
-): PageReturn<Model, Message> =>
-  seq !== model.submitSeq
-    ? { model }
-    : {
-        model: { ...model, submitting: false },
-        outMessage: Intent_.reloadSession({
-          _tag: "Path",
-          path: href({ _tag: "Dashboard", ws: workspace.slug }),
-          replace: true,
-        }),
-      };
-
-const failInvitationSignUp = (
-  model: Model,
-  { seq }: Extract<Message, { readonly _tag: "FailedInvitationSignUp" }>,
-): PageReturn<Model, Message> => {
-  const invite = invitationPath(model);
-  return seq !== model.submitSeq || invite === undefined
-    ? { model }
-    : {
-        model: { ...model, submitting: false },
-        outMessage: Intent_.reloadSession({ _tag: "Path", path: invite, replace: true }),
-      };
 };
 
 const failAuthSubmission = (
@@ -1226,6 +1288,15 @@ function partitionProviders(providers: Model["oauthProviders"]) {
   return { primary, rest: Arr.filter(providers, (provider) => provider !== primary) };
 }
 
+const sharedDeviceField = (model: Model, ctx: PageContext, send: Send<Message>, id: string) =>
+  sharedDeviceBox({
+    id,
+    locale: ctx.locale,
+    checked: isSharedDevice(model),
+    disabled: startHeld(model),
+    onToggle: (checked) => send(Message.ToggledSharedDevice({ checked })),
+  });
+
 const signUpForm = (
   model: Model,
   ctx: PageContext,
@@ -1239,6 +1310,7 @@ const signUpForm = (
   const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
   return (
     <div class={authFormClass} data-slot="auth-form">
+      {deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale })}
       {invited !== undefined && <Banner text={t.t("auth.signUp.invitationNote")} tone="info" />}
       {model.invitation._tag === "Failed" && [
         <Banner text={local(ctx.locale, "invitationUnavailable")} tone="error" />,
@@ -1288,13 +1360,14 @@ const signUpForm = (
         checked={model.acceptedTerms}
         onToggle={(checked) => send(Message.ToggledTerms({ checked }))}
       />
+      {sharedDeviceField(model, ctx, send, "auth-signup-shared-device")}
       <Button
         label={t.t("auth.signUp.submit")}
         onClick={send(Message.SubmittedSignUp())}
         variant="primary"
         busy={model.submitting}
         disabled={
-          model.submitting || !isBotProofReady(model.botProof) || (emailLocked && !inviteReady)
+          startHeld(model) || !isBotProofReady(model.botProof) || (emailLocked && !inviteReady)
         }
         testId="auth-signup-submit"
       />
@@ -1342,7 +1415,7 @@ const signInMethods = (
     label: t.t("auth.signIn.methodPasskey"),
     size,
     icon: <Icon name="key" size={16} />,
-    disabled: model.submitting,
+    disabled: startHeld(model),
     onClick: send(Message.ClickedPasskeySignIn()),
     testId: "auth-method-passkey",
   });
@@ -1384,7 +1457,7 @@ const oauthMethodItem = (
   label: oauthCopy({ locale: ctx.locale, provider, key: "continue" }),
   size,
   icon: <OAuthProviderIcon provider={provider} />,
-  disabled: model.submitting,
+  disabled: startHeld(model),
   onClick: send(Message.ClickedOAuth({ provider })),
   testId: `auth-method-${provider}`,
 });
@@ -1405,6 +1478,7 @@ const signInForm = (
   errorText: string | null,
 ) => (
   <div class={authFormClass} data-slot="auth-form">
+    {deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale })}
     {errorText !== null && <Banner text={errorText} tone="error" />}
     {model.signInMethod === "passkey" ? (
       <p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>
@@ -1442,6 +1516,7 @@ const signInForm = (
         )}
       </>
     )}
+    {sharedDeviceField(model, ctx, send, "auth-signin-shared-device")}
     {model.signInMethod === "passkey" ? (
       <Button
         label={t.t("auth.signIn.withPasskey")}
@@ -1449,7 +1524,7 @@ const signInForm = (
         variant="primary"
         icon={<Icon name="key" size={16} />}
         busy={model.submitting}
-        disabled={model.submitting}
+        disabled={startHeld(model)}
         testId="auth-passkey-btn"
       />
     ) : (
@@ -1462,7 +1537,7 @@ const signInForm = (
         onClick={send(Message.SubmittedSignIn())}
         variant="primary"
         busy={model.submitting}
-        disabled={model.submitting || !isBotProofReady(model.botProof)}
+        disabled={startHeld(model) || !isBotProofReady(model.botProof)}
         testId="auth-signin-submit"
       />
     )}

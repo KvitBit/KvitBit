@@ -1,6 +1,6 @@
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import type * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback } from "react";
@@ -14,7 +14,7 @@ export function TemplatesProbe(props: {
   const api = useApi();
   const list = useRemote(
     useCallback(
-      (c: KvitbitApiClient) => c.templates.list({ params: { workspaceId: props.workspaceId } }),
+      (c: OnlineClient) => c.templates.list({ params: { workspaceId: props.workspaceId } }),
       [props.workspaceId],
     ),
   );

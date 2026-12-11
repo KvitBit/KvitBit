@@ -293,3 +293,79 @@ test("only the owner switches the contact source; a failure keeps the current so
     wire.mockRestore();
   }
 });
+
+test("existing address book edit uses Autosave without locking inputs and surfaces ValidationError", async () => {
+  const ctx = context("owner");
+  const targetBook = { ...book, id: "book-auto", revision: 1 };
+  const loaded = update(
+    update(init(route, ctx).model, Message.GotAddressBooks({ seq: 1, data: [targetBook] }), ctx)
+      .model,
+    Message.GotContactsBackend({ seq: 1, data: { backend: "builtin" } }),
+    ctx,
+  ).model;
+
+  const opened = update(loaded, Message.OpenAddressBook({ bookId: targetBook.id }), ctx).model;
+  const ready = update(
+    opened,
+    Message.GotAddressBook({
+      seq: Remote.seqOf(opened.addressBookEditor.detail),
+      book: targetBook,
+    }),
+    ctx,
+  ).model;
+
+  // Invalid draft surfaces ValidationError via AutosaveStatus
+  const cleared = update(
+    ready,
+    Message.ChangeAddressBookField({ field: "name", value: "   " }),
+    ctx,
+  ).model;
+  const invalidFlush = update(cleared, Message.SaveAddressBook(), ctx);
+  expect(invalidFlush.model.addressBookEditor.autosave.status._tag).toBe("ValidationError");
+  expect(invalidFlush.commands ?? []).toEqual([]);
+  expect((await renderSettings(invalidFlush.model, ctx)).html).toContain(
+    'data-testid="autosave-status"',
+  );
+
+  // Valid edit + flush starts write without setting busy=true, allowing trailing edits, Remove, and Close
+  const edited = update(
+    ready,
+    Message.ChangeAddressBookField({ field: "name", value: "Renamed" }),
+    ctx,
+  ).model;
+  const saving = update(edited, Message.SaveAddressBook(), ctx);
+  expect(saving.model.addressBookEditor.autosave.status._tag).toBe("Saving");
+  expect(saving.model.addressBookEditor.busy).toBe(false);
+  expect(saving.commands).toHaveLength(1);
+
+  // Trailing edit while in-flight is accepted
+  const trailing = update(
+    saving.model,
+    Message.ChangeAddressBookField({ field: "name", value: "Renamed twice" }),
+    ctx,
+  ).model;
+  expect(trailing.addressBookEditor.draft.name).toBe("Renamed twice");
+
+  // ConfirmRemove and Close are not blocked while autosave is in-flight
+  const confirming = update(
+    saving.model,
+    Message.ConfirmRemoveAddressBook({ confirming: true }),
+    ctx,
+  ).model;
+  expect(confirming.addressBookEditor.confirming).toBe(true);
+
+  const closed = update(saving.model, Message.CloseAddressBook(), ctx).model;
+  expect(closed.addressBookEditor.open).toBe(false);
+
+  // Stale SavedAddressBook after close updates list in place without duplicating rows
+  const afterCloseReply = update(
+    closed,
+    Message.SavedAddressBook({
+      book: { ...targetBook, name: "Renamed", revision: 2 },
+      seq: 1,
+    }),
+    ctx,
+  ).model;
+  expect(Remote.dataOf(afterCloseReply.addressBooks)).toHaveLength(1);
+  expect(Remote.dataOf(afterCloseReply.addressBooks)?.[0]?.name).toBe("Renamed");
+});

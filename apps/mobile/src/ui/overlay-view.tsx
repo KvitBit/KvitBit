@@ -6,9 +6,10 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { forkMobileEffect, runMobileEffect } from "../runtime/request-intent";
 import { useTheme } from "../theme/theme-provider";
+import { BackdropModal } from "./backdrop-modal";
 import { Button } from "./button";
 import {
   type ConfirmRequest,
@@ -19,7 +20,7 @@ import {
   ReportObstructionContext,
   useBottomOverlayPlacement,
 } from "./overlay-context";
-import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "./safe-area";
+import { insetPadding, useWindowInsets } from "./safe-area";
 import { Text } from "./text";
 
 interface ToastState {
@@ -141,41 +142,31 @@ function ConfirmDialog(props: {
   const insets = useWindowInsets();
   const { dialog, onClose } = props;
   return (
-    <Modal
-      {...FULL_WINDOW_MODAL}
-      transparent
+    <BackdropModal
       visible={dialog !== null}
-      animationType="fade"
-      onRequestClose={() => onClose(false)}
+      onClose={() => onClose(false)}
+      backdropStyle={insetPadding({ insets, base: 24 })}
     >
       <View
-        className="flex-1 items-center justify-center"
-        style={{
-          ...insetPadding({ insets, base: 24 }),
-          backgroundColor: `${theme.colors.scrim}66`,
-        }}
+        accessibilityRole="alert"
+        className="w-full max-w-xl gap-4 bg-surface-container-high p-6"
+        style={{ borderRadius: theme.shape.panel + 12 }}
       >
-        <View
-          accessibilityRole="alert"
-          className="w-full max-w-xl gap-4 bg-surface-container-high p-6"
-          style={{ borderRadius: theme.shape.panel + 12 }}
-        >
-          <Text variant="headlineSmall">{dialog?.title ?? ""}</Text>
-          {dialog?.body !== undefined && (
-            <Text variant="bodyMedium" color="onSurfaceVariant">
-              {dialog.body}
-            </Text>
-          )}
-          <View className="flex-row justify-end gap-2">
-            <Button kind="text" label={dialog?.cancelLabel ?? ""} onPress={() => onClose(false)} />
-            <Button
-              kind={dialog?.destructive === true ? "danger" : "filled"}
-              label={dialog?.confirmLabel ?? ""}
-              onPress={() => onClose(true)}
-            />
-          </View>
+        <Text variant="headlineSmall">{dialog?.title ?? ""}</Text>
+        {dialog?.body !== undefined && (
+          <Text variant="bodyMedium" color="onSurfaceVariant">
+            {dialog.body}
+          </Text>
+        )}
+        <View className="flex-row justify-end gap-2">
+          <Button kind="text" label={dialog?.cancelLabel ?? ""} onPress={() => onClose(false)} />
+          <Button
+            kind={dialog?.destructive === true ? "danger" : "filled"}
+            label={dialog?.confirmLabel ?? ""}
+            onPress={() => onClose(true)}
+          />
         </View>
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }

@@ -1,6 +1,6 @@
 import type { MemberView, UserId } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,6 +14,7 @@ import {
   Banner,
   Button,
   Card,
+  FormSectionSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -22,11 +23,13 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { DeleteAccountSection } from "../account/account-danger";
+import { DataExportCard } from "../reports/data-export";
 import { forkFeatureEffect } from "../ui-effect";
 import { canCloseWorkspace, canTransferOwnership } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
-/** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership & close workspace (owner only). */
+/** Settings -> Danger zone (flows 2.8, 2.9): transfer ownership, close workspace (owner only), and delete account. */
 export function DangerZoneSection() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
   const api = useApi();
@@ -49,6 +52,7 @@ export function DangerZoneSection() {
   if (!(canTransfer || canClose)) {
     return (
       <View className="gap-4">
+        <DataExportCard key={workspace.id} workspaceId={workspace.id} />
         <Banner
           text={local({
             cs: "Tuto sekci může spravovat pouze vlastník workspace.",
@@ -60,6 +64,7 @@ export function DangerZoneSection() {
           })}
           tone="info"
         />
+        <DeleteAccountSection />
       </View>
     );
   }
@@ -99,8 +104,14 @@ export function DangerZoneSection() {
     <View className="gap-4">
       {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
+      <DataExportCard key={workspace.id} workspaceId={workspace.id} />
+
       <Section title={t("settings.dangerZone.transfer")}>
-        <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>
+        <RemoteView
+          state={membersRemote.state}
+          onRetry={membersRemote.reload}
+          loading={<FormSectionSkeleton fields={2} label={t("common.state.loading")} />}
+        >
           {(members) => (
             <TransferOwnershipCard
               members={members}
@@ -120,6 +131,8 @@ export function DangerZoneSection() {
         onChangeConfirmName={setConfirmName}
         onClose={() => forkFeatureEffect(handleClose())}
       />
+
+      <DeleteAccountSection />
     </View>
   );
 }
@@ -178,8 +191,7 @@ function useOwnershipTransfer(
     useMemo(
       () =>
         canTransfer
-          ? (client: KvitbitApiClient) =>
-              client.team.listMembers({ params: inWorkspace(workspace.id) })
+          ? (client: OnlineClient) => client.team.listMembers({ params: inWorkspace(workspace.id) })
           : null,
       [workspace.id, canTransfer],
     ),

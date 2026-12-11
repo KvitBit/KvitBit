@@ -1,7 +1,7 @@
 import type { AccessMode, ApiKeyCreate, ApiKeyCreated, ApiKeyView } from "@kvitbit/api-contract";
 import { IsoDate } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   type AreaLevel,
   presetAvailable,
@@ -25,6 +25,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -112,7 +113,7 @@ function useApiKeysContext() {
     useMemo(
       () =>
         editable
-          ? (client: KvitbitApiClient) =>
+          ? (client: OnlineClient) =>
               client.apiKeys.listApiKeys({ params: inWorkspace(workspace.id) })
           : null,
       [workspace.id, editable],
@@ -444,7 +445,11 @@ function ApiKeyList({
   readonly onRevoke: (key: ApiKeyView) => void;
 }) {
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+    >
       {(keys) =>
         keys.length === 0 ? (
           <EmptyState
@@ -468,40 +473,60 @@ function ApiKeyList({
             }
           >
             {Arr.map(keys, (key) => (
-              <Card key={key.id}>
-                <View className="flex-row items-center gap-2">
-                  <View className="flex-1">
-                    <Text variant="titleSmall">{key.name}</Text>
-                    <Text variant="meta" color="onSurfaceVariant" numeric>
-                      {key.prefix}… · {key.createdBy.name}
-                    </Text>
-                  </View>
-                  <Badge label={t(`enum.accessMode.${key.access}`)} tone="info" />
-                </View>
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("common.field.created")}: {Str.slice(0, 10)(key.createdAt)} ·{" "}
-                  {t("common.field.lastUsed")}:{" "}
-                  {key.lastUsedAt === null
-                    ? t("common.time.never")
-                    : Str.slice(0, 10)(key.lastUsedAt)}
-                  {key.expiresAt === null
-                    ? ""
-                    : ` · ${t("common.field.expires")}: ${Str.slice(0, 10)(key.expiresAt)}`}
-                </Text>
-                <View className="flex-row flex-wrap items-center gap-2">
-                  <Button
-                    kind="text"
-                    icon={Trash2}
-                    label={t("common.action.revoke")}
-                    busy={revokingId === key.id}
-                    onPress={() => onRevoke(key)}
-                  />
-                </View>
-              </Card>
+              <ApiKeyCard
+                key={key.id}
+                apiKey={key}
+                revoking={revokingId === key.id}
+                t={t}
+                onRevoke={onRevoke}
+              />
             ))}
           </Section>
         )
       }
     </RemoteView>
+  );
+}
+
+function ApiKeyCard({
+  apiKey,
+  revoking,
+  t,
+  onRevoke,
+}: {
+  readonly apiKey: ApiKeyView;
+  readonly revoking: boolean;
+  readonly t: I18n["t"];
+  readonly onRevoke: (key: ApiKeyView) => void;
+}) {
+  return (
+    <Card>
+      <View className="flex-row items-center gap-2">
+        <View className="flex-1">
+          <Text variant="titleSmall">{apiKey.name}</Text>
+          <Text variant="meta" color="onSurfaceVariant" numeric>
+            {apiKey.prefix}… · {apiKey.createdBy.name}
+          </Text>
+        </View>
+        <Badge label={t(`enum.accessMode.${apiKey.access}`)} tone="info" />
+      </View>
+      <Text variant="meta" color="onSurfaceVariant">
+        {t("common.field.created")}: {Str.slice(0, 10)(apiKey.createdAt)} ·{" "}
+        {t("common.field.lastUsed")}:{" "}
+        {apiKey.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(apiKey.lastUsedAt)}
+        {apiKey.expiresAt === null
+          ? ""
+          : ` · ${t("common.field.expires")}: ${Str.slice(0, 10)(apiKey.expiresAt)}`}
+      </Text>
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Button
+          kind="text"
+          icon={Trash2}
+          label={t("common.action.revoke")}
+          busy={revoking}
+          onPress={() => onRevoke(apiKey)}
+        />
+      </View>
+    </Card>
   );
 }

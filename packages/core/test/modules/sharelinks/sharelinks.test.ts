@@ -703,3 +703,26 @@ describe("views", () => {
     expect(results[3].pipe(withoutStackTrace)).toEqual(Exit.fail(expect.any(NotFound)));
   });
 });
+
+describe("ShareLinks mutation gaps", () => {
+  test("pdf on a revoked share link fails with typed NotFound", async () => {
+    const err = ok(
+      await run(
+        Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const { doc, token } = yield* shared;
+          yield* (yield* PublicShareLinks).revoke(testCaller, doc.id);
+          return yield* Effect.flip(
+            visit(
+              token,
+              Effect.flatMap(PublicShareLinks, (s) =>
+                Effect.flatMap(TestCaller, (caller) => s.pdf(caller)),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+    expect(err).toBeInstanceOf(NotFound);
+  });
+});

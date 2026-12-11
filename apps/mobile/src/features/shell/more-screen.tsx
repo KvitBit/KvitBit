@@ -1,38 +1,25 @@
-import type { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import {
-  AlertTriangle,
   BarChart3,
-  Bell,
-  BellRing,
   Building2,
   Check,
-  FileInput,
+  ChevronRight,
   FileSpreadsheet,
   FileText,
-  Hash,
-  Info,
-  Key,
-  Landmark,
   LogOut,
-  Palette,
-  Plug,
   Plus,
-  ReceiptText,
-  Shield,
   Tag,
-  User,
   Users,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate, openWorkspaceAccount } from "../../navigation/routes";
+import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
+import { useTheme } from "../../theme/theme-provider";
 import {
   Badge,
-  Banner,
   Button,
   Card,
   type IconComponent,
@@ -40,41 +27,26 @@ import {
   LocaleSelect,
   Screen,
   Section,
+  SplitRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { AccountMenuCard } from "../account/account-menu";
 import { useConfirmSignOut } from "../auth/confirm-sign-out";
 import { NotificationBell } from "../notifications/notification-bell";
 import { usePushEnrollment } from "../notifications/push-enrollment-context";
 import { canEditWorkspaceSettings } from "../settings/permissions";
+import { SettingsMenuGroups } from "../settings/settings-menu";
 import { forkFeatureEffect } from "../ui-effect";
-import { filterWorkspaces, hiddenTabItems, roleLabelKey, SETTINGS_NAV_ITEMS } from "./more-model";
+import { filterWorkspaces, hiddenTabItems, type MoreNavItem, roleLabelKey } from "./more-model";
 
 const HIDDEN_TAB_ICON: Readonly<Record<string, IconComponent>> = {
   contacts: Users,
   templates: FileSpreadsheet,
   priceList: Tag,
   reports: BarChart3,
-};
-
-const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
-  issuingEntity: Building2,
-  taxRegime: ReceiptText,
-  taxProfile: ReceiptText,
-  bankAccounts: Landmark,
-  branding: Palette,
-  numbering: Hash,
-  documentDefaults: FileText,
-  reminders: Bell,
-  team: Users,
-  addressBooks: Users,
-  apiKeys: Key,
-  notifications: BellRing,
-  connectedApps: Plug,
-  importData: FileInput,
-  dangerZone: AlertTriangle,
-  about: Info,
 };
 
 function WorkspaceSwitcher() {
@@ -169,14 +141,76 @@ function renderWorkspaceOptions(
   });
 }
 
-function MoreSettings() {
+function HiddenTabsGrid({ items }: { readonly items: ReadonlyArray<MoreNavItem> }) {
+  const { t, local } = useI18n();
+  const theme = useTheme();
+  const rows = Arr.chunksOf(items, 2);
+
+  return (
+    <Section
+      title={local({
+        cs: "Agenda",
+        en: "Workspace",
+        pl: "Przestrzeń robocza",
+        sk: "Pracovný priestor",
+        uk: "Робочий простір",
+        vi: "Không gian làm việc",
+      })}
+    >
+      <View className="gap-2">
+        {Arr.map(rows, (pair) => (
+          <View
+            key={Arr.join(
+              Arr.map(pair, (item) => item.id),
+              "-",
+            )}
+            className="flex-row gap-2"
+          >
+            {Arr.map(pair, (item) => {
+              const Icon = HIDDEN_TAB_ICON[item.id] ?? FileText;
+              const label = t(item.labelKey);
+              return (
+                <Pressable
+                  key={item.id}
+                  testID={`more-nav-${item.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  onPress={() => navigate(item.route)}
+                  className="min-h-14 flex-1 flex-row items-center gap-2.5 rounded-panel border border-outline-variant bg-surface-container px-3.5 py-3 active:opacity-85"
+                >
+                  <Icon size={18} color={theme.colors.onSurfaceVariant} />
+                  <Text variant="row" numberOfLines={2} className="flex-1">
+                    {label}
+                  </Text>
+                  <ChevronRight size={16} color={theme.colors.onSurfaceVariant} />
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </Section>
+  );
+}
+
+function AccountSettingsGroupCard() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+
+  return (
+    <View testID="more-settings-group-account" className="gap-1.5">
+      <Text variant="labelMedium" color="onSurfaceVariant" className="mx-1">
+        {t("account.title")}
+      </Text>
+      <AccountMenuCard ws={workspace.slug} testIdPrefix="more-account" />
+    </View>
+  );
+}
+
+function MoreSettings({ includeAccount }: { readonly includeAccount: boolean }) {
   const { workspace } = useWorkspace();
   const { t } = useI18n();
   const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const settings = Arr.filter(
-    SETTINGS_NAV_ITEMS,
-    (item) => item.section !== "importData" || isAdminOrOwner,
-  );
 
   return (
     <Section
@@ -185,18 +219,26 @@ function MoreSettings() {
         isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
       }
     >
-      <Card density="list">
-        {Arr.map(settings, (item) => (
-          <ListRow
-            key={item.section}
-            testID={`more-settings-${item.section}`}
-            leading={SETTINGS_ICON[item.section]}
-            title={t(item.labelKey)}
-            onPress={() =>
-              navigate({ _tag: "Settings", ws: workspace.slug, section: item.section })
-            }
-          />
-        ))}
+      <View className="gap-4">
+        {includeAccount && <AccountSettingsGroupCard />}
+        <SettingsMenuGroups testIdPrefix="more-settings" />
+      </View>
+    </Section>
+  );
+}
+
+function LanguageSection() {
+  const { t, locale, setLocale } = useI18n();
+  return (
+    <Section title={t("account.profile.language")}>
+      <Card>
+        <LocaleSelect
+          label={t("account.profile.language")}
+          value={locale}
+          onChange={setLocale}
+          testID="more-language"
+          hideLabel
+        />
       </Card>
     </Section>
   );
@@ -207,7 +249,8 @@ export function MoreScreen() {
   const { workspace, reload } = useWorkspace();
   const session = useSession();
   const pushEnrollment = usePushEnrollment();
-  const { t, locale, setLocale, local } = useI18n();
+  const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const confirmSignOut = useConfirmSignOut();
 
   const [signingOut, setSigningOut] = useState(false);
@@ -232,87 +275,45 @@ export function MoreScreen() {
       }),
     );
 
+  const signOutButton = (
+    <Button
+      testID="more-sign-out"
+      kind="danger"
+      icon={LogOut}
+      label={t("common.action.signOut")}
+      busy={signingOut}
+      onPress={() => {
+        handleSignOut();
+      }}
+    />
+  );
+
   return (
     <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
-      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
-
-      <WorkspaceSwitcher />
-
-      <Section
-        title={local({
-          cs: "Agenda",
-          en: "Workspace",
-          pl: "Przestrzeń robocza",
-          sk: "Pracovný priestor",
-          uk: "Робочий простір",
-          vi: "Không gian làm việc",
-        })}
-      >
-        <Card density="list">
-          {Arr.map(hiddenTabs, (item) => (
-            <ListRow
-              key={item.id}
-              testID={`more-nav-${item.id}`}
-              leading={HIDDEN_TAB_ICON[item.id] ?? FileText}
-              title={t(item.labelKey)}
-              onPress={() => navigate(item.route)}
-            />
-          ))}
-        </Card>
-      </Section>
-
-      <MoreSettings />
-
-      <Section title={t("account.title")}>
-        <Card density="list">
-          <ListRow
-            testID="more-account-profile"
-            leading={User}
-            title={t("account.profile.title")}
-            {...(session.state.status === "signed-in"
-              ? { subtitle: session.state.user.email }
-              : {})}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "profile" })}
-          />
-          <ListRow
-            testID="more-account-appearance"
-            leading={Palette}
-            title={t("account.appearance.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "appearance" })}
-          />
-          <ListRow
-            testID="more-account-security"
-            leading={Shield}
-            title={t("account.security.title")}
-            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "security" })}
-          />
-        </Card>
-      </Section>
-
-      <Section title={t("account.profile.language")}>
-        <Card>
-          <LocaleSelect
-            label={t("account.profile.language")}
-            value={locale}
-            onChange={setLocale}
-            testID="more-language"
-            hideLabel
-          />
-        </Card>
-      </Section>
-
-      <View className="pt-1">
-        <Button
-          testID="more-sign-out"
-          kind="danger"
-          icon={LogOut}
-          label={t("common.action.signOut")}
-          busy={signingOut}
-          onPress={() => {
-            handleSignOut();
-          }}
+      {isWide ? (
+        <SplitRow
+          left={<WorkspaceSwitcher />}
+          right={<LanguageSection />}
+          leftSpan={5}
+          rightSpan={3}
         />
-      </View>
+      ) : (
+        <>
+          <WorkspaceSwitcher />
+          <HiddenTabsGrid items={hiddenTabs} />
+        </>
+      )}
+
+      <MoreSettings includeAccount={!isWide} />
+
+      {isWide ? (
+        <View className="items-end pt-1">{signOutButton}</View>
+      ) : (
+        <>
+          <LanguageSection />
+          <View className="pt-1">{signOutButton}</View>
+        </>
+      )}
     </Screen>
   );
 }

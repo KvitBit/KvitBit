@@ -8,6 +8,7 @@ import {
 import { idempotencyHeaders, ifMatchHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
@@ -15,7 +16,8 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -25,6 +27,7 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
 import type { ReceiptPicker } from "./capture-picker";
 import {
@@ -235,6 +238,19 @@ describe("expenses model", () => {
   });
 });
 
+function screenWithBack(
+  props: Parameters<typeof uiShim.Screen>[0] & { readonly back?: boolean | (() => void) },
+) {
+  return (
+    <div>
+      {Predicate.isFunction(props.back) && (
+        <button type="button" aria-label="Back" onClick={props.back} />
+      )}
+      {uiShim.Screen(props)}
+    </div>
+  );
+}
+
 describe("expenses screens and API/transfer integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
@@ -251,7 +267,10 @@ describe("expenses screens and API/transfer integration", () => {
   }> = [];
 
   beforeAll(() => {
-    mock.module("../../ui", () => uiShim);
+    mock.module("../../ui", () => ({
+      ...uiShim,
+      Screen: screenWithBack,
+    }));
     server = Bun.serve({
       port: 0,
       fetch: (req) =>
@@ -549,7 +568,8 @@ describe("expenses screens and API/transfer integration", () => {
 
     await act(async () => edit?.click());
 
-    expect(element("expense-save")).not.toBeNull();
+    expect(element("expense-save")).toBeNull();
+    expect(element("expense-total")).not.toBeNull();
     expect(root.container().querySelector("h1")?.parentElement === screen).toBe(true);
   });
 
@@ -663,5 +683,190 @@ describe("expenses screens and API/transfer integration", () => {
       },
     });
     expect(failedUp._tag).toBe("Err");
+  });
+
+  test("new expense routes trailing edit to PATCH without duplicate POST", async () => {
+    const calls: Array<{
+      readonly method: string;
+      readonly path: string;
+      readonly ifMatch: string | null;
+    }> = [];
+    let releasePost: (() => void) | null = null;
+    let rev = 1;
+
+    const localServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/get-session")(path)) {
+          return Response.json({
+            user: { id: "expenses-test-user", email: "expenses@example.test" },
+            session: { id: "s1" },
+          });
+        }
+        calls.push({ method: req.method, path, ifMatch: req.headers.get("if-match") });
+        if (req.method === "POST" && Str.endsWith("/expenses")(path)) {
+          const gate = Promise.withResolvers<void>();
+          releasePost = gate.resolve;
+          await gate.promise;
+          return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev }, { status: 201 });
+        }
+        if (req.method === "PATCH") {
+          rev += 1;
+          return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    try {
+      await tokenStore.write("expenses-test-session");
+      await root.render(
+        <TestProviders>
+          <SessionProvider origin={localServer.url.origin}>
+            <ApiProvider token="tok" origin={localServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <ExpenseDetailScreen expenseId="new" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      const totalInput = () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
+      await waitForScreen(() => totalInput() !== null);
+
+      await act(() => {
+        reactEventHandler(totalInput(), "onChange")({ target: { value: "100" } });
+      });
+      await Effect.runPromise(Effect.sleep(800));
+      await waitForScreen(() => releasePost !== null);
+
+      // Trailing edit while POST is still in-flight.
+      await act(() => {
+        reactEventHandler(totalInput(), "onChange")({ target: { value: "200" } });
+      });
+      await act(() => {
+        releasePost?.();
+      });
+      await waitForScreen(() => calls.length === 2);
+
+      expect(calls[0]?.method).toBe("POST");
+      expect(calls[1]).toEqual({
+        method: "PATCH",
+        path: `/api/v1/workspaces/${WS_ID}/expenses/${EXP_2}`,
+        ifMatch: '"1"',
+      });
+    } finally {
+      localServer.stop(true);
+    }
+  });
+
+  test("existing expense uses updated If-Match on trailing edit and stays in edit mode when back flush fails", async () => {
+    const ifMatches: Array<string | null> = [];
+    let releaseFirstPatch: (() => void) | null = null;
+    let failNextPatch = false;
+    let rev = 3;
+
+    const localServer = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname;
+        if (req.method === "GET" && Str.endsWith(`/expenses/${EXP_1}`)(path)) {
+          return Response.json({ ...sampleExpenseView, revision: rev });
+        }
+        if (req.method === "GET" && Str.endsWith("/payments")(path)) {
+          return Response.json([]);
+        }
+        if (req.method === "PATCH") {
+          ifMatches.push(req.headers.get("if-match"));
+          if (ifMatches.length === 1) {
+            const gate = Promise.withResolvers<void>();
+            releaseFirstPatch = gate.resolve;
+            await gate.promise;
+          }
+          if (failNextPatch) {
+            failNextPatch = false;
+            return Response.json({ _tag: "Unavailable" }, { status: 503 });
+          }
+          rev += 1;
+          return Response.json({ ...sampleExpenseView, revision: rev });
+        }
+        return Response.json({ _tag: "NotFound" }, { status: 404 });
+      },
+    });
+
+    try {
+      await root.render(
+        <TestProviders>
+          <SessionProvider origin={localServer.url.origin}>
+            <ApiProvider token="tok" origin={localServer.url.origin}>
+              <WorkspaceProvider
+                workspace={WORKSPACE}
+                workspaces={[WORKSPACE]}
+                reload={() => undefined}
+              >
+                <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+
+      const totalInput = () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
+      await waitForScreen(() => totalInput()?.value === "1210.00");
+
+      await act(() => {
+        reactEventHandler(totalInput(), "onChange")({ target: { value: "1300.00" } });
+      });
+      await Effect.runPromise(Effect.sleep(800));
+      await waitForScreen(() => releaseFirstPatch !== null);
+
+      await act(() => {
+        reactEventHandler(totalInput(), "onChange")({ target: { value: "1400.00" } });
+      });
+      await act(() => {
+        releaseFirstPatch?.();
+      });
+      await waitForScreen(() => ifMatches.length === 2);
+      expect(ifMatches).toEqual(['"3"', '"4"']);
+
+      // Back while dirty when flush fails -> stays in edit mode.
+      failNextPatch = true;
+      await act(() => {
+        reactEventHandler(totalInput(), "onChange")({ target: { value: "1500.00" } });
+      });
+      const backBtn = () =>
+        root.container().querySelector<HTMLButtonElement>('[aria-label="Back"]');
+      await act(() => {
+        backBtn()?.click();
+      });
+      await waitForScreen(() => ifMatches.length === 3);
+      await waitForScreen(() => Str.includes("Try again")(root.container().textContent ?? ""));
+      expect(totalInput()).not.toBeNull();
+
+      // Retry succeeds, then Back switches to view mode.
+      const retryBtn = Arr.findFirst(
+        Arr.fromIterable(root.container().querySelectorAll("button")),
+        (b) => b.textContent === "Try again",
+      );
+      await act(() => {
+        if (retryBtn._tag === "Some") retryBtn.value.click();
+      });
+      await waitForScreen(() => ifMatches.length === 4);
+      await waitForScreen(() => !Str.includes("Try again")(root.container().textContent ?? ""));
+      await act(() => {
+        backBtn()?.click();
+      });
+      await waitForScreen(() => totalInput() === null);
+    } finally {
+      localServer.stop(true);
+    }
   });
 });

@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -206,5 +206,6 @@ test("a found company opens the saved contact in the editor with typed values ke
       (input) => input.value === "Registry s.r.o.",
     ),
   ).toBe(true);
-  expect(button("Save")).not.toBeNull();
+  expect(button("Save")).toBeNull();
+  expect(button("Cancel")).toBeNull();
 });

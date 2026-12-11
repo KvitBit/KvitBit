@@ -4,14 +4,23 @@ import * as React from "react";
 import { createContext, isValidElement, type ReactNode, useContext } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/theme-provider";
-import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { MetaLine } from "./meta-line";
-import { badgeTextVariants, badgeVariants, bannerVariants, cardVariants, cn } from "./styles";
+import {
+  badgeTextVariants,
+  badgeVariants,
+  bannerVariants,
+  cardVariants,
+  cn,
+  listRowVariants,
+} from "./styles";
 import { Text } from "./text";
 
+export type ListRowInset = "card" | "compact" | "none";
+
 const ListRowDividerContext = createContext(true);
+const ListRowInsetContext = createContext<ListRowInset>("compact");
 
 function renderCardChildren(children: ReactNode): ReactNode {
   const items = React.Children.toArray(children);
@@ -40,8 +49,12 @@ export function Card(props: {
 }) {
   const theme = useTheme();
   const surface = theme.surface === "tonal" ? "tonal" : "outlined";
-  const cardClass = cn(cardVariants({ surface, density: props.density }), props.className);
-  const content = renderCardChildren(props.children);
+  const density = props.density ?? "default";
+  const rowInset: ListRowInset = density === "list" ? "card" : "none";
+  const cardClass = cn(cardVariants({ surface, density }), props.className);
+  const content = (
+    <ListRowInsetContext value={rowInset}>{renderCardChildren(props.children)}</ListRowInsetContext>
+  );
   if (props.onPress === undefined) {
     return (
       <View className={cardClass} style={props.style}>
@@ -98,11 +111,16 @@ export interface ListRowProps {
   readonly trailingSub?: string;
   readonly leading?: IconComponent;
   readonly badge?: ReactNode;
+  /** An inline control (a row button) at the trailing edge; it keeps its width and never wraps. */
+  readonly action?: ReactNode;
   readonly onPress?: () => void;
   readonly chevron?: boolean;
   /** Makes a pressable row a disclosure toggle: an up/down chevron and the expanded a11y state. */
   readonly expanded?: boolean;
   readonly divider?: boolean;
+  readonly inset?: ListRowInset;
+  /** Stacks title + amount on line 1 and subtitle + badge on line 2 so narrow rows never crush metadata. */
+  readonly layout?: "inline" | "stacked";
   readonly testID?: string;
 }
 
@@ -112,49 +130,99 @@ function rowChevron(props: ListRowProps): IconComponent | undefined {
   return props.expanded ? ChevronUp : ChevronDown;
 }
 
-export function ListRow(props: ListRowProps) {
-  const contextDivider = useContext(ListRowDividerContext);
-  const showDivider = props.divider ?? contextDivider;
-  const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
-  const chevron = rowChevron(props);
-  const content = (
-    <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
-      {props.leading !== undefined && <Icon icon={props.leading} />}
-      <View className="flex-1">
-        <Text variant="row" numberOfLines={1}>
-          {props.title}
+function RowSubtitle(props: Pick<ListRowProps, "subtitle" | "wrapSubtitle">) {
+  if (props.subtitle === undefined) return null;
+  if (!Predicate.isString(props.subtitle)) return <MetaLine parts={props.subtitle} />;
+  return (
+    <Text
+      variant="meta"
+      color="onSurfaceVariant"
+      numberOfLines={props.wrapSubtitle === true ? 0 : 2}
+    >
+      {props.subtitle}
+    </Text>
+  );
+}
+
+/** The right-aligned value column; absent when empty so it adds no gap before an action. */
+function RowTrailing(props: Pick<ListRowProps, "trailing" | "trailingSub" | "badge">) {
+  if (
+    props.trailing === undefined &&
+    props.trailingSub === undefined &&
+    props.badge === undefined
+  ) {
+    return null;
+  }
+  return (
+    <View className="items-end gap-0.5">
+      {props.trailing !== undefined && (
+        <Text variant="row" numeric>
+          {props.trailing}
         </Text>
-        {props.subtitle !== undefined &&
-          (Predicate.isString(props.subtitle) ? (
-            <Text
-              variant="meta"
-              color="onSurfaceVariant"
-              numberOfLines={props.wrapSubtitle === true ? 0 : 2}
-            >
-              {props.subtitle}
-            </Text>
-          ) : (
-            <MetaLine parts={props.subtitle} />
-          ))}
-      </View>
-      <View className="items-end gap-0.5">
-        {props.trailing !== undefined && (
-          <Text variant="row" numeric>
-            {props.trailing}
-          </Text>
-        )}
-        {props.trailingSub !== undefined && (
-          <Text variant="meta" color="onSurfaceVariant" numeric>
-            {props.trailingSub}
-          </Text>
-        )}
-        {props.badge}
-      </View>
-      {chevron !== undefined && <Icon icon={chevron} size={20} />}
+      )}
+      {props.trailingSub !== undefined && (
+        <Text variant="meta" color="onSurfaceVariant" numeric>
+          {props.trailingSub}
+        </Text>
+      )}
+      {props.badge}
     </View>
   );
+}
+
+export function ListRow(props: ListRowProps) {
+  const contextDivider = useContext(ListRowDividerContext);
+  const contextInset = useContext(ListRowInsetContext);
+  const showDivider = props.divider ?? contextDivider;
+  const inset = props.inset ?? contextInset;
+  const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
+  const chevron = rowChevron(props);
+  const content =
+    props.layout === "stacked" ? (
+      <View className={listRowVariants({ inset })}>
+        {props.leading !== undefined && <Icon icon={props.leading} />}
+        <View className="min-w-0 flex-1 gap-1">
+          <View className="flex-row items-baseline justify-between gap-2">
+            <Text variant="row" numberOfLines={1} className="min-w-0 flex-1">
+              {props.title}
+            </Text>
+            {props.trailing !== undefined && (
+              <Text variant="row" numeric className="shrink-0">
+                {props.trailing}
+              </Text>
+            )}
+          </View>
+          <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <View className="min-w-0 shrink">
+              <RowSubtitle {...props} />
+            </View>
+            {props.badge}
+          </View>
+        </View>
+        {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
+        {chevron !== undefined && <Icon icon={chevron} size={20} />}
+      </View>
+    ) : (
+      <View className={listRowVariants({ inset })}>
+        {props.leading !== undefined && <Icon icon={props.leading} />}
+        {/* min-w-0 lets long titles truncate on web instead of pushing the trailing edge out. */}
+        <View className="min-w-0 flex-1">
+          <Text variant="row" numberOfLines={1}>
+            {props.title}
+          </Text>
+          <RowSubtitle {...props} />
+        </View>
+        <RowTrailing {...props} />
+        {props.action !== undefined && <View className="shrink-0">{props.action}</View>}
+        {chevron !== undefined && <Icon icon={chevron} size={20} />}
+      </View>
+    );
   if (props.onPress === undefined) {
-    return <View className={dividerClass ?? ""}>{content}</View>;
+    return (
+      <View testID={props.testID} className={dividerClass ?? ""}>
+        {content}
+      </View>
+    );
   }
   return (
     <Pressable
@@ -185,14 +253,6 @@ export function Badge(props: { readonly label: string; readonly tone?: BadgeTone
       <Text variant="labelSmall" className={badgeTextVariants({ tone })}>
         {props.label}
       </Text>
-    </View>
-  );
-}
-
-export function Loading(props: { readonly label?: string }) {
-  return (
-    <View className="items-center justify-center gap-3 p-6">
-      <MarkLoader height={36} label={props.label} />
     </View>
   );
 }

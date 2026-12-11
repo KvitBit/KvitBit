@@ -17,7 +17,7 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
@@ -113,11 +113,11 @@ describe("SettingsScreen & static guards", () => {
       </TestProviders>
     );
 
-  test("phones reach settings from More, so sections offer Back; the wide rail lists Settings", () => {
+  test("settings sections always offer Back on compact and wide windows to return to Settings index", () => {
     const screen = <SettingsScreen sectionParam="issuing-entity" />;
     expect(backButtonsAt(390, screen, wrap("owner"))).toBe(1);
-    expect(backButtonsAt(600, screen, wrap("owner"))).toBe(0);
-    expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(0);
+    expect(backButtonsAt(600, screen, wrap("owner"))).toBe(1);
+    expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(1);
   });
 
   test("renders not-found empty state for unknown settings section", () => {
@@ -141,7 +141,6 @@ describe("SettingsScreen & static guards", () => {
         removable
         onSave={() => undefined}
         onRemove={() => undefined}
-        onCancel={() => undefined}
         onDirty={() => undefined}
       />,
       wrap("owner"),
@@ -171,9 +170,13 @@ describe("SettingsScreen & static guards", () => {
     expect(allText(tree)).toContain("Only owners and admins can change these settings.");
   });
 
-  test("DangerZoneSection restricts non-owners", () => {
-    const tree = hostTree(<DangerZoneSection />, wrap("admin"));
-    expect(allText(tree)).toContain("Only the workspace owner can manage these actions.");
+  test("DangerZoneSection restricts workspace actions for non-owners while keeping Delete account", () => {
+    const adminTree = hostTree(<DangerZoneSection />, wrap("admin"));
+    expect(allText(adminTree)).toContain("Only the workspace owner can manage these actions.");
+    expect(allText(adminTree)).toContain("Delete account");
+
+    const ownerTree = hostTree(<DangerZoneSection />, wrap("owner"));
+    expect(allText(ownerTree)).toContain("Delete account");
   });
 });
 
@@ -186,6 +189,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let backendBookId: string | null = null;
   const backendSwitches: unknown[] = [];
   let bookDetail: Promise<Response> | null = null;
+  let bookDetailPutCount = 0;
   let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
   beforeAll(() => {
@@ -218,7 +222,9 @@ describe("Settings sections wired to KvitbitApi", () => {
           path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books/${testBook.id}` &&
           bookDetail !== null
         ) {
-          return bookDetail;
+          if (req.method === "GET") return bookDetail;
+          if (req.method === "PUT") bookDetailPutCount += 1;
+          return Response.json({ ...testBook, revision: testBook.revision + 1 });
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
           return Response.json({
@@ -526,7 +532,7 @@ describe("Settings sections wired to KvitbitApi", () => {
       await Effect.runPromise(eventually(() => Str.includes("HTTPS URL")(text()), text));
       expect(text()).toMatch(BACK_BEFORE_BOOK_FIELDS);
       expect(text()).toContain("Clear saved credentials");
-      expect(text()).toContain("Save");
+      expect(text()).not.toContain("Save");
       expect(text()).not.toContain("Remove address book");
       expect(root.container().querySelector('[aria-checked="true"]')?.textContent).toBe("VCF");
       const name = root.container().querySelector<HTMLInputElement>("input");
@@ -537,20 +543,15 @@ describe("Settings sections wired to KvitbitApi", () => {
         setValue.call(name, "Locally edited name");
         name.dispatchEvent(new Event("input", { bubbles: true }));
       });
+      const putCountBefore = bookDetailPutCount;
       await act(() => onBlockedBack());
-      await Effect.runPromise(eventually(() => Arr.isReadonlyArrayNonEmpty(confirmTitles), text));
-      expect(confirmTitles).toEqual(["Discard changes?"]);
-      expect(text()).toContain("HTTPS URL");
-
-      await act(() => {
-        if (name === null || setValue === undefined)
-          throw new Error("Missing address book name field");
-        setValue.call(name, testBook.name);
-        name.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(() => onBlockedBack());
-      await Effect.runPromise(eventually(() => !Str.includes("HTTPS URL")(text()), text));
-      expect(confirmTitles).toEqual(["Discard changes?"]);
+      await Effect.runPromise(
+        eventually(
+          () => !Str.includes("HTTPS URL")(text()) && bookDetailPutCount > putCountBefore,
+          text,
+        ),
+      );
+      expect(confirmTitles).toEqual([]);
     } finally {
       detail.resolve(Response.json(testBook));
       bookDetail = null;
@@ -651,15 +652,20 @@ describe("Settings sections wired to KvitbitApi", () => {
       await press("Connect address book");
       await fill(0, "Team address book");
       await fill(1, testBook.url);
-      await press("Save");
+      await press("Add");
       await press("Team address book");
       await waitForRender({
-        check: () => button("Save") !== null,
+        check: () => Str.includes("HTTPS URL")(root.container().textContent),
         attempts: 200,
         label: "book editor",
       });
       await fill(0, "Renamed address book");
-      await press("Save");
+      await press("Back to address books");
+      await waitForRender({
+        check: () => mutations.length >= 2,
+        attempts: 500,
+        label: "autosaved rename",
+      });
       await press("Renamed address book");
       await press("Remove address book");
       await waitForRender({
@@ -787,15 +793,12 @@ describe("Settings sections wired to KvitbitApi", () => {
     );
 
     await Effect.runPromise(
-      eventually(() => {
-        const content = root.container().textContent ?? "";
-        return Str.includes("Refresh from ARES")(content) && Str.includes("Save changes")(content);
-      }),
+      eventually(() => Str.includes("Refresh from ARES")(root.container().textContent ?? "")),
     );
     {
       const content = root.container().textContent ?? "";
       expect(content).toContain("Refresh from ARES");
-      expect(content).toContain("Save changes");
+      expect(content).not.toContain("Save changes");
     }
     await act(() => {
       root.container().querySelector<HTMLElement>('[data-testid="ares-refresh-button"]')?.click();

@@ -3,7 +3,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ContactFormErrorCode,
   type ContactFormState,
@@ -68,16 +68,7 @@ export function useContactDraft({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [staleRevision, setStaleRevision] = useState<boolean>(false);
   const [duplicateIco, setDuplicateIco] = useState<boolean>(false);
-
-  // Keep a draft and its base revision until the user explicitly reloads it.
-  useEffect(() => {
-    if (loadedRecord === null) return;
-    setForm((current) =>
-      current.editingRevision === null
-        ? (takeRegistryDraft(loadedRecord) ?? contactFormFromRecord(loadedRecord))
-        : current,
-    );
-  }, [loadedRecord]);
+  const restoredRegistryDraft = useHydrateContactForm(loadedRecord, form, setForm);
 
   const handleChangeForm = useCallback(
     (updater: (prev: ContactFormState) => ContactFormState) => {
@@ -134,9 +125,34 @@ export function useContactDraft({
     setStaleRevision,
     duplicateIco,
     setDuplicateIco,
+    restoredRegistryDraft,
     handleChangeForm,
     edit,
     cancel,
     reloadLatest,
   };
+}
+
+function useHydrateContactForm(
+  loadedRecord: ContactRecord | null,
+  form: ContactFormState,
+  setForm: (updater: (current: ContactFormState) => ContactFormState) => void,
+): number {
+  const [restoredCount, setRestoredCount] = useState<number>(0);
+  const revisionRef = useRef(form.editingRevision);
+  revisionRef.current = form.editingRevision;
+  useEffect(() => {
+    if (loadedRecord === null || revisionRef.current !== null) return;
+    const stashed = takeRegistryDraft(loadedRecord);
+    if (stashed !== null) {
+      revisionRef.current = stashed.editingRevision;
+      setForm(() => stashed);
+      setRestoredCount((count) => count + 1);
+      return;
+    }
+    const next = contactFormFromRecord(loadedRecord);
+    revisionRef.current = next.editingRevision;
+    setForm(() => next);
+  }, [loadedRecord, setForm]);
+  return restoredCount;
 }

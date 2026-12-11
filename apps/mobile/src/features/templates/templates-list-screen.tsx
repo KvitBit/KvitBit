@@ -1,6 +1,6 @@
 import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate } from "@kvitbit/ui-port/format";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import { CalendarClock, FileText, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
@@ -20,7 +20,6 @@ import {
   Screen,
   Section,
   SegmentedChoice,
-  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import {
@@ -149,13 +148,11 @@ function TemplateListResults(props: {
 export function TemplatesListScreen() {
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
-  const { isWide } = useWindowSizeClass();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.templates.list({ params: { workspaceId: workspace.id } }),
+      (client: OnlineClient) => client.templates.list({ params: { workspaceId: workspace.id } }),
       [workspace.id],
     ),
   );
@@ -194,7 +191,7 @@ export function TemplatesListScreen() {
   return (
     <Screen
       title={t("templates.list.title")}
-      back={!isWide}
+      back="compact-only"
       onRefresh={remote.reload}
       refreshing={remote.state._tag === "Loading"}
       actions={<IconButton icon={Plus} label={t("templates.list.new")} onPress={openNew} />}

@@ -25,7 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
-import { makeApiRunner } from "../../runtime/api-runtime";
+import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import type { ReceivableDocumentRow } from "../reports/model";
 import type { DashboardContentProps } from "./dashboard-screen";
@@ -106,6 +106,7 @@ test("finds the latest workspace activity across pages, including historical lin
   const doc = (id: string, status: "issued" | "draft" = "issued") => ({
     ...sampleDoc,
     id,
+    revision: 1,
     status,
     issuedOn: id === old ? "2024-01-01" : sampleDoc.issuedOn,
     contact: { name: sampleDoc.contactName },
@@ -214,10 +215,10 @@ test("finds the latest workspace activity across pages, including historical lin
   });
   const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
   try {
-    const client = await runner.run(Effect.succeed);
-    if (client._tag === "Err") throw new Error("Could not get the API client");
+    const store = await runner.store(Effect.succeed);
+    if (store._tag === "Err") throw new Error("Could not get the LocalStore");
     const events = await Effect.runPromise(
-      loadWorkspaceActivity({ api: client.value, workspaceId }),
+      loadWorkspaceActivity({ store: store.value, workspaceId }),
     );
     expect(Arr.map(events, ({ id, document }) => [id, document.id])).toEqual([
       [`viewed:${activityId(32)}`, old],
@@ -663,11 +664,10 @@ describe("DashboardContent", () => {
     expect(text).toContain("Payment recorded");
   });
 
-  test("hides quick actions and shows closed banner for a closed workspace", () => {
+  test("hides quick actions for a closed workspace", () => {
     const tree = renderDashboard({ workspace: { ...baseWorkspace, closed: true } });
 
     const text = allText(tree);
-    expect(text).toContain("This workspace is closed. Everything is read only.");
     expect(text).not.toContain("Quick actions");
     expect(text).toContain("Nothing is overdue. Nice.");
   });

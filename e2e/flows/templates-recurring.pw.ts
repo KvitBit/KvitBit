@@ -6,6 +6,7 @@ import {
   type Response,
   test,
 } from "@playwright/test";
+import pg from "pg";
 import { loadE2EEnvironment, syntheticEmail } from "../env";
 import {
   type BootstrappedContact,
@@ -16,6 +17,7 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { DATABASE_URL_ENV, normalizeDatabaseUrl } from "../helpers/db-expiry";
 import { decodeJson, IdSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
 import { extractPdfText } from "../helpers/pdf";
@@ -194,9 +196,10 @@ const editContactEmail = async (
 };
 
 const saveContactEditor = async (page: Page) => {
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.waitForURL((url) => url.searchParams.get("mode") !== "edit");
-  await expect(page.locator("#contact-email-0")).toBeHidden();
+  await page.locator("#contact-email-0").blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 const setContactEmail = async (
@@ -213,7 +216,7 @@ const setContactEmail = async (
 const fillSchedule = async (page: Page, startOn: string) => {
   await expect(page.locator("#sched-count")).toHaveValue("1");
   await page.locator("#sched-start").fill(startOn);
-  await page.locator("#sched-autosend").check();
+  await page.locator("#sched-autosend:defined").check();
 };
 
 const clickSaveSchedule = async (page: Page) => {
@@ -235,6 +238,28 @@ const saveSchedule = async (
   await submitSchedule(page, startOn);
   await expectToast(page, "Schedule saved.");
   await expect(removeScheduleButton(page)).toBeVisible();
+};
+
+const makeScheduleDue = async (templateId: string, dueOn: string): Promise<void> => {
+  const rawUrl = process.env[DATABASE_URL_ENV]?.trim();
+  if (rawUrl === undefined || rawUrl === "") {
+    throw new Error(`${DATABASE_URL_ENV} is not set; cannot advance schedule due date`);
+  }
+  const client = new pg.Client({ connectionString: normalizeDatabaseUrl(rawUrl) });
+  await client.connect();
+  try {
+    const result = await client.query(
+      "UPDATE public.schedules SET start_on = $2::date, next_occurrence = $2::date WHERE template_id = $1 AND detached_at IS NULL AND paused_at IS NULL",
+      [templateId, dueOn],
+    );
+    if (result.rowCount !== 1) {
+      throw new Error(
+        `Expected to update 1 active schedule for template ${templateId} but updated ${result.rowCount ?? 0}`,
+      );
+    }
+  } finally {
+    await client.end();
+  }
 };
 
 /** Reloads the run history until the sweep has recorded a run with `outcome`, and returns its row. */
@@ -269,7 +294,7 @@ const createTemplateInUi = async (
   await page.locator('[id^="tl-price-"]').first().fill("3000.00");
   await selectUiOption(page.locator('[id^="tl-vat-"]').first(), "standard");
   await page.locator("#tpl-note").fill(template.note);
-  await page.getByRole("button", { name: "Save template", exact: true }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   const pattern = new RegExp(`^${templatesPath(ws)}/(?!new$)([^/]+)$`);
   // Creating navigates to the new template without a toast (templates.etsx onMutationSucceeded).
   await page.waitForURL((url) => pattern.test(url.pathname));
@@ -375,48 +400,33 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
   test("4.5 a schedule auto-pauses when its Contact loses the billing email (E08), then resumes and ends", async ({
     browser,
   }) => {
-    await withSession(browser, "pause", async ({ user, ws, contact, page }) => {
+    await withSession(browser, "pause", async ({ user, ws, page }) => {
       const mailpit = new MailpitClient(env);
       const lapsingEmail = syntheticEmail(env.runId, "templates-recurring-pause", "lapsing");
       const lapsing = {
         id: await seedContact({ user, ws }, "Lapsing subscriber s.r.o.", [lapsingEmail]),
         email: lapsingEmail,
       };
-      const pacerId = await seedTemplate({ user, ws }, "Pacer retainer", contact.id);
       const lapsingName = "Lapsing retainer";
       const lapsingId = await seedTemplate({ user, ws }, lapsingName, lapsing.id);
       let priorAlerts: ReadonlySet<string> = new Set();
 
       await test.step("4.5 save an auto-send schedule, then remove the Contact's billing email in W21", async () => {
-        // The pause branch needs the email to go after the save and before the next sweep. Both
-        // edits are staged in their own tabs and committed right after an observed sweep (the
-        // pacer schedule's first run), which leaves almost a full interval for them.
-        const scheduleTab = await page.context().newPage();
-        await openTemplate(scheduleTab, ws, lapsingId, "schedule");
-        await fillSchedule(scheduleTab, isoDate(0));
-        const contactTab = await page.context().newPage();
-        await editContactEmail(contactTab, ws, lapsing.id, "");
-
-        await saveSchedule(page, ws, pacerId, isoDate(0));
-        await waitForRun(page, ws, pacerId, "Issued");
-
+        // Save with a future start date so the immediate exact-time wake sleeps instead of racing
+        // against the Contact edit, remove the billing email, then make the schedule due for the
+        // next preview sweep.
+        await saveSchedule(page, ws, lapsingId, isoDate(30));
+        await setContactEmail(page, ws, lapsing.id, "");
+        await expect(page.locator("#main")).not.toContainText(lapsing.email);
         priorAlerts = await inboxIds(mailpit, user.email);
-        const saved = scheduleSaveResponse(scheduleTab, lapsingId);
-        await clickSaveSchedule(scheduleTab);
-        expect((await saved).ok(), "lapsing schedule save").toBe(true);
-        await saveContactEditor(contactTab);
-        await expectToast(scheduleTab, "Schedule saved.");
-        await expect(contactTab.locator("#main")).not.toContainText(lapsing.email);
-        await expect(removeScheduleButton(scheduleTab)).toBeVisible();
-        await scheduleTab.close();
-        await contactTab.close();
+        await makeScheduleDue(lapsingId, isoDate(0));
       });
 
       await test.step("4.5 the next run issues nothing and pauses the schedule", async () => {
         const run = await waitForRun(page, ws, lapsingId, anyRunOutcome);
         await expect(
           run,
-          "an Issued run means a sweep landed between the schedule save and the email removal",
+          "expected the due run after billing-email removal to fail and pause the schedule",
         ).toContainText("Failed");
         await expect(run).toContainText(missingEmailReason);
         await expect(run.getByRole("link")).toHaveCount(0);

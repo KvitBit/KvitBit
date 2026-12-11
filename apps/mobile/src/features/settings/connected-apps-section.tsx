@@ -1,7 +1,7 @@
 import type { ConnectedAppView } from "@kvitbit/api-contract";
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -17,6 +17,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ListSkeleton,
   RemoteView,
   Section,
   Text,
@@ -36,7 +37,7 @@ export function ConnectedAppsSection() {
   const currentUserId = session.state.status === "signed-in" ? session.state.user.id : null;
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
+      (client: OnlineClient) =>
         client.connectedApps.listConnectedApps({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
@@ -52,7 +53,11 @@ export function ConnectedAppsSection() {
         {t("settings.connectedApps.intro")}
       </Text>
 
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(apps) => (
           <ConnectedAppsList
             apps={apps}

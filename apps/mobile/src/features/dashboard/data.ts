@@ -5,8 +5,8 @@ import type {
   ShareViewEvent,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { inWorkspace, pageQuery } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import { pageQuery } from "@kvitbit/ui-port/api";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { decodeReportView } from "../reports/model";
@@ -21,20 +21,21 @@ import {
 import { feedRequest, scanFeedPages } from "./paged-feed";
 
 export const loadRecentDocuments = ({
-  api,
+  store,
   workspaceId,
 }: {
-  readonly api: KvitbitApiClient;
+  readonly store: LocalStoreShape;
   readonly workspaceId: WorkspaceId;
 }) =>
   Effect.map(
-    api.documents.list({
-      params: inWorkspace(workspaceId),
+    store.list({
+      collection: "documents",
+      workspaceId,
       query: { limit: DASHBOARD_LIST_LIMIT },
     }),
-    (page) => ({
-      items: parseDocumentSummaries(page.items),
-      hasDocuments: page.items.length > 0 || page.nextCursor !== null,
+    (listed) => ({
+      items: parseDocumentSummaries(listed.value.items),
+      hasDocuments: listed.value.items.length > 0 || listed.value.nextCursor !== null,
     }),
   );
 
@@ -43,7 +44,7 @@ export const loadOverdueDocuments = ({
   workspaceId,
   query,
 }: {
-  readonly api: KvitbitApiClient;
+  readonly api: OnlineClient;
   readonly workspaceId: WorkspaceId;
   readonly query: { readonly from: IsoDate; readonly to: IsoDate };
 }) =>
@@ -53,12 +54,13 @@ export const loadOverdueDocuments = ({
   });
 
 const loadLatestViews = Effect.fn("loadLatestViews")(function* (
-  api: KvitbitApiClient,
+  store: LocalStoreShape,
   params: { readonly workspaceId: WorkspaceId; readonly documentId: DocumentId },
 ) {
   const views = new Map<string, ShareViewEvent>();
   yield* scanFeedPages({
-    fetchPage: (cursor) => api.shareLinks.views({ params, query: pageQuery({}, cursor) }),
+    fetchPage: (cursor) =>
+      store.online((api) => api.shareLinks.views({ params, query: pageQuery({}, cursor) })),
     visit: (items) =>
       Effect.sync(() => {
         for (const view of items) {
@@ -74,18 +76,22 @@ const loadLatestViews = Effect.fn("loadLatestViews")(function* (
 });
 
 const loadDocumentActivity = (
-  api: KvitbitApiClient,
+  store: LocalStoreShape,
   workspaceId: WorkspaceId,
   document: DashboardDocument,
 ) => {
   const params = { workspaceId, documentId: document.id };
   return Effect.all(
     [
-      feedRequest(api.documents.get({ params })),
+      feedRequest(
+        store
+          .get({ collection: "documents", workspaceId, id: document.id })
+          .pipe(Effect.map((got) => got.value)),
+      ),
       document.kind === "invoice" || document.kind === "proforma"
-        ? feedRequest(api.payments.listForDocument({ params }))
+        ? feedRequest(store.online((api) => api.payments.listForDocument({ params })))
         : Effect.succeed([]),
-      loadLatestViews(api, params),
+      loadLatestViews(store, params),
     ],
     { concurrency: 2 },
   ).pipe(
@@ -103,10 +109,10 @@ const compareActivity = (a: DashboardActivity, b: DashboardActivity) =>
   Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : a.id === b.id ? 0 : -1);
 
 export const loadWorkspaceActivity = Effect.fnUntraced(function* ({
-  api,
+  store,
   workspaceId,
 }: {
-  readonly api: KvitbitApiClient;
+  readonly store: LocalStoreShape;
   readonly workspaceId: WorkspaceId;
 }) {
   const seen = new Set<DocumentId>();
@@ -114,7 +120,9 @@ export const loadWorkspaceActivity = Effect.fnUntraced(function* ({
 
   yield* scanFeedPages({
     fetchPage: (cursor) =>
-      api.documents.list({ params: inWorkspace(workspaceId), query: pageQuery({}, cursor) }),
+      store
+        .list({ collection: "documents", workspaceId, query: pageQuery({}, cursor) })
+        .pipe(Effect.map((listed) => listed.value)),
     visit: Effect.fn("collectActivityPage")(function* (items: ReadonlyArray<DocumentSummary>) {
       const documents = Arr.filter(parseDocumentSummaries(items), (document) => {
         if (document.status === "draft" || seen.has(document.id)) return false;
@@ -123,7 +131,7 @@ export const loadWorkspaceActivity = Effect.fnUntraced(function* ({
       });
       const events = yield* Effect.forEach(
         documents,
-        (document) => loadDocumentActivity(api, workspaceId, document),
+        (document) => loadDocumentActivity(store, workspaceId, document),
         { concurrency: 2 },
       );
       const unique = new Map(Arr.map(latest, (event) => [event.id, event]));

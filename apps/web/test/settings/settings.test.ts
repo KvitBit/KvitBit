@@ -17,6 +17,7 @@ import {
   InvitationView,
   IsoDate,
   MemberView,
+  NumberingSeriesId,
   NumberingSeriesView,
   UserId,
   WorkspaceId,
@@ -32,6 +33,7 @@ import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
 import { LOCALE_NAME } from "../../src/app/locales";
 import { definePage } from "../../src/app/page";
+import * as Remote from "../../src/app/remote";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
 import {
@@ -585,25 +587,58 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
       ctx,
     ).model;
-    model = Settings.update(
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).not.toContain("Schedule regime change");
+    expect(html).not.toContain("kb-tax-confirm-dialog");
+
+    const changed = Settings.update(
       model,
       Settings.Message.ChangedTaxRegime({ regime: "identified_person" }),
       ctx,
-    ).model;
-    model = Settings.update(
-      model,
-      Settings.Message.ChangedTaxEffectiveFrom({ value: "2027-01-01" }),
-      ctx,
-    ).model;
-    model = Settings.update(model, Settings.Message.ClickedAskChangeTaxRegime(), ctx).model;
-    expect(model.taxForm.confirmOpen).toBe(true);
-    expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(
-      "kb-tax-confirm-dialog",
     );
+    expect(changed.model.taxForm.autosave.status._tag).toBe("Dirty");
+    expect(changed.commands?.length).toBe(1);
 
-    const confirmed = Settings.update(model, Settings.Message.ClickedConfirmTaxRegime(), ctx);
-    expect(confirmed.model.taxForm.confirmOpen).toBe(false);
-    expect(confirmed.commands?.length).toBe(1);
+    const due = Settings.update(
+      changed.model,
+      Settings.Message.SettingsAutosaveDue({
+        form: "taxForm",
+        seq: changed.model.taxForm.autosave.seq,
+      }),
+      ctx,
+    );
+    expect(due.model.taxForm.autosave.status._tag).toBe("Saving");
+    expect(due.commands?.length).toBe(1);
+
+    const confirmed = Settings.update(
+      due.model,
+      Settings.Message.SettingsAutosaveConfirmedWorkspace({
+        form: "taxForm",
+        seq: due.model.taxForm.autosave.seq,
+        data: { ...sampleWorkspace, revision: 6, taxRegime: "identified_person" },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.taxForm.autosave.status._tag).toBe("Saved");
+    expect(Remote.dataOf(confirmed.model.workspace)?.revision).toBe(6);
+
+    const stale = Settings.update(
+      due.model,
+      Settings.Message.SettingsAutosaveSettled({
+        form: "taxForm",
+        seq: due.model.taxForm.autosave.seq,
+        outcome: { _tag: "Stale" },
+      }),
+      ctx,
+    );
+    expect(stale.model.taxForm.autosave.status._tag).toBe("Stale");
+    const reloading = Settings.update(
+      stale.model,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "taxForm" }),
+      ctx,
+    );
+    expect(reloading.model.autosaveReloading).toBe("taxForm");
+    expect(reloading.commands?.length).toBe(1);
   });
 
   test("derives Czech domestic account number from CZ IBAN and manages Bank Accounts CRUD", async () => {
@@ -642,7 +677,68 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     model = Settings.update(model, Settings.Message.ClickedEditBank({ id: accId }), ctx).model;
     expect(model.bankForm.editingId).toBe(accId);
     const editing = await renderText((send) => Settings.view(model, ctx, send));
-    expect(editing).toContain("Save changes");
+    expect(editing).not.toContain("Save changes");
+    expect(editing).not.toContain('data-slot="card-actions"');
+
+    const edited = Settings.update(
+      model,
+      Settings.Message.ChangedBankField({ field: "name", value: "Fio Main" }),
+      ctx,
+    );
+    expect(edited.model.bankForm.autosave.status._tag).toBe("Dirty");
+    const flushed = Settings.update(
+      edited.model,
+      Settings.Message.BlurredSettingsForm({ form: "bankForm" }),
+      ctx,
+    );
+    expect(flushed.model.bankForm.autosave.status._tag).toBe("Saving");
+    expect(flushed.commands?.length).toBe(1);
+
+    const confirmed = Settings.update(
+      flushed.model,
+      Settings.Message.SettingsAutosaveConfirmedBank({
+        seq: flushed.model.bankForm.autosave.seq,
+        item: {
+          id: accId,
+          name: "Fio Main",
+          iban: "CZ6508000000192000145399",
+          bic: "GIBACZPX",
+          currency: CurrencyCode.make("CZK"),
+          isDefault: true,
+          revision: 2,
+        },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.bankForm.autosave.status._tag).toBe("Saved");
+    expect(confirmed.model.bankForm.editingId).toBe(accId);
+    expect(Remote.dataOf(confirmed.model.bankAccounts)?.[0]?.revision).toBe(2);
+
+    const reloaded = Settings.update(
+      Settings.update(
+        confirmed.model,
+        Settings.Message.ClickedReloadSettingsAutosave({ form: "bankForm" }),
+        ctx,
+      ).model,
+      Settings.Message.GotBankAccounts({
+        seq: 3,
+        items: [
+          {
+            id: accId,
+            name: "Fio Reloaded",
+            iban: "CZ6508000000192000145399",
+            bic: "GIBACZPX",
+            currency: CurrencyCode.make("CZK"),
+            isDefault: true,
+            revision: 3,
+          },
+        ],
+      }),
+      ctx,
+    ).model;
+    expect(reloaded.bankForm.name).toBe("Fio Reloaded");
+    expect(reloaded.autosaveReloading).toBeNull();
+
     model = Settings.update(model, Settings.Message.ClickedAskRemoveBank({ id: accId }), ctx).model;
     expect(model.bankForm.removingId).toBe(accId);
   });
@@ -1335,8 +1431,6 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const pos = (needle: string, haystack: string) =>
       Option.getOrElse(Str.indexOf(needle)(haystack), () => -1);
     const cases = [
-      ["taxRegime", "en", "Schedule regime change"],
-      ["taxRegime", "cs", "Naplánovat změnu režimu"],
       ["bankAccounts", "en", "Add bank account"],
       ["bankAccounts", "cs", "Přidat bankovní účet"],
       ["numbering", "en", "Add series"],
@@ -1387,12 +1481,9 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       bankCtx,
     ).model;
     const bankEditHtml = await renderText((send) => Settings.view(bankModel, bankCtx, send));
-    const bankActionsAt = pos('data-slot="card-actions"', bankEditHtml);
-    const bankCancelAt = pos(">Cancel</button>", bankEditHtml);
-    const bankSaveAt = pos(">Save changes</button>", bankEditHtml);
-    expect(bankActionsAt).toBeGreaterThan(-1);
-    expect(bankCancelAt).toBeGreaterThan(bankActionsAt);
-    expect(bankSaveAt).toBeGreaterThan(bankCancelAt);
+    expect(pos('data-slot="card-actions"', bankEditHtml)).toBe(-1);
+    expect(pos(">Cancel</button>", bankEditHtml)).toBe(-1);
+    expect(pos(">Save changes</button>", bankEditHtml)).toBe(-1);
   });
 
   test("places inline field action buttons inside field-control in Business details and Reminders", async () => {
@@ -1422,10 +1513,463 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {
     const s1 = await renderPath(`/w/${WS}/settings/branding`, { locale: "cs", session: signedIn });
-    expect(s1.html).toContain('data-slot="pdf-mini-classic"');
+    expect(s1.html).toContain("Vzhled");
     const s2 = await renderPath(`/w/${WS}/settings/api-keys`, { locale: "en", session: signedIn });
     expect(s2.html).toContain("API keys");
     const s3 = await renderPath(`/w/${WS}/more`, { locale: "cs", session: signedIn });
     expect(s3.html).toContain("Více");
+  });
+
+  test("autosave reload replaces stale local branding and workspace form drafts, and settle rereads pending", () => {
+    const sampleBranding = {
+      pdfTemplate: "classic" as const,
+      accentColor: "#14532d",
+      footerText: "Initial footer",
+      theme: null,
+      resolvedTheme: null,
+      logo: null,
+      stamp: null,
+      signature: null,
+      revision: 2,
+    };
+    const brandingRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+    const bCtx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const bLoaded = Settings.update(
+      Settings.init(brandingRoute, bCtx).model,
+      Settings.Message.GotBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    ).model;
+    const bEdited = Settings.update(
+      bLoaded,
+      Settings.Message.ChangedFooterText({ value: "Stale local footer" }),
+      bCtx,
+    ).model;
+    const bReloading = Settings.update(
+      bEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "brandingForm" }),
+      bCtx,
+    );
+    expect(bReloading.model.branding._tag).toBe("Refreshing");
+    expect(bReloading.model.autosaveReloading).toBe("brandingForm");
+    const bReloaded = Settings.update(
+      bReloading.model,
+      Settings.Message.GotBranding({
+        seq: 2,
+        data: { ...sampleBranding, footerText: "Fresh server footer" },
+      }),
+      bCtx,
+    ).model;
+    expect(bReloaded.brandingForm.footerText).toBe("Fresh server footer");
+    expect(bReloaded.brandingForm.autosave.status._tag).toBe("Clean");
+    expect(bReloaded.autosaveReloading).toBeNull();
+
+    const defaultsRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "documentDefaults" };
+    const dCtx = ctxFor({ route: defaultsRoute, locale: "en", session: signedIn });
+    const dLoaded = Settings.update(
+      Settings.init(defaultsRoute, dCtx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      dCtx,
+    ).model;
+    const dEdited = Settings.update(
+      dLoaded,
+      Settings.Message.ChangedDefaultDueDays({ value: "99" }),
+      dCtx,
+    ).model;
+    const dReloading = Settings.update(
+      dEdited,
+      Settings.Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }),
+      dCtx,
+    );
+    const dReloaded = Settings.update(
+      dReloading.model,
+      Settings.Message.GotWorkspace({
+        seq: 2,
+        data: {
+          ...sampleWorkspace,
+          defaults: { ...sampleWorkspace.defaults, dueDays: 21 },
+        },
+      }),
+      dCtx,
+    ).model;
+    expect(dReloaded.defaultsForm.dueDays).toBe("21");
+    expect(dReloaded.defaultsForm.autosave.status._tag).toBe("Clean");
+    expect(dReloaded.autosaveReloading).toBeNull();
+
+    const wsConfirmed = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveConfirmedWorkspace({
+        form: "defaultsForm",
+        seq: 1,
+        data: sampleWorkspace,
+      }),
+      dCtx,
+    );
+    expect(wsConfirmed.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(wsConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const brConfirmed = Settings.update(
+      bLoaded,
+      Settings.Message.SettingsAutosaveConfirmedBranding({ seq: 1, data: sampleBranding }),
+      bCtx,
+    );
+    expect(brConfirmed.model.pendingSeq).toBe(bLoaded.pendingSeq + 1);
+    expect(brConfirmed.commands?.length ?? 0).toBeGreaterThan(0);
+
+    const settled = Settings.update(
+      dLoaded,
+      Settings.Message.SettingsAutosaveSettled({
+        form: "defaultsForm",
+        seq: 1,
+        outcome: { _tag: "Queued" },
+      }),
+      dCtx,
+    );
+    expect(settled.model.pendingSeq).toBe(dLoaded.pendingSeq + 1);
+    expect(settled.commands?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test("autosaveEntityCommand sends issuing entity patch and handles success and failure", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "issuingEntity" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
+
+    // 1. Filled optional fields -> success
+    const editedFilled = Settings.update(
+      loaded,
+      Settings.Message.ChangedEntityField({ field: "name", value: "Novák Design Updated" }),
+      ctx,
+    ).model;
+    const dueFilled = Settings.update(
+      editedFilled,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(loaded.workspace._tag).toBe("Loaded");
+    expect(dueFilled.model.entityForm.autosave.status._tag).toBe("Saving");
+    expect(dueFilled.commands?.length).toBe(1);
+    const okMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okMsg._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+
+    const errMsg = await runCommand({
+      commands: dueFilled.commands,
+      fetch: async () => Response.json({ code: "internal", message: "boom" }, { status: 500 }),
+    });
+    expect(errMsg._tag).toBe("SettingsAutosaveSettled");
+
+    // 2. Blank optional fields -> exercises `|| null` and `|| "CZ"` fallbacks
+    const blankFields: Array<
+      "ico" | "dic" | "legalForm" | "registerEntry" | "country" | "email" | "phone" | "web"
+    > = ["ico", "dic", "legalForm", "registerEntry", "country", "email", "phone", "web"];
+    let blankModel = loaded;
+    for (const field of blankFields) {
+      blankModel = Settings.update(
+        blankModel,
+        Settings.Message.ChangedEntityField({ field, value: "" }),
+        ctx,
+      ).model;
+    }
+    const dueBlank = Settings.update(
+      blankModel,
+      Settings.Message.BlurredSettingsForm({ form: "entityForm" }),
+      ctx,
+    );
+    expect(dueBlank.commands?.length).toBe(1);
+    const okBlank = await runCommand({
+      commands: dueBlank.commands,
+      fetch: async () => Response.json(sampleWorkspace),
+    });
+    expect(okBlank._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+  });
+
+  test("viewBranding gates controls on initial branding read and preserves non-default fields on edit", async () => {
+    const brandingRoute = { _tag: "Settings" as const, ws: WS, section: "branding" as const };
+    const ctx = ctxFor({ route: brandingRoute, locale: "en", session: signedIn });
+    const init = Settings.init(brandingRoute, ctx);
+    const loadingHtml = await renderText((send) => Settings.view(init.model, ctx, send));
+    expect(loadingHtml).not.toContain('data-template-option="modern_minimal"');
+
+    const loaded = Settings.update(
+      init.model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          pdfTemplate: "classic",
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
+          logo: null,
+          stamp: null,
+          theme: { _tag: "Preset", id: "ocean" },
+          resolvedTheme: null,
+          revision: 2,
+        },
+      }),
+      ctx,
+    ).model;
+    const edited = Settings.update(
+      loaded,
+      Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
+      ctx,
+    );
+    const seq = edited.model.brandingForm.autosave.seq;
+    const due = Settings.update(
+      edited.model,
+      Settings.Message.SettingsAutosaveDue({ form: "brandingForm", seq }),
+      ctx,
+    );
+    expect(due.model.brandingForm.autosave.status._tag).toBe("Saving");
+    let bodyText = "";
+    await runCommand({
+      commands: due.commands,
+      fetch: async (request) => {
+        bodyText = await request.clone().text();
+        return Response.json({
+          pdfTemplate: "modern_minimal",
+          accentColor: "#2563EB",
+          footerText: "Existing legal footer",
+          logo: null,
+          stamp: null,
+          theme: { _tag: "Preset", id: "ocean" },
+          resolvedTheme: null,
+          revision: 3,
+        });
+      },
+    });
+    expect(bodyText).toContain('"pdfTemplate":"modern_minimal"');
+    expect(bodyText).toContain('"accentColor":"#2563EB"');
+    expect(bodyText).toContain('"footerText":"Existing legal footer"');
+  });
+
+  test("numbering series edit autosaves valid patterns, holds invalid patterns, and keeps create explicit", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "numbering" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const seriesId = NumberingSeriesId.make("0193a000-0000-7000-8000-000000000301");
+    let { model } = Settings.init(route, ctx);
+    model = Settings.update(
+      model,
+      Settings.Message.GotSeries({
+        seq: 1,
+        items: [
+          {
+            id: seriesId,
+            kind: "invoice",
+            name: "Main",
+            pattern: "YYYY-NNNN",
+            isDefault: true,
+            nextCounter: 1,
+            nextNumber: "2026-0001",
+            periodKey: "2026",
+          },
+        ],
+      }),
+      ctx,
+    ).model;
+
+    // Create mode keeps explicit Add button and does not autosave.
+    const createHtml = await renderText((send) => Settings.view(model, ctx, send));
+    expect(createHtml).toContain("Add series");
+    const createEdit = Settings.update(
+      model,
+      Settings.Message.ChangedSeriesField({ field: "name", value: "New" }),
+      ctx,
+    );
+    expect(createEdit.model.numberingForm.autosave.status._tag).toBe("Clean");
+    expect(createEdit.commands ?? []).toHaveLength(0);
+
+    // Edit mode hides Save/Cancel and autosaves valid patterns.
+    model = Settings.update(model, Settings.Message.ClickedEditSeries({ id: seriesId }), ctx).model;
+    const editHtml = await renderText((send) => Settings.view(model, ctx, send));
+    expect(editHtml).not.toContain("Save changes");
+    expect(editHtml).not.toContain('data-slot="card-actions"');
+
+    // Invalid pattern holds in ValidationError.
+    const invalid = Settings.update(
+      model,
+      Settings.Message.ChangedSeriesField({ field: "pattern", value: "BAD-YYYY" }),
+      ctx,
+    );
+    const invalidBlur = Settings.update(
+      invalid.model,
+      Settings.Message.BlurredSettingsForm({ form: "numberingForm" }),
+      ctx,
+    );
+    expect(invalidBlur.model.numberingForm.autosave.status._tag).toBe("ValidationError");
+    expect(invalidBlur.commands ?? []).toHaveLength(0);
+
+    // Valid pattern flushes on blur and confirms in place.
+    const valid = Settings.update(
+      invalidBlur.model,
+      Settings.Message.ChangedSeriesField({ field: "pattern", value: "INV-YYYY-NNNN" }),
+      ctx,
+    );
+    const flushed = Settings.update(
+      valid.model,
+      Settings.Message.BlurredSettingsForm({ form: "numberingForm" }),
+      ctx,
+    );
+    expect(flushed.model.numberingForm.autosave.status._tag).toBe("Saving");
+    const okMsg = await runCommand({
+      commands: flushed.commands,
+      fetch: async () =>
+        Response.json({
+          id: seriesId,
+          kind: "invoice",
+          name: "Main",
+          pattern: "INV-YYYY-NNNN",
+          isDefault: true,
+          nextCounter: 1,
+          nextNumber: "INV-2026-0001",
+          periodKey: "2026",
+        }),
+    });
+    expect(okMsg._tag).toBe("SettingsAutosaveConfirmedSeries");
+
+    const confirmed = Settings.update(flushed.model, okMsg, ctx);
+    expect(confirmed.model.numberingForm.autosave.status._tag).toBe("Saved");
+    expect(confirmed.model.numberingForm.editingId).toBe(seriesId);
+    expect(Remote.dataOf(confirmed.model.series)?.[0]?.pattern).toBe("INV-YYYY-NNNN");
+
+    const reloaded = Settings.update(
+      Settings.update(
+        confirmed.model,
+        Settings.Message.ClickedReloadSettingsAutosave({ form: "numberingForm" }),
+        ctx,
+      ).model,
+      Settings.Message.GotSeries({
+        seq: 3,
+        items: [
+          {
+            id: seriesId,
+            kind: "invoice",
+            name: "Reloaded",
+            pattern: "REL-YYYY-NNNN",
+            isDefault: true,
+            nextCounter: 5,
+            nextNumber: "2026-0005",
+            periodKey: "2026",
+          },
+        ],
+      }),
+      ctx,
+    ).model;
+    expect(reloaded.numberingForm.name).toBe("Reloaded");
+    expect(reloaded.autosaveReloading).toBeNull();
+  });
+
+  test("taxRegime and bankAccount autosave commands send If-Match and settle on ok/error", async () => {
+    const taxRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "taxRegime" };
+    const taxCtx = ctxFor({ route: taxRoute, locale: "en" });
+    let taxModel = Settings.update(
+      Settings.init(taxRoute, taxCtx).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      taxCtx,
+    ).model;
+    taxModel = Settings.update(
+      taxModel,
+      Settings.Message.ChangedTaxRegime({ regime: "non_vat_payer" }),
+      taxCtx,
+    ).model;
+    const taxDue = Settings.update(
+      taxModel,
+      Settings.Message.SettingsAutosaveDue({
+        form: "taxForm",
+        seq: taxModel.taxForm.autosave.seq,
+      }),
+      taxCtx,
+    );
+    const taxOk = await runCommand({
+      commands: taxDue.commands,
+      fetch: async () =>
+        Response.json({ ...sampleWorkspace, revision: 6, taxRegime: "non_vat_payer" }),
+    });
+    expect(taxOk._tag).toBe("SettingsAutosaveConfirmedWorkspace");
+    const taxErr = await runCommand({
+      commands: taxDue.commands,
+      fetch: async () => Response.json({ message: "stale" }, { status: 412 }),
+    });
+    expect(taxErr._tag).toBe("SettingsAutosaveSettled");
+
+    const bankRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "bankAccounts" };
+    const bankCtx = ctxFor({ route: bankRoute, locale: "en" });
+    const accId = BankAccountId.make("0193a000-0000-7000-8000-000000000209");
+    let bankModel = Settings.update(
+      Settings.init(bankRoute, bankCtx).model,
+      Settings.Message.GotBankAccounts({
+        seq: 1,
+        items: [
+          {
+            id: accId,
+            name: "Fio",
+            iban: "CZ6508000000192000145399",
+            bic: "GIBACZPX",
+            currency: CurrencyCode.make("CZK"),
+            isDefault: true,
+            revision: 4,
+          },
+        ],
+      }),
+      bankCtx,
+    ).model;
+    bankModel = Settings.update(
+      bankModel,
+      Settings.Message.ClickedEditBank({ id: accId }),
+      bankCtx,
+    ).model;
+    bankModel = Settings.update(
+      bankModel,
+      Settings.Message.ChangedBankField({ field: "name", value: "Fio 2" }),
+      bankCtx,
+    ).model;
+    const bankDue = Settings.update(
+      bankModel,
+      Settings.Message.BlurredSettingsForm({ form: "bankForm" }),
+      bankCtx,
+    );
+    let ifMatch = "";
+    const bankOk = await runCommand({
+      commands: bankDue.commands,
+      fetch: (req) => {
+        ifMatch = req.headers.get("if-match") ?? "";
+        return Promise.resolve(
+          Response.json({
+            id: accId,
+            name: "Fio 2",
+            iban: "CZ6508000000192000145399",
+            bic: "GIBACZPX",
+            currency: "CZK",
+            isDefault: true,
+            revision: 5,
+          }),
+        );
+      },
+    });
+    expect(ifMatch).toBe('"4"');
+    expect(bankOk._tag).toBe("SettingsAutosaveConfirmedBank");
+
+    // Returning to Create mode preserves monotonic seq and unlocks Create.
+    const backToCreate = Settings.update(bankModel, Settings.Message.ClickedNewBank(), bankCtx);
+    expect(backToCreate.model.bankForm.editingId).toBeNull();
+    expect(backToCreate.model.bankForm.autosave.seq).toBeGreaterThan(0);
+
+    // Cross-section refreshAfterMutation refreshes cached workspace on bank confirm.
+    const withCachedWs: Settings.Model = {
+      ...bankModel,
+      workspace: { _tag: "Loaded", seq: 1, data: sampleWorkspace },
+    };
+    const afterBankConfirm = Settings.update(withCachedWs, bankOk, bankCtx);
+    expect(afterBankConfirm.model.workspace._tag).toBe("Refreshing");
+    expect(afterBankConfirm.commands?.length).toBe(1);
+
+    // Tax regime renders a skeleton during initial workspace load.
+    const loadingTax = Settings.init(taxRoute, taxCtx).model;
+    const loadingTaxHtml = await renderText((send) => Settings.view(loadingTax, taxCtx, send));
+    expect(loadingTaxHtml).not.toContain("kb-tax-regime-select");
+    expect(loadingTaxHtml).not.toContain("kb-tax-effective");
   });
 });

@@ -1,5 +1,5 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -13,14 +13,14 @@ import {
   Button,
   EmptyState,
   ListRow,
-  Loading,
+  ListSkeleton,
   Screen,
   SegmentedChoice,
 } from "../../ui";
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
 
-const listMine = (api: KvitbitApiClient) => api.myWorkspaces.listMine();
+const listMine = (api: OnlineClient) => api.myWorkspaces.listMine();
 
 export function InboxScreen() {
   const workspaces = useRemote(listMine);
@@ -59,7 +59,8 @@ function InboxBody(props: {
   const { inbox } = props;
   const { items, nextCursor } = inbox.page;
   if (items.length === 0) {
-    if (inbox.loading) return <Loading label={t("common.state.loading")} />;
+    if (inbox.loading)
+      return <ListSkeleton rows={4} showLeading={false} label={t("common.state.loading")} />;
     if (inbox.error !== null) return null;
     return <EmptyState title={text(inboxEmptyText(inbox.tab))} />;
   }

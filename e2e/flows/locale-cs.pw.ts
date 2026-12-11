@@ -17,7 +17,7 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
-import { decodeJson, ShareLinkSchema } from "../helpers/decode";
+import { decodeJson, ItemsListSchema, ShareLinkSchema } from "../helpers/decode";
 import { MailpitClient, type MailpitMessageDetail } from "../helpers/mailpit";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
@@ -123,7 +123,7 @@ const switchLocale = async ({ page, ctx }: Pick<Session, "page" | "ctx">, locale
 const expectCzechEditor = async (page: Page, slug: string) => {
   await page.goto(`/w/${slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
   await expect(heading(page)).toHaveText("Nová faktura");
-  await expect(page.getByRole("button", { name: "Uložit koncept", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Vystavit doklad", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Vystavit doklad", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Odběratel" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Datum vystavení" })).toBeVisible();
@@ -148,9 +148,15 @@ const expectCzechPdf = (text: string, extra: ReadonlyArray<string>) => {
   expect(text).not.toMatch(englishWatermarkPattern);
 };
 
+const draftSavedPattern = /Draft saved|Koncept uložen/;
+
 /** Fills the Czech editor with one line, sets the document language to Czech and saves a draft. */
-const saveCzechDraft = async (page: Page, slug: string, contact: BootstrappedContact) => {
-  await page.goto(`/w/${slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
+const saveCzechDraft = async (
+  page: Page,
+  ws: BootstrappedWorkspace,
+  contact: BootstrappedContact,
+) => {
+  await page.goto(`/w/${ws.slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
   await selectUiOption(page.locator("#editor-contact"), contact.id);
   await selectUiOption(page.locator("#editor-language"), "cs");
   await page.locator('[id^="line-desc-"]').first().fill("Konzultační služby");
@@ -158,10 +164,15 @@ const saveCzechDraft = async (page: Page, slug: string, contact: BootstrappedCon
   await page.locator('[id^="line-unit-"]').first().fill("ks");
   await page.locator('[id^="line-price-"]').first().fill("5000");
   await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
-  await page.getByRole("button", { name: "Uložit koncept", exact: true }).click();
-  const pattern = new RegExp(`^/w/${slug}/documents/(?!new)([^/]+)$`);
-  await page.waitForURL((url) => pattern.test(url.pathname));
-  return pattern.exec(new URL(page.url()).pathname)?.[1] ?? "";
+  await expect(page.locator("#main").getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
+  const res = await page.request.get(`/api/v1/workspaces/${ws.id}/documents?status=draft`);
+  expect(res.ok(), await res.text()).toBe(true);
+  const id = (await decodeJson(res, ItemsListSchema)).items?.[0]?.id ?? "";
+  expect(id, "autosaved Czech draft id").not.toBe("");
+  await page.goto(`/w/${ws.slug}/documents/${id}`, { waitUntil: "domcontentloaded" });
+  return id;
 };
 
 const issueDraft = async (page: Page): Promise<string> => {
@@ -272,7 +283,7 @@ test.describe("Czech locale pass", () => {
       let number = "";
 
       await test.step("the Czech editor saves a Czech draft whose PDF carries NÁVRH", async () => {
-        documentId = await saveCzechDraft(page, ws.slug, contact);
+        documentId = await saveCzechDraft(page, ws, contact);
         await expect(heading(page)).toHaveText("Koncept dokladu");
         const text = await fetchPdfText(page, pdfUrl(documentId));
         expect(text).toMatch(draftWatermarkPattern);

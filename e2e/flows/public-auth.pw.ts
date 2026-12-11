@@ -298,16 +298,19 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
   });
 });
 
+const promptCancelledFlag = "__kbPasskeyPromptCancelled";
+
 /** Makes the next `navigator.credentials.create` call reject as if the user closed the prompt. */
 const cancelNextPasskeyPrompt = (page: Page) =>
-  page.evaluate(() => {
+  page.evaluate((flag) => {
     const container = navigator.credentials;
     const original = container.create.bind(container);
     container.create = () => {
       container.create = original;
+      Reflect.set(globalThis, flag, true);
       return Promise.reject(new DOMException("The operation was cancelled.", "NotAllowedError"));
     };
-  });
+  }, promptCancelledFlag);
 
 test.describe("Group 1: account management", () => {
   test("1.5 passkey cancel, add, rename, sign-in, and remove", async ({ browser }) => {
@@ -329,11 +332,19 @@ test.describe("Group 1: account management", () => {
         const passkeys = page.getByRole("table");
         const add = page.getByRole("button", { name: "Add passkey", exact: true });
 
-        await test.step("a cancelled browser prompt adds nothing", async () => {
+        await test.step("a cancelled browser prompt adds nothing and shows no error", async () => {
           await cancelNextPasskeyPrompt(page);
           await page.locator("#kb-passkey-name").fill("Cancelled passkey");
           await add.click();
-          await expect(page.getByRole("alert").filter({ hasText: genericError })).toBeVisible();
+          await page.waitForFunction(
+            (flag) => Reflect.get(globalThis, flag) === true,
+            promptCancelledFlag,
+          );
+          // Flow 1.5: cancelling is not an error; the form is usable again with no banner.
+          // The UI SDK keeps an empty assertive announcer (`role="alert"`) mounted on every page.
+          await expect(add).not.toHaveAttribute("aria-busy", "true");
+          await expect(page.getByRole("alert").filter({ hasText: nonBlankPattern })).toHaveCount(0);
+          await expect(page.locator("#kb-passkey-name")).toHaveValue("Cancelled passkey");
           await expect(page.getByText("Cancelled passkey")).toHaveCount(0);
         });
 
@@ -342,8 +353,9 @@ test.describe("Group 1: account management", () => {
           await add.click();
           await expect(passkeys).toContainText("Preview passkey");
           await passkeys.getByRole("button", { name: "Rename", exact: true }).click();
-          await passkeys.getByRole("textbox", { name: "Passkey name" }).fill("Renamed passkey");
-          await passkeys.getByRole("button", { name: "Save", exact: true }).click();
+          const renameInput = passkeys.getByRole("textbox", { name: "Passkey name" });
+          await renameInput.fill("Renamed passkey");
+          await renameInput.blur();
           await expect(passkeys).toContainText("Renamed passkey");
         });
 
@@ -383,7 +395,7 @@ test.describe("Group 1: account management", () => {
           (response) => new URL(response.url()).pathname === "/api/auth/update-user",
         );
         await page.locator("#kb-account-name").fill("Renamed E2E Owner");
-        await page.getByRole("button", { name: "Save profile" }).click();
+        await page.locator("#kb-account-name").blur();
         expect((await saved).ok()).toBe(true);
         await openAccountPage(page, "/account/profile");
         await expect(page.locator("#kb-account-name")).toHaveValue("Renamed E2E Owner");

@@ -1,11 +1,6 @@
 import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
-import {
-  describeError,
-  idempotencyHeaders,
-  ifMatchHeaders,
-  inWorkspace,
-} from "@kvitbit/ui-port/api";
+import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatDate, normalizeIco, validateIco } from "@kvitbit/ui-port/format";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -16,7 +11,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi } from "../../runtime/api-runtime";
+import { unwrapWritten, useApi } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
   completeRequestKey,
@@ -28,6 +23,11 @@ import {
 import { useSession } from "../../session/session-provider";
 import { useOverlay } from "../../ui";
 import { requestOwner } from "../request-owner";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import type { useContactDetailData } from "./contact-detail-data";
 import { registryDraftForm, stashRegistryDraft, type useContactDraft } from "./contact-draft";
@@ -36,6 +36,7 @@ import {
   applyRegistryToForm,
   buildContactInput,
   type ContactFormState,
+  type ContactRecord,
   contactFormFromRecord,
   diffContactWithRegistry,
   findActiveContactByIco,
@@ -110,14 +111,21 @@ export function useContactRequests({
   readonly lookup: RegistryLookup;
 }) {
   const services = { api: useApi(), overlay: useOverlay(), i18n: useI18n() };
+  const formRef = useRef(draft.form);
+  formRef.current = draft.form;
   const save = useSaveContact(context, draft, lookup.invalidateLookup, services);
+  const autosave = useContactAutosave(context, draft, formRef, services);
   const archive = useArchiveContact(context, services);
   const registry = useContactRegistryChanges(context, draft, services);
 
   return {
+    autosave,
     editor: {
       ...save,
-      onLookupAres: () => startRegistryLookup(context, draft, lookup, services),
+      onLookupAres: () =>
+        startRegistryLookup(context, draft, formRef, lookup, services, () =>
+          autosave.markDirty("discrete"),
+        ),
       onOpenContactsSearch: () => openDuplicateContact(context, services, draft.form.ico),
     },
     detail: { ...archive, ...registry },
@@ -127,12 +135,14 @@ export function useContactRequests({
 function startRegistryLookup(
   context: ContactRequestContext,
   draft: ContactDraft,
+  formRef: { current: ContactFormState },
   lookup: RegistryLookup,
   services: RequestServices,
+  onApplied?: () => void,
 ) {
   return context.contactId === null
     ? createFromIco(context, draft, lookup, services)
-    : lookupRegistry(context, draft, lookup, services);
+    : lookupRegistry(context, draft, formRef, lookup, services, onApplied);
 }
 
 /** Validates the typed IČO and starts a lookup; `null` when the editor cannot look up now. */
@@ -208,8 +218,10 @@ function createFromIco(
 function lookupRegistry(
   context: ContactRequestContext,
   draft: ContactDraft,
+  formRef: { current: ContactFormState },
   lookup: RegistryLookup,
   { api, i18n }: RequestServices,
+  onApplied?: () => void,
 ) {
   const { lookupSequence, setLookingUpAres, setAresNotice } = lookup;
   const { setForm } = draft;
@@ -224,11 +236,16 @@ function lookupRegistry(
       if (lookupSequence.current !== sequence) return;
       setLookingUpAres(false);
       if (res._tag === "Ok") {
-        setForm((prev) =>
-          Str.toUpperCase(Str.trim(prev.country)) === "CZ" && normalizeIco(prev.ico) === ico
-            ? applyRegistryToForm(prev, res.value)
-            : prev,
-        );
+        const current = formRef.current;
+        if (
+          Str.toUpperCase(Str.trim(current.country)) === "CZ" &&
+          normalizeIco(current.ico) === ico
+        ) {
+          const next = applyRegistryToForm(current, res.value);
+          formRef.current = next;
+          setForm(next);
+          onApplied?.();
+        }
         setAresNotice(registrySuccessNotice(ico, res.value, i18n));
         return;
       }
@@ -271,6 +288,55 @@ function registryFailureNotice(
     return { ico, tone: "warning", text: t("onboarding.wizard.entity.aresDown") };
   }
   return { ico, tone: "error", text: text(describeError(error).text) };
+}
+
+function useContactAutosave(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  formRef: { current: ContactFormState },
+  services: RequestServices,
+) {
+  return useAutosave<ContactFormState, ContactRecord>({
+    adapter: { write: (form) => writeExistingContact(context, draft, form, services) },
+    getPayload: () => formRef.current,
+    validate: () => {
+      const errors = validateContactForm(formRef.current);
+      return { valid: Rec.keys(errors).length === 0 };
+    },
+    onConfirmed: (saved) => {
+      if (saved === undefined) return;
+      formRef.current = { ...formRef.current, editingRevision: saved.revision };
+      context.contactRemote.set(saved);
+      draft.setForm((prev) => ({ ...prev, editingRevision: saved.revision }));
+    },
+  });
+}
+
+function writeExistingContact(
+  { contactId, workspace, editable }: ContactRequestContext,
+  draft: ContactDraft,
+  form: ContactFormState,
+  { api, i18n }: RequestServices,
+): Effect.Effect<AutosaveAdapterResult<ContactRecord>> {
+  if (contactId === null || !editable || form.editingRevision === null) {
+    return Effect.succeed({ _tag: "Confirmed" });
+  }
+  return updateExistingContact(
+    workspace.id,
+    contactId,
+    form.editingRevision,
+    buildContactInput(form),
+    api,
+  ).pipe(
+    Effect.map((result): AutosaveAdapterResult<ContactRecord> => {
+      if (result._tag === "Ok") {
+        const saved = parseContactView(result.value);
+        return { _tag: "Confirmed", value: saved ?? undefined };
+      }
+      contactSaveFailed(draft, i18n, result.error);
+      return autosaveOutcomeFromError(result.error);
+    }),
+  );
 }
 
 function useSaveContact(
@@ -346,46 +412,82 @@ function saveContact(
   );
 }
 
+function updateExistingContact(
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: NonNullable<ContactRequestContext["contactId"]>,
+  revision: number,
+  payload: ReturnType<typeof buildContactInput>,
+  api: RequestServices["api"],
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.update", {
+          workspaceId,
+          contactId,
+          expectedRevision: revision,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+function writeNewContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  requestKey: string,
+  payload: ReturnType<typeof buildContactInput>,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.create", {
+          workspaceId,
+          requestKey,
+          payload,
+        })
+        .pipe(Effect.flatMap(unwrapWritten({ store, scope: { _tag: "Workspace", workspaceId } }))),
+    ),
+  );
+}
+
+const createNewContact = Effect.fn("createNewContact")(function* (
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  payload: ReturnType<typeof buildContactInput>,
+  { api, overlay, i18n: { t } }: RequestServices,
+  owner: NonNullable<ReturnType<typeof requestOwner>>,
+) {
+  const operation = "contacts.create";
+  const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
+  const created = yield* writeNewContact(api, workspaceId, key, payload);
+  if (settlesRequestIntent(created)) {
+    yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
+      Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
+    );
+  }
+  return created;
+});
+
 function persistContact(
   { contactId, workspace }: ContactRequestContext,
   form: ContactFormState,
-  { api, overlay, i18n: { t } }: RequestServices,
+  services: RequestServices,
   owner: ReturnType<typeof requestOwner> | null,
 ) {
   const payload = buildContactInput(form);
-  return Effect.gen(function* () {
-    if (contactId !== null) {
-      const revision = form.editingRevision;
-      if (revision === null) return null;
-      return yield* Effect.promise(() =>
-        api.run((client) =>
-          client.contacts.update({
-            params: inWorkspace(workspace.id, { contactId }),
-            headers: ifMatchHeaders(revision),
-            payload,
-          }),
-        ),
-      );
-    }
-    if (owner === null) return null;
-    const operation = "contacts.create";
-    const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
-    const created = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.contacts.create({
-          params: inWorkspace(workspace.id),
-          headers: idempotencyHeaders(key),
-          payload,
-        }),
-      ),
+  if (contactId !== null) {
+    if (form.editingRevision === null) return Effect.succeed(null);
+    return updateExistingContact(
+      workspace.id,
+      contactId,
+      form.editingRevision,
+      payload,
+      services.api,
     );
-    if (settlesRequestIntent(created)) {
-      yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-        Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
-      );
-    }
-    return created;
-  });
+  }
+  if (owner === null) return Effect.succeed(null);
+  return createNewContact(workspace.id, payload, services, owner);
 }
 
 function contactSaved(
@@ -571,9 +673,9 @@ function applyRegistryChanges(
       setApplyingAres(true);
       const res = yield* Effect.promise(() =>
         api
-          .run((client) =>
+          .store((store) =>
             applyRegistryPreview({
-              contacts: client.contacts,
+              store,
               workspaceId: workspace.id,
               preview: aresDiff,
             }),
@@ -603,6 +705,30 @@ function applyRegistryChanges(
   );
 }
 
+function lookupDuplicateContact(
+  api: RequestServices["api"],
+  workspaceId: ContactRequestContext["workspace"]["id"],
+  contactId: ContactRequestContext["contactId"],
+  ico: string,
+) {
+  return Effect.promise(() =>
+    api.store((store) =>
+      findActiveContactByIco({
+        ico,
+        excludedId: contactId,
+        loadPage: (cursor) =>
+          store
+            .list({
+              collection: "contacts",
+              workspaceId,
+              query: { text: ico, cursor: cursor ?? undefined },
+            })
+            .pipe(Effect.map((listed) => listed.value)),
+      }),
+    ),
+  );
+}
+
 function openDuplicateContact(
   { contactId, workspace, mounted }: ContactRequestContext,
   { api, overlay, i18n: { t, text } }: RequestServices,
@@ -612,19 +738,7 @@ function openDuplicateContact(
     Effect.gen(function* () {
       const ico = normalizeIco(draftIco);
       if (ico === "") return;
-      const result = yield* Effect.promise(() =>
-        api.run((client) =>
-          findActiveContactByIco({
-            ico,
-            excludedId: contactId,
-            loadPage: (cursor) =>
-              client.contacts.search({
-                params: inWorkspace(workspace.id),
-                query: { text: ico, cursor: cursor ?? undefined },
-              }),
-          }),
-        ),
-      );
+      const result = yield* lookupDuplicateContact(api, workspace.id, contactId, ico);
       if (!mounted.current) return;
       if (result._tag === "Err") {
         overlay.toast(text(describeError(result.error).text));

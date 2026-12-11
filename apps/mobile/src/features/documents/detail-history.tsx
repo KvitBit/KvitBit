@@ -2,7 +2,7 @@ import type { AuditEntry } from "@kvitbit/domain/contract";
 import { formatDateTime } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import type { I18n } from "../../i18n/i18n-context";
-import { Card, EmptyState, ListRow, RemoteView, Section } from "../../ui";
+import { Card, EmptyState, ListRow, ListSkeleton, RemoteView, Section } from "../../ui";
 import type { DetailRemotes } from "./detail-remotes";
 
 export function DetailHistory({
@@ -15,7 +15,11 @@ export function DetailHistory({
   const { t } = i18n;
   return (
     <Section title={t("documents.history.title")}>
-      <RemoteView state={historyRemote.state} onRetry={historyRemote.reload}>
+      <RemoteView
+        state={historyRemote.state}
+        onRetry={historyRemote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} label={t("common.state.loading")} />}
+      >
         {(entries) =>
           entries.length === 0 ? (
             <EmptyState title={t("documents.history.empty")} />

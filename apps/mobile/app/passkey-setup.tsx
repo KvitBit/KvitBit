@@ -1,7 +1,7 @@
-import { describeError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import { Redirect, router } from "expo-router";
 import { useState } from "react";
+import { authErrorText } from "../src/features/auth/auth-error-text";
 import { useAuthClient } from "../src/features/auth/use-auth-client";
 import { forkFeatureEffect } from "../src/features/ui-effect";
 import { useI18n } from "../src/i18n/i18n-provider";
@@ -30,7 +30,7 @@ export default function PasskeySetupRoute() {
         (result) => {
           setBusy(false);
           if (result._tag === "Ok") router.replace("/");
-          else if (result._tag === "Err") setError(text(describeError(result.error).text));
+          else if (result._tag === "Err") setError(text(authErrorText(result.error)));
         },
       ),
     );

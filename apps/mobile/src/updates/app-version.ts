@@ -11,7 +11,7 @@ import { fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
 import { readAndroidAppInfo } from "./app-info";
 import { readVersionCode } from "./native-release";
 
-export const JS_API_VERSION = 5;
+export const JS_API_VERSION = 6;
 
 const { minSupportedVersionCode, minSupportedJsApiVersion } = UpgradeRequiredDetails;
 const floorFields = { minSupportedVersionCode, minSupportedJsApiVersion };

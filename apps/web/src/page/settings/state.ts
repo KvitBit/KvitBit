@@ -34,6 +34,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
+import { AutosaveModel, AutosaveOutcome } from "../../app/autosave";
 import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
 import { PendingEdit } from "../../app/pending";
 import * as Remote from "../../app/remote";
@@ -66,6 +67,17 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
 
 // --- Form Sub-Schemas ---------------------------------------------------------------------------
 
+export const AutosaveFormKey = Schema.Literals([
+  "entityForm",
+  "taxForm",
+  "bankForm",
+  "brandingForm",
+  "numberingForm",
+  "defaultsForm",
+  "remindersForm",
+]);
+export type AutosaveFormKey = typeof AutosaveFormKey.Type;
+
 const EntityForm = Schema.Struct({
   name: Schema.String,
   ico: Schema.String,
@@ -82,13 +94,14 @@ const EntityForm = Schema.Struct({
   slug: Schema.String,
   lookingUpAres: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const TaxRegimeForm = Schema.Struct({
   nextRegime: Schema.Literals(["vat_payer", "non_vat_payer", "identified_person"]),
   effectiveFrom: Schema.String,
-  confirmOpen: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const BankForm = Schema.Struct({
@@ -101,6 +114,7 @@ const BankForm = Schema.Struct({
   saving: Schema.Boolean,
   removingId: Schema.NullOr(BankAccountId),
   replacementId: Schema.String,
+  autosave: AutosaveModel,
 });
 
 const BrandingForm = Schema.Struct({
@@ -113,6 +127,7 @@ const BrandingForm = Schema.Struct({
   saving: Schema.Boolean,
   uploading: Schema.NullOr(Schema.Literals(["logo", "stamp"])),
   previewingPdf: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 export const BRANDING_IMAGE_KINDS = ["logo", "stamp"] as const;
@@ -138,6 +153,7 @@ const NumberingForm = Schema.Struct({
   nextNumber: Schema.String,
   isDefault: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const DefaultsForm = Schema.Struct({
@@ -149,6 +165,7 @@ const DefaultsForm = Schema.Struct({
   defaultNote: Schema.String,
   paymentTaxDocumentAutoSend: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const RemindersForm = Schema.Struct({
@@ -158,6 +175,7 @@ const RemindersForm = Schema.Struct({
   newOffset: Schema.String,
   paymentTaxDocumentAutoSend: Schema.Boolean,
   saving: Schema.Boolean,
+  autosave: AutosaveModel,
 });
 
 const WorkspaceSubmission = Schema.Union([
@@ -242,9 +260,11 @@ export const Model = Schema.Struct({
     detail: Remote.remoteSchema(AddressBookView),
     draft: AddressBookDraft,
     busy: Schema.Boolean,
+    dirty: Schema.Boolean,
     confirming: Schema.Boolean,
     failure: Schema.NullOr(Failure),
     createKey: Schema.NullOr(Schema.String),
+    autosave: AutosaveModel,
   }),
   taxProfile: TaxProfileState,
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
@@ -275,6 +295,8 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** The latest outbox read; a `GotPending` for an older read is dropped. */
   pendingSeq: Schema.Int,
+  /** Set by `ClickedReloadSettingsAutosave` so the reload replaces the stale draft. */
+  autosaveReloading: Schema.NullOr(AutosaveFormKey),
 });
 export type Model = typeof Model.Type;
 
@@ -345,11 +367,19 @@ export const Message = UiSchema.TaggedEnum({
   ChangeAddressBookKind: { kind: AddressBookKind },
   ClearAddressBookCredentials: { clear: Schema.Boolean },
   SaveAddressBook: {},
-  SavedAddressBook: { book: AddressBookView },
+  SavedAddressBook: { book: AddressBookView, seq: Schema.optional(Schema.Int) },
   ConfirmRemoveAddressBook: { confirming: Schema.Boolean },
   RemoveAddressBook: {},
   RemovedAddressBook: { bookId: Schema.String },
-  FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+  FailedAddressBookMutation: {
+    failure: Failure,
+    createKey: Schema.NullOr(Schema.String),
+    seq: Schema.optional(Schema.Int),
+    bookId: Schema.optional(Schema.String),
+  },
+  AddressBookAutosaveDue: { seq: Schema.Int },
+  RetryAddressBookAutosave: {},
+  ReloadAddressBookAutosave: {},
 
   OpenedSection: { section: RouteCases.Settings.fields.section },
 
@@ -414,9 +444,6 @@ export const Message = UiSchema.TaggedEnum({
     regime: Schema.Literals(["vat_payer", "non_vat_payer", "identified_person"]),
   },
   ChangedTaxEffectiveFrom: { value: Schema.String },
-  ClickedAskChangeTaxRegime: {},
-  ClickedCancelTaxRegime: {},
-  ClickedConfirmTaxRegime: {},
 
   // Bank Accounts
   ChangedBankField: {
@@ -426,7 +453,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedBankCurrency: { currency: CurrencyCode },
   ToggledBankDefault: { checked: Schema.Boolean },
   ClickedEditBank: { id: BankAccountId },
-  ClickedResetBankForm: {},
+  ClickedNewBank: {},
   ClickedSaveBank: {},
   SavedBank: { item: BankAccount },
   ClickedMakeBankDefault: { id: BankAccountId },
@@ -473,7 +500,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedInsertToken: { token: Schema.String },
   ToggledSeriesDefault: { checked: Schema.Boolean },
   ClickedEditSeries: { id: NumberingSeriesId },
-  ClickedResetSeriesForm: {},
+  ClickedNewSeries: {},
   ClickedSaveSeries: {},
   SavedSeries: { item: NumberingSeriesView },
   ClickedMakeSeriesDefault: { id: NumberingSeriesId },
@@ -591,6 +618,26 @@ export const Message = UiSchema.TaggedEnum({
   ClickedConfirmDeleteWebhook: {},
   DeletedWebhook: { id: WebhookId },
   FailedWebhookAction: { failure: Failure },
+
+  // Autosave
+  SettingsAutosaveDue: { form: AutosaveFormKey, seq: Schema.Int },
+  BlurredSettingsForm: { form: AutosaveFormKey },
+  SettingsAutosaveConfirmedWorkspace: {
+    form: AutosaveFormKey,
+    seq: Schema.Int,
+    data: WorkspaceDetail,
+  },
+  SettingsAutosaveConfirmedBranding: { seq: Schema.Int, data: BrandingView },
+  SettingsAutosaveConfirmedBank: { seq: Schema.Int, item: BankAccount },
+  SettingsAutosaveConfirmedSeries: { seq: Schema.Int, item: NumberingSeriesView },
+  SettingsAutosaveSettled: {
+    form: AutosaveFormKey,
+    seq: Schema.Int,
+    outcome: AutosaveOutcome,
+    targetId: Schema.optional(Schema.String),
+  },
+  ClickedRetrySettingsAutosave: { form: AutosaveFormKey },
+  ClickedReloadSettingsAutosave: { form: AutosaveFormKey },
 
   // Shared
   FailedAction: {

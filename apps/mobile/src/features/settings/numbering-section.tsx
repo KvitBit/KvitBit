@@ -5,12 +5,12 @@ import type {
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { Plus } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
@@ -21,6 +21,7 @@ import {
   Banner,
   Button,
   Card,
+  CardListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -31,6 +32,12 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
+import { AutosaveStatus } from "../shared/autosave-status";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+} from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { hasCounterToken, previewSeriesNumbers } from "./numbering-preview";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -59,6 +66,10 @@ interface SeriesDraft {
   readonly isDefault: boolean;
 }
 
+interface ExistingSeriesDraft extends SeriesDraft {
+  readonly id: NumberingSeriesId;
+}
+
 /** Settings -> Numbering series (flow 10.5): per-kind series, pattern tokens, next-3 preview. */
 export function NumberingSection() {
   const { workspace } = useWorkspace();
@@ -71,8 +82,7 @@ export function NumberingSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.workspace.listSeries({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.workspace.listSeries({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );
@@ -86,15 +96,23 @@ export function NumberingSection() {
     setErrorState(noFormError);
   };
 
-  const handleSave = Effect.fn("numbering-section.handleSave")(function* () {
-    if (!editable || draft === null || session.status !== "signed-in" || saving === true) return;
-    if (!hasCounterToken(draft.pattern)) return;
+  const handleCreate = Effect.fn("numbering-section.handleCreate")(function* () {
+    if (
+      !editable ||
+      draft === null ||
+      draft.id !== undefined ||
+      session.status !== "signed-in" ||
+      saving === true
+    ) {
+      return;
+    }
+    if (!isSeriesDraftValid(draft)) return;
     const owner = requestOwner([api.origin, session.user.id, workspace.id]);
     if (owner === null) return;
     setSaving(true);
     setErrorState(noFormError);
 
-    const result = yield* saveSeries(api, workspace.id, owner, draft);
+    const result = yield* createSeries(api, workspace.id, owner, draft);
     setSaving(false);
     if (result._tag !== "Ok") {
       setErrorState(formErrorFrom(result.error, i18n));
@@ -106,31 +124,89 @@ export function NumberingSection() {
   });
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<CardListSkeleton cards={3} label={t("common.state.loading")} />}
+    >
       {(allSeries) => (
-        <View className="gap-4">
-          {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
-          {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
-
-          <NumberingSeriesList
-            allSeries={allSeries}
-            editable={editable}
-            onOpenEditor={openEditor}
-          />
-
-          {editable && draft !== null && (
-            <NumberingSeriesEditor
-              draft={draft}
-              saving={saving}
-              errorState={errorState}
-              onChange={setDraft}
-              onSave={() => forkFeatureEffect(handleSave())}
-              onCancel={() => openEditor(null)}
-            />
-          )}
-        </View>
+        <NumberingSectionBody
+          api={api}
+          workspaceId={workspace.id}
+          allSeries={allSeries}
+          editable={editable}
+          draft={draft}
+          saving={saving}
+          errorState={errorState}
+          setErrorState={setErrorState}
+          onOpenEditor={openEditor}
+          onChangeDraft={setDraft}
+          onCreate={() => forkFeatureEffect(handleCreate())}
+          onReload={remote.reload}
+        />
       )}
     </RemoteView>
+  );
+}
+
+function NumberingSectionBody({
+  api,
+  workspaceId,
+  allSeries,
+  editable,
+  draft,
+  saving,
+  errorState,
+  setErrorState,
+  onOpenEditor,
+  onChangeDraft,
+  onCreate,
+  onReload,
+}: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly allSeries: ReadonlyArray<NumberingSeriesView>;
+  readonly editable: boolean;
+  readonly draft: SeriesDraft | null;
+  readonly saving: boolean;
+  readonly errorState: FormErrorState;
+  readonly setErrorState: (error: FormErrorState) => void;
+  readonly onOpenEditor: (draft: SeriesDraft | null) => void;
+  readonly onChangeDraft: (draft: SeriesDraft) => void;
+  readonly onCreate: () => void;
+  readonly onReload: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <View className="gap-4">
+      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
+
+      <NumberingSeriesList allSeries={allSeries} editable={editable} onOpenEditor={onOpenEditor} />
+
+      {editable && draft !== null && draft.id !== undefined && (
+        <NumberingSeriesAutosaveEditor
+          key={draft.id}
+          api={api}
+          workspaceId={workspaceId}
+          initialDraft={{ ...draft, id: draft.id }}
+          errorState={errorState}
+          setErrorState={setErrorState}
+          onSaved={onReload}
+          onReload={onReload}
+        />
+      )}
+
+      {editable && draft !== null && draft.id === undefined && (
+        <NumberingSeriesCreateEditor
+          draft={draft}
+          saving={saving}
+          errorState={errorState}
+          onChange={onChangeDraft}
+          onCreate={onCreate}
+        />
+      )}
+    </View>
   );
 }
 
@@ -225,144 +301,248 @@ function NumberingSeriesGroup({
   );
 }
 
-function NumberingSeriesEditor({
+function NumberingSeriesAutosaveEditor({
+  api,
+  workspaceId,
+  initialDraft,
+  errorState,
+  setErrorState,
+  onSaved,
+  onReload,
+}: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+  readonly initialDraft: ExistingSeriesDraft;
+  readonly errorState: FormErrorState;
+  readonly setErrorState: (error: FormErrorState) => void;
+  readonly onSaved: () => void;
+  readonly onReload: () => void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [draft, setDraft] = useState<ExistingSeriesDraft>(initialDraft);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+
+  const autosave = useAutosave<ExistingSeriesDraft, void>({
+    adapter: {
+      write: Effect.fnUntraced(function* (
+        current: ExistingSeriesDraft,
+      ): Effect.fn.Return<AutosaveAdapterResult<void>> {
+        setErrorState(noFormError);
+        const result = yield* updateSeries(api, workspaceId, current);
+        if (result._tag === "Ok") {
+          onSaved();
+          return { _tag: "Confirmed" };
+        }
+        setErrorState(formErrorFrom(result.error, i18n));
+        return autosaveOutcomeFromError(result.error);
+      }),
+    },
+    getPayload: () => draftRef.current,
+    validate: () => ({ valid: isSeriesDraftValid(draftRef.current) }),
+  });
+
+  const handleChange = (next: SeriesDraft, kind: "text" | "discrete") => {
+    const updated: ExistingSeriesDraft = { ...next, id: draft.id };
+    draftRef.current = updated;
+    setDraft(updated);
+    autosave.markDirty(kind);
+  };
+
+  const handleReload = () => {
+    onReload();
+    autosave.markReloaded();
+  };
+
+  return (
+    <Section title={t("common.action.edit")}>
+      <Card>
+        <NumberingSeriesFields
+          draft={draft}
+          errorState={errorState}
+          onChangeTextField={(next) => handleChange(next, "text")}
+          onChangeDiscreteField={(next) => handleChange(next, "discrete")}
+          onBlurTextField={autosave.flush}
+        />
+        <AutosaveStatus state={autosave.state} onRetry={autosave.retry} onReload={handleReload} />
+      </Card>
+    </Section>
+  );
+}
+
+function NumberingSeriesCreateEditor({
   draft,
   saving,
   errorState,
   onChange,
-  onSave,
-  onCancel,
+  onCreate,
 }: {
-  draft: SeriesDraft;
-  saving: boolean;
-  errorState: FormErrorState;
-  onChange: (draft: SeriesDraft) => void;
-  onSave: () => void;
-  onCancel: () => void;
+  readonly draft: SeriesDraft;
+  readonly saving: boolean;
+  readonly errorState: FormErrorState;
+  readonly onChange: (draft: SeriesDraft) => void;
+  readonly onCreate: () => void;
 }) {
-  const i18n = useI18n();
-  const { t, local } = i18n;
-  const validPattern = hasCounterToken(draft.pattern);
-  const preview: ReadonlyArray<string> | null = previewSeriesNumbers(
-    Str.trim(draft.pattern),
-    Math.max(1, parseNextNumber(draft) || 1),
-  );
-
+  const { t } = useI18n();
   return (
-    <Section title={draft.id === undefined ? t("settings.numbering.add") : t("common.action.edit")}>
+    <Section title={t("settings.numbering.add")}>
       <Card>
-        <SegmentedChoice<DocumentKind>
-          label={t("common.field.type")}
-          value={draft.kind}
-          choices={Arr.map(DOCUMENT_KINDS, (kind) => ({
-            value: kind,
-            label: t(`enum.documentKind.${kind}`),
-          }))}
-          onChange={(kind) => onChange({ ...draft, kind })}
-        />
-        <TextField
-          label={t("common.field.name")}
-          value={draft.name}
-          error={fieldErrorText(errorState, ["name"], i18n)}
-          onChangeText={(name) => onChange({ ...draft, name })}
-        />
-        <TextField
-          label={t("settings.numbering.pattern")}
-          supporting={t("settings.numbering.patternHint")}
-          value={draft.pattern}
-          autoCapitalize="characters"
-          error={
-            !validPattern
-              ? local({
-                  cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
-                  en: "Pattern must include at least one N token for the counter.",
-                  pl: "Wzorzec musi zawierać co najmniej jeden znak N dla licznika.",
-                  sk: "Formát musí obsahovať aspoň jeden znak N pre počítadlo.",
-                  uk: "Шаблон номера має містити принаймні один символ N для лічильника.",
-                  vi: "Mẫu số phải chứa ít nhất một ký tự N cho bộ đếm.",
-                })
-              : fieldErrorText(errorState, ["pattern"], i18n)
-          }
-          onChangeText={(pattern) => onChange({ ...draft, pattern })}
-        />
-        <View className="flex-row flex-wrap items-center gap-2">
-          {Arr.map(PATTERN_TOKENS, (tok) => (
-            <Button
-              key={tok}
-              kind="outlined"
-              label={`+${tok}`}
-              onPress={() =>
-                onChange({
-                  ...draft,
-                  pattern: draft.pattern === "" ? tok : `${draft.pattern}-${tok}`,
-                })
-              }
-            />
-          ))}
-        </View>
-        <TextField
-          label={local({
-            cs: "Další číslo",
-            en: "Next number",
-            pl: "Następny numer",
-            sk: "Ďalšie číslo",
-            uk: "Наступний номер",
-            vi: "Số tiếp theo",
-          })}
-          value={draft.nextNumber}
-          keyboardType="number-pad"
-          error={fieldErrorText(errorState, ["nextNumber"], i18n)}
-          onChangeText={(nextNumber) => onChange({ ...draft, nextNumber })}
-        />
-        {preview !== null && (
-          <Text variant="meta" color="onSurfaceVariant" numeric>
-            {t("settings.numbering.nextNumbers", { numbers: Arr.join(preview, ", ") })}
-          </Text>
-        )}
-        <SwitchRow
-          label={t("settings.numbering.makeDefault")}
-          value={draft.isDefault}
-          onChange={(isDefault) => onChange({ ...draft, isDefault })}
+        <NumberingSeriesFields
+          draft={draft}
+          errorState={errorState}
+          onChangeTextField={onChange}
+          onChangeDiscreteField={onChange}
         />
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             testID="numbering-save"
             kind="filled"
-            label={t("common.action.save")}
+            label={t("settings.numbering.add")}
             busy={saving}
-            disabled={Str.trim(draft.name) === "" || !validPattern}
-            onPress={onSave}
+            disabled={!isSeriesDraftValid(draft)}
+            onPress={onCreate}
           />
-          <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />
         </View>
       </Card>
     </Section>
   );
 }
 
-function saveSeries(api: ApiRunner, workspaceId: WorkspaceId, owner: string, draft: SeriesDraft) {
+function NumberingSeriesFields({
+  draft,
+  errorState,
+  onChangeTextField,
+  onChangeDiscreteField,
+  onBlurTextField,
+}: {
+  readonly draft: SeriesDraft;
+  readonly errorState: FormErrorState;
+  readonly onChangeTextField: (draft: SeriesDraft) => void;
+  readonly onChangeDiscreteField: (draft: SeriesDraft) => void;
+  readonly onBlurTextField?: () => void;
+}) {
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  const validPattern = hasCounterToken(draft.pattern);
+  const preview = previewForDraft(draft);
+
+  return (
+    <>
+      <SegmentedChoice<DocumentKind>
+        label={t("common.field.type")}
+        value={draft.kind}
+        choices={Arr.map(DOCUMENT_KINDS, (kind) => ({
+          value: kind,
+          label: t(`enum.documentKind.${kind}`),
+        }))}
+        onChange={(kind) => onChangeDiscreteField({ ...draft, kind })}
+      />
+      <TextField
+        label={t("common.field.name")}
+        value={draft.name}
+        error={fieldErrorText(errorState, ["name"], i18n)}
+        onChangeText={(name) => onChangeTextField({ ...draft, name })}
+        onBlur={onBlurTextField}
+      />
+      <TextField
+        label={t("settings.numbering.pattern")}
+        supporting={t("settings.numbering.patternHint")}
+        value={draft.pattern}
+        autoCapitalize="characters"
+        error={
+          !validPattern
+            ? local({
+                cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
+                en: "Pattern must include at least one N token for the counter.",
+                pl: "Wzorzec musi zawierać co najmniej jeden znak N dla licznika.",
+                sk: "Formát musí obsahovať aspoň jeden znak N pre počítadlo.",
+                uk: "Шаблон номера має містити принаймні один символ N для лічильника.",
+                vi: "Mẫu số phải chứa ít nhất một ký tự N cho bộ đếm.",
+              })
+            : fieldErrorText(errorState, ["pattern"], i18n)
+        }
+        onChangeText={(pattern) => onChangeTextField({ ...draft, pattern })}
+        onBlur={onBlurTextField}
+      />
+      <View className="flex-row flex-wrap items-center gap-2">
+        {Arr.map(PATTERN_TOKENS, (tok) => (
+          <Button
+            key={tok}
+            kind="outlined"
+            label={`+${tok}`}
+            onPress={() =>
+              onChangeDiscreteField({
+                ...draft,
+                pattern: draft.pattern === "" ? tok : `${draft.pattern}-${tok}`,
+              })
+            }
+          />
+        ))}
+      </View>
+      <TextField
+        label={local({
+          cs: "Další číslo",
+          en: "Next number",
+          pl: "Następny numer",
+          sk: "Ďalšie číslo",
+          uk: "Наступний номер",
+          vi: "Số tiếp theo",
+        })}
+        value={draft.nextNumber}
+        keyboardType="number-pad"
+        error={fieldErrorText(errorState, ["nextNumber"], i18n)}
+        onChangeText={(nextNumber) => onChangeTextField({ ...draft, nextNumber })}
+        onBlur={onBlurTextField}
+      />
+      {preview !== null && (
+        <Text variant="meta" color="onSurfaceVariant" numeric>
+          {t("settings.numbering.nextNumbers", { numbers: Arr.join(preview, ", ") })}
+        </Text>
+      )}
+      <SwitchRow
+        label={t("settings.numbering.makeDefault")}
+        value={draft.isDefault}
+        onChange={(isDefault) => onChangeDiscreteField({ ...draft, isDefault })}
+      />
+    </>
+  );
+}
+
+function createSeries(api: ApiRunner, workspaceId: WorkspaceId, owner: string, draft: SeriesDraft) {
   const payload = seriesInput(draft);
-  const seriesId = draft.id;
-  if (seriesId === undefined) {
-    return Effect.promise(() =>
-      runRequestIntent(owner, "workspace/createSeries", payload, (key) =>
-        api.run((client) =>
-          client.workspace.createSeries({
-            params: inWorkspace(workspaceId),
-            headers: idempotencyHeaders(key),
-            payload,
-          }),
-        ),
+  return Effect.promise(() =>
+    runRequestIntent(owner, "workspace/createSeries", payload, (key) =>
+      api.run((client) =>
+        client.workspace.createSeries({
+          params: inWorkspace(workspaceId),
+          headers: idempotencyHeaders(key),
+          payload,
+        }),
       ),
-    );
-  }
+    ),
+  );
+}
+
+function updateSeries(api: ApiRunner, workspaceId: WorkspaceId, draft: ExistingSeriesDraft) {
+  const payload = seriesInput(draft);
   return Effect.promise(() =>
     api.run((client) =>
       client.workspace.updateSeries({
-        params: inWorkspace(workspaceId, { seriesId }),
+        params: inWorkspace(workspaceId, { seriesId: draft.id }),
         payload,
       }),
     ),
+  );
+}
+
+function previewForDraft(draft: SeriesDraft): ReadonlyArray<string> | null {
+  return previewSeriesNumbers(Str.trim(draft.pattern), Math.max(1, parseNextNumber(draft) || 1));
+}
+
+function isSeriesDraftValid(draft: SeriesDraft): boolean {
+  return (
+    Str.trim(draft.name) !== "" && hasCounterToken(draft.pattern) && previewForDraft(draft) !== null
   );
 }
 

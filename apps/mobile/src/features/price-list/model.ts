@@ -6,8 +6,7 @@ import {
   type PriceListItemView,
   VatTreatment,
 } from "@kvitbit/domain/contract";
-import { inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -165,16 +164,19 @@ export const buildPriceListInput = (form: PriceListFormState): PriceListItemInpu
   });
 
 export const reloadPriceListItem = ({
-  priceList,
+  store,
   workspaceId,
   editingId,
 }: {
-  readonly priceList: Pick<KvitbitApiClient["priceList"], "list">;
+  readonly store: Pick<LocalStoreShape, "list">;
   readonly workspaceId: WorkspaceId;
   readonly editingId: PriceListItemId;
 }) =>
-  Effect.map(priceList.list({ params: inWorkspace(workspaceId), query: {} }), (items) =>
+  Effect.map(store.list({ collection: "priceListItems", workspaceId, query: {} }), (listed) =>
     Option.getOrUndefined(
-      Arr.findFirst(parsePriceListItems(items), (item) => item.id === editingId && !item.archived),
+      Arr.findFirst(
+        parsePriceListItems(listed.value),
+        (item) => item.id === editingId && !item.archived,
+      ),
     ),
   );

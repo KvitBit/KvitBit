@@ -63,7 +63,7 @@ Nothing in a `Caller` comes from a request body or a client-chosen field (core r
 
 | Credential | Wire form | Issued by | Accepted on | Channel | Scopes passed to `Workspaces.enter` | Workspace binding |
 |---|---|---|---|---|---|---|
-| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`) | Better Auth | `/api/v1/*`, `/api/auth/*`, Effect UI SSR | `web` | `"all"` | Any Workspace the user is a Member of |
+| Web session | Cookie `__Secure-kvitbit.session_token` (`HttpOnly`, `Secure`, `SameSite=Lax`). A shared-device sign-in (header `x-kvitbit-shared-device: 1` on the sign-in start; ADR-0014 "Retention and shared devices") gets a session-only cookie and a one-day session that refreshes never extend; `get-session` reports `sharedDevice` | Better Auth | `/api/v1/*`, `/api/auth/*`, Effect UI SSR | `web` | `"all"` | Any Workspace the user is a Member of |
 | Mobile session | `Authorization: Bearer <session token>` (Better Auth `bearer` plugin; the Expo client keeps the token in SecureStore) | Better Auth | `/api/v1/*`, `/api/auth/*` | `mobile` | `"all"` | Any Workspace the user is a Member of |
 | API Key | `Authorization: Bearer kvb_<key id>_<secret>` | `POST /api/v1/workspaces/{ws}/api-keys` (Better Auth `apiKey` plugin storage, hashed secret) | `/api/v1/workspaces/{ws}/*` only | `api` | The key's stored scope list | Exactly the Workspace the key was created in |
 | MCP access token | `Authorization: Bearer <opaque token>` with audience `https://<host>/mcp` | Better Auth OAuth 2.1 server after P16 consent | `/mcp` only | `mcp` | Expanded from the grant (section 6.3) | Exactly the Workspace picked at consent |
@@ -758,9 +758,9 @@ Theme rules:
 | `taxProfile` | `get` | `GET {ws}/tax-profile` | `TaxProfiles.get` | | `TaxProfileView` (ETag) | |
 | `taxProfile` | `save` | `PUT {ws}/tax-profile` | `TaxProfiles.save` (expectedRevision) | If-Match (`"0"` creates) | `TaxProfileView` (ETag) | `Invalid`, `Conflict` |
 | `workspace` | `listBankAccounts` | `GET {ws}/bank-accounts` | `Workspaces.current` (projection of its bank accounts) | | `BankAccountView[]` | |
-| `workspace` | `createBankAccount` | `POST {ws}/bank-accounts` | `Workspaces.saveBankAccount` | Idem | 201 `BankAccountView` | `Invalid` |
-| `workspace` | `updateBankAccount` | `PUT {ws}/bank-accounts/{bankAccountId}` | `Workspaces.saveBankAccount` with id | | `BankAccountView` | `Invalid` |
-| `workspace` | `removeBankAccount` | `DELETE {ws}/bank-accounts/{bankAccountId}?replacement` | G14 | | 204 | `Conflict` |
+| `workspace` | `createBankAccount` | `POST {ws}/bank-accounts` | `Workspaces.saveBankAccount` | Idem | 201 `BankAccountView` (ETag) | `Invalid` |
+| `workspace` | `updateBankAccount` | `PUT {ws}/bank-accounts/{bankAccountId}` | `Workspaces.saveBankAccount` (id, expectedRevision) | If-Match | `BankAccountView` (ETag) | `Invalid`, `Conflict` |
+| `workspace` | `removeBankAccount` | `DELETE {ws}/bank-accounts/{bankAccountId}?replacement` | `Workspaces.removeBankAccount` (expectedRevision) | If-Match | 204 | `Conflict` |
 | `workspace` | `listSeries` | `GET {ws}/numbering-series` | `Workspaces.listSeries` | | `NumberingSeriesView[]` | |
 | `workspace` | `createSeries` | `POST {ws}/numbering-series` | `Workspaces.configureSeries` | Idem | 201 `NumberingSeriesView` | `Invalid`, `Conflict` |
 | `workspace` | `updateSeries` | `PUT {ws}/numbering-series/{seriesId}` | `Workspaces.configureSeries` with id | | `NumberingSeriesView` | `Invalid`, `Conflict` |
@@ -802,13 +802,13 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
     error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors],
   }).annotate(Revisioned, true))
   .add(HttpApiEndpoint.get("listBankAccounts", "/bank-accounts", { success: Schema.Array(BankAccountView) }))
-  .add(HttpApiEndpoint.post("createBankAccount", "/bank-accounts", { headers: IdempotencyHeaders, payload: BankAccountInput, success: Created(BankAccountView), error: Invalid.schema }))
+  .add(HttpApiEndpoint.post("createBankAccount", "/bank-accounts", { headers: IdempotencyHeaders, payload: BankAccountInput, success: Created(BankAccountView), error: Invalid.schema }).annotate(Revisioned, true))
   .add(HttpApiEndpoint.put("updateBankAccount", "/bank-accounts/:bankAccountId", {
-    params: { bankAccountId: BankAccountId }, payload: BankAccountInput, success: BankAccountView, error: Invalid.schema,
-  }))
+    params: { bankAccountId: BankAccountId }, headers: IfMatchHeaders, payload: BankAccountInput, success: BankAccountView, error: [Invalid.schema, Conflict.schema, ...RevisionedEdgeErrors],
+  }).annotate(Revisioned, true))
   .add(HttpApiEndpoint.delete("removeBankAccount", "/bank-accounts/:bankAccountId", {
-    params: { bankAccountId: BankAccountId }, query: { replacement: Schema.optional(BankAccountId) },
-    success: NoContent, error: Conflict.schema,
+    params: { bankAccountId: BankAccountId }, headers: IfMatchHeaders, query: { replacement: Schema.optional(BankAccountId) },
+    success: NoContent, error: [Conflict.schema, ...RevisionedEdgeErrors],
   }))
   .add(HttpApiEndpoint.get("listSeries", "/numbering-series", { success: Schema.Array(NumberingSeriesView) }))
   .add(HttpApiEndpoint.post("createSeries", "/numbering-series", { headers: IdempotencyHeaders, payload: SeriesInput, success: Created(NumberingSeriesView), error: [Invalid.schema, Conflict.schema] }))

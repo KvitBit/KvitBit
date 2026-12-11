@@ -1,9 +1,10 @@
 import type { ContactId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { useRemote } from "../../runtime/api-runtime";
+import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -37,32 +38,37 @@ export function useEditorReferences({
 function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   const wsRemote = useRemote(
     useCallback(
-      (api: KvitbitApiClient) => api.workspace.current({ params: { workspaceId } }),
+      (api: OnlineClient) => api.workspace.current({ params: { workspaceId } }),
       [workspaceId],
     ),
   );
-  const contactsRemote = useRemote(
+  const contactsRemote = useStoreRemote(
     useCallback(
-      (api: KvitbitApiClient) =>
-        api.contacts.search({ params: { workspaceId }, query: { limit: 100 } }),
+      (store: LocalStoreShape) =>
+        store
+          .list({ collection: "contacts", workspaceId, query: { limit: 100 } })
+          .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
   );
-  const priceListRemote = useRemote(
+  const priceListRemote = useStoreRemote(
     useCallback(
-      (api: KvitbitApiClient) => api.priceList.list({ params: { workspaceId }, query: {} }),
+      (store: LocalStoreShape) =>
+        store
+          .list({ collection: "priceListItems", workspaceId, query: {} })
+          .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
   );
   const bankAccountsRemote = useRemote(
     useCallback(
-      (api: KvitbitApiClient) => api.workspace.listBankAccounts({ params: { workspaceId } }),
+      (api: OnlineClient) => api.workspace.listBankAccounts({ params: { workspaceId } }),
       [workspaceId],
     ),
   );
   const seriesRemote = useRemote(
     useCallback(
-      (api: KvitbitApiClient) => api.workspace.listSeries({ params: { workspaceId } }),
+      (api: OnlineClient) => api.workspace.listSeries({ params: { workspaceId } }),
       [workspaceId],
     ),
   );
@@ -70,18 +76,18 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   return { wsRemote, contactsRemote, priceListRemote, bankAccountsRemote, seriesRemote };
 }
 
+const getDocument = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+  store.get({ collection: "documents", workspaceId, id }).pipe(Effect.map((got) => got.value));
+
+const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
+
 function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
-  const sourceDocRemote = useRemote(
+  const sourceDocRemote = useStoreRemote(
     useMemo(
-      () =>
-        sourceDocId === null
-          ? null
-          : (api: KvitbitApiClient) =>
-              api.documents.get({
-                params: { workspaceId, documentId: sourceDocId },
-              }),
+      () => (sourceDocId === null ? null : getDocument(workspaceId, sourceDocId)),
       [workspaceId, sourceDocId],
     ),
   );
@@ -100,15 +106,9 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
     originalDoc.status === "draft"
       ? parseContactSnapshot(originalDoc.contact).contactId
       : null;
-  const templateContactRemote = useRemote(
+  const templateContactRemote = useStoreRemote(
     useMemo(
-      () =>
-        templateContactId === null
-          ? null
-          : (api: KvitbitApiClient) =>
-              api.contacts.get({
-                params: { workspaceId, contactId: templateContactId },
-              }),
+      () => (templateContactId === null ? null : getContact(workspaceId, templateContactId)),
       [workspaceId, templateContactId],
     ),
   );
@@ -203,7 +203,8 @@ export function editorReferencesReady(references: EditorReferences) {
     contactsRemote.state._tag === "Ready" &&
     bankAccountsRemote.state._tag === "Ready" &&
     seriesRemote.state._tag === "Ready" &&
-    (sourceDocId === null || sourceDocRemote.state._tag === "Ready") &&
+    (sourceDocId === null ||
+      (sourceDocRemote.state._tag === "Ready" && !sourceDocRemote.state.refreshing)) &&
     (originalDoc === null || cachedTemplate?.revision === originalDoc.revision) &&
     (templateContactId === null || templateContactRemote.state._tag === "Ready")
   );

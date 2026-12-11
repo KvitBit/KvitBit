@@ -1,0 +1,35 @@
+/**
+ * `LocalRemote` over the typed client and the raw `HttpClient` (ADR-0014): the server as the local
+ * store sees it. Transport types stay inside `apps/mobile/src/local`.
+ */
+
+import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
+import { LocalRemote } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+
+import { onlineClient } from "./online";
+import { changesWith, getWith, listWith } from "./reads";
+import { makeSend } from "./send";
+import { makeSite, SiteOrigin } from "./site";
+
+export { SiteOrigin } from "./site";
+export { IfNoneMatch, withIfNoneMatch } from "./wire";
+
+export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpClient.HttpClient> =
+  Layer.effect(LocalRemote)(
+    Effect.gen(function* () {
+      const api = yield* KvitbitApi;
+      const http = yield* HttpClient.HttpClient;
+      const origin = yield* SiteOrigin;
+      return LocalRemote.of({
+        send: makeSend(api),
+        list: listWith(api),
+        get: getWith(api),
+        changes: changesWith(api),
+        online: (guard) => onlineClient(guard)(api),
+        site: makeSite({ http, origin }),
+      });
+    }),
+  );

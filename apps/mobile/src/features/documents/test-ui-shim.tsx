@@ -202,10 +202,12 @@ function TextField(props: {
   readonly label: string;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
+  readonly onBlur?: () => void;
   readonly error?: string | null;
   readonly supporting?: string;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
+  readonly action?: ReactNode;
   readonly testID?: string;
   readonly placeholder?: string;
 }) {
@@ -218,8 +220,10 @@ function TextField(props: {
         placeholder={props.placeholder}
         disabled={props.disabled === true}
         onChange={(e) => props.onChangeText(e.target.value)}
+        onBlur={props.onBlur}
       />
       {props.trailing}
+      {props.action}
       {(props.error ?? "") !== "" && <span>{props.error}</span>}
       {(props.supporting ?? "") !== "" && <span>{props.supporting}</span>}
     </div>

@@ -59,7 +59,8 @@ export interface RunRequest {
 /**
  * `Done`: an optional toast (already localized), an optional in-app path to open, `refresh` when
  * the mounted page must reload to show the change, `session` when the session (memberships)
- * must reload; with both, the shell navigates only after the session reloaded. `Failed`: shown
+ * must reload; with both, the shell navigates only after the session reloaded. `Cancelled`: the
+ * user dismissed a platform prompt; returns to the palette quietly with no error. `Failed`: shown
  * in the palette, which stays open.
  */
 export const RunOutcome = Schema.Union([
@@ -69,6 +70,7 @@ export const RunOutcome = Schema.Union([
     refresh: Schema.Boolean,
     session: Schema.Boolean,
   }),
+  Schema.TaggedStruct("Cancelled", {}),
   Schema.TaggedStruct("Failed", { failure: Failure }),
 ]);
 export type RunOutcome = typeof RunOutcome.Type;
@@ -84,5 +86,7 @@ export const done = (
   refresh: options.refresh ?? false,
   session: options.session ?? false,
 });
+
+export const cancelled = (): RunOutcome => ({ _tag: "Cancelled" });
 
 export const failed = (failure: Failure): RunOutcome => ({ _tag: "Failed", failure });

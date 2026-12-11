@@ -1,6 +1,6 @@
 import type { ExpenseId, ExpenseSummary, WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
@@ -10,7 +10,7 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { useApi, useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Badge,
@@ -162,13 +162,16 @@ function useExpensePages(
   const [statusFilter, setStatusFilter] = useState<ExpenseStatusFilter>(
     initialIncomplete === true ? "incomplete" : "all",
   );
-  const remote = useRemote(
+  const remote = useStoreRemote(
     useCallback(
-      (client: KvitbitApiClient) =>
-        client.expenses.list({
-          params: { workspaceId },
-          query: incompleteQuery(statusFilter),
-        }),
+      (store: LocalStoreShape) =>
+        store
+          .list({
+            collection: "expenses",
+            workspaceId,
+            query: incompleteQuery(statusFilter),
+          })
+          .pipe(Effect.map((listed) => listed.value)),
       [workspaceId, statusFilter],
     ),
   );
@@ -216,11 +219,14 @@ function useExpensePagination(
         Effect.gen(function* () {
           setLoadingMore(true);
           const result = yield* fromMobilePromise(() =>
-            api.run((client) =>
-              client.expenses.list({
-                params: { workspaceId },
-                query: { ...incompleteQuery(statusFilter), cursor },
-              }),
+            api.store((store) =>
+              store
+                .list({
+                  collection: "expenses",
+                  workspaceId,
+                  query: { ...incompleteQuery(statusFilter), cursor },
+                })
+                .pipe(Effect.map((listed) => listed.value)),
             ),
           );
           setLoadingMore(false);

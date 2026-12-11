@@ -12,7 +12,7 @@ import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
-import { Badge, Card, ListRow, Loading } from "./surface";
+import { Badge, Card, ListRow } from "./surface";
 
 const within = (node: React.ReactElement) => <TestProviders>{node}</TestProviders>;
 
@@ -101,6 +101,50 @@ describe("ui kit", () => {
     );
     const forced = find<{ className?: string }>(explicitTree, "Pressable");
     expect(forced?.props.className ?? "").toContain("border-b");
+  });
+
+  test("Card and ListRow share consistent horizontal inset without double-padding", () => {
+    const rowInnerClass = (node: React.ReactElement) => {
+      const tree = hostTree(node, within);
+      const pressable = find<ClassProps>(tree, "Pressable");
+      const [inner] = childElements(pressable);
+      return inner?.props.className ?? "";
+    };
+
+    const listCardTree = hostTree(
+      <Card density="list">
+        <ListRow testID="list-row" title="Settings" onPress={() => undefined} />
+      </Card>,
+      within,
+    );
+    const listCard = find<ClassProps>(listCardTree, "View");
+    expect(listCard?.props.className).toContain("overflow-hidden");
+    expect(listCard?.props.className).toContain("py-1");
+    expect(listCard?.props.className).not.toContain("p-1");
+    const [listRowInner] = childElements(find<ClassProps>(listCardTree, "Pressable"));
+    expect(listRowInner?.props.className).toContain("px-4");
+
+    expect(
+      rowInnerClass(
+        <Card>
+          <ListRow title="Workspace" onPress={() => undefined} />
+        </Card>,
+      ),
+    ).toContain("px-0");
+
+    expect(rowInnerClass(<ListRow title="Standalone" onPress={() => undefined} />)).toContain(
+      "px-1",
+    );
+    expect(
+      rowInnerClass(<ListRow title="Explicit" inset="card" onPress={() => undefined} />),
+    ).toContain("px-4");
+
+    const skeletonTree = hostTree(<ListSkeleton rows={2} label="Loading" />, within);
+    const skeletonViews = findAll<ClassProps>(skeletonTree, "View");
+    const skeletonRow = Option.getOrUndefined(
+      Arr.findFirst(skeletonViews, (v) => Str.includes("min-h-16")(v.props.className ?? "")),
+    );
+    expect(skeletonRow?.props.className).toContain("px-4");
   });
 
   test("a disclosure ListRow swaps the trailing chevron and reports its expanded state", () => {
@@ -202,8 +246,8 @@ describe("ui kit", () => {
     expect(find(tree, "ActivityIndicator")).toBeUndefined();
   });
 
-  test("Loading renders the Push-Fuse 2:1 MarkLoader with the active optical master ink", () => {
-    const lightTree = hostTree(<Loading label="Loading" />, within);
+  test("MarkLoader renders the Push-Fuse 2:1 mark with the active optical master ink", () => {
+    const lightTree = hostTree(<MarkLoader master="light" height={36} label="Loading" />, within);
     const svg = find<{ viewBox: string; width: number; height: number }>(lightTree, "Svg");
     const lightGroup = find<{ fill?: string }>(lightTree, "G");
     expect(svg?.props.viewBox).toBe(LOADER_VIEW_BOX);
@@ -238,7 +282,7 @@ describe("ui kit", () => {
       expect(row?.props.className).toContain("items-stretch");
       const [box, action] = childElements(row);
       expect(box?.props.className).toContain("min-h-14");
-      expect(box?.props.className).toContain("flex-1");
+      expect(box?.props.className).toContain("shrink grow basis-40");
       expect(findAll(box, "TextInput")).toHaveLength(1);
       expect(action?.type).toBe("Pressable");
       expect(action?.props.testID).toBe("field-action");
@@ -277,11 +321,30 @@ describe("ui kit", () => {
     );
     const [, box, messageText] = childElements(find<ClassProps>(tree, "View"));
     expect(box?.props.className).toContain("min-h-14");
-    expect(box?.props.className).not.toContain("flex-1");
+    expect(box?.props.className).not.toContain("basis-40");
     const stretchRows = Arr.filter(findAll<ClassProps>(tree, "View"), (v) =>
       Str.includes("items-stretch")(v.props.className ?? ""),
     );
     expect(stretchRows).toHaveLength(0);
     expect(allText(messageText)).toBe("Optional");
+  });
+
+  test("Button keeps its label single-line, does not shrink, and forwards accessibilityLabel", () => {
+    const tree = hostTree(
+      <Button
+        kind="tonal"
+        label="Add"
+        accessibilityLabel="Add passkey"
+        onPress={() => undefined}
+        testID="single-line-btn"
+      />,
+      within,
+    );
+    const pressable = find<{ className?: string; accessibilityLabel?: string }>(tree, "Pressable");
+    expect(pressable?.props.className).toContain("shrink-0");
+    expect(pressable?.props.accessibilityLabel).toBe("Add passkey");
+    const labelNode = find<{ numberOfLines?: number; children?: unknown }>(tree, "Text");
+    expect(labelNode?.props.numberOfLines).toBe(1);
+    expect(labelNode?.props.children).toBe("Add");
   });
 });

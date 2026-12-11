@@ -19,7 +19,7 @@ import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate, openWorkspaceAccount } from "../../navigation/routes";
+import { navigate, openWorkspaceAccount, openWorkspaceSettings } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import { Badge, type IconComponent, Text } from "../../ui";
 import { useOverlayObstruction } from "../../ui/overlay-obstruction";
@@ -97,7 +97,7 @@ const SETTINGS_ENTRY: NavEntry = {
   section: "settings",
   icon: Settings,
   pathSegment: "settings",
-  onPress: (ws) => navigate({ _tag: "Settings", ws, section: "issuingEntity" }),
+  onPress: (ws) => openWorkspaceSettings({ ws }),
 };
 
 const ACCOUNT_ENTRY: NavEntry = {
@@ -105,7 +105,7 @@ const ACCOUNT_ENTRY: NavEntry = {
   section: "account",
   icon: User,
   pathSegment: "account",
-  onPress: (ws) => openWorkspaceAccount({ ws, tab: "profile" }),
+  onPress: (ws) => openWorkspaceAccount({ ws }),
 };
 
 const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): boolean => {

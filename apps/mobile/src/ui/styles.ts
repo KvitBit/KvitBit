@@ -8,7 +8,7 @@ import { cn, cva, type VariantProps } from "@kvitbit/ui-port/style";
 export { cn, cva, type VariantProps };
 
 export const buttonVariants = cva(
-  "min-h-12 justify-center rounded-control px-5 active:opacity-85",
+  "min-h-12 shrink-0 justify-center rounded-control px-5 active:opacity-85",
   {
     variants: {
       kind: {
@@ -38,10 +38,23 @@ export const cardVariants = cva("rounded-panel", {
     },
     density: {
       default: "gap-2 p-4",
-      list: "gap-0 p-1",
+      list: "gap-0 overflow-hidden py-1",
     },
   },
   defaultVariants: { surface: "outlined", density: "default" },
+});
+
+export const listRowVariants = cva("min-h-16 flex-row items-center gap-3 py-2", {
+  variants: {
+    inset: {
+      card: "px-4",
+      compact: "px-1",
+      none: "px-0",
+    },
+  },
+  defaultVariants: {
+    inset: "compact",
+  },
 });
 
 export const badgeVariants = cva("self-start rounded-badge px-2 py-0.5", {

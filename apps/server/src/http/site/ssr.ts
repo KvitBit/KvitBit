@@ -44,6 +44,8 @@ export type SsrSessionState =
         readonly feedbackEnabled?: boolean;
       };
       readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+      /** Signed in with "This is a shared device"; absent reads as false. */
+      readonly sharedDevice?: boolean;
     };
 
 export interface SsrRenderInput {
@@ -189,6 +191,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
   sql: SqlClient.SqlClient,
   feedback: FeedbackConfig | undefined,
   locale: Locale,
+  sharedDevice: boolean,
 ): Effect.fn.Return<SsrSessionState> {
   // `listMine` ignores `caller.locale`, so SSR skips the `user_preferences.locale` lookup.
   const caller: Caller = {
@@ -215,6 +218,7 @@ const buildSignedInState = Effect.fn("buildSsrSignedInState")(function* (
       feedbackEnabled: feedbackEnabled && user.emailVerified === true,
     },
     workspaces: list.value,
+    sharedDevice,
   };
 });
 
@@ -246,6 +250,7 @@ export const resolveSsrSession = Effect.fn("resolveSsrSession")(function* (
     sql,
     deps.feedback,
     acceptLanguageLocale(acceptLanguage) ?? "cs",
+    sessionResult.session.sharedDevice === true,
   );
 });
 

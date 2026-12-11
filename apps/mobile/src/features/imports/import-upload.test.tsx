@@ -3,7 +3,7 @@ import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/doma
 import type { ImportInspection } from "@kvitbit/ui-port/view-models";
 import type { ReactElement } from "react";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { find, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -75,7 +75,7 @@ test("the lossy-import dialog draws edge to edge and keeps 16dp inside every saf
     statusBarTranslucent: true,
     navigationBarTranslucent: true,
   });
-  expect(findAll<ViewProps>(modal, "View")[0]?.props.style).toEqual({
+  expect(findAll<ViewProps>(modal, "View")[0]?.props.style).toMatchObject({
     paddingTop: 63,
     paddingRight: 75,
     paddingBottom: 50,

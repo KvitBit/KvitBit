@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { TemplateId } from "@kvitbit/domain";
+import { IsoDate, TemplateId } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
+import { failureFromUnknown } from "../../src/app/api";
 import { routes as demoRoutes } from "../../src/demo/documents";
 import { match } from "../../src/demo/router";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
@@ -168,7 +168,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
     );
     expect(form.html).toContain('value="Měsíční podpora webu"');
     expect(form.html).toContain('value="Podpora"');
-    expect(form.html).toContain("Save template");
+    expect(form.html).not.toContain("Save template");
 
     const resumed = Templates.update(
       loaded.model,
@@ -370,5 +370,329 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(cs.html).toContain("Šablony a pravidelná fakturace");
     const en = await renderPath(`/w/${WS}/templates`, { locale: "en" });
     expect(en.html).toContain("Templates");
+  });
+
+  test("non-active templates and existing schedules use Autosave, skip unchanged blur, preserve trailing edits, and do not block Remove schedule", () => {
+    const pausedTemplate: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null ? null : { ...sampleTemplate.schedule, paused: true },
+    };
+    const route: Templates.Route = {
+      _tag: "Template",
+      ws: WS,
+      id: pausedTemplate.id,
+      tab: "template",
+    };
+    const ctx = ctxFor({ route, locale: "en" });
+    const model = Templates.update(
+      Templates.init(route, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [pausedTemplate],
+          contacts: [],
+          activeTemplate: pausedTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+
+    // Unchanged blur emits no commands for template or schedule
+    expect(
+      Templates.update(model, Templates.Message.BlurredTemplateForm(), ctx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(model, Templates.Message.BlurredScheduleForm(), ctx).commands ?? [],
+    ).toHaveLength(0);
+
+    // Editing a non-active template schedules autosave and confirms in-place without clobbering trailing edits
+    const edited = Templates.update(
+      model,
+      Templates.Message.ChangedName({ value: "Renamed" }),
+      ctx,
+    );
+    expect(edited.commands?.length).toBe(1);
+    const flushed = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
+    expect(flushed.commands?.length).toBe(1);
+    expect(flushed.model.busy).toBe(false);
+    const tplSeq = flushed.model.templateAutosave.seq;
+
+    // Trailing edit while template autosave is in flight
+    const trailing = Templates.update(
+      flushed.model,
+      Templates.Message.ChangedName({ value: "Renamed v2" }),
+      ctx,
+    ).model;
+    const confirmedTpl = Templates.update(
+      trailing,
+      Templates.Message.TemplateAutosaveConfirmed({
+        seq: tplSeq,
+        template: { ...pausedTemplate, name: "Renamed", revision: pausedTemplate.revision + 1 },
+      }),
+      ctx,
+    );
+    expect(confirmedTpl.model.name).toBe("Renamed v2");
+    expect(confirmedTpl.commands?.length).toBe(1);
+
+    // Existing schedule edits route through scheduleAutosave and do not block ClickedRemoveSchedule
+    const schedEdited = Templates.update(
+      confirmedTpl.model,
+      Templates.Message.ChangedCadenceCount({ value: "2" }),
+      ctx,
+    );
+    const schedFlushed = Templates.update(
+      schedEdited.model,
+      Templates.Message.BlurredScheduleForm(),
+      ctx,
+    );
+    expect(schedFlushed.commands?.length).toBe(1);
+    expect(schedFlushed.model.busy).toBe(false);
+
+    const removed = Templates.update(
+      schedFlushed.model,
+      Templates.Message.ClickedRemoveSchedule(),
+      ctx,
+    );
+    expect(removed.commands?.length).toBe(1);
+
+    // Active-schedule template does NOT autosave template fields (explicit Save changes)
+    const activeTemplate: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null ? null : { ...sampleTemplate.schedule, paused: false },
+    };
+    const activeRoute: Templates.Route = {
+      _tag: "Template",
+      ws: WS,
+      id: activeTemplate.id,
+      tab: "template",
+    };
+    const activeModel = Templates.update(
+      Templates.init(activeRoute, ctx).model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [activeTemplate],
+          contacts: [],
+          activeTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+    const activeEdit = Templates.update(
+      activeModel,
+      Templates.Message.ChangedName({ value: "Active edit" }),
+      ctx,
+    );
+    expect(activeEdit.commands ?? []).toHaveLength(0);
+  });
+
+  test("scheduleAutosaveHandlers covers due, blur, confirm, settle, retry, reload, and guards", () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const noWsCtx = { ...ctx, workspace: null };
+    const initModel = Templates.init(editRoute, ctx).model;
+    const loaded = Templates.update(
+      initModel,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [sampleTemplate],
+          contacts: [],
+          activeTemplate: sampleTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    ).model;
+
+    // Trigger schedule edit to move scheduleAutosave to Pending
+    const edited = Templates.update(
+      loaded,
+      Templates.Message.ChangedStartOn({ value: "2026-02-01" }),
+      ctx,
+    ).model;
+    const seq1 = edited.scheduleAutosave.seq;
+
+    // ScheduleAutosaveDue -> Saving
+    const due = Templates.update(edited, Templates.Message.ScheduleAutosaveDue({ seq: seq1 }), ctx);
+    expect(due.commands?.length).toBe(1);
+
+    // ScheduleAutosaveConfirmed -> Clean and updates template in data
+    const confirmed = Templates.update(
+      due.model,
+      Templates.Message.ScheduleAutosaveConfirmed({
+        seq: seq1,
+        template: { ...sampleTemplate, revision: 3 },
+      }),
+      ctx,
+    );
+    expect(confirmed.model.scheduleAutosave.status._tag).toBe("Saved");
+
+    // ScheduleAutosaveConfirmed with workspace: null still updates data
+    const confirmedNoWs = Templates.update(
+      due.model,
+      Templates.Message.ScheduleAutosaveConfirmed({
+        seq: seq1,
+        template: { ...sampleTemplate, revision: 4 },
+      }),
+      noWsCtx,
+    );
+    expect(confirmedNoWs.commands ?? []).toHaveLength(0);
+
+    // Edit again and flush on blur
+    const edited2 = Templates.update(
+      confirmed.model,
+      Templates.Message.ChangedEndOn({ value: "2027-01-01" }),
+      ctx,
+    ).model;
+    const blurred = Templates.update(edited2, Templates.Message.BlurredScheduleForm(), ctx);
+    expect(blurred.commands?.length).toBe(1);
+    const seq2 = blurred.model.scheduleAutosave.seq;
+
+    // ScheduleAutosaveSettled with failure
+    const failOutcome = {
+      _tag: "Failed",
+      error: failureFromUnknown(new Error("network")),
+    } as const;
+    const settled = Templates.update(
+      blurred.model,
+      Templates.Message.ScheduleAutosaveSettled({
+        seq: seq2,
+        outcome: failOutcome,
+      }),
+      ctx,
+    );
+    expect(settled.model.scheduleAutosave.status._tag).toBe("Failed");
+
+    // ClickedRetryScheduleAutosave
+    const retried = Templates.update(
+      settled.model,
+      Templates.Message.ClickedRetryScheduleAutosave(),
+      ctx,
+    );
+    expect(retried.commands?.length).toBe(1);
+
+    // ClickedReloadScheduleAutosave
+    const reloaded = Templates.update(
+      settled.model,
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      ctx,
+    );
+    expect(reloaded.commands?.length ?? 0).toBeGreaterThan(0);
+
+    // Guard paths with workspace: null
+    expect(
+      Templates.update(edited, Templates.Message.ScheduleAutosaveDue({ seq: seq1 }), noWsCtx)
+        .commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(edited, Templates.Message.BlurredScheduleForm(), noWsCtx).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(
+        blurred.model,
+        Templates.Message.ScheduleAutosaveSettled({
+          seq: seq2,
+          outcome: failOutcome,
+        }),
+        noWsCtx,
+      ).commands ?? [],
+    ).toHaveLength(0);
+    expect(
+      Templates.update(settled.model, Templates.Message.ClickedRetryScheduleAutosave(), noWsCtx)
+        .commands ?? [],
+    ).toHaveLength(0);
+  });
+
+  test("defaults template line VAT to outside_scope in non-VAT workspaces (J20)", () => {
+    const route: Templates.Route = { _tag: "Template", ws: WS, id: "new", tab: "template" };
+    const nonVatWs = { ...DEMO_WORKSPACE, taxRegime: "non_vat_payer" as const };
+    const vatCtx = ctxFor({ route, locale: "en" });
+    const nonVatCtx = { ...vatCtx, workspace: nonVatWs };
+
+    const vatInit = Templates.init(route, vatCtx).model;
+    expect(vatInit.lines[0]?.vat).toBe("standard");
+
+    let model = Templates.init(route, nonVatCtx).model;
+    expect(model.lines[0]?.vat).toBe("outside_scope");
+
+    model = Templates.update(model, Templates.Message.AddedLine(), nonVatCtx).model;
+    expect(model.lines).toHaveLength(2);
+    expect(model.lines[1]?.vat).toBe("outside_scope");
+
+    // Removing the only remaining line replaces it with an outside_scope line.
+    const firstLine = model.lines[0];
+    expect(firstLine).toBeDefined();
+    if (firstLine === undefined) return;
+    const singleLine = { ...model, lines: [firstLine] };
+    const afterRemove = Templates.update(
+      singleLine,
+      Templates.Message.RemovedLine({ key: firstLine.key }),
+      nonVatCtx,
+    ).model;
+    expect(afterRemove.lines[0]?.vat).toBe("outside_scope");
+  });
+
+  test("maps vat.not_allowed_for_regime in run history to localized copy and edit link (J21)", async () => {
+    const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "runs" };
+    const ctxEn = ctxFor({ route, locale: "en" });
+    const ctxCs = ctxFor({ route, locale: "cs" });
+    let model = Templates.init(route, ctxEn).model;
+    model = Templates.update(
+      model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [sampleTemplate],
+          contacts: [],
+          activeTemplate: sampleTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctxEn,
+    ).model;
+    model = Templates.update(
+      model,
+      Templates.Message.RunsLoaded({
+        seq: 1,
+        append: false,
+        page: {
+          items: [
+            {
+              occurrence: IsoDate.make("2026-12-01"),
+              outcome: "failed",
+              at: "2026-12-01T08:00:00Z",
+              document: null,
+              delivery: null,
+              failure: "vat.not_allowed_for_regime",
+            },
+            {
+              occurrence: IsoDate.make("2026-11-01"),
+              outcome: "failed",
+              at: "2026-11-01T08:00:00Z",
+              document: null,
+              delivery: null,
+              failure: "fx.rate_missing",
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+      ctxEn,
+    ).model;
+
+    const { html: htmlEn } = await renderTemplates(model, ctxEn);
+    expect(htmlEn).toContain("This VAT treatment is not available for your tax regime.");
+    expect(htmlEn).toContain("Edit template");
+    expect(htmlEn).toContain(`/w/${WS}/templates/${TPL_ID}`);
+    expect(htmlEn).not.toContain("vat.not_allowed_for_regime");
+    expect(htmlEn).toContain("fx.rate_missing");
+
+    const { html: htmlCs } = await renderTemplates(model, ctxCs);
+    expect(htmlCs).toContain("Tento režim DPH není pro váš daňový režim dostupný.");
+    expect(htmlCs).toContain("Upravit šablonu");
   });
 });

@@ -10,6 +10,7 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { decodeJson, ItemsListSchema } from "../helpers/decode";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
@@ -104,11 +105,19 @@ const createProformaDraft = async (page: Page, session: Pick<Session, "ws" | "co
   await page.locator('[id^="line-unit-"]').first().fill("ks");
   await page.locator('[id^="line-price-"]').first().fill("10000.00");
   await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  const id = await currentDocumentId(page, session.ws.slug);
+  await expect(page.locator("#main").getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
+  const res = await page.request.get(`/api/v1/workspaces/${session.ws.id}/documents?status=draft`);
+  expect(res.ok(), await res.text()).toBe(true);
+  const id = (await decodeJson(res, ItemsListSchema)).items?.[0]?.id ?? "";
+  expect(id, "autosaved proforma draft id").not.toBe("");
+  await page.goto(`/w/${session.ws.slug}/documents/${id}`, { waitUntil: "domcontentloaded" });
   await expect(heading(page)).toHaveText("Draft document");
   return id;
 };
+
+const draftSavedPattern = /Draft saved|Koncept uložen/;
 
 const issueDraftViaDialog = async (page: Page): Promise<string> => {
   await page.getByTestId("document-action-issue").click();

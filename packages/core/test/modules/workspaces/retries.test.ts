@@ -98,8 +98,8 @@ describe("idempotent by state (C6)", () => {
           ),
         );
         const account = yield* bankAccountView(saveBankAccountResult);
-        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id));
-        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id));
+        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id, undefined, account.revision));
+        yield* as(s.admin)(ws.removeBankAccount(s.admin, account.id, undefined, account.revision));
         yield* as(s.owner)(ws.close(s.owner, "Acme s.r.o."));
         yield* as(s.owner)(ws.close(s.owner, "Acme s.r.o."));
         const entries = yield* history(s.workspaceId);
@@ -144,10 +144,22 @@ describe("idempotent by state (C6)", () => {
             bankAccountView,
           );
         const a = yield* save({ iban: IBAN, currency: "CZK", name: "Hlavní", bic: "GIBACZPX" });
-        const same = { id: a.id, iban: IBAN, currency: "CZK", name: "Hlavní", bic: "GIBACZPX" };
+        const same = {
+          id: a.id,
+          expectedRevision: a.revision,
+          iban: IBAN,
+          currency: "CZK",
+          name: "Hlavní",
+          bic: "GIBACZPX",
+        };
         const result = yield* save(same);
         expect(result).toEqual(a);
-        const cleared = yield* save({ id: a.id, iban: IBAN, currency: "CZK" });
+        const cleared = yield* save({
+          id: a.id,
+          expectedRevision: a.revision,
+          iban: IBAN,
+          currency: "CZK",
+        });
         expect(cleared).toMatchObject({ name: null, bic: null, revision: a.revision + 1 });
       }),
     ));
@@ -166,7 +178,12 @@ describe("idempotent by state (C6)", () => {
         const saveBankAccountFailure = yield* ws
           .saveBankAccount(
             s.admin,
-            BankAccountInput.make({ id: a.id, iban: IBAN, currency: "EUR" }),
+            BankAccountInput.make({
+              id: a.id,
+              expectedRevision: a.revision,
+              iban: IBAN,
+              currency: "EUR",
+            }),
           )
           .pipe(as(s.admin), failure);
         expect(saveBankAccountFailure).toEqual(
@@ -176,7 +193,12 @@ describe("idempotent by state (C6)", () => {
         const saveBankAccountResult2 = yield* as(s.admin)(
           ws.saveBankAccount(
             s.admin,
-            BankAccountInput.make({ id: a.id, iban: IBAN, currency: "EUR" }),
+            BankAccountInput.make({
+              id: a.id,
+              expectedRevision: a.revision,
+              iban: IBAN,
+              currency: "EUR",
+            }),
           ),
         );
         const moved = yield* bankAccountView(saveBankAccountResult2);

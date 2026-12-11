@@ -4,9 +4,10 @@ import { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { act, type ReactElement } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
@@ -15,21 +16,28 @@ import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
+import type { DockNavigator } from "./floating-tab-bar";
 import {
   filterWorkspaces,
   hiddenTabItems,
+  SETTINGS_NAV_GROUPS,
   SETTINGS_NAV_ITEMS,
   WEB_ONLY_SETTINGS,
 } from "./more-model";
 
 const TEXT_ARROW = /[▲▼]/u;
 
+const navigated: Href[] = [];
 const pushed: Href[] = [];
+let currentPathname = "/w/acme";
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
+  usePathname: () => currentPathname,
   router: {
     back: () => undefined,
     canGoBack: () => false,
+    dismissAll: () => undefined,
+    navigate: (href: Href) => navigated.push(href),
     push: (href: Href) => pushed.push(href),
     replace: (href: string) => pushed.push(href),
   },
@@ -137,7 +145,11 @@ describe("MoreScreen", () => {
     expect(text).toContain("Connected apps");
     expect(text).toContain("Danger zone");
     expect(text).toContain("Profile");
+    expect(text).toContain("Appearance");
     expect(text).toContain("Security");
+    expect(text).toContain("Active sessions");
+    expect(text).toContain("Notifications");
+    expect(text).not.toContain("Delete account");
     expect(text).toContain("Sign out");
   });
 
@@ -155,6 +167,7 @@ describe("MoreScreen", () => {
   });
 
   test("navigates to hidden tab and settings section when rows are pressed", () => {
+    navigated.length = 0;
     pushed.length = 0;
     const tree = renderMore(ws());
     const pressables = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
@@ -169,12 +182,46 @@ describe("MoreScreen", () => {
     );
     expect(templatesRow).toBeDefined();
     contactsRow?.props.onPress?.();
-    expect(pushed).toContain("/w/acme/contacts");
+    expect(navigated).toContain("/w/acme/contacts");
     expect(brandingRow).toBeDefined();
     templatesRow?.props.onPress?.();
     brandingRow?.props.onPress?.();
-    expect(pushed).toContain("/w/acme/templates");
-    expect(pushed).toContain("/w/acme/settings/branding");
+    expect(navigated).toContain("/w/acme/templates");
+    expect(navigated).toContain("/w/acme/settings/branding");
+  });
+
+  test("renders the floating dock only on top-level tab routes", () => {
+    const active = ws();
+    const tabBarOutput = (pathname: string) => {
+      currentPathname = pathname;
+      const tree = renderMore(active, [active], <WorkspaceTabs />);
+      const tabsNode = findAll<{ tabBar?: (props: DockNavigator) => ReactElement | null }>(
+        tree,
+        "Tabs",
+      )[0];
+      return tabsNode?.props.tabBar?.({
+        state: { index: 0, routes: [{ key: "index-key", name: "index" }] },
+        emitter: { emit: () => ({ defaultPrevented: false }) },
+        navigateToTab: () => undefined,
+      });
+    };
+    for (const topLevel of ["/w/acme", "/w/acme/documents", "/w/acme/expenses", "/w/acme/more"]) {
+      expect(tabBarOutput(topLevel)).not.toBeNull();
+    }
+    for (const deep of [
+      "/w/acme/documents/new/invoice",
+      "/w/acme/documents/doc-1",
+      "/w/acme/documents/doc-1/edit",
+      "/w/acme/expenses/capture",
+      "/w/acme/contacts/new",
+      "/w/acme/templates/tpl-1",
+      "/w/acme/settings/branding",
+      "/w/acme/settings/team",
+      "/w/acme/settings/notifications",
+    ]) {
+      expect(tabBarOutput(deep)).toBeNull();
+    }
+    currentPathname = "/w/acme";
   });
 
   test("secondary workspace routes stay navigable without tab bar buttons", () => {
@@ -182,7 +229,12 @@ describe("MoreScreen", () => {
     const tree = renderMore(active, [active], <WorkspaceTabs />);
     const tabs = findAll<{
       name: string;
-      options: { href?: unknown; hidden?: boolean; tabBarButton?: () => unknown };
+      options: {
+        href?: unknown;
+        hidden?: boolean;
+        tabBarButton?: () => unknown;
+        popToTopOnBlur?: boolean;
+      };
     }>(tree, "TabScreen");
 
     expect(
@@ -203,7 +255,7 @@ describe("MoreScreen", () => {
   });
 
   test("keeps Reports in the scrollable rail on short landscape screens", () => {
-    pushed.length = 0;
+    navigated.length = 0;
     const active = ws();
     const tree = renderMore(
       active,
@@ -222,20 +274,27 @@ describe("MoreScreen", () => {
     );
     expect(reports).toBeDefined();
     reports?.props.onPress?.();
-    expect(pushed).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
+    expect(navigated).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
   });
 
-  test("opens Account inside the active workspace", () => {
+  test("opens every Account screen inside the active workspace", () => {
+    navigated.length = 0;
     pushed.length = 0;
     const tree = renderMore(ws());
     const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
-    const appearance = Option.getOrUndefined(
-      Arr.findFirst(rows, (row) => row.props.testID === "more-account-appearance"),
-    );
-    expect(appearance).toBeDefined();
-    appearance?.props.onPress?.();
-    expect(pushed).toEqual([
-      { pathname: "/w/[ws]/account", params: { ws: "acme", tab: "appearance" } },
+    for (const tab of ["profile", "appearance", "security", "sessions", "notifications"] as const) {
+      const row = Option.getOrUndefined(
+        Arr.findFirst(rows, (r) => r.props.testID === `more-account-${tab}`),
+      );
+      expect(row).toBeDefined();
+      row?.props.onPress?.();
+    }
+    expect(navigated).toEqual([
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "profile" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "appearance" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "security" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "sessions" } },
+      { pathname: "/w/[ws]/account/[tab]", params: { ws: "acme", tab: "notifications" } },
     ]);
   });
 
@@ -299,5 +358,94 @@ describe("MoreScreen", () => {
 
     const memberTree = renderMore(ws({ role: "member" }));
     expect(allText(memberTree)).toContain("Read only");
+    const memberPressables = findAll<{ testID?: string }>(memberTree, "Pressable");
+    expect(Arr.some(memberPressables, (p) => p.props.testID === "more-settings-importData")).toBe(
+      false,
+    );
+  });
+
+  test("groups settings into four balanced cards on both compact and wide layouts", () => {
+    expect(Arr.map(SETTINGS_NAV_GROUPS, (g) => g.id)).toEqual([
+      "business",
+      "documents",
+      "team",
+      "system",
+    ]);
+
+    const compactTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 390, height: 844, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const compactViews = findAll<{ testID?: string }>(compactTree, "View");
+    const groupIds = Arr.map(
+      Arr.filter(
+        compactViews,
+        (v) =>
+          v.props.testID !== undefined && Str.startsWith("more-settings-group-")(v.props.testID),
+      ),
+      (v) => Str.replace("more-settings-group-", "")(v.props.testID ?? ""),
+    );
+    expect(groupIds).toEqual(["account", "business", "documents", "team", "system"]);
+    const compactPressables = findAll<{ testID?: string }>(compactTree, "Pressable");
+    expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(true);
+    expect(Arr.some(compactPressables, (p) => p.props.testID === "more-nav-reports")).toBe(true);
+  });
+
+  test("omits redundant sidebar shortcuts and account on wide screens while keeping workspace switcher, settings, language, and sign out", () => {
+    const wideTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 1024, height: 768, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const pressables = findAll<{ testID?: string }>(wideTree, "Pressable");
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-contacts")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-templates")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-priceList")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-nav-reports")).toBe(false);
+
+    expect(Arr.some(pressables, (p) => p.props.testID === "workspace-switcher-toggle")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-issuingEntity")).toBe(
+      true,
+    );
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-settings-importData")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-account-profile")).toBe(false);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-language")).toBe(true);
+    expect(Arr.some(pressables, (p) => p.props.testID === "more-sign-out")).toBe(true);
+
+    const views = findAll<{ testID?: string }>(wideTree, "View");
+    expect(Arr.some(views, (v) => v.props.testID === "more-settings-group-account")).toBe(false);
+    for (const id of ["business", "documents", "team", "system"] as const) {
+      expect(Arr.some(views, (v) => v.props.testID === `more-settings-group-${id}`)).toBe(true);
+    }
+
+    const mediumBoundaryTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 600, height: 800, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const mediumPressables = findAll<{ testID?: string }>(mediumBoundaryTree, "Pressable");
+    expect(Arr.some(mediumPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(false);
+
+    const compactBoundaryTree = renderMore(
+      ws(),
+      [ws()],
+      <TestWindowDimensions.Provider value={{ width: 599, height: 800, scale: 2, fontScale: 1 }}>
+        <MoreScreen />
+      </TestWindowDimensions.Provider>,
+    );
+    const compactBoundaryPressables = findAll<{ testID?: string }>(
+      compactBoundaryTree,
+      "Pressable",
+    );
+    expect(Arr.some(compactBoundaryPressables, (p) => p.props.testID === "more-nav-contacts")).toBe(
+      true,
+    );
   });
 });

@@ -1,6 +1,6 @@
 import type { InvitationView, MemberView, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -17,6 +17,7 @@ import {
   Banner,
   Button,
   Card,
+  ListSkeleton,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -122,7 +123,7 @@ export function TeamSection() {
 function useTeamLists(workspaceId: WorkspaceSummary["id"], canInvite: boolean) {
   const members = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.team.listMembers({ params: inWorkspace(workspaceId) }),
+      (client: OnlineClient) => client.team.listMembers({ params: inWorkspace(workspaceId) }),
       [workspaceId],
     ),
   );
@@ -130,7 +131,7 @@ function useTeamLists(workspaceId: WorkspaceSummary["id"], canInvite: boolean) {
     useMemo(
       () =>
         canInvite
-          ? (client: KvitbitApiClient) =>
+          ? (client: OnlineClient) =>
               client.team.listInvitations({ params: inWorkspace(workspaceId) })
           : null,
       [workspaceId, canInvite],
@@ -152,7 +153,7 @@ function useTeamMutation(api: ApiRunner, i18n: I18n) {
 
   const mutate = Effect.fnUntraced(function* <A, E>(
     id: string,
-    call: (client: KvitbitApiClient) => Effect.Effect<A, E>,
+    call: (client: OnlineClient) => Effect.Effect<A, E>,
     onSuccess: () => void,
   ) {
     setBusyId(id);
@@ -383,7 +384,11 @@ function TeamMembers(props: {
 }) {
   return (
     <Section title={props.actions.t("settings.team.members")}>
-      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+      <RemoteView
+        state={props.remote.state}
+        onRetry={props.remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} />}
+      >
         {(members) => (
           <View className="gap-4">
             {Arr.map(members, (member) => (
@@ -458,7 +463,11 @@ function TeamInvitations(props: {
 }) {
   return (
     <Section title={props.actions.t("settings.team.invitations")}>
-      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+      <RemoteView
+        state={props.remote.state}
+        onRetry={props.remote.reload}
+        loading={<ListSkeleton rows={3} showLeading={false} />}
+      >
         {(invitations) =>
           invitations.length === 0 ? (
             <Card>

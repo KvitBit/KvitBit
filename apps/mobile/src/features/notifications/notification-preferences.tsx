@@ -1,6 +1,6 @@
 import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
   digestRows,
   notificationChannels,
@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import { useMemo } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
-import { Banner, RemoteView, Section, SwitchRow, Text } from "../../ui";
+import { Banner, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { NotificationTimingView } from "./notification-timing";
 import { PushDevices } from "./push-devices";
 import {
@@ -23,7 +23,7 @@ import {
 import { type Preferences, useNotificationTiming } from "./use-notification-timing";
 
 /** Preferences plus push transport status; a failed check reads as push disabled. */
-const getPreferences = (api: KvitbitApiClient) =>
+const getPreferences = (api: OnlineClient) =>
   Effect.all(
     {
       prefs: api.notifications.getPreferences(),
@@ -106,11 +106,13 @@ function LoadedSettings(props: {
         timeZone={timing.prefs.timeZone}
         quiet={timing.quiet}
         quietError={timing.quietError}
+        quietAutosave={timing.quietAutosave}
         digest={digestRows(timing.prefs)}
         error={timing.error}
         onTimeZone={timing.setTimeZone}
         onQuietEdit={timing.editQuiet}
         onQuietCommit={timing.commitQuiet}
+        onQuietBlur={timing.flushQuiet}
         onDigest={timing.setDigest}
       />
     </>
@@ -120,7 +122,11 @@ function LoadedSettings(props: {
 export function NotificationPreferences() {
   const remote = useRemote(getPreferences);
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<ToggleListSkeleton rows={4} />}
+    >
       {({ prefs, push }) => {
         const channels = notificationChannels(push.enabled);
         return (

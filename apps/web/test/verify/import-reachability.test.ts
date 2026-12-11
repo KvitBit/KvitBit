@@ -23,20 +23,17 @@ const { dirname, extname, join, relative, resolve, sep } = Path.Path.pipe(
 const CHECKOUT = resolve(import.meta.dirname, "../../../..");
 const FIXTURE = resolve(import.meta.dirname, "fixtures/reachability");
 
-// The whole web adapter directory is the sink: IndexedDB, Web Locks, KeyValue, coordination and remote.
-const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local"];
-// Shell commands require the session; pages, UI and WebMCP reach data through LocalStore.
+// The web and mobile adapter directories are sinks: IndexedDB/AsyncStorage, locks, KeyValue, coordination and remote.
+const SINKS = ["packages/ui-port/src/api/transport", "apps/web/src/local", "apps/mobile/src/local"];
+// Shell commands require the session; pages, UI, mobile features and WebMCP reach data through LocalStore.
 const CHECKS = [
   {
     sources: ["apps/web/src/page", "apps/web/src/ui", "apps/web/src/webmcp"],
     sinks: [...SINKS, "apps/web/src/app/shell-commands"],
   },
+  { sources: ["apps/mobile/src/features"], sinks: SINKS },
   { sources: ["packages/ui-port/src/local"], sinks: SINKS },
 ];
-// ADR-0014 lists mobile features as a source, but mobile has not moved to LocalStore yet.
-// Remove this exemption and add the path to SOURCES when it does; the last test fails once
-// mobile features stop reaching a sink, so the exemption cannot outlive the migration.
-const PENDING_MOBILE_MIGRATION = ["apps/mobile/src/features"];
 
 const codeExtensions = [".ts", ".tsx", ".etsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
 const substitutions: Readonly<Record<string, ReadonlyArray<string>>> = {
@@ -458,9 +455,4 @@ describe("import reachability (ADR-0014 layer 4)", () => {
       expect(await check(CHECKOUT, workspace, sources, sinks)).toEqual([]);
     });
   }
-
-  test("the pending mobile migration exemption is still needed", async () => {
-    const workspace = await realWorkspace();
-    expect(await check(CHECKOUT, workspace, PENDING_MOBILE_MIGRATION, SINKS)).not.toEqual([]);
-  });
 });

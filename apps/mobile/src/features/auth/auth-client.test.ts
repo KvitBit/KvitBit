@@ -5,6 +5,7 @@ import {
   type PasskeyBridge,
   passkeyBridge as unavailablePasskeys,
 } from "../../platform/passkeys/passkey-bridge";
+import { credentialsFor, makeApiRunner } from "../../runtime/api-client-runtime";
 import {
   type AuthFetch,
   type AuthRequest,
@@ -183,10 +184,9 @@ describe("AuthClient", () => {
     });
     try {
       const joined = await acceptInvitedSignup({
-        origin: server.url.origin,
-        locale: "en",
         token: InvitationToken.make("inv1"),
-        bearer: res.value.token,
+        createRunner: () =>
+          makeApiRunner(server.url.origin, credentialsFor(res.value?.token ?? null), () => "en"),
       });
       expect(joined._tag === "Ok" && String(joined.value.slug)).toBe("acme");
       expect(join).toEqual({
@@ -309,6 +309,31 @@ describe("AuthClient", () => {
       { get: async () => ({ _tag: "Cancelled" }) },
     );
     expect(await h.client.passkeySignIn()).toEqual({ _tag: "Cancelled" });
+  });
+
+  test("passkeyAdd returns Cancelled quietly and never verifies when user dismisses sheet", async () => {
+    const h = makeHarness(
+      () => ({ status: 200, ok: true, body: { challenge: "abc" }, token: null }),
+      { create: async () => ({ _tag: "Cancelled" }) },
+    );
+    expect(await h.client.passkeyAdd("Pixel 9")).toEqual({ _tag: "Cancelled" });
+    expect(Arr.map(h.calls, ({ path }) => path)).toEqual(["/passkey/generate-register-options"]);
+  });
+
+  test("passkey ceremony failures report auth.passkey_failed", async () => {
+    const h = makeHarness(
+      () => ({ status: 200, ok: true, body: { challenge: "abc" }, token: null }),
+      {
+        get: async () => ({ _tag: "Failed", message: "NotConfigured" }),
+        create: async () => ({ _tag: "Failed", message: "UnknownError" }),
+      },
+    );
+    const failed = {
+      _tag: "Err",
+      error: { _tag: "Invalid", issues: [{ path: [], code: "auth.passkey_failed" }] },
+    } as const;
+    expect(await h.client.passkeySignIn()).toEqual(failed);
+    expect(await h.client.passkeyAdd("Pixel 9")).toEqual(failed);
   });
 
   test("passkeySignIn and passkeyAdd run full Better Auth ceremony", async () => {
@@ -452,5 +477,26 @@ describe("AuthClient", () => {
       value: undefined,
     });
     expect(order).toEqual(["auth:/delete-user", "afterDeleteAccount", "clear"]);
+  });
+
+  test("deleteAccount maps 409 WORKSPACE_OWNER to auth.sole_owner instead of duplicate conflict", async () => {
+    const h = makeHarness(() => ({
+      ok: false,
+      status: 409,
+      body: {
+        code: "WORKSPACE_OWNER",
+        message: "Transfer or close owned workspaces before deleting your account.",
+      },
+      token: null,
+    }));
+    const result = await h.client.deleteAccount({ password: "secret" });
+    expect(result).toEqual({
+      _tag: "Err",
+      error: {
+        _tag: "Invalid",
+        issues: [{ path: [], code: "auth.sole_owner" }],
+      },
+    });
+    expect(h.getCleared()).toBe(0);
   });
 });

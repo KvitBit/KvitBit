@@ -43,7 +43,7 @@ describe("UpdateBannerView", () => {
     ).toBeNull();
   });
 
-  test("sits above the system bar and the reported chrome, inside the side insets", () => {
+  test("sits above the system bar and the reported chrome with half inline margins", () => {
     const tree = hostTree(
       <UpdateBannerView
         prompt={{ kind: "ota-update", updateId: "a" }}
@@ -60,7 +60,7 @@ describe("UpdateBannerView", () => {
         ),
     );
     const banner = findAll<{ style?: unknown }>(tree, "View")[0];
-    expect(banner?.props.style).toEqual({ bottom: 122, left: 140, right: 75 });
+    expect(banner?.props.style).toEqual({ bottom: 122, left: 132, right: 67 });
   });
 
   test("renders its copy in every Locale", () => {
@@ -94,10 +94,16 @@ describe("UpdateBannerView", () => {
     expect(allText(tree)).toContain("A new version is available.");
     expect(allText(tree)).toContain("Later");
     expect(allText(tree)).toContain("Update");
-    const buttons = findAll<{ onPress: () => void }>(tree, "Pressable");
+    const buttons = findAll<{ accessibilityLabel?: string; onPress: () => void }>(
+      tree,
+      "Pressable",
+    );
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0]?.props.accessibilityLabel).toBe("Later");
     buttons[0]?.props.onPress();
     buttons[1]?.props.onPress();
-    expect(dismissed).toBe(1);
+    buttons[2]?.props.onPress();
+    expect(dismissed).toBe(2);
     expect(accepted).toBe(1);
   });
 
@@ -139,7 +145,26 @@ describe("UpdateBannerView", () => {
     expect(allText(csTree)).toContain("Aktualizovat");
     expect(allText(csTree)).toContain("Později");
   });
-  test("shows download progress and hides actions while downloading", () => {
+  test("shows indeterminate progress and hides actions while working", () => {
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        activity={{ kind: "working" }}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Preparing update…");
+    expect(findAll(tree, "Pressable")).toHaveLength(0);
+    const progress = Arr.findFirst(
+      findAll<{ accessibilityRole?: string; accessibilityLabel?: string }>(tree, "View"),
+      (node) => node.props.accessibilityRole === "progressbar",
+    );
+    expect(Option.getOrUndefined(progress)?.props.accessibilityLabel).toBe("Preparing update…");
+  });
+
+  test("shows download progress, percentage readout, and hides actions while downloading", () => {
     const tree = hostTree(
       <UpdateBannerView
         prompt={{ kind: "ota-update", updateId: "a" }}
@@ -150,6 +175,7 @@ describe("UpdateBannerView", () => {
       within,
     );
     expect(allText(tree)).toContain("Downloading update…");
+    expect(allText(tree)).toContain("42%");
     expect(findAll(tree, "Pressable")).toHaveLength(0);
     const progress = Arr.findFirst(
       findAll<{ accessibilityRole?: string; accessibilityValue?: unknown }>(tree, "View"),
@@ -160,6 +186,26 @@ describe("UpdateBannerView", () => {
       max: 100,
       now: 42,
     });
+  });
+
+  test("offers settings action without dismissal when install permission is required", () => {
+    const onAccept = mock(() => undefined);
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        activity={{ kind: "permission" }}
+        onAccept={onAccept}
+        onDismiss={() => undefined}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Allow Kvitbit to install apps in Android settings.");
+    expect(allText(tree)).toContain("Open settings");
+    expect(allText(tree)).not.toContain("Later");
+    const buttons = findAll<{ onPress: () => void }>(tree, "Pressable");
+    expect(buttons).toHaveLength(1);
+    buttons[0]?.props.onPress();
+    expect(onAccept).toHaveBeenCalledTimes(1);
   });
 
   test("offers retry, dismissal and a browser download after a native update fails", () => {
@@ -183,6 +229,7 @@ describe("UpdateBannerView", () => {
       />,
       within,
     );
+    expect(allText(tree)).toContain("The update failed.");
     expect(allText(tree)).toContain("Try again");
     expect(allText(tree)).toContain("Download in browser");
     expect(allText(tree)).toContain("Later");
@@ -191,9 +238,9 @@ describe("UpdateBannerView", () => {
     }
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onFallback).toHaveBeenCalledTimes(1);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(2);
   });
-  test("preserves dismissal after OTA reload fails", () => {
+  test("preserves dismissal without browser fallback after OTA reload fails", () => {
     const tree = hostTree(
       <UpdateBannerView
         prompt={{ kind: "ota-update", updateId: "a" }}
@@ -205,6 +252,7 @@ describe("UpdateBannerView", () => {
     );
     expect(allText(tree)).toContain("Later");
     expect(allText(tree)).toContain("Try again");
+    expect(allText(tree)).not.toContain("Download in browser");
   });
 });
 

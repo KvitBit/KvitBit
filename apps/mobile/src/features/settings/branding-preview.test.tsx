@@ -10,7 +10,7 @@ import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -183,7 +183,8 @@ describe("BrandingSection saved images and PDF preview", () => {
     // Saved branding with a removed logo and a new stamp empties one slot and refetches the other.
     transfer.downloads.length = 0;
     transfer.opened.length = 0;
-    await act(() => button("Save changes")?.click());
+    expect(button("Save changes")).toBeNull();
+    await act(() => button("Modern")?.click());
     await waitForRender({
       check: () => images().length === 0 && transfer.downloads.length === 1,
       attempts: 200,

@@ -33,6 +33,13 @@ import { Badge, Banner, Button, Card, Dl, LinkButton } from "../../ui/kit.etsx";
 import { SkeletonInvitationCard } from "../../ui/skeletons.etsx";
 import { ui } from "../../ui/styles";
 import { callApi, failureMessage } from "./_shared.etsx";
+import {
+  deviceUnsyncedBanner,
+  loadDeviceUnsynced,
+  loadSharedDevice,
+  rememberSharedDevice,
+  sharedDeviceBox,
+} from "./_shared-device.etsx";
 
 export const Route = RouteCases.Invitation;
 export type Route = typeof Route.Type;
@@ -51,6 +58,9 @@ export const Model = Schema.Struct({
   acceptFailure: Schema.NullOr(Failure),
   declined: Schema.Boolean,
   acceptedWorkspace: Schema.NullOr(WorkspaceSummary),
+  /** The shared-device box: `null` until the remembered choice loads or the user picks one. */
+  sharedDevice: Schema.NullOr(Schema.Boolean),
+  deviceUnsynced: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
@@ -60,6 +70,10 @@ export const Message = UiSchema.TaggedEnum({
     callbackError: OAuthCallbackError,
   },
   ClickedOAuth: { provider: OAuthProviderId },
+  ToggledSharedDevice: { checked: Schema.Boolean },
+  GotSharedDevice: { sharedDevice: Schema.Boolean },
+  GotDeviceUnsynced: { deviceUnsynced: Schema.Boolean },
+  RememberedSharedDevice: {},
   StartedOAuth: { provider: OAuthProviderId, redirected: Schema.Boolean },
   GotPeek: { seq: Remote.Seq, peek: InvitationPeek },
   FailedPeek: { seq: Remote.Seq, failure: Failure },
@@ -163,6 +177,22 @@ const AcceptInvite = defineApiCommand({
     ),
 });
 
+/** An anonymous visitor may start a sign-in here: the shared-device box and the warning. */
+const deviceCommands = [
+  apiCommand(
+    Message,
+    "Invitation.SharedDevice",
+    Effect.map(loadSharedDevice, (sharedDevice) => Message.GotSharedDevice({ sharedDevice })),
+  ),
+  apiCommand(
+    Message,
+    "Invitation.DeviceUnsynced",
+    Effect.map(loadDeviceUnsynced, (deviceUnsynced) =>
+      Message.GotDeviceUnsynced({ deviceUnsynced }),
+    ),
+  ),
+];
+
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const config = apiCommand(
     Message,
@@ -183,27 +213,39 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
         acceptFailure: null,
         declined: false,
         acceptedWorkspace: null,
+        sharedDevice: null,
+        deviceUnsynced: false,
       },
-      commands: [config],
+      commands: [config, ...deviceCommands],
     };
   }
   const peek = Remote.load(Remote.idle);
   const seq = Remote.seqOf(peek);
+  const autoAccept = route.accept === "1" && ctx.session._tag === "SignedIn";
   return {
     model: {
       route,
       token: route.token,
       peek,
-      acceptSeq: 0,
-      accepting: false,
+      acceptSeq: autoAccept ? 1 : 0,
+      accepting: autoAccept,
       oauthProviders: [],
       startingProvider: null,
       oauthError: null,
       acceptFailure: null,
       declined: false,
       acceptedWorkspace: null,
+      sharedDevice: null,
+      deviceUnsynced: false,
     },
-    commands: [FetchPeek({ token: route.token, seq }), config],
+    commands: autoAccept
+      ? [
+          FetchPeek({ token: route.token, seq }),
+          AcceptInvite({ token: route.token, seq: 1 }),
+          config,
+          ...deviceCommands,
+        ]
+      : [FetchPeek({ token: route.token, seq }), config, ...deviceCommands],
   };
 };
 
@@ -217,10 +259,26 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     GotOAuthConfig: ({ providers, callbackError }) => ({
       model: { ...model, oauthProviders: providers, oauthError: callbackError },
     }),
+    ToggledSharedDevice: ({ checked }) => ({
+      model: { ...model, sharedDevice: checked },
+      commands: [
+        apiCommand(
+          Message,
+          "Invitation.RememberSharedDevice",
+          Effect.as(rememberSharedDevice(checked), Message.RememberedSharedDevice()),
+        ),
+      ],
+    }),
+    GotSharedDevice: ({ sharedDevice }) => ({
+      model: { ...model, sharedDevice: model.sharedDevice ?? sharedDevice },
+    }),
+    GotDeviceUnsynced: ({ deviceUnsynced }) => ({ model: { ...model, deviceUnsynced } }),
+    RememberedSharedDevice: () => ({ model }),
     ClickedOAuth: ({ provider }) => {
       if (
         !Arr.contains(model.oauthProviders, provider) ||
         model.startingProvider !== null ||
+        model.sharedDevice === null ||
         ctx.session._tag !== "Anonymous" ||
         Remote.dataOf(model.peek)?.status !== "pending" ||
         model.declined
@@ -238,6 +296,7 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
               callbackURL: href(model.route),
               errorPath: href(model.route),
               invitationToken: model.token,
+              sharedDevice: model.sharedDevice === true,
             }).pipe(Effect.map((redirected) => Message.StartedOAuth({ provider, redirected }))),
           ),
         ],
@@ -290,6 +349,16 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     },
     CompletedAccept: ({ seq, workspace }) => {
       if (seq !== model.acceptSeq) return { model };
+      if (model.route.accept === "1") {
+        return {
+          model: { ...model, accepting: false, acceptedWorkspace: workspace },
+          outMessage: Intent_.reloadSession({
+            _tag: "Path",
+            path: href({ _tag: "Dashboard", ws: workspace.slug }),
+            replace: true,
+          }),
+        };
+      }
       return {
         model: { ...model, accepting: false, acceptedWorkspace: workspace },
         outMessage: Intent_.reloadSession(),
@@ -482,6 +551,7 @@ const invitationActions = (
     ];
   if (ctx.session._tag === "Anonymous")
     return [
+      deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale }),
       <div class={ui.row}>
         <LinkButton
           label={t.t("invitation.landing.signUpToAccept")}
@@ -499,10 +569,20 @@ const invitationActions = (
           provider={provider}
           label={oauthCopy({ locale: ctx.locale, provider, key: "continue" })}
           busy={model.startingProvider === provider}
-          disabled={model.startingProvider !== null && model.startingProvider !== provider}
+          disabled={
+            model.sharedDevice === null ||
+            (model.startingProvider !== null && model.startingProvider !== provider)
+          }
           onClick={send(Message.ClickedOAuth({ provider }))}
         />
       )),
+      sharedDeviceBox({
+        id: "invitation-shared-device",
+        locale: ctx.locale,
+        checked: model.sharedDevice === true,
+        disabled: model.sharedDevice === null || model.startingProvider !== null,
+        onToggle: (checked) => send(Message.ToggledSharedDevice({ checked })),
+      }),
     ];
   if (wrongAccount)
     return [

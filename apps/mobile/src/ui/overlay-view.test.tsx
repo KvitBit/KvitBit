@@ -67,6 +67,23 @@ function Chrome(props: { readonly bottom: number; readonly left: number }) {
   return null;
 }
 
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
+function OpenConfirm(props: { readonly onResolve: (confirmed: boolean) => void }) {
+  const overlay = useOverlay();
+  useEffect(() => {
+    overlay
+      .confirm({
+        title: "Sign out",
+        body: "Pending changes are kept.",
+        confirmLabel: "Sign out",
+        cancelLabel: "Cancel",
+        destructive: true,
+      })
+      .then(props.onResolve);
+  }, [overlay, props.onResolve]);
+  return null;
+}
+
 const mount = (children: ReactNode) =>
   root.render(
     <TestProviders locale="en">
@@ -152,5 +169,27 @@ describe("OverlayProvider confirm dialog", () => {
       paddingBottom: 58,
       paddingLeft: 68,
     });
+  });
+
+  test("dismisses the confirm dialog as false when the backdrop is tapped", async () => {
+    const outcomes: boolean[] = [];
+    await mount(<OpenConfirm onResolve={(result) => outcomes.push(result)} />);
+    const modal = Option.getOrUndefined(Arr.head(tags("Modal")));
+    expect(modal === undefined ? undefined : reactProp(modal, "visible")).toBe(true);
+
+    const backdropPressable = Option.getOrUndefined(
+      Arr.findFirst(tags("Pressable"), (node) => reactProp(node, "testID") === "modal-backdrop"),
+    );
+    expect(backdropPressable).toBeDefined();
+    await act(() => {
+      const onPress =
+        backdropPressable === undefined ? undefined : reactProp(backdropPressable, "onPress");
+      if (Predicate.isFunction(onPress)) {
+        onPress();
+      }
+    });
+
+    expect(outcomes).toEqual([false]);
+    expect(modal === undefined ? undefined : reactProp(modal, "visible")).toBe(false);
   });
 });

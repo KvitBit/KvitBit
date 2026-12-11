@@ -21,7 +21,7 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
-import { importCopy } from "@kvitbit/ui-port/view-models";
+import { Autosave, type AutosaveInput, importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -30,6 +30,14 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { cachedGet, cachedList, Failure, queuedWrite, request } from "../../app/api";
+import {
+  AutosaveModel,
+  AutosaveOutcome,
+  autosaveCommands,
+  autosaveGate,
+  autosaveHandlers,
+} from "../../app/autosave";
+import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -492,6 +500,7 @@ const ContactEditor = Schema.Struct({
   requestKey: Schema.String,
   saving: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  autosave: AutosaveModel,
 });
 type ContactEditor = typeof ContactEditor.Type;
 
@@ -645,6 +654,12 @@ export const Message = UiSchema.TaggedEnum({
   SavedContact: { contact: ContactRecord },
   QueuedContact: { edit: PendingEdit },
   FailedSave: { failure: Failure },
+  AutosaveDue: { seq: Schema.Int },
+  BlurredEditor: {},
+  AutosaveConfirmed: { seq: Schema.Int, contact: ContactRecord },
+  AutosaveSettled: { seq: Schema.Int, outcome: AutosaveOutcome },
+  ClickedRetryAutosave: {},
+  ClickedReloadAutosave: {},
 
   RequestedArchive: {},
   CancelledArchive: {},
@@ -932,6 +947,68 @@ const archiveContactCommand = (workspaceId: string, contactId: string): PageComm
 
 // --- Editor state builders -----------------------------------------------------------------------
 
+const autosaveContactCommand = (
+  workspaceId: string,
+  ed: ContactEditor,
+  seq: number,
+): PageCommand<Message> => {
+  const payload = buildContactPayload(ed);
+  const ws = WorkspaceId.make(workspaceId);
+  return apiCommand(
+    Message,
+    "ContactsAutosave",
+    queuedWrite(
+      "contacts.update",
+      {
+        workspaceId: ws,
+        contactId: ed.id ?? "",
+        expectedRevision: ed.revision ?? 1,
+        payload,
+      },
+      autosaveHandlers({
+        confirmed: (raw: ContactView): Message =>
+          Message.AutosaveConfirmed({ seq, contact: normalizeContact(raw) }),
+        settled: (outcome): Message => Message.AutosaveSettled({ seq, outcome }),
+      }),
+    ),
+  );
+};
+
+const contactGate = (ed: ContactEditor, pending: ReadonlyArray<PendingEdit>) => ({
+  ...autosaveGate({
+    valid: Str.trim(ed.name) !== "" && (ed.isCustomer || ed.isSupplier),
+    pending,
+    target: { _tag: "Record", id: ed.id ?? "" },
+  }),
+});
+
+const contactAutosaveRun = (wsId: string, ed: ContactEditor) => ({
+  timer: "ContactsAutosaveDebounce",
+  due: (seq: number): Message => Message.AutosaveDue({ seq }),
+  write: (seq: number): PageCommand<Message> => autosaveContactCommand(wsId, ed, seq),
+});
+
+const DISCRETE_CONTACT_FIELDS = new Set([
+  "currencyOverride",
+  "languageOverride",
+  "paymentMethodOverride",
+]);
+
+const editContact = (
+  model: Model,
+  nextEd: ContactEditor,
+  wsId: string | undefined,
+  input: AutosaveInput,
+): PageReturn<Model, Message> => {
+  if (nextEd.id === null || wsId === undefined) return { model: { ...model, editor: nextEd } };
+  const step = Autosave.edit(nextEd.autosave, input);
+  const updated: ContactEditor = { ...nextEd, autosave: step.state };
+  return {
+    model: { ...model, editor: updated },
+    commands: autosaveCommands(step.directive, contactAutosaveRun(wsId, updated)),
+  };
+};
+
 const emptyEditor = (): ContactEditor => ({
   id: null,
   revision: null,
@@ -966,6 +1043,7 @@ const emptyEditor = (): ContactEditor => ({
   reminderOffsets: "7, 14",
   saving: false,
   error: null,
+  autosave: Autosave.init(),
 });
 
 const editorFromContact = (c: ContactRecord): ContactEditor => {
@@ -1013,6 +1091,7 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
       rp.mode === "custom" ? Arr.join(Arr.map(rp.offsetsDays, String), ", ") : "7, 14",
     saving: false,
     error: null,
+    autosave: Autosave.init(),
   };
 };
 
@@ -1166,6 +1245,44 @@ const contactListHandlers = (model: Model, wsId: string | undefined) =>
     },
   }) satisfies Partial<UpdateHandlers>;
 
+const handleLoadedContactDetail = (
+  model: Model,
+  seq: number,
+  contact: ContactRecord,
+  pending: ReadonlyArray<PendingEdit>,
+  route: Route,
+  wsId: string | undefined,
+): PageReturn<Model, Message> => {
+  const nextDetail = Remote.succeed(model.detail, seq, contact);
+  const nextPending = answered(model.detail, nextDetail) ? pending : model.pending;
+  const shouldEdit = route._tag === "Contact" && route.mode === "edit";
+  const existing = model.editor;
+  if (
+    shouldEdit &&
+    existing !== null &&
+    existing.id === contact.id &&
+    existing.autosave.status._tag !== "Stale"
+  ) {
+    const step = Autosave.pendingChanged(existing.autosave, contactGate(existing, nextPending));
+    const nextEd: ContactEditor = { ...existing, autosave: step.state };
+    return {
+      model: { ...model, detail: nextDetail, pending: nextPending, editor: nextEd },
+      commands:
+        wsId === undefined
+          ? []
+          : autosaveCommands(step.directive, contactAutosaveRun(wsId, nextEd)),
+    };
+  }
+  return {
+    model: {
+      ...model,
+      detail: nextDetail,
+      pending: nextPending,
+      editor: shouldEdit ? editorFromContact(contact) : model.editor,
+    },
+  };
+};
+
 const contactDetailHandlers = (
   model: Model,
   tr: ReturnType<typeof translator>,
@@ -1173,18 +1290,8 @@ const contactDetailHandlers = (
   wsId: string | undefined,
 ) =>
   ({
-    LoadedDetail: ({ seq, contact, pending }) => {
-      const nextDetail = Remote.succeed(model.detail, seq, contact);
-      const shouldEdit = route._tag === "Contact" && route.mode === "edit";
-      return {
-        model: {
-          ...model,
-          detail: nextDetail,
-          pending: answered(model.detail, nextDetail) ? pending : model.pending,
-          editor: shouldEdit ? editorFromContact(contact) : model.editor,
-        },
-      };
-    },
+    LoadedDetail: ({ seq, contact, pending }) =>
+      handleLoadedContactDetail(model, seq, contact, pending, route, wsId),
 
     FailedDetail: ({ seq, failure }) => ({
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
@@ -1256,63 +1363,54 @@ const contactDetailHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
-const contactEditorFieldsHandlers = (model: Model) =>
+const contactEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
   ({
     ChangedEditorField: ({ field, value }) => {
       if (model.editor === null) return { model };
-      return {
-        model: {
-          ...model,
-          editor: { ...model.editor, [field]: value, error: null, aresError: null },
-        },
+      const nextEd: ContactEditor = {
+        ...model.editor,
+        [field]: value,
+        error: null,
+        aresError: null,
       };
+      if (field === "icoLookup") return { model: { ...model, editor: nextEd } };
+      const input: AutosaveInput = DISCRETE_CONTACT_FIELDS.has(field) ? "discrete" : "text";
+      return editContact(model, nextEd, wsId, input);
     },
 
     PastedEditorAddress: ({ street, city, postalCode, country }) => {
       if (model.editor === null) return { model };
-      return {
-        model: {
-          ...model,
-          editor: {
-            ...model.editor,
-            street,
-            city,
-            postalCode,
-            country,
-            error: null,
-            aresError: null,
-          },
-        },
+      const nextEd: ContactEditor = {
+        ...model.editor,
+        street,
+        city,
+        postalCode,
+        country,
+        error: null,
+        aresError: null,
       };
+      return editContact(model, nextEd, wsId, "text");
     },
 
     ToggledRole: ({ role, checked }) => {
       if (model.editor === null) return { model };
-      return {
-        model: {
-          ...model,
-          editor: {
-            ...model.editor,
-            ...(role === "customer" ? { isCustomer: checked } : { isSupplier: checked }),
-            error: null,
-          },
-        },
+      const nextEd: ContactEditor = {
+        ...model.editor,
+        ...(role === "customer" ? { isCustomer: checked } : { isSupplier: checked }),
+        error: null,
       };
+      return editContact(model, nextEd, wsId, "discrete");
     },
 
     ChangedReminderMode: ({ mode }) => {
       if (model.editor === null) return { model };
-      return {
-        model: { ...model, editor: { ...model.editor, reminderMode: mode } },
-      };
+      return editContact(model, { ...model.editor, reminderMode: mode }, wsId, "discrete");
     },
 
     ChangedEmail: ({ index, value }) => {
       if (model.editor === null) return { model };
       const next = Arr.map(model.editor.billingEmails, (e, i) => (i === index ? value : e));
-      return {
-        model: { ...model, editor: { ...model.editor, billingEmails: next } },
-      };
+      return editContact(model, { ...model.editor, billingEmails: next }, wsId, "text");
     },
 
     ClickedAddEmail: () => {
@@ -1328,19 +1426,17 @@ const contactEditorFieldsHandlers = (model: Model) =>
     ClickedRemoveEmail: ({ index }) => {
       if (model.editor === null) return { model };
       const next = Arr.filter(model.editor.billingEmails, (_, i) => i !== index);
-      return {
-        model: {
-          ...model,
-          editor: { ...model.editor, billingEmails: next.length > 0 ? next : [""] },
-        },
-      };
+      return editContact(
+        model,
+        { ...model.editor, billingEmails: next.length > 0 ? next : [""] },
+        wsId,
+        "discrete",
+      );
     },
 
     ClearedOverride: ({ field }) => {
       if (model.editor === null) return { model };
-      return {
-        model: { ...model, editor: { ...model.editor, [field]: "" } },
-      };
+      return editContact(model, { ...model.editor, [field]: "" }, wsId, "discrete");
     },
   }) satisfies Partial<UpdateHandlers>;
 
@@ -1376,27 +1472,23 @@ const contactLookupHandlers = (
 
     LoadedAresLookup: ({ seq, contact }) => {
       if (model.editor === null || model.editor.aresSeq !== seq) return { model };
-      return {
-        model: {
-          ...model,
-          editor: {
-            ...model.editor,
-            id: model.editor.id ?? contact.id,
-            revision: model.editor.revision ?? contact.revision,
-            aresBusy: false,
-            aresError: null,
-            name: contact.name,
-            ico: contact.ico ?? model.editor.icoLookup,
-            dic: contact.dic ?? model.editor.dic,
-            legalForm: contact.legalForm ?? model.editor.legalForm,
-            street: contact.address.street ?? model.editor.street,
-            city: contact.address.city ?? model.editor.city,
-            postalCode: contact.address.postalCode ?? model.editor.postalCode,
-            country: contact.address.country,
-          },
-        },
-        outMessage: Intent_.toast(tLocal(ctx.locale, "aresFound"), "info"),
+      const nextEd: ContactEditor = {
+        ...model.editor,
+        id: model.editor.id ?? contact.id,
+        revision: model.editor.revision ?? contact.revision,
+        aresBusy: false,
+        aresError: null,
+        name: contact.name,
+        ico: contact.ico ?? model.editor.icoLookup,
+        dic: contact.dic ?? model.editor.dic,
+        legalForm: contact.legalForm ?? model.editor.legalForm,
+        street: contact.address.street ?? model.editor.street,
+        city: contact.address.city ?? model.editor.city,
+        postalCode: contact.address.postalCode ?? model.editor.postalCode,
+        country: contact.address.country,
       };
+      const edited = editContact(model, nextEd, wsId, "discrete");
+      return { ...edited, outMessage: Intent_.toast(tLocal(ctx.locale, "aresFound"), "info") };
     },
 
     FailedAresLookup: ({ seq, failure }) => {
@@ -1406,6 +1498,100 @@ const contactLookupHandlers = (
           ...model,
           editor: { ...model.editor, aresBusy: false, aresError: textOf(tr, failure.text) },
         },
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
+const applyContactAutosaveStep = (
+  model: Model,
+  ed: ContactEditor,
+  wsId: string,
+  step: {
+    readonly state: AutosaveModel;
+    readonly directive: Parameters<typeof autosaveCommands>[0];
+  },
+): PageReturn<Model, Message> => {
+  const nextEd: ContactEditor = { ...ed, autosave: step.state };
+  return {
+    model: { ...model, editor: nextEd },
+    commands: autosaveCommands(step.directive, contactAutosaveRun(wsId, nextEd)),
+  };
+};
+
+const contactAutosaveHandlers = (model: Model, wsId: string | undefined) =>
+  ({
+    AutosaveDue: ({ seq }) => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyContactAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.due(ed.autosave, seq, contactGate(ed, model.pending)),
+      );
+    },
+
+    BlurredEditor: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyContactAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.flush(ed.autosave, contactGate(ed, model.pending)),
+      );
+    },
+
+    AutosaveConfirmed: ({ seq, contact }) => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      const withRev: ContactEditor = { ...ed, revision: contact.revision };
+      const withDetail: Model = {
+        ...model,
+        detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail) + 1, data: contact },
+      };
+      return applyContactAutosaveStep(
+        withDetail,
+        withRev,
+        wsId,
+        Autosave.settle(
+          withRev.autosave,
+          seq,
+          { _tag: "Confirmed" },
+          contactGate(withRev, model.pending),
+        ),
+      );
+    },
+
+    AutosaveSettled: ({ seq, outcome }) => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyContactAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.settle(ed.autosave, seq, outcome, contactGate(ed, model.pending)),
+      );
+    },
+
+    ClickedRetryAutosave: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      return applyContactAutosaveStep(
+        model,
+        ed,
+        wsId,
+        Autosave.retry(ed.autosave, contactGate(ed, model.pending)),
+      );
+    },
+
+    ClickedReloadAutosave: () => {
+      const ed = model.editor;
+      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      const nextDetail = Remote.load(model.detail);
+      return {
+        model: { ...model, detail: nextDetail },
+        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1489,6 +1675,8 @@ const contactSaveHandlers = (
         model: { ...model, editor: { ...model.editor, saving: false, error: msg } },
       };
     },
+
+    ...contactAutosaveHandlers(model, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
 const contactArchiveHandlers = (
@@ -1765,7 +1953,7 @@ export const update: {
     ...addressBookWriteHandlers(model, ctx),
     ...addressBookRefreshHandlers(model, ctx),
     ...contactDetailHandlers(model, tr, route, wsId),
-    ...contactEditorFieldsHandlers(model),
+    ...contactEditorFieldsHandlers(model, wsId),
     ...contactLookupHandlers(model, ctx, tr, wsId),
     ...contactSaveHandlers(model, ctx, tr, route, wsId),
     ...contactArchiveHandlers(model, tr, route, wsId),
@@ -2554,10 +2742,7 @@ const viewContactEditor = (
       </Page>
     );
   }
-  const cancelHref =
-    route.id === "new"
-      ? href({ _tag: "Contacts", ws: route.ws, query: {} })
-      : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" });
+  const isCreate = route.id === "new";
   const pasteAddress = (field: Format.AddressField) => (text: string) => {
     const next = Format.applyAddressPaste(
       { street: ed.street, city: ed.city, postalCode: ed.postalCode, country: ed.country },
@@ -2572,7 +2757,7 @@ const viewContactEditor = (
     <Page>
       <PageHeader
         title={
-          route.id === "new"
+          isCreate
             ? tr.t("contacts.list.new")
             : ed.name === ""
               ? tr.t("contacts.editor.title")
@@ -2581,20 +2766,34 @@ const viewContactEditor = (
         eyebrow={
           <LinkButton
             label={tLocal(ctx.locale, "backToList")}
-            href={href({ _tag: "Contacts", ws: route.ws, query: {} })}
+            href={
+              isCreate
+                ? href({ _tag: "Contacts", ws: route.ws, query: {} })
+                : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" })
+            }
             variant={"ghost"}
             small={true}
           />
         }
-        actions={[
-          <LinkButton label={tr.t("common.action.cancel")} href={cancelHref} />,
-          <Button
-            label={tr.t("common.action.save")}
-            variant={"primary"}
-            busy={ed.saving}
-            onClick={send(Message.SubmittedEditor())}
-          />,
-        ]}
+        actions={
+          isCreate
+            ? [
+                <Button
+                  label={tr.t("common.action.create")}
+                  variant={"primary"}
+                  busy={ed.saving}
+                  onClick={send(Message.SubmittedEditor())}
+                />,
+              ]
+            : [
+                <AutosaveStatus
+                  locale={ctx.locale}
+                  state={ed.autosave}
+                  onRetry={send(Message.ClickedRetryAutosave())}
+                  onReload={send(Message.ClickedReloadAutosave())}
+                />,
+              ]
+        }
       />
       <Card>
         <CardTitle title={"ARES"} />
@@ -2618,9 +2817,14 @@ const viewContactEditor = (
       </Card>
       <form
         class={ui.stack}
-        use={(element) =>
-          element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
-        }
+        use={(element) => {
+          const withSubmit = element.on(
+            "submit",
+            send(isCreate ? Message.SubmittedEditor() : Message.BlurredEditor()),
+            { preventDefault: true },
+          );
+          return isCreate ? withSubmit : withSubmit.on("focusout", send(Message.BlurredEditor()));
+        }}
       >
         {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
         {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}

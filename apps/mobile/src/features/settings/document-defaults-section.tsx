@@ -6,18 +6,17 @@ import {
   type WorkspaceView,
 } from "@kvitbit/domain/contract";
 import { inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import {
-  Button,
   Card,
   CurrencySelect,
+  FormSectionSkeleton,
   LocaleSelect,
   RemoteView,
   Section,
@@ -27,12 +26,12 @@ import {
   TextField,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { forkFeatureEffect } from "../ui-effect";
+import { AutosaveStatus } from "../shared/autosave-status";
 import { canEditWorkspaceSettings } from "./permissions";
 import { type FormErrorState, fieldErrorText, noFormError } from "./settings-feedback";
 import { type PaymentRounding, parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
-import { useWorkspaceSettingsSave } from "./workspace-settings-save";
+import { useWorkspaceSettingsAutosave } from "./workspace-settings-save";
 
 const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = ["bank_transfer", "cash", "card", "other"];
 const ROUNDINGS: ReadonlyArray<PaymentRounding> = ["none", "whole_unit"];
@@ -61,9 +60,19 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
   const [draft, setDraft] = useState(initialDraft);
   const [revision, setRevision] = useState(1);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const hydratedRef = useRef(false);
+  const reloadingFromRef = useRef<WorkspaceView | null>(null);
 
   useEffect(() => {
-    if (state._tag !== "Ready") return;
+    if (
+      state._tag !== "Ready" ||
+      state.refreshing ||
+      hydratedRef.current ||
+      state.value === reloadingFromRef.current
+    )
+      return;
+    hydratedRef.current = true;
+    reloadingFromRef.current = null;
     const parsed = parseWorkspaceView(state.value);
     const { defaults } = parsed;
     setDraft({
@@ -79,10 +88,15 @@ function useDocumentDefaultsDraft(state: Remote<WorkspaceView, UiError>) {
     setErrorState(noFormError);
   }, [state]);
 
+  const resetHydration = () => {
+    reloadingFromRef.current = state._tag === "Ready" ? state.value : null;
+    hydratedRef.current = false;
+  };
+
   const updateDraft = (patch: Partial<DocumentDefaultsDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
   };
-  return { draft, updateDraft, revision, setRevision, errorState, setErrorState };
+  return { draft, updateDraft, revision, setRevision, errorState, setErrorState, resetHydration };
 }
 
 function DocumentDefaultsFields({
@@ -214,51 +228,78 @@ export function DocumentDefaultsSection() {
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
       [workspace.id],
     ),
   );
 
-  const { draft, updateDraft, revision, setRevision, errorState, setErrorState } =
+  const { draft, updateDraft, revision, setRevision, errorState, setErrorState, resetHydration } =
     useDocumentDefaultsDraft(remote.state);
-  const { saving, save } = useWorkspaceSettingsSave({
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
+
+  const parseDueDays = (raw: string) => {
+    const parsed = Number.parseInt(Str.trim(raw), 10);
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 365 ? parsed : null;
+  };
+  const validDueDays = parseDueDays(draft.dueDays) !== null;
+
+  const autosave = useWorkspaceSettingsAutosave({
     workspaceId: workspace.id,
+    editable,
+    getRevision: () => revisionRef.current,
+    makePatch: () => {
+      const current = draftRef.current;
+      return WorkspaceSettingsPatch.make({
+        defaults: {
+          currency: current.currency,
+          language: current.language,
+          dueDays: parseDueDays(current.dueDays) ?? 14,
+          paymentMethod: current.paymentMethod,
+          paymentRounding: current.paymentRounding,
+          paymentTaxDocumentAutoSend: current.ptdAutoSend,
+          defaultNote: Str.trim(current.defaultNote) || null,
+        },
+      });
+    },
+    validate: () => ({ valid: parseDueDays(draftRef.current.dueDays) !== null }),
     onSaved: (value) => {
+      revisionRef.current = value.revision;
       remote.set(value);
       setRevision(value.revision);
     },
     setErrorState,
   });
 
-  const parsedDueDays = Number.parseInt(Str.trim(draft.dueDays), 10);
-  const validDueDays =
-    Number.isInteger(parsedDueDays) && parsedDueDays >= 0 && parsedDueDays <= 365;
+  const handleUpdateDraft = (patch: Partial<DocumentDefaultsDraft>) => {
+    draftRef.current = { ...draftRef.current, ...patch };
+    updateDraft(patch);
+    if (editable) {
+      const isText = patch.dueDays !== undefined || patch.defaultNote !== undefined;
+      autosave.markDirty(isText ? "text" : "discrete");
+    }
+  };
 
-  const handleSave = Effect.fn("document-defaults-section.handleSave")(function* () {
-    if (!(editable && validDueDays)) return;
-    yield* save(revision, () =>
-      WorkspaceSettingsPatch.make({
-        defaults: {
-          currency: draft.currency,
-          language: draft.language,
-          dueDays: parsedDueDays,
-          paymentMethod: draft.paymentMethod,
-          paymentRounding: draft.paymentRounding,
-          paymentTaxDocumentAutoSend: draft.ptdAutoSend,
-          defaultNote: Str.trim(draft.defaultNote) || null,
-        },
-      }),
-    );
-  });
+  const handleReload = () => {
+    resetHydration();
+    remote.reload();
+    autosave.markReloaded();
+  };
 
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView
+      state={remote.state}
+      onRetry={remote.reload}
+      loading={<FormSectionSkeleton fields={5} label={t("common.state.loading")} />}
+    >
       {() => (
         <View className="gap-4">
           <WorkspaceSettingsFeedback
             editable={editable}
             error={errorState}
-            onReload={remote.reload}
+            onReload={handleReload}
           />
 
           <Text variant="bodyMedium" color="onSurfaceVariant">
@@ -267,20 +308,17 @@ export function DocumentDefaultsSection() {
 
           <DocumentDefaultsFields
             draft={draft}
-            updateDraft={updateDraft}
+            updateDraft={handleUpdateDraft}
             editable={editable}
             validDueDays={validDueDays}
             errorState={errorState}
           />
 
           {editable && (
-            <Button
-              testID="document-defaults-save"
-              kind="filled"
-              label={t("common.action.saveChanges")}
-              busy={saving}
-              disabled={!validDueDays}
-              onPress={() => forkFeatureEffect(handleSave())}
+            <AutosaveStatus
+              state={autosave.state}
+              onRetry={autosave.retry}
+              onReload={handleReload}
             />
           )}
         </View>

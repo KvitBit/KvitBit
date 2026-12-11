@@ -4,9 +4,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { Archive, Pencil } from "lucide-react-native";
+import { useEffect } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
-import { EmptyState, IconButton, RemoteView, Screen } from "../../ui";
+import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
 import { useContactDetailData } from "./contact-detail-data";
@@ -80,20 +81,18 @@ function WorkspaceContactDetail({
     contactRemote: data.contactRemote,
   };
   const requests = useContactRequests({ context, draft, lookup });
-  const editor = contactEditorProps(data, draft, lookup, requests.editor);
+  const { markDirty } = requests.autosave;
+  useEffect(() => {
+    if (contactId !== null && draft.restoredRegistryDraft > 0) {
+      markDirty("discrete");
+    }
+  }, [contactId, draft.restoredRegistryDraft, markDirty]);
+  const editor = contactEditorProps(data, draft, lookup, requests, contactId !== null);
 
   if (contactId === null) {
     return (
       <Screen title={t("contacts.list.new")} back>
-        <NewContactEditor
-          editable={data.editable}
-          editor={editor}
-          onCancel={() => {
-            if (guards.savingRef.current) return;
-            lookup.invalidateLookup();
-            navigate({ _tag: "Contacts", ws: workspace.slug, query: {} });
-          }}
-        />
+        <NewContactEditor editable={data.editable} editor={editor} />
       </Screen>
     );
   }
@@ -113,41 +112,54 @@ type ContactData = ReturnType<typeof useContactDetailData>;
 type ContactDraft = ReturnType<typeof useContactDraft>;
 type RegistryLookup = ReturnType<typeof useRegistryLookup>;
 type ContactRequests = ReturnType<typeof useContactRequests>;
-type EditorProps = Omit<ContactEditorViewProps, "isNew" | "onCancel">;
+type EditorProps = Omit<ContactEditorViewProps, "isNew">;
 
 function contactEditorProps(
   { contactRemote }: ContactData,
   draft: ContactDraft,
   lookup: RegistryLookup,
-  requests: ContactRequests["editor"],
+  requests: ContactRequests,
+  isExisting: boolean,
 ): EditorProps {
+  const reload = () => {
+    draft.reloadLatest(contactRemote.reload);
+    requests.autosave.markReloaded();
+  };
   return {
     form: draft.form,
-    onChangeForm: draft.handleChangeForm,
+    onChangeForm: (updater, input) => {
+      draft.handleChangeForm(updater);
+      if (isExisting) requests.autosave.markDirty(input);
+    },
     clientErrors: draft.clientErrors,
     serverIssues: draft.serverIssues,
     bannerError: draft.bannerError,
     staleRevision: draft.staleRevision,
     duplicateIco: draft.duplicateIco,
-    onReloadLatest: () => draft.reloadLatest(contactRemote.reload),
-    ...requests,
+    onReloadLatest: reload,
+    ...requests.editor,
     lookingUpAres: lookup.lookingUpAres,
     aresNotice: lookup.aresNotice?.ico === normalizeIco(draft.form.ico) ? lookup.aresNotice : null,
+    autosave: isExisting
+      ? {
+          state: requests.autosave.state,
+          onRetry: requests.autosave.retry,
+          onReload: reload,
+        }
+      : undefined,
   };
 }
 
 function NewContactEditor({
   editable,
   editor,
-  onCancel,
 }: {
   readonly editable: boolean;
   readonly editor: EditorProps;
-  readonly onCancel: () => void;
 }) {
   const { t } = useI18n();
   if (!editable) return <EmptyState title={t("error.forbidden")} />;
-  return <ContactEditorView {...editor} isNew staleRevision={false} onCancel={onCancel} />;
+  return <ContactEditorView {...editor} isNew staleRevision={false} />;
 }
 
 interface ExistingContactProps {
@@ -209,7 +221,11 @@ function ExistingContactScreen(props: ExistingContactProps) {
       }}
       refreshing={contactRemote.state._tag === "Loading"}
     >
-      <RemoteView state={contactRemote.state} onRetry={contactRemote.reload}>
+      <RemoteView
+        state={contactRemote.state}
+        onRetry={contactRemote.reload}
+        loading={<DetailCardSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(contact) => <ExistingContactContent {...props} contact={contact} editing={editing} />}
       </RemoteView>
     </Screen>
@@ -221,7 +237,6 @@ function ExistingContactContent({
   editing,
   data,
   detail,
-  draft,
   editor,
 }: ExistingContactProps & {
   readonly contact: ContactRecord | null;
@@ -230,7 +245,7 @@ function ExistingContactContent({
   const { t } = useI18n();
   if (contact === null) return <EmptyState title={t("error.notFound")} />;
   if (editing) {
-    return <ContactEditorView {...editor} isNew={false} onCancel={() => draft.cancel(contact)} />;
+    return <ContactEditorView {...editor} isNew={false} />;
   }
   return (
     <>

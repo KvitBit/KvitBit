@@ -470,7 +470,7 @@ export const Routes: {
 
 Paths are the same on web (base `/`) and the PWA (base `/app/`); expo-router file names mirror them (section 7.2). Query state (list filters, report period, tabs) lives in the route so links and back navigation restore it. `Routes.toPath(Routes.fromPath(p)) == p` for every canonical path is a property test.
 
-Account links use `/account/<tab>`. Expo Router uses `/w/<ws>/account?tab=<tab>` inside the workspace shell. The shared parser also accepts this URL as an Account route, defaulting to Profile when the tab is omitted.
+Account links use `/account/<tab>`. Expo Router uses `/w/<ws>/account` (index) and `/w/<ws>/account/<tab>` (plus legacy `/w/<ws>/account?tab=<tab>`) inside the workspace shell. The shared parser also accepts these URLs as Account routes, defaulting to Profile when the tab is omitted.
 
 The `ws` segment is the Workspace slug, as `user-flows.md` rule 1 asks. The Shell resolves slug to `WorkspaceId` from `listMine`; API calls always use the id. A slug the user is not a Member of renders "No access" (screen 03).
 
@@ -920,7 +920,7 @@ Failure mapping:
 | Error | Job state |
 |---|---|
 | `Offline`, `Timeout`, `Unavailable`, `RateLimited`, 5xx | `Backoff` |
-| `Unauthorized` | `NeedsSignIn`; resumes after sign-in to the same account. A different account sees the job as `Blocked` with "Captured by another account" and can only discard it. |
+| `Unauthorized` | `NeedsSignIn`; resumes after sign-in to the same account (within the ADR-0014 retention window). Signing in as a different account retires other accounts' capture jobs and blobs immediately. |
 | `Forbidden`, `NotFound` on the Workspace | `Blocked`: "You no longer have access to <workspace>". The user can export the files (share sheet) or discard. |
 | `Invalid` on fields | `Blocked` with field errors; opening the job shows the Expense editor (screen 14) with the job's fields. |
 | `Invalid{attachment.*}`, `PayloadTooLarge` on one file | that file `Rejected`; the job continues. |
@@ -933,6 +933,7 @@ Rules:
 - Q3. The job is pinned to the Workspace that was active at capture. Switching Workspace does not move it. The queue badge in the Shell counts jobs across all Workspaces.
 - Q4. On Android, a best-effort background drain registers with `expo-background-task` (WorkManager). The foreground drain is the guarantee; background drain only shortens the wait.
 - Q5. Exactly-once is a test: a property test kills the replay at every step boundary (before and after each request, before and after each persist) and asserts one Expense and one attachment per distinct file hash.
+- Q6. Mobile and PWA run on `@kvitbit/ui-port/local` (`LocalStore` + `LocalSession`, ADR-0014): capture storage obeys the unified session lifecycle (`ephemeral` shared-device sessions persist nothing, sign-out wipes the user's capture jobs and blobs, different-user sign-in retires other users' queues, and the PWA adapter uses synchronous-handler IndexedDB and fail-closed Web Locks).
 
 Online capture uses the same protocol with no wait, so there is one code path. Web (`apps/web`) has no queue: drag-and-drop uploads run directly with `Transfer.upload` and show an error row on failure.
 
@@ -1245,7 +1246,7 @@ export type EditorMsg =
 |---|---|
 | Routes | `DocumentNew { kind, from }`, `DocumentEdit { id }` |
 | Commands | `GET ws/documents/{id}`, `GET ws` (WorkspaceView), `GET ws/numbering-series`, `GET ws/contacts?text=`, `GET ws/price-list?text=`, `POST ws/documents/preview`, `POST ws/documents` (createDraft, Idempotency-Key), `PATCH ws/documents/{id}` (edit, If-Match), `POST ws/templates/{id}/use` for quick start (flow 4.2), `POST ws/price-list` (save a free-text line), `GET ws/fx-rates/{currency}?on=` only when preview is unavailable |
-| Autosave | drafts only: 3 s after the last change (key `documents.autosave`), first save is `createDraft` with a request key, later saves `edit` with If-Match from the last saved revision. Issued documents never autosave: they save on an explicit "Save changes" with the issued-edit confirmation (flow 3.4) |
+| Autosave | drafts only: 3 s after the last change (key `documents.autosave`), first save is `createDraft` with a request key, later saves `edit` with If-Match from the last saved revision; no explicit "Save draft" button. Issued documents never autosave: they save on an explicit "Save changes" with the issued-edit confirmation (flow 3.4). Across the rest of the app, editable entities use the shared `Autosave` state machine (`packages/ui-port/src/view-models/autosave.ts`) with no explicit Save/Cancel buttons: queued ADR-0014 entities (Contacts edit, Document drafts, Workspace Document Defaults, Payment Reminders, Branding, Account Preferences/Appearance) debounce edits and chain behind own-session outbox rows; online-only editors (Expenses, Price List edit, Templates without an active schedule, Recurring schedules, Address Books edit, Tax Regime, Numbering Series edit, Bank Accounts edit, Account Profile name & Passkey rename) autosave via `LocalStore.online` (or `blurOnly` blur-commit for Issuing Entity and Tax Profile). Explicit actions remain for Create forms (Contacts, Price List, Templates, Address Books, Numbering Series, Bank Accounts), Issued document edits, Templates with an active recurring schedule, and destructive/lifecycle dialogs |
 | Tax Regime variants | `present` hides VAT columns for `non_vat_payer` and shows the footer note; `vat_payer` shows taxable supply date, per-line treatment with `VatMath.rateFor`, and the per-bucket recap with CZK; `identified_person` offers `outside_scope` domestically and `reverse_charge` for EU B2B services. The regime comes from the Workspace on the issue date (core rule W2) |
 | Engines | `VatMath.calculate` (local), `StatutoryText.title/notes` (preview panel), `PaymentQr.forDocument/toSvg` (preview panel), `Numbering.format` (number hint) |
 | Forms | `DocumentDraft` with `DecimalText` quantities and prices; client rules mirror `document.lines_required`, `document.due_before_issue`, `document.buyer_vat_id_required` |
@@ -1360,8 +1361,8 @@ Gap: core `ReportQuery.report` has `revenue`, `vat_summary`, `receivables`, `exp
 | Presenter | Model and behaviour | Commands | Flows |
 |---|---|---|---|
 | `settings.issuingEntity` | entity particulars, §435 register entry, IČO with ARES refresh | `GET ws`, `PATCH ws/issuing-entity` (If-Match) | 10.1 |
-| `settings.taxRegime` | current regime, change with `effectiveFrom` date; explains that earlier documents keep the old regime (core W2); Confirm | `PATCH ws/issuing-entity` with regime change (If-Match) | 10.2 |
-| `settings.bankAccounts` | list (bounded), add or edit IBAN, BIC, currency, default per currency; warns when a currency used by recent documents has no account | `GET/POST/PATCH ws/bank-accounts[/{id}]` | 10.3 |
+| `settings.taxRegime` | current regime, change with `effectiveFrom` date; explains that earlier documents keep the old regime (core W2); autosaves via `Autosave` | `PATCH ws/issuing-entity` with regime change (If-Match) | 10.2 |
+| `settings.bankAccounts` | list (bounded), add or edit IBAN, BIC, currency, default per currency (edits autosave via `Autosave`); warns when a currency used by recent documents has no account | `GET/POST ws/bank-accounts`, `PUT ws/bank-accounts/{id}` (If-Match) | 10.3 |
 | `settings.branding` | logo and stamp upload (2 MB PNG or JPEG), default PDF template, accent colour, footer text, Workspace theme (`ThemeSource` editor shared with Appearance, section 8.22); live PDF preview | `GET/PATCH ws/branding` (If-Match), `PUT/DELETE ws/branding/{logo\|stamp}`, `POST ws/branding/preview-pdf` (debounced 800 ms, AG-HTTP-ASKS), `POST /api/v1/themes/resolve` | 10.4 |
 
 Gate: `workspace.settings` (owner, admin). Members and accountants see read-only values. Mobile: native under More, Settings.

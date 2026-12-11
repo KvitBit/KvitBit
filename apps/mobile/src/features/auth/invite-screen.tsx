@@ -1,7 +1,7 @@
 import { type InvitationPeek, InvitationToken } from "@kvitbit/domain/contract";
 import { describeError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { enumText } from "@kvitbit/ui-port/i18n";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -12,7 +12,16 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
 import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
-import { Banner, Button, Card, EmptyState, RemoteView, Screen, Text } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  InvitationSkeleton,
+  RemoteView,
+  Screen,
+  Text,
+} from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
 import { runFeatureEffect } from "../ui-effect";
 import type { AuthClient } from "./auth-port";
@@ -31,7 +40,7 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
       () =>
         token === null
           ? null
-          : (client: KvitbitApiClient) => client.invitations.peek({ params: { token } }),
+          : (client: OnlineClient) => client.invitations.peek({ params: { token } }),
       [token],
     ),
   );
@@ -51,7 +60,11 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
   const signedInEmail = session.state.status === "signed-in" ? session.state.user.email : null;
   return (
     <Screen title={i18n.t("app.name")} maxWidth="narrow">
-      <RemoteView state={invitation.state} onRetry={invitation.reload}>
+      <RemoteView
+        state={invitation.state}
+        onRetry={invitation.reload}
+        loading={<InvitationSkeleton label={i18n.t("common.state.loading")} />}
+      >
         {(peek) =>
           renderInvitation(peek, i18n, {
             rawToken: props.token,
@@ -63,19 +76,21 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
                 acceptInvitation(api, token, { setBusy, setActionError, text: i18n.text }),
               );
             },
-            onSignOut: () => {
-              runFeatureEffect(
-                Effect.gen(function* () {
-                  setBusy(true);
-                  yield* Effect.promise(() => auth.signOut());
-                  setBusy(false);
-                }),
-              );
-            },
+            onSignOut: () => signOutForInvitation(auth, setBusy),
           })
         }
       </RemoteView>
     </Screen>
+  );
+}
+
+function signOutForInvitation(auth: AuthClient, setBusy: (busy: boolean) => void) {
+  runFeatureEffect(
+    Effect.gen(function* () {
+      setBusy(true);
+      yield* Effect.promise(() => auth.signOut());
+      setBusy(false);
+    }),
   );
 }
 

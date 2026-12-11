@@ -1400,7 +1400,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         cwd: repoRoot,
         env: {
           PATH: systemPath,
-          GITHUB_EVENT_NAME: "schedule",
+          GITHUB_EVENT_NAME: "push",
           GITHUB_REPOSITORY: "fixture/repo",
           GITHUB_SHA: "current",
           OLDER_DEPLOYMENT: olderDeployment,

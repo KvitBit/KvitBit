@@ -1,5 +1,5 @@
 import { InvitationToken } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
 import { useCallback } from "react";
@@ -7,15 +7,23 @@ import { SignUpScreen } from "../src/features/auth/sign-up-screen";
 import { useI18n } from "../src/i18n/i18n-provider";
 import { param } from "../src/navigation/routes";
 import { useRemote } from "../src/runtime/api-runtime";
-import { EmptyState, RemoteView, Screen } from "../src/ui";
+import { EmptyState, InvitationSkeleton, RemoteView, Screen } from "../src/ui";
 
 function InvitedSignUp({ token }: { readonly token: InvitationToken }) {
   const { t } = useI18n();
   const invite = useRemote(
-    useCallback((api: KvitbitApiClient) => api.invitations.peek({ params: { token } }), [token]),
+    useCallback((api: OnlineClient) => api.invitations.peek({ params: { token } }), [token]),
   );
   return (
-    <RemoteView state={invite.state} onRetry={invite.reload}>
+    <RemoteView
+      state={invite.state}
+      onRetry={invite.reload}
+      loading={
+        <Screen title={t("app.name")} maxWidth="narrow">
+          <InvitationSkeleton label={t("common.state.loading")} />
+        </Screen>
+      }
+    >
       {(value) =>
         value.status === "pending" ? (
           <SignUpScreen invitation={token} lockedEmail={value.email} />

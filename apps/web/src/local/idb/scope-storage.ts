@@ -10,7 +10,15 @@ import type { CachePlan, ScopeStorage } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import { Bodies, CACHE_READ, CACHE_WRITE, OUTBOX_READ, OUTBOX_WRITE } from "./bodies";
+import {
+  Bodies,
+  CACHE_READ,
+  CACHE_WRITE,
+  OUTBOX_READ,
+  OUTBOX_WRITE,
+  RETENTION_READ,
+  RETENTION_WRITE,
+} from "./bodies";
 import type { Connection } from "./connection";
 
 export const scopeStorage = (connection: Connection): ScopeStorage => {
@@ -29,5 +37,7 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
     readOutbox: connection.run(OUTBOX_READ, Bodies.readOutbox),
     updateOutbox: (f) => connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
     wipeCache,
+    readLostAt: connection.run(RETENTION_READ, Bodies.readLostAt),
+    updateLostAt: (f) => connection.run(RETENTION_WRITE, Bodies.updateLostAt(f)),
   };
 };

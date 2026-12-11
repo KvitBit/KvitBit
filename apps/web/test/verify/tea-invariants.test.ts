@@ -396,12 +396,13 @@ describe("route round-trip & Shell access gate invariants", () => {
   });
 
   test("browser history preserves the selected tab in workspace Account links", () => {
-    const path = "/w/acme/account?tab=appearance";
-    const matched = Option.getOrThrow(BrowserRoutes.parse(path));
-    expect(routeFromPath(BrowserRoutes.print(matched))).toEqual({
-      _tag: "Account",
-      tab: "appearance",
-    });
+    for (const path of ["/w/acme/account?tab=appearance", "/w/acme/account/appearance"]) {
+      const matched = Option.getOrThrow(BrowserRoutes.parse(path));
+      expect(routeFromPath(BrowserRoutes.print(matched))).toEqual({
+        _tag: "Account",
+        tab: "appearance",
+      });
+    }
   });
 
   test("Effect UI router preserves app URLs and leaves other mount points native", () => {

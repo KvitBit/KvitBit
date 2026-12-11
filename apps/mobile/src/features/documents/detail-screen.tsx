@@ -9,7 +9,14 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
 import { useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
-import { Banner, type Choice, RemoteView, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  type Choice,
+  DocumentDetailSkeleton,
+  RemoteView,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
@@ -21,7 +28,7 @@ export function DocumentDetailScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, locale } = i18n;
-  const { run } = useApi();
+  const { run, store } = useApi();
   const requestOwner = useRequestOwner(workspace.id);
   const runMutation = useRequestMutation(workspace.id);
   const runPayment = usePaymentMutation(workspace.id);
@@ -69,6 +76,7 @@ export function DocumentDetailScreen() {
     workspace,
     i18n,
     run,
+    store,
     requestOwner,
     runMutation,
     runPayment,
@@ -106,7 +114,11 @@ export function DocumentDetailScreen() {
       refreshing={docRemote.state._tag === "Loading"}
     >
       {actionError !== null && <Banner text={actionError} />}
-      <RemoteView state={docRemote.state} onRetry={docRemote.reload}>
+      <RemoteView
+        state={docRemote.state}
+        onRetry={docRemote.reload}
+        loading={<DocumentDetailSkeleton label={t("common.state.loading")} />}
+      >
         {(doc) => (
           <DetailContent
             doc={doc}

@@ -9,10 +9,10 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import { useState } from "react";
-import { Modal, ScrollView, Switch, View } from "react-native";
+import { ScrollView, Switch, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Banner, Button, Card, Text } from "../../ui";
-import { FULL_WINDOW_MODAL, insetPadding, useWindowInsets } from "../../ui/safe-area";
+import { BackdropModal, Banner, Button, Card, Text } from "../../ui";
+import { insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { importCategories, type useImportWizard } from "./use-import";
 
 const previewCounts = (
@@ -64,28 +64,28 @@ export function ImportDetailsSheet({
   const notices = Arr.filter(warnings, (warning) => !isSkippedImportItem(warning));
   const insets = useWindowInsets();
   return (
-    <Modal animationType="slide" transparent onRequestClose={onClose} {...FULL_WINDOW_MODAL}>
+    <BackdropModal
+      animationType="slide"
+      onClose={onClose}
+      backdropClassName="justify-end"
+      backdropStyle={insetPadding({ insets, base: 0, edges: ["top"] })}
+    >
       <View
-        className="flex-1 justify-end bg-black/40"
-        style={insetPadding({ insets, base: 0, edges: ["top"] })}
+        className="max-h-[80%] gap-3 rounded-t-2xl bg-surface"
+        style={insetPadding({ insets, base: 16, edges: ["bottom", "left", "right"] })}
+        accessibilityViewIsModal
       >
-        <View
-          className="max-h-[80%] gap-3 rounded-t-2xl bg-surface"
-          style={insetPadding({ insets, base: 16, edges: ["bottom", "left", "right"] })}
-          accessibilityViewIsModal
-        >
-          <Text variant="titleLarge" accessibilityRole="header">
-            {copy.details}
-          </Text>
-          <ScrollView>
-            {skipped.length > 0 && <Banner text={copy.skipNotice} tone="warning" />}
-            <WarningRows warnings={skipped} />
-            <WarningRows warnings={notices} />
-          </ScrollView>
-          <Button label={copy.close} kind="outlined" onPress={onClose} />
-        </View>
+        <Text variant="titleLarge" accessibilityRole="header">
+          {copy.details}
+        </Text>
+        <ScrollView>
+          {skipped.length > 0 && <Banner text={copy.skipNotice} tone="warning" />}
+          <WarningRows warnings={skipped} />
+          <WarningRows warnings={notices} />
+        </ScrollView>
+        <Button label={copy.close} kind="outlined" onPress={onClose} />
       </View>
-    </Modal>
+    </BackdropModal>
   );
 }
 

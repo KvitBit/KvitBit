@@ -33,7 +33,7 @@ import {
   DOCK_HEIGHT,
   type DockGeometry,
 } from "./floating-tab-bar-model";
-import { TabBarIcon, TabBarLabel } from "./tab-bar-item";
+import { TabBarIcon, TabBarIndicator, TabBarLabel } from "./tab-bar-item";
 
 /** The part of the tab navigator's `tabBar` props the dock uses. */
 export interface DockNavigator {
@@ -187,7 +187,7 @@ export function FloatingTabBarView(props: FloatingTabBarViewProps) {
       >
         <View
           accessibilityRole="tablist"
-          className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1"
+          className="flex-1 flex-row rounded-panel border border-outline-variant bg-surface-container px-1 pt-1"
           style={styles.dock}
         >
           {Arr.map(props.tabs, (tab) => (
@@ -255,6 +255,7 @@ function DockItem({
         )}
       </View>
       <TabBarLabel label={tab.label} focused={focused} theme={theme} />
+      <TabBarIndicator focused={focused} theme={theme} />
     </Pressable>
   );
 }

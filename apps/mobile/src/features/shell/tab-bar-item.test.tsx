@@ -5,8 +5,7 @@ import * as Option from "effect/Option";
 import { Menu } from "lucide-react-native";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { appTheme, DEFAULT_PREFERENCE, themeStateOf } from "../../theme/theme-state";
-import { TabBarIcon, TabBarLabel } from "./tab-bar-item";
-import { activeTabIndicatorTone } from "./tab-bar-model";
+import { TabBarIcon, TabBarIndicator, TabBarLabel } from "./tab-bar-item";
 
 const makeTheme = (scheme: "light" | "dark", style: ThemeStyle = "elegant") =>
   appTheme(
@@ -16,83 +15,121 @@ const makeTheme = (scheme: "light" | "dark", style: ThemeStyle = "elegant") =>
     ),
   ).native;
 
-describe("activeTabIndicatorTone", () => {
-  test("uses secondaryContainer in dark Graphite Atelier where tonal contrast is clear", () => {
-    const dark = makeTheme("dark");
-    expect(activeTabIndicatorTone(dark)).toEqual({
-      surface: "secondaryContainer",
-      iconColor: dark.colors.onSecondaryContainer,
-    });
-  });
-
-  test("falls back to primary in light Graphite Atelier where secondaryContainer matches the bar", () => {
-    const light = makeTheme("light");
-    expect(activeTabIndicatorTone(light)).toEqual({
-      surface: "primary",
-      iconColor: light.colors.onPrimary,
-    });
-  });
-});
-
 describe("TabBarIcon", () => {
-  test("renders a filled indicator pill when focused and transparent when inactive", () => {
+  test("renders no pill background, full opacity with primary bold icon when focused, and muted icon when inactive", () => {
     const dark = makeTheme("dark", "elegant");
     const activeTree = hostTree(<TabBarIcon icon={Menu} focused size={24} theme={dark} />);
-    const pill = Option.getOrUndefined(
+    const activeContainer = Option.getOrUndefined(
       Arr.findFirst(
-        findAll<{ testID?: string; className?: string }>(activeTree, "View"),
+        findAll<{ testID?: string; className?: string; style?: { opacity?: number } }>(
+          activeTree,
+          "View",
+        ),
         (v) => v.props.testID === "tab-indicator-active",
       ),
     );
-    expect(pill?.props.className).toContain("bg-secondary-container");
-    expect(pill?.props.className).toContain("rounded-control");
+    expect(activeContainer?.props.className).toContain("h-6");
+    expect(activeContainer?.props.className).toContain("bg-transparent");
+    expect(activeContainer?.props.className).not.toContain("bg-secondary-container");
+    expect(activeContainer?.props.className).not.toContain("bg-primary");
+    expect(activeContainer?.props.style).toEqual({ opacity: 1 });
+
+    const activeSvg = findAll<{ stroke?: string; color?: string; strokeWidth?: number }>(
+      activeTree,
+      "Svg",
+    )[0];
+    expect(activeSvg?.props.color ?? activeSvg?.props.stroke).toBe(dark.colors.primary);
+    expect(activeSvg?.props.strokeWidth).toBe(2.25);
 
     const inactiveTree = hostTree(
       <TabBarIcon icon={Menu} focused={false} size={24} theme={dark} />,
     );
-    const inactivePill = Option.getOrUndefined(
+    const inactiveContainer = Option.getOrUndefined(
       Arr.findFirst(
-        findAll<{ testID?: string; className?: string }>(inactiveTree, "View"),
+        findAll<{ testID?: string; className?: string; style?: { opacity?: number } }>(
+          inactiveTree,
+          "View",
+        ),
         (v) => v.props.testID === "tab-indicator-inactive",
       ),
     );
-    expect(inactivePill?.props.className).toContain("bg-transparent");
-  });
+    expect(inactiveContainer?.props.className).toContain("bg-transparent");
+    expect(inactiveContainer?.props.style).toEqual({ opacity: 0.6 });
 
-  test("uses a full pill radius in cozy style and primary fill in light mode", () => {
-    const cozyLight = makeTheme("light", "cozy");
-    const tree = hostTree(<TabBarIcon icon={Menu} focused size={24} theme={cozyLight} />);
-    const pill = Option.getOrUndefined(
-      Arr.findFirst(
-        findAll<{ testID?: string; className?: string }>(tree, "View"),
-        (v) => v.props.testID === "tab-indicator-active",
-      ),
+    const inactiveSvg = findAll<{ stroke?: string; color?: string; strokeWidth?: number }>(
+      inactiveTree,
+      "Svg",
+    )[0];
+    expect(inactiveSvg?.props.color ?? inactiveSvg?.props.stroke).toBe(
+      dark.colors.onSurfaceVariant,
     );
-    expect(pill?.props.className).toContain("rounded-full");
-    expect(pill?.props.className).toContain("bg-primary");
+    expect(inactiveSvg?.props.strokeWidth).toBe(1.75);
   });
 });
 
 describe("TabBarLabel", () => {
-  test("renders semibold onSurface label when focused and regular onSurfaceVariant when inactive", () => {
+  test("renders semibold full-opacity onSurface label when focused and muted regular onSurfaceVariant when inactive", () => {
     const dark = makeTheme("dark");
     const activeTree = hostTree(<TabBarLabel label="More" focused theme={dark} />);
     expect(allText(activeTree)).toBe("More");
     const activeNode = findAll<{
-      style?: ReadonlyArray<{ fontWeight?: string; color?: string }>;
+      className?: string;
+      style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
     }>(activeTree, "Text")[0];
+    expect(activeNode?.props.className).toBeUndefined();
     expect(activeNode?.props.style?.[1]).toMatchObject({
       fontWeight: "600",
       color: dark.colors.onSurface,
+      opacity: 1,
     });
 
     const inactiveTree = hostTree(<TabBarLabel label="More" focused={false} theme={dark} />);
     const inactiveNode = findAll<{
-      style?: ReadonlyArray<{ fontWeight?: string; color?: string }>;
+      style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
     }>(inactiveTree, "Text")[0];
     expect(inactiveNode?.props.style?.[1]).toMatchObject({
       fontWeight: "400",
       color: dark.colors.onSurfaceVariant,
+      opacity: 0.6,
     });
+  });
+});
+
+describe("TabBarIndicator", () => {
+  test("renders a 4x4 square primary bit in elegant style when focused and transparent placeholder when inactive", () => {
+    const dark = makeTheme("dark", "elegant");
+    const activeTree = hostTree(<TabBarIndicator focused theme={dark} />);
+    const activeBit = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; className?: string }>(activeTree, "View"),
+        (v) => v.props.testID === "tab-bit-active",
+      ),
+    );
+    expect(activeBit?.props.className).toContain("size-1");
+    expect(activeBit?.props.className).toContain("rounded-none");
+    expect(activeBit?.props.className).toContain("bg-primary");
+
+    const inactiveTree = hostTree(<TabBarIndicator focused={false} theme={dark} />);
+    const inactiveBit = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; className?: string }>(inactiveTree, "View"),
+        (v) => v.props.testID === "tab-bit-inactive",
+      ),
+    );
+    expect(inactiveBit?.props.className).toContain("size-1");
+    expect(inactiveBit?.props.className).toContain("bg-transparent");
+  });
+
+  test("renders a rounded dot in cozy style", () => {
+    const cozyLight = makeTheme("light", "cozy");
+    const tree = hostTree(<TabBarIndicator focused theme={cozyLight} />);
+    const bit = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; className?: string }>(tree, "View"),
+        (v) => v.props.testID === "tab-bit-active",
+      ),
+    );
+    expect(bit?.props.className).toContain("rounded-full");
+    expect(bit?.props.className).toContain("bg-primary");
   });
 });

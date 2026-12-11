@@ -23,7 +23,8 @@ import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { View } from "react-native";
-import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
+import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
@@ -147,6 +148,7 @@ describe("supplier expense history", () => {
           return Response.json({
             items: Arr.map(second ? [first, last] : ids.slice(0, -1), (listedId) => ({
               id: listedId,
+              revision: 1,
               status: "complete",
               supplierName: sampleContact.name,
             })),
@@ -179,10 +181,10 @@ describe("supplier expense history", () => {
     });
     const runner = makeApiRunner(server.url.origin, sessionCookie, () => "en");
     try {
-      const client = await runner.run(Effect.succeed);
-      if (client._tag === "Err") throw new Error("Could not get the API client");
+      const store = await runner.store(Effect.succeed);
+      if (store._tag === "Err") throw new Error("Could not get the LocalStore");
       const load = loadSupplierExpenses({
-        api: client.value,
+        store: store.value,
         workspaceId: workspace.id,
         contactId: sampleContact.id,
       });
@@ -300,9 +302,9 @@ describe("contacts model", () => {
     });
     const api = makeApiRunner(server.url.origin, sessionCookie, () => "en");
     try {
-      const saved = await api.run((client) =>
+      const saved = await api.store((store) =>
         applyRegistryPreview({
-          contacts: client.contacts,
+          store,
           workspaceId: workspace.id,
           preview: {
             result,
@@ -671,7 +673,7 @@ describe("ContactDetailView & ContactEditorView", () => {
 
     const fields = Arr.filter(
       findAll<{ className?: string }>(tree, "View"),
-      (element) => element.props.className === "flex-1",
+      (element) => element.props.className === "min-w-0 flex-1",
     );
     for (const value of [current, `${current} → ${proposed}`]) {
       const field = Arr.findFirst(
@@ -706,7 +708,6 @@ describe("ContactDetailView & ContactEditorView", () => {
         lookingUpAres={false}
         aresNotice={null}
         onSave={() => undefined}
-        onCancel={() => undefined}
         saving={false}
       />,
       within,
@@ -794,7 +795,6 @@ describe("contact editor language override", () => {
         lookingUpAres={false}
         aresNotice={null}
         onSave={() => undefined}
-        onCancel={() => undefined}
         saving={false}
       />,
       within,

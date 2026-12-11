@@ -113,9 +113,17 @@ const fillNewInvoice = async (
   }
 };
 
-const saveDraft = async (page: Page, slug: string): Promise<string> => {
-  await page.getByRole("button", { name: "Save draft", exact: true }).click();
-  const id = await currentDocumentId(page, slug);
+const draftSavedPattern = /Draft saved|Koncept uložen/;
+
+const saveDraft = async (page: Page, ws: BootstrappedWorkspace): Promise<string> => {
+  await expect(page.locator("#main").getByRole("status")).toContainText(draftSavedPattern, {
+    timeout: 10_000,
+  });
+  const res = await page.request.get(`/api/v1/workspaces/${ws.id}/documents?status=draft`);
+  expect(res.ok(), await res.text()).toBe(true);
+  const id = (await decodeJson(res, ItemsListSchema)).items?.[0]?.id ?? "";
+  expect(id, "autosaved draft id").not.toBe("");
+  await openDocument(page, ws.slug, id);
   await expect(heading(page)).toHaveText("Draft document");
   return id;
 };
@@ -187,7 +195,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
           },
           note: "Thanks for your business",
         });
-        invoiceId = await saveDraft(page, ws.slug);
+        invoiceId = await saveDraft(page, ws);
       });
 
       await test.step("3.1 draft PDF carries text and the draft watermark", async () => {
@@ -346,7 +354,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
           waitUntil: "domcontentloaded",
         });
         await expect(page.locator('[id^="line-desc-"]').first()).toHaveValue("Quarterly workshop");
-        draftId = await saveDraft(page, ws.slug);
+        draftId = await saveDraft(page, ws);
         expect(draftId).not.toBe(source.id);
         expect(await listedDocumentIds(page, ws)).toContain(draftId);
       });

@@ -2,22 +2,39 @@ import { describe, expect, mock, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { Href } from "expo-router";
 import { act, type ReactElement, useEffect } from "react";
-import { ApiProvider } from "../../runtime/api-runtime";
+import { ApiProvider } from "../../runtime/api-provider-view";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
-import { findAll, hostTree } from "../../testing/element-tree";
+import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { type OverlayObstruction, ReportObstructionContext } from "../../ui/overlay-context";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 
-mock.module("expo-router", () => ({
-  ...expoRouterStandIn(),
-  // The pane renders on a focused workspace screen.
-  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-}));
+let currentPathname = "/w/acme";
+const navigated: Href[] = [];
+const pushed: Href[] = [];
+mock.module("expo-router", () => {
+  const standIn = expoRouterStandIn();
+  return {
+    ...standIn,
+    router: {
+      ...standIn.router,
+      navigate: (href: Href) => {
+        navigated.push(href);
+      },
+      push: (href: Href) => {
+        pushed.push(href);
+      },
+    },
+    usePathname: () => currentPathname,
+    // The pane renders on a focused workspace screen.
+    useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
+  };
+});
 
 const { AdaptiveWorkspaceNav } = await import("./adaptive-nav");
 
@@ -90,4 +107,66 @@ describe("AdaptiveWorkspaceNav", () => {
     await root.render(null);
     expect(Arr.last(reports)).toEqual(Option.some(undefined));
   });
+
+  test.each(["rail", "drawer"] as const)(
+    "%s opens Account index and stays active on both index and sub-screen",
+    (mode) => {
+      navigated.length = 0;
+      pushed.length = 0;
+      for (const path of ["/w/acme/account", "/w/acme/account/security"]) {
+        currentPathname = path;
+        const tree = hostTree(<AdaptiveWorkspaceNav mode={mode} />, within);
+        const accountButton = Option.getOrUndefined(
+          Arr.findFirst(
+            findAll<{
+              accessibilityLabel?: string;
+              accessibilityState?: { selected?: boolean };
+              onPress?: () => void;
+            }>(tree, "Pressable"),
+            (el) => el.props.accessibilityLabel === "Account" || allText(el) === "Account",
+          ),
+        );
+        expect(accountButton).toBeDefined();
+        expect(accountButton?.props.accessibilityState?.selected).toBe(true);
+        accountButton?.props.onPress?.();
+      }
+      expect(navigated).toEqual([
+        { pathname: "/w/[ws]/account", params: { ws: "acme" } },
+        { pathname: "/w/[ws]/account", params: { ws: "acme" } },
+      ]);
+      expect(pushed).toEqual([]);
+      currentPathname = "/w/acme";
+    },
+  );
+
+  test.each(["rail", "drawer"] as const)(
+    "%s opens Settings index and stays active on both index and sub-screen",
+    (mode) => {
+      navigated.length = 0;
+      pushed.length = 0;
+      for (const path of ["/w/acme/settings", "/w/acme/settings/issuing-entity"]) {
+        currentPathname = path;
+        const tree = hostTree(<AdaptiveWorkspaceNav mode={mode} />, within);
+        const settingsButton = Option.getOrUndefined(
+          Arr.findFirst(
+            findAll<{
+              accessibilityLabel?: string;
+              accessibilityState?: { selected?: boolean };
+              onPress?: () => void;
+            }>(tree, "Pressable"),
+            (el) => el.props.accessibilityLabel === "Settings" || allText(el) === "Settings",
+          ),
+        );
+        expect(settingsButton).toBeDefined();
+        expect(settingsButton?.props.accessibilityState?.selected).toBe(true);
+        settingsButton?.props.onPress?.();
+      }
+      expect(navigated).toEqual([
+        { pathname: "/w/[ws]/settings", params: { ws: "acme" } },
+        { pathname: "/w/[ws]/settings", params: { ws: "acme" } },
+      ]);
+      expect(pushed).toEqual([]);
+      currentPathname = "/w/acme";
+    },
+  );
 });

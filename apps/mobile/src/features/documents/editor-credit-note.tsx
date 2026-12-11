@@ -8,8 +8,8 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useRemote } from "../../runtime/api-runtime";
+import { useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Banner,
@@ -26,6 +26,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   Section,
@@ -38,22 +39,43 @@ import { runFeatureEffect } from "../ui-effect";
 import { parseDocumentSummary, parseLineView, todayIsoPrague } from "./codecs";
 import { requestErrorText, useRequestMutation } from "./request-mutation";
 
+function useCreditSourceQueries(
+  workspaceId: WorkspaceSummary["id"],
+  selectedDocId: DocumentId | null,
+) {
+  const issuedRemote = useStoreRemote(
+    useCallback(
+      (store: LocalStoreShape) =>
+        store
+          .list({
+            collection: "documents",
+            workspaceId,
+            query: { status: "issued", limit: 100 },
+          })
+          .pipe(Effect.map((listed) => listed.value)),
+      [workspaceId],
+    ),
+  );
+  const selectedDocRemote = useStoreRemote(
+    useMemo(
+      () =>
+        selectedDocId === null
+          ? null
+          : (store: LocalStoreShape) =>
+              store
+                .get({ collection: "documents", workspaceId, id: selectedDocId })
+                .pipe(Effect.map((got) => got.value)),
+      [workspaceId, selectedDocId],
+    ),
+  );
+  return { issuedRemote, selectedDocRemote };
+}
+
 export function CreditNoteCreatorScreen() {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, locale, local } = i18n;
   const submit = useCreditNoteSubmission(workspace, i18n);
-
-  const issuedRemote = useRemote(
-    useCallback(
-      (api: KvitbitApiClient) =>
-        api.documents.list({
-          params: { workspaceId: workspace.id },
-          query: { status: "issued", limit: 100 },
-        }),
-      [workspace.id],
-    ),
-  );
 
   const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
   const [reason, setReason] = useState("");
@@ -61,18 +83,7 @@ export function CreditNoteCreatorScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const selectedDocRemote = useRemote(
-    useMemo(
-      () =>
-        selectedDocId === null
-          ? null
-          : (api: KvitbitApiClient) =>
-              api.documents.get({
-                params: { workspaceId: workspace.id, documentId: selectedDocId },
-              }),
-      [workspace.id, selectedDocId],
-    ),
-  );
+  const { issuedRemote, selectedDocRemote } = useCreditSourceQueries(workspace.id, selectedDocId);
 
   return (
     <Screen
@@ -109,7 +120,11 @@ export function CreditNoteCreatorScreen() {
           vi: "Chọn hóa đơn hoặc chứng từ thuế cho khoản thanh toán đã phát hành",
         })}
       >
-        <RemoteView state={issuedRemote.state} onRetry={issuedRemote.reload}>
+        <RemoteView
+          state={issuedRemote.state}
+          onRetry={issuedRemote.reload}
+          loading={<ListSkeleton rows={4} label={t("common.state.loading")} />}
+        >
           {(page) => (
             <CreditSourceList
               items={page.items}

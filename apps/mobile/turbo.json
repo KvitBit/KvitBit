@@ -33,7 +33,17 @@
         "release/**",
         "$TURBO_ROOT$/.github/workflows/mobile-release.yml",
         "$TURBO_ROOT$/scripts/release/mobile-release.ts",
-        "$TURBO_ROOT$/scripts/release/mobile-auto-release.ts"
+        "$TURBO_ROOT$/scripts/release/mobile-auto-release.ts",
+        "$TURBO_ROOT$/scripts/release/*.sh",
+        "$TURBO_ROOT$/apps/server/src/**",
+        "$TURBO_ROOT$/packages/**",
+        "$TURBO_ROOT$/Dockerfile",
+        "$TURBO_ROOT$/docker/**",
+        "$TURBO_ROOT$/.dockerignore",
+        "$TURBO_ROOT$/patches/**",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/bun.lock",
+        "!**/*.md"
       ],
       "env": ["TZ", "ANDROID_HOME", "ANDROID_SDK_ROOT"],
       "passThroughEnv": ["CI"],

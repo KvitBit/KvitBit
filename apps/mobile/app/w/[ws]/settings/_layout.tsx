@@ -1,5 +1,6 @@
-import { Stack } from "expo-router";
+import { TabRootStack } from "../../../../src/navigation/tab-root-stack";
+import { settingsTabRootStackRouterOverride } from "../../../../src/navigation/tab-root-stack-router";
 
 export default function Layout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return <TabRootStack router={settingsTabRootStackRouterOverride} />;
 }

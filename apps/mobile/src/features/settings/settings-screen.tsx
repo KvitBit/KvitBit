@@ -1,7 +1,8 @@
 import type { SettingsSection } from "@kvitbit/ui-port/view-models";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { Banner, EmptyState, Screen, useWindowSizeClass } from "../../ui";
+import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
@@ -15,7 +16,9 @@ import { DangerZoneSection } from "./danger-zone-section";
 import { DocumentDefaultsSection } from "./document-defaults-section";
 import { IssuingEntitySection } from "./issuing-entity-section";
 import { NumberingSection } from "./numbering-section";
+import { canEditWorkspaceSettings } from "./permissions";
 import { RemindersSection } from "./reminders-section";
+import { SettingsMenuGroups } from "./settings-menu";
 import { TaxRegimeSection } from "./tax-regime-section";
 import { TeamSection } from "./team-section";
 import { parseSettingsSection, sectionTitleKey } from "./workspace-data";
@@ -74,11 +77,31 @@ const renderSection = (section: SettingsSection) => {
   }
 };
 
+/** Index screen for `/w/[ws]/settings` (wide sidebar lands here; sections push on top). */
+export function SettingsIndexScreen() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
+
+  return (
+    <Screen
+      title={t("settings.title")}
+      back="compact-only"
+      actions={
+        isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
+      }
+    >
+      <View className="gap-4">
+        <SettingsMenuGroups testIdPrefix="settings-nav" />
+      </View>
+    </Screen>
+  );
+}
+
 /** Dispatcher for `/w/[ws]/settings/[section]`. */
 export function SettingsScreen(props: { readonly sectionParam: string | undefined }) {
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
-  const { isWide } = useWindowSizeClass();
   const section = parseSettingsSection(props.sectionParam);
 
   if (section === null) {
@@ -106,8 +129,7 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
   }
 
   return (
-    <Screen title={t(sectionTitleKey(section))} back={!isWide}>
-      {workspace.closed && <Banner text={t("shell.closedWorkspace")} tone="warning" />}
+    <Screen title={t(sectionTitleKey(section))} back>
       {renderSection(section)}
     </Screen>
   );

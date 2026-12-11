@@ -110,6 +110,8 @@ test.each([
   ["/app/consent/short", "/app/consent/[id]"],
   ["/app/w/customer-slug/contacts/123", "/app/w/[id]/contacts/[id]"],
   ["/app/w/john/templates/0d570ffd-78e9-438b-83a3-1f1c3a234021", "/app/w/[id]/templates/[id]"],
+  ["/app/w/acme/account", "/app/w/[id]/account"],
+  ["/app/w/acme/account/security", "/app/w/[id]/account/[tab]"],
   ["/app/unknown/alice@example.test", "/app/[id]"],
   ["/app/75ed480c81ef90f57173615fa724cfdd2f25ceea", "/app/[id]"],
 ])("turns %s into %s before calling PostHog", async (path, expected) => {

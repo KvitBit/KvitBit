@@ -44,13 +44,22 @@ describe("Caller", () => {
       visitor: VisitorHash.make("h"),
       locale: "en",
     });
-    expect(visitor._tag).toBe("ShareLinkVisitor");
+    expect(visitor).toEqual({
+      _tag: "ShareLinkVisitor",
+      token: ShareToken.make("v1.abc"),
+      visitor: VisitorHash.make("h"),
+      locale: "en",
+    });
     expect("signedInUser" in visitor).toBe(false);
     const holder = Caller.invitationHolder({
       token: InvitationToken.make("t"),
       locale: "cs",
     });
-    expect(holder._tag).toBe("InvitationHolder");
+    expect(holder).toEqual({
+      _tag: "InvitationHolder",
+      token: InvitationToken.make("t"),
+      locale: "cs",
+    });
     expect(Arr.map([account, visitor, holder], describeCaller)).toEqual([
       "account:a@b.cz",
       "visitor",

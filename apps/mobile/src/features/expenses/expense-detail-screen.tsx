@@ -8,8 +8,9 @@ import type {
 } from "@kvitbit/domain/contract";
 import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
 import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
+import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -23,17 +24,24 @@ import type { I18n, LocalCopy } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
-import type { RemoteHandle } from "../../runtime/api-client-runtime";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import type { RemoteHandle } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import { Banner, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
+import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { usePaymentMutation, useRequestMutation } from "../documents/request-mutation";
+import { AutosaveStatus } from "../shared/autosave-status";
+import {
+  type AutosaveAdapterResult,
+  autosaveOutcomeFromError,
+  useAutosave,
+  type WriteAdapter,
+} from "../shared/use-autosave";
 import { runFeatureEffect } from "../ui-effect";
 import { defaultReceiptPicker, type ReceiptPicker } from "./capture-picker";
 import { ExpenseDetailView, RejectedExpenseReceipts } from "./expense-detail-view";
-import { ExpenseEditor, ExpenseEditorFooter } from "./expense-editor";
+import { ExpenseEditor, type ExpenseFormUpdater } from "./expense-editor";
 import {
   buildExpensePayload,
   decodeExpenseDetail,
@@ -99,20 +107,19 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       <Screen
         title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
         back={isNew ? true : editor.backFromEdit}
-        footer={
-          <ExpenseEditorFooter
-            isNew={isNew}
-            saving={editor.saving}
-            canSave={isNew || loadedDetail !== null}
-            onCancel={editor.cancelEdit}
-            onSave={editor.handleSave}
-          />
-        }
       >
         <ExpenseEditor
           form={editor.form}
-          setForm={editor.setForm}
+          onFieldChange={editor.onFieldChange}
+          onBlur={editor.onBlur}
           errMsg={editor.errMsg}
+          autosaveStatus={
+            <AutosaveStatus
+              state={editor.autosave.state}
+              onRetry={editor.autosave.retry}
+              onReload={editor.reloadFromServer}
+            />
+          }
           bannerError={editor.bannerError}
           rejectedReceipts={<RejectedExpenseReceipts writable={writable} {...rejectedReceipts} />}
         />
@@ -138,7 +145,11 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
       }
     >
       {editor.bannerError !== null && <Banner text={editor.bannerError} />}
-      <RemoteView state={detailRemote.state} onRetry={detailRemote.reload}>
+      <RemoteView
+        state={detailRemote.state}
+        onRetry={detailRemote.reload}
+        loading={<DetailCardSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(raw) => (
           <ExpenseDetailView
             raw={raw}
@@ -175,13 +186,15 @@ function ExpenseDetailActions({
 }
 
 function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: ExpenseId | null) {
-  const detailRemote = useRemote(
+  const detailRemote = useStoreRemote(
     useMemo(
       () =>
         expenseId === null
           ? null
-          : (client: KvitbitApiClient) =>
-              client.expenses.get({ params: { workspaceId, expenseId } }),
+          : (store: LocalStoreShape) =>
+              store
+                .get({ collection: "expenses", workspaceId, id: expenseId })
+                .pipe(Effect.map((got) => got.value)),
       [workspaceId, expenseId],
     ),
   );
@@ -191,7 +204,7 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
       () =>
         expenseId === null
           ? null
-          : (client: KvitbitApiClient) =>
+          : (client: OnlineClient) =>
               client.payments.listForExpense({ params: { workspaceId, expenseId } }),
       [workspaceId, expenseId],
     ),
@@ -212,67 +225,261 @@ interface ExpenseEditorOptions {
 }
 
 function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorOptions) {
-  const { writable, workspace } = context;
+  const { writable, workspace, detailRemote } = context;
   const { isNew, initialMode, loadedDetail } = options;
   const runMutation = useRequestMutation(workspace.id);
   const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : (initialMode ?? "view"));
   const [form, setForm] = useState<ExpenseFormState>(() => emptyExpenseForm());
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
   const [bannerError, setBannerError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
-  useSyncExpenseForm(loadedDetail, mode, setForm);
+  const formRef = useRef(form);
+  formRef.current = form;
+  const detailRef = useRef(loadedDetail);
+  if (loadedDetail !== null) detailRef.current = loadedDetail;
+  const createdRef = useRef<ExpenseDetailData | null>(null);
+  const forceSyncRef = useRef(false);
+  const [pendingBack, setPendingBack] = useState<boolean>(false);
 
-  const startEdit = useCallback(() => {
-    if (!writable) return;
-    if (loadedDetail !== null) setForm(expenseFormFromDetail(loadedDetail));
-    setFieldErrors({});
-    setBannerError(null);
-    setMode("edit");
-  }, [loadedDetail, writable]);
-  const handleSave = expenseSaveHandler(
-    { ...context, setBannerError },
-    {
-      ...options,
-      form,
-      saving,
-      runMutation,
-      setFieldErrors,
-      setSaving,
-      enterView: () => setMode("view"),
-    },
+  useSyncExpenseForm(loadedDetail, mode, forceSyncRef, setForm);
+
+  const autosave = useExpenseAutosave({
+    context,
+    isNew,
+    runMutation,
+    formRef,
+    detailRef,
+    createdRef,
+    setFieldErrors,
+    setBannerError,
+    workspaceSlug: workspace.slug,
+  });
+
+  usePendingBackOnSettle(
+    pendingBack,
+    autosave.state.status._tag,
+    setPendingBack,
+    setMode,
+    setBannerError,
   );
+
+  const callbacks = useExpenseEditorCallbacks({
+    writable,
+    loadedDetail,
+    detailRemote,
+    formRef,
+    forceSyncRef,
+    autosave,
+    setForm,
+    setFieldErrors,
+    setBannerError,
+    setMode,
+    setPendingBack,
+  });
 
   return {
     mode,
     form,
-    setForm,
+    ...callbacks,
+    onBlur: autosave.flush,
+    autosave,
     bannerError,
     setBannerError,
-    saving,
-    startEdit,
-    handleSave,
     errMsg: (key: string) => expenseFieldError(fieldErrors[key], context.i18n),
-    backFromEdit: () => {
+  };
+}
+
+function usePendingBackOnSettle(
+  pendingBack: boolean,
+  tag: ReturnType<typeof useExpenseAutosave>["state"]["status"]["_tag"],
+  setPendingBack: (pending: boolean) => void,
+  setMode: (mode: "view" | "edit") => void,
+  setBannerError: (error: string | null) => void,
+) {
+  useEffect(() => {
+    if (!pendingBack) return;
+    if (tag === "Saved" || tag === "Clean") {
+      setPendingBack(false);
       setMode("view");
       setBannerError(null);
+    } else if (tag !== "Dirty" && tag !== "Saving") {
+      setPendingBack(false);
+    }
+  }, [pendingBack, setBannerError, setMode, setPendingBack, tag]);
+}
+
+function useExpenseEditorCallbacks(params: {
+  readonly writable: boolean;
+  readonly loadedDetail: ExpenseDetailData | null;
+  readonly detailRemote: RemoteHandle<ExpenseView>;
+  readonly formRef: { current: ExpenseFormState };
+  readonly forceSyncRef: { current: boolean };
+  readonly autosave: ReturnType<typeof useExpenseAutosave>;
+  readonly setForm: (form: ExpenseFormState) => void;
+  readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
+  readonly setBannerError: (error: string | null) => void;
+  readonly setMode: (mode: "view" | "edit") => void;
+  readonly setPendingBack: (pending: boolean) => void;
+}) {
+  const {
+    writable,
+    loadedDetail,
+    detailRemote,
+    formRef,
+    forceSyncRef,
+    autosave,
+    setForm,
+    setFieldErrors,
+    setBannerError,
+    setMode,
+    setPendingBack,
+  } = params;
+
+  const onFieldChange = useCallback(
+    (updater: ExpenseFormUpdater, input: AutosaveInput = "text") => {
+      const next = updater(formRef.current);
+      formRef.current = next;
+      setForm(next);
+      setFieldErrors(buildExpensePayload(next).errors);
+      autosave.markDirty(input);
     },
-    cancelEdit: () => setMode("view"),
-  };
+    [autosave, formRef, setFieldErrors, setForm],
+  );
+
+  const startEdit = useCallback(() => {
+    if (!writable) return;
+    if (loadedDetail !== null) {
+      const next = expenseFormFromDetail(loadedDetail);
+      formRef.current = next;
+      setForm(next);
+    }
+    setFieldErrors({});
+    setBannerError(null);
+    setPendingBack(false);
+    autosave.markReloaded();
+    setMode("edit");
+  }, [
+    autosave,
+    formRef,
+    loadedDetail,
+    setBannerError,
+    setFieldErrors,
+    setForm,
+    setMode,
+    setPendingBack,
+    writable,
+  ]);
+
+  const reloadFromServer = useCallback(() => {
+    forceSyncRef.current = true;
+    setFieldErrors({});
+    setBannerError(null);
+    detailRemote.reload();
+    autosave.markReloaded();
+  }, [autosave, detailRemote, forceSyncRef, setBannerError, setFieldErrors]);
+
+  const backFromEdit = useCallback(() => {
+    const tag = autosave.state.status._tag;
+    if (tag === "Dirty" || tag === "Saving") {
+      setPendingBack(true);
+      autosave.flush();
+      return;
+    }
+    setPendingBack(false);
+    setMode("view");
+    setBannerError(null);
+    autosave.markReloaded();
+  }, [autosave, setBannerError, setMode, setPendingBack]);
+
+  return { onFieldChange, startEdit, reloadFromServer, backFromEdit };
+}
+
+function useExpenseAutosave(params: {
+  readonly context: ExpenseActionContext;
+  readonly isNew: boolean;
+  readonly runMutation: ReturnType<typeof useRequestMutation>;
+  readonly formRef: { readonly current: ExpenseFormState };
+  readonly detailRef: { current: ExpenseDetailData | null };
+  readonly createdRef: { current: ExpenseDetailData | null };
+  readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
+  readonly setBannerError: (error: string | null) => void;
+  readonly workspaceSlug: WorkspaceSummary["slug"];
+}) {
+  const {
+    context,
+    isNew,
+    runMutation,
+    formRef,
+    detailRef,
+    createdRef,
+    setFieldErrors,
+    setBannerError,
+    workspaceSlug,
+  } = params;
+  const adapter = useMemo<WriteAdapter<ExpensePayload, ExpenseDetailData | null>>(
+    () => ({
+      write: (payload) => {
+        if (isNew && createdRef.current === null) {
+          return recordExpenseEffect(context, runMutation, createdRef, setFieldErrors, payload);
+        }
+        const activeRef = isNew ? createdRef : detailRef;
+        return editExpenseEffect(context, activeRef, setFieldErrors, payload);
+      },
+    }),
+    [context, createdRef, detailRef, isNew, runMutation, setFieldErrors],
+  );
+
+  return useAutosave<ExpensePayload, ExpenseDetailData | null>({
+    adapter,
+    getPayload: () => buildExpensePayload(formRef.current).payload,
+    validate: () => validateExpenseDraft(formRef.current, isNew),
+    onConfirmed: (created) => {
+      setFieldErrors({});
+      setBannerError(null);
+      if (isNew && created !== null && created !== undefined) {
+        navigate(
+          { _tag: "Expense", ws: workspaceSlug, id: created.id, mode: "edit" },
+          { replace: true },
+        );
+      }
+    },
+  });
+}
+
+function validateExpenseDraft(form: ExpenseFormState, isNew: boolean) {
+  if (isNew && !hasExpenseContent(form)) return { valid: false };
+  return { valid: Rec.keys(buildExpensePayload(form).errors).length === 0 };
+}
+
+function hasExpenseContent(form: ExpenseFormState): boolean {
+  return (
+    Str.trim(form.supplierName) !== "" ||
+    Str.trim(form.supplierIco) !== "" ||
+    Str.trim(form.supplierDocumentNumber) !== "" ||
+    Str.trim(form.total) !== "" ||
+    Str.trim(form.category) !== "" ||
+    Str.trim(form.note) !== "" ||
+    form.vatRows.length > 0
+  );
 }
 
 function useSyncExpenseForm(
   loadedDetail: ExpenseDetailData | null,
   mode: "view" | "edit",
+  forceSyncRef: { current: boolean },
   setForm: (form: ExpenseFormState) => void,
 ) {
   const formInitialized = useRef(false);
   useEffect(() => {
-    if (loadedDetail !== null && (mode === "view" || !formInitialized.current)) {
+    if (
+      loadedDetail !== null &&
+      (mode === "view" || !formInitialized.current || forceSyncRef.current)
+    ) {
       setForm(expenseFormFromDetail(loadedDetail));
       formInitialized.current = true;
+      forceSyncRef.current = false;
     }
-  }, [loadedDetail, mode, setForm]);
+  }, [loadedDetail, mode, forceSyncRef, setForm]);
 }
 
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
@@ -308,129 +515,78 @@ function expenseFieldError(code: string | undefined, { t, local }: I18n): string
   return code;
 }
 
-interface ExpenseSaveOptions {
-  readonly isNew: boolean;
-  readonly loadedDetail: ExpenseDetailData | null;
-  readonly form: ExpenseFormState;
-  readonly saving: boolean;
-  readonly runMutation: ReturnType<typeof useRequestMutation>;
-  readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
-  readonly setSaving: (saving: boolean) => void;
-  readonly enterView: () => void;
-}
-
 type ExpensePayload = ReturnType<typeof buildExpensePayload>["payload"];
 
-function expenseSaveHandler(context: ExpenseMutationContext, options: ExpenseSaveOptions) {
-  return () => runFeatureEffect(saveExpense(context, options));
+function mapExpenseFieldErrors(
+  i18n: I18n,
+  setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
+  error: UiError,
+) {
+  const view = describeError(error);
+  const mapped: Record<string, string> = {};
+  for (const issue of view.issues) {
+    const keyPath = Arr.join(Arr.map(issue.path, String), ".");
+    if (keyPath !== "") mapped[keyPath] = i18n.text(issue.text);
+  }
+  setFieldErrors(mapped);
 }
 
-const saveExpense = Effect.fn("ExpenseDetail.save")(function* (
-  context: ExpenseMutationContext,
-  options: ExpenseSaveOptions,
-) {
-  if (!context.writable || options.saving) return;
-  context.setBannerError(null);
-  const { payload, errors } = buildExpensePayload(options.form);
-  options.setFieldErrors(errors);
-  if (Rec.keys(errors).length > 0) return;
-  options.setSaving(true);
-  if (options.isNew) yield* recordExpense(context, options, payload);
-  else yield* editExpense(context, options, payload);
-});
-
-const recordExpense = Effect.fn("ExpenseDetail.record")(function* (
-  context: ExpenseMutationContext,
-  options: ExpenseSaveOptions,
+const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
+  context: ExpenseActionContext,
+  runMutation: ReturnType<typeof useRequestMutation>,
+  createdRef: { current: ExpenseDetailData | null },
+  setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
-) {
-  const {
-    workspace,
-    i18n: { t, text },
-    overlay,
-    setBannerError,
-  } = context;
-  const result = yield* fromMobilePromise(() =>
-    options.runMutation("expenses.record", payload, (client, key) =>
+): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
+  const result = yield* Effect.promise(() =>
+    runMutation("expenses.record", payload, (client, key) =>
       client.expenses.record({
-        params: { workspaceId: workspace.id },
+        params: { workspaceId: context.workspace.id },
         headers: idempotencyHeaders(key),
         payload,
       }),
     ),
   );
-  options.setSaving(false);
   if (result._tag === "Err") {
-    showSaveError(context, options, result.error);
-    return;
+    mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
+    return autosaveOutcomeFromError(result.error);
   }
   const created = decodeExpenseDetail(result.value);
-  if (created === null) {
-    setBannerError(text(describeError(UiError.unexpected()).text));
-    return;
-  }
-  overlay.toast(t("common.toast.saved"));
-  navigate(
-    { _tag: "Expense", ws: workspace.slug, id: created.id, mode: "view" },
-    { replace: true },
-  );
+  if (created === null) return { _tag: "Failed", error: UiError.unexpected() };
+  createdRef.current = created;
+  return { _tag: "Confirmed", value: created };
 });
 
-const editExpense = Effect.fn("ExpenseDetail.edit")(function* (
-  context: ExpenseMutationContext,
-  options: ExpenseSaveOptions,
+const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
+  context: ExpenseActionContext,
+  detailRef: { current: ExpenseDetailData | null },
+  setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
-) {
-  const {
-    workspace,
-    expenseId,
-    api,
-    detailRemote,
-    overlay,
-    i18n: { t },
-  } = context;
-  const { loadedDetail } = options;
-  if (expenseId === null || loadedDetail === null) {
-    options.setSaving(false);
-    return;
+): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
+  const { workspace, expenseId, api, detailRemote } = context;
+  const loadedDetail = detailRef.current;
+  if (loadedDetail === null) {
+    return { _tag: "Failed", error: UiError.unexpected() };
   }
-  const result = yield* fromMobilePromise(() =>
+  const targetId = expenseId ?? loadedDetail.id;
+  const result = yield* Effect.promise(() =>
     api.run((client) =>
       client.expenses.edit({
-        params: { workspaceId: workspace.id, expenseId },
+        params: { workspaceId: workspace.id, expenseId: targetId },
         headers: ifMatchHeaders(loadedDetail.revision),
         payload,
       }),
     ),
   );
-  options.setSaving(false);
   if (result._tag === "Err") {
-    if (showSaveError(context, options, result.error)) detailRemote.reload();
-    return;
+    mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
+    return autosaveOutcomeFromError(result.error);
   }
+  const updated = decodeExpenseDetail(result.value);
+  if (updated !== null) detailRef.current = updated;
   detailRemote.set(result.value);
-  options.enterView();
-  overlay.toast(t("common.toast.saved"));
+  return { _tag: "Confirmed", value: null };
 });
-
-function showSaveError(
-  context: ExpenseMutationContext,
-  options: ExpenseSaveOptions,
-  error: UiError,
-) {
-  const {
-    i18n: { text },
-  } = context;
-  const view = describeError(error);
-  context.setBannerError(text(view.text));
-  const mapped: Record<string, string> = {};
-  for (const issue of view.issues) {
-    const keyPath = Arr.join(Arr.map(issue.path, String), ".");
-    if (keyPath !== "") mapped[keyPath] = text(issue.text);
-  }
-  options.setFieldErrors(mapped);
-  return view.staleRevision;
-}
 
 function useDeleteExpense(
   context: ExpenseMutationContext,

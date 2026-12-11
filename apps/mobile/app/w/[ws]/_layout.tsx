@@ -1,10 +1,18 @@
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api/transport";
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { OnlineClient } from "@kvitbit/ui-port/local";
 import { MOBILE_NAV, type NavSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { Redirect, router, Tabs, useLocalSearchParams, useUnstableGlobalHref } from "expo-router";
+import {
+  Redirect,
+  router,
+  Tabs,
+  useLocalSearchParams,
+  usePathname,
+  useUnstableGlobalHref,
+} from "expo-router";
 import { FileText, House, Menu, Receipt } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Keyboard, View } from "react-native";
@@ -17,12 +25,13 @@ import {
   DOCK_ROUTE,
   dockGeometry,
   dockLabelKey,
+  isTopLevelDockRoute,
 } from "../../../src/features/shell/floating-tab-bar-model";
 import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
 import { hrefOf, param } from "../../../src/navigation/routes";
-import { useRemote } from "../../../src/runtime/api-runtime";
+import { useApi, useRemote } from "../../../src/runtime/api-runtime";
 import { useSession } from "../../../src/session/session-provider";
 import { useTheme } from "../../../src/theme/theme-provider";
 import type { IconComponent } from "../../../src/ui/icon";
@@ -33,7 +42,7 @@ import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
 import { NO_TAB_BAR, TabBarClearance } from "../../../src/ui/tab-bar-clearance";
 import { lastWorkspace } from "../../../src/workspace/last-workspace";
-import { WorkspaceProvider } from "../../../src/workspace/workspace-provider";
+import { useWorkspace, WorkspaceProvider } from "../../../src/workspace/workspace-provider";
 
 const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   dashboard: House,
@@ -81,11 +90,14 @@ const hideTabBar = () => null;
 
 export function WorkspaceTabs() {
   const theme = useTheme();
+  const { workspace } = useWorkspace();
+  const pathname = usePathname();
   const { isWide, isExpanded } = useWindowSizeClass();
   const keyboardVisible = useKeyboardVisible();
   const geometry = dockGeometry(useSafeAreaInsets());
   const tabs = useDockTabs();
-  const docked = !(isWide || keyboardVisible);
+  const docked =
+    !(isWide || keyboardVisible) && isTopLevelDockRoute({ pathname, ws: workspace.slug });
   return (
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
@@ -127,6 +139,15 @@ export function WorkspaceTabs() {
   );
 }
 
+function useRememberAndPreloadWorkspace(slug: string, workspaceId: WorkspaceSummary["id"] | null) {
+  const api = useApi();
+  useEffect(() => {
+    if (workspaceId === null) return;
+    forkFeatureEffect(Effect.promise(() => lastWorkspace.write(slug)));
+    forkFeatureEffect(Effect.promise(() => api.session((s) => s.sync(workspaceId))));
+  }, [api, slug, workspaceId]);
+}
+
 export default function WorkspaceLayout() {
   const session = useSession();
   const { t, local } = useI18n();
@@ -135,17 +156,15 @@ export default function WorkspaceLayout() {
   const signedIn = session.state.status === "signed-in";
   const workspaces = useRemote(
     useMemo(
-      () => (signedIn ? (api: KvitbitApiClient) => api.myWorkspaces.listMine() : null),
+      () => (signedIn ? (api: OnlineClient) => api.myWorkspaces.listMine() : null),
       [signedIn],
     ),
   );
-  const isMember =
-    signedIn &&
-    workspaces.state._tag === "Ready" &&
-    Arr.some(workspaces.state.value, (w) => w.slug === slug);
-  useEffect(() => {
-    if (isMember) forkFeatureEffect(Effect.promise(() => lastWorkspace.write(slug)));
-  }, [isMember, slug]);
+  const activeWorkspace =
+    signedIn && workspaces.state._tag === "Ready"
+      ? Option.getOrNull(Arr.findFirst(workspaces.state.value, (w) => w.slug === slug))
+      : null;
+  useRememberAndPreloadWorkspace(slug, activeWorkspace?.id ?? null);
   if (!signedIn) {
     const signInHref = hrefOf(
       returnTo === null ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo },

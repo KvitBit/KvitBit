@@ -166,13 +166,13 @@ describe("reloadRequiredUpdate", () => {
       () => Promise.resolve(available),
       () => Promise.resolve(fetchedNew),
     );
-    let reloaded = false;
+    let reloadArgs: unknown;
     await Effect.runPromise(
       reloadRequiredUpdate(
         {
           ...updates,
-          reloadAsync: () => {
-            reloaded = true;
+          reloadAsync: (options) => {
+            reloadArgs = options;
             return Promise.resolve();
           },
         },
@@ -180,7 +180,13 @@ describe("reloadRequiredUpdate", () => {
       ),
     );
     expect(calls).toEqual({ check: 1, fetch: 1 });
-    expect(reloaded).toBe(true);
+    expect(reloadArgs).toEqual({
+      reloadScreenOptions: {
+        backgroundColor: "#F4F4F5",
+        spinner: { enabled: false },
+        fade: false,
+      },
+    });
   });
 
   const requiredFailure = (updates: OtaUpdateSource) =>

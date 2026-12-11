@@ -77,6 +77,24 @@ class PasskeyError extends Schema.TaggedError<PasskeyError, { readonly brand: un
   },
 ) {}
 
+/** The user dismissed the browser prompt; callers return to the form without an error banner. */
+class PasskeyCancelled extends Schema.TaggedError<
+  PasskeyCancelled,
+  { readonly brand: unique symbol }
+>()("PasskeyCancelled", {
+  operation: Schema.String,
+}) {}
+
+// WebAuthn reports a dismissed prompt as NotAllowedError (also used for its timeout) or AbortError.
+const isPromptDismissal = Schema.is(
+  Schema.Struct({ name: Schema.Literals(["NotAllowedError", "AbortError"]) }),
+);
+
+const ceremonyFailure = (operation: string) => (cause: unknown) =>
+  isPromptDismissal(cause)
+    ? PasskeyCancelled.make({ operation })
+    : PasskeyError.make({ operation });
+
 const decodeBase64Url = (value: string): ArrayBuffer => {
   const binary = globalThis.atob(Str.replaceAll("_", "/")(Str.replaceAll("-", "+")(value)));
   return Uint8Array.from(binary, (character) =>
@@ -192,19 +210,23 @@ const credentialJson = (
 const decodeRequest = Schema.decodeUnknownEffect(RequestOptions);
 const decodeCreation = Schema.decodeUnknownEffect(CreationOptions);
 
-export const performPasskeyAuthentication = Effect.gen(function* () {
+/** Passkey sign-in; `sharedDevice` marks both requests as a shared-device sign-in start. */
+export const performPasskeyAuthentication = Effect.fn("performPasskeyAuthentication")(function* (
+  sharedDevice: boolean,
+) {
   if (
     globalThis.PublicKeyCredential === undefined ||
     globalThis.navigator?.credentials === undefined
   ) {
     return { supported: false } as const;
   }
-  const options = yield* sendAuthRequest({ path: "/passkey/generate-authenticate-options" }).pipe(
-    Effect.flatMap(decodeRequest),
-  );
+  const options = yield* sendAuthRequest({
+    path: "/passkey/generate-authenticate-options",
+    sharedDevice,
+  }).pipe(Effect.flatMap(decodeRequest));
   const credential = yield* Effect.tryPromise({
     try: (signal) => navigator.credentials.get({ publicKey: toRequestOptions(options), signal }),
-    catch: () => PasskeyError.make({ operation: "authenticate" }),
+    catch: ceremonyFailure("authenticate"),
   });
   if (
     !(
@@ -229,6 +251,7 @@ export const performPasskeyAuthentication = Effect.gen(function* () {
     path: "/passkey/verify-authentication",
     method: "POST",
     body: { response },
+    sharedDevice,
   });
   return { supported: true } as const;
 });
@@ -250,7 +273,7 @@ export const performPasskeyRegistration = Effect.fn("performPasskeyRegistration"
   const credential = yield* Effect.tryPromise({
     try: (signal) =>
       navigator.credentials.create({ publicKey: toCreationOptions(options), signal }),
-    catch: () => PasskeyError.make({ operation: "register" }),
+    catch: ceremonyFailure("register"),
   });
   if (
     !(

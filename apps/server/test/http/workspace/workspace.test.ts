@@ -35,6 +35,7 @@ const BankAccount = Schema.Struct({
   id: BankAccountId,
   name: Schema.String,
   isDefault: Schema.Boolean,
+  revision: Schema.Int,
 });
 const decodeBankAccount = Fn.flow(Schema.decodeUnknownEffect(BankAccount), Effect.runSync);
 const decodeBankAccounts = Fn.flow(
@@ -160,14 +161,16 @@ describe("workspace group", () => {
     const acc1Wire = await create1.json();
     const acc1 = decodeBankAccount(acc1Wire);
     expect(create1.headers.get("location")).toBe(`${base}/bank-accounts/${acc1.id}`);
+    expect(create1.headers.get("etag")).toBe(`"${acc1.revision}"`);
     expect(create1.headers.get("idempotent-replayed")).toBeNull();
 
-    // Replay returns the same account with Idempotent-Replayed: true
+    // Replay returns the same account with Idempotent-Replayed: true and ETag
     const replay = await req("/bank-accounts", "POST", acc1Input, {
       "idempotency-key": "bank-key-0001",
     });
     expect(replay.status).toBe(201);
     expect(replay.headers.get("idempotent-replayed")).toBe("true");
+    expect(replay.headers.get("etag")).toBe(`"${acc1.revision}"`);
     expect(await replay.json()).toEqual(acc1Wire);
 
     // Mismatch on same key -> 409
@@ -184,16 +187,60 @@ describe("workspace group", () => {
     expect(listed.status).toBe(200);
     expect(Arr.map(decodeBankAccounts(await listed.json()), (a) => a.id)).toContain(acc1.id);
 
-    // Update account
-    const updatedRes = await req(`/bank-accounts/${acc1.id}`, "PUT", {
+    // Update account: missing If-Match -> 428, weak -> 422, stale -> 412, current -> 200 + new ETag
+    const missingPre = await req(`/bank-accounts/${acc1.id}`, "PUT", {
       ...acc1Input,
       name: "Hlavní CZK",
     });
-    expect(updatedRes.status).toBe(200);
-    expect(decodeBankAccount(await updatedRes.json()).name).toBe("Hlavní CZK");
+    expect(missingPre.status).toBe(428);
 
-    // Removing the currency default without replacement fails 409
-    const blocked = await req(`/bank-accounts/${acc1.id}`, "DELETE");
+    const weakPre = await req(
+      `/bank-accounts/${acc1.id}`,
+      "PUT",
+      { ...acc1Input, name: "Hlavní CZK" },
+      { "if-match": 'W/"1"' },
+    );
+    expect(weakPre.status).toBe(422);
+
+    const stalePre = await req(
+      `/bank-accounts/${acc1.id}`,
+      "PUT",
+      { ...acc1Input, name: "Hlavní CZK" },
+      { "if-match": '"99"' },
+    );
+    expect(stalePre.status).toBe(412);
+    expect(stalePre.headers.get("etag")).toBe(`"${acc1.revision}"`);
+
+    const updatedRes = await req(
+      `/bank-accounts/${acc1.id}`,
+      "PUT",
+      { ...acc1Input, name: "Hlavní CZK" },
+      { "if-match": `"${acc1.revision}"` },
+    );
+    expect(updatedRes.status).toBe(200);
+    const updatedAcc1 = decodeBankAccount(await updatedRes.json());
+    expect(updatedAcc1.name).toBe("Hlavní CZK");
+    expect(updatedAcc1.revision).toBe(acc1.revision + 1);
+    expect(updatedRes.headers.get("etag")).toBe(`"${updatedAcc1.revision}"`);
+
+    // Removing without If-Match -> 428; weak -> 422; stale -> 412 + ETag; default without replacement -> 409
+    const removeMissingPre = await req(`/bank-accounts/${acc1.id}`, "DELETE");
+    expect(removeMissingPre.status).toBe(428);
+
+    const removeWeakPre = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
+      "if-match": 'W/"2"',
+    });
+    expect(removeWeakPre.status).toBe(422);
+
+    const removeStalePre = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
+      "if-match": `"${acc1.revision}"`,
+    });
+    expect(removeStalePre.status).toBe(412);
+    expect(removeStalePre.headers.get("etag")).toBe(`"${updatedAcc1.revision}"`);
+
+    const blocked = await req(`/bank-accounts/${acc1.id}`, "DELETE", undefined, {
+      "if-match": `"${updatedAcc1.revision}"`,
+    });
     expect(blocked.status).toBe(409);
 
     // Create second CZK account and remove first with ?replacement=
@@ -204,8 +251,14 @@ describe("workspace group", () => {
     });
     expect(create2.status).toBe(201);
     const acc2 = decodeBankAccount(await create2.json());
+    expect(create2.headers.get("etag")).toBe(`"${acc2.revision}"`);
 
-    const removed = await req(`/bank-accounts/${acc1.id}?replacement=${acc2.id}`, "DELETE");
+    const removed = await req(
+      `/bank-accounts/${acc1.id}?replacement=${acc2.id}`,
+      "DELETE",
+      undefined,
+      { "if-match": `"${updatedAcc1.revision}"` },
+    );
     expect(removed.status).toBe(204);
 
     const after = decodeBankAccounts(await (await req("/bank-accounts", "GET")).json());

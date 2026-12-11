@@ -12,7 +12,8 @@
 (*   engine/context.ts cacheStorage: a commit drops while the tab paused. *)
 (*   engine/drain.ts   step/runEffect: the CacheWrite after a 2xx.        *)
 (*   engine/revoke.ts  sessionLost: pause, wipe every cache, notify.      *)
-(*   engine/layer.ts   onNotice "session": pause and wipe.                *)
+(*   engine/layer.ts   onNotice "session": pause and wipe; "signedOut":   *)
+(*                     pause, forget the user and wipe (onSignedOut).     *)
 (*   engine/session.ts signOut: count unsynced, then drop the databases.  *)
 (*   engine/writes.ts  enqueueIntent (admission).                         *)
 (*                                                                         *)
@@ -38,9 +39,9 @@
 (* there is answered by a second wipe after the commit, which reaches a   *)
 (* state the model has.                                                   *)
 (* Not modelled: page reads through reads.ts (tagged with readAt like the *)
-(* refetch), the 412 FetchCurrent path, re-activation after a sign-out or *)
-(* a 401, other users' databases (activate's retire), the Account         *)
-(* database and other collections.                                        *)
+(* refetch), the 412 FetchCurrent path, the Account database and other    *)
+(* collections. Re-activation, other users' databases, the lost-session   *)
+(* retention and shared-device sessions are in LocalSession.tla.          *)
 (*                                                                        *)
 (* One record id x, one list query, one user; x exists at revision 1     *)
 (* before the feed starts. Other devices write x (MaxOther writes), the   *)
@@ -78,7 +79,8 @@ VARIABLES
   discarded, \* ghost: intents the user chose to discard at sign-out
   user,      \* tab -> signed in (engine.user is some)
   paused,    \* tab -> engine.paused
-  inbox,     \* tab -> a "session" notice not yet handled
+  inbox,     \* tab -> the session notice not yet handled: "none", "session"
+             \* (sessionLost) or "signedOut" (signOut)
   sy,        \* tab -> its feed sync fiber
   dr,        \* the drainer (one at a time: Web Lock)
   so,        \* the sign-out between its count and its drop
@@ -127,7 +129,7 @@ Init ==
   /\ discarded = {}
   /\ user = [t \in Tabs |-> TRUE]
   /\ paused = [t \in Tabs |-> FALSE]
-  /\ inbox = [t \in Tabs |-> FALSE]
+  /\ inbox = [t \in Tabs |-> "none"]
   /\ sy = [t \in Tabs |-> Idle]
   /\ dr = NoDrain
   /\ so = NoSignOut
@@ -188,7 +190,7 @@ Pickable(q) == q # <<>> /\ Head(q) \notin blocked
 LostEffect(t) ==
   /\ paused' = [paused EXCEPT ![t] = TRUE]
   /\ cache' = IF Bug = "lost_keeps_cache" THEN cache ELSE EmptyCache
-  /\ inbox' = IF user[t] THEN [u \in Tabs |-> IF u = t THEN inbox[u] ELSE TRUE] ELSE inbox
+  /\ inbox' = IF user[t] THEN [u \in Tabs |-> IF u = t THEN inbox[u] ELSE "session"] ELSE inbox
 
 -----------------------------------------------------------------------------
 (* The feed sync of tab t (syncWorkspace -> followFeed / rehydrate).       *)
@@ -368,15 +370,17 @@ SessionLost(t) ==
   /\ act' = <<"SessionLost", t, "", clock>>
   /\ UNCHANGED <<ServerVars, OutboxVars, user, sy, dr, so>>
 
-(* onNotice "session": pause, then wipe what landed since the other tab's *)
+(* onNotice "session" (pause) or "signedOut" (onSignedOut, which also    *)
+(* forgets the user): pause, then wipe what landed since the other tab's  *)
 (* wipe.                                                                   *)
 Hear(t) ==
-  /\ inbox[t]
-  /\ inbox' = [inbox EXCEPT ![t] = FALSE]
+  /\ inbox[t] # "none"
+  /\ inbox' = [inbox EXCEPT ![t] = "none"]
   /\ paused' = [paused EXCEPT ![t] = TRUE]
+  /\ user' = IF inbox[t] = "signedOut" THEN [user EXCEPT ![t] = FALSE] ELSE user
   /\ cache' = IF Bug = "notice_only_pauses" THEN cache ELSE EmptyCache
   /\ act' = <<"Hear", t, IF cache = EmptyCache THEN "clean" ELSE "wiped", clock>>
-  /\ UNCHANGED <<ServerVars, OutboxVars, user, sy, dr, so>>
+  /\ UNCHANGED <<ServerVars, OutboxVars, sy, dr, so>>
 
 (* signOut: count the unsynced intents (keepUnsynced refuses when any),   *)
 (* take the admission lock and pause; the drop is the next step.          *)
@@ -389,7 +393,8 @@ SignOutCount(t, mode) ==
   /\ act' = <<"SignOutCount", t, mode, clock>>
   /\ UNCHANGED <<ServerVars, cache, outbox, blocked, accepted, dropped, user, inbox, sy, dr>>
 
-(* Drop the user's databases (cache and outbox), sign out, notify. *)
+(* Drop the user's databases (cache and outbox), forget the user, post  *)
+(* "signedOut".                                                           *)
 SignOutDrop ==
   /\ so.pc = "drop"
   /\ LET t == so.tab IN
@@ -397,7 +402,7 @@ SignOutDrop ==
      /\ outbox' = <<>>
      /\ cache' = EmptyCache
      /\ user' = [user EXCEPT ![t] = FALSE]
-     /\ inbox' = [u \in Tabs |-> IF u = t THEN inbox[u] ELSE TRUE]
+     /\ inbox' = [u \in Tabs |-> IF u = t THEN inbox[u] ELSE "signedOut"]
      /\ act' = <<"SignOutDrop", t, "", clock>>
   /\ so' = NoSignOut
   /\ UNCHANGED <<ServerVars, blocked, accepted, discarded, paused, sy, dr>>
@@ -502,6 +507,7 @@ W_ListAfterSignOut == act[1] = "ListLand" /\ act[3] = "dropped/boot" /\ \E u \in
 W_Drain401 == act[1] = "DrainLand" /\ act[3] = "401" /\ outbox # <<>>
 W_SignOutDiscard == act[1] = "SignOutDrop" /\ dropped # {}
 W_EnqueueAfterSignOut == act[1] = "Enqueue" /\ \E u \in Tabs : ~user[u]
+W_HearSignedOut == act[1] = "Hear" /\ \A u \in Tabs : ~user[u]
 
 NotW_RefetchFresh == ~W_RefetchFresh
 NotW_CasRaced == ~W_CasRaced
@@ -515,4 +521,5 @@ NotW_ListAfterSignOut == ~W_ListAfterSignOut
 NotW_Drain401 == ~W_Drain401
 NotW_SignOutDiscard == ~W_SignOutDiscard
 NotW_EnqueueAfterSignOut == ~W_EnqueueAfterSignOut
+NotW_HearSignedOut == ~W_HearSignedOut
 =============================================================================

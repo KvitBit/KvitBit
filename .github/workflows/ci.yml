@@ -105,20 +105,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
             ${{ runner.os }}-bun-
-      - uses: actions/cache@v6
-        with:
-          path: formal/.cache/tla2tools-*.jar
-          key: formal-toolchain-${{ hashFiles('formal/toolchain/toolchain.json') }}
       - uses: actions/cache@v6
         with:
           path: .turbo/cache
@@ -149,10 +141,45 @@ jobs:
       - run: bun test ./scripts
       - name: Lint rule fixtures and workspace tests
         run: bun run test --concurrency=2
-      # Bounded TLC models with their mutants, trace-replay harnesses and covered-file digests
-      # (docs/adr/0005-formal-verification.md). A TLC timeout or incomplete search fails the job.
+
+  # Bounded TLC models with their mutants, trace-replay harnesses and covered-file digests
+  # (docs/adr/0005-formal-verification.md). A TLC timeout or incomplete search fails the job.
+  formal:
+    needs: [changes, dependency-policy]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - uses: actions/cache@v6
+        with:
+          path: formal/.cache/tla2tools-*.jar
+          key: formal-toolchain-${{ hashFiles('formal/toolchain/toolchain.json') }}
+      - uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-formal-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-formal-
+            ${{ runner.os }}-turbo-
+      - run: bun install --frozen-lockfile
       - name: Formal checks and covered-file digests
-        run: bun run verify:formal -- --continue
+        run: bun run verify:formal -- --concurrency=2 --continue
 
   coverage:
     needs: [changes, dependency-policy, check]
@@ -351,6 +378,7 @@ jobs:
         dependency-policy,
         docs-parity,
         check,
+        formal,
         coverage,
         smoke-test,
         pg-contention,
@@ -364,6 +392,7 @@ jobs:
           POLICY: ${{ needs.dependency-policy.result }}
           DOCS_PARITY: ${{ needs.docs-parity.result }}
           CHECK: ${{ needs.check.result }}
+          FORMAL: ${{ needs.formal.result }}
           COVERAGE: ${{ needs.coverage.result }}
           SMOKE: ${{ needs.smoke-test.result }}
           CONTENTION: ${{ needs.pg-contention.result }}
@@ -379,6 +408,7 @@ jobs:
           test "$DOCS_PARITY" = success
           if [ "$CODE_CHANGED" = true ]; then
             test "$CHECK" = success
+            test "$FORMAL" = success
             if [ "$DRAFT" != true ]; then
               test "$COVERAGE" = success
               test "$SMOKE" = success

@@ -10,7 +10,15 @@ import {
   isRequestIntentExpired,
   requestIntentFailure,
 } from "../../runtime/request-intent";
-import { Banner, Button, Loading, type Overlay, Screen, useOverlay } from "../../ui";
+import {
+  Banner,
+  Button,
+  DocumentEditorFooterSkeleton,
+  DocumentEditorSkeleton,
+  type Overlay,
+  Screen,
+  useOverlay,
+} from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { runFeatureEffect } from "../ui-effect";
@@ -21,7 +29,7 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, local, text } = i18n;
-  const { run } = useApi();
+  const api = useApi();
   const overlay = useOverlay();
   const requestOwner = useRequestOwner(workspace.id);
   const writable = canWriteWorkspace(workspace);
@@ -44,7 +52,7 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
   useEffect(() => {
     if (!writable || requestOwner === null || importSignal.aborted) return;
     let active = true;
-    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, run)).then((result) => {
+    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, api)).then((result) => {
       if (!active || importSignal.aborted) return;
       if (result._tag === "Err") {
         setFailure(result.error);
@@ -58,14 +66,18 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
     return () => {
       active = false;
     };
-  }, [importSignal, requestOwner, run, templateId, workspace, writable]);
+  }, [api, importSignal, requestOwner, templateId, workspace, writable]);
 
   return (
-    <Screen title={t("documents.editor.titleDraft")} back>
+    <Screen
+      title={t("documents.editor.titleDraft")}
+      back
+      footer={writable && failure === null ? <DocumentEditorFooterSkeleton /> : undefined}
+    >
       {!writable ? (
         <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
       ) : failure === null ? (
-        <Loading label={t("common.state.loading")} />
+        <DocumentEditorSkeleton label={t("common.state.loading")} />
       ) : (
         <>
           <Banner text={requestErrorText(failure, { local, text })} />

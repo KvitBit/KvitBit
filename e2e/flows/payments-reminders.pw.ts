@@ -14,7 +14,6 @@ import { MailpitClient, type MailpitMessageDetail } from "../helpers/mailpit";
 import { normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
-const saveSettingsLabel = /^(Save changes|Uložit změny)$/;
 const removeOffsetLabel = /^Remove \+\d+$/;
 const daysOverduePattern = /(\d+) days overdue/;
 const fiveThousandPattern = /5,000\.00/;
@@ -45,16 +44,12 @@ const selectUiOption = async (selectRoot: Locator, value: string) => {
   await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
 };
 
-const saveSettings = async (page: Page, workspaceId: string) => {
-  const [saved] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === `/api/v1/workspaces/${workspaceId}/settings` &&
-        response.request().method() === "PATCH",
-    ),
-    page.getByRole("button", { name: saveSettingsLabel }).click(),
-  ]);
-  expect(saved.ok(), await saved.text()).toBe(true);
+const saveSettings = async (page: Page) => {
+  await page.locator("#main input, #main textarea, #main button").first().focus();
+  await page.locator("#main input, #main textarea, #main button").first().blur();
+  await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Saved", {
+    timeout: 10_000,
+  });
 };
 
 const settlementOf = async (lane: Lane): Promise<string> => {
@@ -68,7 +63,7 @@ const configureEmailTemplates = async (lane: Lane) => {
   await page.goto(`/w/${ws.slug}/settings/document-defaults`);
   await page.locator("#kb-email-document-en-subject").fill("Your invoice {number} is ready");
   await page.locator("#kb-email-document-en-body").fill("Please file invoice {number}.\n{link}");
-  await saveSettings(page, ws.id);
+  await saveSettings(page);
 };
 
 // Every offset the flow uses is plural ("settings.reminders.offset" in the en catalog).
@@ -101,7 +96,7 @@ const configureReminders = async (lane: Lane) => {
 
   await page.locator("#kb-email-reminder-en-subject").fill("Please pay invoice {number}");
   await page.locator("#kb-email-reminder-en-body").fill("Invoice {number} is overdue.\n{link}");
-  await saveSettings(page, ws.id);
+  await saveSettings(page);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#kb-reminders-enabled")).toBeChecked();
