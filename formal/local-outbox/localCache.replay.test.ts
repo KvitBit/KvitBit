@@ -29,6 +29,7 @@ import * as Stream from "effect/Stream";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
 import {
+  type CachedList,
   CachePlanner,
   type ChangesReply,
   databaseName,
@@ -51,6 +52,7 @@ import {
 import {
   Fake,
   remoteOf,
+  setup,
   makeServer as supportServer,
   USER,
   WS,
@@ -157,7 +159,7 @@ const srvAt = (s: Server, e: number) => {
 const cookieAt = (s: Server, e: number) => s.lostAt === 0 || e < s.lostAt;
 const forgotAt = (s: Server, e: number) =>
   s.forgot.at > 0 && e >= s.forgot.at ? s.forgot.below : 0;
-const unauthorized = UiError.unexpected(401);
+const unauthorized = UiError.signedOut;
 
 const body = (revision: number) => Fake.contactBody(X, revision, `x${revision}`);
 
@@ -524,7 +526,7 @@ interface Observed {
   readonly cache: {
     readonly rec: number;
     readonly stale: boolean;
-    readonly list: boolean;
+    readonly list: number;
     readonly cp: number;
   };
   readonly outbox: ReadonlyArray<string>;
@@ -555,6 +557,17 @@ const observeTab = (tab: Tab) =>
     };
   });
 
+const listRevision = (lists: ReadonlyArray<CachedList>) => {
+  const match = Arr.findFirst(lists, (row) => row.ids.includes(X));
+  if (Option.isNone(match)) return 0;
+  const list = match.value;
+  if (list.stale === true) return -1;
+  const parsed = Schema.decodeUnknownOption(
+    Schema.Struct({ items: Schema.Array(Schema.Struct({ revision: Schema.Finite })) }),
+  )(list.body);
+  return Option.isSome(parsed) ? (parsed.value.items[0]?.revision ?? -9) : -9;
+};
+
 const observe = (world: World) =>
   Effect.gen(function* () {
     const db = (yield* Ref.get(world.origin.databases)).get(databaseName(SCOPE));
@@ -572,7 +585,7 @@ const observe = (world: World) =>
       cache: {
         rec: record?.revision ?? 0,
         stale: record?.stale ?? false,
-        list: Arr.some(lists, (l) => l.ids.includes(X)),
+        list: listRevision(lists),
         cp: Option.match(cache.checkpoint, { onNone: () => -1, onSome: (c) => Number(c.cursor) }),
       },
       outbox: Arr.map(outbox, (i) => name(i.id)),
@@ -619,7 +632,7 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
     cache: {
       rec: int(field(cache, "rec")) ?? -9,
       stale: bool(field(cache, "stale")) ?? false,
-      list: bool(field(cache, "list")) ?? false,
+      list: int(field(cache, "list")) ?? -9,
       cp: int(field(cache, "cp")) ?? -9,
     },
     outbox,
@@ -694,6 +707,8 @@ const witness = (name: string) =>
   );
 
 const WITNESSES: ReadonlyArray<readonly [string, string]> = [
+  ["ExpiredFeed", "an expired session at reconnect wipes the cache and pauses the tab"],
+  ["Invalidated", "a feed page invalidates the previously confirmed list and record together"],
   ["RefetchFresh", "a feed upsert marks x stale and the refetch, still anchored, lands it fresh"],
   ["CasRaced", "a feed page whose base cursor another tab moved keeps the newer checkpoint"],
   ["MismatchResync", "a cursor_mismatch wipes, takes the head and rehydrates the list fresh"],
@@ -715,4 +730,68 @@ for (const [name, what] of WITNESSES) {
     expect(result).toEqual({ steps: expect.any(Array), divergence: null });
     expect(result.steps.length).toBeGreaterThan(0);
   }, 120_000);
+}
+
+// Exhaust every placement of one external change relative to one foreground HTTP read.
+// The later offline read must not expose a tombstone or a row from a lost session.
+for (const event of ["edit", "delete", "expire"] as const) {
+  for (const kind of ["list", "get"] as const) {
+    for (const phase of ["before", "during", "after"] as const) {
+      test(`foreground ${kind}: ${event} ${phase} the read`, async () => {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const { tab, server, origin } = yield* setup();
+            Fake.serverPut(server, X, "old");
+            yield* tab.session.sync(WS);
+            const change = Effect.suspend(() => {
+              if (event === "expire") return tab.session.onSessionLost;
+              if (event === "delete") Fake.serverDelete(server, X);
+              else Fake.serverPut(server, X, "new");
+              return tab.session.sync(WS);
+            });
+            const remote = tab.engine.remote;
+            const during = phase === "during" ? change : Effect.void;
+            const store = LocalEngine.makeStore({
+              ...tab.engine,
+              remote: {
+                ...remote,
+                list: (ws, collection, query) =>
+                  remote.list(ws, collection, query, null).pipe(Effect.tap(() => during)),
+                get: (ws, collection, id) =>
+                  remote.get(ws, collection, id).pipe(Effect.tap(() => during)),
+              },
+            });
+            if (phase === "before") yield* change;
+            const request = {
+              collection: "contacts",
+              workspaceId: WS,
+              policy: "networkFirst",
+            } as const;
+            if (kind === "list")
+              yield* Effect.ignore(store.list({ ...request, query: { limit: 100 } }));
+            else yield* Effect.ignore(store.get({ ...request, id: X }));
+            if (phase === "after") yield* change;
+            server.up = false;
+            yield* Ref.set(origin.online, false);
+            const database = (yield* Ref.get(origin.databases)).get(databaseName(SCOPE));
+            const cache = database?.cache ?? emptyCache;
+            expect(Option.isNone(cache.checkpoint)).toBe(event === "expire");
+            expect(cache.records.size === 0 || event !== "expire").toBe(true);
+            const lists = Arr.filter(
+              [...cache.lists.values()],
+              (row) => row.collection === "contacts",
+            );
+            const revision = listRevision(lists);
+            expect(event === "edit" ? [-1, 2] : [0]).toContain(revision);
+            const detail = yield* Effect.option(
+              tab.store.get({ collection: "contacts", workspaceId: WS, id: X }),
+            );
+            expect(Option.map(detail, (value) => value.value.revision)).toEqual(
+              event === "edit" ? Option.some(2) : Option.none(),
+            );
+          }),
+        );
+      });
+    }
+  }
 }
