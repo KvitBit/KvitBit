@@ -108,7 +108,7 @@
     "@distilled.cloud/neon": "1.0.0-rc.20",
     "@effect/language-service": "0.87.5",
     "@effect/platform-bun": "4.2.0",
-    "@effect/tsgo": "0.73.7",
+    "@effect/tsgo": "0.74.4",
     "@kvitbit/effect-ui-jsx": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/bun": "1.4.5",
