@@ -54,6 +54,8 @@ export interface Engine {
   readonly generation: Ref.Ref<number>;
   /** Workspaces this tab read since sign-in; the periodic sync follows them. */
   readonly active: Ref.Ref<ReadonlySet<string>>;
+  /** In-flight stale reads, shared by mounted subscribers in this tab. */
+  readonly refreshing: Ref.Ref<ReadonlySet<string>>;
   /** Recent drain results by intent id, so a write drained by another drain still answers. */
   readonly settled: Ref.Ref<ReadonlyMap<string, Drained>>;
   readonly changes: PubSub.PubSub<LocalChange>;

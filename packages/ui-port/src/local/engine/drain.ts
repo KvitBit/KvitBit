@@ -82,7 +82,9 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
           effect.body,
           now,
         );
-        yield* guardCache(engine, scope, storage).commitCache(tagRead(plan, sentAt));
+        yield* guardCache(engine, scope, storage).commitCache(
+          tagRead({ ...plan, staleLists: [effect.collection] }, sentAt),
+        );
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       }
       case "CacheRemove":

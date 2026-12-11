@@ -21,6 +21,7 @@ import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
+import { Sync } from "./sync";
 
 const { openStorage, publish } = EngineContext;
 
@@ -78,7 +79,11 @@ const sendDirect = <K extends IntentKind>(
       intent,
       target?._tag === "Server" ? target.id : null,
     );
-    if (sent.reply._tag === "Ok") return yield* decodeConfirmed(ops, id, sent.reply.body);
+    if (sent.reply._tag === "Ok") {
+      if (scope._tag === "Workspace")
+        yield* Effect.forkIn(Sync.syncWorkspace(engine, scope.workspaceId), engine.fibers);
+      return yield* decodeConfirmed(ops, id, sent.reply.body);
+    }
     // the drainer treats a 401 as a lost session; a direct send must too
     if (sent.reply._tag === "Http" && sent.reply.status === 401) yield* Revoke.sessionLost(engine);
     const fallback =

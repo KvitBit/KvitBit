@@ -14,7 +14,7 @@ The server already has the write-side primitives an outbox needs: per-row revisi
 
 ## Decision
 
-The web client and the mobile PWA keep two stores in IndexedDB: a read-through cache of server-confirmed records and a durable outbox of user intents. The server stays the only authority for money, numbers, payments, VAT, and document lifecycle.
+The web client and the mobile PWA keep two stores in IndexedDB: a cache of server-confirmed records read before HTTP and a durable outbox of user intents. The server stays the only authority for money, numbers, payments, VAT, and document lifecycle.
 
 ### What may be written offline
 
@@ -36,6 +36,16 @@ The client refuses an online-only action while the document or `Workspace` it to
 - The cache stores server responses only, keyed by workspace, entity, and id, with the server revision. Client code never writes a computed total, VAT amount, number, or status into it, and never replaces a cached record with a lower revision.
 - A rendered record is the confirmed record plus its pending intents, shown as pending.
 - The client never re-runs business logic to rebase an intent. When the server rejects one, the client keeps the user's input and shows the server's answer.
+
+### Reading a workspace
+
+Activation starts a background sync. Navigation reads the committed list or record immediately, including while offline. A miss or an explicit `networkFirst` read can wait for HTTP. A revision conflict needs that explicit read because the previous revision cannot resolve it. A committed change wakes subscribers in the workspace. An ordinary cold fill answers its own caller without making other readers restart pagination.
+
+The bootstrap, palette and first-page projections use the same default query. A local projection must have the complete input, every field used by the filter, and a result that fits in one page. Only the server can mint a continuation cursor. For larger sets the bootstrap also fetches the shorter first pages used by the apps. Documents and expenses list summaries, so the first five detail records per collection are warmed separately with bounded concurrency. Other details load on demand.
+
+The feed covers contacts, documents, expenses and price list items. Templates, reports, workspace settings, bank accounts and numbering series still require online reads. Persisting them without corresponding change and access-revocation signals would let an old snapshot survive a role change. The push transport is tracked separately in [#534](https://github.com/KvitBit/KvitBit/issues/534).
+
+A feed page invalidates collection lists atomically with its checkpoint, including lists that did not previously contain an inserted or edited row. A tombstone removes lists that contain the deleted item. A partial page must never store the watermark tag for the whole feed. Otherwise the server can answer 304 while later pages remain unread. Reconnect drains pending writes and follows the feed. A periodic pass repairs missing or stale default pages even after a 304. Document lists also expire at Prague midnight because overdue status can change without a write.
 
 ### Outbox intents
 

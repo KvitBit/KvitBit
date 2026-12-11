@@ -145,7 +145,10 @@ export const commitCacheBody =
   (plan: CachePlan): TxBody<void> =>
   (tx, settle) => {
     const refs = touchedRecords(plan);
-    const collections = Arr.dedupe(Arr.map(plan.dropListsWith, (ref) => ref.collection));
+    const collections = Arr.dedupe([
+      ...Arr.map(plan.dropListsWith, (ref) => ref.collection),
+      ...plan.staleLists,
+    ]);
     const read: Snapshot = { records: new Map(), lists: new Map(), checkpoint: Option.none() };
     let pending = refs.length + collections.length + 1;
     const step = () => {
