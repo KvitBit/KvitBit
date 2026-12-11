@@ -42,14 +42,8 @@ export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   const outputs = new Set<string>();
 
   for (const task of dryRun.tasks) {
-    if (task.command === "<NONEXISTENT>") continue;
+    if (!task.resolvedTaskDefinition.cache || task.command === "<NONEXISTENT>") continue;
     if (!safeHash.test(task.hash)) return { eligible: false, reason: "invalid hash" };
-    if (!task.resolvedTaskDefinition.cache) {
-      if (task.command !== ":") {
-        return { eligible: false, reason: `non-cacheable task ${task.taskId}` };
-      }
-      continue;
-    }
     cacheableHashes.add(task.hash);
     if (task.resolvedTaskDefinition.outputs.length > 0) {
       outputs.add(task.hash);

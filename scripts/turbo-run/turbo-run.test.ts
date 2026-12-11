@@ -159,7 +159,7 @@ describe("turbo-run dry-run analysis", () => {
     });
   });
 
-  test("bypasses singleflight when a real non-cacheable task is present", () => {
+  test("bypasses singleflight for a graph with only a non-cacheable task", () => {
     const plan = analyzeDryRun({
       tasks: [
         {
@@ -247,6 +247,15 @@ exit ${exitCode}
   return { dir, shared, spawn };
 };
 
+const waitForSupervisors = async (shared: string) => {
+  const supervisors = new Bun.Glob("run.*/start");
+  for (let attempt = 0; attempt < 1500; attempt += 1) {
+    if ([...supervisors.scanSync({ cwd: shared })].length === 2) return;
+    await Bun.sleep(20);
+  }
+  throw new Error("Timed out waiting for both Turbo supervisors");
+};
+
 describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
   "Turbo processes",
   () => {
@@ -257,12 +266,7 @@ describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
         const first = spawn("one", "//#bad");
         await waitForFile(`${dir}/runs`);
         const second = spawn("two", "//#bad", "//#good", "--continue");
-        const supervisors = new Bun.Glob("run.*/start");
-        for (let attempt = 0; attempt < 1500; attempt += 1) {
-          if ([...supervisors.scanSync({ cwd: shared })].length === 2) break;
-          await Bun.sleep(20);
-        }
-        expect([...supervisors.scanSync({ cwd: shared })]).toHaveLength(2);
+        await waitForSupervisors(shared);
         if (kill) first.kill("SIGKILL");
         await Bun.write(`${dir}/finish`, "");
         const stdout = await new Response(second.stdout).text();
@@ -304,6 +308,18 @@ exec turbo "$@"
       expect(await second.exited).toBe(255);
       expect(await new Response(second.stdout).text()).toContain("failed-task");
       expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
+    }, 75000);
+    test("mixed graphs share cacheable tasks and run each mutation", async () => {
+      const { dir, shared, spawn } = await fixture(0);
+      const first = spawn("one", "//#bad", "//#mutate");
+      await waitForFile(`${dir}/runs`);
+      const second = spawn("two", "//#bad", "//#mutate");
+      await waitForSupervisors(shared);
+      await Bun.write(`${dir}/finish`, "");
+      expect(await first.exited).toBe(0);
+      expect(await second.exited).toBe(0);
+      expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
+      expect(await readFileText(`${dir}/mutations`)).toBe("ran\nran\n");
     }, 75000);
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
