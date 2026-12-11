@@ -449,6 +449,7 @@ describe("drift detection on synthetic fixtures", () => {
         test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
         "test:scripts": "bun test scripts/demo",
         "verify:custom": "bun scripts/custom-check.ts",
+        "check:prefixed": "bun scripts/custom-check.ts && turbo run build",
         "verify:custom:uncached": "bun scripts/custom-check.ts",
         "verify:custom:cached": "turbo run //#test:scripts",
         dev: "bun scripts/dev.ts",
@@ -491,6 +492,7 @@ describe("drift detection on synthetic fixtures", () => {
     expect(messages).toContain(
       'packages/alpha/package.json script "check:unwired" bypasses Turbo; wire it into turbo.json, route it through Turbo, or suffix it with ":uncached"',
     );
+    expect(Arr.some(messages, (m) => Str.includes("check:prefixed")(m))).toBe(true);
     expect(Arr.some(messages, (m) => Str.includes("verify:custom:uncached")(m))).toBe(false);
     expect(Arr.some(messages, (m) => Str.includes("build:ssr")(m))).toBe(false);
     expect(Arr.some(messages, (m) => Str.includes('"dev"')(m))).toBe(false);

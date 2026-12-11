@@ -20,11 +20,11 @@ const streamAndCapture = Effect.fn("TurboRun.streamAndCapture")(function* (
   target: NodeJS.WriteStream,
   chunks: Array<string>,
 ) {
-  if (stream === null) return;
+  if (stream === null) return false;
   const reader = stream.getReader();
   const decoder = new TextDecoder();
 
-  yield* Effect.ensuring(
+  return yield* Effect.ensuring(
     Effect.gen(function* () {
       let reading = true;
       while (reading) {
@@ -32,10 +32,9 @@ const streamAndCapture = Effect.fn("TurboRun.streamAndCapture")(function* (
           try: () => reader.read(),
           catch: () => undefined,
         }).pipe(Effect.orElseSucceed(() => undefined));
-        if (next === undefined || next.done) {
-          reading = false;
-          break;
-        }
+        if (next === undefined) return false;
+        reading = !next.done;
+        if (!reading) break;
         const text = decoder.decode(next.value, { stream: true });
         chunks.push(text);
         target.write(text);
@@ -45,6 +44,7 @@ const streamAndCapture = Effect.fn("TurboRun.streamAndCapture")(function* (
         chunks.push(tail);
         target.write(tail);
       }
+      return true;
     }),
     Effect.sync(() => {
       reader.releaseLock();
@@ -89,7 +89,7 @@ const spawnTurboCaptured = Effect.fn("TurboRun.spawnTurboCaptured")(function* (p
   const chunks: Array<string> = [];
   return yield* Effect.ensuring(
     Effect.gen(function* () {
-      yield* Effect.all(
+      const [stdoutComplete, stderrComplete] = yield* Effect.all(
         [
           streamAndCapture(proc.stdout, process.stdout, chunks),
           streamAndCapture(proc.stderr, process.stderr, chunks),
@@ -100,7 +100,11 @@ const spawnTurboCaptured = Effect.fn("TurboRun.spawnTurboCaptured")(function* (p
         try: () => proc.exited,
         catch: () => 1,
       }).pipe(Effect.orElseSucceed(() => 1));
-      return { exitCode, output: Arr.join(chunks, ""), interrupted } satisfies CommandExecution;
+      return {
+        exitCode,
+        output: Arr.join(chunks, ""),
+        interrupted: interrupted || proc.signalCode !== null || !stdoutComplete || !stderrComplete,
+      } satisfies CommandExecution;
     }),
     Effect.sync(() => {
       process.off("SIGINT", forwardSigint);

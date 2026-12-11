@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fn from "effect/Function";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { resolveTurboRunConfig, withCacheDir } from "./config";
 import { analyzeDryRun, parseDryRunJson } from "./dry-run";
 import { runWithSingleflight } from "./singleflight";
@@ -99,6 +99,13 @@ describe("turbo-run config", () => {
     expect(
       resolveTurboRunConfig({ args: ["lint", "--dry=json"], env: {} }).singleflightEnabled,
     ).toBe(false);
+    expect(
+      resolveTurboRunConfig({ args: ["test"], env: { TURBO_CACHE: "local:w" } })
+        .singleflightEnabled,
+    ).toBe(false);
+    expect(
+      resolveTurboRunConfig({ args: ["test"], env: { TURBO_SUMMARIZE: "1" } }).singleflightEnabled,
+    ).toBe(false);
     expect(resolveTurboRunConfig({ args: ["--help"], env: {} }).singleflightEnabled).toBe(false);
     expect(
       resolveTurboRunConfig({ args: ["lint"], env: { KVITBIT_TURBO_SINGLEFLIGHT: "0" } })
@@ -167,179 +174,151 @@ describe("turbo-run dry-run analysis", () => {
   });
 });
 
-describe("turbo-run cross-process singleflight", () => {
-  const spawnWorker = async (params: {
-    readonly singleflightDir: string;
-    readonly counterFile: string;
-    readonly hashes: ReadonlyArray<string>;
-    readonly delayMs: number;
-    readonly exitCode: number;
-    readonly output: string;
-  }) => {
-    const workerScriptPath = await joinPath(import.meta.dir, "singleflight.ts");
-    const code = `
+describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
+  "turbo-run cross-process singleflight",
+  () => {
+    // Observe real kernel contention before allowing the leader to finish.
+    const setup = async () => {
+      const dir = await makeTempDir("kvitbit-sf-");
+      const flock = Bun.which("flock");
+      if (flock === null) throw new Error("flock required");
+      await Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          `${dir}/flock`,
+          `#!/bin/bash
+"${flock}" "$@"
+status=$?
+if [[ "$1" == -n && $status == 1 ]]; then touch "${dir}/waiting"; fi
+exit "$status"
+`,
+        );
+        yield* fs.chmod(`${dir}/flock`, 0o755);
+      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+      return dir;
+    };
+
+    const waitForFile = async (path: string) => {
+      let attempts = 750;
+      while (!(await Bun.file(path).exists())) {
+        attempts -= 1;
+        if (attempts === 0) throw new Error(`Timed out waiting for ${path}`);
+        await Bun.sleep(20);
+      }
+    };
+
+    const spawnWorker = async (dir: string, output: string, status: number) => {
+      const workerScriptPath = await joinPath(import.meta.dir, "singleflight.ts");
+      const code = `
       import * as fs from "node:fs";
       import * as BunServices from "@effect/platform-bun/BunServices";
       import * as Effect from "effect/Effect";
       import { runWithSingleflight } from ${encodeJson(workerScriptPath)};
-
+      const dir = ${encodeJson(dir)};
       const exitCode = await runWithSingleflight({
-        singleflightDir: ${encodeJson(params.singleflightDir)},
-        sortedHashes: ${encodeJson(params.hashes)},
+        singleflightDir: dir,
+        sortedHashes: Array.from({length: 12}, (_, i) => "hash-" + i).sort(),
         hasOutputs: false,
         runLeader: () => Effect.promise(async () => {
-          fs.appendFileSync(${encodeJson(params.counterFile)}, "1\\n");
-          await Bun.sleep(${params.delayMs});
-          process.stdout.write(${encodeJson(params.output)});
-          return { exitCode: ${params.exitCode}, output: ${encodeJson(params.output)}, interrupted: false };
+          fs.appendFileSync(dir + "/runs", "1");
+          const deadline = Date.now() + 20000;
+          while (!fs.existsSync(dir + "/waiting") && Date.now() < deadline) await Bun.sleep(20);
+          if (${status} === 99) await Bun.sleep(20000);
+          process.stdout.write(${encodeJson(output)});
+          return { exitCode: ${status}, output: ${encodeJson(output)}, interrupted: false };
         }),
         runRestoreFromCache: () => Effect.succeed(0),
         writeOutput: (out) => { process.stdout.write(out); },
       }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
       process.exit(exitCode);
     `;
-    return Bun.spawn(["bun", "-e", code], { stdout: "pipe", stderr: "pipe" });
-  };
+      const path = await Effect.runPromise(Config.String("PATH"));
+      return Bun.spawn(["bun", "-e", code], {
+        env: { ...process.env, PATH: `${dir}:${path}` },
+        stdout: "pipe",
+        stderr: "inherit",
+      });
+    };
 
-  test("coalesces two concurrent processes into a single execution and replays output + exit code", async () => {
-    const dir = await makeTempDir("kvitbit-sf-concurrent-");
-    const counterFile = await joinPath(dir, "runs.txt");
+    test.each([0, 7])(
+      "replays concurrent output and status %i once",
+      async (status) => {
+        const dir = await setup();
+        const leader = await spawnWorker(dir, "leader", status);
+        await waitForFile(`${dir}/runs`);
+        const waiter = await spawnWorker(dir, "duplicate", 42);
+        expect(await leader.exited).toBe(status);
+        expect(await waiter.exited).toBe(status);
+        expect(await new Response(leader.stdout).text()).toBe("leader");
+        expect(await new Response(waiter.stdout).text()).toBe("leader");
+        expect(await readFileText(`${dir}/runs`)).toBe("1");
+      },
+      30000,
+    );
 
-    const p1 = await spawnWorker({
-      singleflightDir: dir,
-      counterFile,
-      hashes: [
-        "hash-01",
-        "hash-02",
-        "hash-03",
-        "hash-04",
-        "hash-05",
-        "hash-06",
-        "hash-07",
-        "hash-08",
-        "hash-09",
-        "hash-10",
-      ],
-      delayMs: 250,
-      exitCode: 0,
-      output: "hello-singleflight\n",
+    test("never replays stale failures on tight back-to-back sequential runs", async () => {
+      const dir = await makeTempDir("kvitbit-sf-stale-");
+      let runs = 0;
+
+      const runOnce = (exitCode: number, output: string) =>
+        runWithSingleflight({
+          singleflightDir: dir,
+          sortedHashes: ["hash-fail"],
+          hasOutputs: false,
+          runLeader: () =>
+            Effect.sync(() => {
+              runs += 1;
+              return { exitCode, output, interrupted: false };
+            }),
+          runRestoreFromCache: () => Effect.succeed(0),
+          writeOutput: () => undefined,
+        }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+
+      for (let i = 0; i < 5; i += 1) {
+        expect(await runOnce(2, "failed\n")).toBe(2);
+        expect(await runOnce(0, "recovered\n")).toBe(0);
+      }
+      expect(runs).toBe(10);
     });
-    await Bun.sleep(40);
-    const p2 = await spawnWorker({
-      singleflightDir: dir,
-      counterFile,
-      hashes: [
-        "hash-01",
-        "hash-02",
-        "hash-03",
-        "hash-04",
-        "hash-05",
-        "hash-06",
-        "hash-07",
-        "hash-08",
-        "hash-09",
-        "hash-10",
-      ],
-      delayMs: 250,
-      exitCode: 0,
-      output: "hello-singleflight\n",
-    });
 
-    const [out1, out2, code1, code2] = await Promise.all([
-      new Response(p1.stdout).text(),
-      new Response(p2.stdout).text(),
-      p1.exited,
-      p2.exited,
-    ]);
+    test("does not evaluate shell metacharacters in singleflightDir", async () => {
+      const base = await makeTempDir("kvitbit-sf-meta-");
+      const marker = await joinPath(base, "INJECTED");
+      const trickyDir = await joinPath(base, `dir$(touch ${marker})`);
 
-    expect(code1).toBe(0);
-    expect(code2).toBe(0);
-    expect(out1).toBe("hello-singleflight\n");
-    expect(out2).toBe("hello-singleflight\n");
-    const runs = Str.split("\n")(Str.trim(await readFileText(counterFile)));
-    expect(runs).toHaveLength(1);
-  });
-
-  test("never replays stale failures on tight back-to-back sequential runs", async () => {
-    const dir = await makeTempDir("kvitbit-sf-stale-");
-    let runs = 0;
-
-    const runOnce = (exitCode: number, output: string) =>
-      runWithSingleflight({
-        singleflightDir: dir,
-        sortedHashes: ["hash-fail"],
+      const code = await runWithSingleflight({
+        singleflightDir: trickyDir,
+        sortedHashes: ["hash-meta"],
         hasOutputs: false,
-        runLeader: () =>
-          Effect.sync(() => {
-            runs += 1;
-            return { exitCode, output, interrupted: false };
-          }),
+        runLeader: () => Effect.succeed({ exitCode: 0, output: "ok\n", interrupted: false }),
         runRestoreFromCache: () => Effect.succeed(0),
         writeOutput: () => undefined,
       }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
 
-    for (let i = 0; i < 5; i += 1) {
-      expect(await runOnce(2, "failed\n")).toBe(2);
-      expect(await runOnce(0, "recovered\n")).toBe(0);
-    }
-    expect(runs).toBe(10);
-  });
-
-  test("does not evaluate shell metacharacters in singleflightDir", async () => {
-    const base = await makeTempDir("kvitbit-sf-meta-");
-    const marker = await joinPath(base, "INJECTED");
-    const trickyDir = await joinPath(base, `dir$(touch ${marker})`);
-
-    const code = await runWithSingleflight({
-      singleflightDir: trickyDir,
-      sortedHashes: ["hash-meta"],
-      hasOutputs: false,
-      runLeader: () => Effect.succeed({ exitCode: 0, output: "ok\n", interrupted: false }),
-      runRestoreFromCache: () => Effect.succeed(0),
-      writeOutput: () => undefined,
-    }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-
-    expect(code).toBe(0);
-    const markerExists = await Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      return yield* fs.exists(marker);
-    }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-    expect(markerExists).toBe(false);
-  });
-
-  test("recovers cleanly when leader is SIGKILLed while waiter is blocked", async () => {
-    const dir = await makeTempDir("kvitbit-sf-crash-");
-    const counterFile = await joinPath(dir, "runs.txt");
-
-    const leader = await spawnWorker({
-      singleflightDir: dir,
-      counterFile,
-      hashes: ["hash-crash"],
-      delayMs: 5000,
-      exitCode: 0,
-      output: "leader-output\n",
+      expect(code).toBe(0);
+      const markerExists = await Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        return yield* fs.exists(marker);
+      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+      expect(markerExists).toBe(false);
     });
-    await Bun.sleep(80);
 
-    const waiter = await spawnWorker({
-      singleflightDir: dir,
-      counterFile,
-      hashes: ["hash-crash"],
-      delayMs: 50,
-      exitCode: 0,
-      output: "waiter-recovered\n",
-    });
-    await Bun.sleep(80);
+    test("recovers cleanly when leader is SIGKILLed while waiter is blocked", async () => {
+      const dir = await setup();
+      const leader = await spawnWorker(dir, "leader-output", 99);
+      await waitForFile(`${dir}/runs`);
+      const waiter = await spawnWorker(dir, "waiter-recovered", 0);
+      await waitForFile(`${dir}/waiting`);
+      leader.kill("SIGKILL");
+      await leader.exited;
 
-    leader.kill("SIGKILL");
-    await leader.exited;
+      const [waiterOut, waiterCode] = await Promise.all([
+        new Response(waiter.stdout).text(),
+        waiter.exited,
+      ]);
 
-    const [waiterOut, waiterCode] = await Promise.all([
-      new Response(waiter.stdout).text(),
-      waiter.exited,
-    ]);
-
-    expect(waiterCode).toBe(0);
-    expect(waiterOut).toBe("waiter-recovered\n");
-  });
-});
+      expect(waiterCode).toBe(0);
+      expect(waiterOut).toBe("waiter-recovered");
+    }, 30000);
+  },
+);

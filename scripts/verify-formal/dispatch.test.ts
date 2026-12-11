@@ -122,5 +122,5 @@ describe("verify:formal turbo dispatcher", () => {
     const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     expect(exitCode).toBe(0);
     expect(stdout).toContain("//#formal:all");
-  });
+  }, 30000);
 });

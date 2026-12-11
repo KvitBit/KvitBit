@@ -35,11 +35,14 @@ export type SingleflightPlan =
       readonly hasOutputs: boolean;
     };
 
+const safeHash = /^[a-zA-Z0-9_-]+$/;
+
 export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   const cacheableHashes = new Set<string>();
   let hasOutputs = false;
 
   for (const task of dryRun.tasks) {
+    if (!safeHash.test(task.hash)) return { eligible: false, reason: "invalid hash" };
     if (!task.resolvedTaskDefinition.cache) {
       if (task.command !== ":") {
         return { eligible: false, reason: `non-cacheable task ${task.taskId}` };

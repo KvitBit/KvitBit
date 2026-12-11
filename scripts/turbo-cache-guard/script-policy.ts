@@ -12,10 +12,13 @@ export interface ScriptPolicyIssue {
 const CHECK_SCRIPT_NAME_PATTERN =
   /^(test|lint|typecheck|build|coverage|verify|check|crapload|knip|e2e|format:check)(:|$)/;
 
-const TURBO_COMMAND_PATTERN = /(^|&&|\|\||;)\s*(bunx\s+)?turbo\s+run\b/;
-const TURBO_RUNNER_PATTERN = /\bbun\s+scripts\/turbo-run\.ts\b/;
-const BUN_SCRIPT_TARGET_PATTERN = /\bbun\s+(scripts\/[^\s]+\.ts)\b/;
+const TURBO_COMMAND_PATTERN = /^\s*(bunx\s+)?turbo\s+run\b/;
+const TURBO_RUNNER_PATTERN = /^\s*bun\s+scripts\/turbo-run\.ts\b/;
+const BUN_SCRIPT_TARGET_PATTERN = /^\s*bun\s+(scripts\/[^\s]+\.ts)\b/;
 const BUN_RUN_SUBSCRIPT_PATTERN = /\bbun\s+run\s+(?:--[^\s]+\s+)*([a-zA-Z0-9:_-]+)/g;
+
+const RUNNER_IMPORT = /from\s+["'](?:\.\.?\/)+turbo-run\/runner["']/;
+const RUNNER_CALL = /\brunTurbo\s*\(/;
 
 const isTurboBackedCommand = Effect.fn("CacheGuard.isTurboBackedCommand")(function* (
   packageDirAbs: string,
@@ -33,7 +36,7 @@ const isTurboBackedCommand = Effect.fn("CacheGuard.isTurboBackedCommand")(functi
   const exists = yield* fs.exists(scriptPath);
   if (!exists) return false;
   const source = yield* fs.readFileString(scriptPath).pipe(Effect.orElseSucceed(() => ""));
-  return Str.includes("./turbo-run/")(source) || Str.includes("../turbo-run/")(source);
+  return RUNNER_IMPORT.test(source) && RUNNER_CALL.test(source);
 });
 
 const collectHelperSubScripts = (

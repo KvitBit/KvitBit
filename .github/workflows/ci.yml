@@ -87,7 +87,7 @@ jobs:
             ${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
       - run: bun run test:docs-parity
-      - run: bun run formal:digests
+      - run: bun run verify:formal --check-digests
 
   check:
     needs: [changes, dependency-policy]

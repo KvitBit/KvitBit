@@ -5,6 +5,8 @@ import * as Str from "effect/String";
 export interface TurboRunEnv {
   readonly CI?: string | undefined;
   readonly TURBO_CACHE_DIR?: string | undefined;
+  readonly TURBO_CACHE?: string | undefined;
+  readonly TURBO_SUMMARIZE?: string | undefined;
   readonly TURBO_FORCE?: string | undefined;
   readonly KVITBIT_TURBO_CACHE_DIR?: string | undefined;
   readonly KVITBIT_TURBO_SINGLEFLIGHT?: string | undefined;
@@ -123,6 +125,8 @@ export const resolveTurboRunConfig = (params: {
 
   const singleflightEnabled =
     params.env.KVITBIT_TURBO_SINGLEFLIGHT !== "0" &&
+    params.env.TURBO_CACHE === undefined &&
+    !isTruthyEnv(params.env.TURBO_SUMMARIZE) &&
     !isTruthyEnv(params.env.TURBO_FORCE) &&
     !hasBypassFlag(params.args);
 

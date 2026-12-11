@@ -840,7 +840,13 @@
       "outputs": []
     },
     "//#test:verify-formal": {
-      "inputs": ["scripts/verify-formal.ts", "scripts/verify-formal/**", "scripts/turbo-run/**"],
+      "inputs": [
+        "scripts/verify-formal.ts",
+        "scripts/verify-formal/**",
+        "scripts/turbo-run/**",
+        "package.json",
+        "turbo.json"
+      ],
       "outputs": []
     },
     "//#format:check": {
