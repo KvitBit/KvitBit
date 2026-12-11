@@ -54,7 +54,7 @@
     "@better-auth/api-key": "1.7.27",
     "@better-auth/cimd": "1.7.27",
     "@better-auth/oauth-provider": "1.7.27",
-    "@better-auth/passkey": "1.7.27",
+    "@better-auth/passkey": "1.7.29",
     "@effect/platform-bun": "4.2.0",
     "@effect/sql-pglite": "4.2.0",
     "@electric-sql/pglite": "0.6.0",
