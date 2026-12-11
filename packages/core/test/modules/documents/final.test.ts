@@ -20,6 +20,7 @@ import {
   LineId,
   NotFound,
   RequestKey,
+  Unavailable,
 } from "@kvitbit/domain/contract";
 import type { CnbFixing } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
@@ -781,6 +782,26 @@ describe("issueFinalInvoice (D8)", () => {
     );
     figures.totals.gross.amount.pipe(str, expect).toBe("2980");
     expect(figures.advanceDeductions).toEqual(ptd.totals.buckets);
+  });
+
+  test("preview and issue require a fixing for the Final Invoice tax point", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const p = yield* issueProforma({ currency: EUR });
+        yield* pay(p.id, "100");
+        const patch = { taxableSupplyOn: IsoDate.make("2026-11-22") };
+        return [
+          yield* Effect.flip(docs.previewFinalInvoice(owner, p.id, { patch })),
+          yield* Effect.flip(docs.issueFinalInvoice(owner, p.id, { patch })),
+        ];
+      }),
+      { fixings: [fixing("2026-11-23", "25.000")] },
+    );
+    for (const error of ok(exit)) {
+      expect(error).toEqual(Unavailable.make({ dependency: "exchange_rates" }));
+    }
   });
 
   test("a patch changes terms and lines but keeps the deductions; currency changes are refused", async () => {

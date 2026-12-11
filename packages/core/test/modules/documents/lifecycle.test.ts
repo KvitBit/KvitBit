@@ -10,8 +10,11 @@ import {
   Forbidden,
   Invalid,
   IsoDate,
+  NotFound,
   NumberingSeriesId,
+  PriceListItemId,
   RequestKey,
+  Unavailable,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -99,6 +102,88 @@ const issueInvoice = (extra: Parameters<typeof invoiceInput>[0] = {}) =>
     Effect.flatMap(TestCaller, (caller) => d.issue(caller, { input: invoiceInput(extra) })),
   );
 const issueProforma = () => issueInvoice({ kind: "proforma" });
+
+describe("document composition failures", () => {
+  test("draft and issued edits report missing items and malformed lines", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const draft = yield* docs.createDraft(owner, invoiceInput());
+        const issued = yield* docs.issue(owner, { input: invoiceInput() });
+        for (const { id, revision } of [draft, issued]) {
+          const missing = {
+            lines: [{ item: PriceListItemId.make("01900000-0000-7000-8000-0000deadbeef") }],
+          } as const;
+          const item = yield* Effect.flip(docs.edit(owner, id, missing, revision));
+          expect(item).toEqual(
+            NotFound.make({ entity: "PriceListItem", id: missing.lines[0].item }),
+          );
+          const blank = { lines: [{ description: " ", unitPrice: dec("1") }] } as const;
+          const invalid = yield* Effect.flip(docs.edit(owner, id, blank, revision));
+          expect(invalid).toEqual(
+            Invalid.make({
+              issues: [
+                {
+                  path: ["lines", 0, "description"],
+                  code: "request.malformed",
+                  params: { reason: "required" },
+                },
+              ],
+            }),
+          );
+        }
+      }),
+    );
+    ok(exit);
+  });
+
+  test("issue and correction preview preserve input errors", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const input = invoiceInput({ variableSymbol: "bad" });
+        const invalid = yield* Effect.flip(docs.issue(owner, { input }));
+        expect(invalid).toMatchObject({ _tag: "Invalid", issues: [{ path: ["variableSymbol"] }] });
+        const { id } = yield* docs.issue(owner, { input: invoiceInput() });
+        const correction = yield* Effect.flip(
+          docs.previewCorrection(owner, id, { reason: " ", lines: "full" }),
+        );
+        expect(correction).toEqual(
+          Invalid.make({
+            issues: [
+              { path: ["reason"], code: "request.malformed", params: { reason: "required" } },
+            ],
+          }),
+        );
+      }),
+    );
+    ok(exit);
+  });
+
+  test("missing exchange rates fail preview, issue and edits", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const draft = yield* docs.createDraft(owner, invoiceInput());
+        const issued = yield* docs.issue(owner, { input: invoiceInput() });
+        const patch = { currency: EUR };
+        const input = invoiceInput(patch);
+        return [
+          yield* Effect.flip(docs.preview(owner, input)),
+          yield* Effect.flip(docs.issue(owner, { input })),
+          yield* Effect.flip(docs.edit(owner, draft.id, patch, draft.revision)),
+          yield* Effect.flip(docs.edit(owner, issued.id, patch, issued.revision)),
+        ];
+      }),
+    );
+    for (const err of ok(exit)) {
+      expect(err).toEqual(Unavailable.make({ dependency: "exchange_rates" }));
+    }
+  });
+});
 
 describe("issue", () => {
   test("numbers a draft from its series, freezes it and audits create + issue", async () => {
