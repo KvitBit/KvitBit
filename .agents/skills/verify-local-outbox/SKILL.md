@@ -389,6 +389,10 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+### Short-page session expiry at `5aec51008`
+
+The cache model and replay are **in sync**. A 401 on a speculative shorter list uses the existing expired-list transition. The engine regression test with 26 contacts failed before routing that response to session loss and passed after the fix. The replay covers expiry around foreground reads and on reconnect.
+
 ### Local-first reads at `3f0d2c6e7`
 
 Compared with `c234b7812`, the cache model and replay are **updated**. The old model passed while tracking list membership alone. It now distinguishes invalidated rows from fresh revisions, drops anchored replies after a wipe and applies session loss to expired read requests. The base and all mutants passed at the existing bounds. The `fresh-list` mutant violated `CacheCovered`. Removing the real feed plan's list invalidation failed the foreground GET followed by an edit. Restoring it passed all foreground cases. The cache replay also passed both new TLC witnesses.
