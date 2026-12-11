@@ -8,9 +8,10 @@ import { BackHandler, type StyleProp, StyleSheet, type ViewStyle } from "react-n
 import { clientRoot } from "../testing/client-root";
 import { allText, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
-import { SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
+import { SPLASH_LOADER_OFFSET_X } from "./launch-update";
 import { LaunchUpdateScreen } from "./launch-update-screen";
 import { RequiredUpdateScreen } from "./required-update-screen";
+import { SPLASH_MARK_HEIGHT } from "./splash-surface";
 import type { UpdateActivity } from "./update-activity";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
