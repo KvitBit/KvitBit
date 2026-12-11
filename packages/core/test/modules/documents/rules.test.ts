@@ -671,6 +671,30 @@ describe("review round 1 regressions", () => {
   });
 });
 
+test("a contacts-only API key cannot read documents", async () => {
+  const caller = member("member", { scopes: ["contacts:read"] });
+  const errors = await scenario(
+    Effect.gen(function* () {
+      const docs = yield* Documents;
+      const owner = yield* TestCaller;
+      const { id } = yield* docs.createDraft(owner, invoiceInput());
+      return [
+        yield* Effect.flip(docs.get(caller, id)),
+        yield* Effect.flip(docs.list(caller, {})),
+        yield* Effect.flip(docs.history(caller, id)),
+        yield* Effect.flip(docs.pdf(caller, id)),
+      ];
+    }),
+  );
+  const failures = ok(errors);
+  expect(failures).toEqual([
+    Forbidden.make({ action: "document.read" }),
+    Forbidden.make({ action: "document.read" }),
+    Forbidden.make({ action: "document.history" }),
+    Forbidden.make({ action: "document.pdf" }),
+  ]);
+});
+
 describe("store outages", () => {
   test("a StoreUnavailable from the repo is Unavailable{database} on reads and discard", async () => {
     const failing = Layer.effect(
@@ -705,6 +729,7 @@ describe("store outages", () => {
           yield* Effect.flip(docs.get(member("owner"), id)),
           yield* Effect.flip(docs.list(member("owner"), {})),
           yield* Effect.flip(docs.history(member("owner"), id)),
+          yield* Effect.flip(docs.pdf(member("owner"), id)),
           yield* Effect.flip(docs.discardDraft(member("owner"), id, 1)),
         ] as const;
       }).pipe(Effect.provide(layer)),
