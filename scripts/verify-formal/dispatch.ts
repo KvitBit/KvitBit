@@ -184,6 +184,10 @@ export const resolveFormalDispatch = (params: {
     }
   }
 
+  if (tasks.length === 0 && skipped.size > 0 && args.turboPassThrough.length > 0) {
+    return { kind: "error", message: "Turbo arguments require a runnable formal check" };
+  }
+
   if (unknown.length > 0) {
     return {
       kind: "error",

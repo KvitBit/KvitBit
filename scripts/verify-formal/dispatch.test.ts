@@ -169,3 +169,11 @@ test.each(["FORMAL_JAVA", "TLA2TOOLS"])(
   },
   30000,
 );
+
+test("skipped checks cannot silently swallow invalid flags", async () => {
+  const proc = Bun.spawn(
+    ["bun", "run", "verify:formal", "--only", "auth-policy.can", "--not-a-valid-flag"],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  expect(await proc.exited).toBe(2);
+});

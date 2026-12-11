@@ -188,13 +188,8 @@ afterEach(() =>
 );
 
 describe("repository turbo cache graph", () => {
-  test("scripts typechecking tracks the mobile release sources it imports", () => {
-    const inputs = turbo.tasks["//#typecheck:scripts"].inputs;
-    for (const name of ["manifest-response", "obtainium-link", "storage-layout"]) {
-      expect(matchesTurboInputs(`apps/mobile/release/${name}.ts`, inputs, { isRoot: true })).toBe(
-        true,
-      );
-    }
+  test("scripts typechecking stays uncached while imports cross package boundaries", () => {
+    expect(turbo.tasks["//#typecheck:scripts"].cache).toBe(false);
   });
 
   test("covers every workspace unit test, root script test, and active formal check without drift", async () => {

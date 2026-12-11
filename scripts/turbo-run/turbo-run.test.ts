@@ -187,7 +187,7 @@ const waitForFile = async (path: string) => {
   throw new Error(`Timed out waiting for ${path}`);
 };
 
-const fixture = async () => {
+const fixture = async (exitCode = 7) => {
   const dir = await makeTempDir("kvitbit-sf-");
   const runner = await joinPath(import.meta.dir, "../turbo-run.ts");
   const bin = await joinPath(import.meta.dir, "../../node_modules/.bin");
@@ -233,7 +233,7 @@ const fixture = async () => {
 for i in {1..1500}; do [[ -f ../finish ]] && break; sleep .02; done
 echo end >> ../runs
 echo failed-task
-exit 7
+exit ${exitCode}
 `,
     );
   }
@@ -277,6 +277,34 @@ describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
       },
       75000,
     );
+    test("replays exit 255 when the leader finishes during follower discovery", async () => {
+      const { dir, spawn } = await fixture(255);
+      const turbo = `${dir}/two/node_modules/.bin/turbo`;
+      await Bun.write(
+        turbo,
+        `#!/bin/bash
+if [[ "$*" == *--dry=json* ]]; then
+  touch ../discovering
+  for i in {1..1500}; do [[ -f ../resume ]] && break; sleep .02; done
+fi
+exec turbo "$@"
+`,
+      );
+      await Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.chmod(turbo, 0o755);
+      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+      const first = spawn("one", "//#bad");
+      await waitForFile(`${dir}/runs`);
+      const second = spawn("two", "//#bad");
+      await waitForFile(`${dir}/discovering`);
+      await Bun.write(`${dir}/finish`, "");
+      expect(await first.exited).toBe(255);
+      await Bun.write(`${dir}/resume`, "");
+      expect(await second.exited).toBe(255);
+      expect(await new Response(second.stdout).text()).toContain("failed-task");
+      expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
+    }, 75000);
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
       const first = spawn("one", "//#mutate");

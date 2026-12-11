@@ -850,21 +850,7 @@
       "cache": false
     },
     "//#typecheck:scripts": {
-      "inputs": [
-        "issue-pool.config.ts",
-        "package.json",
-        "apps/mobile/release/**",
-        "knip.ts",
-        "packages/effect-ui-jsx/package.json",
-        "packages/effect-ui-jsx/transform.d.mts",
-        "scripts/**",
-        "lint/**",
-        "formal/**",
-        "infra/alchemy/src/mail-forwarder/mime.ts",
-        "!**/*.tsbuildinfo",
-        "!formal/.cache/**"
-      ],
-      "outputs": ["scripts/*.tsbuildinfo"]
+      "cache": false
     },
     "//#test:lint-rules": {
       "inputs": ["lint/**", "biome.jsonc", "packages/db/biome.json"],

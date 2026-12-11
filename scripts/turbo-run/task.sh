@@ -17,19 +17,19 @@ flock -x 9
 # A waiter may reach this task after other dependencies. Only replay a record
 # published during its own invocation. Successful outputs require Turbo restore.
 if [[ $record -nt $run/start ]] && IFS= read -r status < "$record" &&
-   [[ $status =~ ^[0-9]+$ ]] && (( status < 128 )) &&
+   [[ $status =~ ^[0-9]+$ ]] && (( status <= 255 )) &&
    [[ $status != 0 || -f $run/$hash.logs ]]; then
   tail -n +2 "$record"
   exit "$status"
 fi
 
 set +e
-bun "$@" 2>&1 | tee "$run/$hash.log"
+bun "$(dirname "$(realpath "$0")")/task-status.ts" "$run/$hash.status" "$@" 2>&1 | tee "$run/$hash.log"
 codes=("${PIPESTATUS[@]}")
 set -e
 status=${codes[0]}
 # Never commit incomplete logs or a process terminated by a signal.
-if (( status < 128 && codes[1] == 0 )); then
+if [[ -f $run/$hash.status && $(cat "$run/$hash.status") == "$status" ]] && (( codes[1] == 0 )); then
   { printf '%s\n' "$status"; cat "$run/$hash.log"; } > "$run/$hash.result"
   mv -f -- "$run/$hash.result" "$record"
 fi

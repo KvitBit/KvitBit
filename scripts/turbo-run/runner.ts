@@ -45,7 +45,7 @@ const execute = Effect.fn("TurboRun.execute")(function* (
   );
 });
 
-export const runTurbo = Effect.fn("TurboRun.runTurbo")(function* (params: {
+const runScoped = Effect.fn("TurboRun.runTurbo")(function* (params: {
   readonly argv: ReadonlyArray<string>;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -61,6 +61,8 @@ export const runTurbo = Effect.fn("TurboRun.runTurbo")(function* (params: {
     return yield* execute(direct, cwd, env);
   }
 
+  const fs = yield* FileSystem.FileSystem;
+  const start = yield* fs.makeTempFileScoped({ prefix: "turbo-start-" });
   const dryRun = yield* runDryRun({ turboBin, args: effectiveArgs, cwd, env });
   if (dryRun === undefined) return yield* execute(direct, cwd, env);
   const plan = analyzeDryRun(dryRun);
@@ -73,5 +75,8 @@ export const runTurbo = Effect.fn("TurboRun.runTurbo")(function* (params: {
     plan.hashes,
     (hash) => `${hash}:${plan.outputs.has(hash) ? "outputs" : "logs"}`,
   );
-  return yield* execute(["bash", supervisor, shared, ...tasks, "--", ...direct], cwd, env);
+  return yield* execute(["bash", supervisor, shared, start, ...tasks, "--", ...direct], cwd, env);
 });
+
+export const runTurbo = (params: Parameters<typeof runScoped>[0]) =>
+  Effect.scoped(runScoped(params));
