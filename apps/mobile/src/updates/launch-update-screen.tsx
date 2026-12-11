@@ -7,7 +7,8 @@ import { useAppTheme } from "../theme/theme-context";
 import { MarkLoader } from "../ui/brand-loader";
 import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
-import { launchUpdateSurface, SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
+import { SPLASH_LOADER_OFFSET_X } from "./launch-update";
+import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./splash-surface";
 
 export interface LaunchUpdateScreenProps {
   /** Finish the loader's last punch on the canonical mark, then call `onSettled`. */
