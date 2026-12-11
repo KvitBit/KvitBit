@@ -502,6 +502,10 @@
     url = "https://registry.npmjs.org/@distilled.cloud/core/-/core-1.0.0-rc.20.tgz";
     hash = "sha512-uoZ8W5QhxcSyyM6/XZzRJCKc55FC4fZfXWX2ypx8AOIC4PTOtdyDZ3fswGpVp/SRiC4ua0HYGhAgFA8Ub7Ot5Q==";
   };
+  "@distilled.cloud/core@1.0.0-rc.22" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/core/-/core-1.0.0-rc.22.tgz";
+    hash = "sha512-UbvSMmhmVl3coC8SlAulyMYtdanVgDlB+i4/m2s4uiPly8LBZrJa5pBCrvLfIEHd8xwnWyBGpz900Hxp45G4EA==";
+  };
   "@distilled.cloud/gcp@1.0.0-rc.20" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/gcp/-/gcp-1.0.0-rc.20.tgz";
     hash = "sha512-PzgA5phbgz8bewSM29vh+RXWNt8Vbt/j6BtCUM6280zEpsY4FIiB1ezPJ0Z5pSX3lP0aQmd99UYA/9nrZLgPlQ==";
@@ -517,6 +521,10 @@
   "@distilled.cloud/neon@1.0.0-rc.20" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/neon/-/neon-1.0.0-rc.20.tgz";
     hash = "sha512-KSNm1HewFbl9iqdL+uS6OBCAFi+fn/gnHAzSR0X6CTKuwMiI9NZ3uZqD82aLJmgKcfle/dbxE8CmoAnXBjGiHw==";
+  };
+  "@distilled.cloud/neon@1.0.0-rc.22" = fetchurl {
+    url = "https://registry.npmjs.org/@distilled.cloud/neon/-/neon-1.0.0-rc.22.tgz";
+    hash = "sha512-DX8FybpDNcIZHFixms7DAdmHMTRKIHLJVifniXw/RVCINvxU1VlPD8jNgzi0075EXh5NHgj28DdxmMuF1SSP8A==";
   };
   "@distilled.cloud/s3@1.0.0-rc.20" = fetchurl {
     url = "https://registry.npmjs.org/@distilled.cloud/s3/-/s3-1.0.0-rc.20.tgz";
