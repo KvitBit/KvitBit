@@ -9,7 +9,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { resolveTurboRunConfig, withCacheDir } from "./config";
 import { analyzeDryRun, parseDryRunJson } from "./dry-run";
-import { runWithSingleflight } from "./singleflight";
 
 const encodeJson = Fn.flow(
   Schema.encodeResult(Schema.fromJsonString(Schema.Unknown)),
@@ -128,6 +127,12 @@ describe("turbo-run dry-run analysis", () => {
     const plan = analyzeDryRun({
       tasks: [
         {
+          taskId: "pkg#transit",
+          hash: "transit",
+          command: "<NONEXISTENT>",
+          resolvedTaskDefinition: { cache: true, outputs: [] },
+        },
+        {
           taskId: "//#formal:all",
           hash: "agg",
           command: ":",
@@ -150,7 +155,7 @@ describe("turbo-run dry-run analysis", () => {
     expect(plan).toEqual({
       eligible: true,
       hashes: ["aaa", "bbb"],
-      hasOutputs: false,
+      outputs: new Set<string>(),
     });
   });
 
@@ -174,151 +179,111 @@ describe("turbo-run dry-run analysis", () => {
   });
 });
 
-describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
-  "turbo-run cross-process singleflight",
-  () => {
-    // Observe real kernel contention before allowing the leader to finish.
-    const setup = async () => {
-      const dir = await makeTempDir("kvitbit-sf-");
-      const flock = Bun.which("flock");
-      if (flock === null) throw new Error("flock required");
-      await Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        yield* fs.writeFileString(
-          `${dir}/flock`,
-          `#!/bin/bash
-"${flock}" "$@"
-status=$?
-if [[ "$1" == -n && $status == 1 ]]; then touch "${dir}/waiting"; fi
-exit "$status"
-`,
-        );
-        yield* fs.chmod(`${dir}/flock`, 0o755);
-      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-      return dir;
-    };
+const waitForFile = async (path: string) => {
+  for (let attempt = 0; attempt < 1500; attempt += 1) {
+    if (await Bun.file(path).exists()) return;
+    await Bun.sleep(20);
+  }
+  throw new Error(`Timed out waiting for ${path}`);
+};
 
-    const waitForFile = async (path: string) => {
-      let attempts = 750;
-      while (!(await Bun.file(path).exists())) {
-        attempts -= 1;
-        if (attempts === 0) throw new Error(`Timed out waiting for ${path}`);
-        await Bun.sleep(20);
-      }
-    };
-
-    const spawnWorker = async (dir: string, output: string, status: number) => {
-      const workerScriptPath = await joinPath(import.meta.dir, "singleflight.ts");
-      const code = `
-      import * as fs from "node:fs";
-      import * as BunServices from "@effect/platform-bun/BunServices";
-      import * as Effect from "effect/Effect";
-      import { runWithSingleflight } from ${encodeJson(workerScriptPath)};
-      const dir = ${encodeJson(dir)};
-      const exitCode = await runWithSingleflight({
-        singleflightDir: dir,
-        sortedHashes: Array.from({length: 12}, (_, i) => "hash-" + i).sort(),
-        hasOutputs: false,
-        runLeader: () => Effect.promise(async () => {
-          fs.appendFileSync(dir + "/runs", "1");
-          const deadline = Date.now() + 20000;
-          while (!fs.existsSync(dir + "/waiting") && Date.now() < deadline) await Bun.sleep(20);
-          if (${status} === 99) await Bun.sleep(20000);
-          process.stdout.write(${encodeJson(output)});
-          return { exitCode: ${status}, output: ${encodeJson(output)}, interrupted: false };
-        }),
-        runRestoreFromCache: () => Effect.succeed(0),
-        writeOutput: (out) => { process.stdout.write(out); },
-      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-      process.exit(exitCode);
-    `;
-      const path = await Effect.runPromise(Config.String("PATH"));
-      return Bun.spawn(["bun", "-e", code], {
-        env: { ...process.env, PATH: `${dir}:${path}` },
-        stdout: "pipe",
-        stderr: "inherit",
-      });
-    };
-
-    test.each([0, 7])(
-      "replays concurrent output and status %i once",
-      async (status) => {
-        const dir = await setup();
-        const leader = await spawnWorker(dir, "leader", status);
-        await waitForFile(`${dir}/runs`);
-        const waiter = await spawnWorker(dir, "duplicate", 42);
-        expect(await leader.exited).toBe(status);
-        expect(await waiter.exited).toBe(status);
-        expect(await new Response(leader.stdout).text()).toBe("leader");
-        expect(await new Response(waiter.stdout).text()).toBe("leader");
-        expect(await readFileText(`${dir}/runs`)).toBe("1");
-      },
-      30000,
+const fixture = async () => {
+  const dir = await makeTempDir("kvitbit-sf-");
+  const runner = await joinPath(import.meta.dir, "../turbo-run.ts");
+  const bin = await joinPath(import.meta.dir, "../../node_modules/.bin");
+  const path = await Effect.runPromise(Config.String("PATH"));
+  const shared = `${dir}/locks $(touch INJECTED)`;
+  const env = {
+    PATH: `${bin}:${path}`,
+    HOME: dir,
+    KVITBIT_TURBO_SINGLEFLIGHT_DIR: shared,
+    KVITBIT_TURBO_CACHE_DIR: `${dir}/cache`,
+    TURBO_TELEMETRY_DISABLED: "1",
+  };
+  const task = { inputs: ["probe.sh"], outputs: [] };
+  for (const clone of ["one", "two"]) {
+    const base = `${dir}/${clone}`;
+    await Bun.write(
+      `${base}/package.json`,
+      encodeJson({
+        name: "fixture",
+        private: true,
+        packageManager: "bun@1.4.2",
+        workspaces: ["packages/*"],
+        scripts: {
+          bad: "bash probe.sh",
+          good: "echo good-task",
+          mutate: "echo ran >> ../mutations",
+        },
+      }),
     );
-
-    test("never replays stale failures on tight back-to-back sequential runs", async () => {
-      const dir = await makeTempDir("kvitbit-sf-stale-");
-      let runs = 0;
-
-      const runOnce = (exitCode: number, output: string) =>
-        runWithSingleflight({
-          singleflightDir: dir,
-          sortedHashes: ["hash-fail"],
-          hasOutputs: false,
-          runLeader: () =>
-            Effect.sync(() => {
-              runs += 1;
-              return { exitCode, output, interrupted: false };
-            }),
-          runRestoreFromCache: () => Effect.succeed(0),
-          writeOutput: () => undefined,
-        }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-
-      for (let i = 0; i < 5; i += 1) {
-        expect(await runOnce(2, "failed\n")).toBe(2);
-        expect(await runOnce(0, "recovered\n")).toBe(0);
-      }
-      expect(runs).toBe(10);
+    await Bun.write(
+      `${base}/turbo.json`,
+      encodeJson({
+        tasks: {
+          "//#bad": task,
+          "//#good": task,
+          "//#mutate": { cache: false },
+        },
+      }),
+    );
+    await Bun.write(
+      `${base}/probe.sh`,
+      `echo start >> ../runs
+for i in {1..1500}; do [[ -f ../finish ]] && break; sleep .02; done
+echo end >> ../runs
+echo failed-task
+exit 7
+`,
+    );
+  }
+  const spawn = (clone: string, ...args: string[]) =>
+    Bun.spawn(["bun", runner, ...args], {
+      cwd: `${dir}/${clone}`,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
     });
+  return { dir, shared, spawn };
+};
 
-    test("does not evaluate shell metacharacters in singleflightDir", async () => {
-      const base = await makeTempDir("kvitbit-sf-meta-");
-      const marker = await joinPath(base, "INJECTED");
-      const trickyDir = await joinPath(base, `dir$(touch ${marker})`);
-
-      const code = await runWithSingleflight({
-        singleflightDir: trickyDir,
-        sortedHashes: ["hash-meta"],
-        hasOutputs: false,
-        runLeader: () => Effect.succeed({ exitCode: 0, output: "ok\n", interrupted: false }),
-        runRestoreFromCache: () => Effect.succeed(0),
-        writeOutput: () => undefined,
-      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-
-      expect(code).toBe(0);
-      const markerExists = await Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        return yield* fs.exists(marker);
-      }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
-      expect(markerExists).toBe(false);
-    });
-
-    test("recovers cleanly when leader is SIGKILLed while waiter is blocked", async () => {
-      const dir = await setup();
-      const leader = await spawnWorker(dir, "leader-output", 99);
-      await waitForFile(`${dir}/runs`);
-      const waiter = await spawnWorker(dir, "waiter-recovered", 0);
-      await waitForFile(`${dir}/waiting`);
-      leader.kill("SIGKILL");
-      await leader.exited;
-
-      const [waiterOut, waiterCode] = await Promise.all([
-        new Response(waiter.stdout).text(),
-        waiter.exited,
-      ]);
-
-      expect(waiterCode).toBe(0);
-      expect(waiterOut).toBe("waiter-recovered");
+describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
+  "Turbo processes",
+  () => {
+    test.each([false, true])(
+      "shares failures across overlapping tasks, kill wrapper %p",
+      async (kill) => {
+        const { dir, shared, spawn } = await fixture();
+        const first = spawn("one", "//#bad");
+        await waitForFile(`${dir}/runs`);
+        const second = spawn("two", "//#bad", "//#good", "--continue");
+        const supervisors = new Bun.Glob("run.*/start");
+        for (let attempt = 0; attempt < 1500; attempt += 1) {
+          if ([...supervisors.scanSync({ cwd: shared })].length === 2) break;
+          await Bun.sleep(20);
+        }
+        expect([...supervisors.scanSync({ cwd: shared })]).toHaveLength(2);
+        if (kill) first.kill("SIGKILL");
+        await Bun.write(`${dir}/finish`, "");
+        const stdout = await new Response(second.stdout).text();
+        expect(await second.exited).toBe(7);
+        expect(stdout).toContain("good-task");
+        expect(stdout).toContain("failed-task");
+        expect(await first.exited).toBe(kill ? 137 : 7);
+        expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
+        expect(await Bun.file(`${dir}/one/INJECTED`).exists()).toBe(false);
+        expect(await spawn("one", "//#bad").exited).toBe(7);
+        expect(await readFileText(`${dir}/runs`)).toBe("start\nend\nstart\nend\n");
+      },
+      75000,
+    );
+    test("mutations run for both callers", async () => {
+      const { dir, spawn } = await fixture();
+      const first = spawn("one", "//#mutate");
+      const second = spawn("two", "//#mutate");
+      expect(await first.exited).toBe(0);
+      expect(await second.exited).toBe(0);
+      expect(await readFileText(`${dir}/mutations`)).toBe("ran\nran\n");
     }, 30000);
   },
 );

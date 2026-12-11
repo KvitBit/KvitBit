@@ -986,6 +986,7 @@ export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePoli
       packageDirAbs: wsAbs,
       location: `${wsRel}/package.json`,
       isRoot: false,
+      workspaceName: pkg.name,
       scripts: pkg.scripts ?? {},
       rootTaskNames,
       workspaceTaskNames: new Set(EffectRecord.keys(workspaceTurbo?.tasks ?? {})),

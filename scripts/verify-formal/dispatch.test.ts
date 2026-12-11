@@ -115,12 +115,57 @@ describe("verify:formal turbo dispatcher", () => {
   });
 
   test("executes bun run verify:formal -- --dry=json end-to-end", async () => {
-    const proc = Bun.spawn(["bun", "run", "verify:formal", "--", "--dry=json"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const proc = Bun.spawn(
+      ["bun", "run", "verify:formal", "--", "--env-mode=loose", "--dry=json"],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
     const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     expect(exitCode).toBe(0);
     expect(stdout).toContain("//#formal:all");
   }, 30000);
 });
+
+test("keeps runnable selections alongside manifest skips", () => {
+  const plan = resolveFormalDispatch({
+    rootScripts,
+    rootTasks,
+    skippedIds: new Set(["auth-policy.can"]),
+    argv: ["--only", "auth-policy.can", "--only", "lifecycle.replay"],
+  });
+  expect(plan).toEqual({
+    kind: "turbo",
+    tasks: ["//#formal:replay:lifecycle"],
+    skipped: ["auth-policy.can"],
+    turboPassThrough: [],
+  });
+});
+
+test("unknown selectors exit with usage status", async () => {
+  const proc = Bun.spawn(["bun", "run", "verify:formal", "--only", "unknown-id"], {
+    stderr: "pipe",
+  });
+  expect(await proc.exited).toBe(2);
+});
+
+test.each(["FORMAL_JAVA", "TLA2TOOLS"])(
+  "validates explicit %s overrides",
+  async (key) => {
+    const invalid = "/nonexistent-formal-override";
+    const proc = Bun.spawn(["bun", "run", "verify:formal", "--only", "selftest.counter"], {
+      env: { ...process.env, [key]: invalid },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, status] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    expect(status).not.toBe(0);
+    expect(out + err).toContain(invalid);
+  },
+  30000,
+);

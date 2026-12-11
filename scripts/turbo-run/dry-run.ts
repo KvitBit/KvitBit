@@ -32,16 +32,17 @@ export type SingleflightPlan =
   | {
       readonly eligible: true;
       readonly hashes: ReadonlyArray<string>;
-      readonly hasOutputs: boolean;
+      readonly outputs: ReadonlySet<string>;
     };
 
 const safeHash = /^[a-zA-Z0-9_-]+$/;
 
 export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   const cacheableHashes = new Set<string>();
-  let hasOutputs = false;
+  const outputs = new Set<string>();
 
   for (const task of dryRun.tasks) {
+    if (task.command === "<NONEXISTENT>") continue;
     if (!safeHash.test(task.hash)) return { eligible: false, reason: "invalid hash" };
     if (!task.resolvedTaskDefinition.cache) {
       if (task.command !== ":") {
@@ -51,7 +52,7 @@ export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
     }
     cacheableHashes.add(task.hash);
     if (task.resolvedTaskDefinition.outputs.length > 0) {
-      hasOutputs = true;
+      outputs.add(task.hash);
     }
   }
 
@@ -60,7 +61,7 @@ export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   }
 
   const hashes = Arr.sort([...cacheableHashes], Order.String);
-  return { eligible: true, hashes, hasOutputs };
+  return { eligible: true, hashes, outputs };
 };
 
 export const parseDryRunJson = (stdout: string): DryRunOutput | undefined => {

@@ -9,6 +9,7 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import turbo from "../../turbo.json" with { type: "json" };
 import {
   checkFormalManifestCoverage,
   checkRootScriptTests,
@@ -187,6 +188,15 @@ afterEach(() =>
 );
 
 describe("repository turbo cache graph", () => {
+  test("scripts typechecking tracks the mobile release sources it imports", () => {
+    const inputs = turbo.tasks["//#typecheck:scripts"].inputs;
+    for (const name of ["manifest-response", "obtainium-link", "storage-layout"]) {
+      expect(matchesTurboInputs(`apps/mobile/release/${name}.ts`, inputs, { isRoot: true })).toBe(
+        true,
+      );
+    }
+  });
+
   test("covers every workspace unit test, root script test, and active formal check without drift", async () => {
     const report = await checkTurboCacheGraph(REPO_ROOT).pipe(
       Effect.provide(BunServices.layer),
@@ -449,6 +459,8 @@ describe("drift detection on synthetic fixtures", () => {
         test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
         "test:scripts": "bun test scripts/demo",
         "verify:custom": "bun scripts/custom-check.ts",
+        "verify:tail": "turbo run //#test:scripts && bun test ./other.test.ts",
+        "verify:alias": "bun run verify:custom:uncached",
         "check:prefixed": "bun scripts/custom-check.ts && turbo run build",
         "verify:custom:uncached": "bun scripts/custom-check.ts",
         "verify:custom:cached": "turbo run //#test:scripts",
@@ -460,10 +472,17 @@ describe("drift detection on synthetic fixtures", () => {
       scripts: {
         build: "vite build && bun run build:ssr",
         "build:ssr": "vite build --ssr",
+        "check:real": "bun scripts/check.ts",
         "check:unwired": "bun scripts/check.ts",
         "test:suite": ":",
         "test:a": "bun test test/a.test.ts",
         "test:b": "bun test test/sub",
+      },
+    });
+    files["turbo.json"] = json({
+      tasks: {
+        "//#test:scripts": { outputs: [] },
+        "@fixture/alpha#check:real": { outputs: [] },
       },
     });
     files["packages/alpha/turbo.json"] = json({
@@ -492,6 +511,9 @@ describe("drift detection on synthetic fixtures", () => {
     expect(messages).toContain(
       'packages/alpha/package.json script "check:unwired" bypasses Turbo; wire it into turbo.json, route it through Turbo, or suffix it with ":uncached"',
     );
+    expect(Arr.some(messages, (m) => Str.includes("verify:tail")(m))).toBe(true);
+    expect(Arr.some(messages, (m) => Str.includes("verify:alias")(m))).toBe(true);
+    expect(Arr.some(messages, (m) => Str.includes("check:real")(m))).toBe(false);
     expect(Arr.some(messages, (m) => Str.includes("check:prefixed")(m))).toBe(true);
     expect(Arr.some(messages, (m) => Str.includes("verify:custom:uncached")(m))).toBe(false);
     expect(Arr.some(messages, (m) => Str.includes("build:ssr")(m))).toBe(false);

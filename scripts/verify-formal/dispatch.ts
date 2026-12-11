@@ -17,6 +17,7 @@ export type FormalDispatchPlan =
   | { readonly kind: "direct-uncached"; readonly formalArgs: ReadonlyArray<string> }
   | {
       readonly kind: "turbo";
+      readonly skipped?: ReadonlyArray<string> | undefined;
       readonly tasks: ReadonlyArray<string>;
       readonly turboPassThrough: ReadonlyArray<string>;
     };
@@ -42,46 +43,6 @@ const decodeRootTurboConfigRaw = Schema.decodeUnknownResult(
 
 export const parseRootPackageJson = (text: string) => decodeRootPackageJsonRaw(text);
 export const parseRootTurboConfig = (text: string) => decodeRootTurboConfigRaw(text);
-
-const TURBO_PASSTHROUGH_BOOLEAN_FLAGS = new Set([
-  "--continue",
-  "--force",
-  "--no-cache",
-  "--dry",
-  "--dry-run",
-  "--summarize",
-  "--remote-only",
-]);
-
-const TURBO_PASSTHROUGH_VALUE_FLAGS = new Set([
-  "--cache",
-  "--cache-dir",
-  "--concurrency",
-  "--filter",
-  "--log-order",
-  "--log-prefix",
-  "--output-logs",
-  "--verbosity",
-]);
-
-const TURBO_PASSTHROUGH_PREFIXES = [
-  "--continue=",
-  "--force=",
-  "--cache=",
-  "--cache-dir=",
-  "--dry=",
-  "--dry-run=",
-  "--concurrency=",
-  "--filter=",
-  "--log-order=",
-  "--log-prefix=",
-  "--output-logs=",
-  "--summarize=",
-  "--verbosity=",
-];
-
-const isTurboPassThroughPrefix = (arg: string): boolean =>
-  Arr.some(TURBO_PASSTHROUGH_PREFIXES, (prefix) => Str.startsWith(prefix)(arg));
 
 export const parseFormalCliArgs = (
   argv: ReadonlyArray<string>,
@@ -122,18 +83,10 @@ export const parseFormalCliArgs = (
       const id = Str.slice("--only=".length)(arg);
       if (id === "") return Result.fail("--only= requires a check id");
       only.push(id);
-      formalArgs.push(arg);
-    } else if (TURBO_PASSTHROUGH_BOOLEAN_FLAGS.has(arg) || isTurboPassThroughPrefix(arg)) {
-      turboPassThrough.push(arg);
-    } else if (TURBO_PASSTHROUGH_VALUE_FLAGS.has(arg)) {
-      const val = rawFormalArgs[i + 1];
-      if (val === undefined) {
-        return Result.fail(`${arg} requires a value`);
-      }
-      turboPassThrough.push(arg, val);
-      i += 1;
+      formalArgs.push("--only", id);
     } else {
-      return Result.fail(`unknown argument ${arg}`);
+      // Bun removes a leading separator. Let the installed Turbo parse its flags.
+      turboPassThrough.push(arg);
     }
   }
 
@@ -168,6 +121,7 @@ const buildCheckIdMap = (params: {
 };
 
 export const resolveFormalDispatch = (params: {
+  readonly skippedIds?: ReadonlySet<string>;
   readonly argv: ReadonlyArray<string>;
   readonly rootScripts: Readonly<Record<string, string>>;
   readonly rootTasks: Readonly<Record<string, { readonly dependsOn?: ReadonlyArray<string> }>>;
@@ -179,6 +133,9 @@ export const resolveFormalDispatch = (params: {
 
   const args = parsed.success;
   if (args.mode === "update-digests") {
+    if (args.turboPassThrough.length > 0) {
+      return { kind: "error", message: "--update-digests does not accept Turbo arguments" };
+    }
     return { kind: "direct-uncached", formalArgs: args.formalArgs };
   }
   if (args.mode === "check-digests") {
@@ -214,11 +171,13 @@ export const resolveFormalDispatch = (params: {
   const tasks: Array<string> = [];
   const seen = new Set<string>();
   const unknown: Array<string> = [];
+  const skipped = new Set<string>();
 
   for (const id of args.only) {
     const task = byId.get(id);
     if (task === undefined) {
-      unknown.push(id);
+      if (params.skippedIds?.has(id) === true) skipped.add(id);
+      else unknown.push(id);
     } else if (!seen.has(task)) {
       seen.add(task);
       tasks.push(task);
@@ -235,6 +194,7 @@ export const resolveFormalDispatch = (params: {
   return {
     kind: "turbo",
     tasks,
+    skipped: skipped.size > 0 ? [...skipped] : undefined,
     turboPassThrough: args.turboPassThrough,
   };
 };

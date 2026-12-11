@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -17,6 +18,8 @@ const TURBO_RUNNER_PATTERN = /^\s*bun\s+scripts\/turbo-run\.ts\b/;
 const BUN_SCRIPT_TARGET_PATTERN = /^\s*bun\s+(scripts\/[^\s]+\.ts)\b/;
 const BUN_RUN_SUBSCRIPT_PATTERN = /\bbun\s+run\s+(?:--[^\s]+\s+)*([a-zA-Z0-9:_-]+)/g;
 
+const SEGMENT = /\s*(?:&&|\|\||[;|&\n])\s*/;
+const LEAF = /^bun\s+run\s+([\w:-]+)(?:\s|$)/;
 const RUNNER_IMPORT = /from\s+["'](?:\.\.?\/)+turbo-run\/runner["']/;
 const RUNNER_CALL = /\brunTurbo\s*\(/;
 
@@ -63,6 +66,7 @@ export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageS
     readonly isRoot: boolean;
     readonly scripts: Readonly<Record<string, string>>;
     readonly rootTaskNames: ReadonlySet<string>;
+    readonly workspaceName?: string | undefined;
     readonly workspaceTaskNames?: ReadonlySet<string> | undefined;
   }) {
     const issues: Array<ScriptPolicyIssue> = [];
@@ -71,7 +75,9 @@ export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageS
     for (const name of EffectRecord.keys(params.scripts)) {
       const isWired = params.isRoot
         ? params.rootTaskNames.has(`//#${name}`)
-        : (params.workspaceTaskNames?.has(name) ?? false) || params.rootTaskNames.has(name);
+        : (params.workspaceTaskNames?.has(name) ?? false) ||
+          params.rootTaskNames.has(name) ||
+          params.rootTaskNames.has(`${params.workspaceName}#${name}`);
       if (isWired) {
         turboWiredNames.add(name);
       }
@@ -93,8 +99,21 @@ export const checkPackageScriptCachePolicy = Effect.fn("CacheGuard.checkPackageS
       if (turboWiredNames.has(name)) continue;
       if (helperSubScripts.has(name)) continue;
 
-      const turboBacked = yield* isTurboBackedCommand(params.packageDirAbs, command);
-      if (turboBacked) continue;
+      const turboBacked = yield* Effect.forEach(
+        Str.split(SEGMENT)(command),
+        (segment, index) => {
+          const target = LEAF.exec(segment)?.[1];
+          if (
+            index > 0 &&
+            target !== undefined &&
+            (turboWiredNames.has(target) || Str.endsWith(":uncached")(target))
+          )
+            return Effect.succeed(true);
+          return isTurboBackedCommand(params.packageDirAbs, segment);
+        },
+        { concurrency: 1 },
+      );
+      if (Arr.every(turboBacked, (value) => value)) continue;
 
       issues.push({
         scope: "script-cache-policy",
