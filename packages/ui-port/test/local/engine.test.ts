@@ -433,6 +433,30 @@ describe("reads and sync", () => {
     expect(Option.map(result, (list) => list.ids)).toEqual(Option.some(["c-1"]));
   });
 
+  test("session expiry on a shorter bootstrap page also wipes the workspace", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        for (let i = 0; i < 26; i++) Fake.serverPut(server, `c-${i}`, "Acme");
+        const session = LocalEngine.makeSession({
+          ...tab.engine,
+          remote: {
+            ...tab.engine.remote,
+            list: (workspaceId, collection, query, tag) =>
+              "limit" in query && query.limit === 25
+                ? Effect.fail(UiError.signedOut)
+                : tab.engine.remote.list(workspaceId, collection, query, tag),
+          },
+        });
+        yield* session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const checkpoint = yield* storage.readCheckpoint;
+        return [yield* Ref.get(tab.engine.paused), Option.isNone(checkpoint)];
+      }),
+    );
+    expect(result).toEqual([true, true]);
+  });
+
   test("a tick repairs the bootstrap after an interrupted list response and an unchanged feed", async () => {
     const result = await run(
       Effect.gen(function* () {

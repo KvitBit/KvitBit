@@ -116,7 +116,9 @@ const warmFirstPage = Effect.fn("LocalEngine.warmFirstPage")(
     for (const limit of [25, 50]) {
       if (ids.length <= limit) continue;
       const query = { limit };
-      const reply = yield* engine.remote.list(scope.workspaceId, collection, query, null);
+      const reply = yield* engine.remote
+        .list(scope.workspaceId, collection, query, null)
+        .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)));
       if (reply._tag !== "Fresh") continue;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
