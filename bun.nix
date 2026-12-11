@@ -362,9 +362,9 @@
     url = "https://registry.npmjs.org/@better-auth/api-key/-/api-key-1.7.27.tgz";
     hash = "sha512-8YNUI3c3armRmFwMmbuR9JREtfabN2VNl+NaBBmoHHSm+eiEd3OnUuIoxQtoxpjolvZWrxu4X6HOkHLbEtCFHw==";
   };
-  "@better-auth/cimd@1.7.27" = fetchurl {
-    url = "https://registry.npmjs.org/@better-auth/cimd/-/cimd-1.7.27.tgz";
-    hash = "sha512-rmz/P5njGsSbWX6N+9SjgcqxCE5FWrlqqy146NL4sqMgV/xcm0Xk/RanHWO+HoPIpTuCd3+hFk6tifqewM+1GA==";
+  "@better-auth/cimd@1.7.29" = fetchurl {
+    url = "https://registry.npmjs.org/@better-auth/cimd/-/cimd-1.7.29.tgz";
+    hash = "sha512-kQueKroaIksWq5mWmBVomLB18Lq/tzgVMqQgJZn84IaIN6L+BNiFfdt1qUZtcUsFnY0Fu3V0i8TQ0TtFF9gWig==";
   };
   "@better-auth/core@1.7.27" = fetchurl {
     url = "https://registry.npmjs.org/@better-auth/core/-/core-1.7.27.tgz";
