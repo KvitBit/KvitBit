@@ -598,9 +598,9 @@
     url = "https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.5.17.tgz";
     hash = "sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g==";
   };
-  "@electric-sql/pglite@0.6.0" = fetchurl {
-    url = "https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.6.0.tgz";
-    hash = "sha512-g3tAPFjRLEdN1g5FvawTl4ETo9LtmVwBRUJYnH6Erl6mhlKFRGB2mYhPABffIuXMYxki64mX0Al8U4UFUhuYDQ==";
+  "@electric-sql/pglite@0.6.1" = fetchurl {
+    url = "https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.6.1.tgz";
+    hash = "sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==";
   };
   "@emnapi/core@1.11.2" = fetchurl {
     url = "https://registry.npmjs.org/@emnapi/core/-/core-1.11.2.tgz";

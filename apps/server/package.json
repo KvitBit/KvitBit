@@ -25,7 +25,7 @@
     "@effect/platform-node": "4.2.0",
     "@effect/sql-pg": "4.2.0",
     "@effect/sql-pglite": "4.2.0",
-    "@electric-sql/pglite": "0.6.0",
+    "@electric-sql/pglite": "0.6.1",
     "@kvitbit/adapters": "workspace:*",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/core": "workspace:*",
