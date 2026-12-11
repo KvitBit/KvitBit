@@ -562,37 +562,37 @@
     url = "https://registry.npmjs.org/@effect/sql-pglite/-/sql-pglite-4.2.0.tgz";
     hash = "sha512-eiom/2vnlpUPazrCcjzPvJ5w8vyYegN2tQnQgHxddkK4IA/qd4S1dLiDIQrcSkrZrJ+n1i7kmQBP5oKXLZFFgg==";
   };
-  "@effect/tsgo-darwin-arm64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-darwin-arm64/-/tsgo-darwin-arm64-0.73.7.tgz";
-    hash = "sha512-LtQMNY+PO1NSDKW4849z+QyqT6iAAedYYAJtw4FCyUex7KST5uyiBcGBJspZMoPc8c7Nplyl1BQH6fnq9v4svw==";
+  "@effect/tsgo-darwin-arm64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-darwin-arm64/-/tsgo-darwin-arm64-0.74.4.tgz";
+    hash = "sha512-oQ4Y8v+LuJuEg0FcYqyIPgQpWRX4a/IwWn7Qzc6ZsHysGpbyu/X0q4RRAnSEee6Ayys+Vq5/YrW9xqzyJ/fZOg==";
   };
-  "@effect/tsgo-darwin-x64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-darwin-x64/-/tsgo-darwin-x64-0.73.7.tgz";
-    hash = "sha512-GrdmA62onxHm1/E9zB6uMbUEs2H4y30Pd/TaofT9XCXsDTjMRZ778NNJwqdMyHJN9wRVIg8PBl+mspAe1dY3JA==";
+  "@effect/tsgo-darwin-x64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-darwin-x64/-/tsgo-darwin-x64-0.74.4.tgz";
+    hash = "sha512-eiBrnrnNdhNgnbOvGUJVw2jF6eooMEXNQ82E9tmDnXXIBOrU8eOlaE6motKGj25OmjvWCKu2kE5Hs7P5FJym/Q==";
   };
-  "@effect/tsgo-linux-arm64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-linux-arm64/-/tsgo-linux-arm64-0.73.7.tgz";
-    hash = "sha512-vD/FIa/g3b6/cAk54xm92xVj2ay9mczb2W9CXgPDRTeS+gHxJr3D+b91NhbebefMIM114Y3v5Lt5yevOLQfU5A==";
+  "@effect/tsgo-linux-arm64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-linux-arm64/-/tsgo-linux-arm64-0.74.4.tgz";
+    hash = "sha512-RrYJ5zquWqjj9QTTPvFPVjcMbBJwmFfkyqbFmDHNHjpZVNUhZZyUeyLFu29nlszHHU6gr43i5P+0GIKPoHEHaA==";
   };
-  "@effect/tsgo-linux-arm@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-linux-arm/-/tsgo-linux-arm-0.73.7.tgz";
-    hash = "sha512-k2mH7CzmKJl4+y4lOns7pB+Rzqu9oHHBreADQRTCx+GAFHuBit+jPRgdfxX17QvKsLB62XK3PojMKNcBtBPXTg==";
+  "@effect/tsgo-linux-arm@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-linux-arm/-/tsgo-linux-arm-0.74.4.tgz";
+    hash = "sha512-U8t2ZhEbkoO1dlUqgzxcuD7g9sc1jvVwLAfo8Xzt1io+I7jR+2zaDRuMT0if2KJG1xTsRs0E2QbpY9Kzl1qE9w==";
   };
-  "@effect/tsgo-linux-x64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-linux-x64/-/tsgo-linux-x64-0.73.7.tgz";
-    hash = "sha512-tz7J/DuyvBFqdEy2o2TMJZ/MDL8K7HyHx9bvPWvipQAezp6gUOr/2emi0jCEFu4eQG9Wi1PoOTTL2u0cSfK7HA==";
+  "@effect/tsgo-linux-x64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-linux-x64/-/tsgo-linux-x64-0.74.4.tgz";
+    hash = "sha512-Gpl2Lnx6TSdcZXPkgFLQW7TQd66tzLf8AEBMS/H/uA6YIxSWFRFYpQnDAhhcxaTLkLY478T+ZBC+c5ULhXiHVw==";
   };
-  "@effect/tsgo-win32-arm64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-win32-arm64/-/tsgo-win32-arm64-0.73.7.tgz";
-    hash = "sha512-gJppVa5FLCtN6zkunCuN0vc45K+f/emb0Df4I6fQDEjbr1tWl0sGYQB2fnZSUHiAFTZhhlLdFxmtGRJM4RNxqg==";
+  "@effect/tsgo-win32-arm64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-win32-arm64/-/tsgo-win32-arm64-0.74.4.tgz";
+    hash = "sha512-Owm1ISwB5qx7qitzXcuMOuoOgUGsYfzTiuK+eS0Z3OCRmdW/YICKYdF7CDmh4RzA3kjYuaf1xK2gnepdOKWTzg==";
   };
-  "@effect/tsgo-win32-x64@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo-win32-x64/-/tsgo-win32-x64-0.73.7.tgz";
-    hash = "sha512-PLhmEx7oY4XJajVdaak20f9v4xDWXX5JVQ5+lgWqNZ8mMao2ITlwbQBv6Ds9kpb39A533cnqgaVkqVSFxoiVhA==";
+  "@effect/tsgo-win32-x64@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo-win32-x64/-/tsgo-win32-x64-0.74.4.tgz";
+    hash = "sha512-tvHVEwAV73h2w3DcRx6J3Lov40NZ5Vv1azeebU8jIVCa0mf/yO2w7PdSDr5Wv6biWsmZfkXiu7z5QKEY1mY6uA==";
   };
-  "@effect/tsgo@0.73.7" = fetchurl {
-    url = "https://registry.npmjs.org/@effect/tsgo/-/tsgo-0.73.7.tgz";
-    hash = "sha512-Ks+JDKKrQxhV370MX/AZyBwX+/zUScIHBZ0n4rbS2/bwTcpCPga+9H5yNKX+uOMMUwreH7GFnBka0iZKqkRbfw==";
+  "@effect/tsgo@0.74.4" = fetchurl {
+    url = "https://registry.npmjs.org/@effect/tsgo/-/tsgo-0.74.4.tgz";
+    hash = "sha512-9z1FnAE+opu3XRHOF0f79/4ajdUTdXGimOfKS18YJnEMfXngykp5tZpBkS3T4JcDIO8Jt0ouoZ4ZFlbuLrlqog==";
   };
   "@electric-sql/pglite@0.5.17" = fetchurl {
     url = "https://registry.npmjs.org/@electric-sql/pglite/-/pglite-0.5.17.tgz";
