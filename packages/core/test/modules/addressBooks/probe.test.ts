@@ -226,6 +226,27 @@ describe("probeBook", () => {
     expect(result.absent).toEqual(NotFound.make({ entity: "Contact", id: MISSING_CONTACT }));
   });
 
+  test("damage cannot report success when the affected contacts cannot be read", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const { fakes, layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          yield* probeBook(WORKSPACE_A, BOOK, 0, null);
+          const anchors = yield* AddressBookAnchors;
+          return yield* probeUntil(fakes, Date.parse("2026-12-09T09:00:00Z")).pipe(
+            Effect.provideService(AddressBookAnchors, {
+              ...anchors,
+              contactsOnBook: () => Effect.fail(StoreUnavailable.make({})),
+            }),
+            Effect.flip,
+          );
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    expect(exit.pipe(ok)).toEqual(StoreUnavailable.make({}));
+  });
+
   test("day 7 pauses the book's schedules once; reconnect resumes and the held occurrence issues once (J1)", async () => {
     const exit = await scenario(member("owner"))(
       Effect.gen(function* () {
