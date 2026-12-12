@@ -578,6 +578,22 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(after.model.entityForm.street).toBe("");
   });
 
+  test("shows both periods after returning to the initial Tax Regime on creation day", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "taxRegime" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const period = { regime: "non_vat_payer", effectiveFrom: IsoDate.make("2026-11-23") } as const;
+    const { model } = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotWorkspace({
+        seq: 1,
+        data: { ...sampleWorkspace, taxRegime: period.regime, taxRegimeHistory: [period, period] },
+      }),
+      ctx,
+    );
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html.match(/>2026-11-23</g)).toHaveLength(2);
+  });
+
   test("handles Tax Regime history and scheduled change confirmation", async () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "taxRegime" };
     const ctx = ctxFor({ route, locale: "en" });
