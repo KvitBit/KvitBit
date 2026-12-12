@@ -1,6 +1,6 @@
 import {
   type ExpenseId,
-  type ExpenseInput,
+  ExpenseInput,
   Invalid,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
@@ -120,7 +120,8 @@ function capturePayload(fields: CaptureFields): ExpenseInput {
   if (supplier !== "") payload["supplier"] = { manual: { name: supplier } };
   if (decimalInput.test(total)) payload["total"] = total;
   if (note !== "") payload["note"] = note;
-  return payload;
+  // Use the journal schema before the first send so replay serializes the same keys in order.
+  return ExpenseInput.make(payload);
 }
 
 interface WorkspaceLock {
