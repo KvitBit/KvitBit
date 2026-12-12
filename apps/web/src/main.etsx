@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { createPageviewTracker } from "./app/analytics";
-import { StartupConfig } from "./app/api";
+import { invalidateSessionCache, StartupConfig } from "./app/api";
 import { apiCommand, type RunApi } from "./app/commands";
 import type { Intent, PendingNavigation } from "./app/intent";
 import { persistLastWorkspace } from "./app/last-workspace";
@@ -117,11 +117,14 @@ interface UpdateReturn {
   readonly commands?: ReadonlyArray<ShellCommand>;
 }
 
-const loadSession = (seq: number) =>
+const loadSession = (seq: number, fresh = false) =>
   apiCommand(
     Message,
     "LoadSession",
-    Effect.map(fetchSession, (state) => Message.LoadedSession({ state, seq })),
+    Effect.map(
+      fresh ? Effect.andThen(invalidateSessionCache, fetchSession) : fetchSession,
+      (state) => Message.LoadedSession({ state, seq }),
+    ),
   );
 
 const contextOf = (model: Model): PageContext => ({
@@ -229,7 +232,7 @@ const reloadSession = (model: Model, pendingNav: PendingNavigation | null): Upda
   const sessionSeq = model.sessionSeq + 1;
   return {
     model: { ...model, pendingNav, sessionSeq, waitingForSession: pendingNav !== null },
-    commands: [loadSession(sessionSeq)],
+    commands: [loadSession(sessionSeq, model.sync.status.needsSession)],
   };
 };
 

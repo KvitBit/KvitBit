@@ -386,6 +386,15 @@ const executeAuthSite = Effect.fn("executeAuthSite")(function* (
 
 const sessionCaches = new WeakMap<LocalStoreShape, ReturnType<typeof executeAuthSite>>();
 
+export const invalidateSessionCache = Effect.map(LocalStore, (store) => {
+  sessionCaches.delete(store);
+});
+
+const changesSession = (init: AuthCall) =>
+  init.method === "POST" ||
+  Str.startsWith("/magic-link/verify?")(init.path) ||
+  Str.startsWith("/verify-email?")(init.path);
+
 const fetchCachedGetSession = Effect.fn("fetchCachedGetSession")(function* (
   store: LocalStoreShape,
   init: AuthCall,
@@ -406,7 +415,7 @@ export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: Aut
   if (method === "GET" && init.path === "/get-session") {
     return yield* fetchCachedGetSession(store, init);
   }
-  if (method === "POST") {
+  if (changesSession(init)) {
     // Detach reads begun both before and during the mutation, even if they finish later.
     sessionCaches.delete(store);
     return yield* executeAuthSite(store, init).pipe(
