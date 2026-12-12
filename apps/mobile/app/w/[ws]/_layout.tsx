@@ -5,7 +5,14 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
-import { Redirect, router, Tabs, useLocalSearchParams, useUnstableGlobalHref } from "expo-router";
+import {
+  Redirect,
+  router,
+  Tabs,
+  useLocalSearchParams,
+  usePathname,
+  useUnstableGlobalHref,
+} from "expo-router";
 import { FileText, House, Menu, Receipt } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
 import { Keyboard, View } from "react-native";
@@ -18,6 +25,7 @@ import {
   DOCK_ROUTE,
   dockGeometry,
   dockLabelKey,
+  isTopLevelDockRoute,
 } from "../../../src/features/shell/floating-tab-bar-model";
 import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
@@ -34,7 +42,7 @@ import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
 import { NO_TAB_BAR, TabBarClearance } from "../../../src/ui/tab-bar-clearance";
 import { lastWorkspace } from "../../../src/workspace/last-workspace";
-import { WorkspaceProvider } from "../../../src/workspace/workspace-provider";
+import { useWorkspace, WorkspaceProvider } from "../../../src/workspace/workspace-provider";
 
 const DOCK_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   dashboard: House,
@@ -82,11 +90,14 @@ const hideTabBar = () => null;
 
 export function WorkspaceTabs() {
   const theme = useTheme();
+  const { workspace } = useWorkspace();
+  const pathname = usePathname();
   const { isWide, isExpanded } = useWindowSizeClass();
   const keyboardVisible = useKeyboardVisible();
   const geometry = dockGeometry(useSafeAreaInsets());
   const tabs = useDockTabs();
-  const docked = !(isWide || keyboardVisible);
+  const docked =
+    !(isWide || keyboardVisible) && isTopLevelDockRoute({ pathname, ws: workspace.slug });
   return (
     <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />

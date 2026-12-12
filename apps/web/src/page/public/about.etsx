@@ -98,7 +98,11 @@ const paragraphs = ["who", "what", "how", "where"] as const;
 
 const view = (_model: typeof Model.Type, ctx: PageContext): Markup => (
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-7 pb-16">
-    <PageHeader title={local(ctx.locale, "title")} subtitle={local(ctx.locale, "subtitle")} />
+    <PageHeader
+      title={local(ctx.locale, "title")}
+      subtitle={local(ctx.locale, "subtitle")}
+      headingClass="text-2xl leading-8"
+    />
     <Card>
       <article class="flex flex-col gap-4">
         {Arr.map(paragraphs, (key) => (

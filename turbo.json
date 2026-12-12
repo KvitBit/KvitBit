@@ -139,6 +139,7 @@
         "formal/manifest.json",
         "scripts/turbo-cache-guard/**",
         "!scripts/turbo-cache-guard/*.tsbuildinfo",
+        "scripts/*.ts",
         "packages/*/package.json",
         "packages/*/turbo.json",
         "apps/*/package.json",
@@ -187,7 +188,8 @@
         "packages/core/src/**",
         "packages/domain/src/**"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:digests": {
@@ -242,7 +244,8 @@
         "formal/manifest.json",
         "formal/selftest/Counter*"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:lifecycle": {
@@ -253,7 +256,8 @@
         "formal/lifecycle/*.tla",
         "formal/lifecycle/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:outbox": {
@@ -264,7 +268,8 @@
         "formal/outbox/*.tla",
         "formal/outbox/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:outbox-alerts": {
@@ -275,7 +280,8 @@
         "formal/outbox/*.tla",
         "formal/outbox/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:outbox-alerts-quiet": {
@@ -286,7 +292,8 @@
         "formal/outbox/*.tla",
         "formal/outbox/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:numbering": {
@@ -297,7 +304,8 @@
         "formal/numbering/*.tla",
         "formal/numbering/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:idempotency": {
@@ -308,7 +316,8 @@
         "formal/idempotency/*.tla",
         "formal/idempotency/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-outbox": {
@@ -319,7 +328,8 @@
         "formal/local-outbox/LocalOutbox.tla",
         "formal/local-outbox/LocalOutbox*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-cache": {
@@ -330,7 +340,8 @@
         "formal/local-outbox/LocalCache.tla",
         "formal/local-outbox/LocalCache*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-session": {
@@ -341,7 +352,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-retention": {
@@ -352,7 +364,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-resume": {
@@ -363,7 +376,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:local-signins": {
@@ -374,7 +388,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:cli-auth-keyring": {
@@ -385,7 +400,8 @@
         "formal/cli-auth/CliKeyring*.tla",
         "formal/cli-auth/CliKeyring*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:tlc:cli-auth": {
@@ -396,7 +412,8 @@
         "formal/cli-auth/CliAuthSession*.tla",
         "formal/cli-auth/CliAuthSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:imports": {
@@ -471,7 +488,8 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:local-cache": {
@@ -486,7 +504,8 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:local-session": {
@@ -501,7 +520,8 @@
         "packages/ui-port/src/**",
         "packages/ui-port/test/local/support.ts"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:cli-auth-keyring": {
@@ -538,7 +558,8 @@
         "infra/alchemy/src/release/orchestrator.ts",
         "infra/alchemy/test/release.test.ts"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:release": {
@@ -551,7 +572,8 @@
         "infra/alchemy/src/release/orchestrator.ts",
         "infra/alchemy/test/release.test.ts"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:release": {
@@ -575,7 +597,8 @@
         "scripts/release/backend-relevant-diff.sh",
         "scripts/release/mobile-production-source.sh"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:mobile-ota-gate": {
@@ -587,7 +610,8 @@
         "scripts/release/backend-relevant-diff.sh",
         "scripts/release/mobile-production-source.sh"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:replay:mobile-ota-closure": {
@@ -661,7 +685,8 @@
         "formal/lifecycle/*.tla",
         "formal/lifecycle/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:outbox": {
@@ -672,7 +697,8 @@
         "formal/outbox/*.tla",
         "formal/outbox/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:numbering": {
@@ -683,7 +709,8 @@
         "formal/numbering/*.tla",
         "formal/numbering/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:idempotency": {
@@ -694,7 +721,8 @@
         "formal/idempotency/*.tla",
         "formal/idempotency/*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:local-outbox": {
@@ -705,7 +733,8 @@
         "formal/local-outbox/LocalOutbox.tla",
         "formal/local-outbox/LocalOutbox*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:local-cache": {
@@ -716,7 +745,8 @@
         "formal/local-outbox/LocalCache.tla",
         "formal/local-outbox/LocalCache*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:local-session": {
@@ -727,7 +757,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:local-retention": {
@@ -738,7 +769,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:local-resume": {
@@ -749,7 +781,8 @@
         "formal/local-outbox/LocalSession.tla",
         "formal/local-outbox/LocalSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:cli-auth-keyring": {
@@ -760,7 +793,8 @@
         "formal/cli-auth/CliKeyring*.tla",
         "formal/cli-auth/CliKeyring*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide:cli-auth": {
@@ -771,7 +805,8 @@
         "formal/cli-auth/CliAuthSession*.tla",
         "formal/cli-auth/CliAuthSession*.cfg"
       ],
-      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "passThroughEnv": ["JAVA_HOME"],
+      "env": ["FORMAL_JAVA", "TLA2TOOLS"],
       "outputs": []
     },
     "//#formal:wide": {
@@ -815,20 +850,64 @@
       "cache": false
     },
     "//#typecheck:scripts": {
+      "cache": false
+    },
+    "//#test:lint-rules": {
+      "inputs": ["lint/**", "biome.jsonc", "packages/db/biome.json"],
+      "outputs": []
+    },
+    "//#test:turbo-run": {
+      "inputs": ["scripts/turbo-run.ts", "scripts/turbo-run/**"],
+      "outputs": []
+    },
+    "//#test:verify-formal": {
       "inputs": [
-        "issue-pool.config.ts",
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "scripts/verify-formal.ts",
+        "scripts/verify-formal/**",
+        "scripts/turbo-run/**",
         "package.json",
-        "knip.ts",
-        "packages/effect-ui-jsx/package.json",
-        "packages/effect-ui-jsx/transform.d.mts",
-        "scripts/**",
-        "lint/**",
-        "formal/**",
-        "infra/alchemy/src/mail-forwarder/mime.ts",
-        "!**/*.tsbuildinfo",
-        "!formal/.cache/**"
+        "turbo.json"
       ],
-      "outputs": ["scripts/*.tsbuildinfo"]
+      "outputs": []
+    },
+    "//#format:check": {
+      "cache": false
+    },
+    "//#e2e:preview": {
+      "cache": false
+    },
+    "//#test:static-mounts": {
+      "cache": false
+    },
+    "//#check:changed": {
+      "cache": false
+    },
+    "//#check:ts-directives": {
+      "cache": false
+    },
+    "//#check:cycles": {
+      "cache": false
+    },
+    "//#knip:check": {
+      "cache": false
+    },
+    "//#knip:check:files": {
+      "cache": false
+    },
+    "//#knip:check:exports": {
+      "cache": false
+    },
+    "//#crapload": {
+      "cache": false
+    },
+    "//#crapload:changed": {
+      "cache": false
+    },
+    "//#crapload:crap": {
+      "cache": false
     },
     "//#test:static-checks": {
       "inputs": [

@@ -20,6 +20,7 @@ import {
   LineId,
   NotFound,
   RequestKey,
+  Unavailable,
 } from "@kvitbit/domain/contract";
 import type { CnbFixing } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
@@ -40,7 +41,8 @@ import {
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { ReportCompute } from "../../../src/modules/reports";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { FxFixings } from "../../../src/shared/fx";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
 import {
@@ -592,6 +594,146 @@ describe("payments seam", () => {
     ]);
   });
 
+  test("payment locking requires credit history and settlement must commit its update", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const store = yield* CoreStore;
+        const seam = yield* DocumentPayments;
+        const invoice = yield* issueInvoice();
+        yield* docs.correct(caller, invoice.id, {
+          reason: "return",
+          lines: [{ line: lineOf(invoice, 0), quantity: dec("1") }],
+        });
+        const before = yield* repo.get(WS, invoice.id);
+        const outage = StoreUnavailable.make({});
+        const lock = yield* store
+          .transaction(seam.lock(WS, invoice.id))
+          .pipe(
+            Effect.provideService(DocumentsRepo, { ...repo, getMany: () => Effect.fail(outage) }),
+            Effect.flip,
+          );
+        expect(lock).toEqual(outage);
+        for (const error of [outage, NotFound.make({ entity: "Document", id: invoice.id })]) {
+          const failed = yield* store
+            .transaction(
+              seam.settle(
+                caller,
+                WS,
+                invoice.id,
+                { payments: 1, amount: dec("100") },
+                { action: "payment.record" },
+              ),
+            )
+            .pipe(
+              Effect.provideService(DocumentsRepo, { ...repo, update: () => Effect.fail(error) }),
+              Effect.flip,
+            );
+          expect(failed).toEqual(error);
+        }
+        const after = yield* repo.get(WS, invoice.id);
+        expect(after).toEqual(before);
+      }),
+    );
+    ok(exit);
+  });
+
+  test("unreadable final invoices block both payment routing and removal checks", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const store = yield* CoreStore;
+        const seam = yield* DocumentPayments;
+        const p = yield* issueProforma();
+        const { ptd } = yield* pay(p.id, "1000");
+        const final = yield* docs.issueFinalInvoice(caller, p.id);
+        for (const error of [
+          StoreUnavailable.make({}),
+          NotFound.make({ entity: "Document", id: final.id }),
+        ]) {
+          const failFinal = Effect.provideService(DocumentsRepo, {
+            ...repo,
+            lock: (ws, id) => (id === final.id ? Effect.fail(error) : repo.lock(ws, id)),
+            get: (ws, id) => (id === final.id ? Effect.fail(error) : repo.get(ws, id)),
+          });
+          const lock = yield* store.transaction(seam.lock(WS, p.id)).pipe(failFinal, Effect.flip);
+          const removal = yield* store
+            .transaction(seam.removalBlocked(WS, p.id, present(ptd).id))
+            .pipe(failFinal, Effect.flip);
+          expect(lock).toEqual(error);
+          expect(removal).toEqual(error);
+        }
+      }),
+    );
+    ok(exit);
+  });
+
+  test("failed advance tax document creation rolls back payment until a successful retry", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma({ currency: EUR });
+        const before = yield* repo.get(WS, p.id);
+        const outage = StoreUnavailable.make({});
+        const unavailable = yield* pay(p.id, "100").pipe(
+          Effect.provideService(FxFixings, { fixing: () => Effect.fail(outage) }),
+          Effect.flip,
+        );
+        expect(unavailable).toEqual(outage);
+        const missing = NotFound.make({ entity: "NumberingSeries", id: "payment_tax_document" });
+        const numbering = yield* NumberingSeries;
+        const absent = yield* pay(p.id, "100").pipe(
+          Effect.provideService(NumberingSeries, {
+            ...numbering,
+            resolve: () => Effect.fail(missing),
+          }),
+          Effect.flip,
+        );
+        expect(absent).toEqual(missing);
+        const after = yield* repo.get(WS, p.id);
+        expect(after).toEqual(before);
+        const retry = yield* pay(p.id, "100");
+        expect(retry.ptd?.number).toBe("DD-2026-0001");
+      }),
+      { fixings: [fixing("2026-11-23", "25")] },
+    );
+    ok(exit);
+  });
+
+  test("advance reporting preserves missing CZK VAT separately for each tax rate", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma({ currency: EUR });
+        yield* pay(p.id, "1000");
+        const invoice = yield* docs.issueFinalInvoice(caller, p.id);
+        const row = yield* repo.get(WS, invoice.id);
+        const partial = EffectArray.map(row.totals.buckets, (b) =>
+          b.treatment === "standard" ? { ...b, vatCzk: null } : b,
+        );
+        const figures = reportFigures(
+          { ...row, totals: { ...row.totals, buckets: partial } },
+          () => true,
+        );
+        return EffectArray.map(figures.advanceDeductions, (b) => [
+          b.treatment,
+          b.vatCzk === null ? null : str(b.vatCzk),
+        ]);
+      }),
+      { fixings: [fixing("2026-11-23", "25")] },
+    );
+    expect(exit.pipe(ok)).toEqual([
+      ["standard", null],
+      ["reduced", "503.25"],
+    ]);
+  });
+
   test("lock takes the Proforma first and settles on its Final Invoice once it has one", async () => {
     const [locks, viaProforma, viaInvoice] = ok(
       await run(
@@ -781,6 +923,26 @@ describe("issueFinalInvoice (D8)", () => {
     );
     figures.totals.gross.amount.pipe(str, expect).toBe("2980");
     expect(figures.advanceDeductions).toEqual(ptd.totals.buckets);
+  });
+
+  test("preview and issue require a fixing for the Final Invoice tax point", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const p = yield* issueProforma({ currency: EUR });
+        yield* pay(p.id, "100");
+        const patch = { taxableSupplyOn: IsoDate.make("2026-11-22") };
+        return [
+          yield* Effect.flip(docs.previewFinalInvoice(owner, p.id, { patch })),
+          yield* Effect.flip(docs.issueFinalInvoice(owner, p.id, { patch })),
+        ];
+      }),
+      { fixings: [fixing("2026-11-23", "25.000")] },
+    );
+    for (const error of ok(exit)) {
+      expect(error).toEqual(Unavailable.make({ dependency: "exchange_rates" }));
+    }
   });
 
   test("a patch changes terms and lines but keeps the deductions; currency changes are refused", async () => {
@@ -1371,6 +1533,53 @@ describe("diff council follow-ups", () => {
     expect(removal).toBe("tax_document_open");
   });
 
+  test("a fully credited payment tax document leaves only the cash deduction", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const p = yield* issueProforma();
+        const ptd = present((yield* pay(p.id, "1000")).ptd);
+        yield* docs.correct(caller, ptd.id, { reason: "reverse advance tax", lines: "full" });
+        return yield* docs.issueFinalInvoice(caller, p.id);
+      }),
+    );
+    const invoice = ok(exit);
+    const deductions = EffectArray.filter(lines(invoice), (line) => line.deducts !== null);
+    expect(EffectArray.map(deductions, (line) => [line.treatment, str(line.unitPrice)])).toEqual([
+      ["outside_scope", "1000"],
+    ]);
+  });
+
+  test("a missing or unreadable payment tax document blocks the final invoice until retry", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma();
+        const ptd = present((yield* pay(p.id, "1000")).ptd);
+        const missing = NotFound.make({ entity: "Document", id: ptd.id });
+        for (const error of [missing, StoreUnavailable.make({})]) {
+          const failed = yield* docs.issueFinalInvoice(caller, p.id).pipe(
+            Effect.provideService(DocumentsRepo, {
+              ...repo,
+              lock: (ws, id) => (id === ptd.id ? Effect.fail(error) : repo.lock(ws, id)),
+            }),
+            Effect.flip,
+          );
+          expect(failed).toEqual(
+            error._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" }),
+          );
+        }
+        const invoice = yield* docs.issueFinalInvoice(caller, p.id);
+        return { invoice, ptd };
+      }),
+    );
+    const { invoice, ptd } = ok(exit);
+    expect(EffectArray.map(lines(invoice), (line) => line.deducts)).toContain(ptd.id);
+  });
+
   test("a PTD a live Final Invoice deducts cannot be corrected or cancelled; no PTD after the Final Invoice", async () => {
     const results = ok(
       await run(
@@ -1798,6 +2007,24 @@ describe("authorization and scoping", () => {
 });
 
 describe("delivery read seam", () => {
+  test("load propagates a document store outage", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const reads = yield* DocumentDeliveryReads;
+        const repo = yield* DocumentsRepo;
+        const invoice = yield* issueInvoice();
+        return yield* reads.load(WS, invoice.id).pipe(
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            get: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+      }),
+    );
+    expect(exit.pipe(ok)).toEqual(StoreUnavailable.make({}));
+  });
+
   test("load returns the record, view, reminder choice, due date and contact; render passes through", async () => {
     const [loaded, bytes, missing] = ok(
       await run(

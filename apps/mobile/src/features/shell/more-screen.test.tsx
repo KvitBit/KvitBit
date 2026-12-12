@@ -16,6 +16,7 @@ import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
+import type { DockNavigator } from "./floating-tab-bar";
 import {
   filterWorkspaces,
   hiddenTabItems,
@@ -28,8 +29,10 @@ const TEXT_ARROW = /[▲▼]/u;
 
 const navigated: Href[] = [];
 const pushed: Href[] = [];
+let currentPathname = "/w/acme";
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
+  usePathname: () => currentPathname,
   router: {
     back: () => undefined,
     canGoBack: () => false,
@@ -130,7 +133,7 @@ describe("MoreScreen", () => {
     expect(text).toContain("Templates");
     expect(text).toContain("Price list");
     expect(text).toContain("Reports");
-    expect(text).toContain("Business details");
+    expect(text).toContain("Issuing entity");
     expect(text).toContain("Tax regime");
     expect(text).toContain("Bank accounts");
     expect(text).toContain("Branding");
@@ -185,6 +188,40 @@ describe("MoreScreen", () => {
     brandingRow?.props.onPress?.();
     expect(navigated).toContain("/w/acme/templates");
     expect(navigated).toContain("/w/acme/settings/branding");
+  });
+
+  test("renders the floating dock only on top-level tab routes", () => {
+    const active = ws();
+    const tabBarOutput = (pathname: string) => {
+      currentPathname = pathname;
+      const tree = renderMore(active, [active], <WorkspaceTabs />);
+      const tabsNode = findAll<{ tabBar?: (props: DockNavigator) => ReactElement | null }>(
+        tree,
+        "Tabs",
+      )[0];
+      return tabsNode?.props.tabBar?.({
+        state: { index: 0, routes: [{ key: "index-key", name: "index" }] },
+        emitter: { emit: () => ({ defaultPrevented: false }) },
+        navigateToTab: () => undefined,
+      });
+    };
+    for (const topLevel of ["/w/acme", "/w/acme/documents", "/w/acme/expenses", "/w/acme/more"]) {
+      expect(tabBarOutput(topLevel)).not.toBeNull();
+    }
+    for (const deep of [
+      "/w/acme/documents/new/invoice",
+      "/w/acme/documents/doc-1",
+      "/w/acme/documents/doc-1/edit",
+      "/w/acme/expenses/capture",
+      "/w/acme/contacts/new",
+      "/w/acme/templates/tpl-1",
+      "/w/acme/settings/branding",
+      "/w/acme/settings/team",
+      "/w/acme/settings/notifications",
+    ]) {
+      expect(tabBarOutput(deep)).toBeNull();
+    }
+    currentPathname = "/w/acme";
   });
 
   test("secondary workspace routes stay navigable without tab bar buttons", () => {

@@ -87,7 +87,7 @@ jobs:
             ${{ runner.os }}-bun-
       - run: bun install --frozen-lockfile
       - run: bun run test:docs-parity
-      - run: bun run formal:digests
+      - run: bun run verify:formal --check-digests
 
   check:
     needs: [changes, dependency-policy]
@@ -179,7 +179,7 @@ jobs:
             ${{ runner.os }}-turbo-
       - run: bun install --frozen-lockfile
       - name: Formal checks and covered-file digests
-        run: bun run verify:formal:cached -- --concurrency=2 --continue
+        run: bun run verify:formal -- --concurrency=2 --continue
 
   coverage:
     needs: [changes, dependency-policy, check]

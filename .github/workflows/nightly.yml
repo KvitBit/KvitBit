@@ -52,7 +52,7 @@ jobs:
             ${{ runner.os }}-turbo-nightly-
             ${{ runner.os }}-turbo-
       - run: bun install --frozen-lockfile
-      - run: bun run verify:formal:wide:cached -- --continue
+      - run: bun run verify:formal --wide -- --continue
       # Property/exhaustive tests gate their wider bounds on KVITBIT_FORMAL_WIDE=1 (ADR-0005).
       - run: bun run test
         env:

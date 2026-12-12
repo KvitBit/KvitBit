@@ -25,7 +25,7 @@ export function NotificationBellView(props: {
       <Icon icon={Bell} />
       {badge !== undefined && (
         <View className="absolute top-1 right-0 min-w-5 items-center rounded-full bg-error px-1">
-          <Text variant="labelSmall" color="onError">
+          <Text variant="labelMedium" color="onError">
             {badge}
           </Text>
         </View>

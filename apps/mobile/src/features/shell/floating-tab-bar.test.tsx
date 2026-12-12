@@ -21,6 +21,7 @@ import {
   DOCK_HEIGHT,
   dockGeometry,
   dockLabelKey,
+  isTopLevelDockRoute,
 } from "./floating-tab-bar-model";
 
 const pushed: Href[] = [];
@@ -95,6 +96,47 @@ describe("floating-tab-bar-model", () => {
     expect(activeDockRoute({ focused: "documents", dockRoutes })).toBe("documents");
     expect(activeDockRoute({ focused: "contacts", dockRoutes })).toBe("more");
     expect(activeDockRoute({ focused: "settings", dockRoutes })).toBe("more");
+  });
+
+  test("shows the dock only on top-level tab routes and hides it on deep routes", () => {
+    for (const path of [
+      "/w/acme",
+      "/w/acme/",
+      "/w/acme/documents",
+      "/w/acme/documents/",
+      "/w/acme/expenses",
+      "/w/acme/more",
+      "/app/w/acme",
+      "/app/w/acme/documents",
+      "/app/w/acme/more/",
+    ]) {
+      expect(isTopLevelDockRoute({ pathname: path, ws: "acme" })).toBe(true);
+    }
+    for (const path of [
+      "/w/acme/documents/new/invoice",
+      "/w/acme/documents/doc-1",
+      "/w/acme/documents/doc-1/edit",
+      "/w/acme/expenses/capture",
+      "/w/acme/expenses/exp-1",
+      "/w/acme/contacts",
+      "/w/acme/contacts/new",
+      "/w/acme/templates",
+      "/w/acme/templates/tpl-1",
+      "/w/acme/price-list",
+      "/w/acme/reports/cashflow",
+      "/w/acme/settings",
+      "/w/acme/settings/branding",
+      "/w/acme/settings/document-defaults",
+      "/w/acme/settings/team",
+      "/w/acme/settings/notifications",
+      "/w/acme/account",
+      "/w/acme/account/profile",
+      "/notifications",
+      "/app/notifications",
+      "/w/other/documents",
+    ]) {
+      expect(isTopLevelDockRoute({ pathname: path, ws: "acme" })).toBe(false);
+    }
   });
 
   test("offers every Create action to writers, each on an existing route", () => {

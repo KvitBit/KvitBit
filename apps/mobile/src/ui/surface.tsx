@@ -250,7 +250,7 @@ export function Badge(props: { readonly label: string; readonly tone?: BadgeTone
   const tone = props.tone ?? "neutral";
   return (
     <View className={badgeVariants({ tone })}>
-      <Text variant="labelSmall" className={badgeTextVariants({ tone })}>
+      <Text variant="labelMedium" className={badgeTextVariants({ tone })}>
         {props.label}
       </Text>
     </View>

@@ -18,7 +18,7 @@ import {
   WorkspacesRepo,
   WorkspacesRepoMemory,
 } from "../../src/modules/workspaces";
-import { CoreStore } from "../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
 import { member, WORKSPACE_A, WORKSPACE_B } from "../helpers";
 import {
   as,
@@ -214,6 +214,49 @@ describe("BankAccountReferencesLive", () => {
     expect(result.t3.input.bankAccount).toBeUndefined();
     expect(result.view.issuer).toMatchObject({ bankAccount: { id: NEW_ACCOUNT } });
   });
+
+  for (const failure of ["draft", "template"] as const) {
+    test(`a failed ${failure} write aborts reassignment and preserves both kinds of reference`, async () => {
+      const outage = StoreUnavailable.make({});
+      const result = ok(
+        await scenario(
+          Effect.gen(function* () {
+            const f = yield* fixture;
+            const store = yield* CoreStore;
+            const documents = yield* DocumentsRepo;
+            const recurring = yield* RecurringRepo;
+            const fail = () => Effect.fail(outage);
+            const refs = yield* BankAccountReferences.pipe(
+              Effect.provide(Layer.fresh(BankAccountReferencesLive)),
+              Effect.provideService(
+                DocumentsRepo,
+                failure === "draft" ? { ...documents, update: fail } : documents,
+              ),
+              Effect.provideService(
+                RecurringRepo,
+                failure === "template" ? { ...recurring, updateTemplate: fail } : recurring,
+              ),
+            );
+            const error = yield* refs
+              .reassign(WORKSPACE_A, CZK_ACCOUNT, NEW_ACCOUNT)
+              .pipe(store.transaction, Effect.flip);
+            return {
+              error,
+              chosen: yield* record(f.chosen.id),
+              defaulted: yield* record(f.defaulted.id),
+              templateRow: yield* recurring.getTemplate(WORKSPACE_A, template("1").id),
+            };
+          }).pipe(Effect.provide(layer)),
+          OPTIONS,
+        ),
+      );
+      expect(result.error).toEqual(outage);
+      expect(result.chosen.given.bankAccount).toBe(CZK_ACCOUNT);
+      expect(result.chosen.issuer.bankAccount?.id).toBe(CZK_ACCOUNT);
+      expect(result.defaulted.issuer.bankAccount?.id).toBe(CZK_ACCOUNT);
+      expect(result.templateRow.input.bankAccount).toBe(CZK_ACCOUNT);
+    });
+  }
 
   test("a failed transaction rolls the reassignment back", async () => {
     const result = ok(

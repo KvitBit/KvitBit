@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { WebhookId } from "@kvitbit/domain/contract";
+import { AlertEventId, WebhookId } from "@kvitbit/domain/contract";
 import {
   type OutboundWebhook,
   WebhookNotAccepted,
@@ -21,8 +21,10 @@ import {
   WebhooksRepo,
   WebhooksRepoMemory,
 } from "../../../src/modules/notifications";
-import { deliverWebhook, webhookTargets } from "../../../src/modules/notifications/webhook-steps";
+import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import { isHttpsUrl } from "../../../src/modules/notifications/webhooks-live";
+import { webhookJob } from "../../../src/runtime";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { type Env, failure, history, scenario, seed } from "../workspaces/harness";
 
 type Failure = "rejected" | "not_accepted" | "network";
@@ -191,6 +193,28 @@ describe("Webhooks", () => {
       }),
     ));
 
+  test("target lookup distinguishes missing events and store outages from empty subscriptions", () =>
+    run()(
+      Effect.gen(function* () {
+        const { workspaceId } = yield* seed();
+        const missing = AlertEventId.make("01960000-0000-7000-8000-000000000003");
+        expect((yield* failure(webhookJob.targets(workspaceId, missing)))._tag).toBe("NotFound");
+        const event = yield* firstEvent;
+        const repo = yield* NotificationsRepo;
+        const outage = StoreUnavailable.make({});
+        const lookup = webhookJob.targets(workspaceId, event.id).pipe(
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            lockEvent: () => Effect.fail(outage),
+          }),
+        );
+        const error = yield* failure(lookup);
+        expect(error).toEqual(outage);
+        const messages = yield* sent;
+        expect(messages).toEqual([]);
+      }),
+    ));
+
   test("dispatch: matching enabled webhooks, signed body, retry vs rejected", () =>
     run()(
       Effect.gen(function* () {
@@ -201,9 +225,9 @@ describe("Webhooks", () => {
         yield* hooks.create(s.owner, { ...input, topics: ["workspace.api_key_created"] });
         const off = yield* hooks.create(s.owner, input);
         yield* hooks.update(s.owner, off.webhook.id, { enabled: false });
-        const targets = yield* webhookTargets(event.workspaceId, event.id);
+        const targets = yield* webhookJob.targets(event.workspaceId, event.id);
         expect(targets).toEqual([a.webhook.id]);
-        const r1 = yield* deliverWebhook(event.workspaceId, event.id, a.webhook.id);
+        const r1 = yield* webhookJob.deliver(event.workspaceId, event.id, a.webhook.id);
         expect(r1).toBe("delivered");
         const [message] = yield* sent;
         expect(message?.eventId).toBe(event.id);
@@ -213,15 +237,15 @@ describe("Webhooks", () => {
           topic: "member.joined",
         });
         yield* failNext("network");
-        const retry = yield* failure(deliverWebhook(event.workspaceId, event.id, a.webhook.id));
+        const retry = yield* failure(webhookJob.deliver(event.workspaceId, event.id, a.webhook.id));
         expect(retry).toMatchObject({ _tag: "WebhookRetry", error: "network_error" });
         yield* failNext("rejected");
-        const r2 = yield* deliverWebhook(event.workspaceId, event.id, a.webhook.id);
+        const r2 = yield* webhookJob.deliver(event.workspaceId, event.id, a.webhook.id);
         expect(r2).toBe("rejected");
         const [row] = yield* hooks.list(s.owner);
         expect(row?.lastError).toBe("rejected: private address");
         expect(row?.lastDeliveredAt).not.toBeNull();
-        const r3 = yield* deliverWebhook(event.workspaceId, event.id, off.webhook.id);
+        const r3 = yield* webhookJob.deliver(event.workspaceId, event.id, off.webhook.id);
         expect(r3).toBe("skipped");
       }),
     ));
@@ -248,9 +272,9 @@ describe("Webhooks", () => {
         const hooks = yield* H;
         const event = yield* firstEvent;
         const { webhook } = yield* hooks.create(s.owner, input);
-        const r4 = yield* webhookTargets(event.workspaceId, event.id);
+        const r4 = yield* webhookJob.targets(event.workspaceId, event.id);
         expect(r4).toEqual([]);
-        const r5 = yield* deliverWebhook(event.workspaceId, event.id, webhook.id);
+        const r5 = yield* webhookJob.deliver(event.workspaceId, event.id, webhook.id);
         expect(r5).toBe("skipped");
         const tested = yield* hooks.test(s.owner, webhook.id);
         expect(tested).toEqual({ delivered: false, status: null, error: "disabled" });
