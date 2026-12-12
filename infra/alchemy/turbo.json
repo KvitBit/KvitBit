@@ -75,7 +75,7 @@
         "test/state-encryption.test.ts",
         "test/server-revision-restore.test.ts",
         "test/release*.test.ts",
-        "$TURBO_ROOT$/patches/@alchemy.run%2Fcloudflare@2.0.0-beta.87.patch",
+        "$TURBO_ROOT$/patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch",
         "$TURBO_ROOT$/formal/release/**"
       ],
       "env": ["TZ"],

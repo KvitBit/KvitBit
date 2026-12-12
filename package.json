@@ -109,7 +109,7 @@
     "@babel/parser": "8.1.5",
     "@babel/types": "8.1.3",
     "@biomejs/biome": "2.6.9",
-    "@distilled.cloud/neon": "1.0.0-rc.20",
+    "@distilled.cloud/neon": "1.0.0-rc.23",
     "@effect/language-service": "0.87.5",
     "@effect/openapi-generator": "4.2.0",
     "@effect/platform-bun": "4.2.0",
@@ -138,8 +138,8 @@
   "packageManager": "bun@1.4.2",
   "patchedDependencies": {
     "crapload@github:totalolage/crapload#82ac62f": "patches/crapload@github%3Atotalolage%2Fcrapload#82ac62f.patch",
-    "alchemy@2.0.0-beta.87": "patches/alchemy@2.0.0-beta.87.patch",
-    "@alchemy.run/gcp@2.0.0-beta.87": "patches/@alchemy.run%2Fgcp@2.0.0-beta.87.patch",
-    "@alchemy.run/cloudflare@2.0.0-beta.87": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.87.patch"
+    "alchemy@2.0.0-beta.88": "patches/alchemy@2.0.0-beta.88.patch",
+    "@alchemy.run/gcp@2.0.0-beta.88": "patches/@alchemy.run%2Fgcp@2.0.0-beta.88.patch",
+    "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.88.patch"
   }
 }

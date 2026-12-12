@@ -1,0 +1,127 @@
+diff --git a/lib/State/BucketState.js b/lib/State/BucketState.js
+index 868ae505dc7484acf3cc42e71d7bf6f0b41fbd94..71ea3a26073731c4d99a50a26332d8f63bc3e7ad 100644
+--- a/lib/State/BucketState.js
++++ b/lib/State/BucketState.js
+@@ -119,14 +119,15 @@ export const makeBucketState = (options) => Effect.gen(function* () {
+      * while encrypting, or sealed while turning encryption off) is written
+      * again, on condition nobody wrote it since.
+      */
+-    const readJson = (scope, key) => use((o) => Effect.gen(function* () {
++    const readJson = (scope, key, rewrite) => use((o) => Effect.gen(function* () {
+         const object = yield* o.read(key);
+         if (object === undefined)
+             return undefined;
+         const value = yield* codec.decode(scope, object.text, `state object '${key}'`);
+-        if (codec.stale(object.text)) {
++        const replacement = rewrite === undefined ? undefined : yield* rewrite(value);
++        if (replacement !== undefined || codec.stale(object.text)) {
+             yield* stampFormat;
+-            const rewritten = yield* codec.encode(scope, value, 2);
++            const rewritten = yield* codec.encode(scope, replacement === undefined ? value : replacement, 2);
+             yield* o.write(key, rewritten, { ifVersion: object.version });
+         }
+         return value;
+@@ -264,7 +265,7 @@ export const makeBucketState = (options) => Effect.gen(function* () {
+         getVersion: () => Effect.succeed(STATE_STORE_VERSION),
+         listStacks: () => verifyHeldLeases.pipe(Effect.andThen(listChildren(prefix))),
+         listStages: (stack) => verifyHeldLeases.pipe(Effect.andThen(listChildren(`${prefix}${stack}/`))),
+-        get: (request) => guarded(request, readJson(request, resourceKey(request))),
++        get: (request) => guarded(request, readJson(request, resourceKey(request), request.rewrite)),
+         getReplacedResources: Effect.fn(function* (request) {
+             return (yield* Effect.forEach(yield* state.list(request), (fqn) => state.get({
+                 stack: request.stack,
+@@ -286,7 +287,7 @@ export const makeBucketState = (options) => Effect.gen(function* () {
+             // `/stack_output/` and slip past the filter.
+             .filter((file) => file !== OUTPUT_FILE && file !== LEASE_FILE && file.endsWith(".json"))
+             .map((file) => decodeFqn(file.replace(/\.json$/, "")))))),
+-        getOutput: (request) => guarded(request, readJson(request, outputKey(request))),
++        getOutput: (request) => guarded(request, readJson(request, outputKey(request), request.rewrite)),
+         setOutput: (request) => guarded(request, writeJson(request, outputKey(request), request.value).pipe(Effect.as(request.value))),
+     };
+     return state;
+diff --git a/lib/State/State.d.ts b/lib/State/State.d.ts
+index 6a965853aa7dcde23268ec539d6142528709c539..2356a4c776b5515922e77d09575d47959c6fa360 100644
+--- a/lib/State/State.d.ts
++++ b/lib/State/State.d.ts
+@@ -77,6 +77,8 @@ export interface StateService {
+         stack: string;
+         stage: string;
+         fqn: string;
++      /** Rewrite the decoded value only if its bucket generation still matches. */
++      rewrite?: (value: PersistedState) => Effect.Effect<unknown, StateStoreError>;
+     }): Effect.Effect<PersistedState | undefined, StateStoreError, never>;
+     /**
+      * List top-level resources that are still in replacement cleanup.
+@@ -131,6 +133,8 @@ export interface StateService {
+     getOutput(request: {
+         stack: string;
+         stage: string;
++      /** Rewrite the decoded value only if its bucket generation still matches. */
++      rewrite?: (value: unknown) => Effect.Effect<unknown, StateStoreError>;
+     }): Effect.Effect<unknown, StateStoreError, never>;
+     /**
+      * Persist the resolved stack output for `(stack, stage)`.
+diff --git a/src/State/BucketState.ts b/src/State/BucketState.ts
+index 4deb30c05b9f419e1b733dedceba4d8f8120756a..c2d7696fbd4c8611bfcd2bf84a2033b8dcdc5d7b 100644
+--- a/src/State/BucketState.ts
++++ b/src/State/BucketState.ts
+@@ -242,15 +242,16 @@ export const makeBucketState = (options: BucketStateOptions) =>
+      * while encrypting, or sealed while turning encryption off) is written
+      * again, on condition nobody wrote it since.
+      */
+-    const readJson = <T>(scope: SealingScope, key: string) =>
++    const readJson = <T>(scope: SealingScope, key: string, rewrite?: (value: T) => Effect.Effect<unknown, StateStoreError>) =>
+       use((o) =>
+         Effect.gen(function* () {
+           const object = yield* o.read(key);
+           if (object === undefined) return undefined;
+           const value = yield* codec.decode<T>(scope, object.text, `state object '${key}'`);
+-          if (codec.stale(object.text)) {
++          const replacement = rewrite === undefined ? undefined : yield* rewrite(value);
++          if (replacement !== undefined || codec.stale(object.text)) {
+             yield* stampFormat;
+-            const rewritten = yield* codec.encode(scope, value, 2);
++            const rewritten = yield* codec.encode(scope, replacement === undefined ? value : replacement, 2);
+             yield* o.write(key, rewritten, { ifVersion: object.version });
+           }
+           return value;
+@@ -482,7 +483,7 @@ export const makeBucketState = (options: BucketStateOptions) =>
+       listStacks: () => verifyHeldLeases.pipe(Effect.andThen(listChildren(prefix))),
+       listStages: (stack: string) =>
+         verifyHeldLeases.pipe(Effect.andThen(listChildren(`${prefix}${stack}/`))),
+-      get: (request) => guarded(request, readJson<PersistedState>(request, resourceKey(request))),
++      get: (request) => guarded(request, readJson<PersistedState>(request, resourceKey(request), request.rewrite)),
+       getReplacedResources: Effect.fn(function* (request) {
+         return (yield* Effect.forEach(yield* state.list(request), (fqn) =>
+           state.get({
+@@ -539,7 +540,7 @@ export const makeBucketState = (options: BucketStateOptions) =>
+             ),
+           ),
+         ),
+-      getOutput: (request) => guarded(request, readJson(request, outputKey(request))),
++      getOutput: (request) => guarded(request, readJson(request, outputKey(request), request.rewrite)),
+       setOutput: (request) =>
+         guarded(
+           request,
+diff --git a/src/State/State.ts b/src/State/State.ts
+index 1d62224c4deae97aede892feddb2355d4847c8ec..77a0738734a5e1312c62239a70eb0dea2233d046 100644
+--- a/src/State/State.ts
++++ b/src/State/State.ts
+@@ -86,6 +86,8 @@ export interface StateService {
+     stack: string;
+     stage: string;
+     fqn: string;
++    /** Rewrite the decoded value only if its bucket generation still matches. */
++    rewrite?: (value: PersistedState) => Effect.Effect<unknown, StateStoreError>;
+   }): Effect.Effect<PersistedState | undefined, StateStoreError, never>;
+   /**
+    * List top-level resources that are still in replacement cleanup.
+@@ -140,6 +142,8 @@ export interface StateService {
+   getOutput(request: {
+     stack: string;
+     stage: string;
++    /** Rewrite the decoded value only if its bucket generation still matches. */
++    rewrite?: (value: unknown) => Effect.Effect<unknown, StateStoreError>;
+   }): Effect.Effect<unknown, StateStoreError, never>;
+   /**
+    * Persist the resolved stack output for `(stack, stage)`.
