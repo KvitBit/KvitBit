@@ -24,6 +24,9 @@ A path in several rows needs every listed skill. `formal/manifest.json` is the e
 
 ## Checks
 
+- Route check scripts through `bun scripts/turbo-run.ts <tasks>` or register them as Turbo leaves. Use `:uncached` for direct opt-outs and `cache: false` for mutating tasks. The cache guard checks root and workspace scripts.
+- Local runs share Turbo artifacts under the user cache directory. On hosts with Bash and flock, matching task hashes also share concurrent runs. Set `KVITBIT_TURBO_SINGLEFLIGHT=0` to disable locking. CI keeps its configured Turbo cache.
+- `bun run verify:formal` dispatches through Turbo. Use `--wide`, repeated `--only <id>`, or `--check-digests` to select tasks. Digest updates always run directly. Use `bun run verify:formal:uncached` for raw execution.
 - `bun run verify:formal` runs TLC models with their mutants, replay harnesses and the digest check. Property and exhaustive checks run under `bun run test`.
 - When `bun run verify:formal --check-digests` reports drift, run `/maintain-formal-verification-skill` on the named skills and classify each check (in sync, updated, bug, blocked). Put verification and digest updates (`bun run verify:formal --update-digests`) in a commit separate from product fixes.
 - A check that finds a bug in product code stays strict: report the counterexample and leave the property as written.
