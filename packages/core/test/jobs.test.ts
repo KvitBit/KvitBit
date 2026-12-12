@@ -5,6 +5,7 @@ import {
   Contacts,
   DocumentId,
   Documents,
+  ExportId,
   Forbidden,
   Invalid,
   IsoDate,
@@ -18,10 +19,12 @@ import {
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { DocumentsModule } from "../src/index";
 import { DocumentIssuers, StartedDeliveries } from "../src/modules/documents";
@@ -30,13 +33,14 @@ import { ScheduleViewSchema } from "../src/modules/recurring/view";
 import { WorkspacesRepo } from "../src/modules/workspaces/repo";
 import {
   deliveryJob,
+  ExportJobs,
   exportJob,
   invitationJob,
   RecurringIssuance,
   recurringJob,
   reminderJob,
 } from "../src/runtime";
-import { StoreUnavailable } from "../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../src/store/CoreStore";
 import { TestCore, type TestCoreServices } from "../src/testing/TestCore";
 import { account } from "./helpers/callers";
 import { dec } from "./modules/documents/fixtures";
@@ -94,7 +98,7 @@ const queueInvoice = Effect.gen(function* () {
     },
   });
   const { deliveryId } = yield* documents.send(ownerCaller, invoice.id);
-  return { workspaceId, deliveryId, documentId: DocumentId.make(invoice.id) };
+  return { workspaceId, ownerCaller, deliveryId, documentId: DocumentId.make(invoice.id) };
 });
 
 const scheduleInvoice = Effect.gen(function* () {
@@ -426,6 +430,160 @@ describe("CoreJobs System-caller entry points (#894)", () => {
     expect(out.sizeBytes).toBe(1024);
   });
 
+  test("streamed export files match the report tables and include the issued invoice", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, documentId, ownerCaller } = yield* queueInvoice;
+        const store = yield* CoreStore;
+        const reports = yield* Reports;
+        const job = yield* reports.startExport(ownerCaller);
+        const tables = yield* exportJob.reportingTables(workspaceId, "cs");
+        const files = yield* exportJob.reportingFiles(workspaceId, "cs", (_table, read) =>
+          Stream.fromEffect(store.transaction(read)),
+        );
+        const expected = yield* Effect.forEach(
+          tables,
+          (file) => file.bytes.pipe(Stream.decodeText(), Stream.mkString),
+          { concurrency: 1 },
+        );
+        const actual = yield* Effect.forEach(
+          files,
+          (file) => file.bytes.pipe(Stream.decodeText(), Stream.mkString),
+          { concurrency: 1 },
+        );
+        const pdf = yield* exportJob.documentPdf(workspaceId, job.id, documentId);
+        const bytes = yield* Stream.runCollect(pdf.bytes);
+        return {
+          documentId,
+          names: EffectArray.map(files, (file) => file.name),
+          expected,
+          actual,
+          contentType: pdf.contentType,
+          bytes,
+        };
+      }),
+    );
+    expect(result.names).toEqual([
+      "reports/issued-documents.csv",
+      "reports/payments.csv",
+      "reports/complete-expenses.csv",
+    ]);
+    expect(result.actual).toEqual(result.expected);
+    expect(result.actual[0]).toContain(result.documentId);
+    expect(result.contentType).toBe("application/pdf");
+    expect(result.bytes[0]?.byteLength).toBeGreaterThan(0);
+  });
+
+  test("a failed export stays failed even if a late finish arrives", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, ownerCaller } = yield* setupWorkspaceAndContact();
+        const reports = yield* Reports;
+        const job = yield* reports.startExport(ownerCaller);
+        const failed = yield* exportJob.fail(workspaceId, job.id);
+        const late = yield* exportJob.finish(workspaceId, job.id, 1024);
+        return { id: job.id, failed, late };
+      }),
+    );
+    expect(result.failed).toMatchObject({ id: result.id, status: "failed" });
+    expect(result.late).toEqual(result.failed);
+  });
+
+  test("export status updates distinguish missing exports from unavailable storage", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId } = yield* setupWorkspaceAndContact();
+        const id = ExportId.make("01960000-0000-7000-8000-000000000005");
+        const service = yield* ExportJobs;
+        const down = () => Effect.fail(StoreUnavailable.make({}));
+        const updates = Effect.gen(function* () {
+          return {
+            finish: yield* Effect.flip(exportJob.finish(workspaceId, id, 1024)),
+            fail: yield* Effect.flip(exportJob.fail(workspaceId, id)),
+          };
+        });
+        const missing = yield* updates;
+        const unavailable = yield* Effect.gen(function* () {
+          return {
+            ...(yield* updates),
+            tables: yield* Effect.flip(exportJob.reportingTables(workspaceId, "cs")),
+          };
+        }).pipe(
+          Effect.provideService(ExportJobs, {
+            ...service,
+            finish: down,
+            fail: down,
+            reportingTables: down,
+          }),
+        );
+        return { id, missing, unavailable };
+      }),
+    );
+    const missing = NotFound.make({ entity: "Export", id: result.id });
+    const outage = StoreUnavailable.make({});
+    expect(result.missing).toEqual({ finish: missing, fail: missing });
+    expect(result.unavailable).toEqual({ finish: outage, fail: outage, tables: outage });
+  });
+
+  test("the PDF export step preserves missing documents, authorization and dependency failures", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, ownerCaller } = yield* setupWorkspaceAndContact();
+        const reports = yield* Reports;
+        const job = yield* reports.startExport(ownerCaller);
+        const id = DocumentId.make("01960000-0000-7000-8000-000000000006");
+        const docs = yield* Documents;
+        const read = Effect.flip(exportJob.documentPdf(workspaceId, job.id, id));
+        const refused = (failure: Forbidden | Unavailable) =>
+          read.pipe(Effect.provideService(Documents, { ...docs, pdf: () => Effect.fail(failure) }));
+        return {
+          id,
+          missing: yield* read,
+          denied: yield* refused(Forbidden.make({ action: "document.pdf" })),
+          outage: yield* refused(Unavailable.make({ dependency: "database" })),
+        };
+      }),
+    );
+    expect(result.missing).toEqual(NotFound.make({ entity: "Document", id: result.id }));
+    expect(result.denied).toEqual(Forbidden.make({ action: "document.pdf" }));
+    expect(result.outage).toEqual(Unavailable.make({ dependency: "database" }));
+  });
+
+  test("invitation jobs propagate failed reads and writes without expiring the invitation", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, ownerCaller } = yield* setupWorkspaceAndContact();
+        const ws = yield* Workspaces;
+        const inv = yield* ws.invite(ownerCaller, "new@acme.cz", "member");
+        const repo = yield* WorkspacesRepo;
+        const outage = () => Effect.fail(StoreUnavailable.make({}));
+        const missing = NotFound.make({ entity: "Invitation", id: inv.id });
+        const read = yield* invitationJob
+          .getPending(workspaceId, inv.id, "2026-04-15T10:00:00.000Z")
+          .pipe(
+            Effect.provideService(WorkspacesRepo, { ...repo, getInvitation: outage }),
+            Effect.flip,
+          );
+        const expire = (failure: StoreUnavailable | NotFound) =>
+          invitationJob.expirePending(workspaceId, inv.id, "2026-05-01T00:00:00.000Z").pipe(
+            Effect.provideService(WorkspacesRepo, {
+              ...repo,
+              updateInvitation: () => Effect.fail(failure),
+            }),
+            Effect.flip,
+          );
+        const write = yield* expire(StoreUnavailable.make({}));
+        const lost = yield* expire(missing);
+        const row = yield* repo.getInvitation(workspaceId, inv.id);
+        return { read, write, lost, missing, status: row.status };
+      }),
+    );
+    expect(result.read).toEqual(StoreUnavailable.make({}));
+    expect(result.write).toEqual(StoreUnavailable.make({}));
+    expect(result.lost).toEqual(result.missing);
+    expect(result.status).toBe("pending");
+  });
+
   test("invitationJob getPending and expirePending manage invitation lifecycle", async () => {
     const out = await runWithCore(
       Effect.gen(function* () {
@@ -453,7 +611,18 @@ describe("CoreJobs System-caller entry points (#894)", () => {
           r.getInvitation(WorkspaceId.make(workspaceId), inv.id),
         );
         return {
-          wasPending: pendingNow !== null,
+          id: inv.id,
+          pendingNow,
+          afterExpiry: yield* invitationJob.getPending(
+            workspaceId,
+            inv.id,
+            "2026-05-01T00:00:00.000Z",
+          ),
+          repeated: yield* invitationJob.expirePending(
+            workspaceId,
+            inv.id,
+            "2026-05-01T00:00:00.000Z",
+          ),
           expiredEarly,
           expiredLater,
           statusAfter: rowAfter.status,
@@ -461,7 +630,9 @@ describe("CoreJobs System-caller entry points (#894)", () => {
       }),
     );
 
-    expect(out.wasPending).toBe(true);
+    expect(out.pendingNow).toMatchObject({ id: out.id, email: "new@acme.cz", status: "pending" });
+    expect(out.afterExpiry).toBeNull();
+    expect(out.repeated).toBe(false);
     expect(out.expiredEarly).toBe(false);
     expect(out.expiredLater).toBe(true);
     expect(out.statusAfter).toBe("expired");
