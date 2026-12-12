@@ -394,6 +394,22 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         await expect(cnbNote).toBeVisible();
       });
 
+      await test.step("the mobile currency reset fits above the select", async () => {
+        const previous = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        const reset = page.getByRole("button", { name: "Reset to default", exact: true });
+        await expect(reset).toBeVisible();
+        const target = await reset.boundingBox();
+        const select = await page
+          .locator("#editor-currency ui-select-trigger button")
+          .boundingBox();
+        if (!target || !select) throw new Error("Missing currency controls");
+        expect(target.width).toBeGreaterThanOrEqual(44);
+        expect(target.height).toBeGreaterThanOrEqual(44);
+        expect(target.y + target.height).toBeLessThanOrEqual(select.y);
+        if (previous) await page.setViewportSize(previous);
+      });
+
       await test.step("3.11 issue from the editor and deep-check the issued PDF", async () => {
         await page.getByRole("button", { name: "Issue document", exact: true }).click();
         const id = await currentDocumentId(page, ws.slug);
