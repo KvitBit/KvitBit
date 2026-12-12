@@ -130,6 +130,24 @@ describe("Settings → Tax profile", () => {
     expect(await render(done, ctx)).toContain("Tax profile saved.");
   });
 
+  test("an unrelated autosave preserves an incompatible legacy workplace until explicitly cleared", async () => {
+    const ctx = context("admin");
+    const profile = { officeCode: "452", workplaceCode: "3001" } as const;
+    const writes = serve({ profile, revision: 1, updatedAt: null }, (body) => saved(body, 2));
+    const model = await loaded(ctx);
+    expect(await render(model, ctx)).toContain("3001");
+    const edited = dispatch(model, ctx, [
+      TaxProfileMessage.ChangedField({ field: "title", value: "Ing." }),
+    ]);
+    const saving = update(edited, tax(TaxProfileMessage.Blurred()), ctx);
+    const reply = await run(saving.commands?.[0]);
+    expect(writes[0]?.body).toEqual({ ...profile, title: "Ing." });
+    const cleared = dispatch(update(saving.model, reply, ctx).model, ctx, [
+      TaxProfileMessage.ChangedField({ field: "workplaceCode", value: "" }),
+    ]);
+    expect(candidateOf(cleared.taxProfile.draft)).toEqual({ officeCode: "452", title: "Ing." });
+  });
+
   test("saves filing defaults on blur and clears the old territorial office when switching regions", async () => {
     const ctx = context("admin");
     const writes = serve({ profile: null, revision: 0, updatedAt: null }, (body) => saved(body, 1));

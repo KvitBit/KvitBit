@@ -8,7 +8,6 @@ import { UiSchema } from "@effect/ui";
 import {
   BirthNumber,
   CzNaceCode,
-  compatibleWorkplace,
   IsoDate,
   type TaxChild,
   TaxChildOrder,
@@ -203,9 +202,8 @@ const fieldsOf = (profile: TaxProfile | null): TaxProfileDraft["fields"] => ({
   birthNumber: text(profile?.birthNumber),
   subjectType: text(profile?.subjectType),
   officeCode: text(profile?.officeCode),
-  workplaceCode: text(
-    compatibleWorkplace({ office: profile?.officeCode, code: profile?.workplaceCode }),
-  ),
+  // Autosave replaces the entire profile. Filter incompatible defaults only at export time.
+  workplaceCode: text(profile?.workplaceCode),
   defaultExpenseMode: text(profile?.defaultExpenseMode),
   czNace: text(profile?.czNace),
 });
