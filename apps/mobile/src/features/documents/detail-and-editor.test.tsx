@@ -12,6 +12,7 @@ import {
 } from "bun:test";
 import {
   ContactId,
+  CurrencyCode,
   DocumentId,
   DocumentView,
   LineId,
@@ -84,7 +85,7 @@ registerFakeTransfer(transferFake);
 const { DocumentQuickActions } = await import("./quick-actions");
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
-const { CreditNoteModal, SendEmailModal } = await import("./modals");
+const { CreditNoteModal, RecordPaymentModal, SendEmailModal } = await import("./modals");
 const { correctionPayload } = await import("./detail-actions");
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
 const { default: DocumentEditRoute } = await import("../../../app/w/[ws]/documents/[id]/edit");
@@ -1389,6 +1390,32 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(committed.size).toBe(1);
   });
 
+  test("a refreshed balance with the same value preserves a partial payment", async () => {
+    const renderPayment = () =>
+      show(
+        <RecordPaymentModal
+          visible
+          currency={CurrencyCode.make("EUR")}
+          defaultAmount={BigDecimal.fromBigInt(1210n)}
+          defaultMethod="bank_transfer"
+          showPtdNotice={false}
+          busy={false}
+          onClose={() => undefined}
+          onSubmit={() => undefined}
+        />,
+      );
+    await renderPayment();
+    await waitFor(
+      () => root.container().querySelector('[data-testid="payment-amount-input"]') !== null,
+    );
+    await change("payment-amount-input", "100");
+    await renderPayment();
+    expect(
+      root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+        ?.value,
+    ).toBe("100");
+  });
+
   test("document payment retries keep the key after the response body is lost", async () => {
     dropNext = `/api/v1/workspaces/${WS_ID}/payments`;
     mockParams = { id: DOC_ID, dialog: "payment" };
@@ -1418,6 +1445,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       (c) => c.method === "POST" && Str.endsWith("/payments")(c.path),
     );
     expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.body).toMatchObject({ amount: { amount: "100" } });
     expect(attempts[0]?.key).toBeTruthy();
     expect(attempts[1]?.key).toBe(attempts[0]?.key);
     expect(attempts[1]?.body).toEqual(attempts[0]?.body);
