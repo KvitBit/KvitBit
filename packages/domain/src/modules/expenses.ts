@@ -65,13 +65,11 @@ export type ExpenseSupplierRef = typeof ExpenseSupplierRef.Type;
 
 /** Supplier, dates, VAT breakdown, category, tags; `status?: ExpenseStatus` (default "complete"). */
 export const ExpenseInput = OpenStruct({
-  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
   status: Schema.optional(ExpenseStatus), // default "complete"
 });
 export type ExpenseInput = typeof ExpenseInput.Type;
 /** `status?: ExpenseStatus`; "complete" runs the full validation. */
 export const ExpensePatch = OpenStruct({
-  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
   status: Schema.optional(ExpenseStatus),
 });
 export type ExpensePatch = typeof ExpensePatch.Type;

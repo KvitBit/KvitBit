@@ -24,14 +24,16 @@ import {
   DocumentSummary,
   DocumentView,
   ExpenseId,
-  ExpenseInput,
+  ExpenseStatus,
   ExpenseSummary,
+  ExpenseSupplierRef,
   ExpenseView,
   FxRateView,
   IsoDate,
   Locale,
   Money,
   NumberingSeriesView,
+  OpenStruct,
   Page,
   PaymentMethod,
   PaymentView,
@@ -331,8 +333,13 @@ export const UpsertContactArgs = Schema.Struct({
       ),
     ),
   );
+// HTTP v1 has an open expense body. MCP clients need the nested supplier fields for discovery.
+export const McpExpenseInput = OpenStruct({
+  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
+  status: Schema.optional(ExpenseStatus),
+});
 export const RecordExpenseArgs = Schema.Struct({
-  expense: ExpenseInput,
+  expense: McpExpenseInput,
   idempotencyKey: IdempotencyArg,
 });
 export const RecordPaymentArgs = Schema.Struct({

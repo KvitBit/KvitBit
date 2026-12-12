@@ -7,6 +7,7 @@ import {
   type ExpenseStatus,
   type ExpenseSummary,
   ExpenseSupplierCountry,
+  type ExpenseSupplierRef,
   type ExpenseView,
   IsoDate,
   PaymentId,
@@ -579,6 +580,7 @@ export const remainingAmount = (detail: ExpenseDetailData): string | null => {
 };
 
 interface ExpenseDraftPayload extends ExpenseInput {
+  supplier?: ExpenseSupplierRef | null;
   status: ExpenseStatus;
   supplierDocumentNumber?: string | null;
   issuedOn?: string | null;

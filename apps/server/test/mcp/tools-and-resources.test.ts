@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { MCP_RESOURCES, MCP_TOOLS } from "@kvitbit/api-contract";
+import { MCP_RESOURCES, MCP_TOOLS, McpExpenseInput, toolJsonSchema } from "@kvitbit/api-contract";
 import { CoreStore } from "@kvitbit/core/ports";
 import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
@@ -240,6 +240,13 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     )(rwList.json["result"]);
     const names = Arr.map(rwTools, (tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(Arr.map(MCP_TOOLS, (tool) => tool.name)));
+    for (const name of ["record_expense", "expenses_edit"]) {
+      const listing = Option.getOrThrow(Arr.findFirst(rwTools, (tool) => tool.name === name));
+      const key = name === "record_expense" ? "expense" : "payload";
+      expect(listing.inputSchema).toMatchObject({
+        properties: { [key]: toolJsonSchema(McpExpenseInput) },
+      });
+    }
     expect(names).toContain("templates_create");
     expect(names).toContain("templates_set_schedule");
     for (const name of ["team_invite", "address_books_browse", "address_books_create"]) {
