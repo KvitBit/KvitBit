@@ -128,3 +128,56 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
     await runner.dispose();
   }
 });
+
+test("Android sends version and bearer headers on connection, catch-up and nudged pulls", async () => {
+  const requests: Headers[] = [];
+  const pulled = Promise.withResolvers<void>();
+  let connected = false;
+  using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      requests.push(request.headers);
+      const path = new URL(request.url).pathname;
+      if (Str.endsWith("/stream")(path)) {
+        connected = true;
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("event: change\ndata: {}\n\n"));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (Str.endsWith("/changes")(path)) {
+        if (connected) pulled.resolve();
+        return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+      }
+      return Response.json(
+        Str.endsWith("/price-list-items")(path) ? [] : { items: [], nextCursor: null },
+      );
+    },
+  });
+  const appInfoModule = "KvitbitAppInfo";
+  const initial = NativeModules[appInfoModule];
+  NativeModules[appInfoModule] = { versionCode: "15" };
+  const runtime = makeSessionApiRunner({
+    origin: server.url.origin,
+    credentials: credentialsFor("token"),
+    acceptLanguage: () => "en",
+    userId: "push-user",
+  });
+  try {
+    await runtime.session((session) => session.activate("push-user"));
+    await runtime.session((session) =>
+      session.sync(WorkspaceId.make("01930000-0000-7000-8000-000000000002")),
+    );
+    await pulled.promise;
+    for (const headers of requests) {
+      expect(headers.get("x-kvitbit-app-version")).toBe(`15/${JS_API_VERSION}`);
+      expect(headers.get("authorization")).toBe("Bearer token");
+    }
+  } finally {
+    NativeModules[appInfoModule] = initial;
+    await runtime.dispose();
+  }
+});

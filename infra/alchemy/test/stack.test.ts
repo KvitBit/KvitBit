@@ -1567,7 +1567,9 @@ describe("Foundation resources", () => {
       grants,
       (g) => g.secretId === "kvitbit-prod-runner-database-url-unpooled",
     );
-    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload)).toEqual(["runner"]);
+    expect(Arr.map(runnerUnpooledGrants, (g) => g.workload)).toEqual(["runner", "server"]);
+    expect(serverEnvSecretNames).toContain("SERVER_DATABASE_URL_DIRECT");
+    expect(runnerSecretNames).not.toContain("SERVER_DATABASE_URL_DIRECT");
   });
 
   test("constructs the full Alchemy stack with real Output proxies without coercion errors and wires explicit DAG dependencies", async () => {
@@ -1656,7 +1658,7 @@ describe("Foundation resources", () => {
         "SecretAccess-kvitbit-prod-better-auth-secret-server",
       ]),
     );
-    expect(serverUpstreams).not.toContain(
+    expect(serverUpstreams).toContain(
       "SecretAccess-kvitbit-prod-runner-database-url-unpooled-server",
     );
 
@@ -2865,7 +2867,8 @@ describe("Cloud Run server service", () => {
     ]) {
       expect(secretNames).toContain(requiredSecret);
     }
-    // S5: Cloud Run server never receives runner direct-connection credentials
+    // S5 reserves the direct connection on Cloud Run for LISTEN.
+    expect(secretNames).toContain("SERVER_DATABASE_URL_DIRECT");
     expect(secretNames).not.toContain("DATABASE_URL_UNPOOLED");
   });
 });

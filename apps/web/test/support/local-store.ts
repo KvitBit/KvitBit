@@ -252,6 +252,7 @@ const makeTestLocalStoreImpl = (
   resolve: () => Effect.void,
   site: siteFetch,
   keyValue: {
+    localPresence: (key) => Effect.sync(() => Option.some(memory.has(`local:${key}`))),
     get: (area, key) => Effect.sync(() => Option.fromNullishOr(memory.get(`${area}:${key}`))),
     set: (area, key, value) =>
       Effect.sync(() => {

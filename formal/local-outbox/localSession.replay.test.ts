@@ -42,6 +42,7 @@ import {
   LocalRemote,
   type OnlineCall,
   type Origin,
+  type RemotePushEvent,
   type Reply,
   type SendResult,
   type StorageScope,
@@ -665,6 +666,8 @@ const WITNESSES: ReadonlyArray<readonly [string, string, string, ReadonlyArray<s
   ],
   ["EphemeralSignOut", "a shared-device sign-out stamps the user's earlier outbox", SESSIONS, BOTH],
   ["ResumedDrain", "the same user's activation notice resumes the tab and drains", SESSIONS, BOTH],
+  ["HeldAgain", "cookie expiry keeps both drains held under a peer marker", SESSIONS, BOTH],
+  ["StaleHeld", "a visible peer account change keeps the old edit queued", SESSIONS, BOTH],
   [
     "StaleRefused",
     "a tab that has not heard another sign-in sends under that cookie: 403",
@@ -727,3 +730,63 @@ for (const [name, what, config, users] of WITNESSES) {
     expect(result.steps.length).toBeGreaterThan(0);
   }, 600_000);
 }
+
+test("W_PushUnauthorized: session loss arrives on an open stream", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const states = yield* witnessTrace(
+        SPEC,
+        SESSIONS,
+        "NotW_PushUnauthorized",
+        "PushWitnessSpec",
+      );
+      const origin = yield* LocalMemory.makeOrigin;
+      const clock = yield* LocalMemory.clock(T0);
+      const tab = yield* Fake.openTab(origin, supportServer(), clock);
+      const events = yield* Queue.unbounded<RemotePushEvent>();
+      const cursors: Array<string | null> = [];
+      const engine = {
+        ...tab.engine,
+        remote: {
+          ...tab.engine.remote,
+          subscribeChanges: (_id: string, cursor: string | null) => {
+            cursors.push(cursor);
+            return Stream.fromQueue(events);
+          },
+        },
+      };
+      const session = LocalEngine.makeSession(engine);
+      yield* Effect.forkScoped(LocalEngine.background(engine));
+      yield* quiesce;
+      let user = "";
+      for (const state of states) {
+        const act = items(state.vars.get("act"));
+        const step = text(act[0]);
+        if (step === "SignIn") user = text(act[2]) ?? "";
+        if (step === "Activated") yield* session.activate(user);
+        if (step === "Read") yield* session.sync(WS);
+        if (step === "SessionLost") yield* Queue.offer(events, { _tag: "Unauthorized" });
+        yield* quiesce;
+        if (step !== "Read" && step !== "SessionLost") continue;
+
+        const storage = yield* engine.persistence.open({
+          _tag: "Workspace",
+          workspaceId: WS,
+          userId: user,
+        });
+        const db = field(state.vars.get("db"), user);
+        const checkpoint = yield* storage.readCheckpoint;
+        const paused = yield* Ref.get(engine.paused);
+        expect({
+          cached: bool(field(db, "cache")),
+          paused: bool(field(state.vars.get("paused"), text(act[1]) ?? "")),
+          cursors,
+        }).toEqual({
+          cached: Option.isSome(checkpoint),
+          paused,
+          cursors: ["0"],
+        });
+      }
+    }).pipe(Effect.scoped, Effect.provide(ToolchainServicesLive)),
+  );
+}, 60_000);

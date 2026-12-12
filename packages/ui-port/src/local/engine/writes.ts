@@ -5,6 +5,7 @@
  * read-only mode, nothing is persisted: the write goes straight to the server (fail closed).
  */
 
+import { NotFound } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -20,8 +21,8 @@ import { KIND_OPS, type KindOps } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Drainer } from "./drain";
-import { Revoke } from "./revoke";
-import { Sync } from "./sync";
+import { type Dispatch, Sync } from "./sync";
+import { Tracking } from "./tracking";
 
 const { openStorage, publish } = EngineContext;
 
@@ -47,20 +48,15 @@ const decodeConfirmed = <K extends IntentKind>(
 
 const invalidateDirect = Effect.fn("LocalEngine.invalidateDirect")(function* (
   engine: Engine,
-  scope: StorageScope,
+  dispatch: Dispatch,
   { reply, error }: SendResult,
 ) {
   if (reply._tag !== "Http") return;
-  if (reply.status === 401) return yield* Revoke.sessionLost(engine);
-  if (reply.status !== 404 || scope._tag !== "Workspace") return;
+  if (reply.status === 401) return yield* Sync.deny(engine, dispatch, "Unauthorized");
+  if (reply.status !== 404 || dispatch.scope._tag !== "Workspace") return;
   if (!(reply.lostWorkspace || (error?._tag === "NotFound" && error.entity === "Workspace")))
     return;
-  const user = yield* EngineContext.storedUser(engine);
-  if (!Option.contains(user, scope.userId)) return;
-  yield* openStorage(engine, scope).pipe(
-    Effect.flatMap((storage) => Sync.invalidateWorkspace(engine, scope, storage)),
-    Effect.ignore,
-  );
+  yield* Sync.deny(engine, dispatch, "AccessLost");
 });
 
 /** One send with no outbox row: Web Locks missing, a shared device, or storage unusable. */
@@ -92,6 +88,7 @@ const sendDirect = <K extends IntentKind>(
       seq: 0,
       state: { _tag: "InFlight", since: now },
     };
+    const dispatch = yield* Sync.dispatch(engine, scope);
     const sent = yield* Drainer.boundedSend(
       engine,
       intent,
@@ -102,7 +99,7 @@ const sendDirect = <K extends IntentKind>(
         yield* Effect.forkIn(Sync.syncWorkspace(engine, scope.workspaceId), engine.fibers);
       return yield* decodeConfirmed(ops, id, sent.reply.body);
     }
-    yield* invalidateDirect(engine, scope, sent);
+    yield* engine.activation.withPermits(1)(invalidateDirect(engine, dispatch, sent));
     const fallback =
       sent.reply._tag === "Network" ? UiError.offline : UiError.unexpected(sent.reply.status);
     return { _tag: "Rejected", intent: null, error: sent.error ?? fallback };
@@ -164,6 +161,8 @@ const enqueueIntent = <K extends IntentKind>(
       Effect.gen(function* () {
         const stored = yield* EngineContext.storedUser(engine);
         if (!Option.contains(stored, scope.userId)) return { _tag: "SignedOut" } as const;
+        if (scope._tag === "Workspace" && (yield* Tracking.access(engine, scope)) !== "allowed")
+          return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
         const admission = yield* admit(storage.value);

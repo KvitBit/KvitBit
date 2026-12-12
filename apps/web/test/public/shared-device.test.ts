@@ -228,6 +228,7 @@ describe("shared-device choice and the unsynced warning", () => {
   const memoryKeyValue = (initial: ReadonlyArray<readonly [string, string]>) => {
     const entries = new Map(initial);
     const keyValue: LocalStoreShape["keyValue"] = {
+      localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
       get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
       set: (area, key, value) =>
         Effect.sync(() => {
@@ -384,6 +385,7 @@ describe("sign-ins that finish elsewhere", () => {
   const remembered = (value: boolean) => {
     const entries = new Map(value ? [[`local:${KEY}`, "1"]] : []);
     const keyValue: LocalStoreShape["keyValue"] = {
+      localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
       get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
       set: () => Effect.void,
       remove: () => Effect.void,

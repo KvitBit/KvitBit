@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Unauthorized } from "@kvitbit/api-contract";
 import { ChangeFeedPage } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(ChangeFeedPage), Effect.runSync);
@@ -278,4 +283,118 @@ describe("change feed details", () => {
     expect([last?.id, last?.op]).toEqual([view.id, "delete"]);
     expect(last?.revision ?? 0).toBeGreaterThanOrEqual(view.revision);
   });
+});
+
+const streamReader = (response: Response) => {
+  if (response.body === null) throw new Error("Missing stream");
+  return response.body.pipeThrough(new TextDecoderStream()).getReader();
+};
+
+describe("Workspace SSE", () => {
+  test("an acknowledged listener wakes on a multi-row commit with no entity data", async () => {
+    const response = await get("/changes/stream");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("cache-control")).toBe("no-cache, no-transform");
+    expect(response.headers.get("x-accel-buffering")).toBe("no");
+    const reader = streamReader(response);
+    try {
+      expect((await reader.read()).value).toBe("event: heartbeat\ndata: {}\n\n");
+      await h.run(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`insert into workspaces (id, slug, name) values (${workspaceId}, 'alpha', 'Alpha')`;
+          yield* sql`insert into contacts (id, workspace_id, name, country)
+          values (gen_random_uuid(), ${workspaceId}, 'A', 'CZ'), (gen_random_uuid(), ${workspaceId}, 'B', 'CZ')`;
+        }),
+      );
+      expect((await reader.read()).value).toBe("event: change\ndata: {}\n\n");
+      const rows = await h.run(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          return yield* sql`select seq::int from sync_changes where workspace_id = ${workspaceId} order by seq`;
+        }),
+      );
+      expect(rows).toEqual([{ seq: 1 }, { seq: 2 }]);
+    } finally {
+      await reader.cancel();
+    }
+  });
+
+  test("immediately nudges for lagging and invalid cursors", async () => {
+    const head = decodePage(await (await get("/changes?limit=0")).json());
+    await createItem("A");
+    for (const cursor of [head.nextCursor, "bad"]) {
+      const reader = streamReader(await get(`/changes/stream?cursor=${cursor}`));
+      try {
+        expect((await reader.read()).value).toBe("event: change\ndata: {}\n\n");
+      } finally {
+        await reader.cancel();
+      }
+    }
+  });
+
+  test("rejects unscoped credentials before streaming", async () => {
+    const response = await h.fetch(`${api}/changes/stream`, {
+      headers: as.apiKey(owner, workspaceId, ["reports:read"]),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  test("sends heartbeats every 20 seconds and closes at four minutes", async () => {
+    const reader = streamReader(await get("/changes/stream"));
+    try {
+      expect((await reader.read()).value).toContain("heartbeat");
+      for (let i = 1; i <= 12; i++) {
+        const next = reader.read();
+        await h.run(TestClock.adjust("20 seconds"));
+        expect((await next).value).toContain(i === 12 ? "reconnect" : "heartbeat");
+      }
+      expect((await reader.read()).done).toBe(true);
+    } finally {
+      await reader.cancel();
+    }
+  });
+});
+
+test("an expired session terminates the stream at the next recheck", async () => {
+  await h.dispose();
+  let active = true;
+  const expired = () => Effect.fail(Unauthorized.make({ reason: "expired" }));
+  h = makeHarness({
+    principalResolver: Layer.succeed(
+      PrincipalResolver,
+      PrincipalResolver.of({
+        fromApiRequest: () =>
+          active
+            ? Effect.succeed({
+                userId: owner.id,
+                email: owner.email,
+                channel: "mobile" as const,
+                locale: "cs" as const,
+                credential: {
+                  _tag: "Session" as const,
+                  sessionId: "session",
+                  authenticatedAt: "2026-01-01T00:00:00Z",
+                },
+              })
+            : expired(),
+        fromMcpBearer: expired,
+      }),
+    ),
+  });
+  workspaceId = (await h.createWorkspace(owner)).workspaceId;
+  api = `/api/v1/workspaces/${workspaceId}`;
+  const reader = streamReader(await get("/changes/stream"));
+  try {
+    expect((await reader.read()).value).toContain("heartbeat");
+    active = false;
+    await h.run(TestClock.adjust("60 seconds"));
+    expect((await reader.read()).value).toContain("heartbeat");
+    expect((await reader.read()).value).toContain("heartbeat");
+    expect((await reader.read()).value).toBe("event: unauthorized\ndata: {}\n\n");
+    expect((await reader.read()).done).toBe(true);
+  } finally {
+    await reader.cancel();
+  }
 });

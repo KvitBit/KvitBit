@@ -83,6 +83,7 @@ Ids == 1..MaxWrites
 Symmetry == Permutations(Tabs) \cup Permutations(Users)
 
 VARIABLES
+  sse,       \* stream scheduler in the push slice
   now,      \* device clock (days)
   real,     \* ghost: elapsed days
   cookie,   \* the origin's session cookie: a user or None
@@ -253,19 +254,28 @@ Refused(s, u, cur) ==
   [s EXCEPT !.wr = [i \in Ids |-> IF i \in Q THEN [s.wr[i] EXCEPT !.st = "blocked"] ELSE s.wr[i]],
             !.flags = IF cur THEN @ \cup {"xwire"} ELSE @]
 
-DrainCode(u) == CASE cookie = u -> "ok" [] cookie = None -> "401" [] OTHER -> "403"
+(* Shared-device sign-in clears res. Without a visible stored account,   *)
+(* the server still refuses a stale tab under another user's cookie.     *)
+PeerStored(u) == \E w \in Users \ {u} : res[w] # NoEpoch
+DrainCode(u) == CASE PeerStored(u) -> "held"
+                  [] OTHER -> CASE cookie = u -> "ok" [] cookie = None -> "401" [] OTHER -> "403"
 
 (* Tab t drains its stored user u's database; ib is its inbox and sa its *)
 (* sessionAt before the drain. A 401 runs sessionLost, whose notice takes *)
 (* the step's j-th epoch (lost_marks_boundary also makes it the tab's     *)
 (* sessionAt, as before the fix).                                          *)
 DrainOn(s, t, u, ib, sa, j) ==
-  CASE cookie = u ->
+  CASE PeerStored(u) ->
+         /\ SetStore(s)
+         /\ paused' = [paused EXCEPT ![t] = FALSE]
+         /\ inbox' = ib
+         /\ sat' = [sat EXCEPT ![t] = sa]
+    [] ~PeerStored(u) /\ cookie = u ->
          /\ SetStore(Drained(s, u))
          /\ paused' = [paused EXCEPT ![t] = FALSE]
          /\ inbox' = ib
          /\ sat' = [sat EXCEPT ![t] = sa]
-    [] cookie = None ->
+    [] ~PeerStored(u) /\ cookie = None ->
          /\ SetStore(LostStore(Unauth(s, u)))
          /\ paused' = [paused EXCEPT ![t] = TRUE]
          /\ inbox' = [x \in Tabs |-> IF x = t THEN ib[x]
@@ -298,7 +308,7 @@ Init ==
   /\ flags = {}
   /\ cnt = [signIns |-> 0, losses |-> 0, signOuts |-> 0, backs |-> 0, writes |-> 0]
   /\ acting = [t \in Tabs |-> Idle]
-  /\ hist = [forgot |-> {}, flip |-> FALSE, unstamp |-> FALSE, lostOver |-> {}, waited |-> {}]
+  /\ hist = [heldAgain |-> FALSE, forgot |-> {}, flip |-> FALSE, unstamp |-> FALSE, lostOver |-> {}, waited |-> {}]
   /\ act = <<"Init", "none", "", "">>
 
 (* The shell signs w in on tab t (the cookie is w's) and activate starts *)
@@ -349,7 +359,7 @@ Activate(t) ==
                   /\ paused' = [paused EXCEPT ![t] = FALSE]
                   /\ inbox' = ib
                   /\ UNCHANGED sat
-        /\ res' = IF ~e /\ user[t] = w /\ ~eph[t] /\ CanDrain(s3, w) /\ cookie = None
+        /\ res' = IF ~e /\ user[t] = w /\ ~eph[t] /\ CanDrain(s3, w) /\ DrainCode(w) = "401"
                   THEN [u \in Users |-> NoEpoch]
                   ELSE [u \in Users |-> IF u = w THEN res[u] ELSE NoEpoch]
         /\ act' = <<"Activated", t, w, mode>>
@@ -490,7 +500,7 @@ Hear(t) ==
             ELSE /\ eph' = [eph EXCEPT ![t] = n.e]
                  /\ IF CanDrain(s0, su)
                       THEN /\ DrainOn(s0, t, su, ib, n.ep, 0)
-                           /\ res' = IF cookie = None THEN [x \in Users |-> NoEpoch] ELSE res
+                           /\ res' = IF DrainCode(su) = "401" THEN [x \in Users |-> NoEpoch] ELSE res
                       ELSE /\ SetStore(s0)
                            /\ paused' = [paused EXCEPT ![t] = FALSE]
                            /\ inbox' = ib
@@ -597,7 +607,7 @@ Read(t) ==
 DrainSend(t) ==
   /\ ~paused[t] /\ CanDrain(St, StoredUser(t))
   /\ DrainBy(t, StoredUser(t), inbox, sat[t])
-  /\ res' = IF cookie = None THEN [u \in Users |-> NoEpoch] ELSE res
+  /\ res' = IF DrainCode(StoredUser(t)) = "401" THEN [u \in Users |-> NoEpoch] ELSE res
   /\ act' = <<"DrainSend", t, DrainCode(StoredUser(t)), "">>
   /\ UNCHANGED <<now, real, cookie, user, eph, ended, sw, cnt>>
 
@@ -654,7 +664,9 @@ HistNext ==
       heard == act'[1] = "Hear"
       since(S) == IF act'[1] = "SignIn" THEN S \ {t} ELSE S
   IN hist' =
-       [forgot |-> IF heard /\ user[t] # None /\ user'[t] = None THEN hist.forgot \cup {t}
+       [heldAgain |-> cookie = None /\ act = <<"DrainSend", t, "held", "">>
+                         /\ act' = <<"DrainSend", t, "held", "">>,
+        forgot |-> IF heard /\ user[t] # None /\ user'[t] = None THEN hist.forgot \cup {t}
                    ELSE since(hist.forgot),
         flip |-> IF heard THEN user[t] # None /\ user'[t] = user[t] /\ eph'[t] # eph[t]
                  ELSE hist.flip,
@@ -679,7 +691,49 @@ Next ==
      \/ \E d \in 0..MaxDay : ClockBack(d) /\ UNCHANGED acting
   /\ HistNext
 
-Spec == Init /\ [][Next]_vars
+(* In the stream slice one tab holds a request across real session steps.
+   A generation change invalidates even a reply for the same stored user.
+   A lost cookie is observed by the stream as Unauthorized. *)
+StreamState(enabled) ==
+  [enabled |-> enabled, owner |-> None, tab |-> None, invalid |-> FALSE, bad |-> FALSE]
+
+OpenStream(t) ==
+  /\ sse.owner = None /\ ~paused[t] /\ StoredUser(t) # None /\ user[t] = cookie
+  /\ Read(t)
+  /\ sse' = [sse EXCEPT !.owner = user[t], !.tab = t]
+
+StreamReply(t) ==
+  /\ sse.tab = t
+  /\ LET u == sse.owner
+         valid == ~sse.invalid /\ ~paused[t] /\ StoredUser(t) = u /\ cookie = u
+         commit == valid \/ (Bug = "sse_survives_signout" /\ u \in ended)
+     IN /\ db' = IF commit THEN [db EXCEPT ![u].ex = TRUE, ![u].cache = TRUE] ELSE db
+        /\ sse' = [StreamState(TRUE) EXCEPT !.bad = commit /\ (~valid \/ ~db[u].ex)]
+        /\ act' = <<"StreamReply", t, IF commit THEN "commit" ELSE "drop", "">>
+  /\ UNCHANGED <<now, real, cookie, wr, seen, rloss, user, eph, paused, inbox, sat, res,
+                 ended, sw, flags, cnt>>
+
+StreamNext ==
+  /\ \E t \in Tabs :
+       /\ sse.tab = None \/ sse.tab = t
+       /\ \/ (OpenStream(t) \/ StreamReply(t)) /\ UNCHANGED acting
+          \/ /\ \/ ~acting[t].on /\ \E w \in Users, e \in BOOLEAN : SignIn(t, w, e)
+                \/ Activate(t)
+                \/ ~acting[t].on /\ (SignOut(t, "discard") \/ SessionLost(t) \/ LoseCookie)
+                   /\ UNCHANGED acting
+             /\ sse' = [sse EXCEPT !.invalid = sse.owner # None /\ (@ \/ paused'[t])]
+  /\ HistNext
+
+PushInit == Init /\ sse = StreamState(TRUE)
+PlainInit == Init /\ sse = StreamState(FALSE)
+Step == IF sse.enabled THEN StreamNext \/ UNCHANGED <<vars, sse>> ELSE Next /\ UNCHANGED sse
+Spec == PlainInit /\ [][Step]_<<vars, sse>>
+CombinedSpec == (PlainInit \/ PushInit) /\ [][Step]_<<vars, sse>>
+PushSpec == PushInit /\ [][Step]_<<vars, sse>>
+PushWitnessSpec == PushSpec
+NoSseCommitAfterSessionEnd == ~sse.bad
+NotW_PushUnauthorized == ~(sse.owner # None /\ act[1] = "SessionLost")
+
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -804,7 +858,7 @@ EphemeralStoresNothing == "estore" \notin flags
 StepChecks == <<RetentionEnforced, ResumeReadies, EphemeralWipesOwnCache, SignInRetiresOthers>>
 Rank(r) == Cardinality({h \in Held : h < r})
 RankedInbox == [t \in Tabs |-> [j \in 1..Len(inbox[t]) |-> [inbox[t][j] EXCEPT !.ep = Rank(@)]]]
-View == <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, RankedInbox,
+View == <<sse, now, real, cookie, db, wr, seen, rloss, user, eph, paused, RankedInbox,
           [t \in Tabs |-> Rank(sat[t])], [u \in Users |-> Rank(res[u])], ended, sw, flags, cnt, acting, StepChecks>>
 
 -----------------------------------------------------------------------------
@@ -838,6 +892,8 @@ W_EphemeralKeepsStamp ==
   /\ db[act[3]].out # {}
 W_EphemeralSignOut == act[1] = "SignOut" /\ act[4] = "ephemeral-stamped" /\ \E u \in Users : Stamped(St, u) /\ db[u].out # {}
 W_ResumedDrain == act[1] = "Hear" /\ act[3] = "resumed-ok"
+W_HeldAgain == hist.heldAgain
+W_StaleHeld == act[1] = "DrainSend" /\ act[3] = "held"
 W_StaleRefused == act[1] = "DrainSend" /\ act[3] = "403"
 W_LostSweeps == act[1] = "SessionLost" /\ \E i \in Ids : wr[i].fate = "expired"
 W_PausedDirectRefused == act[1] = "Write" /\ act[3] = "unauthorized" /\ user[act[2]] # None
@@ -876,6 +932,8 @@ NotW_EphemeralDirect == ~W_EphemeralDirect
 NotW_EphemeralKeepsStamp == ~W_EphemeralKeepsStamp
 NotW_EphemeralSignOut == ~W_EphemeralSignOut
 NotW_ResumedDrain == ~W_ResumedDrain
+NotW_HeldAgain == ~W_HeldAgain
+NotW_StaleHeld == ~W_StaleHeld
 NotW_StaleRefused == ~W_StaleRefused
 NotW_LostSweeps == ~W_LostSweeps
 NotW_PausedDirectRefused == ~W_PausedDirectRefused
