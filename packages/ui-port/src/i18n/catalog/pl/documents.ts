@@ -218,6 +218,7 @@ export const documents = {
   "documents.cancel.date": "Data anulowania",
   "documents.cancel.confirm": "Anuluj dokument",
   "documents.cancel.done": "Dokument anulowany",
+  "documents.share.none": "Link do udostępnienia nie został jeszcze utworzony.",
   "documents.share.title": "Link do udostępnienia",
   "documents.share.body":
     "Każdy, kto ma link, może wyświetlić i opłacić ten dokument. Konto nie jest potrzebne.",

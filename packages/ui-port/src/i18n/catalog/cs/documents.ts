@@ -218,6 +218,7 @@ export const documents = {
   "documents.cancel.confirm": "Stornovat doklad",
   "documents.cancel.done": "Doklad stornován",
 
+  "documents.share.none": "Sdílený odkaz zatím nebyl vytvořen.",
   "documents.share.title": "Sdílený odkaz",
   "documents.share.body": "Kdokoli s odkazem si doklad zobrazí a zaplatí. Účet nepotřebuje.",
   "documents.share.create": "Vytvořit odkaz",
