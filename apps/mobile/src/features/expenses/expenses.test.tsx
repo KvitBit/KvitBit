@@ -809,7 +809,15 @@ describe("expenses screens and API/transfer integration", () => {
         () => rowsInView() === 50 && loadMore() !== undefined,
         "expense page one",
       );
-      await act(async () => loadMore()?.click());
+      const refresh = Arr.findFirst(
+        [...root.container().querySelectorAll("button")],
+        (button) => button.textContent === "Refresh screen",
+      );
+      await act(() => {
+        loadMore()?.click();
+        // Supersede the append before its cache read resolves.
+        Option.getOrThrow(refresh).click();
+      });
       await waitForScreen(() => rowsInView() === 100, "expense page two");
 
       const api = clients.current;

@@ -271,7 +271,7 @@ function useExpensePageRefresh(
 function useExpensePageLoadMore(
   scope: ExpensePageScope,
   sessionRef: { readonly current: ExpensePageSession | null },
-  publishers: ExpenseLoadMorePublishers,
+  publishers: ExpensePagePublishers,
 ) {
   return useCallback(
     (cursor: string) => {
@@ -282,7 +282,7 @@ function useExpensePageLoadMore(
       if (session.nextCursor !== cursor || session.loadingMore) return;
       session.loadingMore = true;
       publishers.setLoadingMore(true);
-      runFeatureEffect(loadExpenseNextPage(session, cursor, publishers));
+      runFeatureEffect(refreshExpensePages(session, publishers));
     },
     [publishers, scope.key, sessionRef],
   );
@@ -312,11 +312,6 @@ interface ExpensePagePublishers {
   readonly setLoadedPages: Dispatch<SetStateAction<number>>;
   readonly setLoadingMore: Dispatch<SetStateAction<boolean>>;
 }
-
-type ExpenseLoadMorePublishers = Pick<
-  ExpensePagePublishers,
-  "setExtraPages" | "setNextCursor" | "setLoadedPages" | "setLoadingMore"
->;
 
 const expensePageQuery = (status: ExpenseStatusFilter, cursor: string | null) =>
   cursor === null ? incompleteQuery(status) : { ...incompleteQuery(status), cursor };
@@ -360,17 +355,20 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
 ): Effect.fn.Return<void> {
   session.generation += 1;
   const generation = session.generation;
-  // The old cursor cannot be appended while its preceding pages are being rebuilt.
-  session.nextCursor = null;
-  session.loadingMore = false;
-  publish.setLoadingMore(false);
-  const targetPages = session.loadedPages;
+  // A cache event can supersede an in-flight append. Keep the requested depth
+  // until the newest read settles, rebuilding cursors from the current first page.
+  const targetPages = session.loadedPages + Number(session.loadingMore);
+  const finish = () => {
+    session.loadingMore = false;
+    publish.setLoadingMore(false);
+  };
   publish.setRemoteState((current) => RemoteOps.load(current));
   const first = yield* fromMobilePromise(() => readExpensePage(session, null)).pipe(
     Effect.orElseSucceed(() => err(UiError.unexpected())),
   );
   if (!currentExpenseRead(session, generation)) return;
   if (first._tag === "Err") {
+    finish();
     publish.setRemoteState((current) => RemoteOps.fromResult(current, first));
     return;
   }
@@ -385,6 +383,7 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
     );
     if (!currentExpenseRead(session, generation)) return;
     if (next._tag === "Err") {
+      finish();
       publish.setRemoteState((current) => RemoteOps.fromResult(current, next));
       return;
     }
@@ -393,32 +392,13 @@ const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
     pageCount += 1;
   }
 
+  finish();
   session.loadedPages = pageCount;
   session.nextCursor = cursor;
   publish.setRemoteState(RemoteOps.ready(first.value));
   publish.setExtraPages(extras);
   publish.setNextCursor(cursor);
   publish.setLoadedPages(pageCount);
-});
-
-const loadExpenseNextPage = Effect.fn("ExpenseList.nextPage")(function* (
-  session: ExpensePageSession,
-  cursor: string,
-  publish: ExpenseLoadMorePublishers,
-): Effect.fn.Return<void> {
-  const generation = session.generation;
-  const result = yield* fromMobilePromise(() => readExpensePage(session, cursor)).pipe(
-    Effect.orElseSucceed(() => err(UiError.unexpected())),
-  );
-  if (!currentExpenseRead(session, generation)) return;
-  session.loadingMore = false;
-  publish.setLoadingMore(false);
-  if (result._tag === "Err") return;
-  session.loadedPages += 1;
-  session.nextCursor = result.value.nextCursor;
-  publish.setExtraPages((previous) => [...previous, ...decodeExpensePage(result.value.items)]);
-  publish.setNextCursor(result.value.nextCursor);
-  publish.setLoadedPages(session.loadedPages);
 });
 
 function incompleteQuery(status: ExpenseStatusFilter) {
