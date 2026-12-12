@@ -22,6 +22,7 @@ import {
   Badge,
   Button,
   Card,
+  IconButton,
   type IconComponent,
   ListRow,
   LocaleSelect,
@@ -275,21 +276,23 @@ export function MoreScreen() {
       }),
     );
 
-  const signOutButton = (
-    <Button
-      testID="more-sign-out"
-      kind="danger"
-      icon={LogOut}
-      label={t("common.action.signOut")}
-      busy={signingOut}
-      onPress={() => {
-        handleSignOut();
-      }}
-    />
-  );
-
   return (
-    <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
+    <Screen
+      title={t("shell.nav.more")}
+      onRefresh={reload}
+      actions={
+        <>
+          <IconButton
+            icon={LogOut}
+            label={t("common.action.signOut")}
+            onPress={handleSignOut}
+            disabled={signingOut}
+            testID="more-sign-out"
+          />
+          <NotificationBell />
+        </>
+      }
+    >
       {isWide ? (
         <SplitRow
           left={<WorkspaceSwitcher />}
@@ -302,13 +305,10 @@ export function MoreScreen() {
           <WorkspaceSwitcher />
           <HiddenTabsGrid items={hiddenTabs} />
           <LanguageSection />
-          {signOutButton}
         </>
       )}
 
       <MoreSettings includeAccount={!isWide} />
-
-      {isWide && <View className="items-end pt-1">{signOutButton}</View>}
     </Screen>
   );
 }
