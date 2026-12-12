@@ -417,7 +417,7 @@ describe("reports group", () => {
         year: 2026,
         quarter: 3,
         office: "452",
-        workplace: "2001",
+        workplace: "2103",
       });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
@@ -452,6 +452,18 @@ describe("reports group", () => {
 
       const office = await taxExport("DPHDP3/preview", { year: 2026, month: 11, office: "999" });
       expect(office.status).toBe(422);
+
+      const mismatch = await taxExport("DPHKH1", {
+        year: 2026,
+        quarter: 3,
+        office: "452",
+        workplace: "2001",
+      });
+      expect(mismatch.status).toBe(422);
+      expect(await issueCode(mismatch)).toMatchObject({
+        code: "request.malformed",
+        params: { reason: "office_mismatch" },
+      });
 
       const form = await taxExport("DPXXX/preview", { year: 2026, month: 11, office: "451" });
       expect(form.status).toBe(422);
@@ -505,7 +517,7 @@ describe("reports group", () => {
       expect(await setTaxpayerDic()).toBe(200);
       const get = (path: string) =>
         h.fetch(`${wsBase}/tax-exports/${path}`, { headers: as.mobile(owner) });
-      const query = "year=2026&quarter=3&office=452&workplace=2001";
+      const query = "year=2026&quarter=3&office=452&workplace=2103";
       const preview = await get(`DPHKH1/preview?${query}`);
       expect(preview.status).toBe(200);
       expect(preview.headers.get("deprecation")).toStartWith("@");
@@ -513,7 +525,7 @@ describe("reports group", () => {
         year: 2026,
         quarter: 3,
         office: "452",
-        workplace: "2001",
+        workplace: "2103",
       });
       expect(posted.headers.get("deprecation")).toBeNull();
       const legacyView = Schema.decodeUnknownEffect(Schema.JsonObject)(await preview.json()).pipe(
