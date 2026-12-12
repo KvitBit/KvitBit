@@ -635,7 +635,7 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       error: [Invalid.schema, Unavailable.schema],
     }).annotate(
       OpenApi.Summary,
-      "Preview an EPO tax export with DPHDP3 rows and, with expense read access, DPHDP3 and KH A.2 purchase details",
+      "Preview an EPO tax export with DPHDP3 rows and purchase details for expense readers",
     ),
   )
   .add(
