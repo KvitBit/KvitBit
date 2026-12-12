@@ -16,6 +16,7 @@ import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
+import { NotificationsContext } from "../notifications/notifications-context";
 import type { DockNavigator } from "./floating-tab-bar";
 import {
   filterWorkspaces,
@@ -126,7 +127,7 @@ describe("MoreScreen", () => {
     content = <MoreScreen />,
   ) => hostTree(content, withMoreProviders(active, all));
 
-  test("renders workspace switcher, hidden tabs, all settings sections, account links, and sign out", () => {
+  test("renders workspace switcher, hidden tabs, all settings sections, and account links", () => {
     const tree = renderMore(ws());
     const text = allText(tree);
     expect(text).toContain("Acme s.r.o.");
@@ -150,7 +151,6 @@ describe("MoreScreen", () => {
     expect(text).toContain("Active sessions");
     expect(text).toContain("Notifications");
     expect(text).not.toContain("Delete account");
-    expect(text).toContain("Sign out");
   });
 
   test("links Webhooks from Team & integrations only for managers", () => {
@@ -176,17 +176,32 @@ describe("MoreScreen", () => {
     );
   });
 
-  test("renders Sign out as a danger button", () => {
-    const tree = renderMore(ws());
-    const signOut = Option.getOrUndefined(
-      Arr.findFirst(
-        findAll<{ testID?: string; className?: string }>(tree, "Pressable"),
-        (p) => p.props.testID === "more-sign-out",
-      ),
-    );
-    expect(allText(signOut)).toBe("Sign out");
-    expect(signOut?.props.className).toContain("bg-error");
-    expect(signOut?.props.className).not.toContain("border-outline");
+  test("shows the Sign out icon immediately before the bell on both layouts", () => {
+    const notifications = {
+      signedIn: true,
+      unread: 0,
+      refreshUnread: () => undefined,
+      dismissed: new Set<string>(),
+      dismiss: () => undefined,
+    };
+    for (const width of [390, 1024]) {
+      const tree = renderMore(
+        ws(),
+        [ws()],
+        <TestWindowDimensions.Provider value={{ width, height: 844, scale: 2, fontScale: 1 }}>
+          <NotificationsContext.Provider value={notifications}>
+            <MoreScreen />
+          </NotificationsContext.Provider>
+        </TestWindowDimensions.Provider>,
+      );
+      const buttons = findAll<{ testID?: string; accessibilityLabel?: string }>(tree, "Pressable");
+      const signOut = Arr.filter(buttons, (button) => button.props.testID === "more-sign-out");
+      expect(signOut).toHaveLength(1);
+      expect(signOut[0]).toBe(buttons[0]);
+      expect(signOut[0]?.props.accessibilityLabel).toBe("Sign out");
+      expect(buttons[1]?.props.accessibilityLabel).toBe("Notifications");
+      expect(allText(tree)).not.toContain("Sign out");
+    }
   });
 
   test("navigates to hidden tab and settings section when rows are pressed", () => {
