@@ -219,6 +219,7 @@
         "packages/cli/src/commands/config.ts",
         "packages/cli/src/commands/login.ts",
         "packages/ui-port/src/local/**",
+        "packages/ui-port/test/local/support.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
         "apps/mobile/release/mobile-production-source.test.ts",
         "apps/mobile/release/ota-backend-closure.verify.test.ts",
