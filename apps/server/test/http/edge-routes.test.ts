@@ -676,6 +676,11 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("application/json");
       expect(await response.text()).toBe(spec);
+
+      const unsupported = await harness.fetch(path, { method: "POST" });
+      expect(unsupported.status).toBe(405);
+      expect(unsupported.headers.get("allow")).toBe("GET, HEAD");
+      expect(await unsupported.json()).toMatchObject({ _tag: "MethodNotAllowed" });
     }
 
     // Web SPA fallback on client route
