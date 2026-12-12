@@ -2,17 +2,25 @@ import { describe, expect, test } from "bun:test";
 import type { AccessEvent } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { StartedAlertJobs } from "../../../src/modules/notifications";
-import { NotificationsRepo } from "../../../src/modules/notifications/repo";
+import { AlertJobs, StartedAlertJobs } from "../../../src/modules/notifications";
+import { PushDevicesRepo } from "../../../src/modules/notifications/devices-repo";
+import {
+  NotificationsRepo,
+  NotificationsRepoMemory,
+} from "../../../src/modules/notifications/repo";
 import * as steps from "../../../src/modules/notifications/steps";
+import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
 import { alertJob } from "../../../src/runtime";
-import { StoreUnavailable } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../src/testing/ports";
+import { MemoryTables } from "../../helpers";
 import type { Env } from "../workspaces/harness";
-import { as, failure, scenario, seed, W } from "../workspaces/harness";
+import { ADMIN, as, failure, OWNER, scenario, seed, W } from "../workspaces/harness";
 import { type PushServices, withPush } from "./push-fakes";
 
 const scenarioPush = <A, E>(effect: Effect.Effect<A, E, Env | PushServices>) =>
@@ -171,3 +179,127 @@ describe("Member Alerts", () => {
     );
   });
 });
+
+const down = () => Effect.fail(StoreUnavailable.make({}));
+
+const pendingEvent = Effect.gen(function* () {
+  const { admin } = yield* seed();
+  yield* clearStarted;
+  const ws = yield* W;
+  yield* as(admin)(ws.recordAccessEvent(admin, apiKey));
+  const [job] = yield* fanouts;
+  if (job === undefined) return yield* Effect.die("expected API key alert");
+  yield* clearStarted;
+  return job;
+});
+
+test("failed deduplication and list queries cannot masquerade as existing or missing alerts", () =>
+  scenarioPush(
+    Effect.gen(function* () {
+      const { workspaceId, id } = yield* pendingEvent;
+      const store = yield* CoreStore;
+      const repo = yield* NotificationsRepo;
+      const event = yield* store.transaction(repo.lockEvent(workspaceId, id));
+      yield* steps.fanout(workspaceId, id);
+      const [delivery] = yield* repo.deliveriesOfEvent(workspaceId, id);
+      if (delivery === undefined) return yield* Effect.die("expected email delivery");
+      const row = yield* repo.getNotification(workspaceId, delivery.notificationId);
+      const tables = yield* MemoryTables;
+      const offline = Layer.succeed(MemoryTables, {
+        collection: (def) => ({
+          ...tables.collection(def),
+          findUnique: down,
+          list: down,
+          listGlobal: down,
+        }),
+      });
+      const failing = yield* NotificationsRepo.pipe(
+        Effect.provide(NotificationsRepoMemory.pipe(Layer.provide(offline), Layer.fresh)),
+      );
+      const errors = [
+        yield* failure(store.transaction(failing.insertEvent(event))),
+        yield* failure(store.transaction(failing.insertNotification(row))),
+        yield* failure(store.transaction(failing.insertDelivery(delivery))),
+        yield* failure(failing.listSince(row.userId, [workspaceId], row.createdAt)),
+        yield* failure(failing.emailedAmong([row.id])),
+        yield* failure(failing.deliveriesOfEvent(workspaceId, id)),
+        yield* failure(store.transaction(failing.purgeBefore(row.createdAt))),
+      ];
+      for (const error of errors) expect(error).toEqual(StoreUnavailable.make({}));
+    }),
+  ));
+
+for (const operation of ["listMembers", "preferences", "activeOfUser", "insertDelivery"] as const) {
+  test(`an outage in ${operation} leaves fan-out pending and safe to retry`, () =>
+    scenarioPush(
+      Effect.gen(function* () {
+        const { workspaceId, id } = yield* pendingEvent;
+        const store = yield* CoreStore;
+        const repo = yield* NotificationsRepo;
+        const workspaces = yield* WorkspacesRepo;
+        const devices = yield* PushDevicesRepo;
+        const error = yield* steps
+          .fanout(workspaceId, id)
+          .pipe(
+            Effect.provideService(
+              WorkspacesRepo,
+              operation === "listMembers" ? { ...workspaces, listMembers: down } : workspaces,
+            ),
+            Effect.provideService(
+              PushDevicesRepo,
+              operation === "activeOfUser" ? { ...devices, activeOfUser: down } : devices,
+            ),
+            Effect.provideService(
+              NotificationsRepo,
+              operation === "preferences" || operation === "insertDelivery"
+                ? { ...repo, [operation]: down }
+                : repo,
+            ),
+            Effect.flip,
+          );
+        expect(error).toEqual(StoreUnavailable.make({}));
+        const event = yield* store.transaction(repo.lockEvent(workspaceId, id));
+        expect(event.status).toBe("pending");
+        for (const user of [ADMIN, OWNER]) {
+          const rows = yield* repo.listSince(user, [workspaceId], "1970-01-01T00:00:00.000Z");
+          expect(rows).toEqual([]);
+        }
+        const deliveries = yield* repo.deliveriesOfEvent(workspaceId, id);
+        const jobs = yield* started;
+        expect(deliveries).toEqual([]);
+        expect(jobs).toEqual([]);
+        const retry = yield* steps.fanout(workspaceId, id);
+        expect(retry).toBe("fanned_out");
+        const queued = yield* repo.deliveriesOfEvent(workspaceId, id);
+        expect(queued).toHaveLength(2);
+      }),
+    ));
+}
+
+test("reconciliation warns on a failed fan-out start and continues with later events", () =>
+  scenarioPush(
+    Effect.gen(function* () {
+      yield* seed();
+      const [first, ...rest] = yield* fanouts;
+      if (first === undefined || rest.length === 0)
+        return yield* Effect.die("expected multiple events");
+      yield* clearStarted;
+      yield* TestClock.adjust("2 hours");
+      const jobs = yield* AlertJobs;
+      const levels: Array<string> = [];
+      const logger = Logger.make((options) => {
+        levels.push(options.logLevel);
+      });
+      yield* steps.reconcileStaleAlerts(1000).pipe(
+        Effect.provideService(AlertJobs, {
+          ...jobs,
+          startFanout: (ws, id) =>
+            id === first.id ? Effect.die("start failed") : jobs.startFanout(ws, id),
+        }),
+        Effect.provide(Logger.layer([logger])),
+      );
+      const retried = yield* fanouts;
+      expect(retried).toEqual(rest);
+      expect(levels).toEqual(["Warn"]);
+    }),
+  ));
