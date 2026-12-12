@@ -375,26 +375,11 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
     await withSession(browser, "eur", async (session) => {
       const { ws, page } = session;
 
-      await test.step("3.11 EUR switches on the FX panel with the CNB rate note", async () => {
+      await test.step("the mobile currency reset fits above the select", async () => {
         await fillNewInvoice(page, session, {
           currency: "EUR",
           line: { description: "EU advisory", quantity: "1", unit: "ks", unitPrice: "500.00" },
         });
-        await expect(page.locator("#editor-manual-fx")).toBeVisible();
-        const cnbNote = page.getByText(cnbEditorNotePattern);
-        await expect(cnbNote).toBeVisible();
-
-        await page.locator("#editor-manual-fx").click();
-        await expect(page.locator("#editor-fx-rate")).toBeVisible();
-        await expect(page.locator("#editor-fx-qty")).toBeVisible();
-        await expect(cnbNote).toBeHidden();
-
-        await page.locator("#editor-manual-fx").click();
-        await expect(page.locator("#editor-fx-rate")).toBeHidden();
-        await expect(cnbNote).toBeVisible();
-      });
-
-      await test.step("the mobile currency reset fits above the select", async () => {
         const previous = page.viewportSize();
         await page.setViewportSize({ width: 390, height: 844 });
         const reset = page.getByRole("button", { name: "Reset to default", exact: true });
@@ -408,6 +393,21 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         expect(target.height).toBeGreaterThanOrEqual(44);
         expect(target.y + target.height).toBeLessThanOrEqual(select.y);
         if (previous) await page.setViewportSize(previous);
+      });
+
+      await test.step("3.11 EUR switches on the FX panel with the CNB rate note", async () => {
+        await expect(page.locator("#editor-manual-fx")).toBeVisible();
+        const cnbNote = page.getByText(cnbEditorNotePattern);
+        await expect(cnbNote).toBeVisible();
+
+        await page.locator("#editor-manual-fx").click();
+        await expect(page.locator("#editor-fx-rate")).toBeVisible();
+        await expect(page.locator("#editor-fx-qty")).toBeVisible();
+        await expect(cnbNote).toBeHidden();
+
+        await page.locator("#editor-manual-fx").click();
+        await expect(page.locator("#editor-fx-rate")).toBeHidden();
+        await expect(cnbNote).toBeVisible();
       });
 
       await test.step("3.11 issue from the editor and deep-check the issued PDF", async () => {
