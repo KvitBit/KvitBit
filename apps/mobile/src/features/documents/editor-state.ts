@@ -208,6 +208,7 @@ export function useEditorControls() {
     readonly revision: number;
   } | null>(null);
   const savedDoc = useRef<DocumentView | null>(null);
+  const [issueBase, setIssueBase] = useState<DocumentView | null>(null);
   const reloadingFrom = useRef<DocumentView | null>(null);
   const submitting = useRef(false);
   const [cnbFx, setCnbFx] = useState<FxRateView | null>(null);
@@ -227,6 +228,8 @@ export function useEditorControls() {
   return {
     savedDraft,
     savedDoc,
+    issueBase,
+    setIssueBase,
     reloadingFrom,
     submitting,
     cnbFx,

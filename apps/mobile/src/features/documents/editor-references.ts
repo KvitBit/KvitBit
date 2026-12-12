@@ -20,16 +20,18 @@ import type { DocumentEditorProps } from "./editor-state";
 import type { TemplateSeed } from "./template-import";
 
 export function useEditorReferences({
+  issueBase,
   props,
   workspaceId,
   taxRegime,
 }: {
+  readonly issueBase: DocumentView | null;
   readonly props: DocumentEditorProps;
   readonly workspaceId: WorkspaceId;
   readonly taxRegime: WorkspaceDefaultsView["taxRegime"];
 }) {
   const workspace = useWorkspaceEditorQueries(workspaceId);
-  const source = useEditorSource(props, workspaceId);
+  const source = useEditorSource(props, workspaceId, issueBase);
   const options = useEditorOptions(workspace, taxRegime);
   const { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote } = workspace;
   return { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote, ...source, ...options };
@@ -80,13 +82,11 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   return { wsRemote, contactsRemote, priceListRemote, bankAccountsRemote, seriesRemote };
 }
 
-const getDocument = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "documents", workspaceId, id }).pipe(Effect.map((got) => got.value));
-
-const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
-
-function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
+function useEditorSource(
+  props: DocumentEditorProps,
+  workspaceId: WorkspaceId,
+  issueBase: DocumentView | null,
+) {
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
   const sourceDocRemote = useScopedStoreRemote({
@@ -100,7 +100,9 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
 
   const originalDoc: DocumentView | null =
     props.mode === "edit" && sourceDocRemote.state._tag === "Ready"
-      ? sourceDocRemote.state.value
+      ? issueBase?.id === sourceDocId
+        ? issueBase
+        : sourceDocRemote.state.value
       : null;
   const [cachedTemplate, setCachedTemplate] = useState<{
     readonly revision: number;
@@ -136,6 +138,12 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
     templateContactArchived,
   };
 }
+
+const getDocument = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+  store.get({ collection: "documents", workspaceId, id }).pipe(Effect.map((got) => got.value));
+
+const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
 
 function useEditorOptions(
   {

@@ -50,13 +50,14 @@ function useDocumentEditor(props: DocumentEditorProps) {
   const runMutation = useRequestMutation(workspace.id);
   const requestOwner = useRequestOwner(workspace.id);
   const overlay = useOverlay();
+  const controls = useEditorControls();
   const references = useEditorReferences({
+    issueBase: controls.issueBase,
     props,
     workspaceId: workspace.id,
     taxRegime: workspace.taxRegime,
   });
   const form = useEditorDraft({ props, references, requestOwner });
-  const controls = useEditorControls();
   const canSubmit = useInitializeEditor({
     props,
     references,
@@ -127,6 +128,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
     references.sourceDocRemote.reload();
     controls.savedDraft.current = null;
     controls.savedDoc.current = null;
+    controls.setIssueBase(null);
     form.setRawDraft(null);
     autosave.markReloaded();
   };
