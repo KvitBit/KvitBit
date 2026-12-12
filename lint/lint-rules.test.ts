@@ -27,6 +27,12 @@ const rootEffectImport = 'import * as Lib from "effect";';
 
 const ruleCases: readonly RuleCase[] = [
   {
+    rule: "no-manual-provider-http",
+    directory: "packages/adapters/src/fx",
+    invalid: 'import * as Transport from "effect/http/HttpClient";',
+    valid: 'import * as CnbClient from "./generated/client";',
+  },
+  {
     rule: "no-leaked-send",
     directory: "apps/web/src",
     invalid: "const alias = send;",
@@ -997,6 +1003,46 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
 
     const cases = [
       ...scopeCases,
+      {
+        file: "apps/server/src/http/manual-node.ts",
+        source: 'import { request as send } from "node:https";',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/manual-dynamic.ts",
+        source: 'const raw = import("effect/http/HttpClientRequest");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/alias-fetch.ts",
+        source: 'const send = globalThis["fetch"];',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/generated-call.ts",
+        source: 'client["/exrates"].dailyUsingGET1({query:{date}});',
+        rules: [],
+      },
+      {
+        file: "apps/server/src/manual-fetch.ts",
+        source: "globalThis.fetch(url);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/manual-fetch.ts",
+        source: "fetch(url);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/generated/client.ts",
+        source: 'import * as HttpClientRequest from "effect/http/HttpClientRequest";',
+        rules: [],
+      },
+      {
+        file: "packages/adapters/src/fx/manual-request.ts",
+        source: 'client.get("https://api.cnb.cz/cnbapi/exrates/daily", {urlParams: {date}});',
+        rules: ["no-manual-provider-http"],
+      },
       {
         file: "apps/server/src/http/runtime-import-invalid.ts",
         source: 'export { deliveryJob } from "@kvitbit/core/runtime";',

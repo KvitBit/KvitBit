@@ -54,6 +54,11 @@ test("rejects malformed or inconsistent JSON and never accepts a future fallback
     Arr.map(
       [
         json(),
+        { body: "{}" },
+        json({ ...row, rate: undefined }),
+        json({ ...row, currencyCode: "invalid" }),
+        json({ ...row, validFor: "2026-02-30" }),
+        json({ ...row, order: 0 }),
         json(row, row),
         json({ ...row, amount: 0 }),
         json({ ...row, rate: -1 }),
@@ -75,4 +80,17 @@ test("rejects malformed or inconsistent JSON and never accepts a future fallback
 test("both endpoints offline returns RatesUnavailable", async () => {
   const { result } = run(new TypeError("offline"), new TypeError("offline"));
   expect(await result).toMatchObject({ _tag: "Failure", failure: { _tag: "RatesUnavailable" } });
+});
+
+test("the generated client rejects invalid wire types and handles an empty 404", async () => {
+  await Promise.all(
+    Arr.map([json({ ...row, amount: "100" }), { status: 404, body: "" }], async (api) => {
+      const { result, calls } = run(api, { body: FRIDAY_FEED });
+      expect(await result).toMatchObject({
+        _tag: "Success",
+        success: { fixingDate: "2026-11-20" },
+      });
+      expect(calls.at(-1)?.hostname).toBe("www.cnb.cz");
+    }),
+  );
 });

@@ -27,6 +27,25 @@
   },
   "plugins": [
     {
+      "path": "./lint/no-manual-provider-http.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "packages/adapters/src/**",
+        "apps/server/src/**",
+        "!**/{generated,testing}/**",
+        // Existing provider integrations and protocol transports. New APIs use generated clients.
+        "!packages/adapters/src/blob/{gcs,gcs-access-token}.ts",
+        "!packages/adapters/src/email/resend.ts",
+        "!packages/adapters/src/push/{fcm,webpush}.ts",
+        "!packages/adapters/src/registry/ares-v3.ts",
+        "!packages/adapters/src/webhook/http.ts",
+        // The separate daily text file is outside ČNB's Swagger API.
+        "!packages/adapters/src/fx/CnbDailyTxt.ts",
+        "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes,mobile/storage}.ts",
+        "!apps/server/src/wiring/attachmentInventory.ts"
+      ]
+    },
+    {
       "path": "./lint/no-leaked-send.grit",
       "includes": ["apps/web/src/**"]
     },
