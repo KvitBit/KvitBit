@@ -182,7 +182,7 @@ const onQuickActionSelected = (
 ): QuickActionUpdate => {
   const ws = ctx.workspace;
   if (ws === null || ws.closed || model.busy || model.selection !== null) return { model };
-  const action = selection.kind === "payment" ? "payment.write" : "share.write";
+  const action = selection.kind === "payment" ? "payment.write" : "document.read";
   if (!canRole(ws.role, action)) return { model };
   return {
     model: { ...model, selection, action: null },
@@ -214,6 +214,12 @@ const onQuickActionLoaded = (
       commands: [
         copyTextCommand(data.document.share.url, (ok) => QuickActionMessage.CopiedShare({ ok })),
       ],
+    };
+  }
+  if (data.kind === "share" && !canRole(ctx.workspace?.role, "share.write")) {
+    return {
+      model: emptyQuickActionModel,
+      outMessage: Intent_.toast(translator(ctx.locale).t("documents.share.none"), "info"),
     };
   }
   if (data.kind === "payment" && data.outstanding === null) {
@@ -341,7 +347,11 @@ export const renderQuickActionMenu = (o: {
         look="iconGhost"
         class="min-h-11 w-11"
         aria-haspopup="menu"
-        aria-label={`${o.paymentLabel} / ${o.shareLabel} · ${o.number}`}
+        aria-label={
+          o.canPayment
+            ? `${o.paymentLabel} / ${o.shareLabel} · ${o.number}`
+            : `${o.shareLabel} · ${o.number}`
+        }
         data-testid={`document-row-actions-${o.id}`}
         disabled={o.busy}
       >

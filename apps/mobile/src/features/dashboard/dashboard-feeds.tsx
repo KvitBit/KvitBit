@@ -87,7 +87,7 @@ export function OverdueDocuments({
                   date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
                   fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
                 });
-                const eligible = canWrite && doc.kind === "invoice";
+                const eligible = !workspace.closed && doc.kind === "invoice";
                 return (
                   <View key={doc.id} className="flex-row items-center">
                     <View className="min-w-0 flex-1">
@@ -109,7 +109,7 @@ export function OverdueDocuments({
                         documentId={doc.id}
                         workspace={workspace}
                         invoiceNumber={doc.number}
-                        canRecordPayment
+                        canRecordPayment={canWrite}
                         canCopyShareLink
                         onActionComplete={onActionComplete}
                         testID={`dashboard-quick-actions-${doc.id}`}
@@ -256,7 +256,7 @@ export function RecentDocuments({
               {Arr.map(docs, (doc) => {
                 const badge = badgeForDocument(doc);
                 const issuedInvoice = doc.kind === "invoice" && doc.status === "issued";
-                const hasQuickActions = canWriteWorkspace(workspace) && issuedInvoice;
+                const hasQuickActions = !workspace.closed && issuedInvoice;
                 const row = documentRowTitle({
                   contactName: doc.contactName,
                   number: doc.number,
@@ -285,7 +285,8 @@ export function RecentDocuments({
                         workspace={workspace}
                         invoiceNumber={doc.number}
                         canRecordPayment={
-                          doc.settlement === "unpaid" || doc.settlement === "partially_paid"
+                          canWriteWorkspace(workspace) &&
+                          (doc.settlement === "unpaid" || doc.settlement === "partially_paid")
                         }
                         canCopyShareLink
                         onActionComplete={onActionComplete}

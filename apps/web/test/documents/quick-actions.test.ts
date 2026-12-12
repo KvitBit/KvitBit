@@ -21,14 +21,21 @@ const select = (kind: "payment" | "share") =>
   Msg.Selected({ kind, id: DOC_ID, number: "2026-001" });
 
 describe("Invoice row actions", () => {
-  test("a read-only member cannot start either write", () => {
+  test("accountants can copy active links but cannot create links or record payments", async () => {
     const readOnly = ctxFor({ route, session: sessionWithRole("accountant") });
     expect(
       updateQuickAction(emptyQuickActionModel, select("payment"), readOnly).commands,
     ).toBeUndefined();
-    expect(
-      updateQuickAction(emptyQuickActionModel, select("share"), readOnly).commands,
-    ).toBeUndefined();
+    const selected = updateQuickAction(emptyQuickActionModel, select("share"), readOnly);
+    const load = (share: DocumentView["share"]) =>
+      runCommand({ commands: selected.commands, fetch: () => jsonDocument({ ...invoice, share }) });
+    const missing = updateQuickAction(selected.model, await load(null), readOnly);
+    expect(missing.model.action).toBeNull();
+    expect(missing.commands).toBeUndefined();
+    const active = await load({ url: "https://example.test/i/link", views: 0, lastViewedAt: null });
+    const copying = updateQuickAction(selected.model, active, readOnly);
+    expect(copying.commands).toHaveLength(1);
+    expect(copying.model.action).toBeNull();
   });
 
   test("a missing share requires confirmation, an active one goes directly to copy", async () => {

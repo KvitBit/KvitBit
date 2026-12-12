@@ -409,13 +409,20 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
         route,
         searchInput: initialSearch,
         list: Remote.idle,
-        cacheDirty: false, quickAction: emptyQuickActionModel,
+        cacheDirty: false,
+        quickAction: emptyQuickActionModel,
       },
     };
   }
   const list = Remote.load(Remote.idle);
   return {
-    model: { route, searchInput: initialSearch, list, cacheDirty: false, quickAction: emptyQuickActionModel },
+    model: {
+      route,
+      searchInput: initialSearch,
+      list,
+      cacheDirty: false,
+      quickAction: emptyQuickActionModel,
+    },
     commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
   };
 };
@@ -625,7 +632,8 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     QuickAction: ({ message: action }) => {
       const result = updateQuickAction(model.quickAction, action, ctx);
       const next = { ...model, quickAction: result.model };
-      const base = result.paymentSaved === true ? reloadInPlace(next, ctx, "networkFirst") : { model: next };
+      const base =
+        result.paymentSaved === true ? reloadInPlace(next, ctx, "networkFirst") : { model: next };
       const commands = Arr.map(result.commands ?? [], (command) =>
         Command.map(command, (nested) => Message.QuickAction({ message: nested })),
       );
@@ -675,7 +683,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   const slug = ws.slug;
   const canCreateDraft = canRole(ws.role, "document.draft");
   const canPayment = !ws.closed && canRole(ws.role, "payment.write");
-  const canShare = !ws.closed && canRole(ws.role, "share.write");
+  const canShare = !ws.closed && canRole(ws.role, "document.read");
   const quickActionSend = (message: QuickActionMessage) => send(Message.QuickAction({ message }));
   const q = route.query;
   const hasFilters = hasDocumentFilters(q);

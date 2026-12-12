@@ -33,7 +33,8 @@ import {
   RemoteView,
   useOverlay,
 } from "../../ui";
-import { decodeReportView, type ReceivableDocumentRow } from "../reports/model";
+import { canWriteWorkspace } from "../dashboard/model";
+import { decodeReportView } from "../reports/model";
 import { runFeatureEffect } from "../ui-effect";
 import { todayIsoPrague } from "./codecs";
 import { type RecordPaymentFormValues, RecordPaymentModal } from "./modals";
@@ -100,6 +101,9 @@ const quickActionLabel = (local: I18n["local"], number: string | null) =>
     vi: `Thao tác nhanh cho hóa đơn ${number ?? ""}`,
   });
 
+const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
+  doc.share !== null || canWriteWorkspace(workspace);
+
 function QuickActionsSheet({
   documentId,
   workspace,
@@ -152,7 +156,7 @@ function QuickActionsSheet({
               <QuickActionMenu
                 doc={loaded}
                 canRecordPayment={canRecordPayment}
-                canCopyShareLink={canCopyShareLink}
+                canCopyShareLink={canCopyShareLink && canShare(loaded, workspace)}
                 onRecordPayment={() => setMode("payment")}
                 onCopyShareLink={() => {
                   setError(null);
@@ -217,13 +221,15 @@ function QuickActionMenu({
           onPress={onRecordPayment}
         />
       )}
-      {canCopyShareLink && (
+      {canCopyShareLink ? (
         <Button
           kind="outlined"
           label={copyShareLabel(doc, t, local)}
           testID="quick-action-copy-share-link"
           onPress={onCopyShareLink}
         />
+      ) : (
+        <Banner tone="info" text={t("documents.share.none")} />
       )}
     </View>
   );
@@ -313,7 +319,9 @@ function PaymentQuickAction({
   const today = useMemo(() => todayIsoPrague(), []);
   const receivablesRemote = useReceivables(workspace.id, today);
   const receivable = getReceivable(receivablesRemote.state, doc.id);
-  const defaultAmount = receivable === null ? BigDecimal.fromBigInt(0n) : amountOf(receivable);
+  // The modal resets edited fields when its default changes, including during a retry.
+  const balance = receivable?.outstanding.amount;
+  const defaultAmount = useMemo(() => amountOf(balance ?? "0"), [balance]);
   return (
     <>
       <FilterSheet
@@ -387,8 +395,8 @@ const getReceivable = (state: Remote<ReportView>, documentId: DocumentId) => {
   return Option.getOrNull(Arr.findFirst(rows, (row) => row.id === documentId));
 };
 
-const amountOf = (row: ReceivableDocumentRow) =>
-  Option.getOrElse(BigDecimal.fromString(row.outstanding.amount), () => BigDecimal.fromBigInt(0n));
+const amountOf = (amount: string) =>
+  Option.getOrElse(BigDecimal.fromString(amount), () => BigDecimal.fromBigInt(0n));
 
 function NoOutstandingBalance() {
   const { local } = useI18n();
