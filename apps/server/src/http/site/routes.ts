@@ -275,6 +275,14 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
   Effect.fn("mountSiteDiscoveryRoutes")(function* (router: HttpRouter.HttpRouter) {
     const { appOrigin, version } = yield* HttpConfig;
     const production = (yield* loadKvitbitEnv) === "production";
+    // Discovery clients also look for registration at these conventional paths.
+    for (const path of ["/register", "/signup"] as const) {
+      yield* router.add(
+        "GET",
+        path,
+        Effect.succeed(HttpServerResponse.redirect("/sign-up", { status: 308 })),
+      );
+    }
     yield* router.add(
       "GET",
       "/robots.txt",
