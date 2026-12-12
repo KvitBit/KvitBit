@@ -385,13 +385,17 @@ describe("ui kit", () => {
     const switches = findAll<{
       accessibilityLabel?: string;
       value?: boolean;
-      style?: { minWidth?: number; minHeight?: number };
+      style?: { minWidth?: number; minHeight?: number; justifyContent?: string };
       onValueChange?: (next: boolean) => void;
     }>(tree, "Switch");
     expect(switches).toHaveLength(1);
     expect(switches[0]?.props.accessibilityLabel).toBe("Email reminders");
     expect(switches[0]?.props.value).toBe(false);
-    expect(switches[0]?.props.style).toEqual({ minWidth: 44, minHeight: 44 });
+    expect(switches[0]?.props.style).toEqual({
+      minWidth: 44,
+      minHeight: 44,
+      justifyContent: "center",
+    });
     switches[0]?.props.onValueChange?.(true);
     expect(changes).toEqual([true]);
   });

@@ -89,7 +89,7 @@ export function ImportDetailsSheet({
   );
 }
 
-const SWITCH_TOUCH_TARGET = { minWidth: 44, minHeight: 44 } as const;
+const SWITCH_TOUCH_TARGET = { minWidth: 44, minHeight: 44, justifyContent: "center" } as const;
 
 export function ImportPreview({
   provider,
