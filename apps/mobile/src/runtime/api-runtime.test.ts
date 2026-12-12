@@ -5,7 +5,6 @@ import type { LocalChange } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { NativeModules } from "react-native";
-import { streamFetch } from "../local/remote/stream-fetch";
 import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
 
@@ -130,33 +129,55 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
   }
 });
 
-test("the native streaming transport preserves version and bearer headers and a readable body", async () => {
+test("Android sends version and bearer headers on connection, catch-up and nudged pulls", async () => {
+  const requests: Headers[] = [];
+  const pulled = Promise.withResolvers<void>();
+  let connected = false;
   using server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch(request) {
-      return new Response("event: heartbeat\ndata: {}\n\n", {
-        headers: {
-          "content-type": "text/event-stream",
-          "x-version": request.headers.get("x-kvitbit-app-version") ?? "",
-          "x-auth": request.headers.get("authorization") ?? "",
-        },
-      });
+      requests.push(request.headers);
+      const path = new URL(request.url).pathname;
+      if (Str.endsWith("/stream")(path)) {
+        connected = true;
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("event: change\ndata: {}\n\n"));
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (Str.endsWith("/changes")(path)) {
+        if (connected) pulled.resolve();
+        return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+      }
+      return Response.json(
+        Str.endsWith("/price-list-items")(path) ? [] : { items: [], nextCursor: null },
+      );
     },
   });
   const appInfoModule = "KvitbitAppInfo";
   const initial = NativeModules[appInfoModule];
   NativeModules[appInfoModule] = { versionCode: "15" };
+  const runtime = makeSessionApiRunner({
+    origin: server.url.origin,
+    credentials: credentialsFor("token"),
+    acceptLanguage: () => "en",
+    userId: "push-user",
+  });
   try {
-    const send = Effect.runSync(streamFetch);
-    const response = await send(new URL("/api/v1/workspaces/ws/changes/stream", server.url), {
-      headers: { authorization: "Bearer token" },
-    });
-    expect(response.headers.get("x-version")).toBe(`15/${JS_API_VERSION}`);
-    expect(response.headers.get("x-auth")).toBe("Bearer token");
-    expect(await response.clone().text()).toContain("event: heartbeat");
-    expect((await response.textStream().getReader().read()).value).toContain("data: {}");
+    await runtime.session((session) => session.activate("push-user"));
+    await runtime.session((session) =>
+      session.sync(WorkspaceId.make("01930000-0000-7000-8000-000000000002")),
+    );
+    await pulled.promise;
+    for (const headers of requests) {
+      expect(headers.get("x-kvitbit-app-version")).toBe(`15/${JS_API_VERSION}`);
+      expect(headers.get("authorization")).toBe("Bearer token");
+    }
   } finally {
     NativeModules[appInfoModule] = initial;
+    await runtime.dispose();
   }
 });
