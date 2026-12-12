@@ -154,7 +154,7 @@ function RailItem({
         )}
       </View>
       <Text
-        variant="labelSmall"
+        variant="labelMedium"
         color={active ? "onPrimaryContainer" : "onSurfaceVariant"}
         numberOfLines={1}
       >
@@ -188,7 +188,7 @@ function DrawerItem({
       accessibilityState={{ selected: active }}
       onPress={onPress}
       className={cn(
-        "min-h-10 w-full flex-row items-center gap-2.5 rounded-sm px-2.5 py-2",
+        "min-h-12 w-full flex-row items-center gap-2.5 rounded-sm px-2.5 py-2",
         active ? "bg-primary-container" : "bg-transparent",
       )}
     >
@@ -256,13 +256,13 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
       <Pressable
         accessibilityRole="button"
         onPress={() => navigate({ _tag: "More", ws })}
-        className="mb-3 rounded-sm border border-outline-variant bg-surface-container px-2.5 py-2"
+        className="mb-3 min-h-12 justify-center rounded-sm border border-outline-variant bg-surface-container px-2.5 py-2"
       >
         <Text variant="titleSmall" numberOfLines={1}>
           {workspaceName}
         </Text>
       </Pressable>
-      <View className="flex-1 gap-0.5">
+      <ScrollView className="flex-1" contentContainerClassName="gap-0.5">
         {Arr.map(PRIMARY_ENTRIES, (entry) => (
           <DrawerItem
             key={entry.id}
@@ -281,7 +281,7 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
             onPress={() => entry.onPress(ws)}
           />
         ))}
-      </View>
+      </ScrollView>
       <View className="gap-0.5 border-t border-outline-variant pt-2">
         <DrawerItem
           entry={SETTINGS_ENTRY}

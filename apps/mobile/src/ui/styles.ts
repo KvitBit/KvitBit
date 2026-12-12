@@ -98,7 +98,7 @@ export const bannerVariants = cva("flex-row items-center gap-2 rounded-panel p-3
   defaultVariants: { tone: "error" },
 });
 
-export const chipVariants = cva("min-h-10 justify-center rounded-control border px-4", {
+export const chipVariants = cva("min-h-12 min-w-12 justify-center rounded-control border px-4", {
   variants: {
     selected: {
       true: "border-secondary-container bg-secondary-container",
