@@ -1,6 +1,6 @@
 ---
 name: verify-local-outbox
-description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary: lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer,reads}.ts, or formal/local-outbox/**.
+description: Model-check the local-first store (ADR-0014) with three TLC models and replay their traces on the real LocalEngine. LocalOutbox covers per-aggregate FIFO and create-before-edit, request-key reuse and the 22 h Unconfirmed cutoff, If-Match and 412 → Stale, lost replies that never apply twice, the PendingSync guard, and multi-tab Web Lock exclusion, crashes and read-through without locks. LocalCache covers push leadership, reconnect catch-up, contentless nudges, the change-feed checkpoint CAS, cursor_mismatch resync, and the session-loss and sign-out wipes. LocalSession covers the session boundary, including delayed push replies, lost-session retention (stamp once, clamp a clock set back, sweep sites), retiring another user's outbox at sign-in, the signedOut and activated notices and their session epochs, Unauthorized writes without a user, and shared-device sessions that store nothing. Use before merging any change to packages/ui-port/src/local/{outbox,cache,memory,ports}.ts, packages/ui-port/src/local/engine/{drain,writes,intents,context,sync,revoke,session,layer,reads,push,tracking}.ts, or formal/local-outbox/**.
 ---
 
 # Verify the local-first outbox and cache
@@ -32,12 +32,12 @@ There are nine checks:
 - **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
 - **`local-outbox.replay`** asks TLC for the shortest trace to each of 11 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
 - **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
-- **`local-cache.replay`** does the same as the outbox replay for 15 cache witnesses.
+- **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls.
 - **`local-session.model`** is a bounded TLC model of the session boundary (`LocalSession.tla`) with two users and several sign-ins: one step per engine entry point.
 - **`local-retention.model`** checks the same spec with one user over 8 days and a clock set back: the retention clock, clamps and sweeps.
 - **`local-resume.model`** checks it with one user and two sign-ins over 8 days, so `activate`'s sweep and `resume` run after a retention ended.
 - **`local-signins.model`** checks it with two users and three sign-ins, for `notice-without-permit`, which needs a third sign-in. It declares every invariant but `LiveSessionUnstamped`, which fails there on the open counterexample.
-- **`local-session.replay`** plays 30 witness traces of `LocalSession.tla` on the real `LocalEngine`: two tabs on one in-memory origin, and a fake server that answers by the cookie.
+- **`local-session.replay`** plays 30 session traces and a push Unauthorized trace from `LocalSession.tla` on the real `LocalEngine`: two tabs on one in-memory origin, and a fake server that answers by the cookie.
 
 The replays share `formal/local-outbox/tlcTrace.testkit.ts`, which runs TLC with a witness invariant and parses its trace. A pass covers each model within its bounds and the replayed traces. It does not cover every interleaving of a real browser.
 
@@ -52,7 +52,9 @@ Covered files (`formal/manifest.json` holds their sha256):
 - `packages/ui-port/src/local/memory.ts`: the in-memory ports the replays run on. Its `local` KeyValue area is shared by an origin's tabs, as `localStorage` is, so the session epoch is too. The replay checks cover it.
 - `packages/ui-port/src/local/cache.ts`: `CachePlanner` (`planChanges`, `planCheckpoint`, `planList`, `planRecord`, `guardPlan` with the `checkpointAfter` CAS, `readAt`).
 - `packages/ui-port/src/local/engine/context.ts`: `guardCache`, `cacheStorage` (a commit drops while paused), `cursorBefore`, `tagRead`, `admissionLock`, `withAdmission`.
-- `packages/ui-port/src/local/engine/sync.ts`: `followFeed`, `applyPage`, `refetch`, `rehydrate`.
+- `packages/ui-port/src/local/ports.ts` and `engine/{push,tracking,layer}.ts` cover `subscribeChanges`, foreground changes, lock acquisition, the catch-up pull, the sliding nudge queue, session restarts and workspace revocation.
+- `packages/ui-port/src/local/engine/reads.ts` covers the warm record return in `getThrough` and the foreground list and record replay cases.
+- `packages/ui-port/src/local/engine/sync.ts`: `pull`, `invalidateWorkspace`, `followFeed`, `applyPage`, `refetch`, `rehydrate`.
 - `packages/ui-port/src/local/engine/{revoke,session,layer}.ts`: `sessionLost`, `wipeCaches`, `stampScopes`, `sweepExpired`, `withListed`, `nextEpoch` and `markBoundary` (the origin's session epoch), `activate` (adopt, sweep, retire, resume or wipe the own cache), `onActivated` (`resumeUser`, or `wipeUserCaches` for a shared-device session), `onSignedOut`, `pause`, `signOut` (count, then drop under the admission lock; a shared-device session stamps instead), `freshNotice` and `onSessionNotice` (under the activation permit), `onNotice`, `tick`.
 - `packages/ui-port/src/local/outbox.ts` also holds the retention rules the session model checks: `retentionExpired`, `clampCreated`, `resumeAfterSignIn`, `RETAIN_AFTER_LOSS_MS` (72 h) and `RETAIN_AFTER_NEWEST_MS` (168 h).
 
@@ -71,8 +73,8 @@ bun run verify:formal --only local-outbox.model --only local-outbox.replay --onl
 Exit 0 means:
 
 - The six base models passed (LocalOutbox, LocalCache, and LocalSession under its session, retention, resume and sign-ins configs).
-- Each of the 11 outbox, 13 cache, 17 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
-- The 11 outbox, 15 cache and 30 session witness replays matched their model at every step.
+- Each of the 11 outbox, 17 cache, 18 session, 5 retention, 2 resume and 1 sign-ins mutants failed with its declared violation.
+- The outbox, cache and session replays matched the model at the observation points described below.
 
 `LocalSession_wide.cfg` fails `LiveSessionUnstamped` on an open product counterexample (see the coverage record), so `bun run verify:formal --wide` and the nightly fail on `local-session.model` until the product is fixed. The invariant stays strict. The nightly's next step, `bun run test` with `KVITBIT_FORMAL_WIDE=1` (`.github/workflows/nightly.yml`), has no `if:`, so GitHub skips it after that failure, and the wide property tests (such as the full `can()` enumeration) do not run in the meantime.
 
@@ -141,6 +143,22 @@ Mutants (`Bug` constant; each must fail):
 | `resolve-requeues-orphans` | `resolve` requeues an edit of a discarded create | `OrphanEditsNeedUser` |
 
 ## The model (`formal/local-outbox/LocalCache.tla`)
+
+### Push and session boundaries (#534, after reactive reads in `6074a63ba`)
+
+`CombinedSpec` explores both the original initial state and a push scenario. Both include the stream state in `View`. The original bounds stay unchanged. Keeping the scenarios separate avoids multiplying lock handoffs by every outbox and retention interleaving. The push scenario in LocalCache starts with the shared record and list at revision 1, checkpoint 0. It reuses the ordinary feed, refetch and rehydration actions. A set of leaders lets the lock mutant admit both tabs.
+
+| Mutant | Check | Failure |
+|---|---|---|
+| `two-sse-leaders` | `SseLeaderUnique` | A second tab subscribes while the first holds the lock. |
+| `no-connect-catchup` | `EventualCatchUpAfterMissedNudge` | The leader becomes idle behind the feed. |
+| `nudge-advances-cp` | `NudgeNeverAdvancesCheckpoint` | A hint writes the cursor without a page commit. |
+| `old-snapshot` | `NoStaleReadOnLiveCache` | A fresh warm read returns an earlier revision than storage. |
+| `sse-survives-signout` (LocalSession) | `NoSseCommitAfterSessionEnd` | A late reply recreates a dropped database. |
+
+A connected write queues a coalesced hint. A disconnect can discard that hint and interrupt a pull. Catch-up is a safety check when a leader has no pending hint, queued rerun or active pull. TLC assumes connected hints arrive or the connection closes. It gives no deadline or fairness guarantee. `RevokedCacheEmpty` checks that access loss wipes the scope and prevents reacquisition. LocalSession captures one stream owner, then allows a late reply across cookie loss, sign-out and activation of the same or another user, including shared-device mode. A restart invalidates the attempt. Cookie loss represents a denied request. The model omits transport timing, follower leases and the interval before another tab observes a session change.
+
+The replay helper selects `PushWitnessSpec` with the ordinary named-tab witness bounds. The scripted remote answers synchronously, so the cache replay injects environmental changes between pulls. `Handoff` hides the leader, misses a write and checks the successor's cached record. `Reconnect` injects the server rotation frame, misses a write, then advances the retry clock. `PushMismatch` compacts before nudge delivery and checks the new head request and rehydrated record. `AccessLost` checks the blocked row, removal from active workspaces, the intact sibling checkpoint and the unpaused user. `PushUnauthorized` checks that the stream opened with the committed cursor and that the session pauses and loses its cache. Server rotation timing itself belongs to server tests.
 
 The cache replay also enumerates foreground reads through `engine/reads.ts` with the fake server in `test/local/support.ts`. It places one edit, deletion or expiry before, during or after a list or detail read, then goes offline. The assertions cover list freshness, the visible record revision and the session wipe. This is separate from the TLC state space and does not cover every browser interleaving.
 
@@ -291,7 +309,7 @@ After every step the harness compares:
 
 ### LocalCache
 
-**Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. Result: 810,695 distinct states, depth 25, complete search.
+**Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. The push scenario uses the same write and compaction bounds.
 
 **Wide (`LocalCache_wide.cfg`, nightly).** 2 writes by other devices and 1 queued update. Before the list revision and 401 changes the wide run found 5,224,901 distinct states, depth 28, complete search, about 7 min (timeout 1200 s). Before the `signedOut` notice, with 2 queued updates as well it reached 39,650,383 states in about 51 min, past the nightly job's 60-minute cap; with 1 write and 2 updates, 7,800,101 states in about 14 min.
 
@@ -299,7 +317,7 @@ After every step the harness compares:
 
 ### LocalSession
 
-**Sessions (`LocalSession.cfg`, `local-session.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 2 queued writes on day 0; day 0; 2 sign-ins; 1 session the server ends; 2 sign-outs; no clock set-back. No retention can end before day 3, so later days add nothing the retention and resume configs do not check. Every invariant passes: 46,680 distinct states, depth 18.
+**Sessions (`LocalSession.cfg`, `local-session.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 2 queued writes on day 0; day 0; 2 sign-ins; 1 session the server ends; 2 sign-outs; no clock set-back. No retention can end before day 3, so later days add nothing the retention and resume configs do not check. The push scenario adds one outstanding stream reply.
 
 **Retention (`LocalSession_retention.cfg`, `local-retention.model`).** Tabs `{a, b}` under symmetry and one user; 2 queued writes on days 0..1; days 0..8, past the 7-day newest-intent leg; 1 sign-in; 1 session end; 1 sign-out; 1 clock set-back to any earlier day. It declares every invariant except `SignInRetiresOthers`, `UserMatchesCookie` and `NoCrossUserWrite`, which need a second user. Every declared invariant passes: 120,396 distinct states, depth 22.
 
@@ -338,7 +356,7 @@ The harness runs two tabs on one `LocalMemory` origin, offline, against a fake s
 - LocalCache:
   - Each cache commit is atomic with its paused check. On IndexedDB a pause landing after the check is answered by a second wipe after the commit, so a commit can be visible for a moment.
   - `sessionLost` and the notice handler are atomic. Sign-out's count and drop are two steps.
-  - Not modelled: query projection, subscriber scheduling, background repair after a 304, page reads through `reads.ts`, the 412 `fetchCurrent` path and direct-send denial (exercised by `formal/local-outbox/localCache.replay.test.ts`), re-activation, the Account database and other collections. LocalSession covers `activate`, `retire` and the notices between users.
+  - Not modelled: query projection, subscriber scheduling, background repair after a 304, network page reads through `reads.ts`, the 412 `fetchCurrent` path and direct-send denial (exercised by `formal/local-outbox/localCache.replay.test.ts`), re-activation, the Account database and other collections. LocalSession covers `activate`, `retire` and the notices between users.
   - No tab crashes. A tab that dies between a cache commit and the session wipe can leave cached data at rest until the next activation. ADR-0014 leaves data at rest after tab death open.
   - Cross-lock races neither model sees: a sign-out discard against a drain send already in flight, the `keepUnsynced` window between settle and the CacheWrite, and `discard`/`resolve` outside the admission lock.
   - LocalMemory recreates a dropped database on a later commit, and IndexedDB does not. The model follows LocalMemory.
@@ -388,6 +406,8 @@ When a change to the covered files is intended, work in this order:
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+- Updated at `9d2811628`. The push slice checks acquisition, handoff and reconnect between pulls, denial, and the checkpoint boundary. The session slice covers late replies. See the push bounds and replay assumptions above. The outbox ordering and retention contracts remain unchanged.
 
 ### Access checks during writes at `15f692b78`
 

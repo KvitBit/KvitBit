@@ -301,6 +301,7 @@ const materializeSecretValue = (envVar: string): string => {
   switch (envVar) {
     case "DATABASE_URL":
       return "postgres://app:synthetic@db.internal:5432/kvitbit";
+    case "SERVER_DATABASE_URL_DIRECT":
     case "DATABASE_URL_UNPOOLED":
       return "postgres://app:synthetic@db-direct.internal:5432/kvitbit";
     case "BETTER_AUTH_SECRET":
@@ -743,6 +744,34 @@ describe("verify-deploy-config: apps/server runtime contract", () => {
     }
     expect(liveChecked).toBe(75);
   }, 30_000);
+
+  test("only cluster HTTP requires a dedicated direct runtime URL, even with a migration URL", () => {
+    const direct = "postgres://app@db.internal/app";
+    for (const workload of SERVER_WORKLOADS) {
+      for (const mode of ["single", "cluster"]) {
+        for (const value of [
+          undefined,
+          " ",
+          "invalid",
+          "https://db.internal",
+          "postgres://ep-pooler.neon.tech/app",
+          direct,
+        ]) {
+          const result = validateServerRuntimeEnv(
+            {
+              DATABASE_URL: direct,
+              DATABASE_URL_UNPOOLED: "postgres://owner@db.internal/app",
+              BETTER_AUTH_SECRET: "secret",
+              KVITBIT_RUNNER_MODE: mode,
+              SERVER_DATABASE_URL_DIRECT: value,
+            },
+            workload,
+          );
+          expect(result.ok).toBe(workload !== "server" || mode !== "cluster" || value === direct);
+        }
+      }
+    }
+  });
 
   test("core DB/auth secrets and forbidden opt-out flags across pure validator AND live loadBootRuntimeConfig", async () => {
     const coreCases = [
@@ -1835,6 +1864,15 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
       ).toBe(false);
     }
 
+    expect(
+      validateStackConfigSync(
+        baseProd(
+          Arr.map(full, (s) =>
+            s.environmentVariable === "DATABASE_URL_UNPOOLED" ? { ...s, consumers: ["runner"] } : s,
+          ),
+        ),
+      ).ok,
+    ).toBe(false);
     // Dropping DATABASE_URL, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, or runner-side RESEND_API_KEY must fail.
     expect(
       validateStackConfigSync(
@@ -3106,7 +3144,9 @@ describe("verify-deploy-config: push configuration", () => {
           (v) =>
             [
               v.name,
-              v.name === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY" ? VALID_KEY : "synthetic-secret",
+              v.name === "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"
+                ? VALID_KEY
+                : materializeSecretValue(v.name),
             ] as const,
         ),
       ]);

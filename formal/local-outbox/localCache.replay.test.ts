@@ -26,6 +26,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as VirtualClock from "effect/testing/TestClock";
 import { NotFound } from "../../packages/domain/src/contract";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
@@ -45,6 +46,7 @@ import {
   type LocalPersistenceShape,
   LocalRemote,
   type Origin,
+  type RemotePushEvent,
   type Reply,
   type SendResult,
   type StoreNotice,
@@ -57,6 +59,7 @@ import {
   makeServer as supportServer,
   USER,
   WS,
+  WS2,
 } from "../../packages/ui-port/test/local/support";
 import { ToolchainServicesLive } from "../toolchain/toolchain";
 import {
@@ -947,4 +950,175 @@ for (const path of ["recovery401", "recovery404", "direct404"] as const) {
       }),
     );
   });
+}
+
+// A push witness exposes environmental inputs between complete pulls. The ordinary
+// feed replay above checks the individual calls inside a pull.
+const pushWorld = Effect.gen(function* () {
+  const { origin, server, clock, tab } = yield* setup();
+  const other = yield* Fake.openTab(origin, server, clock);
+  yield* other.session.activate(USER);
+  yield* quiesce;
+  Fake.serverPut(server, X, "initial");
+  server.feed.length = 0;
+  yield* tab.session.sync(WS);
+  const storage = yield* tab.engine.persistence.open(SCOPE);
+  const sibling = yield* tab.engine.persistence.open({ ...SCOPE, workspaceId: WS2 });
+  yield* sibling.commitCache(CachePlanner.planCheckpoint("untouched", null, T0));
+  const connections: Array<readonly [string, string, string | null]> = [];
+  const pulls: Array<string | null> = [];
+  const open = Effect.fn("Replay.pushTab")(function* (name: string, current: typeof tab) {
+    const events = yield* Queue.unbounded<RemotePushEvent>();
+    const visible = yield* Queue.unbounded<boolean>();
+    const { remote, coordination } = current.engine;
+    const engine = {
+      ...current.engine,
+      coordination: { ...coordination, foreground: Stream.fromQueue(visible) },
+      remote: {
+        ...remote,
+        changes: (...args: Parameters<typeof remote.changes>) => {
+          pulls.push(args[1]);
+          return remote.changes(...args);
+        },
+        subscribeChanges: (id: string, cursor: string | null) => {
+          connections.push([name, id, cursor]);
+          return Stream.fromQueue(events);
+        },
+      },
+    };
+    yield* Ref.set(engine.push.foreground, false);
+    yield* Ref.set(engine.active, new Set([WS]));
+    yield* Effect.forkScoped(LocalEngine.background(engine));
+    yield* quiesce;
+    return { events, visible, store: LocalEngine.makeStore(engine), engine };
+  });
+  const a = yield* open("a", tab);
+  const b = yield* open("b", other);
+  return { a, b, server, storage, sibling, connections, pulls, origin };
+});
+
+type PushWorld = Effect.Success<typeof pushWorld>;
+
+const checkObservation = <A, B>(state: TraceState, actual: A, model: B) =>
+  Bun.deepEquals(actual, model, true)
+    ? Effect.void
+    : diverged(
+        `${actLabel(items(state.vars.get("act")))}: real ${Bun.inspect(actual)}, model ${Bun.inspect(model)}`,
+      );
+
+const pushInput = Effect.fn("Replay.pushInput")(function* (world: PushWorld, state: TraceState) {
+  const act = items(state.vars.get("act"));
+  const action = text(act[0]);
+  const name = text(act[1]);
+  const tab = name === "a" ? world.a : world.b;
+  switch (action) {
+    case "Acquire":
+      if (text(field(state.vars.get("sse"), "reason")) === "Reconnect")
+        yield* VirtualClock.adjust("2 seconds");
+      else yield* Queue.offer(tab.visible, true);
+      break;
+    case "Hide":
+      yield* Queue.offer(tab.visible, false);
+      break;
+    case "OtherUpsert":
+      Fake.serverPut(world.server, X, "updated");
+      break;
+    case "Compact":
+      world.server.forgottenBefore = world.server.feed.length;
+      break;
+    case "Nudge":
+    case "Reconnect":
+    case "AccessLost":
+      yield* Queue.offer(tab.events, { _tag: action });
+      break;
+    case "ReadFirst": {
+      const row = yield* tab.store.get({ workspaceId: WS, collection: "contacts", id: X });
+      yield* checkObservation(state, [row.source, row.value.revision], ["cache", int(act[2])]);
+      break;
+    }
+    default:
+      return;
+  }
+  yield* quiesce;
+});
+
+const checkPush = Effect.fn("Replay.checkPush")(function* (world: PushWorld, state: TraceState) {
+  const act = items(state.vars.get("act"));
+  const action = text(act[0]);
+  const cache = state.vars.get("cache");
+  const cp = int(field(cache, "cp"));
+  const tab = text(act[1]) === "a" ? world.a : world.b;
+  if (action === "AccessLost") {
+    const checkpoint = yield* world.storage.readCheckpoint;
+    const record = yield* world.storage.readRecord("contacts", X);
+    const sibling = yield* world.sibling.readCheckpoint;
+    const active = yield* Ref.get(tab.engine.active);
+    const paused = yield* Ref.get(tab.engine.paused);
+    const outbox = yield* world.storage.readOutbox;
+    yield* checkObservation(
+      state,
+      {
+        wiped: Option.isNone(checkpoint) && Option.isNone(record),
+        sibling: Option.getOrThrow(sibling).cursor,
+        active: active.has(WS),
+        paused,
+        rows: Arr.map(outbox, (row) => row.state),
+      },
+      {
+        wiped: true,
+        sibling: "untouched",
+        active: false,
+        paused: false,
+        rows: [{ _tag: "Blocked", reason: "lostAccess", status: 404, code: null }],
+      },
+    );
+    return;
+  }
+  if (action === "Acquire")
+    yield* checkObservation(state, world.connections.shift(), [
+      text(act[1]),
+      WS,
+      String(world.server.feed.length),
+    ]);
+  if (action === "SyncStart") yield* checkObservation(state, world.pulls.shift(), String(cp));
+  if (action === "HeadLand") yield* checkObservation(state, world.pulls.shift(), null);
+  if (action === "GetLand" || action === "ListLand" || action === "OtherUpsert") {
+    const checkpoint = yield* world.storage.readCheckpoint;
+    const record = yield* world.storage.readRecord("contacts", X);
+    const row = Option.getOrThrow(record);
+    yield* checkObservation(
+      state,
+      [Option.getOrThrow(checkpoint).cursor, row.revision, row.stale],
+      [String(cp), int(field(cache, "rec")), bool(field(cache, "stale"))],
+    );
+  }
+});
+
+for (const name of ["Handoff", "Reconnect", "PushMismatch", "AccessLost"]) {
+  test(`W_${name}: replay the push stream`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const states = yield* witnessTrace(SPEC, CONFIG, `NotW_${name}`, "PushWitnessSpec");
+        const world = yield* pushWorld;
+        if (name === "AccessLost") {
+          yield* Ref.set(world.origin.online, false);
+          yield* world.a.store.write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "queued" },
+          });
+          yield* quiesce;
+          yield* Ref.set(world.origin.online, true);
+        }
+        for (const state of states) {
+          yield* pushInput(world, state);
+          yield* checkPush(world, state);
+        }
+        expect(world.connections).toEqual([]);
+        expect(world.pulls).toEqual([]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(VirtualClock.layer(), ToolchainServicesLive)),
+      ),
+    );
+  }, 60_000);
 }

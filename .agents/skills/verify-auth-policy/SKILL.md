@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- In sync at `9d2811628`. Rule S5 and HTTP 3.5.5 add the direct listener and authenticated wakeups. The core role table and MCP tool scopes are unchanged. The ordinary and wide permission checks passed on Bun 1.4.2.
+
 - In sync at `8dd9f5db9`. Since `fd5e7069`, only expense supplier origin and DP3 preview documentation changed among covered inputs. The MCP scope table and policy are unchanged. Standard and wide checks passed on Bun 1.4.4. Granting accountants `contact.write` in an isolated copy failed the normalized grant check.
 
 - In sync at `fda9f632`. Since the last recorded check at `20a5600d`, the shared-device, bank account and Android release edits leave the MCP scope table and core policy unchanged. The manifest now reflects the 57 Actions already checked since `535cb148`. The standard and wide runs passed on Bun 1.4.2. Granting accountants `contact.write` in a temporary copy failed both normalized and raw grant checks.

@@ -83,6 +83,7 @@ Ids == 1..MaxWrites
 Symmetry == Permutations(Tabs) \cup Permutations(Users)
 
 VARIABLES
+  sse,       \* stream scheduler in the push slice
   now,      \* device clock (days)
   real,     \* ghost: elapsed days
   cookie,   \* the origin's session cookie: a user or None
@@ -679,7 +680,49 @@ Next ==
      \/ \E d \in 0..MaxDay : ClockBack(d) /\ UNCHANGED acting
   /\ HistNext
 
-Spec == Init /\ [][Next]_vars
+(* In the stream slice one tab holds a request across real session steps.
+   A generation change invalidates even a reply for the same stored user.
+   A lost cookie is observed by the stream as Unauthorized. *)
+StreamState(enabled) ==
+  [enabled |-> enabled, owner |-> None, tab |-> None, invalid |-> FALSE, bad |-> FALSE]
+
+OpenStream(t) ==
+  /\ sse.owner = None /\ ~paused[t] /\ StoredUser(t) # None /\ user[t] = cookie
+  /\ Read(t)
+  /\ sse' = [sse EXCEPT !.owner = user[t], !.tab = t]
+
+StreamReply(t) ==
+  /\ sse.tab = t
+  /\ LET u == sse.owner
+         valid == ~sse.invalid /\ ~paused[t] /\ StoredUser(t) = u /\ cookie = u
+         commit == valid \/ (Bug = "sse_survives_signout" /\ u \in ended)
+     IN /\ db' = IF commit THEN [db EXCEPT ![u].ex = TRUE, ![u].cache = TRUE] ELSE db
+        /\ sse' = [StreamState(TRUE) EXCEPT !.bad = commit /\ (~valid \/ ~db[u].ex)]
+        /\ act' = <<"StreamReply", t, IF commit THEN "commit" ELSE "drop", "">>
+  /\ UNCHANGED <<now, real, cookie, wr, seen, rloss, user, eph, paused, inbox, sat, res,
+                 ended, sw, flags, cnt>>
+
+StreamNext ==
+  /\ \E t \in Tabs :
+       /\ sse.tab = None \/ sse.tab = t
+       /\ \/ (OpenStream(t) \/ StreamReply(t)) /\ UNCHANGED acting
+          \/ /\ \/ ~acting[t].on /\ \E w \in Users, e \in BOOLEAN : SignIn(t, w, e)
+                \/ Activate(t)
+                \/ ~acting[t].on /\ (SignOut(t, "discard") \/ SessionLost(t) \/ LoseCookie)
+                   /\ UNCHANGED acting
+             /\ sse' = [sse EXCEPT !.invalid = sse.owner # None /\ (@ \/ paused'[t])]
+  /\ HistNext
+
+PushInit == Init /\ sse = StreamState(TRUE)
+PlainInit == Init /\ sse = StreamState(FALSE)
+Step == IF sse.enabled THEN StreamNext \/ UNCHANGED <<vars, sse>> ELSE Next /\ UNCHANGED sse
+Spec == PlainInit /\ [][Step]_<<vars, sse>>
+CombinedSpec == (PlainInit \/ PushInit) /\ [][Step]_<<vars, sse>>
+PushSpec == PushInit /\ [][Step]_<<vars, sse>>
+PushWitnessSpec == PushSpec
+NoSseCommitAfterSessionEnd == ~sse.bad
+NotW_PushUnauthorized == ~(sse.owner # None /\ act[1] = "SessionLost")
+
 
 -----------------------------------------------------------------------------
 TypeOK ==
@@ -804,7 +847,7 @@ EphemeralStoresNothing == "estore" \notin flags
 StepChecks == <<RetentionEnforced, ResumeReadies, EphemeralWipesOwnCache, SignInRetiresOthers>>
 Rank(r) == Cardinality({h \in Held : h < r})
 RankedInbox == [t \in Tabs |-> [j \in 1..Len(inbox[t]) |-> [inbox[t][j] EXCEPT !.ep = Rank(@)]]]
-View == <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, RankedInbox,
+View == <<sse, now, real, cookie, db, wr, seen, rloss, user, eph, paused, RankedInbox,
           [t \in Tabs |-> Rank(sat[t])], [u \in Users |-> Rank(res[u])], ended, sw, flags, cnt, acting, StepChecks>>
 
 -----------------------------------------------------------------------------

@@ -38,7 +38,7 @@
 (* IndexedDB the commit can suspend after the check; a pause landing      *)
 (* there is answered by a second wipe after the commit, which reaches a   *)
 (* state the model has.                                                   *)
-(* Not modelled: page reads through reads.ts (tagged with readAt like the *)
+(* Not modelled: network reads through reads.ts (tagged with readAt like *)
 (* refetch), the 412 FetchCurrent path, the Account database and other    *)
 (* collections. Re-activation, other users' databases, the lost-session   *)
 (* retention and shared-device sessions are in LocalSession.tla.          *)
@@ -65,6 +65,7 @@ Intents == {"i1", "i2"}
 Symmetry == Permutations(Tabs)
 
 VARIABLES
+  sse,       \* stream scheduler in the push slice
   clock,     \* server events so far (writes, compaction, cookie loss)
   feed,      \* the change feed: <<[op, rev, at]>>; cursor n = first n changes
   forgot,    \* [at, below]: from event `at` on, cursors below `below` get 422
@@ -90,7 +91,7 @@ vars == <<clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
           dropped, discarded, user, paused, inbox, sy, dr, so, act>>
 
 (* Configs fingerprint states without the history variable (VIEW View). *)
-View == <<clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
+View == <<sse, clock, feed, forgot, lostAt, others, cache, outbox, blocked, accepted,
           dropped, discarded, user, paused, inbox, sy, dr, so>>
 
 EmptyCache == [rec |-> 0, stale |-> FALSE, list |-> 0, cp |-> -1]
@@ -115,13 +116,13 @@ ForgotAt(e) == IF forgot.at > 0 /\ e >= forgot.at THEN forgot.below ELSE 0
 Srv == SrvAt(clock)
 Cookie == CookieAt(clock)
 
-Init ==
+Start(initialCache) ==
   /\ clock = 0
   /\ feed = <<>>
   /\ forgot = [at |-> 0, below |-> 0]
   /\ lostAt = 0
   /\ others = 0
-  /\ cache = EmptyCache
+  /\ cache = initialCache
   /\ outbox = <<>>
   /\ blocked = {}
   /\ accepted = {}
@@ -461,7 +462,91 @@ Next ==
   \/ Compact \/ LoseCookie
   \/ Rest
 
-Spec == Init /\ [][Next]_vars
+(* A second initial state keeps the push scheduler independent of drainer
+   interleavings. Start with a warm database. A write queues one coalesced
+   hint if connected. A disconnect loses it, even mid-request. *)
+PushState(enabled) ==
+  [enabled |-> enabled, leaders |-> {}, dirty |-> FALSE, pending |-> FALSE,
+   previous |-> {}, missed |-> FALSE, reason |-> "", revoked |-> FALSE, nudged |-> FALSE,
+   badHint |-> FALSE, badRead |-> FALSE]
+
+PushIdle == \A t \in Tabs : sy[t].pc = "idle"
+PushFrame == <<ServerVars, OutboxVars, user, paused, inbox, sy, dr, so>>
+AcquireSseLeader(t) ==
+  /\ ~sse.revoked /\ ~paused[t] /\ t \notin sse.leaders
+  /\ sse.leaders = {} \/ Bug = "two_sse_leaders"
+  /\ sse' = [sse EXCEPT !.leaders = @ \cup {t}, !.dirty = Bug # "no_connect_catchup"]
+  /\ act' = <<"Acquire", t, "", clock>>
+  /\ UNCHANGED <<PushFrame, cache>>
+
+ReleaseSseLeader(t, why) ==
+  /\ sse' = [PushState(TRUE) EXCEPT !.previous = {t}, !.reason = why,
+                                   !.revoked = why = "AccessLost"]
+  /\ cache' = IF why = "AccessLost" THEN EmptyCache ELSE cache
+  /\ sy' = [sy EXCEPT ![t] = Idle]
+  /\ act' = <<why, t, "", clock>>
+  /\ UNCHANGED <<ServerVars, OutboxVars, user, paused, inbox, dr, so>>
+
+OnNudge(t) ==
+  /\ sse.pending
+  /\ cache' = IF Bug = "nudge_advances_cp" THEN [cache EXCEPT !.cp = Len(feed)] ELSE cache
+  /\ sse' = [sse EXCEPT !.pending = FALSE, !.dirty = TRUE, !.nudged = TRUE,
+                       !.badHint = cache'.cp # cache.cp]
+  /\ act' = <<"Nudge", t, "", clock>>
+  /\ UNCHANGED PushFrame
+
+CacheReadFirst(t) ==
+  /\ cache.cp >= 0 /\ cache.rec > 0 /\ ~cache.stale
+  /\ LET answer == IF Bug = "old_snapshot" THEN 1 ELSE cache.rec
+     IN /\ act' = <<"ReadFirst", t, answer, clock>>
+        /\ sse' = [sse EXCEPT !.badRead = answer < cache.rec]
+  /\ UNCHANGED <<PushFrame, cache>>
+
+PushNext ==
+  \/ \E t \in Tabs : AcquireSseLeader(t)
+  \/ \E t \in sse.leaders :
+       \/ \E why \in {"Hide", "Reconnect", "AccessLost"} : ReleaseSseLeader(t, why)
+       \/ OnNudge(t)
+       \/ CacheReadFirst(t)
+       \/ sse.dirty /\ SyncStart(t) /\ sse' = [sse EXCEPT !.dirty = FALSE]
+       \/ \E e \in 0..clock :
+            /\ FeedLand(t, e) \/ GetLand(t, e) \/ HeadLand(t, e) \/ ListLand(t, e)
+            /\ UNCHANGED sse
+  \/ OtherWrite("upsert") /\ sse' = [sse EXCEPT !.pending = sse.leaders # {},
+                                          !.missed = sse.leaders = {} /\ sse.previous # {}]
+  \/ Compact /\ UNCHANGED sse
+  \/ Rest /\ UNCHANGED sse
+
+PushInit == Start([EmptyCache EXCEPT !.cp = 0, !.rec = 1, !.list = 1]) /\ sse = PushState(TRUE)
+PlainInit == Start(EmptyCache) /\ sse = PushState(FALSE)
+Step == IF sse.enabled THEN PushNext ELSE Next /\ UNCHANGED sse
+Spec == PlainInit /\ [][Step]_<<vars, sse>>
+CombinedSpec == (PlainInit \/ PushInit) /\ [][Step]_<<vars, sse>>
+PushSpec == PushInit /\ [][Step]_<<vars, sse>>
+
+(* The replay remote answers synchronously. Restrict its environmental
+   inputs to between drains, with compaction before hint delivery. *)
+WitnessNext ==
+  /\ PushNext
+  /\ act'[1] \in {"Hide", "Reconnect", "AccessLost", "OtherUpsert", "Nudge", "Compact"}
+     => PushIdle /\ ~sse.dirty
+PushWitnessSpec == PushInit /\ [][WitnessNext]_<<vars, sse>>
+
+SseLeaderUnique == Cardinality(sse.leaders) <= 1
+NudgeNeverAdvancesCheckpoint == ~sse.badHint
+NoStaleReadOnLiveCache == ~sse.badRead
+(* Quiescent safety, without a fairness assumption about reconnection. *)
+CaughtUp == sse.leaders # {} /\ ~sse.dirty /\ ~sse.pending /\ PushIdle
+EventualCatchUpAfterMissedNudge == CaughtUp => cache.cp = Len(feed)
+RevokedCacheEmpty == sse.revoked => cache = EmptyCache /\ sse.leaders = {}
+
+NotW_Handoff == ~(CaughtUp /\ sse.reason = "Hide" /\ sse.previous # sse.leaders
+                  /\ cache.cp > 0 /\ sse.missed /\ ~sse.nudged /\ act[1] = "ReadFirst")
+NotW_Reconnect == ~(CaughtUp /\ sse.reason = "Reconnect" /\ sse.previous = sse.leaders
+                    /\ cache.cp > 0 /\ sse.missed /\ ~sse.nudged)
+NotW_PushMismatch == ~(sse.nudged /\ act[1] = "ListLand" /\ act[3] = "fresh/mismatch")
+NotW_AccessLost == ~sse.revoked
+
 
 -----------------------------------------------------------------------------
 TypeOK ==

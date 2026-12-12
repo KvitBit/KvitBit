@@ -165,6 +165,7 @@ export const witnessTrace = Effect.fn("Formal.witnessTrace")(function* (
   spec: string,
   config: string,
   invariant: string,
+  specification: "Spec" | "PushWitnessSpec" = "Spec",
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -188,7 +189,8 @@ export const witnessTrace = Effect.fn("Formal.witnessTrace")(function* (
   yield* fs.makeDirectory(dirs.tmp, { recursive: true });
   yield* fs.copyFile(spec, path.join(dirs.work, name));
   // Symmetry reduction may print a permuted successor, so a witness trace runs without it.
-  const source = yield* fs.readFileString(config);
+  const configSource = yield* fs.readFileString(config);
+  const source = Str.replace(configSource, "SPECIFICATION Spec", `SPECIFICATION ${specification}`);
   const base = Arr.join(
     Arr.filter(Str.split(source, "\n"), (line) => !Str.startsWith("SYMMETRY")(line)),
     "\n",
