@@ -44,6 +44,14 @@ const lockOpen = Effect.fn("TaxProfiles.lockOpen")(function* (
   }
 });
 
+export const defaults = Effect.fn("TaxProfiles.defaults")(function* (caller: Caller) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "taxProfile.export");
+  const row = yield* TaxProfilesRepo.use((repo) => repo.get(workspaceId));
+  if (row === null) return {};
+  const { officeCode, workplaceCode, subjectType, defaultExpenseMode } = row.profile;
+  return { officeCode, workplaceCode, subjectType, defaultExpenseMode };
+});
+
 export const get = Effect.fn("TaxProfiles.get")(function* (caller: Caller) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, ACTION);
   const row = yield* TaxProfilesRepo.use((repo) => repo.get(workspaceId));

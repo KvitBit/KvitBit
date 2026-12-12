@@ -148,6 +148,29 @@ describe("TaxProfiles", () => {
       }),
     ));
 
+  test("filing defaults omit private facts and require taxProfile.export", () =>
+    scenario(
+      Effect.gen(function* () {
+        const t = yield* T;
+        const s = yield* seed();
+        const empty = yield* as(s.owner)(t.defaults(s.owner));
+        expect(empty).toEqual({});
+        const defaults = {
+          officeCode: "451",
+          workplaceCode: "2001",
+          subjectType: "F",
+          defaultExpenseMode: "actual",
+        } as const;
+        yield* as(s.owner)(t.save(s.owner, { ...PROFILE, ...defaults }, 0));
+        const read = yield* as(s.accountant)(t.defaults(s.accountant));
+        expect(read).toEqual(defaults);
+        const denied = yield* t.defaults(s.member).pipe(as(s.member), failure);
+        expect(denied).toMatchObject({
+          _tag: "Forbidden",
+        });
+      }),
+    ));
+
   test("an unsaved profile reads as revision 0 with no profile", () =>
     scenario(
       Effect.gen(function* () {

@@ -9,16 +9,19 @@ import * as BigDecimal from "effect/BigDecimal";
 import { sumAll, ZERO } from "../../../engines/decimal";
 import { isCorrective, triggerAttrs } from "./correction";
 import { differenceReturn } from "./dphdp3Difference";
-import { previewRows } from "./dphdp3Preview";
+import { CHANNEL_ROWS, previewRows } from "./dphdp3Preview";
 import { amountOf, type Pair, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
 import { type Assessment, type EpoPurchase, type EpoSale, total } from "./ledger";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
 import type { Origin } from "./party";
 import { periodAttrs } from "./period";
 import {
+  assessedAmounts,
   claimedAmounts,
   claimsInput,
   claimsSelfAssessed,
+  hasAmounts,
+  purchaseIdentity,
   taxpayerRecord,
   unknownOrigins,
 } from "./vatRows";
@@ -31,7 +34,7 @@ const PLATCE: Readonly<Record<TaxRegime, string>> = {
 };
 
 /** Self-assessed purchases by the Veta1 rows they land on. */
-type Channel = "eu_goods" | "eu_services" | "domestic" | "third_country";
+type Channel = (typeof CHANNEL_ROWS)[number][0];
 
 /** Null for a supplier of unknown state: it lands on no row and blocks the export. */
 const channelOf = (p: EpoPurchase, line: Assessment): Channel | null => {
@@ -42,17 +45,37 @@ const channelOf = (p: EpoPurchase, line: Assessment): Channel | null => {
   return p.supplier.vatId?.country === "XI" ? "third_country" : "eu_services";
 };
 
-/** Base and tax attributes at 21 % and 12 %: ř.3/4, ř.5/6, ř.10/11 (§92a), ř.12/13. */
-const CHANNEL_ROWS: ReadonlyArray<readonly [Channel, string, string, string, string]> = [
-  ["eu_goods", "p_zb23", "dan_pzb23", "p_zb5", "dan_pzb5"],
-  ["eu_services", "p_sl23_e", "dan_psl23_e", "p_sl5_e", "dan_psl5_e"],
-  ["domestic", "rez_pren23", "dan_rpren23", "rez_pren5", "dan_rpren5"],
-  ["third_country", "p_sl23_z", "dan_psl23_z", "p_sl5_z", "dan_psl5_z"],
-];
+const purchaseContribution = (
+  p: EpoPurchase,
+  channel: Channel,
+  reduced: boolean,
+  rowNumber: number,
+) => {
+  const hits = EffectArray.filter(
+    p.assessments,
+    (line) => line.reduced === reduced && channelOf(p, line) === channel,
+  );
+  if (hits.length === 0) return [];
+  const amounts = {
+    base: total(hits, (line) => line.base),
+    vat: total(hits, (line) => line.vat),
+  };
+  return hasAmounts(amounts)
+    ? [{ ...purchaseIdentity(p), row: rowNumber, ...assessedAmounts(amounts) }]
+    : [];
+};
+
+const purchaseRows = (purchases: ReadonlyArray<EpoPurchase>) => {
+  const assessed = EffectArray.filter(purchases, (p) => p.assessments.length > 0);
+  return EffectArray.flatMap(CHANNEL_ROWS, ([channel, firstRow]) => [
+    ...EffectArray.flatMap(assessed, (p) => purchaseContribution(p, channel, false, firstRow)),
+    ...EffectArray.flatMap(assessed, (p) => purchaseContribution(p, channel, true, firstRow + 1)),
+  ]);
+};
 
 const channelPairs = (
   purchases: ReadonlyArray<EpoPurchase>,
-  [channel, base23, tax23, base5, tax5]: (typeof CHANNEL_ROWS)[number],
+  [channel, , base23, tax23, base5, tax5]: (typeof CHANNEL_ROWS)[number],
 ): ReadonlyArray<Pair> => {
   const hits = EffectArray.flatMap(purchases, (p) =>
     EffectArray.filter(p.assessments, (line) => channelOf(p, line) === channel),
@@ -248,6 +271,11 @@ export const dphdp3: EpoBuilder = (ctx) => {
     // `trans` is N only for a return without any row ("neexistují-li údaje").
     vety: [...header(ctx, result.body.length > 0), ...result.body],
     dphdp3Rows: previewRows(result.body),
+    // Earlier filings have only aggregate rows, so a D/E difference has no document breakdown.
+    ...(ctx.includePurchaseDetails === true &&
+      !isCorrective(ctx) && {
+        dphdp3Purchases: purchaseRows(ctx.purchases),
+      }),
     summary: result.summary,
     warnings: [...unknownOrigins(ctx.purchases), ...result.warnings],
   };

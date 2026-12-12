@@ -21,11 +21,13 @@ import { amountLine, countLine, type EpoBuilder, type EpoContext } from "./model
 import { clip, czechDicNumber } from "./party";
 import { periodAttrs } from "./period";
 import {
+  assessedAmounts,
   claimedAmounts,
   claimsInput,
   hasAmounts,
   hasOutput,
   hasSelfAssessed,
+  purchaseIdentity,
   taxpayerRecord,
   unknownOrigins,
 } from "./vatRows";
@@ -313,6 +315,14 @@ export const dphkh1: EpoBuilder = (ctx) => {
   const purchases = purchasesPlan(EffectArray.sort(ctx.purchases, byTaxPoint));
   return {
     vety: [header(ctx), taxpayerRecord(ctx), ...records(sales, purchases)],
+    ...(ctx.includePurchaseDetails === true && {
+      dphkh1A2: EffectArray.map(purchases.a2, (p, index) => ({
+        ...purchaseIdentity(p),
+        entry: index + 1,
+        standard: assessedAmounts(p.selfAssessedStandard),
+        reduced: assessedAmounts(p.selfAssessedReduced),
+      })),
+    }),
     summary: summaryOf(sales, purchases),
     warnings: [...sales.warnings, ...purchases.warnings, ...codeAssumed(sales, purchases)],
   };

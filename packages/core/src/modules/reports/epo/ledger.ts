@@ -70,7 +70,7 @@ export interface Assessment extends EpoAmounts {
 }
 
 export interface EpoPurchase {
-  readonly id: string;
+  readonly id: ReportExpense["id"];
   /** The supplier's document number, else the Expense id. */
   readonly label: string;
   readonly supplierDocumentNumber: string | null;

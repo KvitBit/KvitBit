@@ -5,7 +5,7 @@ import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import { ContactId, DocumentId, ExportId } from "../ids";
+import { ContactId, DocumentId, ExpenseId, ExportId } from "../ids";
 import type { FileDownload } from "../shared";
 import type { RequestOptions } from "../vocabulary";
 import { CurrencyCode, DocumentKind, IsoDate, Money } from "../vocabulary";
@@ -171,7 +171,7 @@ export const TaxExportQuery = Schema.Struct({
   month: Schema.optional(Schema.Int),
   quarter: Schema.optional(Schema.Int),
   office: TaxOfficeCode,
-  /** `c_pracufo`, the territorial workplace (4 digits). */
+  /** `c_pracufo`, the territorial workplace (4 digits). DPFDP7 accepts "" to skip the profile default. */
   workplace: Schema.optional(Schema.String),
   subjectType: Schema.optional(TaxSubjectType),
   filingType: Schema.optional(TaxFilingType),
@@ -318,6 +318,21 @@ export const Dphdp3Field = Schema.Struct({
 });
 export type Dphdp3Field = typeof Dphdp3Field.Type;
 
+const purchaseIdentity = {
+  expenseId: ExpenseId,
+  supplierName: Schema.String,
+  supplierDocumentNumber: Schema.NullOr(Schema.String),
+  taxPoint: IsoDate,
+};
+const assessedAmounts = { baseCzk: Schema.String, taxCzk: Schema.String };
+const Dphdp3Purchase = Schema.Struct({ ...purchaseIdentity, row: Schema.Int, ...assessedAmounts });
+const Dphkh1A2 = Schema.Struct({
+  ...purchaseIdentity,
+  entry: Schema.Int,
+  standard: Schema.Struct(assessedAmounts),
+  reduced: Schema.Struct(assessedAmounts),
+});
+
 export const TaxExportView = Schema.Struct({
   form: TaxForm,
   period: Schema.Struct({
@@ -332,6 +347,10 @@ export const TaxExportView = Schema.Struct({
   summary: Schema.Array(TaxSummaryLine),
   /** DPHDP3 only. B/O period values or D/E differences, one entry per emitted attribute. */
   dphdp3Rows: Dphdp3Field.pipe(Schema.Array, Schema.optionalKey),
+  /** With expense.read, per-document contributions before whole-row rounding. Omitted on D/E returns. */
+  dphdp3Purchases: Dphdp3Purchase.pipe(Schema.Array, Schema.optionalKey),
+  /** With expense.read, one-based VetaA2 order and full assessed CZK amounts by rate. */
+  dphkh1A2: Dphkh1A2.pipe(Schema.Array, Schema.optionalKey),
   warnings: Schema.Array(TaxExportWarning),
   /** True when a warning has severity `error`; the file download then fails Invalid. */
   blocked: Schema.Boolean,

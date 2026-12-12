@@ -133,7 +133,17 @@ const removeChild = (state: TaxProfileState, id: string): Result =>
 const draftHandlers = (state: TaxProfileState) =>
   ({
     ChangedField: ({ field, value }) =>
-      withDraft(state, { ...state.draft, fields: { ...state.draft.fields, [field]: value } }),
+      withDraft(state, {
+        ...state.draft,
+        fields: {
+          ...state.draft.fields,
+          workplaceCode:
+            field === "officeCode" && value !== state.draft.fields.officeCode
+              ? ""
+              : state.draft.fields.workplaceCode,
+          [field]: value,
+        },
+      }),
     ChangedDisability: ({ disability }) => editYear(state, (year) => ({ ...year, disability })),
     ToggledSpouse: ({ enabled }) => withDraft(state, { ...state.draft, hasSpouse: enabled }),
     ChangedSpouse: ({ field, value }) =>

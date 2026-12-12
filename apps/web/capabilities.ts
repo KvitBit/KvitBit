@@ -104,6 +104,7 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "AddressBooks.browse": { routes: ["addressBooks.browse"] },
   "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
   "AddressBooks.refresh": { routes: ["addressBooks.refresh"] },
+  "TaxProfiles.defaults": { routes: ["taxProfile.defaults"] },
   "TaxProfiles.get": { routes: ["taxProfile.get"] },
   "TaxProfiles.save": { routes: ["taxProfile.save"] },
   "Inbox.list": { routes: ["notifications.list"] },
