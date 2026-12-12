@@ -145,7 +145,9 @@ describe("Settings → Tax profile", () => {
     const cleared = dispatch(update(saving.model, reply, ctx).model, ctx, [
       TaxProfileMessage.ChangedField({ field: "workplaceCode", value: "" }),
     ]);
-    expect(candidateOf(cleared.taxProfile.draft)).toEqual({ officeCode: "452", title: "Ing." });
+    const clearing = update(cleared, tax(TaxProfileMessage.Blurred()), ctx);
+    await run(clearing.commands?.[0]);
+    expect(writes[1]?.body).toEqual({ officeCode: "452", title: "Ing." });
   });
 
   test("saves filing defaults on blur and clears the old territorial office when switching regions", async () => {
