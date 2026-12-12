@@ -1107,7 +1107,7 @@ export const NativeDialog = (o: DialogOptions): Markup => (
     aria-labelledby={`${o.id}-title`}
     class={cn(
       DIALOG_CONTENT_CLASS,
-      "overscroll-contain backdrop:bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)]",
+      "overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)]",
       o.contentClass,
     )}
   >
