@@ -13,6 +13,7 @@ import {
   type TaxExportProfileUse,
   TaxExportView,
   type TaxExportWarning,
+  TaxFilingDefaults,
   TaxFilingType,
   TaxForm,
   TaxOfficeCode,
@@ -38,6 +39,7 @@ import { browserCommand, type PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
+  canExportTaxProfile,
   canManageWorkspaceSettings,
   type MessageHandlers,
   type PageContext,
@@ -51,6 +53,7 @@ import {
   taxExportPrefsKey,
   writeTaxExportPrefs,
 } from "../../app/tax-export-prefs";
+import { workplaceOffice, workplaceOptions } from "../../app/tax-workplaces";
 import { readTextFile } from "../../app/text-file";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
@@ -75,32 +78,32 @@ type Tr = ReturnType<typeof translator>;
 const profileText = copy({
   cs: {
     applied: "Daňový profil použit",
-    edit: "Upravit v {path}",
+    edit: "Výchozí údaje pro podání nastavíte v {path}",
     missing: "Rodinu, slevy, odpočty a zálohy doplníte v {path}",
   },
   en: {
     applied: "Tax profile applied",
-    edit: "Edit in {path}",
+    edit: "Set filing defaults in {path}",
     missing: "Add family, deductions and advances in {path}",
   },
   pl: {
     applied: "Zastosowano profil podatkowy",
-    edit: "Edytuj w {path}",
+    edit: "Ustaw domyślne dane deklaracji w {path}",
     missing: "Rodzinę, ulgi, odliczenia i zaliczki dodasz w {path}",
   },
   sk: {
     applied: "Daňový profil použitý",
-    edit: "Upraviť v {path}",
+    edit: "Predvolené údaje pre podanie nastavíte v {path}",
     missing: "Rodinu, zľavy, odpočty a preddavky doplníte v {path}",
   },
   uk: {
     applied: "Податковий профіль застосовано",
-    edit: "Змінити в {path}",
+    edit: "Налаштуйте типові дані декларації в {path}",
     missing: "Сім’ю, знижки, відрахування та аванси додайте в {path}",
   },
   vi: {
     applied: "Đã áp dụng hồ sơ thuế",
-    edit: "Sửa trong {path}",
+    edit: "Đặt thông tin mặc định cho tờ khai trong {path}",
     missing: "Thêm gia đình, khoản giảm trừ và tạm nộp trong {path}",
   },
 });
@@ -199,6 +202,8 @@ export const Model = Schema.Struct({
   expenseMode: IncomeExpenseMode,
   /** Set once restored from prefs or edited; the Tax Profile prefill then leaves the input alone. */
   workplaceChosen: Schema.Boolean,
+  subjectTypeChosen: Schema.Boolean,
+  workspaceDefaults: Schema.Boolean,
   expenseModeChosen: Schema.Boolean,
   /** One-shot: the first DPFDP7 preview's Tax Profile defaults filled the unchosen inputs. */
   profilePrefilled: Schema.Boolean,
@@ -222,6 +227,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  LoadedDefaults: { defaults: TaxFilingDefaults },
   RestoredPrefs: { prefs: Schema.NullOr(TaxExportPrefs) },
   ChangedForm: { form: TaxForm },
   ChangedCadence: { cadence: Cadence },
@@ -426,7 +432,10 @@ const queryOf = (model: Model): TaxQuery | null => {
   const shared = {
     office: model.office,
     filingType: model.filingType,
-    workplace: model.workplace === "" ? undefined : model.workplace,
+    workplace:
+      model.workplace === "" && !(model.form === "DPFDP7" && model.workplaceChosen)
+        ? undefined
+        : model.workplace,
     ...correctiveOf(model),
   };
   return definedOnly(
@@ -477,12 +486,27 @@ const keyOf = (model: Model, query: TaxQuery): string => {
 
 // --- Commands ---------------------------------------------------------------------------------
 
-const restorePrefsCommand = (key: string): PageCommand<Message> =>
-  apiCommand(
+const restorePrefsCommand = (ctx: PageContext, workspaceId: WorkspaceId): PageCommand<Message> => {
+  const key = taxExportPrefsKey({ session: ctx.session, workspaceId });
+  const local = Effect.map(
+    readTaxExportPrefs(key),
+    (prefs): Message => Message.RestoredPrefs({ prefs }),
+  );
+  if (!canExportTaxProfile(ctx)) return apiCommand(Message, "TaxExportRestorePrefs", local);
+  return apiCommand(
     Message,
     "TaxExportRestorePrefs",
-    Effect.map(readTaxExportPrefs(key), (prefs) => Message.RestoredPrefs({ prefs })),
+    request(
+      (client) => client.taxProfile.defaults({ params: { workspaceId } }),
+      (defaults) => defaults,
+      () => undefined,
+    ).pipe(
+      Effect.flatMap((defaults) =>
+        defaults === undefined ? local : Effect.succeed(Message.LoadedDefaults({ defaults })),
+      ),
+    ),
   );
+};
 
 const previewCommand = (input: {
   readonly workspaceId: WorkspaceId;
@@ -494,14 +518,17 @@ const previewCommand = (input: {
   apiCommand(
     Message,
     "TaxExportPreview",
-    writeTaxExportPrefs({
-      key: input.prefsKey,
-      prefs: {
-        office: input.query.office,
-        workplace: input.model.workplace,
-        subjectType: input.model.subjectType,
-      },
-    }).pipe(
+    (input.model.workspaceDefaults
+      ? Effect.void
+      : writeTaxExportPrefs({
+          key: input.prefsKey,
+          prefs: {
+            office: input.query.office,
+            workplace: input.model.workplace,
+            subjectType: input.model.subjectType,
+          },
+        })
+    ).pipe(
       Effect.andThen(
         request(
           (client) =>
@@ -563,6 +590,8 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       filingType: defaultFilingType("DPHDP3"),
       expenseMode: "flat_60",
       workplaceChosen: false,
+      subjectTypeChosen: false,
+      workspaceDefaults: false,
       expenseModeChosen: false,
       profilePrefilled: false,
       corrective: {
@@ -583,10 +612,7 @@ export const init = (ctx: PageContext): PageReturn<Model, Message> => {
       downloading: false,
       downloadError: null,
     },
-    commands:
-      workspaceId === undefined
-        ? []
-        : [restorePrefsCommand(taxExportPrefsKey({ session: ctx.session, workspaceId }))],
+    commands: workspaceId === undefined ? [] : [restorePrefsCommand(ctx, workspaceId)],
   };
 };
 
@@ -667,27 +693,21 @@ export const update: {
   3,
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
     Message.match(message, {
+      LoadedDefaults: ({ defaults }) => fitCadence(loadDefaults(model, defaults), ctx.today),
       RestoredPrefs: ({ prefs }) => fitCadence(restorePrefs(model, prefs), ctx.today),
-      ChangedForm: ({ form }) =>
-        fitCadence(
-          // Previous files belong to one form; they never carry over to another.
-          edit(model, {
-            form,
-            filingType: defaultFilingType(form),
-            previousFilings: [],
-            filingEpoch: model.filingEpoch + 1,
-            filingError: null,
-          }),
-          ctx.today,
-        ),
+      ChangedForm: ({ form }) => changeForm(model, form, ctx.today),
       ChangedCadence: ({ cadence }) =>
         edit(model, { cadence, vatPeriod: defaultVatPeriod(ctx.today, cadence) }),
       ChangedVatPeriod: ({ period }) => edit(model, { vatPeriod: period }),
       ChangedIncomeYear: ({ year }) => edit(model, { incomeYear: year }),
-      ChangedOffice: ({ office }) => edit(model, { office }),
+      ChangedOffice: ({ office }) =>
+        office === model.office
+          ? { model }
+          : edit(model, { office, workplace: "", workplaceChosen: model.office !== null }),
       ChangedWorkplace: ({ workplace }) =>
         edit(model, { workplace: Str.trim(workplace), workplaceChosen: true }),
-      ChangedSubjectType: ({ subjectType }) => fitCadence(edit(model, { subjectType }), ctx.today),
+      ChangedSubjectType: ({ subjectType }) =>
+        fitCadence(edit(model, { subjectType, subjectTypeChosen: true }), ctx.today),
       ChangedFilingType: ({ filingType }) => edit(model, { filingType }),
       ChangedExpenseMode: ({ expenseMode }) =>
         edit(model, { expenseMode, expenseModeChosen: true }),
@@ -779,15 +799,54 @@ const requestDownload = (model: Model, ctx: PageContext): PageReturn<Model, Mess
   };
 };
 
+// Previous files belong to one form and never carry over to another.
+const changeForm = (model: Model, form: TaxForm, today: string) =>
+  fitCadence(
+    edit(model, {
+      form,
+      filingType: defaultFilingType(form),
+      previousFilings: [],
+      filingEpoch: model.filingEpoch + 1,
+      filingError: null,
+    }),
+    today,
+  );
+
+const loadDefaults = (model: Model, defaults: TaxFilingDefaults): PageReturn<Model, Message> => {
+  // A slow read must never retarget an edited filing or invalidate a preview already in flight.
+  if (model.previewKey !== null) return { model: { ...model, workspaceDefaults: true } };
+  return edit(model, {
+    workspaceDefaults: true,
+    office:
+      model.office ?? defaults.officeCode ?? workplaceOffice(defaults.workplaceCode ?? "") ?? null,
+    workplace:
+      model.office !== null || model.workplaceChosen
+        ? model.workplace
+        : (defaults.workplaceCode ?? ""),
+    subjectType: model.subjectTypeChosen ? model.subjectType : (defaults.subjectType ?? null),
+    expenseMode: model.expenseModeChosen
+      ? model.expenseMode
+      : (defaults.defaultExpenseMode ?? model.expenseMode),
+  });
+};
+
 const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Model, Message> =>
   // A choice made before storage answered wins over the stored one.
   prefs === null || model.office !== null
     ? { model }
-    : { model: { ...model, ...prefs, workplaceChosen: prefs.workplace !== "" } };
+    : {
+        model: {
+          ...model,
+          ...prefs,
+          subjectType: model.subjectTypeChosen ? model.subjectType : prefs.subjectType,
+          workplaceChosen: prefs.workplace !== "",
+        },
+      };
 
 /** The profile's workplace for an unchosen input; one the panel would reject is skipped. */
 const profileWorkplace = (model: Model, profile: TaxExportProfileUse): Partial<Model> =>
   model.workplaceChosen ||
+  (profile.officeCode !== undefined && profile.officeCode !== model.office) ||
   profile.workplaceCode === undefined ||
   !WORKPLACE.test(profile.workplaceCode)
     ? {}
@@ -938,20 +997,21 @@ const viewTaxpayerFields = (model: Model, tr: Tr, act: Act): ReadonlyArray<Marku
       decodeOffice(office) ? act(Message.ChangedOffice({ office })) : undefined
     }
   />,
-  <TextField
+  <SelectField
     id={"tax-export-workplace"}
     label={tr.t("reports.tax.workplace")}
     value={model.workplace}
-    hint={tr.t("reports.tax.workplaceHint")}
-    inputMode={"numeric"}
-    autocomplete={"off"}
-    mono={true}
+    options={[
+      { value: "", label: tr.t("settings.taxProfile.notSet") },
+      ...workplaceOptions({ office: model.office, current: model.workplace }),
+    ]}
+    disabled={model.office === null}
     error={
       model.showErrors && !workplaceValid(model.workplace)
         ? tr.t("reports.tax.workplaceInvalid")
         : undefined
     }
-    onInput={(workplace) => act(Message.ChangedWorkplace({ workplace }))}
+    onChange={(workplace) => act(Message.ChangedWorkplace({ workplace }))}
   />,
 ];
 
@@ -1333,7 +1393,6 @@ const viewTaxProfile = (result: TaxExportView, ctx: PageContext, tr: Tr): Markup
   return profile.applied ? (
     <p class={cn("flex flex-wrap items-center gap-2", ui.small)} data-testid={"tax-profile-use"}>
       <Badge label={profileText(ctx.locale, "applied")} tone={"paid"} />
-      {taxProfileLink(ctx, tr, "edit")}
     </p>
   ) : (
     <p class={cn(ui.small, ui.muted)} data-testid={"tax-profile-use"}>
@@ -1400,6 +1459,7 @@ export const view: {
           <div class={"grid gap-1"}>
             <CardTitle title={tr.t("reports.tax.title")} />
             <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
+            {taxProfileLink(ctx, tr, "edit")}
           </div>
           <form
             class={"grid gap-4"}

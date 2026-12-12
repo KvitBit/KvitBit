@@ -5,14 +5,18 @@ import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Str from "effect/String";
 
 import type { PageContext } from "../../src/app/page";
 import { href } from "../../src/app/routing";
+import { workplaceOptions } from "../../src/app/tax-workplaces";
 import * as Reports from "../../src/page/records/reports.etsx";
 import * as TaxExport from "../../src/page/records/tax-export.etsx";
 import { runCommand } from "../documents/fixtures";
+import { mockWire, run as runApi } from "../public/wire";
 import { ctxFor, renderPath, WS } from "../support";
 
+const WORKPLACE_CODE = /^\d{4}$/;
 const DISABLED_DOWNLOAD = /<button[^>]*disabled[^>]*>[\s\S]*?Stáhnout XML/;
 
 const route: Reports.Route = { _tag: "Reports", ws: WS, report: "vat_summary", period: "2026" };
@@ -79,6 +83,71 @@ const withOffice = [
 ] satisfies ReadonlyArray<TaxExport.Message>;
 
 describe("tax export panel", () => {
+  test("loads workspace filing defaults before VAT preview and resets the workplace on a new office", async () => {
+    const ctx = ctxAt("2026-12-08");
+    const defaults = {
+      officeCode: "451",
+      workplaceCode: "2001",
+      subjectType: "P",
+      defaultExpenseMode: "actual",
+    };
+    const wire = mockWire((req) =>
+      Str.endsWith(new URL(req.url).pathname, "/tax-profile/defaults")
+        ? Response.json(defaults)
+        : new Response(null, { status: 404 }),
+    );
+    try {
+      const loaded = await runApi(TaxExport.init(ctx).commands?.[0]);
+      const model = run(ctx, [loaded]);
+      expect(model).toMatchObject({
+        office: "451",
+        workplace: "2001",
+        subjectType: "P",
+        expenseMode: "actual",
+      });
+      expect(await render(model, ctx)).toContain("PRAHA 1 (2001)");
+      expect(run(ctx, [TaxExport.Message.SubmittedPreview()], model).previewKey).toContain(
+        "office=451&workplace=2001&subjectType=P",
+      );
+      const changed = run(
+        ctx,
+        [
+          TaxExport.Message.ChangedOffice({ office: "452" }),
+          TaxExport.Message.ChangedForm({ form: "DPFDP7" }),
+          TaxExport.Message.SubmittedPreview(),
+        ],
+        model,
+      );
+      expect(changed.workplace).toBe("");
+      expect(changed.previewKey).toContain("office=452&workplace=&");
+      const edited = run(ctx, [
+        TaxExport.Message.ChangedOffice({ office: "452" }),
+        TaxExport.Message.ChangedSubjectType({ subjectType: null }),
+        loaded,
+      ]);
+      expect(edited).toMatchObject({ office: "452", workplace: "", subjectType: null });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("territorial choices belong to one office and retain an old saved code", () => {
+    const all = new Set<string>();
+    for (const office of TaxOfficeCode.literals) {
+      const options = workplaceOptions({ office, current: "" });
+      expect(options.length).toBeGreaterThan(0);
+      for (const { value } of options) {
+        expect(value).toMatch(WORKPLACE_CODE);
+        expect(all.has(value)).toBe(false);
+        all.add(value);
+      }
+    }
+    expect(workplaceOptions({ office: "452", current: "9999" })[0]?.value).toBe("9999");
+    expect(
+      Arr.some(workplaceOptions({ office: "452", current: "" }), ({ value }) => value === "2001"),
+    ).toBe(false);
+  });
+
   test("defaults to the previous month, the previous year and řádné, and restores choices", () => {
     const ctx = ctxAt("2026-02-15");
     const { model, commands } = TaxExport.init(ctx);
@@ -405,7 +474,7 @@ describe("tax profile on a DPFDP7 preview", () => {
     const owner = await render(loadedWith(applied), ctx);
     expect(owner).toContain("Tax profile applied");
     expect(owner).toContain(`href="${PROFILE_PATH}"`);
-    expect(owner).toContain("Edit in Settings → Tax profile");
+    expect(owner).toContain("Set filing defaults in Settings → Tax profile");
 
     const member = asMember(ctx);
     const memberHtml = await render(loadedWith(applied, member), member);
@@ -445,14 +514,15 @@ describe("tax profile on a DPFDP7 preview", () => {
     expect(vatHtml).not.toContain("Tax profile applied");
     const bare = await render(loadedWith(DPFO), ctx);
     expect(bare).toContain("DPFDP7-2025.xml");
-    expect(bare).not.toContain("Tax profile");
+    expect(bare).not.toContain("Tax profile applied");
+    expect(vatHtml).toContain(PROFILE_PATH);
   });
 
   test("profile defaults fill unchosen inputs once and the preview is requested again", async () => {
     const submitted = run(ctx, dpfoPreview);
     const profile = {
       applied: true,
-      officeCode: TaxOfficeCode.make("461"),
+      officeCode: TaxOfficeCode.make("451"),
       workplaceCode: "2901",
       expenseMode: "flat_40" as const,
     };

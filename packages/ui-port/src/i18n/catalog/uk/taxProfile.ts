@@ -14,7 +14,7 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Платник податку та типові дані для подання",
   "settings.taxProfile.taxpayer.intro":
-    "Якщо не вказати ім'я, буде використано назву вашої фірми. Типове територіальне відділення та режим витрат підставляються в експорт; податкову інспекцію ви обираєте там самі.",
+    "Якщо не вказати ім’я, буде використано назву вашої компанії. Податкову інспекцію, відділення та тип платника буде підставлено в податкові звіти. Для кожної декларації їх можна змінити.",
   "settings.taxProfile.field.firstName": "Ім'я",
   "settings.taxProfile.field.lastName": "Прізвище",
   "settings.taxProfile.field.title": "Науковий ступінь",
@@ -24,7 +24,6 @@ export const taxProfile = {
   "settings.taxProfile.field.birthDateHint": "Лише якщо персональний номер не присвоєно.",
   "settings.taxProfile.field.office": "Податкова інспекція",
   "settings.taxProfile.field.workplace": "Типове територіальне відділення",
-  "settings.taxProfile.field.workplaceHint": "4 цифри, наприклад 2001.",
   "settings.taxProfile.field.expenseMode": "Типовий спосіб обліку витрат",
   "settings.taxProfile.field.czNace": "Основний вид діяльності (CZ-NACE)",
   "settings.taxProfile.field.czNaceHint": "До 6 цифр, наприклад 62010.",

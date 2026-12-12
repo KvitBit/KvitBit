@@ -28,6 +28,7 @@ let saves: Array<{ readonly profile: TaxProfile; readonly expectedRevision: numb
 
 /** In-memory CAS like the core service; a `title` of "x" stands in for a rule violation. */
 const fakeTaxProfiles = Layer.succeed(TaxProfiles, {
+  defaults: () => Effect.succeed({ officeCode: "451" }),
   get: () => Effect.sync(() => stored),
   save: (_caller, next, expectedRevision) => {
     if (next.title === "x") {
@@ -71,6 +72,12 @@ const put = <Body>(body: Body, headers: Record<string, string> = {}) =>
   request({ ...json(body), method: "PUT" }, headers);
 
 describe("taxProfile group", () => {
+  test("GET filing defaults without the full profile", async () => {
+    const res = await h.fetch(`${base}/defaults`, { headers: as.mobile(owner) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ officeCode: "451" });
+  });
+
   test("GET before the first save is the empty view at revision 0", async () => {
     const res = await request({ method: "GET" });
     expect(res.status).toBe(200);

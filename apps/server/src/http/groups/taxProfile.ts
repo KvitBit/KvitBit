@@ -12,6 +12,7 @@ export const TaxProfileGroupLive = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const taxProfiles = yield* TaxProfiles;
     return handlers
+      .handle("defaults", () => Effect.flatMap(RequestCaller, taxProfiles.defaults))
       .handle("get", () => Effect.flatMap(RequestCaller, taxProfiles.get))
       .handle("save", ({ headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>

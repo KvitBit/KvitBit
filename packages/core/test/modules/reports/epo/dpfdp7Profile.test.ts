@@ -364,7 +364,7 @@ describe("DPFDP7 with a Tax Profile", () => {
 
   test("an omitted workplace or expense mode falls back to the profile's defaults", () => {
     const resolved = query("flat_60");
-    const request = { form: "DPFDP7", year: 2025, office: "451" } as const;
+    const request = { form: "DPFDP7", year: 2025, office: "452" } as const;
     expect(withProfileDefaults({ request, query: resolved, profile: FAMILY })).toMatchObject({
       workplace: "3001",
       expenseMode: "flat_40",
@@ -376,6 +376,15 @@ describe("DPFDP7 with a Tax Profile", () => {
         profile: FAMILY,
       }),
     ).toMatchObject({ workplace: "2001", expenseMode: "actual" });
+    for (const override of [{ workplace: "" }, { office: "451" as const }]) {
+      expect(
+        withProfileDefaults({
+          request: { ...request, ...override },
+          query: resolved,
+          profile: FAMILY,
+        }).workplace,
+      ).toBeUndefined();
+    }
     expect(withProfileDefaults({ request, query: resolved, profile: null })).toBe(resolved);
   });
 

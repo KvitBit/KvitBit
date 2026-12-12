@@ -193,8 +193,6 @@ export const records = {
   "reports.tax.officePlaceholder": "Виберіть податкову інспекцію",
   "reports.tax.officeRequired": "Виберіть податкову інспекцію, щоб переглянути експорт.",
   "reports.tax.workplace": "Територіальний підрозділ (необов’язково)",
-  "reports.tax.workplaceHint":
-    "Чотиризначний код територіального підрозділу. Без нього звіт надійде до крайової інспекції.",
   "reports.tax.workplaceInvalid": "Введіть чотири цифри.",
   "reports.tax.subjectType": "Тип платника",
   "reports.tax.subjectType.auto": "За організаційно-правовою формою",

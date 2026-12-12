@@ -7,7 +7,7 @@ const path = "/api/v1/workspaces/:workspaceId/tax-profile";
 const isProfile = Schema.is(TaxProfile);
 
 interface StoredProfile {
-  readonly profile: unknown;
+  readonly profile: TaxProfile | null;
   readonly revision: number;
   readonly updatedAt: string | null;
 }
@@ -30,6 +30,16 @@ const save: DemoRoute["respond"] = ({ body, params }) => {
 };
 
 export const taxProfileRoutes: ReadonlyArray<DemoRoute> = [
+  {
+    method: "GET",
+    path: `${path}/defaults`,
+    respond: ({ params }) => {
+      const profile = profiles.get(params["workspaceId"] ?? "")?.profile;
+      if (profile === undefined || profile === null) return {};
+      const { officeCode, workplaceCode, subjectType, defaultExpenseMode } = profile;
+      return { officeCode, workplaceCode, subjectType, defaultExpenseMode };
+    },
+  },
   {
     method: "GET",
     path,

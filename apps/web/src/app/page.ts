@@ -58,6 +58,7 @@ const memberCan =
     );
   };
 
+export const canExportTaxProfile = memberCan(ViewModels.canExportTaxProfile);
 export const canManageWorkspaceSettings = memberCan(ViewModels.canManageWorkspaceSettings);
 export const canSwitchContactsBackend = memberCan(ViewModels.canSwitchContactsBackend);
 

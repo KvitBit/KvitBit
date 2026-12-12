@@ -67,7 +67,11 @@ const periodIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
 
 const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
   const issues: Array<QueryIssue> = [];
-  if (q.workplace !== undefined && !WORKPLACE.test(q.workplace)) {
+  if (
+    q.workplace !== undefined &&
+    !(q.form === "DPFDP7" && q.workplace === "") &&
+    !WORKPLACE.test(q.workplace)
+  ) {
     issues.push({ path: "workplace", reason: "four_digits" });
   }
   if (q.filingType !== undefined && !TAX_FILING_TYPES[q.form].includes(q.filingType)) {
@@ -109,7 +113,7 @@ export const resolveTaxQuery = Effect.fn("resolveTaxQuery")(function* (q: TaxExp
     form: q.form,
     period: periodOf(q),
     office: q.office,
-    workplace: q.workplace,
+    workplace: q.workplace === "" ? undefined : q.workplace,
     subjectType: q.subjectType ?? "F",
     filingType,
     expenseMode: q.expenseMode ?? "flat_60",
@@ -135,7 +139,13 @@ export const withProfileDefaults = ({
     ? query
     : {
         ...query,
-        workplace: request.workplace ?? profile.workplaceCode,
+        workplace:
+          request.workplace === ""
+            ? undefined
+            : (request.workplace ??
+              (profile.officeCode === undefined || profile.officeCode === request.office
+                ? profile.workplaceCode
+                : undefined)),
         expenseMode: request.expenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
       };
 
