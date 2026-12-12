@@ -974,3 +974,75 @@ for (const status of [401, 404]) {
       }),
     ));
 }
+
+for (const status of [401, 404]) {
+  test(`current queued ${status} during checkpoint read applies after peer resume`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        const peer = yield* Fake.openTab(origin, server, clock);
+        const hearing = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+          startImmediately: true,
+        });
+        yield* peer.session.activate(USER);
+        const activation = yield* Fiber.join(hearing);
+        Fake.serverPut(server, "c-1", "Existing");
+        yield* peer.session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        server.next.push({ _tag: "Http", status, code: null, lostWorkspace: status === 404 });
+        const resuming = yield* Deferred.make<void>();
+        const resumed = yield* Deferred.make<void>();
+        const cursorRead = yield* Deferred.make<void>();
+        const delayed: ScopeStorage = {
+          ...storage,
+          readCheckpoint: Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            const checkpoint = yield* storage.readCheckpoint;
+            yield* Deferred.succeed(cursorRead, undefined);
+            return checkpoint;
+          }),
+          updateLostAt: (update) =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(resuming, undefined);
+              yield* Deferred.await(resumed);
+              return yield* storage.updateLostAt(update);
+            }),
+        };
+        const engine = {
+          ...tab.engine,
+          persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
+        };
+        const req = yield* Effect.forkChild(
+          LocalEngine.makeStore(engine).write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "Edit" },
+          }),
+        );
+        yield* Deferred.await(started);
+        const applying = yield* Effect.forkChild(
+          LocalEngine.onNotice(engine, Option.getOrThrow(activation)),
+        );
+        yield* Deferred.await(resuming);
+        yield* Deferred.succeed(release, undefined);
+        yield* Deferred.await(cursorRead);
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(resumed, undefined);
+        yield* Fiber.join(applying);
+        yield* Ref.set(origin.online, false);
+        yield* Fiber.join(req);
+        server.up = false;
+        const answer = yield* Effect.result(
+          tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+        );
+        expect(answer).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+        const after = yield* storage.readCheckpoint;
+        const rows = yield* storage.readOutbox;
+        expect(after).toEqual(Option.none());
+        expect(rows[0]?.state._tag).toBe(status === 401 ? "NeedsSignIn" : "Blocked");
+        expect(server.sent).toHaveLength(1);
+      }),
+    ));
+}

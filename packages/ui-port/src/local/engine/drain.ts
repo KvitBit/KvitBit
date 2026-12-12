@@ -143,6 +143,32 @@ const remember = (engine: Engine, drained: Drained) =>
 const denied = ({ reply }: SendResult) =>
   reply._tag === "Http" && (reply.status === 401 || (reply.status === 404 && reply.lostWorkspace));
 
+const requeued = (intent: Intent) => {
+  const drained: Drained = {
+    intentId: intent.id,
+    outcome: { _tag: "Pending", state: { _tag: "Queued" } },
+    error: null,
+  };
+  return { drained, halt: true };
+};
+
+// Activation can start while reading the checkpoint. Recheck the picked scope
+// and capture the session together, releasing the permit before network I/O.
+const prepareSend = Effect.fn("LocalEngine.prepareSend")(
+  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage) {
+    const dispatch = yield* Sync.dispatch(engine, scope);
+    if (
+      (yield* Sync.stillCurrent(engine, dispatch)) &&
+      (yield* EngineContext.mayCache(engine, scope))
+    )
+      return dispatch;
+    yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), undefined] as const);
+    yield* publish(engine, { _tag: "Outbox", scope });
+    return null;
+  },
+  (effect, engine) => engine.activation.withPermits(1)(effect),
+);
+
 const step = Effect.fn("LocalEngine.step")(function* (
   engine: Engine,
   scope: StorageScope,
@@ -152,7 +178,8 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
-  const dispatch = yield* Sync.dispatch(engine, scope);
+  const dispatch = yield* prepareSend(engine, scope, storage);
+  if (dispatch === null) return requeued(intent);
   const sent = yield* boundedSend(engine, intent, targetId);
   const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
   return yield* denied(sent) ? engine.activation.withPermits(1)(finish) : finish;
@@ -186,12 +213,7 @@ const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
     : settle;
   if (settled === null) {
     yield* publish(engine, { _tag: "Outbox", scope });
-    const drained: Drained = {
-      intentId: intent.id,
-      outcome: { _tag: "Pending", state: { _tag: "Queued" } },
-      error: null,
-    };
-    return { drained, halt: true };
+    return requeued(intent);
   }
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
