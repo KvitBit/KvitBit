@@ -24,7 +24,7 @@ Covered files and guarded symbols:
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
 - Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1463-1492 (the 6.5 tool catalog table).
 
-If `git diff fda9f632 -- <those paths>` is non-empty, run the check.
+If `git diff fd5e7069 -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- In sync at `fd5e7069`. Since `fda9f632`, only the HTTP contract for OpenAPI discovery, CORS and quota sharing changed among covered inputs. The MCP scope table and policy are unchanged. Standard and wide checks passed on Bun 1.4.2. Granting accountants `contact.write` in an isolated copy failed the normalized grant check.
 
 - In sync at `fda9f632`. Since the last recorded check at `20a5600d`, the shared-device, bank account and Android release edits leave the MCP scope table and core policy unchanged. The manifest now reflects the 57 Actions already checked since `535cb148`. The standard and wide runs passed on Bun 1.4.2. Granting accountants `contact.write` in a temporary copy failed both normalized and raw grant checks.
 
