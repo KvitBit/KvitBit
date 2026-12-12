@@ -272,6 +272,7 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
             { name: "KVITBIT_SECRETS_KEYS", value: config.secretsKeys },
             { name: "APP_ORIGIN", value: names.serverOrigin },
             { name: "DATABASE_URL", value: config.databaseUrl },
+            { name: "SERVER_DATABASE_URL_DIRECT", value: config.runnerDatabaseUrlUnpooled },
             { name: "BETTER_AUTH_SECRET", value: config.betterAuthSecret },
             { name: "ALTCHA_HMAC_KEY", value: config.altchaHmacKey },
           ],
