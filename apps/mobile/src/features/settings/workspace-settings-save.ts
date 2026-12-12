@@ -7,6 +7,7 @@ import {
   type AutosaveValidation,
   autosaveOutcomeFromError,
   useAutosave,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
@@ -40,6 +41,7 @@ export function useWorkspaceSettingsAutosave({
   getRevision,
   makePatch,
   validate,
+  onAcknowledged,
   onSaved,
   setErrorState,
 }: {
@@ -48,6 +50,7 @@ export function useWorkspaceSettingsAutosave({
   readonly getRevision: () => number;
   readonly makePatch: () => WorkspaceSettingsPatch;
   readonly validate?: (() => AutosaveValidation) | undefined;
+  readonly onAcknowledged: (workspace: WorkspaceView) => void;
   readonly onSaved: (workspace: WorkspaceView) => void;
   readonly setErrorState: (error: FormErrorState) => void;
 }) {
@@ -56,20 +59,22 @@ export function useWorkspaceSettingsAutosave({
 
   return useAutosave<SettingsPayload, WorkspaceView>({
     adapter: {
-      write: Effect.fnUntraced(function* ({
-        revision,
-        patch,
-      }: SettingsPayload): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
+      write: Effect.fnUntraced(function* (
+        { revision, patch }: SettingsPayload,
+        isCurrent: () => boolean,
+      ): Effect.fn.Return<AutosaveAdapterResult<WorkspaceView>> {
         if (!editable) return { _tag: "Confirmed" };
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const result = yield* writeWorkspaceSettings(api, workspaceId, revision, patch);
         if (result._tag === "Ok") return { _tag: "Confirmed", value: result.value };
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },
     getPayload: () => ({ revision: getRevision(), patch: makePatch() }),
     validate,
+    onAcknowledged,
     onConfirmed: (value) => {
       if (value !== undefined) onSaved(value);
     },

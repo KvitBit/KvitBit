@@ -216,7 +216,7 @@ function useDocumentAutosave({
 
   const autosave = useAutosave({
     adapter: {
-      write: (currentDraft) => writesRef.current.autosaveWrite(currentDraft),
+      write: (currentDraft, isCurrent) => writesRef.current.autosaveWrite(currentDraft, isCurrent),
     },
     getPayload: () => draftRef.current,
     validate: () => ({

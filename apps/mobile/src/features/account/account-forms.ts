@@ -230,12 +230,12 @@ function usePasskeyRenameAutosave(
     WriteAdapter<{ readonly id: string; readonly name: string } | null>
   >(
     () => ({
-      write: (payload): Effect.Effect<AutosaveAdapterResult> =>
+      write: (payload, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
         Effect.gen(function* () {
           if (payload === null) return { _tag: "Failed", error: UiError.unexpected() };
           const result = yield* Effect.promise(() => auth.renamePasskey(payload.id, payload.name));
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
-          setPasskeys((prev) => renamePasskey(prev, payload.id, payload.name));
+          if (isCurrent()) setPasskeys((prev) => renamePasskey(prev, payload.id, payload.name));
           return { _tag: "Confirmed" };
         }),
     }),

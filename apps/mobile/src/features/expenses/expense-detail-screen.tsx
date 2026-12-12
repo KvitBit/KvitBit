@@ -465,12 +465,19 @@ function useExpenseAutosave(params: {
   } = params;
   const adapter = useMemo<WriteAdapter<ExpensePayload, ExpenseDetailData | null>>(
     () => ({
-      write: (payload) => {
+      write: (payload, isCurrent) => {
         if (isNew && createdRef.current === null) {
-          return recordExpenseEffect(context, runMutation, createdRef, setFieldErrors, payload);
+          return recordExpenseEffect(
+            context,
+            runMutation,
+            createdRef,
+            setFieldErrors,
+            payload,
+            isCurrent,
+          );
         }
         const activeRef = isNew ? createdRef : detailRef;
-        return editExpenseEffect(context, activeRef, setFieldErrors, payload);
+        return editExpenseEffect(context, activeRef, setFieldErrors, payload, isCurrent);
       },
     }),
     [context, createdRef, detailRef, isNew, runMutation, setFieldErrors],
@@ -582,6 +589,7 @@ const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
   createdRef: { current: ExpenseDetailData | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
+  isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
   const result = yield* Effect.promise(() =>
     runMutation("expenses.record", payload, (client, key) =>
@@ -593,7 +601,7 @@ const recordExpenseEffect = Effect.fn("ExpenseDetail.record")(function* (
     ),
   );
   if (result._tag === "Err") {
-    mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
+    if (isCurrent()) mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
     return autosaveOutcomeFromError(result.error);
   }
   const created = decodeExpenseDetail(result.value);
@@ -607,6 +615,7 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
   detailRef: { current: ExpenseDetailData | null },
   setFieldErrors: (errors: Readonly<Record<string, string>>) => void,
   payload: ExpensePayload,
+  isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult<ExpenseDetailData | null>> {
   const { workspace, expenseId, api, detailRemote } = context;
   const loadedDetail = detailRef.current;
@@ -624,12 +633,12 @@ const editExpenseEffect = Effect.fn("ExpenseDetail.edit")(function* (
     ),
   );
   if (result._tag === "Err") {
-    mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
+    if (isCurrent()) mapExpenseFieldErrors(context.i18n, setFieldErrors, result.error);
     return autosaveOutcomeFromError(result.error);
   }
   const updated = decodeExpenseDetail(result.value);
   if (updated !== null) detailRef.current = updated;
-  detailRemote.set(result.value);
+  if (isCurrent()) detailRemote.set(result.value);
   return { _tag: "Confirmed", value: null };
 });
 
