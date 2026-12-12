@@ -14,7 +14,7 @@ export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foregro
     // A local generation still advances when storage cannot persist the shared epoch.
     sessionGeneration: yield* Ref.make(0),
     revision: yield* Ref.make(0),
-    revoked: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    revoked: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
     health: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
     wake: yield* Queue.sliding<void>(1),
   };
@@ -89,9 +89,19 @@ const restart = Effect.fn("LocalEngine.restart")(function* (engine: Engine) {
   yield* wake(engine);
 });
 
-const resume = Effect.fn("LocalEngine.resumePush")(function* (engine: Engine) {
+const resume = Effect.fn("LocalEngine.resumePush")(function* (
+  engine: Engine,
+  noticeEpoch?: number,
+) {
   yield* Ref.update(engine.push.sessionGeneration, (n) => n + 1);
-  yield* Ref.set(engine.push.revoked, new Set());
+  // Only an activation posted after a denial can release it. Local sign-in starts fresh.
+  yield* Ref.update(engine.push.revoked, (previous) => {
+    const retained = new Map<string, number>();
+    if (noticeEpoch !== undefined) {
+      for (const [id, at] of previous) if (at >= noticeEpoch) retained.set(id, at);
+    }
+    return retained;
+  });
   yield* restart(engine);
 });
 
@@ -102,8 +112,14 @@ const track = Effect.fn("LocalEngine.track")(function* (engine: Engine, id: stri
   yield* wake(engine);
 });
 
-const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (engine: Engine, id: string) {
-  yield* Ref.update(engine.push.revoked, (ids) => new Set([...ids, id]));
+const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (
+  engine: Engine,
+  id: string,
+  at: number,
+) {
+  yield* Ref.update(engine.push.revoked, (ids) =>
+    new Map(ids).set(id, Math.max(at, ids.get(id) ?? 0)),
+  );
   yield* Ref.update(engine.active, (ids) => {
     const next = new Set(ids);
     next.delete(id);

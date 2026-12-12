@@ -28,6 +28,9 @@ const parseEpoch = (stored: Option.Option<string>): number => {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 };
 
+const originEpoch = (engine: Engine) =>
+  Effect.map(engine.keyValue.get("local", EPOCH_KEY), parseEpoch);
+
 const bumpEpoch = (engine: Engine) =>
   Effect.flatMap(engine.keyValue.get("local", EPOCH_KEY), (stored) => {
     const epoch = parseEpoch(stored) + 1;
@@ -247,6 +250,7 @@ const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engi
 });
 
 export const Revoke = {
+  originEpoch,
   originScopes,
   noticeSession,
   markBoundary,

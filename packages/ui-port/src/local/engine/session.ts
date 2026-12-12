@@ -177,9 +177,10 @@ const cleanUp = Effect.fn("LocalEngine.cleanUp")(function* (
 const resumeSession = Effect.fn("LocalEngine.resumeSession")(function* (
   engine: Engine,
   ephemeral: boolean,
+  noticeEpoch?: number,
 ) {
   yield* Ref.set(engine.paused, false);
-  yield* Tracking.resume(engine);
+  yield* Tracking.resume(engine, noticeEpoch);
   yield* refreshStatus(engine);
   if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
 });
@@ -236,7 +237,7 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
   // stored one is live again, so a stamp this tab set while paused must not outlive it
   yield* ephemeral ? wipeUserCaches(engine, userId) : resumeUser(engine, userId);
   if (Option.isNone(user)) return;
-  yield* resumeSession(engine, ephemeral);
+  yield* resumeSession(engine, ephemeral, noticeEpoch);
 });
 
 /** Fails when any outbox is unreadable: sign-out must not take that for "nothing unsynced". */

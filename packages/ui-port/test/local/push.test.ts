@@ -708,3 +708,35 @@ for (const status of [401, 404]) {
       ));
   }
 }
+
+test("a peer activation posted before a denial cannot re-enable offline edits when delivered later", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const peer = yield* Fake.openTab(origin, server, clock);
+      const hearing = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+        startImmediately: true,
+      });
+      yield* peer.session.activate(USER);
+      const notice = yield* Fiber.join(hearing);
+      const get = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
+      const store = LocalEngine.makeStore({ ...tab.engine, remote: { ...tab.engine.remote, get } });
+      const result = yield* Effect.result(
+        store.get({ collection: "contacts", workspaceId: WS, id: "c-1", policy: "networkFirst" }),
+      );
+      expect(result._tag).toBe("Failure");
+      yield* Ref.set(origin.online, false);
+      yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+      const input = { workspaceId: WS, payload: { name: "Pending" } };
+      const denied = yield* Effect.result(tab.store.write("contacts.create", input));
+      expect(denied).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
+      const later = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+        startImmediately: true,
+      });
+      yield* peer.session.activate(USER);
+      const next = yield* Fiber.join(later);
+      yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(next));
+      const edit = yield* tab.store.write("contacts.create", input);
+      expect(edit._tag).toBe("Queued");
+    }),
+  ));

@@ -42,8 +42,10 @@ const hear = Effect.fn("LocalEngine.hearPush")(function* (
 ) {
   const user = yield* EngineContext.storedUser(engine);
   if (!Option.contains(user, scope.userId)) return;
-  if (notice.epoch !== undefined && notice.epoch < (yield* Tracking.epoch(engine))) return;
-  if (notice.store === "accessLost") return yield* Tracking.revoke(engine, scope.workspaceId);
+  const epoch = yield* Tracking.epoch(engine);
+  if (notice.epoch !== undefined && notice.epoch < epoch) return;
+  if (notice.store === "accessLost")
+    return yield* Tracking.revoke(engine, scope.workspaceId, notice.epoch ?? epoch);
   if (!(engine.remote.subscribeChanges !== undefined && engine.coordination.locksAvailable)) return;
   if (!(yield* Ref.get(engine.push.foreground)) || (yield* Ref.get(engine.paused))) return;
   yield* health(engine, scope.workspaceId, notice.generation);

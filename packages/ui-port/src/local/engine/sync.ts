@@ -91,8 +91,10 @@ const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
     if (!Option.contains(user, scope.userId)) return;
     if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId))
       return yield* retryCleanup(engine, scope);
-    const epoch = yield* Tracking.epoch(engine);
-    yield* Tracking.revoke(engine, scope.workspaceId);
+    const local = yield* Tracking.epoch(engine);
+    const origin = yield* Revoke.originEpoch(engine);
+    const epoch = Math.max(local, origin);
+    yield* Tracking.revoke(engine, scope.workspaceId, epoch);
     const database = databaseName(scope);
     yield* Tracking.markPending(engine, scope);
     const pending = yield* EngineContext.withAdmission(
