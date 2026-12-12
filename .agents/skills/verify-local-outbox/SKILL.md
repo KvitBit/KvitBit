@@ -407,6 +407,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- In sync at `1129faa19`. The push tests cover network-only list and detail denials and a marker read failure after a successful commit. The latter blocks access until storage recovers but does not authorize erasure. The bounded models still assume reliable storage.
+
 - In sync at `1c68509e4`. The models assume readable storage. The push regression covers a persisted cleanup marker that becomes unreadable during activation. Until a read succeeds, the engine neither serves the cache nor drains the outbox. Only a confirmed marker permits cleanup.
 
 - In sync at `2a86d9458`. The models still assume storage operations complete. The engine now keeps denied workspaces unavailable while a failed wipe retries. Run `bun test packages/ui-port/test/local/push.test.ts` for the transient storage and dropped marker cases, including recovery after activation and leadership by the newer tab. If neither storage system accepts writes, only the running engine can remember cleanup across activation. Broadcast health and denial use the activation notice epoch. The sender retains its earlier session boundary for ordering other session notices.
