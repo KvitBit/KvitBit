@@ -237,13 +237,12 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
 
   const formRef = useRef(form);
   formRef.current = form;
-  const detailRef = useRef(loadedDetail);
-  if (loadedDetail !== null) detailRef.current = loadedDetail;
+  const detailRef = useRef<ExpenseDetailData | null>(null);
   const createdRef = useRef<ExpenseDetailData | null>(null);
   const forceSyncRef = useRef(false);
   const [pendingBack, setPendingBack] = useState<boolean>(false);
 
-  useSyncExpenseForm(loadedDetail, mode, forceSyncRef, setForm);
+  useSyncExpenseForm(loadedDetail, mode, forceSyncRef, setForm, detailRef);
 
   const autosave = useExpenseAutosave({
     context,
@@ -270,6 +269,7 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
     loadedDetail,
     detailRemote,
     formRef,
+    detailRef,
     forceSyncRef,
     autosave,
     setForm,
@@ -315,6 +315,7 @@ function useExpenseEditorCallbacks(params: {
   readonly loadedDetail: ExpenseDetailData | null;
   readonly detailRemote: RemoteHandle<ExpenseView>;
   readonly formRef: { current: ExpenseFormState };
+  readonly detailRef: { current: ExpenseDetailData | null };
   readonly forceSyncRef: { current: boolean };
   readonly autosave: ReturnType<typeof useExpenseAutosave>;
   readonly setForm: (form: ExpenseFormState) => void;
@@ -328,6 +329,7 @@ function useExpenseEditorCallbacks(params: {
     loadedDetail,
     detailRemote,
     formRef,
+    detailRef,
     forceSyncRef,
     autosave,
     setForm,
@@ -352,6 +354,7 @@ function useExpenseEditorCallbacks(params: {
     if (!writable) return;
     if (loadedDetail !== null) {
       const next = expenseFormFromDetail(loadedDetail);
+      detailRef.current = loadedDetail;
       formRef.current = next;
       setForm(next);
     }
@@ -362,6 +365,7 @@ function useExpenseEditorCallbacks(params: {
     setMode("edit");
   }, [
     autosave,
+    detailRef,
     formRef,
     loadedDetail,
     setBannerError,
@@ -470,6 +474,7 @@ function useSyncExpenseForm(
   mode: "view" | "edit",
   forceSyncRef: { current: boolean },
   setForm: (form: ExpenseFormState) => void,
+  detailRef: { current: ExpenseDetailData | null },
 ) {
   const formInitialized = useRef(false);
   useEffect(() => {
@@ -477,11 +482,12 @@ function useSyncExpenseForm(
       loadedDetail !== null &&
       (mode === "view" || !formInitialized.current || forceSyncRef.current)
     ) {
+      detailRef.current = loadedDetail;
       setForm(expenseFormFromDetail(loadedDetail));
       formInitialized.current = true;
       forceSyncRef.current = false;
     }
-  }, [loadedDetail, mode, forceSyncRef, setForm]);
+  }, [loadedDetail, mode, forceSyncRef, setForm, detailRef]);
 }
 
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {

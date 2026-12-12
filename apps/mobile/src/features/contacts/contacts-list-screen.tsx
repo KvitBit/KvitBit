@@ -38,6 +38,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
+import { loadedPageCount } from "../loaded-page-count";
 import { forkFeatureEffect } from "../ui-effect";
 import { AddressBookBrowser } from "./address-book-browser";
 import {
@@ -262,6 +263,7 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
   scope: ContactPageScope,
   session: ContactPageSession,
   step: ContactPageStep,
+  countLoadedPage = true,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
@@ -295,11 +297,15 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
       : result;
   const next = Paged.receive(session.page, fetch.seq, mapped);
   if (next.fetch !== null) {
-    if (next.paged.status === "loading") session.loadedPages = 1;
-    yield* requestContactPage(scope, session, next);
+    if (next.paged.status === "loading") {
+      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
+    }
+    yield* requestContactPage(scope, session, next, countLoadedPage);
     return;
   }
-  if (step.paged.status === "loading_more" && result._tag === "Ok") session.loadedPages += 1;
+  if (countLoadedPage && step.paged.status === "loading_more" && result._tag === "Ok") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
+  }
   session.publish(next.paged);
 });
 
@@ -313,13 +319,23 @@ const refreshContactPages = Effect.fn("Contacts.refreshPages")(function* (
   session.publish(first.paged);
   session.suspendPublishing = true;
   yield* requestContactPage(scope, session, first);
+  let refreshedPages = session.page.status === "ready" ? 1 : 0;
   for (let index = 1; index < pageCount; index += 1) {
     if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
-    yield* requestContactPage(scope, session, Paged.loadMore(session.page));
+    yield* requestContactPage(scope, session, Paged.loadMore(session.page), false);
+    if (session.page.status === "ready") refreshedPages += 1;
   }
   if (session.page.status === "failed" && pageCount > 1) {
-    session.loadedPages = pageCount;
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: pageCount,
+    });
     session.page = { ...session.page, items: previous.items, nextCursor: previous.nextCursor };
+  } else if (session.page.status === "ready") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: refreshedPages,
+    });
   }
   session.suspendPublishing = false;
   session.publish(session.page);

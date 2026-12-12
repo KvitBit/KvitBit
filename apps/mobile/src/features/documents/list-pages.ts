@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
+import { loadedPageCount } from "../loaded-page-count";
 import { runFeatureEffect } from "../ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
@@ -75,6 +76,7 @@ const requestPage = Effect.fn("request")(function* (
   session: PageSession,
   step: DocumentPageStep,
   reportError?: ReportError,
+  countLoadedPage = true,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
@@ -91,10 +93,14 @@ const requestPage = Effect.fn("request")(function* (
 
   const received = Paged.receive(session.page, fetch.seq, decodePageResponse(response));
   if (received.fetch !== null) {
-    if (received.paged.status === "loading") session.loadedPages = 1;
-    yield* requestPage(scope, session, received);
+    if (received.paged.status === "loading") {
+      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
+    }
+    yield* requestPage(scope, session, received, reportError, countLoadedPage);
   } else {
-    if (step.paged.status === "loading_more" && response._tag === "Ok") session.loadedPages += 1;
+    if (countLoadedPage && step.paged.status === "loading_more" && response._tag === "Ok") {
+      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
+    }
     publishPageResult(received.paged, session.publish, reportError);
   }
 });
@@ -109,13 +115,23 @@ const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
   session.publish(first.paged);
   session.suspendPublishing = true;
   yield* requestPage(scope, session, first);
+  let refreshedPages = session.page.status === "ready" ? 1 : 0;
   for (let index = 1; index < pageCount; index += 1) {
     if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
-    yield* requestPage(scope, session, Paged.loadMore(session.page));
+    yield* requestPage(scope, session, Paged.loadMore(session.page), undefined, false);
+    if (session.page.status === "ready") refreshedPages += 1;
   }
   if (session.page.status === "failed" && pageCount > 1) {
-    session.loadedPages = pageCount;
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: pageCount,
+    });
     session.page = { ...session.page, items: priorPage.items, nextCursor: priorPage.nextCursor };
+  } else if (session.page.status === "ready") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: refreshedPages,
+    });
   }
   session.suspendPublishing = false;
   session.publish(session.page);
