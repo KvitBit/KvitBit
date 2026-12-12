@@ -128,6 +128,12 @@ const finishWizard = async (page: Page, regime: TaxRegime): Promise<string> => {
 const completeOnboarding = async (page: Page, input: WizardInput): Promise<string> => {
   await expect(page).toHaveURL((url) => url.pathname === "/onboarding");
   await waitForUiSdk(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette.getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+  await page.locator("#onb-legal-name").click();
   await fillBusinessStep(page, input);
   await fillTaxStep(page, input.regime);
   await fillBankStep(page, input.withBankAccount);
@@ -303,6 +309,14 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
 
       await test.step("2.4 invite, resend and revoke from Team settings", async () => {
         await gotoAndHydrate(ownerPage, `/w/${ws1}/settings/team`);
+        const members = teamTable(ownerPage, "Members");
+        await expect(members).toBeVisible();
+        const desktop = ownerPage.viewportSize();
+        await ownerPage.setViewportSize({ width: 360, height: 800 });
+        await expect(ownerPage.locator("#main h1")).toHaveText("Settings");
+        await expect(members).toBeVisible();
+        await expect(ownerPage.locator("#kb-invite-email")).toBeEditable();
+        if (desktop !== null) await ownerPage.setViewportSize(desktop);
         const pending = teamTable(ownerPage, "Pending invitations");
 
         await inviteMember(ownerPage, adminEmail, "admin");

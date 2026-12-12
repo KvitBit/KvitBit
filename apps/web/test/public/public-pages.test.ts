@@ -180,6 +180,20 @@ describe("Trust pages", () => {
     }
   });
 
+  test("secondary public headings use the larger page heading size", async () => {
+    for (const path of [
+      "/about",
+      "/contact",
+      "/legal/terms",
+      "/legal/privacy",
+      "/android",
+      "/reset-password",
+    ]) {
+      const page = await renderPath(path, { locale: "en", session: anonymous });
+      expect(page.html).toContain('<h1 class="text-2xl leading-8">');
+    }
+  });
+
   test("the public footer links to about, contact, and privacy", async () => {
     for (const [locale, about, contact] of [
       ["cs", "O projektu", "Kontakt"],
@@ -236,6 +250,14 @@ describe("Android Download page (Screen 03)", () => {
     expect(empty.model.release._tag).toBe("Loaded");
     if (empty.model.release._tag !== "Loaded") throw new Error("Expected Loaded");
     expect(empty.model.release.data).toBeNull();
+
+    const route = { _tag: "AndroidDownload" } as const;
+    const preloadedEmpty = Android.init(route, {
+      ...ctxFor({ route, locale: "en", session: anonymous }),
+      initialData: { _tag: "AndroidRelease", release: null },
+    });
+    expect(preloadedEmpty.model.release).toMatchObject({ _tag: "Loaded", data: null });
+    expect(preloadedEmpty.commands).toBeUndefined();
   });
 
   test("SSR renders /android with Obtainium redirect URL targeting com.kvitbit.app and /app/ PWA link", async () => {
@@ -245,6 +267,28 @@ describe("Android Download page (Screen 03)", () => {
     expect(html).toContain("https://apps.obtainium.imranr.dev/redirect?r=");
     expect(html).toContain("com.kvitbit.app");
     expect(html).toContain('href="/app/"');
+  });
+});
+
+describe("Incomplete OAuth and CLI links", () => {
+  test("bare and empty authorization routes explain how to restart", async () => {
+    const consent = await renderPath("/oauth/consent", { locale: "en", session: anonymous });
+    expect(consent.html).toContain("This permission request is incomplete");
+    expect(consent.html).toContain("Return to the AI assistant or MCP client");
+    const cli = await renderPath("/cli/authorize", { locale: "en", session: anonymous });
+    expect(cli.html).toContain("This CLI authorization link is incomplete");
+    expect(cli.html).toContain("Run `kvitbit login` in your terminal again");
+
+    const consentEmpty = await renderPath("/oauth/consent?consent_id=", {
+      locale: "cs",
+      session: anonymous,
+    });
+    expect(consentEmpty.html).toContain("Žádost o oprávnění není úplná");
+    const cliEmpty = await renderPath("/cli/authorize?token=", {
+      locale: "cs",
+      session: anonymous,
+    });
+    expect(cliEmpty.html).toContain("Odkaz pro přihlášení CLI není úplný");
   });
 });
 

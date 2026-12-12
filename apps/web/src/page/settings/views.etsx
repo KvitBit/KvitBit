@@ -1327,22 +1327,26 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
         class={ui.stack}
         use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "defaultsForm" })))}
       >
-        <CardTitle
-          title={t.t("settings.documentDefaults.title")}
-          actions={[
-            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-            ...(editable
-              ? [
-                  <AutosaveStatus
-                    locale={ctx.locale}
-                    state={f.autosave}
-                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "defaultsForm" }))}
-                    onReload={send(Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }))}
-                  />,
-                ]
-              : []),
-          ]}
-        />
+        <div class={ui.stickyFormHeader}>
+          <CardTitle
+            title={t.t("settings.documentDefaults.title")}
+            actions={[
+              ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+              ...(editable
+                ? [
+                    <AutosaveStatus
+                      locale={ctx.locale}
+                      state={f.autosave}
+                      onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "defaultsForm" }))}
+                      onReload={send(
+                        Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }),
+                      )}
+                    />,
+                  ]
+                : []),
+            ]}
+          />
+        </div>
         {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
         <p class={ui.muted}>{t.t("settings.documentDefaults.intro")}</p>
         <div data-slot="form-grid" class={ui.formGridAuto}>
@@ -1454,24 +1458,28 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
           el.on("focusout", send(Message.BlurredSettingsForm({ form: "remindersForm" })))
         }
       >
-        <CardTitle
-          title={t.t("settings.reminders.title")}
-          actions={[
-            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-            ...(editable
-              ? [
-                  <AutosaveStatus
-                    locale={ctx.locale}
-                    state={f.autosave}
-                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "remindersForm" }))}
-                    onReload={send(
-                      Message.ClickedReloadSettingsAutosave({ form: "remindersForm" }),
-                    )}
-                  />,
-                ]
-              : []),
-          ]}
-        />
+        <div class={ui.stickyFormHeader}>
+          <CardTitle
+            title={t.t("settings.reminders.title")}
+            actions={[
+              ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+              ...(editable
+                ? [
+                    <AutosaveStatus
+                      locale={ctx.locale}
+                      state={f.autosave}
+                      onRetry={send(
+                        Message.ClickedRetrySettingsAutosave({ form: "remindersForm" }),
+                      )}
+                      onReload={send(
+                        Message.ClickedReloadSettingsAutosave({ form: "remindersForm" }),
+                      )}
+                    />,
+                  ]
+                : []),
+            ]}
+          />
+        </div>
         {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
         <div class="flex flex-col gap-2">
           <Checkbox

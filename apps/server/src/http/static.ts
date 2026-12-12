@@ -75,9 +75,10 @@ const androidReleaseLink = Effect.fnUntraced(function* (
   readonly link: AndroidReleaseLink | undefined;
   readonly preload: AndroidReleaseLink | null | undefined;
 }> {
-  if (path !== "/android" || Option.isNone(mobileStorage)) {
+  if (path !== "/android") {
     return { link: undefined, preload: undefined };
   }
+  if (Option.isNone(mobileStorage)) return { link: undefined, preload: null };
   const lookup = yield* loadLatestRelease(mobileStorage.value);
   if (lookup._tag === "Found") return { link: lookup.release, preload: lookup.release };
   if (lookup._tag === "Empty") return { link: undefined, preload: null };

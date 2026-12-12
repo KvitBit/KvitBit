@@ -141,6 +141,8 @@ describe("Settings → Tax profile", () => {
     const html = await render(model, ctx);
     expect(html).toContain("Petr");
     expect(html).toContain("Ema");
+    expect(html).toContain('class="sticky top-[var(--kb-below-header)]');
+    expect(html).toContain('data-autosave="Clean"');
     const edited = dispatch(model, ctx, [
       TaxProfileMessage.ChangedYear({ field: "giftsCzk", value: "2 500" }),
       TaxProfileMessage.ToggledMortgagePre2021({ value: true }),

@@ -4,7 +4,7 @@ import type { settings as en } from "../en/settings";
 export const settings = {
   "settings.title": "Налаштування",
   "settings.readOnly": "Змінювати ці налаштування можуть лише власники та адміністратори.",
-  "settings.nav.issuingEntity": "Реквізити компанії",
+  "settings.nav.issuingEntity": "Суб’єкт-видавець",
   "settings.nav.taxRegime": "Податковий режим",
   "settings.nav.taxProfile": "Податковий профіль",
   "settings.nav.bankAccounts": "Банківські рахунки",

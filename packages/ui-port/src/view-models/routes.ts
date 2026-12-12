@@ -140,7 +140,7 @@ export const Route = Schema.Union([
   Schema.TaggedStruct("ResetPassword", { token: opt(Schema.String) }),
   Schema.TaggedStruct("AndroidDownload", {}),
   Schema.TaggedStruct("Share", { token: ShareToken }),
-  Schema.TaggedStruct("McpConsent", { consentId: Schema.String }),
+  Schema.TaggedStruct("McpConsent", { consentId: opt(Schema.String) }),
   Schema.TaggedStruct("Invitation", {
     token: Schema.String,
     accept: opt(Schema.Literal("1")),
@@ -149,7 +149,7 @@ export const Route = Schema.Union([
     kind: Schema.Literals(["not_found", "no_access", "server", "offline"]),
   }),
   // Account scope
-  Schema.TaggedStruct("CliAuthorize", { token: Schema.String }),
+  Schema.TaggedStruct("CliAuthorize", { token: opt(Schema.String) }),
   Schema.TaggedStruct("Onboarding", { step: opt(Schema.Int) }),
   Schema.TaggedStruct("Account", {
     tab: Schema.Literals([
@@ -393,6 +393,11 @@ const parseBool = (value: string | undefined): boolean | string | undefined =>
 const parseIntParam = (value: string | undefined): number | string | undefined =>
   value !== undefined && INTEGER_PARAM.test(value) ? Number(value) : value;
 
+const queryValue = (query: Map<string, string>, key: string): string | undefined => {
+  const value = query.get(key);
+  return value === "" ? undefined : value;
+};
+
 const withDefined = <A>(record: Record<string, A | undefined>): Record<string, A> =>
   Rec.filter(record, Predicate.isNotUndefined);
 
@@ -459,11 +464,11 @@ const twoSegmentRoute = (
       return { _tag: "Share", token: value };
     case "oauth":
       return value === "consent"
-        ? { _tag: "McpConsent", consentId: query.get("consent_id") }
+        ? withDefined({ _tag: "McpConsent", consentId: queryValue(query, "consent_id") })
         : undefined;
     case "cli":
       return value === "authorize"
-        ? { _tag: "CliAuthorize", token: query.get("token") }
+        ? withDefined({ _tag: "CliAuthorize", token: queryValue(query, "token") })
         : undefined;
     case "consent":
       // Expo Router also accepts /consent/[consentId] (ui-port-contracts 2.10).
@@ -707,7 +712,13 @@ export const Routes = {
    */
   fromDeepLink,
   requires: (r: Route): "public" | "account" | "workspace" =>
-    PUBLIC_TAGS.has(r._tag) ? "public" : "ws" in r ? "workspace" : "account",
+    r._tag === "CliAuthorize" && r.token === undefined
+      ? "public"
+      : PUBLIC_TAGS.has(r._tag)
+        ? "public"
+        : "ws" in r
+          ? "workspace"
+          : "account",
 };
 
 // --- Navigation ----------------------------------------------------------------------------------

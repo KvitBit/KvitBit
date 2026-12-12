@@ -41,7 +41,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | `/app/*` | GET | Static Expo web export (PWA) | None (the app signs in through the API) | `index.html` is `no-cache`; hashed assets are `public, max-age=31536000, immutable`. Unknown paths under `/app/` fall back to `/app/index.html`. |
 | `/api/mobile/updates/manifest` | GET | Expo Updates protocol v1 (section 5) | None | Code-signed manifest per platform, runtime version and channel. |
 | `/api/mobile/updates/assets/:hash` | GET | Expo update assets | None | Content-addressed, immutable. |
-| `/api/mobile/releases/latest` | GET | Android release JSON (section 5) | None | Feeds `/android` and Obtainium. |
+| `/api/mobile/releases/latest` | GET | Android release JSON (section 5), or `204 No Content` with `?allowMissing=1` when no release exists | None | Feeds `/android` and Obtainium. |
 | `/api/mobile/releases/:version/apk` | GET | Signed APK download | None | `Content-Disposition: attachment; filename="kvitbit-<version>.apk"`. |
 | `/healthz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
 | everything else | GET, HEAD (POST for SSR form actions) | Effect UI SSR (ADR 0006) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
@@ -1322,7 +1322,7 @@ These are raw `HttpRouter` routes, not `HttpApi` endpoints, because the Expo Upd
 |---|---|---|
 | `GET /api/mobile/updates/manifest` | Headers `expo-protocol-version: 1`, `expo-platform: android | ios`, `expo-runtime-version`, `expo-channel-name` (default `production`), `expo-current-update-id`, `expo-expect-signature` | `multipart/mixed` with a `manifest` part (id, createdAt, runtimeVersion, launchAsset, assets, metadata, extra) or a `directive` part (`noUpdateAvailable`, `rollBackToEmbedded`). Each part signed: `expo-signature: sig="...", keyid="main", alg="rsa-v1_5-sha256"`. Response headers `expo-protocol-version: 1`, `expo-sfv-version: 0`, `cache-control: private, max-age=0`. Unknown runtime version: `noUpdateAvailable`. |
 | `GET /api/mobile/updates/assets/{sha256}` | | Asset bytes with the content type from the manifest, `Cache-Control: public, max-age=31536000, immutable`. 404 for unknown hashes. |
-| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON, `Cache-Control: public, max-age=300`. |
+| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON with `Cache-Control: public, max-age=300`. When no release exists, the default response is `404 Not Found`; clients may request `?allowMissing=1` to receive `204 No Content` with `Cache-Control: no-store`. |
 | `GET /api/mobile/releases/{version}/apk` | | The signed APK, `application/vnd.android.package-archive`. |
 
 ```ts

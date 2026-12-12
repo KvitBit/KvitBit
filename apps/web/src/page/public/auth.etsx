@@ -1722,7 +1722,7 @@ const resetPasswordForm = (
   if (route.token !== undefined) {
     return (
       <div class={authFormClass} data-slot="auth-form">
-        <h1>{t.t("auth.resetPassword.title")}</h1>
+        <h1 class="text-2xl leading-8">{t.t("auth.resetPassword.title")}</h1>
         {errorText !== null && <Banner text={errorText} tone="error" />}
         <TextField
           id="auth-reset-new"
@@ -1756,7 +1756,7 @@ const resetPasswordForm = (
   return (
     <div class={authFormClass} data-slot="auth-form">
       <div class={authHeaderClass}>
-        <h1>{t.t("auth.resetPassword.title")}</h1>
+        <h1 class="text-2xl leading-8">{t.t("auth.resetPassword.title")}</h1>
         <p class={ui.muted}>{t.t("auth.resetPassword.requestBody")}</p>
       </div>
       {errorText !== null && <Banner text={errorText} tone="error" />}

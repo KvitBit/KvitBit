@@ -57,7 +57,7 @@ const ConsentRemote = Remote.remoteSchema(ConsentView);
 
 export const Model = Schema.Struct({
   route: Route,
-  consentId: Schema.String,
+  consentId: Schema.NullOr(Schema.String),
   consent: ConsentRemote,
   selectedWorkspaceId: Schema.NullOr(WorkspaceId),
   accessMode: AccessMode,
@@ -87,6 +87,9 @@ export type Message = typeof Message.Type;
 
 const local = copy({
   cs: {
+    missingTitle: "Žádost o oprávnění není úplná",
+    missingBody:
+      "Vraťte se do asistenta AI nebo klienta MCP, který spojení zahájil, a zkuste to znovu.",
     scopeCaption: "Oprávnění podle oblasti",
     areaColumn: "Oblast",
     readColumn: "Čtení",
@@ -96,6 +99,9 @@ const local = copy({
     narrowedHint: "Rozsah oprávnění byl zúžen oproti původní žádosti aplikace.",
   },
   en: {
+    missingTitle: "This permission request is incomplete",
+    missingBody:
+      "Return to the AI assistant or MCP client that started the connection and try again.",
     scopeCaption: "Permissions by area",
     areaColumn: "Area",
     readColumn: "Read",
@@ -105,6 +111,9 @@ const local = copy({
     narrowedHint: "Permissions have been narrowed from what the app originally requested.",
   },
   pl: {
+    missingTitle: "Prośba o uprawnienia jest niekompletna",
+    missingBody:
+      "Wróć do asystenta AI lub klienta MCP, który rozpoczął połączenie, i spróbuj ponownie.",
     scopeCaption: "Uprawnienia według obszaru",
     areaColumn: "Obszar",
     readColumn: "Odczyt",
@@ -114,6 +123,9 @@ const local = copy({
     narrowedHint: "Uprawnienia zostały zawężone w stosunku do pierwotnego żądania aplikacji.",
   },
   sk: {
+    missingTitle: "Žiadosť o oprávnenie nie je úplná",
+    missingBody:
+      "Vráťte sa do asistenta AI alebo klienta MCP, ktorý spojenie začal, a skúste to znova.",
     scopeCaption: "Oprávnenia podľa oblasti",
     areaColumn: "Oblasť",
     readColumn: "Čítanie",
@@ -123,6 +135,9 @@ const local = copy({
     narrowedHint: "Rozsah oprávnení bol zúžený oproti pôvodnej žiadosti aplikácie.",
   },
   uk: {
+    missingTitle: "Запит на доступ неповний",
+    missingBody:
+      "Поверніться до ШІ-асистента або MCP-клієнта, який почав підключення, і спробуйте ще раз.",
     scopeCaption: "Дозволи за областями",
     areaColumn: "Область",
     readColumn: "Читання",
@@ -132,6 +147,8 @@ const local = copy({
     narrowedHint: "Дозволи звужено порівняно з тим, що застосунок запитував спочатку.",
   },
   vi: {
+    missingTitle: "Yêu cầu cấp quyền chưa đầy đủ",
+    missingBody: "Quay lại trợ lý AI hoặc ứng dụng MCP đã bắt đầu kết nối và thử lại.",
     scopeCaption: "Quyền theo từng khu vực",
     areaColumn: "Khu vực",
     readColumn: "Đọc",
@@ -211,10 +228,11 @@ const initPickerForWorkspace = (
 const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
   const consent = Remote.load(Remote.idle);
   const seq = Remote.seqOf(consent);
+  const consentId = route.consentId ?? null;
   return {
     model: {
       route,
-      consentId: route.consentId,
+      consentId,
       consent,
       selectedWorkspaceId: null,
       accessMode: "custom",
@@ -225,7 +243,7 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
       submitFailure: null,
       redirectingTo: null,
     },
-    commands: [FetchConsent({ consentId: route.consentId, seq })],
+    commands: consentId === null ? [] : [FetchConsent({ consentId, seq })],
   };
 };
 
@@ -273,7 +291,7 @@ const selectConsentWorkspace = (
 };
 
 const approveConsent = (model: Model): PageReturn<Model, Message> => {
-  if (model.selectedWorkspaceId === null) return { model };
+  if (model.consentId === null || model.selectedWorkspaceId === null) return { model };
   const accessReq = ViewModels.toAccessRequest(pickerFromModel(model));
   if (Option.isNone(accessReq)) return { model };
   const seq = model.submitSeq + 1;
@@ -299,6 +317,7 @@ const updateImpl = (
       model: { ...model, consent: Remote.fail(model.consent, seq, failure) },
     }),
     ClickedRetry: () => {
+      if (model.consentId === null) return { model };
       const consent = Remote.load(model.consent);
       const seq = Remote.seqOf(consent);
       return {
@@ -321,6 +340,7 @@ const updateImpl = (
     },
     ClickedApprove: () => approveConsent(model),
     ClickedDeny: () => {
+      if (model.consentId === null) return { model };
       const seq = model.submitSeq + 1;
       const payload: ConsentDecision = { _tag: "Deny" };
       return {
@@ -550,6 +570,19 @@ const consentScopePicker = (
 
 const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
+
+  if (model.consentId === null) {
+    return (
+      <div class={consentShellClass}>
+        <Card>
+          <div class={ui.stack}>
+            <h1 class="text-2xl leading-8">{local(ctx.locale, "missingTitle")}</h1>
+            <p class={ui.muted}>{local(ctx.locale, "missingBody")}</p>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   if (model.redirectingTo !== null) {
     return (

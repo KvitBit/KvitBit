@@ -1085,3 +1085,14 @@ test("/android HTML exposes the latest APK link for Obtainium when a release is 
     );
   }
 });
+
+test("/android SSR receives an empty release when mobile storage is absent", () =>
+  withSite(
+    "development",
+    async (request) => {
+      const html = await (await request("/android")).text();
+      expect(html).toContain('{"_tag":"AndroidRelease","release":null}');
+    },
+    origin,
+    `export const renderSsr = async ({ initialData }) => ({ html: "", head: "", hydration: JSON.stringify(initialData), locale: "en", style: "light" });`,
+  ));

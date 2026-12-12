@@ -4,7 +4,7 @@ import type { settings as en } from "../en/settings";
 export const settings = {
   "settings.title": "Ustawienia",
   "settings.readOnly": "Te ustawienia mogą zmieniać tylko właściciele i administratorzy.",
-  "settings.nav.issuingEntity": "Dane firmy",
+  "settings.nav.issuingEntity": "Podmiot wystawiający",
   "settings.nav.taxRegime": "Status VAT",
   "settings.nav.taxProfile": "Profil podatkowy",
   "settings.nav.bankAccounts": "Rachunki bankowe",

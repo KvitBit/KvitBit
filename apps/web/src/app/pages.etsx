@@ -6,7 +6,7 @@ import { instanceKey as documentsInstanceKey } from "../page/documents/instance-
 import { instanceKey as expenseInstanceKey } from "../page/records/expense-instance-key";
 import { instanceKey as settingsInstanceKey } from "../page/settings/instance-key";
 import type { Markup } from "../ui/html";
-import { EmptyState } from "../ui/kit.etsx";
+import { LinkButton, PageHeader } from "../ui/kit.etsx";
 import type { RunApi } from "./commands";
 import { copy } from "./i18n";
 import type { Intent } from "./intent";
@@ -272,10 +272,10 @@ const local = copy({
 // A failed chunk load would otherwise leave the skeleton up for good. The link is a full page
 // load, which also picks up the chunk names of a newer deployment.
 const PageLoadFailed = ({ ctx, path }: { readonly ctx: PageContext; readonly path: string }) => (
-  <EmptyState
+  <PageHeader
     title={local(ctx.locale, "failedTitle")}
-    body={local(ctx.locale, "failedBody")}
-    action={<a href={path}>{local(ctx.locale, "reload")}</a>}
+    subtitle={local(ctx.locale, "failedBody")}
+    actions={[<LinkButton href={path} label={local(ctx.locale, "reload")} />]}
   />
 );
 
