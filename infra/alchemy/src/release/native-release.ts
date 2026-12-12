@@ -2,10 +2,18 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Alchemist from "alchemy/Alchemist";
 import * as Effect from "effect/Effect";
 import { gateNativeAdoptionPlan, gateNativeDeploymentPlan } from "./plan-gate";
-import { releaseConfigurationFingerprint } from "./replay-config";
+import { DirectDatabaseBinding, releaseConfigurationFingerprint } from "./replay-config";
 import { failure } from "./support";
 
 const run = Effect.fn(function* (args: readonly string[]) {
+  const binding = args[4];
+  if (binding !== "shared" && binding !== "runner-only") {
+    return yield* failure("Invalid release database binding");
+  }
+  return yield* execute(args).pipe(Effect.provideService(DirectDatabaseBinding, binding));
+});
+
+const execute = Effect.fn(function* (args: readonly string[]) {
   const [action, stage, expected, targetProvider] = args;
   const fingerprint = yield* releaseConfigurationFingerprint();
   if (action === "seal") {

@@ -71,7 +71,7 @@ const originalInputs = [
 
 const releaseInputs = new Set<string>([...originalInputs, ...expandedInputs]);
 const replayVersionKey = "replayInputsVersion";
-const replayVersion = "1";
+const replayVersion = "2";
 const sealKey = "configSha256";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
@@ -96,7 +96,7 @@ export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
     return yield* failure("Release manifest contains an unsupported input");
   }
   const version = release.inputs[replayVersionKey];
-  if (version !== undefined && version !== replayVersion) {
+  if (version !== undefined && version !== "1" && version !== replayVersion) {
     return yield* failure("Release manifest contains an unsupported replay input version");
   }
 });
@@ -106,7 +106,7 @@ const replayInputs = (release: ReleaseManifest) =>
 
 // Older manifests sealed the newly pinned settings from the ambient deployment configuration.
 const replayKeys = (release: ReleaseManifest) =>
-  release.inputs[replayVersionKey] === replayVersion
+  release.inputs[replayVersionKey] !== undefined
     ? new Set(
         Arr.filter(
           [...releaseInputs],
@@ -241,6 +241,7 @@ const runRelease = Effect.fn(function* (
       stage,
       seal ?? "",
       edgeActivation ? releaseEdgeProvider(release) : "",
+      release.inputs[replayVersionKey] === replayVersion ? "shared" : "runner-only",
       "--env-file=/dev/null",
     ],
     {

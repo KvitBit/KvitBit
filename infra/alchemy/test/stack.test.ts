@@ -58,6 +58,7 @@ import {
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
 import { makeConvergence } from "../src/release/convergence";
+import { DirectDatabaseBinding } from "../src/release/replay-config";
 import { declareReleaseAdoption } from "../src/resources/adoption";
 import {
   declareKvitbitEdge,
@@ -3035,6 +3036,38 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     expect(tokenRoutePatterns.length).toBeGreaterThanOrEqual(7);
   });
 });
+
+test.each(["runner-only", "shared"] as const)(
+  "replays the %s database binding without deleting shared IAM",
+  async (binding) => {
+    const stack = Stack.Stack(
+      KVITBIT_STACK_NAME,
+      { state: State.inMemoryState(), providers: Layer.empty },
+      declareKvitbitStack(sampleProdConfig()).pipe(Effect.orDie),
+    );
+    const { resources } = await Effect.scoped(stack).pipe(
+      Effect.provideService(Stage, "prod"),
+      Effect.provideService(DirectDatabaseBinding, binding),
+      Effect.runPromise,
+    );
+    expect(
+      resources["SecretAccess-kvitbit-prod-runner-database-url-unpooled-server"],
+    ).toBeDefined();
+    const direct = expect.objectContaining({ name: "SERVER_DATABASE_URL_DIRECT" });
+    expect(resources["KvitbitServer"]?.Props).toMatchObject({
+      template: {
+        containers: [
+          {
+            env:
+              binding === "shared"
+                ? expect.arrayContaining([direct])
+                : expect.not.arrayContaining([direct]),
+          },
+        ],
+      },
+    });
+  },
+);
 
 describe("Pure-Alchemy Cloud DNS", () => {
   const compile = (config: KvitbitStackConfig, manageResend = false, servingEdge = config.edge) =>
