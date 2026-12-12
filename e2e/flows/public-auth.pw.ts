@@ -129,6 +129,39 @@ const verifyLinkFrom = async (to: string, subjectIncludes: string): Promise<stri
   );
 
 test.describe("Group 1: public pages", () => {
+  test("public navigation and sign-in controls meet mobile and desktop target sizes", async ({
+    page,
+  }) => {
+    await skipBotChallenges(page);
+    await page.goto("/sign-in");
+    const shell = page.locator('[data-slot="public"]');
+    await expect(shell.getByTestId("palette-trigger")).toBeVisible();
+    await expect(shell.locator('[data-slot="auth-methods"] button').first()).toBeVisible();
+    const controls = shell.locator(
+      'header :is(a, button):visible, footer nav a:visible, [data-slot="auth-methods"] button:visible',
+    );
+    for (const [width, minimum] of [
+      [390, 44],
+      [1280, 32],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(shell.locator("footer nav a").first()).toBeVisible();
+      const undersized = await controls.evaluateAll(
+        (elements, min) =>
+          elements.flatMap((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width < min || rect.height < min
+              ? [element.getAttribute("aria-label") ?? element.textContent]
+              : [];
+          }),
+        minimum,
+      );
+      expect(undersized).toEqual([]);
+      const header = shell.locator("header").first();
+      expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  });
+
   test("Reload recovers from a transient page module failure", async ({ page }) => {
     await page.route("**/assets/contact-*.js", (route) => route.abort(), { times: 1 });
     await page.goto("/about");

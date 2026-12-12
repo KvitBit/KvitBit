@@ -3416,7 +3416,7 @@ const renderCurrencyField = (
   effective: ViewModels.EffectiveBilling,
 ) => (
   <div data-slot="field" class={ui.field}>
-    <div class={ui.fieldLabelRow}>
+    <div class={cn(ui.fieldLabelRow, effective.currency.overridden && "h-auto")}>
       <label class={ui.fieldLabel} for="editor-currency">
         {txt(locale, "currency")}
       </label>

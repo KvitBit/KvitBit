@@ -375,11 +375,27 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
     await withSession(browser, "eur", async (session) => {
       const { ws, page } = session;
 
-      await test.step("3.11 EUR switches on the FX panel with the CNB rate note", async () => {
+      await test.step("the mobile currency reset fits above the select", async () => {
         await fillNewInvoice(page, session, {
           currency: "EUR",
           line: { description: "EU advisory", quantity: "1", unit: "ks", unitPrice: "500.00" },
         });
+        const previous = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        const reset = page.getByRole("button", { name: "Reset to default", exact: true });
+        await expect(reset).toBeVisible();
+        const target = await reset.boundingBox();
+        const select = await page
+          .locator("#editor-currency ui-select-trigger button")
+          .boundingBox();
+        if (!target || !select) throw new Error("Missing currency controls");
+        expect(target.width).toBeGreaterThanOrEqual(44);
+        expect(target.height).toBeGreaterThanOrEqual(44);
+        expect(target.y + target.height).toBeLessThanOrEqual(select.y);
+        if (previous) await page.setViewportSize(previous);
+      });
+
+      await test.step("3.11 EUR switches on the FX panel with the CNB rate note", async () => {
         await expect(page.locator("#editor-manual-fx")).toBeVisible();
         const cnbNote = page.getByText(cnbEditorNotePattern);
         await expect(cnbNote).toBeVisible();
