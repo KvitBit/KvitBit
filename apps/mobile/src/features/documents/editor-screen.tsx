@@ -122,30 +122,14 @@ function useDocumentEditor(props: DocumentEditorProps) {
     isLocked,
   });
 
-  const validate = useConflictReload({
-    scope: props.mode === "edit" ? `${workspace.id}/${props.documentId}` : workspace.id,
-    draft: form.draft,
+  const handleReload = useDocumentReload({
+    props,
+    workspace,
+    controls,
+    references,
+    form,
+    autosave,
   });
-  const handleReload = () => {
-    if (props.mode === "new" && controls.savedDoc.current !== null) {
-      navigate(
-        { _tag: "DocumentEdit", ws: workspace.slug, id: controls.savedDoc.current.id },
-        { replace: true },
-      );
-      return;
-    }
-    if (props.mode !== "edit") return;
-    validate(validatedDocument(workspace.id, props.documentId), (document) => {
-      references.sourceDocRemote.set(document);
-      controls.savedDraft.current = null;
-      controls.savedDoc.current = document;
-      controls.setIssueBase(null);
-      controls.setBannerError(null);
-      controls.setServerIssues([]);
-      form.setRawDraft(null);
-      autosave.markReloaded();
-    });
-  };
 
   return {
     references,
@@ -160,6 +144,46 @@ function useDocumentEditor(props: DocumentEditorProps) {
     canSubmit,
     workspace,
     t: i18n.t,
+  };
+}
+
+function useDocumentReload({
+  props,
+  workspace,
+  controls,
+  references,
+  form,
+  autosave,
+}: {
+  readonly props: DocumentEditorProps;
+  readonly workspace: ReturnType<typeof useWorkspace>["workspace"];
+  readonly controls: ReturnType<typeof useEditorControls>;
+  readonly references: ReturnType<typeof useEditorReferences>;
+  readonly form: ReturnType<typeof useEditorDraft>;
+  readonly autosave: ReturnType<typeof useDocumentAutosave>;
+}) {
+  const id = props.mode === "edit" ? props.documentId : controls.savedDoc.current?.id;
+  const validate = useConflictReload({
+    scope: `${workspace.id}/${id ?? "new"}`,
+    draft: form.draft,
+  });
+  return () => {
+    if (id === undefined) return;
+    validate(validatedDocument(workspace.id, id), (document) => {
+      if (document.id !== id) return;
+      if (props.mode === "new") {
+        navigate({ _tag: "DocumentEdit", ws: workspace.slug, id }, { replace: true });
+        return;
+      }
+      references.sourceDocRemote.set(document);
+      controls.savedDraft.current = null;
+      controls.savedDoc.current = document;
+      controls.setIssueBase(null);
+      controls.setBannerError(null);
+      controls.setServerIssues([]);
+      form.setRawDraft(null);
+      autosave.markReloaded();
+    });
   };
 }
 

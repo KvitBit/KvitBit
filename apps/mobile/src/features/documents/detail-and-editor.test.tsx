@@ -256,7 +256,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
             user: {
-              id: conflictRead === null ? "documents-test-user" : "conflict-test-user",
+              id: conflictRead === null ? "documents-test-user" : `conflict-${wireDoc.id}`,
               email: "documents@example.test",
             },
           });
@@ -1061,6 +1061,73 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await waitFor(() => field()?.value === "server edit", "validated draft");
     expect(reload()).toBeNull();
   });
+
+  test("a first autosave validates its saved ID before replacing the new-document route", async () => {
+    wireDoc = makeWireDoc({
+      id: FINAL_ID,
+      kind: "invoice",
+      status: "draft",
+      number: null,
+      settlement: "unpaid",
+    });
+    const clients: MountedApi = {};
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />
+      </>,
+    );
+    const field = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
+    const reload = () => root.container().querySelector('[data-testid="autosave-reload"]');
+    await waitFor(() => field() !== null, "new draft");
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing mounted API");
+    await api.session((session) => session.sync(WS_ID));
+    await change("editor-line-desc-0", "Audit work");
+    await change("editor-line-price-0", "1000");
+    await act(async () => {
+      await Bun.sleep(1250);
+    });
+    await waitFor(
+      () => Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+      "first autosave",
+    );
+    await api.session((session) => session.sync(WS_ID));
+    wireDoc = {
+      ...wireDoc,
+      revision: 4,
+      lines: Arr.map(wireDoc.lines, (line) => ({ ...line, description: "server edit" })),
+    };
+    let failed = 0;
+    conflictRead = () => {
+      failed += 1;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    };
+    await change("editor-line-desc-0", "Unsaved edits");
+    await act(async () => {
+      await Bun.sleep(1250);
+    });
+    await waitFor(() => reload() !== null, "stale saved draft");
+    const before = failed;
+    await click("autosave-reload");
+    await waitFor(() => failed > before, "failed reload");
+    expect(replaced).toEqual([]);
+    expect(field()?.value).toBe("Unsaved edits");
+    expect(reload()).not.toBeNull();
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await click("autosave-reload");
+    await waitFor(
+      () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
+      "validated edit route",
+    );
+    mockParams = { id: FINAL_ID };
+    await show(<DocumentEditRoute />);
+    await waitFor(() => field()?.value === "server edit", "validated draft on destination");
+    expect(reload()).toBeNull();
+  }, 10000);
 
   test("issue retry keeps the successful PATCH revision and skips the already applied edit", async () => {
     const path = `/api/v1/workspaces/${WS_ID}/documents/${DOC_ID}/issue`;
