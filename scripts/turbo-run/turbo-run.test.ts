@@ -187,7 +187,7 @@ const waitForFile = async (path: string) => {
   throw new Error(`Timed out waiting for ${path}`);
 };
 
-const fixture = async (exitCode = 7) => {
+const fixture = async (exitCode = 7, queued = false) => {
   const dir = await makeTempDir("kvitbit-sf-");
   const runner = await joinPath(import.meta.dir, "../turbo-run.ts");
   const bin = await joinPath(import.meta.dir, "../../node_modules/.bin");
@@ -213,6 +213,8 @@ const fixture = async (exitCode = 7) => {
         scripts: {
           bad: "bash probe.sh",
           good: "echo good-task",
+          depBuild: "bash dep.sh build",
+          depOther: "bash dep.sh other",
           build: "bash build.sh",
           other: "bash other.sh",
           nestBuild: `bash barrier.sh build && bun "${runner}" //#build`,
@@ -228,7 +230,13 @@ const fixture = async (exitCode = 7) => {
         tasks: {
           "//#bad": task,
           "//#good": task,
-          "//#other": { inputs: ["other.sh"], outputs: ["other.txt"] },
+          "//#depBuild": { cache: false, inputs: ["dep.sh"] },
+          "//#depOther": { cache: false, inputs: ["dep.sh"] },
+          "//#other": {
+            dependsOn: queued ? ["//#depOther"] : [],
+            inputs: ["other.sh"],
+            outputs: ["other.txt"],
+          },
           "//#nestBuild": {
             cache: false,
             passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
@@ -237,7 +245,11 @@ const fixture = async (exitCode = 7) => {
             cache: false,
             passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
           },
-          "//#build": { inputs: ["build.sh"], outputs: ["output.txt"] },
+          "//#build": {
+            dependsOn: queued ? ["//#depBuild"] : [],
+            inputs: ["build.sh"],
+            outputs: ["output.txt"],
+          },
           "//#nested": {
             cache: false,
             passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
@@ -245,6 +257,15 @@ const fixture = async (exitCode = 7) => {
           "//#mutate": { cache: false },
         },
       }),
+    );
+    await Bun.write(
+      `${base}/dep.sh`,
+      `if mkdir "../claim-$1" 2>/dev/null; then
+  touch "../dep-$1"
+  for i in {1..1500}; do [[ -f ../deps ]] && exit 0; sleep .02; done
+  exit 1
+fi
+`,
     );
     await Bun.write(
       `${base}/barrier.sh`,
@@ -387,17 +408,28 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
     }, 75000);
 
-    test.each([false, true])(
-      "reciprocal nested requests restore both artifacts, cold %p",
-      async (cold) => {
-        const { dir, shared, spawn } = await fixture();
+    test.each(["warm", "cold", "queued"])(
+      "reciprocal nested requests restore both artifacts, %s",
+      async (mode) => {
+        const cold = mode !== "warm";
+        const queued = mode === "queued";
+        const { dir, shared, spawn } = await fixture(7, queued);
         if (cold) await Bun.write(`${dir}/pause`, "");
         else await spawn("one", "//#build", "//#other").exited;
         const left = spawn("one", "//#build", "//#nestOther");
         const right = spawn("two", "//#other", "//#nestBuild");
         await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
-        await Promise.all([waitForFile(`${dir}/builds`), waitForFile(`${dir}/others`)]);
-        await Bun.write(`${dir}/go`, "");
+        const builds = [waitForFile(`${dir}/builds`), waitForFile(`${dir}/others`)];
+        if (queued) {
+          await Promise.all([waitForFile(`${dir}/dep-build`), waitForFile(`${dir}/dep-other`)]);
+          await Bun.write(`${dir}/go`, "");
+          await Promise.race(builds);
+          await Bun.write(`${dir}/deps`, "");
+        } else {
+          await Promise.all(builds);
+          await Bun.write(`${dir}/go`, "");
+        }
+        await Promise.all(builds);
         if (cold) {
           const waits = new Bun.Glob("run.*/wait.*");
           for (let i = 0; i < 1000; i += 1) {

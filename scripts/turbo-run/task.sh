@@ -22,11 +22,29 @@ bash "$run/lock.sh" "$run" 9 "task-$hash" "$KVITBIT_TURBO_HELD_LOCKS" || {
 }
 KVITBIT_TURBO_HELD_LOCKS+="task-$hash:"
 
+# In a nested cycle Turbo can miss before another graph publishes the
+# artifact. Restore that local entry after contention, leaving this process's
+# active Turbo log alone. An absent or unreadable archive requires a rebuild.
+restore_outputs() {
+  local root cache archive i
+  { IFS= read -r -d '' root && IFS= read -r -d '' cache; } < "$run/paths" || return 1
+  archive=$cache/$hash.tar.zst
+  for ((i=0; i<500; i++)); do
+    if [[ -s $cache/$hash-meta.json && -s $archive ]]; then
+      tar -tf "$archive" >/dev/null || return 1
+      tar -xf "$archive" -C "$root" --exclude='.turbo/turbo-*.log' --exclude='*/.turbo/turbo-*.log'
+      return $?
+    fi
+    sleep .02
+  done
+  return 1
+}
+
 # A waiter may reach this task after other dependencies. Only replay a record
 # published during its own invocation. Successful outputs require Turbo restore.
 if [[ $record -nt $run/start ]] && IFS= read -r status < "$record" &&
    [[ $status =~ ^[0-9]+$ ]] && (( status <= 255 )) &&
-   [[ $status != 0 || -f $run/$hash.logs ]]; then
+   { [[ $status != 0 || -f $run/$hash.logs ]] || restore_outputs; }; then
   tail -n +2 "$record"
   exit "$status"
 fi

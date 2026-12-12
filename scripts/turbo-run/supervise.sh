@@ -53,6 +53,8 @@ find_cache_dir() {
   done
 }
 find_cache_dir "$@"
+if [[ $cache != /* ]]; then cache=$PWD/$cache; fi
+printf '%s\0%s\0' "$PWD" "$cache" > "$run/paths"
 
 while [[ $1 != -- ]]; do
   hash=${1%:*}

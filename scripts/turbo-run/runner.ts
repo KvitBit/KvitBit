@@ -70,12 +70,18 @@ const runScoped = Effect.fn("TurboRun.runTurbo")(function* (params: {
 
   const path = yield* Path.Path;
   const supervisor = path.join(import.meta.dir, "supervise.sh");
+  // Bash otherwise reads the supervisor incrementally during long-running checks.
+  const source = yield* fs.readFileString(supervisor);
   const shared = path.resolve(cwd, config.singleflightDir);
   const tasks = Arr.map(
     plan.hashes,
     (hash) => `${hash}:${plan.outputs.has(hash) ? "outputs" : "logs"}`,
   );
-  return yield* execute(["bash", supervisor, shared, start, ...tasks, "--", ...direct], cwd, env);
+  return yield* execute(
+    ["bash", "-c", source, supervisor, shared, start, ...tasks, "--", ...direct],
+    cwd,
+    env,
+  );
 });
 
 export const runTurbo = (params: Parameters<typeof runScoped>[0]) =>
