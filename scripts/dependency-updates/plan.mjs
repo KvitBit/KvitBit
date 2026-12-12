@@ -1,6 +1,6 @@
 import { cooldownFailures, exactExclusions } from "./scan.mjs";
 
-const versionPin = /^([~^]?)(\d+)\.\d+\.\d+(?:-([\w]+)(?:[.-][\w]+)*)?$/u;
+const versionPin = /^([~^]?)(\d+)\.\d+\.\d+(?:-([\w]+(?:[.-][\w]+)*))?$/u;
 const sections = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const excluded = new Set(["crapload", "@effect/ui"]);
 
@@ -19,19 +19,25 @@ export function dependencyGroups(workspaces) {
   return groups;
 }
 
+// SemVer ranks beta.test-export-fix-4 above beta.87. Only the numeric counter
+// may vary within a track.
+const numericCounter = /\.\d+$/u;
+const releaseTrack = (prerelease) => prerelease?.replace(numericCounter, "");
+
 export function selectUpdates(entries, metadata, now = Date.now()) {
   const latest = metadata["dist-tags"]?.latest;
   const pins = entries.map(({ pin }) => pin.slice(versionPin.exec(pin)[1].length));
-  const prerelease = versionPin.exec(pins[0])[3];
+  const prerelease = releaseTrack(versionPin.exec(pins[0])[3]);
   const track =
-    prerelease && pins.every((pin) => versionPin.exec(pin)[3] === prerelease)
+    prerelease && pins.every((pin) => releaseTrack(versionPin.exec(pin)[3]) === prerelease)
       ? prerelease
       : undefined;
   const versions = Object.keys(metadata.versions)
     .filter((version) => {
       const match = versionPin.exec(version);
       if (!match) return false;
-      if (match[3]) return match[3] === track && match[2] === versionPin.exec(pins[0])[2];
+      if (match[3])
+        return releaseTrack(match[3]) === track && match[2] === versionPin.exec(pins[0])[2];
       return versionPin.test(latest) && Bun.semver.order(version, latest) <= 0;
     })
     .filter((version) => now - Date.parse(metadata.time?.[version]) >= 604_800_000)

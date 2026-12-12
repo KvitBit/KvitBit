@@ -98,6 +98,19 @@ test("updates a prerelease pin within its track or to an eligible stable release
   expect(selectUpdates(entries, metadata, Date.parse("2026-01-11")).compatible).toBe("1.0.0");
 });
 
+test("numbered betas skip experimental builds even when semver ranks them higher", () => {
+  const entries = [{ pin: "2.0.0-beta.87" }];
+  const metadata = {
+    "dist-tags": { latest: "2.0.0-beta.88" },
+    versions: { "2.0.0-beta.88": {}, "2.0.0-beta.test-export-fix-4": {} },
+    time: { "2.0.0-beta.88": "2026-12-03", "2.0.0-beta.test-export-fix-4": "2026-04-16" },
+  };
+  expect(selectUpdates(entries, metadata, Date.parse("2026-12-09")).compatible).toBeUndefined();
+  expect(selectUpdates(entries, metadata, Date.parse("2026-12-11")).compatible).toBe(
+    "2.0.0-beta.88",
+  );
+});
+
 test("selects compatible and major upgrades after cooldown, and updates Effect together", () => {
   const workspaces = {
     "": { overrides: { effect: "4.2.0" }, dependencies: { effect: "4.2.0", crapload: "1.0.0" } },
