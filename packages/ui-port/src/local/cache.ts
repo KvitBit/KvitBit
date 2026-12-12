@@ -294,13 +294,9 @@ const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): b
  * checkpoint whose base cursor changed (a wipe or another tab's page) is not stored.
  */
 const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
-  // A workspace wipe revoked the snapshot this read started from. Even a stale record
-  // would be visible to a cache-first subscriber before the next bootstrap.
-  if (
-    Option.isNone(current) &&
-    Option.isSome(plan.readAtCursor) &&
-    plan.readAtCursor.value !== null
-  ) {
+  // Without a checkpoint we cannot distinguish first bootstrap from a workspace
+  // wipe. Even a stale outbox reply would be visible to an offline reader.
+  if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
     return emptyPlan;
   }
   const read = movedSinceRead(current, plan)
