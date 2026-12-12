@@ -8,6 +8,7 @@ import {
 } from "../helpers/bootstrap";
 import { expireMagicLink, expirePasswordReset } from "../helpers/db-expiry";
 import { findEmailLink, MailpitClient } from "../helpers/mailpit";
+import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
 const mailpit = new MailpitClient(env);
@@ -128,6 +129,23 @@ const verifyLinkFrom = async (to: string, subjectIncludes: string): Promise<stri
   );
 
 test.describe("Group 1: public pages", () => {
+  test("Reload recovers from a transient page module failure", async ({ page }) => {
+    await page.route("**/assets/contact-*.js", (route) => route.abort(), { times: 1 });
+    await page.goto("/about");
+    await waitForUiSdk(page);
+    await page.locator('footer a[href="/contact"]').click();
+    const reload = page.getByRole("link", { name: "Reload", exact: true });
+    await expect(reload).toBeVisible();
+    const navigation = page.waitForResponse(
+      (response) =>
+        response.request().isNavigationRequest() && new URL(response.url()).pathname === "/contact",
+    );
+    await reload.click();
+    expect((await navigation).ok()).toBe(true);
+    await expect(page.locator("#main h1")).toHaveText("Contact");
+    await waitForUiSdk(page);
+  });
+
   test("1.1, 1.7 public landing, legal pages, /android, and Google OAuth error banners", async ({
     page,
   }) => {
