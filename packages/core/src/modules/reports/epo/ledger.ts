@@ -8,7 +8,8 @@ import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
 import { HUNDRED, roundAt, sumAll, ZERO } from "../../../engines/decimal";
-import { CZK, taxableBucketsCzk, toCzk } from "../compute";
+import { VatMath } from "../../../engines/vat";
+import { CZK, expenseVat, taxableBucketsCzk, toCzk } from "../compute";
 import type { ReportDocument, ReportExpense, StoredFx } from "../source";
 import { czechDicNumber, type Origin, originOf, parseVatId, type VatId } from "./party";
 import type { EpoPeriod } from "./period";
@@ -59,6 +60,15 @@ export interface EpoInputLine extends EpoAmounts {
   readonly deductible: BigDecimal.BigDecimal;
 }
 
+interface AssessedInput extends EpoInputLine {
+  readonly deductibleBase: BigDecimal.BigDecimal;
+}
+
+export interface Assessment extends EpoAmounts {
+  readonly goods: boolean;
+  readonly reduced: boolean;
+}
+
 export interface EpoPurchase {
   readonly id: string;
   /** The supplier's document number, else the Expense id. */
@@ -66,14 +76,14 @@ export interface EpoPurchase {
   readonly supplierDocumentNumber: string | null;
   readonly taxPoint: IsoDate;
   readonly supplier: EpoSupplier;
-  /** Intra-EU acquisition of goods (an `exempt_intra_eu_goods` line) rather than services. */
-  readonly goods: boolean;
+  /** DPHDP3 separates EU goods and services even when KH groups them on one document. */
+  readonly assessments: ReadonlyArray<Assessment>;
   /** Domestic input VAT the supplier charged. */
   readonly standard: EpoInputLine;
   readonly reduced: EpoInputLine;
   /** VAT the Workspace self-assesses (reverse charge, EU acquisitions). */
-  readonly selfAssessedStandard: EpoInputLine;
-  readonly selfAssessedReduced: EpoInputLine;
+  readonly selfAssessedStandard: AssessedInput;
+  readonly selfAssessedReduced: AssessedInput;
   /** CZK incl. supplier VAT, a magnitude (the KH limit). */
   readonly limitGross: BigDecimal.BigDecimal;
   /** Deduction in proportion (§75, `deductiblePercent` < 100): KH B2 `pomer`. */
@@ -173,21 +183,45 @@ const inputLine = (
   return { base, vat, deductible: claims ? deductibleShare(vat, e.deductiblePercent) : ZERO };
 };
 
+/** Expense buckets keep the original treatment. Only ratePercent identifies the rate. */
+const assessmentsOf = (e: ReportExpense, regime: TaxRegime) => {
+  const { output, input } = expenseVat(e, regime);
+  const claims = new Map(EffectArray.map(input, (line) => [line.bucket, line.vat] as const));
+  return EffectArray.map(output, ({ bucket, base, vat }) => ({
+    goods: bucket.treatment === "exempt_intra_eu_goods",
+    reduced: BigDecimal.equals(bucket.ratePercent, VatMath.rateFor("reduced", e.taxPoint)),
+    base,
+    vat,
+    deductible: claims.get(bucket) ?? ZERO,
+    // Applying a ratio inferred from rounded VAT can shift ř.43/44 by a whole koruna.
+    deductibleBase: claims.has(bucket) ? deductibleShare(base, e.deductiblePercent) : ZERO,
+  }));
+};
+
+const byRate = (lines: ReturnType<typeof assessmentsOf>, reduced: boolean): AssessedInput => {
+  const hits = EffectArray.filter(lines, (line) => line.reduced === reduced);
+  return {
+    base: total(hits, (line) => line.base),
+    vat: total(hits, (line) => line.vat),
+    deductible: total(hits, (line) => line.deductible),
+    deductibleBase: total(hits, (line) => line.deductibleBase),
+  };
+};
+
 const toPurchase = (e: ReportExpense, regime: TaxRegime): EpoPurchase => {
   const claims = regime === "vat_payer";
-  // A non-payer owes no self-assessed VAT (the VAT summary's rule, compute.ts expenseVat).
-  const selfAssessed = regime === "non_vat_payer" ? [] : e.selfAssessed;
+  const assessments = assessmentsOf(e, regime);
   return {
     id: e.id,
     label: e.supplierDocumentNumber ?? e.id,
     supplierDocumentNumber: e.supplierDocumentNumber,
     taxPoint: e.taxPoint,
     supplier: supplierOf(e),
-    goods: EffectArray.some(e.totals.buckets, (b) => b.treatment === "exempt_intra_eu_goods"),
+    assessments,
     standard: inputLine(e, e.totals.buckets, "standard", claims),
     reduced: inputLine(e, e.totals.buckets, "reduced", claims),
-    selfAssessedStandard: inputLine(e, selfAssessed, "standard", claims),
-    selfAssessedReduced: inputLine(e, selfAssessed, "reduced", claims),
+    selfAssessedStandard: byRate(assessments, false),
+    selfAssessedReduced: byRate(assessments, true),
     limitGross: abs(toCzk(e.totals.gross.amount, e.currency, e.fx)),
     proportional: e.deductiblePercent < 100,
   };

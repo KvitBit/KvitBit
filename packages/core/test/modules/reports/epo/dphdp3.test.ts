@@ -100,22 +100,22 @@ describe("DPHDP3 VAT return", () => {
         expense(1, {
           supplier: euSupplier("CZ87654321"),
           buckets: [bucket("reverse_charge", "0", "50000", "0")],
-          selfAssessed: [bucket("standard", "21", "50000", "10500")],
+          selfAssessed: [bucket("reverse_charge", "21", "50000", "10500")],
         }),
         expense(2, {
           supplier: euSupplier("DE123456789"),
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
         expense(3, {
           supplier: euSupplier("DE999999999"),
           buckets: [bucket("exempt_intra_eu_goods", "0", "2000", "0")],
-          selfAssessed: [bucket("standard", "21", "2000", "420")],
+          selfAssessed: [bucket("exempt_intra_eu_goods", "21", "2000", "420")],
         }),
         expense(4, {
           supplier: euSupplier("US123456"),
           buckets: [bucket("reverse_charge", "0", "300", "0")],
-          selfAssessed: [bucket("reduced", "12", "300", "36")],
+          selfAssessed: [bucket("reverse_charge", "12", "300", "36")],
         }),
       ],
     });
@@ -150,7 +150,7 @@ describe("DPHDP3 VAT return", () => {
         expense(1, {
           supplier: null,
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
       ],
     });
@@ -219,7 +219,7 @@ describe("DPHDP3 VAT return", () => {
         expense(1, {
           supplier: euSupplier("DE123456789"),
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
       ],
     });
