@@ -140,6 +140,9 @@ const remember = (engine: Engine, drained: Drained) =>
     return next;
   });
 
+const denied = ({ reply }: SendResult) =>
+  reply._tag === "Http" && (reply.status === 401 || (reply.status === 404 && reply.lostWorkspace));
+
 const step = Effect.fn("LocalEngine.step")(function* (
   engine: Engine,
   scope: StorageScope,
@@ -151,6 +154,19 @@ const step = Effect.fn("LocalEngine.step")(function* (
   const sentAt = yield* cursorBefore(scope, storage);
   const dispatch = yield* Sync.dispatch(engine, scope);
   const sent = yield* boundedSend(engine, intent, targetId);
+  // A stale 404 would block the whole scope and a stale 401 would miss the sign-in
+  // that already resumed this queue. Recover the sole in-flight row under its drain
+  // lock, keeping its request key and replay window, and let the next drain retry.
+  if (denied(sent) && !(yield* Sync.stillCurrent(engine, dispatch))) {
+    yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), undefined] as const);
+    yield* publish(engine, { _tag: "Outbox", scope });
+    const drained: Drained = {
+      intentId: intent.id,
+      outcome: { _tag: "Pending", state: { _tag: "Queued" } },
+      error: null,
+    };
+    return { drained, halt: true };
+  }
   const now = yield* engine.clock.now;
   const settled = yield* storage.updateOutbox((rows) => {
     const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);

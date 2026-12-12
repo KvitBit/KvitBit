@@ -449,5 +449,6 @@ export const Sync = {
   invalidateAccess,
   request,
   dispatch,
+  stillCurrent,
   deny,
 } as const;
