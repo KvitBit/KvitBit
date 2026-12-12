@@ -70,21 +70,38 @@ const remote = Effect.fn("palette.remote")(function* (workspaceId: WorkspaceId, 
   const [contacts, documents, priceListItems] = yield* Effect.all(
     [
       store
-        .list({ collection: "contacts", workspaceId, query: { text, limit: REMOTE_LIMIT } })
+        .list({
+          collection: "contacts",
+          workspaceId,
+          query: { text, limit: REMOTE_LIMIT },
+          policy: "networkFirst",
+        })
         .pipe(
           Effect.map((listed) => listed.value.items),
           Effect.orElseSucceed(() => []),
         ),
       store
-        .list({ collection: "documents", workspaceId, query: { text, limit: REMOTE_LIMIT } })
+        .list({
+          collection: "documents",
+          workspaceId,
+          query: { text, limit: REMOTE_LIMIT },
+          policy: "networkFirst",
+        })
         .pipe(
           Effect.map((listed) => listed.value.items),
           Effect.orElseSucceed(() => []),
         ),
-      store.list({ collection: "priceListItems", workspaceId, query: { text } }).pipe(
-        Effect.map((listed) => listed.value),
-        Effect.orElseSucceed(() => []),
-      ),
+      store
+        .list({
+          collection: "priceListItems",
+          workspaceId,
+          query: { text },
+          policy: "networkFirst",
+        })
+        .pipe(
+          Effect.map((listed) => listed.value),
+          Effect.orElseSucceed(() => []),
+        ),
     ],
     { concurrency: "unbounded" },
   );

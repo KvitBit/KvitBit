@@ -54,6 +54,7 @@ import {
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
@@ -877,6 +878,7 @@ export const Model = Schema.Struct({
   createSynced: Schema.Boolean,
   /** Bumped when `pending` grows; an outbox read from before that cannot drop the new edit. */
   outboxEpoch: Schema.Int,
+  cacheCheckSeq: Schema.Int,
   /** Re-reading the draft after its edits drained; writes wait for the confirmed revision. */
   rereading: Schema.Boolean,
   contactId: Schema.String,
@@ -976,6 +978,9 @@ export const Message = UiSchema.TaggedEnum({
   ReadOutbox: { epoch: Schema.Int, edits: Schema.Array(PendingEdit) },
   LoadedSyncedDraft: { doc: DocumentView, pending: Schema.Array(PendingEdit) },
   FailedSyncedDraft: {},
+  CacheChanged: {},
+  CachedRevisionRead: { seq: Schema.Int, id: Schema.String, revision: Schema.Int },
+  FailedCachedRevisionRead: { seq: Schema.Int },
   RefusedSyncedCreate: {},
   ClickedRetryAutosave: {},
   ClickedReloadRevision: {},
@@ -1159,6 +1164,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     pendingCreate: null,
     createSynced: false,
     outboxEpoch: 0,
+    cacheCheckSeq: 0,
     rereading: false,
     contactId: route._tag === "DocumentNew" && route.from?._tag === "Contact" ? route.from.id : "",
     issuedOn: today,
@@ -1837,6 +1843,35 @@ const editorWriteHandlers = (
   regime: TaxRegime,
 ) =>
   ({
+    CacheChanged: () => {
+      const doc = model.savedDoc;
+      if (ws === null || doc === null) return { model };
+      const seq = model.cacheCheckSeq + 1;
+      return {
+        model: { ...model, cacheCheckSeq: seq },
+        commands: [checkCachedRevisionCommand(ws.id, doc.id, seq)],
+      };
+    },
+    CachedRevisionRead: ({ seq, id, revision }) => {
+      const doc = model.savedDoc;
+      if (
+        seq !== model.cacheCheckSeq ||
+        doc === null ||
+        doc.id !== id ||
+        revision <= doc.revision ||
+        model.revisionState !== "current"
+      ) {
+        return { model };
+      }
+      return {
+        model: {
+          ...model,
+          revisionState: "stale",
+          submitError: txt(ctx.locale, "changedElsewhere"),
+        },
+      };
+    },
+    FailedCachedRevisionRead: () => ({ model }),
     DebouncedPreview: (reply) => onDebouncedPreview(ws, model, ctx, reply),
     GotPreview: (reply) => onGotPreview(model, regime, reply),
     FailedPreview: ({ seq, failure }) => ({
@@ -2375,6 +2410,21 @@ const syncedDraftCommand = (workspaceId: WorkspaceId, id: DocumentView["id"]) =>
     ),
   );
 
+const checkCachedRevisionCommand = (
+  workspaceId: WorkspaceId,
+  id: DocumentView["id"],
+  seq: number,
+) =>
+  storeCommand(
+    Message,
+    "CheckCachedDocumentRevision",
+    cachedGet(
+      { collection: "documents", workspaceId, id },
+      (doc): Message => Message.CachedRevisionRead({ seq, id: doc.id, revision: doc.revision }),
+      (): Message => Message.FailedCachedRevisionRead({ seq }),
+    ),
+  );
+
 /** Patch fields `hydrateFromDocument` does not read back; the form's own values stand in. */
 const UNREAD_FIELDS: ReadonlyArray<string> = [
   "orderNumber",
@@ -2593,7 +2643,12 @@ const onClickedReloadRevision = (
         Message,
         "ReloadDocumentRevision",
         cachedGet(
-          { collection: "documents", workspaceId: ws.id, id: doc.id },
+          {
+            collection: "documents",
+            workspaceId: ws.id,
+            id: doc.id,
+            policy: "networkFirst",
+          },
           // Reviewing a stale draft needs the server's revision; a cached copy is no newer.
           (loadedDoc, meta): Message =>
             meta.source === "cache"
@@ -2768,6 +2823,23 @@ export const subscriptions: {
   (model: Model): (ctx: PageContext) => EditorSubscriptions;
   (ctx: PageContext, model: Model): EditorSubscriptions;
 } = Fn.dual(2, subscriptionsImpl);
+
+const cacheSubscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscriptions => {
+  const doc = model.savedDoc;
+  const ws = ctx.workspace;
+  return ws === null || doc === null
+    ? []
+    : [
+        Subscription.make("document-editor-cache", [ws.id, doc.id] as const, ([workspaceId]) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ];
+};
+
+export const cacheSubscriptions: {
+  (model: Model): (ctx: PageContext) => EditorSubscriptions;
+  (ctx: PageContext, model: Model): EditorSubscriptions;
+} = Fn.dual(2, cacheSubscriptionsImpl);
 
 const renderEditorActions = (
   send: Send<Message>,

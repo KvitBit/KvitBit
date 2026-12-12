@@ -1104,6 +1104,28 @@ describe("DocumentEditor due term toggle", () => {
       });
     });
 
+    test("a newer cached revision marks a dirty draft stale without replacing its input", () => {
+      const ctx = ctxFor({ route: editRoute, locale: "en" });
+      const { model, describeLine, update } = preparedEditor(draft, ctx);
+      const edited = describeLine(model, "Keep this local");
+      const check = update(edited.model, Editor.Message.CacheChanged());
+      const stale = update(
+        check.model,
+        Editor.Message.CachedRevisionRead({
+          seq: check.model.cacheCheckSeq,
+          id: draft.id,
+          revision: draft.revision + 1,
+        }),
+      );
+      expect(stale.model).toMatchObject({
+        savedDoc: draft,
+        revisionState: "stale",
+        dirty: true,
+        submitError: expect.any(String),
+      });
+      expect(stale.model.lines[0]?.description).toBe("Keep this local");
+    });
+
     test("a cleared variable symbol elsewhere is not adopted as the user's synced edit", async () => {
       const ctx = ctxFor({ route: editRoute, locale: "en" });
       const prepared = preparedEditor(draft, ctx);

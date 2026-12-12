@@ -114,6 +114,7 @@ const planArbitrary: fc.Arbitrary<CachePlan> = fc.record({
       .map(({ collection, key, ids }) => list(collection, key, ids)),
     { maxLength: 2 },
   ),
+  staleLists: fc.subarray([...COLLECTIONS]),
   dropListsWith: fc.array(ref, { maxLength: 2 }),
   readAtCursor: fc.constantFrom<Option.Option<string | null>>(
     Option.none(),
@@ -153,6 +154,42 @@ describe("IndexedDB persistence: cache", () => {
       }),
       { numRuns: 60 },
     );
+  });
+
+  test("a new record invalidates every query in its collection, including empty results", async () => {
+    const { environment } = fakeIndexedDb();
+    const result = await run(environment, (persistence) =>
+      Effect.gen(function* () {
+        const storage = yield* persistence.open(workspace);
+        yield* storage.commitCache({
+          ...emptyPlan,
+          putLists: [
+            list("contacts", "k1", []),
+            list("contacts", "k2", ["a"]),
+            list("documents", "k1", ["b"]),
+          ],
+          checkpoint: Option.some(checkpoint("c1")),
+        });
+        yield* storage.commitCache(
+          CachePlanner.planChanges(
+            {
+              _tag: "Page",
+              changes: [{ seq: 2, collection: "contacts", id: "c", op: "upsert", revision: 1 }],
+              hasMore: false,
+              nextCursor: "c2",
+              tag: "t2",
+            },
+            "c1",
+            1,
+          ),
+        );
+        return yield* snapshot(storage);
+      }),
+    );
+    expect(result.lists.get("contacts/k1")).toMatchObject({ stale: true });
+    expect(result.lists.get("contacts/k2")).toMatchObject({ stale: true });
+    expect(result.lists.get("documents/k1")).toEqual(list("documents", "k1", ["b"]));
+    expect(Option.map(result.checkpoint, (row) => row.cursor)).toEqual(Option.some("c2"));
   });
 
   test("a put never lowers a cached revision; equal revisions replace", async () => {

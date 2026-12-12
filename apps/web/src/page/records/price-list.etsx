@@ -1,4 +1,4 @@
-import { UiSchema, View } from "@effect/ui";
+import { Subscription, UiSchema, View } from "@effect/ui";
 /**
  * Price List screen (Screen 16, route `PriceList`).
  * Saved catalog items with search, archived toggle, inline/sheet create & edit,
@@ -18,6 +18,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { cachedList, Failure, request } from "../../app/api";
 import {
@@ -31,6 +32,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
@@ -205,6 +207,7 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedItems: { seq: Schema.Int, items: Schema.Array(PriceListItemRecord) },
   FailedItems: { seq: Schema.Int, failure: Failure },
+  CacheChanged: {},
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
   ClearedSearch: {},
@@ -239,6 +242,7 @@ const loadItemsCommand = (
   seq: number,
   text: string,
   includeArchived: boolean,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -247,6 +251,7 @@ const loadItemsCommand = (
       {
         collection: "priceListItems",
         workspaceId: WorkspaceId.make(workspaceId),
+        policy: policy ?? "cacheFirst",
         query: {
           text: Str.trim(text) === "" ? undefined : Str.trim(text),
           includeArchived: includeArchived || undefined,
@@ -446,6 +451,16 @@ const listHandlers = (
   committedSearch: string,
 ) =>
   ({
+    CacheChanged: () => {
+      if (wsId === undefined) return { model };
+      const items = Remote.load(model.items);
+      return {
+        model: { ...model, items },
+        commands: [
+          loadItemsCommand(wsId, Remote.seqOf(items), committedSearch, model.includeArchived),
+        ],
+      };
+    },
     LoadedItems: ({ seq, items }) => ({
       model: { ...model, items: Remote.succeed(model.items, seq, items) },
     }),
@@ -488,6 +503,7 @@ const listHandlers = (
                   Remote.seqOf(nextItems),
                   committedSearch,
                   model.includeArchived,
+                  "networkFirst",
                 ),
               ],
       };
@@ -791,6 +807,17 @@ export const update: {
     ...archiveHandlers(model, tr, wsId),
   } satisfies UpdateHandlers);
 });
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("price-list-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, ["priceListItems"]), () =>
+            Message.CacheChanged(),
+          ),
+        ),
+      ];
 
 export const title: {
   (ctx: PageContext): (_model: Model) => string;

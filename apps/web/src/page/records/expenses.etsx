@@ -45,6 +45,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
@@ -557,6 +558,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedExpenseRoute: { route: RouteCases.Expense },
   LoadedList: { seq: Schema.Int, items: Schema.Array(ExpenseSummaryRecord) },
   FailedList: { seq: Schema.Int, failure: Failure },
+  CacheChanged: {},
   ChangedSearch: { value: Schema.String },
   SelectedFilter: { filter: ListFilterLiteral },
   ClickedRetryList: {},
@@ -678,6 +680,7 @@ const loadListCommand = (
   workspaceId: string,
   seq: number,
   incompleteOnly: boolean,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -686,6 +689,7 @@ const loadListCommand = (
       {
         collection: "expenses",
         workspaceId: WorkspaceId.make(workspaceId),
+        policy: policy ?? "cacheFirst",
         query: incompleteOnly ? { incomplete: true } : {},
       },
       (pageRes): Message =>
@@ -698,12 +702,18 @@ const loadDetailCommand = (
   workspaceId: string,
   expenseId: string,
   seq: number,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
     "ExpensesGet",
     cachedGet(
-      { collection: "expenses", workspaceId: WorkspaceId.make(workspaceId), id: expenseId },
+      {
+        collection: "expenses",
+        workspaceId: WorkspaceId.make(workspaceId),
+        id: expenseId,
+        policy: policy ?? "cacheFirst",
+      },
       (raw): Message => Message.LoadedDetail({ seq, expense: normalizeExpenseView(raw) }),
       (failure): Message => Message.FailedDetail({ seq, failure }),
     ),
@@ -1317,7 +1327,14 @@ const expenseListHandlers = (model: Model, wsId: string | undefined) =>
         commands:
           wsId === undefined
             ? []
-            : [loadListCommand(wsId, Remote.seqOf(nextList), model.filter === "incomplete")],
+            : [
+                loadListCommand(
+                  wsId,
+                  Remote.seqOf(nextList),
+                  model.filter === "incomplete",
+                  "networkFirst",
+                ),
+              ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1456,7 +1473,7 @@ const expenseDetailHandlers = (
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail), "networkFirst")],
       };
     },
 
@@ -2329,6 +2346,32 @@ const handleChangedExpenseRoute = (
   };
 };
 
+const refreshExpensesAfterCacheChange = (
+  model: Model,
+  route: Route,
+  workspaceId: string | undefined,
+): PageReturn<Model, Message> => {
+  if (workspaceId === undefined) return { model };
+  if (route._tag === "Expenses") {
+    const list = Remote.load(model.list);
+    return {
+      model: { ...model, list },
+      commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.filter === "incomplete")],
+    };
+  }
+  if (route._tag !== "Expense" || route.id === "new") return { model };
+  const detail = Remote.load(model.detail);
+  return {
+    model: { ...model, detail },
+    commands: [loadDetailCommand(workspaceId, route.id, Remote.seqOf(detail))],
+  };
+};
+
+const cacheChangeHandlers = (model: Model, route: Route, workspaceId: string | undefined) =>
+  ({
+    CacheChanged: () => refreshExpensesAfterCacheChange(model, route, workspaceId),
+  }) satisfies Partial<UpdateHandlers>;
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -2338,6 +2381,7 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
+    ...cacheChangeHandlers(model, route, wsId),
     ChangedExpenseRoute: ({ route: nextRoute }) => handleChangedExpenseRoute(model, nextRoute, ctx),
     ...expenseListHandlers(model, wsId),
     ...expenseCaptureHandlers(model, ctx, tr, route, wsId),
@@ -2355,14 +2399,28 @@ export const update: {
 
 export { instanceKey } from "./expense-instance-key";
 
-export const subscriptions = ({ route }: PageContext) =>
-  route._tag === "Expense"
-    ? [
-        Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
-          Stream.make(Message.ChangedExpenseRoute({ route })),
-        ),
-      ]
-    : [];
+export const subscriptions = ({ route, workspace }: PageContext) => {
+  const routeSubscription =
+    route._tag === "Expense"
+      ? [
+          Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
+            Stream.make(Message.ChangedExpenseRoute({ route })),
+          ),
+        ]
+      : [];
+  if (
+    workspace === null ||
+    (route._tag !== "Expenses" && (route._tag !== "Expense" || route.id === "new"))
+  ) {
+    return routeSubscription;
+  }
+  return [
+    ...routeSubscription,
+    Subscription.make("expenses-cache", workspace.id, (workspaceId) =>
+      Stream.map(localCacheChanges(workspaceId, ["expenses"]), () => Message.CacheChanged()),
+    ),
+  ];
+};
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;

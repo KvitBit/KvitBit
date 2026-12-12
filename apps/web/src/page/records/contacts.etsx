@@ -1,4 +1,4 @@
-import { UiSchema, View } from "@effect/ui";
+import { Subscription, UiSchema, View } from "@effect/ui";
 import { BrowseCard, RefreshResult } from "@kvitbit/api-contract";
 /**
  * Contacts screen (Screen 15, routes `Contacts` | `Contact`).
@@ -28,6 +28,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { cachedGet, cachedList, Failure, queuedWrite, request } from "../../app/api";
 import {
@@ -41,6 +42,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   canManageWorkspaceSettings,
@@ -575,6 +577,7 @@ export const Message = UiSchema.TaggedEnum({
     pending: Schema.Array(PendingEdit),
   },
   FailedList: { seq: Schema.Int, failure: Failure },
+  CacheChanged: { collection: Schema.Literals(["contacts", "documents", "expenses"]) },
   ChangedSearch: { value: Schema.String },
   SelectedRoleFilter: { role: Schema.NullOr(Schema.Literals(["customer", "supplier"])) },
   ToggledShowArchived: { checked: Schema.Boolean },
@@ -678,6 +681,7 @@ const loadListCommand = (
   seq: number,
   text: string,
   role: "customer" | "supplier" | null,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -686,6 +690,7 @@ const loadListCommand = (
       {
         collection: "contacts",
         workspaceId: WorkspaceId.make(workspaceId),
+        policy: policy ?? "cacheFirst",
         query: { ...textQuery(Str.trim(text)), ...(role === null ? undefined : { role }) },
       },
       (pageRes, { pending }): Message =>
@@ -698,12 +703,18 @@ const loadDetailCommand = (
   workspaceId: string,
   contactId: string,
   seq: number,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
     "ContactsGet",
     cachedGet(
-      { collection: "contacts", workspaceId: WorkspaceId.make(workspaceId), id: contactId },
+      {
+        collection: "contacts",
+        workspaceId: WorkspaceId.make(workspaceId),
+        id: contactId,
+        policy: policy ?? "cacheFirst",
+      },
       (raw, { pending }): Message =>
         Message.LoadedDetail({ seq, contact: normalizeContact(raw), pending }),
       (failure): Message => Message.FailedDetail({ seq, failure }),
@@ -1240,7 +1251,15 @@ const contactListHandlers = (model: Model, wsId: string | undefined) =>
         commands:
           wsId === undefined
             ? []
-            : [loadListCommand(wsId, Remote.seqOf(nextList), model.search, model.roleFilter)],
+            : [
+                loadListCommand(
+                  wsId,
+                  Remote.seqOf(nextList),
+                  model.search,
+                  model.roleFilter,
+                  "networkFirst",
+                ),
+              ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1327,7 +1346,7 @@ const contactDetailHandlers = (
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail), "networkFirst")],
       };
     },
 
@@ -1939,6 +1958,49 @@ const refreshAddressBookContact = (workspaceId: WorkspaceId, contactId: ContactI
     ),
   );
 
+const refreshContactsAfterCacheChange = (
+  model: Model,
+  route: Route,
+  workspaceId: string | undefined,
+  collection: Extract<Message, { readonly _tag: "CacheChanged" }>["collection"],
+): PageReturn<Model, Message> => {
+  if (workspaceId === undefined) return { model };
+  if (route._tag === "Contacts") {
+    if (collection !== "contacts") return { model };
+    const list = Remote.load(model.list);
+    return {
+      model: { ...model, list },
+      commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter)],
+    };
+  }
+  if (route._tag !== "Contact" || route.id === "new") return { model };
+  if (collection === "contacts") {
+    const detail = Remote.load(model.detail);
+    return {
+      model: { ...model, detail },
+      commands: [loadDetailCommand(workspaceId, route.id, Remote.seqOf(detail))],
+    };
+  }
+  if (collection === "documents") {
+    const relatedDocs = Remote.load(model.relatedDocs);
+    return {
+      model: { ...model, relatedDocs },
+      commands: [loadRelatedDocsCommand(workspaceId, route.id, Remote.seqOf(relatedDocs))],
+    };
+  }
+  const relatedExpenses = Remote.load(model.relatedExpenses);
+  return {
+    model: { ...model, relatedExpenses },
+    commands: [loadRelatedExpensesCommand(workspaceId, Remote.seqOf(relatedExpenses))],
+  };
+};
+
+const cacheChangeHandlers = (model: Model, route: Route, workspaceId: string | undefined) =>
+  ({
+    CacheChanged: ({ collection }) =>
+      refreshContactsAfterCacheChange(model, route, workspaceId, collection),
+  }) satisfies Partial<UpdateHandlers>;
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -1948,6 +2010,7 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
+    ...cacheChangeHandlers(model, route, wsId),
     ...contactListHandlers(model, wsId),
     ...addressBookBrowseHandlers(model, ctx),
     ...addressBookWriteHandlers(model, ctx),
@@ -1959,6 +2022,26 @@ export const update: {
     ...contactArchiveHandlers(model, tr, route, wsId),
   } satisfies UpdateHandlers);
 });
+
+export const subscriptions = ({ route, workspace }: PageContext) => {
+  if (workspace === null) return [];
+  const collections =
+    route._tag === "Contacts"
+      ? (["contacts"] as const)
+      : route._tag === "Contact" && route.id !== "new"
+        ? (["contacts", "documents", "expenses"] as const)
+        : ([] as const);
+  return Arr.map(collections, (collection) =>
+    Subscription.make(
+      `contacts-cache-${collection}`,
+      [workspace.id, collection] as const,
+      ([workspaceId, changedCollection]) =>
+        Stream.map(localCacheChanges(workspaceId, [changedCollection]), () =>
+          Message.CacheChanged({ collection: changedCollection }),
+        ),
+    ),
+  );
+};
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;

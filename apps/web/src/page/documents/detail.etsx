@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Subscription, UiSchema } from "@effect/ui";
 import type { RecordPaymentInput, SendInput } from "@kvitbit/api-contract";
 /**
  * Screen 11 — Document Detail & Action Dialogs: invoice preview, Payments list, Share Link
@@ -25,12 +25,14 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { type Client, Failure, queuedWrite } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
@@ -1063,6 +1065,7 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedDetail: { seq: Remote.Seq, data: DetailBundle },
   FailedDetail: { seq: Remote.Seq, failure: Failure },
+  CacheChanged: {},
   ClickedRetry: {},
   OpenedDialog: { dialog: ActiveDialog, paymentId: Schema.optionalKey(Schema.String) },
   ClosedDialog: {},
@@ -1109,13 +1112,19 @@ const loadDetailCommand = (
   workspaceId: WorkspaceId,
   documentId: DocumentId,
   seq: Remote.Seq,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
     "LoadDocumentDetail",
     Effect.all(
       {
-        doc: getStrict({ collection: "documents", workspaceId, id: documentId }),
+        doc: getStrict({
+          collection: "documents",
+          workspaceId,
+          id: documentId,
+          policy: policy ?? "cacheFirst",
+        }),
         // Payments, history and share views are online only; the document itself is cached.
         online: requestStrict((c: Client) =>
           Effect.all(
@@ -1249,6 +1258,7 @@ const reloadDetail = (
   model: Model,
   workspaceId: WorkspaceId,
   documentId: DocumentId,
+  policy?: "cacheFirst" | "networkFirst",
 ): {
   readonly model: Model;
   readonly commands: ReadonlyArray<PageCommand<Message>>;
@@ -1256,7 +1266,7 @@ const reloadDetail = (
   const detail = Remote.load(model.detail);
   return {
     model: { ...model, detail },
-    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail))],
+    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail), policy)],
   };
 };
 
@@ -1675,6 +1685,7 @@ const updateImpl = (
   const submitWrite = (action: PendingWriteKind) =>
     submitIdempotentWrite(model, ctx, bundle, canSubmit, action);
   return Message.match(message, {
+    ...cacheChangeHandlers(model, ws, route),
     LoadedDetail: (reply) => onLoadedDetail(model, ws, reply),
     FailedDetail: ({ seq, failure }) => ({
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
@@ -1884,8 +1895,13 @@ const onLoadedDetail = (
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null || model.busy || model.pendingAction !== null) return { model };
-  return reloadDetail(model, ws.id, route.id);
+  return reloadDetail(model, ws.id, route.id, "networkFirst");
 };
+
+const cacheChangeHandlers = (model: Model, ws: PageContext["workspace"], route: Route) =>
+  ({
+    CacheChanged: () => (ws === null ? { model } : reloadDetail(model, ws.id, route.id)),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
 const onOpenedDialog = (
   canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
@@ -2144,6 +2160,15 @@ export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(3, updateImpl);
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("document-detail-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ];
 
 const titleImpl = (model: Model, ctx: PageContext): string => {
   const bundle = Remote.dataOf(model.detail);

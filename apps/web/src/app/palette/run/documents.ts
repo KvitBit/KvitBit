@@ -37,7 +37,12 @@ const target = Effect.fn("palette.document.target")(function* (request: RunReque
 
 const current = Effect.fn("palette.document.current")(function* (ws: RunWorkspace, id: DocumentId) {
   const store = yield* LocalStore;
-  const got = yield* store.get({ collection: "documents", workspaceId: ws.id, id });
+  const got = yield* store.get({
+    collection: "documents",
+    workspaceId: ws.id,
+    id,
+    policy: "networkFirst",
+  });
   return got.value;
 });
 

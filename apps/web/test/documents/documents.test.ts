@@ -148,6 +148,28 @@ describe("Documents list page (Screen 09)", () => {
     expect(appended.model.list.data.nextCursor).toBeNull();
   });
 
+  test("a cache change during pagination keeps shown pages while refreshing them", () => {
+    const ctx = ctxFor({ route });
+    const loaded = loadedFrom(route, ctx);
+    const more = Documents.update(loaded, Documents.Message.ClickedLoadMore(), ctx);
+    const changed = Documents.update(more.model, Documents.Message.CacheChanged(), ctx);
+    expect(changed.model.cacheDirty).toBe(true);
+
+    const appended = Documents.update(
+      changed.model,
+      Documents.Message.Loaded({
+        seq: Remote.seqOf(changed.model.list),
+        data: { items, nextCursor: null, pending: [] },
+        append: true,
+      }),
+      ctx,
+    );
+    expect(appended.model.list._tag).toBe("Refreshing");
+    expect(Remote.dataOf(appended.model.list)?.items).toHaveLength(2);
+    expect(appended.model.cacheDirty).toBe(false);
+    expect(appended.commands).toHaveLength(1);
+  });
+
   test("typing debounces a keyed live search and reloads in place", async () => {
     const ctx = ctxFor({ route });
     const loaded = loadedFrom(route, ctx);
