@@ -407,7 +407,7 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
-- In sync at `47eccd930`. LocalSession covers stale session notices and delayed push replies. The push test suite additionally holds network-only GET and list errors across activation and checks that late denials cannot wipe or stamp a replacement session or block its new edits.
+- In sync at `2dcdbdf7b`. LocalSession covers stale session notices and delayed push replies. The push test suite additionally holds network-only GET and list errors across activation and checks that late denials cannot wipe or stamp a replacement session or block its new edits. Companion tests delay or omit a peer activation notice after sign-in and require the current request’s denial to take effect.
 
 - In sync at `1129faa19`. The push tests cover network-only list and detail denials and a marker read failure after a successful commit. The latter blocks access until storage recovers but does not authorize erasure. The bounded models still assume reliable storage.
 
