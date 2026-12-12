@@ -2744,7 +2744,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "ffee73ea398ee716272039bd543a12c94cbde5cdb3f7d757ba829a7b82e08016"
+          "sha256": "1aa977415e383f1263bdfce59b54625deeae54a83d898bea3843cb7e8079edcd"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",

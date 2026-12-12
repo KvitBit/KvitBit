@@ -846,7 +846,7 @@ for (const kind of ["create", "conflict"] as const) {
       Effect.gen(function* () {
         const { tab, server } = yield* setup();
         // Let activation finish its initial drain before opening the workspace.
-        yield* Effect.sleep(0);
+        yield* quiesce;
         const remote = tab.engine.remote;
         const denied = LocalEngine.makeSession({
           ...tab.engine,
