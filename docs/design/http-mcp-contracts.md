@@ -43,7 +43,9 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | `/api/mobile/updates/assets/:hash` | GET | Expo update assets | None | Content-addressed, immutable. |
 | `/api/mobile/releases/latest` | GET | Android release JSON (section 5), or `204 No Content` with `?allowMissing=1` when no release exists | None | Feeds `/android` and Obtainium. |
 | `/api/mobile/releases/:version/apk` | GET | Signed APK download | None | `Content-Disposition: attachment; filename="kvitbit-<version>.apk"`. |
-| `/healthz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
+| `/healthz` | GET | Raw route | None | Internal Cloud Run liveness probe. Returns 200 without querying the database. |
+| `/ops/liveness` | GET | Raw route | None | Public HTTPS uptime probe through the edge. Returns the same uncached JSON as the internal probe. |
+| `/readyz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
 | everything else | GET, HEAD (POST for SSR form actions) | Effect UI SSR (ADR 0006) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
 
 Cross-cutting edge behaviour:
