@@ -407,6 +407,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- In sync at `2a86d9458`. The models still assume storage operations complete. The engine now keeps denied workspaces unavailable while a failed wipe retries. Run `bun test packages/ui-port/test/local/push.test.ts` for the transient storage and dropped marker cases, including recovery after activation and leadership by the newer tab. If neither storage system accepts writes, only the running engine can remember cleanup across activation. Broadcast health and denial use the activation notice epoch. The sender retains its earlier session boundary for ordering other session notices.
+
 - Updated at `9d2811628`. The push slice checks acquisition, handoff and reconnect between pulls, denial, and the checkpoint boundary. The session slice covers late replies. See the push bounds and replay assumptions above. The outbox ordering and retention contracts remain unchanged.
 
 ### Access checks during writes at `15f692b78`
