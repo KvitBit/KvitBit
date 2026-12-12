@@ -2,6 +2,9 @@
 import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as OpenApi from "effect/http-api/OpenApi";
+import * as Rec from "effect/Record";
+import * as Str from "effect/String";
+import { OAUTH_SCOPES_SUPPORTED, type OAuthScopeToken } from "./access";
 import { DeprecationHeaders } from "./deprecation";
 import { describeApiErrors } from "./error-envelope";
 import {
@@ -48,6 +51,36 @@ export const API_PREFIX = "/api/v1";
 
 /** Parse options for request payloads and queries: unknown fields are rejected. */
 export const STRICT_REQUEST = { onExcessProperty: "error" } as const;
+
+const describeScope = (scope: OAuthScopeToken) => {
+  switch (scope) {
+    case "offline_access":
+      return "Request a refresh token.";
+    case "kvitbit:read":
+      return "Read all workspace areas.";
+    case "kvitbit:write":
+      return "Read and write all workspace areas.";
+    default: {
+      const [, area, level] = Str.split(scope, ":");
+      return level === "read" ? `Read ${area}.` : `Read and write ${area}.`;
+    }
+  }
+};
+
+// MCP tokens are not REST credentials. Publish the scheme without applying it to REST operations.
+const mcpOAuth = {
+  type: "oauth2",
+  description: "OAuth 2.1 with PKCE for the /mcp endpoint only.",
+  flows: {
+    authorizationCode: {
+      authorizationUrl: "/api/auth/oauth2/authorize",
+      tokenUrl: "/api/auth/oauth2/token",
+      scopes: Rec.fromEntries(
+        Arr.map(OAUTH_SCOPES_SUPPORTED, (scope) => [scope, describeScope(scope)]),
+      ),
+    },
+  },
+};
 
 const restLimits = [
   RATE_LIMITS.apiKey,
@@ -121,4 +154,14 @@ export class Api extends HttpApi.make("kvitbit")
     ),
   )
   .annotate(OpenApi.Version, "1.0.0")
-  .annotate(OpenApi.Transform, (spec) => addWebhooksToOpenApi(describeApiErrors(spec))) {}
+  .annotate(OpenApi.Transform, (spec) => {
+    const document = addWebhooksToOpenApi(describeApiErrors(spec));
+    const components = document["components"];
+    return {
+      ...document,
+      components: {
+        ...components,
+        securitySchemes: { ...components["securitySchemes"], mcpOAuth },
+      },
+    };
+  }) {}
