@@ -32,6 +32,7 @@ const malformedFile = /malformed\.etsx:\d+/;
 const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
+  "no-manual-provider-http": "export const send = globalThis.fetch;",
   "no-leaked-send": "export const capture = () => ({ send });",
   "no-create-send": "const { createSend: make } = runtime; make(owner);",
   "no-non-jsx-effect-ui": 'export const result = Kit?.["Card"]((h), props);',
@@ -91,6 +92,7 @@ const rules = {
 };
 
 const ruleDirs = {
+  "no-manual-provider-http": "packages/adapters/src/fx",
   "design-system-classname-passthrough": "apps/web/src/ui",
   "design-system-closed-variants": "apps/web/src/ui",
   "design-system-no-boolean-variants": "apps/web/src/ui",
