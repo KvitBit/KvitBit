@@ -206,6 +206,7 @@ export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   LoadedItems: { seq: Schema.Int, items: Schema.Array(PriceListItemRecord) },
+  ValidatedItems: { seq: Schema.Int, items: Schema.Array(PriceListItemRecord) },
   FailedItems: { seq: Schema.Int, failure: Failure },
   CacheChanged: {},
   ChangedSearch: { value: Schema.String },
@@ -242,7 +243,7 @@ const loadItemsCommand = (
   seq: number,
   text: string,
   includeArchived: boolean,
-  policy?: "cacheFirst" | "networkFirst",
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -257,7 +258,12 @@ const loadItemsCommand = (
           includeArchived: includeArchived || undefined,
         },
       },
-      (raw): Message => Message.LoadedItems({ seq, items: Arr.map(raw, normalizePriceListItem) }),
+      (raw): Message => {
+        const items = Arr.map(raw, normalizePriceListItem);
+        return policy === "serverOnly"
+          ? Message.ValidatedItems({ seq, items })
+          : Message.LoadedItems({ seq, items });
+      },
       (failure): Message => Message.FailedItems({ seq, failure }),
     ),
   );
@@ -452,7 +458,7 @@ const listHandlers = (
 ) =>
   ({
     CacheChanged: () => {
-      if (wsId === undefined) return { model };
+      if (wsId === undefined || model.editor?.autosave.status._tag === "Stale") return { model };
       const items = Remote.load(model.items);
       return {
         model: { ...model, items },
@@ -465,6 +471,12 @@ const listHandlers = (
       model: { ...model, items: Remote.succeed(model.items, seq, items) },
     }),
 
+    ValidatedItems: ({ seq, items }) => {
+      const next = Remote.succeed(model.items, seq, items);
+      if (next === model.items) return { model };
+      const editor = model.editor?.autosave.status._tag === "Stale" ? null : model.editor;
+      return { model: { ...model, items: next, editor } };
+    },
     FailedItems: ({ seq, failure }) => ({
       model: { ...model, items: Remote.fail(model.items, seq, failure) },
     }),
@@ -615,8 +627,16 @@ const priceListAutosaveHandlers = (model: Model, wsId: string | undefined) =>
       if (wsId === undefined) return { model };
       const next = Remote.load(model.items);
       return {
-        model: { ...model, items: next, editor: null },
-        commands: [loadItemsCommand(wsId, Remote.seqOf(next), model.search, model.includeArchived)],
+        model: { ...model, items: next },
+        commands: [
+          loadItemsCommand(
+            wsId,
+            Remote.seqOf(next),
+            model.search,
+            model.includeArchived,
+            "serverOnly",
+          ),
+        ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;

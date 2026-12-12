@@ -221,6 +221,7 @@ describe("Dashboard page (Screen 08)", () => {
       commands: [recentCommand],
       fetch: (request) => {
         expect(new URL(request.url).pathname).toEndWith("/documents");
+        expect(new URL(request.url).searchParams.get("limit")).toBe("100");
         return Response.json({ items: Effect.runSync(encode(sampleRecent)), nextCursor: null });
       },
     });

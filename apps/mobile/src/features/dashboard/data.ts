@@ -31,10 +31,10 @@ export const loadRecentDocuments = ({
     store.list({
       collection: "documents",
       workspaceId,
-      query: { limit: DASHBOARD_LIST_LIMIT },
+      query: { limit: 100 },
     }),
     (listed) => ({
-      items: parseDocumentSummaries(listed.value.items),
+      items: parseDocumentSummaries(Arr.take(listed.value.items, DASHBOARD_LIST_LIMIT)),
       hasDocuments: listed.value.items.length > 0 || listed.value.nextCursor !== null,
     }),
   );

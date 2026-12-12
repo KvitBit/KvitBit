@@ -348,9 +348,10 @@ const loadRecentCommand = (
         collection: "documents",
         workspaceId,
         policy: policy ?? "cacheFirst",
-        query: { limit: 8 },
+        query: { limit: 100 },
       },
-      (pageData): Message => Message.LoadedRecent({ seq, data: readSummaries(pageData.items) }),
+      (pageData): Message =>
+        Message.LoadedRecent({ seq, data: readSummaries(Arr.take(pageData.items, 8)) }),
       (failure): Message => Message.FailedRecent({ seq, failure }),
     ),
   );

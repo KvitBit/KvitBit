@@ -681,7 +681,7 @@ const loadListCommand = (
   seq: number,
   text: string,
   role: "customer" | "supplier" | null,
-  policy?: "cacheFirst" | "networkFirst",
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -703,7 +703,7 @@ const loadDetailCommand = (
   workspaceId: string,
   contactId: string,
   seq: number,
-  policy?: "cacheFirst" | "networkFirst",
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -1273,6 +1273,7 @@ const handleLoadedContactDetail = (
   wsId: string | undefined,
 ): PageReturn<Model, Message> => {
   const nextDetail = Remote.succeed(model.detail, seq, contact);
+  if (nextDetail === model.detail) return { model };
   const nextPending = answered(model.detail, nextDetail) ? pending : model.pending;
   const shouldEdit = route._tag === "Contact" && route.mode === "edit";
   const existing = model.editor;
@@ -1610,7 +1611,7 @@ const contactAutosaveHandlers = (model: Model, wsId: string | undefined) =>
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail), "serverOnly")],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1975,6 +1976,7 @@ const refreshContactsAfterCacheChange = (
   }
   if (route._tag !== "Contact" || route.id === "new") return { model };
   if (collection === "contacts") {
+    if (model.editor?.autosave.status._tag === "Stale") return { model };
     const detail = Remote.load(model.detail);
     return {
       model: { ...model, detail },
