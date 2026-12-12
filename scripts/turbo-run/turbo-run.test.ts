@@ -214,6 +214,9 @@ const fixture = async (exitCode = 7) => {
           bad: "bash probe.sh",
           good: "echo good-task",
           build: "bash build.sh",
+          other: "echo other > other.txt",
+          nestBuild: `bash barrier.sh build && bun "${runner}" //#build`,
+          nestOther: `bash barrier.sh other && bun "${runner}" //#other`,
           nested: `bun "${runner}" //#build && echo nested-done`,
           mutate: "echo ran >> ../mutations",
         },
@@ -225,6 +228,15 @@ const fixture = async (exitCode = 7) => {
         tasks: {
           "//#bad": task,
           "//#good": task,
+          "//#other": { inputs: ["probe.sh"], outputs: ["other.txt"] },
+          "//#nestBuild": {
+            cache: false,
+            passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
+          },
+          "//#nestOther": {
+            cache: false,
+            passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
+          },
           "//#build": { inputs: ["build.sh"], outputs: ["output.txt"] },
           "//#nested": {
             cache: false,
@@ -233,6 +245,13 @@ const fixture = async (exitCode = 7) => {
           "//#mutate": { cache: false },
         },
       }),
+    );
+    await Bun.write(
+      `${base}/barrier.sh`,
+      `touch "../ready-$1"
+for i in {1..1500}; do [[ -f ../go ]] && exit 0; sleep .02; done
+exit 1
+`,
     );
     await Bun.write(
       `${base}/build.sh`,
@@ -361,6 +380,20 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
     }, 75000);
 
+    test("reciprocal nested output requests restore both artifacts without deadlock", async () => {
+      const { dir, spawn } = await fixture();
+      expect(await spawn("one", "//#build", "//#other").exited).toBe(0);
+      const left = spawn("one", "//#build", "//#nestOther");
+      const right = spawn("two", "//#other", "//#nestBuild");
+      await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
+      await Bun.write(`${dir}/go`, "");
+      expect(await Promise.all([left.exited, right.exited])).toEqual([0, 0]);
+      for (const clone of ["one", "two"]) {
+        expect(await readFileText(`${dir}/${clone}/output.txt`)).toBe("artifact\n");
+        expect(await readFileText(`${dir}/${clone}/other.txt`)).toBe("other\n");
+      }
+      expect(await readFileText(`${dir}/builds`)).toBe("built\n");
+    }, 75000);
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
       const first = spawn("one", "//#mutate");

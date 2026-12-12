@@ -12,6 +12,7 @@ touch -r "$start" "$run/start"
 # Bash reads scripts incrementally. Snapshot the launcher so edits in a
 # worktree cannot change the rest of a task that is already running.
 cp "$(dirname "$0")/task.sh" "$run/bun"
+cp "$(dirname "$0")/lock.sh" "$run/lock.sh"
 ln -s "$(dirname "$0")/task-status.ts" "$run/task-status.ts"
 held=${KVITBIT_TURBO_HELD_LOCKS:-:}
 while [[ $1 != -- ]]; do
@@ -22,8 +23,13 @@ while [[ $1 != -- ]]; do
   # The caller supplies hashes in canonical order to avoid lock cycles.
   if [[ $kind == outputs && $held != *":output-$hash:"* ]]; then
     exec {fd}>"$shared/$hash.outputs.lock"
-    flock -x "$fd"
-    held+="output-$hash:"
+    if bash "$run/lock.sh" "$run" "$fd" "output-$hash" "$held"; then
+      held+="output-$hash:"
+    else
+      status=$?
+      [[ $status == 75 ]] || exit "$status"
+      exec {fd}>&-
+    fi
   fi
   shift
 done

@@ -15,7 +15,11 @@ fi
 shared=${run%/*}
 record=$shared/$hash.result
 exec 9>"$shared/$hash.lock"
-flock -x 9
+bash "$run/lock.sh" "$run" 9 "task-$hash" "$KVITBIT_TURBO_HELD_LOCKS" || {
+  status=$?
+  [[ $status == 75 ]] || exit "$status"
+  exec bun "$@"
+}
 KVITBIT_TURBO_HELD_LOCKS+="task-$hash:"
 
 # A waiter may reach this task after other dependencies. Only replay a record
