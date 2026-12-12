@@ -735,6 +735,7 @@ describe("expenses screens and API/transfer integration", () => {
   });
 
   test("expense list rebuilds only loaded pages after cache changes", async () => {
+    const userId = await Effect.runPromise(uuidV7);
     let revision = 1;
     let offline = true;
     let removedPageTwoRow = false;
@@ -761,7 +762,7 @@ describe("expenses screens and API/transfer integration", () => {
         const url = new URL(req.url);
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
-            user: { id: "expense-list-user", email: "expense-list@example.test" },
+            user: { id: userId, email: "expense-list@example.test" },
             session: { id: "expense-list-session" },
           });
         }
@@ -772,7 +773,14 @@ describe("expenses screens and API/transfer integration", () => {
             : rows;
           const page = Number(url.searchParams.get("cursor") ?? "0");
           const start = page * 50;
-          const items = Arr.map(visible.slice(start, start + 50), (row) => ({ ...row, revision }));
+          const items = Arr.map(visible.slice(start, start + 50), (row) => ({
+            ...row,
+            revision,
+            supplierDocumentNumber:
+              row.supplierName === "Vendor101"
+                ? `First-page-v${revision}`
+                : row.supplierDocumentNumber,
+          }));
           const hasNext = start + 50 < visible.length;
           return Response.json({
             items,
@@ -780,6 +788,7 @@ describe("expenses screens and API/transfer integration", () => {
           });
         }
         if (req.method === "GET" && Str.endsWith("/changes")(url.pathname)) {
+          if (offline) return new Response(null, { status: 503 });
           return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
         }
         return Response.json({ _tag: "NotFound" }, { status: 404 });
@@ -798,8 +807,10 @@ describe("expenses screens and API/transfer integration", () => {
                 workspaces={[WORKSPACE]}
                 reload={() => undefined}
               >
-                <ExpensesListScreen key="expense-list" />
-                <CaptureApi key="expense-api" clients={clients} />
+                <SignedInFixture>
+                  <ExpensesListScreen key="expense-list" />
+                  <CaptureApi key="expense-api" clients={clients} />
+                </SignedInFixture>
               </WorkspaceProvider>
             </ApiProvider>
           </SessionProvider>
@@ -813,11 +824,8 @@ describe("expenses screens and API/transfer integration", () => {
       const api = clients.current;
       if (api === undefined) throw new Error("Expense list API did not mount");
       offline = false;
-      const recovered = await api.store((store) =>
-        store
-          .list({ collection: "expenses", workspaceId: WS_ID, query: {}, policy: "serverOnly" })
-          .pipe(Effect.map((listed) => listed.value)),
-      );
+      // A cold foreground read has no checkpoint. Reconnect commits the first page via sync.
+      const recovered = await api.session((session) => session.sync(WS_ID));
       expect(recovered._tag).toBe("Ok");
       const rowsInView = () =>
         root.container().querySelectorAll('[data-testid^="expense-row-"]').length;
@@ -854,7 +862,10 @@ describe("expenses screens and API/transfer integration", () => {
             .pipe(Effect.map((listed) => listed.value)),
         );
         expect(refreshed._tag).toBe("Ok");
-        await act(async () => Effect.runPromise(Effect.sleep(100)));
+        await waitForScreen(
+          () => Str.includes(`First-page-v${nextRevision}`)(root.container().textContent ?? ""),
+          `expense page one revision ${nextRevision}`,
+        );
         expect(rowsInView()).toBe(100);
         expect(root.container().textContent).not.toContain("Vendor201");
       };
