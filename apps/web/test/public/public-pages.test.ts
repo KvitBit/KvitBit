@@ -360,8 +360,8 @@ describe("Developer docs", () => {
         ["vi", anonymous],
       ] as const) {
         const { html, title } = await renderPath(page.path, { locale, session });
-        expect(title).toContain(page.title);
-        expect(Str.split("Kvitbit")(title)).toHaveLength(2);
+        const needsBrand = page.id === "auth" || page.id === "carddav";
+        expect(title).toBe(needsBrand ? `${page.title} · Kvitbit` : page.title);
         expect(Str.split(html, "<h1")).toHaveLength(2);
         expect(html).toContain('<nav aria-label="Developer docs"');
         expect(html).toMatch(englishWrapper);
@@ -377,11 +377,12 @@ describe("Developer docs", () => {
     }
   });
 
-  test("the landing page and public footer link to the developer hub", async () => {
+  test("the landing page and public footer link to the developer hub and REST API", async () => {
     const { html } = await renderPath("/", { locale: "en", session: anonymous });
     const [main = "", footer = ""] = Str.split(html, "<footer");
     expect(main).toContain('href="/developers"');
     expect(footer).toContain('<a href="/developers">Developers</a>');
+    expect(footer).toContain('<a href="/docs/api">REST API</a>');
     expect(html).not.toContain('href="/cli"');
   });
 });
