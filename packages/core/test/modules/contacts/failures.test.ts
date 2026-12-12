@@ -15,7 +15,7 @@ import {
 import { RegistryLookup } from "../../../src/modules/workspaces/registry";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
-import { ACME_ICO, registry, successOf } from "./harness";
+import { ACME_ICO, acmeRecord, registry, successOf } from "./harness";
 
 const owner = member("owner");
 const ports = Layer.mergeAll(ContactsRepoMemory, RegistryLookup.layer, FakeContactSeries.layer);
@@ -53,6 +53,65 @@ test("duplicate IČO is a conflict both before insert and when a concurrent inse
   );
   for (const error of successOf(exit))
     expect(error).toEqual(Conflict.make({ reason: "duplicate" }));
+});
+
+test("fromIco retries a lost insert race and refreshes the winning contact", async () => {
+  const exit = await run(
+    Effect.gen(function* () {
+      const contacts = yield* makeContacts;
+      const winner = yield* contacts.save(owner, { ...input, phone: "+420 222" });
+      const repo = yield* ContactsRepo;
+      // The competing row becomes visible when the unique index rejects the insert.
+      const attempted = yield* Ref.make(false);
+      const racing = yield* makeContacts.pipe(
+        Effect.provideService(ContactsRepo, {
+          ...repo,
+          findActiveByIco: (...args) =>
+            Effect.flatMap(Ref.get(attempted), (visible) =>
+              visible ? repo.findActiveByIco(...args) : Effect.succeedNone,
+            ),
+          insert: (row) => Effect.andThen(Ref.set(attempted, true), repo.insert(row)),
+        }),
+      );
+      const refreshed = yield* racing.fromIco(owner, ACME_ICO, { role: "supplier" });
+      const rows = yield* repo.search(WORKSPACE_A, { limit: 2 });
+      return { winner, refreshed, rows, attempted: yield* Ref.get(attempted) };
+    }),
+  );
+  const { winner, refreshed, rows, attempted } = successOf(exit);
+  expect(attempted).toBe(true);
+  expect(refreshed).toMatchObject({
+    id: winner.id,
+    name: acmeRecord.name,
+    revision: 2,
+    roles: ["customer", "supplier"],
+    phone: "+420 222",
+  });
+  expect(rows).toHaveLength(1);
+  expect(rows).toMatchObject([{ id: winner.id, revision: 2 }]);
+});
+
+test("blank registry fields normalize to null and preserve a manually entered DIČ", async () => {
+  const sparse = {
+    ...acmeRecord,
+    dic: "  ",
+    legalForm: "",
+    address: { ...acmeRecord.address, street: "  ", postalCode: "" },
+  };
+  const exit = await runTest(
+    owner,
+    Effect.gen(function* () {
+      const contacts = yield* makeContacts;
+      yield* contacts.save(owner, { ...input, dic: "CZ27074358" });
+      return yield* contacts.fromIco(owner, ACME_ICO);
+    }).pipe(Effect.provide(ports)),
+    { registry: { [ACME_ICO]: sparse } },
+  );
+  expect(exit.pipe(successOf)).toMatchObject({
+    dic: "CZ27074358",
+    legalForm: null,
+    address: { street: null, city: "Praha", postalCode: null, country: "CZ" },
+  });
 });
 
 test("series and duplicate checks fail closed when their repositories are unavailable", async () => {

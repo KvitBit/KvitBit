@@ -1,7 +1,13 @@
 import { WEBHOOKS_SCHEMA_PATH } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 
-export const openApiRoute = ["GET", "/api/v1/openapi.json"] as const;
+export const openApiMetadataPaths = ["/api/v1/openapi.json", "/api/openapi.json"] as const;
+export const openApiPaths = [
+  ...openApiMetadataPaths,
+  "/openapi.json",
+  "/.well-known/openapi.json",
+] as const;
 export const apiDocsRoute = ["GET", "/api/v1/docs"] as const;
 export const webhooksSchemaRoute = ["GET", WEBHOOKS_SCHEMA_PATH] as const;
 export const feedbackRoute = ["POST", "/api/feedback"] as const;
@@ -19,7 +25,8 @@ const oauthProtocolPath =
 export const apiPath = (requestTarget: string) =>
   repeatedSlashes(Str.split(requestTarget, pathEnd)[0]);
 
-export const isApiPath = (path: string) => apiPrefix.test(path);
+export const isOpenApiPath = (path: string) => Arr.some(openApiPaths, (alias) => path === alias);
+export const isApiPath = (path: string) => apiPrefix.test(path) || isOpenApiPath(path);
 export const isOAuthProtocolPath = (path: string) => oauthProtocolPath.test(path);
 
 export const isJsonMediaType = (header: string | null | undefined) =>

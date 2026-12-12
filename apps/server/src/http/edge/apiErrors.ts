@@ -15,7 +15,7 @@ import {
   latestReleaseRoute,
   mobileAssetRoute,
   mobileManifestRoute,
-  openApiRoute,
+  openApiPaths,
   releaseApkRoute,
   webhooksSchemaRoute,
 } from "../apiPaths";
@@ -32,8 +32,8 @@ HttpApi.reflect(Api, {
   },
 });
 
+for (const path of openApiPaths) routes.on("GET", path, true);
 for (const [method, path] of [
-  openApiRoute,
   apiDocsRoute,
   webhooksSchemaRoute,
   mobileManifestRoute,

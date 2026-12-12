@@ -452,6 +452,36 @@ describe("DPHSHV následné", () => {
     expect(view.blocked).toBe(false);
   });
 
+  test("cancelling all earlier rows is a change even with no current sales", () => {
+    const result = vatExport({
+      form: "DPHSHV",
+      filingType: "N",
+      documents: [],
+      correction: { previousFilings: [filedR] },
+    });
+    expect(result.errors).toEqual([]);
+    expect(rowsOf(result.xml)).toHaveLength(3);
+    expect(codes(result.view)).not.toContain("no_activity");
+  });
+
+  test("distinct filing dates order successive corrections even when uploaded backwards", () => {
+    const corrected = (amount: string, previousFilings: ReadonlyArray<string>) =>
+      vatExport({
+        form: "DPHSHV",
+        filingType: "N",
+        documents: [goods(1, "DE123456789", amount)],
+        correction: { previousFilings },
+      });
+    const first = corrected("1100", [filedR]).xml;
+    const second = EffectString.replace(
+      "08.12.2026",
+      "09.12.2026",
+    )(corrected("1200", [filedR, first]).xml);
+    const same = corrected("1200", [filedR, second, first]);
+    expect(blocking(same.view)).toEqual(["no_changes"]);
+    expect(codes(same.view)).not.toContain("previous_filing_order");
+  });
+
   test("replays earlier následné filings in filing order", () => {
     const filedN = vatExport({
       form: "DPHSHV",
@@ -600,6 +630,12 @@ describe("DPFDP7 dodatečné", () => {
     expect(at("<VetaR")).toBeGreaterThan(at("<VetaT"));
     expect(summaryOf(result.view)["tax_difference"]).toBe("-10840");
     expect(codes(result.view)).toContain("dpfo_difference_provisional");
+    expect(codes(result.view)).not.toContain("supplementary_reason_missing");
+  });
+
+  test("a higher tax with no loss change needs no supplementary reason", () => {
+    const result = dpfo("500000", "100000", { discoveredOn: DISCOVERED, lastKnownTax: 20000 });
+    expect(summaryOf(result.view)["tax_difference"]).toBe("9160");
     expect(codes(result.view)).not.toContain("supplementary_reason_missing");
   });
 

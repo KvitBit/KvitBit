@@ -200,7 +200,7 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
   });
 
 const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageShape) =>
-  Effect.fnUntraced(function* () {
+  Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const lookup = yield* loadLatestRelease(storage);
     if (lookup._tag === "Unavailable") {
       return HttpServerResponse.text("Mobile release storage is unavailable", {
@@ -215,6 +215,9 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
       });
     }
     if (lookup._tag === "Empty") {
+      if (searchParamsOf(request, config.appOrigin).get("allowMissing") === "1") {
+        return HttpServerResponse.empty({ status: 204, headers: noStoreHeaders });
+      }
       return HttpServerResponse.jsonUnsafe(
         { error: "No Android release published" },
         { status: 404, headers: noStoreHeaders },

@@ -10,6 +10,7 @@ import type { PageContext } from "../../src/app/page";
 import { href } from "../../src/app/routing";
 import * as Reports from "../../src/page/records/reports.etsx";
 import * as TaxExport from "../../src/page/records/tax-export.etsx";
+import { runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 
 const DISABLED_DOWNLOAD = /<button[^>]*disabled[^>]*>[\s\S]*?Stáhnout XML/;
@@ -119,9 +120,12 @@ describe("tax export panel", () => {
     const ctx = ctxAt("2026-12-08");
     const missing = step(TaxExport.init(ctx).model, TaxExport.Message.SubmittedPreview(), ctx);
     expect(missing.model.showErrors).toBe(true);
-    expect(missing.commands ?? []).toEqual([]);
+    expect(missing.commands).toHaveLength(1);
+    expect(await runCommand({ commands: missing.commands })).toEqual(
+      TaxExport.Message.FocusedOffice(),
+    );
     const html = await render(missing.model, ctx);
-    expect(html).toContain("Choose a tax office.");
+    expect(html).toContain("Select a tax office to preview the export.");
     expect(html).toContain("From legal form");
 
     const workplace = run(ctx, [

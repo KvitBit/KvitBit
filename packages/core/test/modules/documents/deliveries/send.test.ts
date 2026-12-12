@@ -38,6 +38,8 @@ import {
 } from "../../../../src/modules/documents";
 import { resolveEmailCopy } from "../../../../src/modules/documents/deliveries/emailCopy";
 import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
+import { Alerts } from "../../../../src/modules/notifications";
+import { NotificationsRepo } from "../../../../src/modules/notifications/repo";
 import {
   ShareLinkKeys,
   ShareLinksRepo,
@@ -47,7 +49,7 @@ import {
   create as createShare,
   revoke as revokeShare,
 } from "../../../../src/modules/sharelinks/members";
-import { CoreStore, StoreUnavailable } from "../../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { as, B_BUYER, CZ_BUYER, DE_BUYER, dec, invoiceInput, issuer } from "../fixtures";
@@ -141,13 +143,24 @@ describe("Documents.send", () => {
         const id = yield* issueInvoice();
         const missing = NotFound.make({ entity: "Contact", id: CZ_BUYER });
         for (const failure of [missing, StoreUnavailable.make({})]) {
-          const failContact = Effect.provideService(DocumentContacts, {
-            forDocument: () => Effect.fail(failure),
-          });
+          const contacts = yield* DocumentContacts;
+          // A second lookup supplies email defaults and must not mask a lost recipient error.
+          const failRecipients = () =>
+            Effect.gen(function* () {
+              const first = yield* Ref.make(true);
+              return Effect.provideService(DocumentContacts, {
+                forDocument: (...args) =>
+                  Effect.flatMap(Ref.getAndSet(first, false), (initial) =>
+                    initial ? Effect.fail(failure) : contacts.forDocument(...args),
+                  ),
+              });
+            });
+          const failPreview = yield* failRecipients();
+          const failSend = yield* failRecipients();
           const expected =
             failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });
-          const preview = yield* docs.previewSend(owner, id).pipe(failContact, Effect.flip);
-          const send = yield* docs.send(owner, id).pipe(failContact, Effect.flip);
+          const preview = yield* docs.previewSend(owner, id).pipe(failPreview, Effect.flip);
+          const send = yield* docs.send(owner, id).pipe(failSend, Effect.flip);
           expect(preview).toEqual(expected);
           expect(send).toEqual(expected);
         }
@@ -176,6 +189,17 @@ describe("Documents.send", () => {
           Effect.flip,
         );
         expect(preview).toEqual(unavailable);
+        const history = yield* docs.send(owner, id).pipe(
+          Effect.provideService(ShareLinksRepo, {
+            ...links,
+            hasHistory: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(history).toEqual(unavailable);
+        const jobs = yield* StartedDeliveries;
+        const started = yield* Ref.get(jobs);
+        expect(started).toEqual([]);
         yield* docs.correct(owner, id, { reason: "duplicate", lines: "full" });
         const failCredits = Effect.provideService(DocumentsRepo, {
           ...repo,
@@ -463,6 +487,71 @@ describe("DocumentDelivery job steps", () => {
     const id = yield* issueInvoice();
     const { deliveryId } = yield* (yield* Documents).send(testCaller, id);
     return { id, deliveryId };
+  });
+
+  test("failed delivery transitions preserve repository errors and leave the claim intact", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const { deliveryId } = yield* queued;
+        yield* as(worker, claim(worker, WORKSPACE_A, deliveryId));
+        const repo = yield* DeliveriesRepo;
+        const before = yield* delivery(deliveryId);
+        expect(before.status).toBe("sending");
+        const missing = yield* Effect.flip(giveUp(WORKSPACE_B, deliveryId));
+        expect(missing._tag).toBe("NotFound");
+        for (const error of [
+          StoreUnavailable.make({}),
+          UniqueViolation.make({
+            collection: "deliveries",
+            constraint: "deliveries_reminder_step",
+          }),
+        ]) {
+          const failed = yield* giveUp(WORKSPACE_A, deliveryId).pipe(
+            Effect.provideService(DeliveriesRepo, { ...repo, update: () => Effect.fail(error) }),
+            Effect.flip,
+          );
+          expect(failed).toEqual(error);
+        }
+        const after = yield* delivery(deliveryId);
+        expect(after).toEqual(before);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("exhausted retries commit the delivery failure and its alert together", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const { id, deliveryId } = yield* queued;
+        yield* as(worker, claim(worker, WORKSPACE_A, deliveryId));
+        const before = yield* delivery(deliveryId);
+        const outage = StoreUnavailable.make({});
+        const error = yield* giveUp(WORKSPACE_A, deliveryId).pipe(
+          Effect.provideService(Alerts, { emit: () => Effect.fail(outage) }),
+          Effect.flip,
+        );
+        expect(error).toEqual(outage);
+        const rolledBack = yield* delivery(deliveryId);
+        expect(rolledBack).toEqual(before);
+        const retried = yield* giveUp(WORKSPACE_A, deliveryId);
+        expect(retried).toBe("failed");
+        const notifications = yield* NotificationsRepo;
+        const events = yield* notifications.findStaleEvents("9999-01-01T00:00:00Z");
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            workspaceId: WORKSPACE_A,
+            params: expect.objectContaining({
+              topic: "document.delivery_failed",
+              documentId: id,
+              deliveryId,
+              reason: "retries_exhausted",
+            }),
+            dedupeKey: `document.delivery_failed:${deliveryId}`,
+          }),
+        );
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
   });
 
   test.each(["cs", "en"] as const)(

@@ -38,6 +38,7 @@ export interface IssuingEntityData {
 }
 
 interface TaxRegimePeriodData {
+  readonly position: number;
   readonly regime: TaxRegime;
   readonly effectiveFrom: string;
 }
@@ -114,11 +115,12 @@ export const parseWorkspaceView = (raw: WorkspaceView): ParsedWorkspace => {
   const defaults = toRecord(raw["defaults"]);
   const reminder = toRecord(raw["reminderPolicy"]);
   const rawHistory = Option.getOrElse(toList(raw["taxRegimeHistory"]), () => []);
-  const taxRegimeHistory = Arr.filterMap(rawHistory, (item) => {
+  const taxRegimeHistory = Arr.filterMap(rawHistory, (item, position) => {
     const period = toRecord(item);
     return Schema.decodeUnknownResult(Schema.String)(period["effectiveFrom"]).pipe(
       Result.map(
         (effectiveFrom): TaxRegimePeriodData => ({
+          position,
           regime: Option.getOrElse(regime(period["regime"]), () => "non_vat_payer"),
           effectiveFrom,
         }),

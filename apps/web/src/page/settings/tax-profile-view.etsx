@@ -523,13 +523,15 @@ const statusBanners = (v: View): ReadonlyArray<Markup> => {
   ];
 };
 
-const header = (
-  v: View,
-  ctx: PageContext,
-  editable: boolean,
-  body: ReadonlyArray<Markup>,
-): Markup => (
+const header = (v: View, body: ReadonlyArray<Markup>): Markup => (
   <Card data-testid="tax-profile-panel">
+    <p class={ui.muted}>{v.t.t("settings.taxProfile.intro")}</p>
+    {body}
+  </Card>
+);
+
+const stickyHeader = (v: View, ctx: PageContext, editable: boolean): Markup => (
+  <div class={ui.stickyFormHeader}>
     <CardTitle
       title={v.t.t("settings.taxProfile.title")}
       actions={[
@@ -546,22 +548,20 @@ const header = (
           : []),
       ]}
     />
-    <p class={ui.muted}>{v.t.t("settings.taxProfile.intro")}</p>
-    {body}
-  </Card>
+  </div>
 );
 
-const viewLoaded = (v: View, ctx: PageContext, editable: boolean): ReadonlyArray<Markup> => [
-  header(v, ctx, editable, statusBanners(v)),
+const viewLoaded = (v: View, ctx: PageContext): ReadonlyArray<Markup> => [
+  header(v, statusBanners(v)),
   viewTaxpayer(v),
   viewFamily(v),
   viewYear(v, ctx.today),
 ];
 
-const viewWithoutData = (v: View, ctx: PageContext, editable: boolean): Markup => {
+const viewWithoutData = (v: View): Markup => {
   const remote = v.state.remote;
   if (remote._tag === "Failed") {
-    return header(v, ctx, false, [
+    return header(v, [
       <Banner
         tone="error"
         text={textOf(v.t, remote.failure.text)}
@@ -574,7 +574,7 @@ const viewWithoutData = (v: View, ctx: PageContext, editable: boolean): Markup =
       />,
     ]);
   }
-  return header(v, ctx, editable, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
+  return header(v, [<SkeletonFieldGrid fields={8} gridClass={ui.formGridAuto} />]);
 };
 
 export const viewTaxProfile: {
@@ -595,18 +595,19 @@ export const viewTaxProfile: {
       Arr.map(failure?.issues ?? [], (issue) => [issue.path, textOf(t, issue.text)] as const),
     ),
   };
-  if (!canManageWorkspaceSettings(ctx)) {
-    return header(v, ctx, false, [<p>{t.t("settings.taxProfile.managersOnly")}</p>]);
-  }
-  if (Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)) {
-    return viewWithoutData(v, ctx, editable);
-  }
+  const canManage = canManageWorkspaceSettings(ctx);
+  const content = !canManage
+    ? [header(v, [<p>{t.t("settings.taxProfile.managersOnly")}</p>])]
+    : Remote.dataOf(state.remote) === undefined || isInitialRead(state.remote)
+      ? [viewWithoutData(v)]
+      : viewLoaded(v, ctx);
   return (
     <div
       class={ui.stack}
       use={(el) => (editable ? el.on("focusout", v.act(TaxProfileMessage.Blurred())) : el)}
     >
-      {viewLoaded(v, ctx, editable)}
+      {stickyHeader(v, ctx, canManage && editable)}
+      {content}
     </div>
   );
 });

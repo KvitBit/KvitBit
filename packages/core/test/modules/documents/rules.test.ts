@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { Caller, DocumentView } from "@kvitbit/domain/contract";
 import {
   BankAccountId,
+  Conflict,
   ContactId,
   DeliveryId,
   DocumentId,
@@ -19,7 +20,7 @@ import {
   StatutoryCode,
   Unavailable,
 } from "@kvitbit/domain/contract";
-import { RequestOutcome } from "@kvitbit/domain/ports";
+import { RatesUnavailable, RequestOutcome } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -30,6 +31,7 @@ import {
   DocumentActivityNone,
   DocumentFakesLive,
   DocumentFixtures,
+  DocumentIssuers,
   DocumentPriceList,
   DocumentSender,
   DocumentSenderStub,
@@ -40,7 +42,9 @@ import {
   NUMBER_PER_KIND,
   SCHEDULE_OCCURRENCE,
 } from "../../../src/modules/documents";
+import { applyPatch, specFromInput } from "../../../src/modules/documents/compose";
 import { NumberingSeries, NumberingTestLayer } from "../../../src/modules/numbering";
+import { FxFixings } from "../../../src/shared/fx";
 import { makeRequestOutcome } from "../../../src/shared/requestOutcome";
 import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
 import { member, runTest } from "../../helpers";
@@ -703,6 +707,246 @@ describe("document storage and rollback", () => {
     const store = yield* CoreStore;
     const numbering = yield* NumberingSeries;
     yield* store.transaction(numbering.ensureDefaults(WS, ["invoice", "credit_note"]));
+  });
+
+  test("draft issue revalidates the fixing and leaves the draft retryable on failure", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const draft = yield* docs.createDraft(owner, invoiceInput({ currency: EUR }));
+        const from = { draft: draft.id, expectedRevision: draft.revision };
+        const missing = yield* docs.issue(owner, from).pipe(
+          Effect.provideService(FxFixings, {
+            fixing: () => Effect.succeed({ ...fixing("2026-11-23", "25"), rates: [] }),
+          }),
+          Effect.flip,
+        );
+        expect(missing).toMatchObject({ _tag: "Invalid", issues: [{ code: "fx.rate_missing" }] });
+        const offline = yield* docs.issue(owner, from).pipe(
+          Effect.provideService(FxFixings, {
+            fixing: () => Effect.fail(RatesUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(offline).toEqual(Unavailable.make({ dependency: "exchange_rates" }));
+        const unchanged = yield* docs.get(owner, draft.id);
+        expect(unchanged).toEqual(draft);
+        return yield* docs.issue(owner, from);
+      }),
+      { ...withSeries, fixings: [fixing("2026-11-23", "25")] },
+    );
+    expect(exit.pipe(ok)).toMatchObject({ status: "issued", number: "2026-0001" });
+  });
+
+  test("a duplicate number rolls back direct issue and releases its allocation", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const input = invoiceInput();
+        const first = yield* docs.issue(owner, { input });
+        const failed = yield* docs.issue(owner, { input }).pipe(
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            update: (row, revision) => repo.update({ ...row, number: first.number }, revision),
+          }),
+          Effect.flip,
+        );
+        expect(failed).toEqual(Conflict.make({ reason: "duplicate" }));
+        const page = yield* docs.list(owner, {});
+        expect(page.items).toHaveLength(1);
+        return yield* docs.issue(owner, { input });
+      }),
+      withSeries,
+    );
+    expect(ok(exit).number).toBe("2026-0002");
+  });
+
+  test("issued edits preserve email overrides until explicitly cleared", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const emailTexts = { document: { en: { body: "Payment due {dueOn}" } } };
+        const invoice = yield* docs.issue(owner, { input: invoiceInput({ emailTexts }) });
+        const edited = yield* docs.edit(owner, invoice.id, { note: "updated" }, invoice.revision);
+        const kept = yield* repo.get(WS, invoice.id);
+        expect(kept.given.emailTexts).toEqual(emailTexts);
+        yield* docs.edit(owner, invoice.id, { emailTexts: null }, edited.revision);
+        const cleared = yield* repo.get(WS, invoice.id);
+        expect(cleared.given.emailTexts).toBeUndefined();
+      }),
+      withSeries,
+    );
+    ok(exit);
+  });
+
+  test("invalid due dates and unavailable bank accounts leave an issued invoice unchanged", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const invoice = yield* docs.issue(owner, { input: invoiceInput() });
+        const { id, revision } = invoice;
+        const invalid = yield* Effect.flip(
+          docs.edit(owner, id, { due: { on: IsoDate.make("2026-11-22") } }, revision),
+        );
+        expect(invalid).toMatchObject({
+          _tag: "Invalid",
+          issues: [{ code: "document.due_before_issue" }],
+        });
+        const bankAccount = BankAccountId.make(MISSING);
+        const absent = yield* Effect.flip(docs.edit(owner, id, { bankAccount }, revision));
+        expect(absent).toEqual(NotFound.make({ entity: "BankAccount", id: bankAccount }));
+        const outage = yield* docs.edit(owner, id, { bankAccount }, revision).pipe(
+          Effect.provideService(DocumentIssuers, {
+            forDocument: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(outage).toEqual(Unavailable.make({ dependency: "database" }));
+        const stored = yield* docs.get(owner, id);
+        expect(stored).toEqual(invoice);
+      }),
+      withSeries,
+    );
+    ok(exit);
+  });
+
+  test("backdated drafts sort by issue date before descending id", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const first = yield* docs.createDraft(owner, invoiceInput());
+        const older = yield* docs.createDraft(
+          owner,
+          invoiceInput({ issuedOn: IsoDate.make("2026-10-01") }),
+        );
+        const last = yield* docs.createDraft(owner, invoiceInput());
+        const page = yield* docs.list(owner, {});
+        const ids = EffectArray.map(page.items, (item) => {
+          Schema.asserts(DocumentSummaryData, item);
+          return item.id;
+        });
+        expect(ids).toEqual([last.id, first.id, older.id]);
+      }),
+    );
+    ok(exit);
+  });
+
+  test("composition tracks only fields the caller supplied across patches", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const initial = yield* specFromInput(WS, invoiceInput());
+        const edited = yield* applyPatch(WS, initial, { note: "Dispatch" });
+        return { initial: initial.given, edited: edited.given };
+      }),
+    );
+    const { initial, edited } = ok(exit);
+    expect(initial).toStrictEqual({ issuedOn: IsoDate.make("2026-11-23") });
+    expect(edited).toStrictEqual({ issuedOn: IsoDate.make("2026-11-23"), note: "Dispatch" });
+  });
+
+  test("preview propagates storage failures resolving an explicit series or a currency fixing", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const numbering = yield* NumberingSeries;
+        const down = () => Effect.fail(StoreUnavailable.make({}));
+        const series = yield* docs
+          .preview(owner, invoiceInput({ series: NumberingSeriesId.make(MISSING) }))
+          .pipe(
+            Effect.provideService(NumberingSeries, { ...numbering, resolve: down }),
+            Effect.flip,
+          );
+        const fx = yield* docs
+          .preview(owner, invoiceInput({ currency: EUR }))
+          .pipe(Effect.provideService(FxFixings, { fixing: down }), Effect.flip);
+        return [series, fx];
+      }),
+    );
+    for (const error of ok(exit))
+      expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+  });
+
+  test("recomposing an issued invoice keeps its fixing until a manual rate replaces it", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const issued = yield* docs.issue(owner, { input: invoiceInput({ currency: EUR }) });
+        const edited = yield* docs
+          .edit(owner, issued.id, { refreshParties: true }, issued.revision)
+          .pipe(
+            Effect.provideService(FxFixings, {
+              fixing: () => Effect.fail(StoreUnavailable.make({})),
+            }),
+          );
+        const manual = yield* docs.edit(
+          owner,
+          issued.id,
+          { fx: { manual: { rate: dec("24.5"), quantity: 1 } } },
+          edited.revision,
+        );
+        return { issued, edited, manual };
+      }),
+      { ...withSeries, fixings: [fixing("2026-11-23", "25")] },
+    );
+    const { issued, edited, manual } = ok(exit);
+    expect(issued.fx).toMatchObject({ source: "cnb", rate: dec("25") });
+    expect(edited.fx).toEqual(issued.fx);
+    expect(manual.fx).toMatchObject({
+      source: "manual",
+      rate: dec("24.5"),
+      quantity: 1,
+      fixingDate: null,
+    });
+  });
+
+  test("credit note lock and prior credit failures leave the invoice unchanged", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const original = yield* docs.issue(owner, { input: invoiceInput() });
+        const correction = { reason: "duplicate", lines: "full" } as const;
+        const missing = NotFound.make({ entity: "Document", id: original.id });
+        const unavailable = Unavailable.make({ dependency: "database" });
+        for (const error of [missing, StoreUnavailable.make({})]) {
+          const failed = yield* docs
+            .correct(owner, original.id, correction)
+            .pipe(
+              Effect.provideService(DocumentsRepo, { ...repo, lock: () => Effect.fail(error) }),
+              Effect.flip,
+            );
+          expect(failed).toEqual(error._tag === "NotFound" ? missing : unavailable);
+        }
+        const history = yield* docs.correct(owner, original.id, correction).pipe(
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            getMany: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(history).toEqual(unavailable);
+        const current = yield* docs.get(owner, original.id);
+        expect(current).toEqual(original);
+      }),
+      withSeries,
+    );
+    ok(exit);
   });
 
   test("price list outages fail preview and edits before saving any changes", async () => {

@@ -7,6 +7,7 @@ import { useTheme } from "../theme/theme-provider";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { MetaLine } from "./meta-line";
+import { ScreenTitleContext } from "./screen-title-context";
 import {
   badgeTextVariants,
   badgeVariants,
@@ -81,18 +82,21 @@ export function Section(props: {
   readonly action?: ReactNode;
   readonly className?: string;
 }) {
+  const title = useContext(ScreenTitleContext) === props.title ? undefined : props.title;
   return (
     <View className={cn("gap-2", props.className)}>
-      {!(props.title === undefined && props.action === undefined) && (
-        <View className="min-h-12 flex-row items-center">
-          <Text
-            variant="titleSmall"
-            color="onSurfaceVariant"
-            accessibilityRole="header"
-            className="flex-1"
-          >
-            {props.title ?? ""}
-          </Text>
+      {!(title === undefined && props.action === undefined) && (
+        <View className="min-h-12 flex-row items-center justify-end">
+          {title !== undefined && (
+            <Text
+              variant="titleSmall"
+              color="onSurfaceVariant"
+              accessibilityRole="header"
+              className="flex-1"
+            >
+              {title}
+            </Text>
+          )}
           {props.action}
         </View>
       )}
@@ -262,11 +266,14 @@ export function EmptyState(props: {
   readonly body?: string;
   readonly action?: { readonly label: string; readonly onPress: () => void };
 }) {
+  const screenTitle = useContext(ScreenTitleContext);
   return (
     <View className="items-center justify-center gap-3 p-6">
-      <Text variant="titleMedium" align="center">
-        {props.title}
-      </Text>
+      {screenTitle !== props.title && (
+        <Text variant="titleMedium" align="center">
+          {props.title}
+        </Text>
+      )}
       {props.body !== undefined && (
         <Text variant="bodyMedium" color="onSurfaceVariant" align="center">
           {props.body}

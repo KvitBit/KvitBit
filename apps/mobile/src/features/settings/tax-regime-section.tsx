@@ -131,7 +131,7 @@ function TaxRegimeHistory({
           ) : (
             Arr.map(taxRegimeHistory, (period, idx) => (
               <ListRow
-                key={`${period.effectiveFrom}-${period.regime}`}
+                key={`${period.effectiveFrom}-${period.position}`}
                 title={t(`enum.taxRegime.${period.regime}`)}
                 subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
                 badge={

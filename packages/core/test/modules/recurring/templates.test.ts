@@ -77,10 +77,22 @@ describe("Templates.save", () => {
         const missing = yield* Effect.exit(
           t.save(member("member"), { ...templateInput(), id: created.id }),
         );
-        return { updated, stale, missing };
+        const store = yield* CoreStore;
+        const history = yield* store.audit.history(WORKSPACE_A, {
+          entity: "Template",
+          id: created.id,
+        });
+        return { updated, stale, missing, history };
       }),
     );
-    const { updated, stale, missing } = ok(exit);
+    const { updated, stale, missing, history } = ok(exit);
+    expect(EffectArray.map(history, (entry) => entry.action)).toEqual([
+      "template.create",
+      "template.save",
+    ]);
+    expect(history[1]?.changes).toEqual([
+      { path: "name", before: "Monthly hosting", after: "Hosting" },
+    ]);
     expect(updated.revision).toBe(2);
     expect(updated.name).toBe("Hosting");
     expect(stale.pipe(withoutStackTrace)).toEqual(

@@ -188,7 +188,7 @@ export const records = {
   "reports.tax.year": "Rok",
   "reports.tax.office": "Finančný úrad",
   "reports.tax.officePlaceholder": "Vyberte finančný úrad",
-  "reports.tax.officeRequired": "Vyberte finančný úrad.",
+  "reports.tax.officeRequired": "Ak chcete zobraziť náhľad exportu, vyberte finančný úrad.",
   "reports.tax.workplace": "Územné pracovisko (nepovinné)",
   "reports.tax.workplaceHint":
     "Štvormiestny kód územného pracoviska. Bez neho podanie smeruje na krajský úrad.",

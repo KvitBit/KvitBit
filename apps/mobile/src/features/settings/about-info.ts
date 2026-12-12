@@ -6,7 +6,7 @@ import { apiOrigin } from "../../config/env";
 import { runMobileSync } from "../../runtime/request-intent";
 import { type AndroidAppInfo, readAndroidAppInfo } from "../../updates/app-info";
 
-export type UpdateLaunchKind = "embedded" | "ota";
+export type UpdateLaunchKind = "embedded" | "ota" | "web";
 export type BuildEnvironment = "development" | "production";
 
 export interface AppAboutInfo {
@@ -100,15 +100,34 @@ const resolveUpdateDate = (createdAt: Date | null | undefined): string | null =>
   return createdAt.toISOString();
 };
 
+const updateInfo = (os: string, updates: NonNullable<CollectAboutDeps["updates"]>) => {
+  if (os === "web")
+    return {
+      runtimeVersion: null,
+      updateKind: "web",
+      updateId: null,
+      updateCreatedAt: null,
+    } as const;
+  return {
+    runtimeVersion: updates.runtimeVersion ?? null,
+    updateKind:
+      updates.isEnabled === true ? (updates.isEmbeddedLaunch === false ? "ota" : "embedded") : null,
+    updateId: updates.updateId ?? null,
+    updateCreatedAt: resolveUpdateDate(updates.createdAt),
+  } as const;
+};
+
+const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /** Collects app, build, platform, and OTA update diagnostics for Settings -> About. */
 export const collectAppAboutInfo = (deps: CollectAboutDeps = {}): AppAboutInfo => {
   const os = deps.platformOs ?? Platform.OS;
   const version = deps.platformVersion ?? Platform.Version;
   const expoConfig = deps.expoConfig === undefined ? Constants.expoConfig : deps.expoConfig;
   const androidInfo = deps.androidAppInfo ?? readAndroidAppInfo({ platform: os });
-  const updates = deps.updates ?? Updates;
+  const origin = deps.origin ?? apiOrigin();
   const isDev = deps.isDev ?? Reflect.get(globalThis, "__DEV__") === true;
-  const updatesActive = updates.isEnabled === true;
+  const localWeb = os === "web" && loopback.has(new URL(origin).hostname);
 
   return {
     appName: expoConfig?.name ?? "Kvitbit",
@@ -116,12 +135,9 @@ export const collectAppAboutInfo = (deps: CollectAboutDeps = {}): AppAboutInfo =
     buildNumber: resolveBuildNumber(os, androidInfo, expoConfig),
     platform: formatPlatform(os, version, deps.isStandaloneWeb ?? detectStandaloneWeb),
     packageId: resolvePackageId(os, expoConfig),
-    runtimeVersion: updates.runtimeVersion ?? null,
-    updateKind: updatesActive ? (updates.isEmbeddedLaunch === false ? "ota" : "embedded") : null,
-    updateId: updates.updateId ?? null,
-    updateCreatedAt: resolveUpdateDate(updates.createdAt),
+    ...updateInfo(os, deps.updates ?? Updates),
     installer: androidInfo.installingPackageName,
-    apiOrigin: deps.origin ?? apiOrigin(),
-    environment: isDev ? "development" : "production",
+    apiOrigin: origin,
+    environment: isDev || localWeb ? "development" : "production",
   };
 };

@@ -16,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
 import * as EffectRecord from "effect/Record";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
@@ -31,19 +32,23 @@ import {
   AddressBooksRepoMemory,
   ContactsBackendRepo,
   ContactsBackendRepoMemory,
+  FakeRemoteBook,
+  FakeRemoteBookLayer,
   makeAddressBooks,
   RemoteAddressBook,
   RemoteRefused,
   RemoteUnavailable,
   SecretBox,
   SecretBoxError,
+  SecretBoxTest,
 } from "../../../src/modules/addressBooks";
 import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
 import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
 import { RecurringWakeupsMemory } from "../../../src/modules/recurring/wakeups";
 import { StoreUnavailable } from "../../../src/store/CoreStore";
-import { member, runTest, WORKSPACE_A } from "../../helpers";
+import { MemoryTables } from "../../../src/store/tables";
+import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 
 const owner = member("owner");
@@ -205,6 +210,56 @@ describe("AddressBooks manage", () => {
       Forbidden.make({ action: "contact.read" }),
       Forbidden.make({ action: "contact.read" }),
     ]);
+  });
+
+  test("malformed ids never reach storage and incomplete creates are invalid", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const repo = yield* AddressBooksRepo;
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provideService(AddressBooksRepo, {
+            ...repo,
+            get: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const missing = yield* Effect.flip(books.get(owner, "bad-id"));
+        const incomplete = yield* Effect.flip(
+          books.create(owner, { kind: "carddav", url: "https://dav.example.cz/" }),
+        );
+        return { missing, incomplete };
+      }),
+    );
+    const { missing, incomplete } = successOf(exit);
+    expect(missing).toEqual(NotFound.make({ entity: "Workspace", id: "bad-id" }));
+    expect(incomplete._tag).toBe("Invalid");
+  });
+
+  test("a failed backend insert leaves the workspace on its builtin default", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const tables = yield* MemoryTables;
+        const failing = Layer.succeed(MemoryTables, {
+          collection: (def) => ({
+            ...tables.collection(def),
+            insert: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        });
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provide(ContactsBackendRepoMemory.pipe(Layer.provide(failing), Layer.fresh)),
+        );
+        const change = yield* Effect.flip(
+          books.setBackend(owner, { backend: "byo", addressBookId: book.id }),
+        );
+        return { change, current: yield* books.getBackend(owner) };
+      }),
+    );
+    expect(exit.pipe(successOf)).toEqual({
+      change: Unavailable.make({ dependency: "database" }),
+      current: { backend: "builtin" },
+    });
   });
 
   test("stale writes, invalid changes and reads after deletion return typed failures", async () => {
@@ -411,6 +466,82 @@ describe("AddressBooks manage", () => {
 });
 
 describe("AddressBooks browse and adopt", () => {
+  test("a competing adoption supplies the winning anchor after the unique index rejects insert", async () => {
+    const ctx = setup();
+    ctx.remote.cards.set("u1", card("u1"));
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const winner = yield* AddressBooks.use((b) => b.adopt(owner, book.id, { uid: "u1" }));
+        const repo = yield* ContactsRepo;
+        // Hide the competing row until insert encounters its real remote UID constraint.
+        const attempted = yield* Ref.make(false);
+        const racing = yield* makeAddressBooks.pipe(
+          Effect.provideService(ContactsRepo, {
+            ...repo,
+            findByRemoteUid: (...args) =>
+              Effect.flatMap(Ref.get(attempted), (visible) =>
+                visible ? repo.findByRemoteUid(...args) : Effect.succeedNone,
+              ),
+            insert: (row) => Effect.andThen(Ref.set(attempted, true), repo.insert(row)),
+          }),
+        );
+        const result = yield* racing.adopt(owner, book.id, { uid: "u1" });
+        return {
+          winner,
+          result,
+          attempted: yield* Ref.get(attempted),
+          rows: yield* repo.search(WORKSPACE_A, { limit: 10 }),
+        };
+      }),
+    );
+    const { winner, result, attempted, rows } = successOf(exit);
+    expect(attempted).toBe(true);
+    expect(result).toEqual(winner);
+    expect(EffectArray.map(rows, (row) => row.id)).toEqual([winner.id]);
+  });
+
+  test("the shared book fixture supports filtered adoption, conditional refresh and removal", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const remote = yield* FakeRemoteBook;
+        const books = yield* makeAddressBooks;
+        const book = yield* createBook.pipe(Effect.provideService(AddressBooks, books));
+        yield* remote.put(card("u1", { org: "  ", fn: " Alice ", phone: "  ", note: " desk " }));
+        yield* remote.put(card("u2"));
+        const matches = yield* books.browse(owner, book.id, { text: "ALICE" });
+        const first = yield* books.adopt(owner, book.id, { uid: "u1" });
+        const unchanged = yield* books.refresh(owner, first.id);
+        yield* remote.remove("u1");
+        const removed = yield* books.refresh(owner, first.id);
+        return { matches, first, unchanged, removed };
+      }).pipe(Effect.provide(Layer.merge(FakeRemoteBookLayer, SecretBoxTest))),
+    );
+    const { matches, first, unchanged, removed } = successOf(exit);
+    expect(EffectArray.map(matches.items, (item) => item.uid)).toEqual(["u1"]);
+    expect(first).toMatchObject({ name: "Alice", phone: null, note: "desk" });
+    expect(unchanged.outcome).toBe("not_modified");
+    expect(removed.outcome).toBe("missing");
+  });
+
+  test("the shared secret box rejects envelopes moved between books or workspaces", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const box = yield* SecretBox;
+        const aad = { workspaceId: WORKSPACE_A, bookId: "team" };
+        const envelope = yield* box.seal(aad, Redacted.make("example"));
+        return [
+          yield* Effect.flip(box.open({ ...aad, bookId: "other" }, envelope)),
+          yield* Effect.flip(box.open({ ...aad, workspaceId: WORKSPACE_B }, envelope)),
+        ];
+      }).pipe(Effect.provide(SecretBoxTest)),
+    );
+    for (const error of result)
+      expect(error).toEqual(SecretBoxError.make({ reason: "auth_failed" }));
+  });
+
   test("browse creates no rows; adopt is idempotent per card and per request key", async () => {
     const ctx = setup();
     ctx.remote.cards.set("u1", card("u1"));
@@ -567,6 +698,22 @@ describe("AddressBooks.refresh", () => {
       }),
     );
     successOf(exit);
+  });
+
+  test("a different UID at the same href cannot replace an adopted contact", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const anchor = yield* adopted(ctx);
+        ctx.remote.cards.set("u1", card("other", { href: "/book/u1.vcf" }));
+        return yield* AddressBooks.use((books) => books.refresh(owner, anchor.id));
+      }),
+    );
+    const result = successOf(exit);
+    expect(result.outcome).toBe("missing");
+    expect(result.contact).toMatchObject({ name: "Org u1", remote: { uid: "u1" } });
+    expect(result.contact.remote?.missingAt).not.toBeNull();
   });
 
   test("304, 200 and 404 never bump the revision", async () => {

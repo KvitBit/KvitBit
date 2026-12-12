@@ -2,7 +2,7 @@ import type { EnSection } from "../../types";
 
 /** Screens 01-05: landing, legal, auth, /android, error pages, share link, MCP consent, invitation. */
 export const publicScreens = {
-  "public.landing.documentTitle": "Invoicing for Czech IT professionals",
+  "public.landing.documentTitle": "Czech invoicing and expense management",
   "public.landing.title": "Invoicing for Czech freelancers and small companies",
   "public.landing.subtitle":
     "Issue compliant invoices in seconds from your desktop, phone or AI assistant.",

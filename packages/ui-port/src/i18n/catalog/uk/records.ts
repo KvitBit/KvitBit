@@ -189,7 +189,7 @@ export const records = {
   "reports.tax.year": "Рік",
   "reports.tax.office": "Податкова інспекція",
   "reports.tax.officePlaceholder": "Виберіть податкову інспекцію",
-  "reports.tax.officeRequired": "Виберіть податкову інспекцію.",
+  "reports.tax.officeRequired": "Виберіть податкову інспекцію, щоб переглянути експорт.",
   "reports.tax.workplace": "Територіальний підрозділ (необов’язково)",
   "reports.tax.workplaceHint":
     "Чотиризначний код територіального підрозділу. Без нього звіт надійде до крайової інспекції.",

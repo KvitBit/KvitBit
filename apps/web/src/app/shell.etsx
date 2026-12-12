@@ -547,6 +547,7 @@ const PublicChrome = ({
           <a href={href({ _tag: "DeveloperDocs", page: "developers" })}>
             {text(ctx.locale, "developers")}
           </a>
+          <a href={href({ _tag: "DeveloperDocs", page: "api" })}>REST API</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
           {/* @effect/ui types omit target and rel; the spread passes them through. */}
           <a

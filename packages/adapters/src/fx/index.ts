@@ -1,7 +1,7 @@
 /**
  * `ExchangeRates` adapters (core-ports.md section 6).
  *
- * - `CnbDailyTxt`: the live CNB daily fixing over `HttpClient`.
+ * - `CnbDaily`: the live JSON API with `CnbDailyTxt` as fallback.
  * - `FixtureRates`: fixed fixings for tests and offline development.
  * - `SqlCache`, `MemoryCache`: read-through caches that wrap another `ExchangeRates`.
  *
@@ -9,9 +9,10 @@
  *
  *   MemoryCache.layer.pipe(
  *     Layer.provide(SqlCache.layer),
- *     Layer.provide(CnbDailyTxt.layerFetch()),
+ *     Layer.provide(CnbDaily.layerFetch),
  *   ) // still needs SqlClient
  */
+export * as CnbDaily from "./CnbDaily";
 export * as CnbDailyTxt from "./CnbDailyTxt";
 export * as FixtureRates from "./FixtureRates";
 export * as MemoryCache from "./MemoryCache";

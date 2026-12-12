@@ -123,7 +123,10 @@ const fillForeignContact = async (page: Page, contact: ForeignContact) => {
   await page.locator("#contact-postal").fill(contact.postalCode);
   await page.locator("#contact-country").fill(contact.country);
   await page.locator("#contact-email-0").fill(contact.email);
-  await selectUiOption(page.locator("#contact-def-currency"), "EUR");
+  const currency = page.locator("#contact-def-currency");
+  await expect(currency).toBeHidden();
+  await page.getByTestId("contact-advanced-overrides").locator("summary").click();
+  await selectUiOption(currency, "EUR");
 };
 
 interface PriceItemInput {
@@ -298,6 +301,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await page.getByRole("link", { name: "Edit", exact: true }).click();
         await expect(page.locator("#contact-name")).toHaveValue(acme.name);
         await expect(page.locator("#contact-country")).toHaveValue(acme.country);
+        await page.getByTestId("contact-advanced-overrides").locator("summary").click();
         await expect(page.locator("#contact-def-currency ui-select-trigger button")).toContainText(
           "EUR",
         );

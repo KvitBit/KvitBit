@@ -1,10 +1,10 @@
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 01 — Public Marketing Landing (Persuade).
- * K4 lockup, T4 subtle pattern hero, 6 bilingual feature cards, miniature invoice preview,
+ * K4 lockup, T4 subtle pattern hero, localized feature cards, miniature invoice preview,
  * and CTAs to sign-up, sign-in, Android download, and `/app/` PWA.
  */
-import { ConfigView } from "@kvitbit/api-contract";
+import { ConfigView, DEVELOPER_DOCS } from "@kvitbit/api-contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -25,7 +25,7 @@ import { Lockup } from "../../ui/brand.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon, type IconName } from "../../ui/icons.etsx";
 import { Badge, Banner, Card, LinkButton, Separator } from "../../ui/kit.etsx";
-import { buttonVariants, cn, ui } from "../../ui/styles";
+import { cn, ui } from "../../ui/styles";
 import { callApi, GITHUB_ORG_URL } from "./_shared.etsx";
 
 export const Route = RouteCases.Landing;
@@ -47,6 +47,11 @@ export type Message = typeof Message.Type;
 
 const local = copy({
   cs: {
+    workflow: "Od první faktury k úhradě",
+    draft:
+      "Fakturujete práci za poslední měsíc? Vyberte odběratele z kontaktů nebo ho vyhledejte podle IČO. Do konceptu zadejte počet hodin a hodinovou sazbu. Často používané služby si uložte do ceníku, abyste příště nemuseli opisovat názvy ani ceny.",
+    send: "Před vystavením zkontrolujte částku, měnu, účet a datum splatnosti. Zvolte jazyk dokladu pro odběratele. Fakturu pak můžete poslat e-mailem nebo sdílet odkaz. Zákazník si přes něj bez přihlášení stáhne PDF a načte platební údaje pomocí QR kódu v bankovní aplikaci.",
+    paid: "Jakmile peníze dorazí na účet, zapište k faktuře datum a částku platby. Pokud zákazník platí po částech, evidujte každou úhradu zvlášť. U faktury uvidíte, kolik ještě zbývá doplatit. Pro pravidelnou měsíční fakturaci si můžete připravit šablonu nebo nastavit opakování.",
     androidCta: "Aplikace pro Android",
     pwaCta: "Otevřít mobilní web (/app/)",
     featuresHeading: "Vše, co potřebujete pro bezchybnou fakturaci",
@@ -61,6 +66,11 @@ const local = copy({
     githubCta: "Kvitbit na GitHubu",
   },
   en: {
+    workflow: "From your first invoice to payment",
+    draft:
+      "Billing a client for last month’s work? Pick the client from your contacts or look up the company by its Czech registration number (IČO). Enter your hours and hourly rate in a draft. Save services you use often to your price list so you can reuse their names and prices next time.",
+    send: "Check the total, currency, bank account and due date before you issue the invoice. Choose the language your client reads. Send the invoice by email or share a link. Your client can open it without signing in, download a PDF and scan the QR code in a banking app to fill in the payment details.",
+    paid: "When the money reaches your account, record the date and amount on the invoice. If your client pays in instalments, record each payment separately to see how much is still due. For work you bill every month, you can save a template or set up a recurring invoice.",
     androidCta: "Android app",
     pwaCta: "Open mobile web (/app/)",
     featuresHeading: "Everything you need for compliant invoicing",
@@ -75,6 +85,11 @@ const local = copy({
     githubCta: "Kvitbit on GitHub",
   },
   pl: {
+    workflow: "Od pierwszej faktury do zapłaty",
+    draft:
+      "Rozliczasz pracę za ostatni miesiąc? Wybierz klienta z kontaktów lub wyszukaj firmę po czeskim numerze identyfikacyjnym (IČO). W wersji roboczej wpisz liczbę godzin i stawkę godzinową. Często wykonywane usługi zapisz w cenniku, aby ponownie wykorzystać ich nazwy i ceny.",
+    send: "Przed wystawieniem faktury sprawdź kwotę, walutę, konto bankowe i termin płatności. Wybierz język dokumentu dla klienta. Wyślij fakturę e-mailem lub udostępnij link. Klient może bez logowania pobrać plik PDF i zeskanować kod QR w aplikacji bankowej, aby wypełnić dane przelewu.",
+    paid: "Gdy pieniądze wpłyną na konto, zapisz datę i kwotę wpłaty na fakturze. Jeśli klient płaci w ratach, rejestruj każdą wpłatę oddzielnie. Przy fakturze zobaczysz, ile pozostało do zapłaty. Do comiesięcznych rozliczeń możesz przygotować szablon lub ustawić faktury cykliczne.",
     androidCta: "Aplikacja na Androida",
     pwaCta: "Otwórz wersję mobilną (/app/)",
     featuresHeading: "Wszystko, czego potrzebujesz do bezbłędnego fakturowania",
@@ -89,6 +104,11 @@ const local = copy({
     githubCta: "Kvitbit na GitHubie",
   },
   sk: {
+    workflow: "Od prvej faktúry po úhradu",
+    draft:
+      "Fakturujete prácu za posledný mesiac? Vyberte odberateľa z kontaktov alebo ho vyhľadajte podľa IČO. Do konceptu zadajte počet hodín a hodinovú sadzbu. Často poskytované služby si uložte do cenníka, aby ste nabudúce nemuseli prepisovať názvy ani ceny.",
+    send: "Pred vystavením skontrolujte sumu, menu, bankový účet a dátum splatnosti. Vyberte jazyk dokladu pre odberateľa. Faktúru potom môžete poslať e-mailom alebo zdieľať odkaz. Zákazník si cez odkaz bez prihlásenia stiahne PDF a načíta platobné údaje pomocou QR kódu v bankovej aplikácii.",
+    paid: "Keď peniaze prídu na účet, zapíšte k faktúre dátum a sumu platby. Ak zákazník platí po častiach, evidujte každú úhradu zvlášť. Pri faktúre uvidíte, koľko ešte zostáva doplatiť. Na pravidelnú mesačnú fakturáciu si môžete pripraviť šablónu alebo nastaviť opakovanie.",
     androidCta: "Aplikácia pre Android",
     pwaCta: "Otvoriť mobilný web (/app/)",
     featuresHeading: "Všetko, čo potrebujete na bezchybnú fakturáciu",
@@ -103,6 +123,11 @@ const local = copy({
     githubCta: "Kvitbit na GitHube",
   },
   uk: {
+    workflow: "Від першого рахунку до оплати",
+    draft:
+      "Виставляєте рахунок за роботу минулого місяця? Виберіть клієнта з контактів або знайдіть компанію за чеським ідентифікаційним номером (IČO). У чернетці вкажіть кількість годин і погодинну ставку. Збережіть типові послуги в прайс-листі, щоб наступного разу не вводити назви й ціни знову.",
+    send: "Перед виставленням рахунку перевірте суму, валюту, банківські реквізити й термін оплати. Виберіть мову документа для клієнта. Надішліть рахунок електронною поштою або поділіться посиланням. За ним клієнт без входу в систему зможе завантажити PDF і відсканувати QR-код у банківському застосунку, щоб заповнити реквізити платежу.",
+    paid: "Коли гроші надійдуть на рахунок, запишіть дату й суму платежу в рахунку-фактурі. Якщо клієнт платить частинами, записуйте кожен платіж окремо. Так ви бачитимете, скільки ще залишилося сплатити. Для щомісячних рахунків можна підготувати шаблон або налаштувати повторення.",
     androidCta: "Застосунок для Android",
     pwaCta: "Відкрити мобільну версію (/app/)",
     featuresHeading: "Усе необхідне для бездоганного виставлення рахунків",
@@ -117,6 +142,11 @@ const local = copy({
     githubCta: "Kvitbit на GitHub",
   },
   vi: {
+    workflow: "Từ hóa đơn đầu tiên đến khi nhận tiền",
+    draft:
+      "Bạn cần lập hóa đơn cho công việc tháng trước? Chọn khách hàng trong danh bạ hoặc tìm công ty theo mã số doanh nghiệp Séc (IČO). Nhập số giờ làm việc và đơn giá mỗi giờ vào bản nháp. Lưu các dịch vụ thường dùng vào bảng giá để lần sau không phải nhập lại tên và giá.",
+    send: "Trước khi phát hành, hãy kiểm tra tổng tiền, loại tiền, tài khoản ngân hàng và hạn thanh toán. Chọn ngôn ngữ hóa đơn cho khách hàng. Gửi hóa đơn qua email hoặc chia sẻ đường dẫn. Khách hàng có thể mở đường dẫn mà không cần đăng nhập, tải bản PDF và quét mã QR trong ứng dụng ngân hàng để điền thông tin chuyển khoản.",
+    paid: "Khi tiền về tài khoản, hãy ghi ngày và số tiền đã nhận vào hóa đơn. Nếu khách hàng trả thành nhiều đợt, hãy ghi riêng từng khoản để biết số tiền còn phải thu. Với công việc tính phí hằng tháng, bạn có thể lưu mẫu hoặc thiết lập hóa đơn định kỳ.",
     androidCta: "Ứng dụng Android",
     pwaCta: "Mở bản web di động (/app/)",
     featuresHeading: "Mọi thứ bạn cần để lập hóa đơn đúng quy định",
@@ -303,31 +333,35 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
         </div>
       </section>
       <section class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 @[761px]:px-7">
-        <div class="flex flex-wrap items-center justify-between gap-4 rounded-panel border border-outline-variant bg-surface-container-low px-6 py-5">
-          <div class="flex flex-col gap-1">
-            <strong>{t.t("app.name")}</strong>
-            <p class={ui.muted}>{t.t("public.landing.selfHosted")}</p>
-          </div>
+        <h2>{local(ctx.locale, "workflow")}</h2>
+        <ol class="grid list-decimal gap-6 pl-5 leading-relaxed marker:font-bold @[900px]:grid-cols-3 @[900px]:gap-10">
+          <li>{local(ctx.locale, "draft")}</li>
+          <li>{local(ctx.locale, "send")}</li>
+          <li>{local(ctx.locale, "paid")}</li>
+        </ol>
+        <div class="flex flex-col gap-3 rounded-panel border border-outline-variant bg-surface-container-low px-6 py-5 [&_a]:underline">
           <div class={ui.row}>
-            <LinkButton
-              label={local(ctx.locale, "selfHostAction")}
-              href={href({ _tag: "AndroidDownload" })}
-              variant="secondary"
-            />
-            <a class={buttonVariants({ variant: "ghost" })} href="/app/">
-              {local(ctx.locale, "pwaCta")}
-            </a>
-            <LinkButton
-              label={local(ctx.locale, "developersCta")}
-              href={href({ _tag: "DeveloperDocs", page: "developers" })}
-              variant="ghost"
-            />
-            <LinkButton
-              label={local(ctx.locale, "githubCta")}
-              href={GITHUB_ORG_URL}
-              variant="ghost"
-            />
+            <a href={href({ _tag: "AndroidDownload" })}>{local(ctx.locale, "selfHostAction")}</a>
+            <a href="/app/">{local(ctx.locale, "pwaCta")}</a>
           </div>
+          <p>
+            {t.t("public.landing.selfHosted")}{" "}
+            <a href={GITHUB_ORG_URL}>{local(ctx.locale, "githubCta")}</a>
+          </p>
+          <nav class={ui.row} aria-label={local(ctx.locale, "developersCta")}>
+            <a href={href({ _tag: "DeveloperDocs", page: "developers" })}>
+              {local(ctx.locale, "developersCta")}
+            </a>
+            {Arr.map(
+              DEVELOPER_DOCS,
+              (page) =>
+                page.id !== "developers" && (
+                  <a lang="en" href={page.path}>
+                    {page.navTitle}
+                  </a>
+                ),
+            )}
+          </nav>
         </div>
       </section>
     </div>
