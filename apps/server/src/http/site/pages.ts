@@ -7,8 +7,10 @@ import {
   MCP_PATH,
   NO_HOSTED_SANDBOX_TEXT,
   ONBOARDING_STEPS,
+  REGISTRATION_CHECK,
   REST_API_POLICY_PATH,
   REST_API_POLICY_TITLE,
+  SANDBOX_CHECK,
   SOURCE_REPOSITORY_URL,
   type WebMcpVisibility,
   webMcpTools,
@@ -231,7 +233,11 @@ ${Arr.join(
   "\n",
 )}
 
+${inlineMarkdown(origin)(REGISTRATION_CHECK)}
+
 ${NO_HOSTED_SANDBOX_TEXT} To test an agent safely, run a [local Docker sandbox](${origin}/developers.md#local-sandbox) with \`docker compose\` from the [source repository](${SOURCE_REPOSITORY_URL}).
+
+${inlineMarkdown(origin)(SANDBOX_CHECK)}
 
 ## Developer documentation
 
