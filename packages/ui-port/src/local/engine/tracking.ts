@@ -11,6 +11,8 @@ export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foregro
     foreground: yield* Ref.make(foreground),
     pendingCleanup: yield* Ref.make<ReadonlySet<string>>(new Set()),
     activationEpoch: yield* Ref.make(0),
+    // A local generation still advances when storage cannot persist the shared epoch.
+    sessionGeneration: yield* Ref.make(0),
     revision: yield* Ref.make(0),
     revoked: yield* Ref.make<ReadonlySet<string>>(new Set()),
     health: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
@@ -88,6 +90,7 @@ const restart = Effect.fn("LocalEngine.restart")(function* (engine: Engine) {
 });
 
 const resume = Effect.fn("LocalEngine.resumePush")(function* (engine: Engine) {
+  yield* Ref.update(engine.push.sessionGeneration, (n) => n + 1);
   yield* Ref.set(engine.push.revoked, new Set());
   yield* restart(engine);
 });

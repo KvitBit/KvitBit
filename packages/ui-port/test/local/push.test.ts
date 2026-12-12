@@ -8,7 +8,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-
+import { UiError } from "../../src/api/errors";
 import {
   databaseName,
   LocalEngine,
@@ -601,3 +601,67 @@ test("an unreadable marker after a commit does not erase the checkpoint", () =>
       expect(after).toEqual(before);
     }),
   ));
+
+for (const replacement of ["same user", "peer account"] as const) {
+  for (const method of ["list", "get"] as const) {
+    test(`late network-only ${method} denial cannot invalidate a replacement session (${replacement})`, () =>
+      run(
+        Effect.gen(function* () {
+          const { tab, origin, server, clock } = yield* setup();
+          const started = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const peer = replacement === "peer account";
+          const fail = Effect.fn("test.lateDenial")(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return yield* peer ? UiError.signedOut : NotFound.make({ entity: "Workspace", id: WS });
+          });
+          const store = LocalEngine.makeStore({
+            ...tab.engine,
+            keyValue: { ...tab.engine.keyValue, localPresence: () => Effect.succeedNone },
+            remote: { ...tab.engine.remote, get: fail, list: fail },
+          });
+          const request = { collection: "contacts", workspaceId: WS } as const;
+          const pending = yield* Effect.forkChild(
+            method === "list"
+              ? store.list({ ...request, query: {} }).pipe(Effect.asVoid, Effect.exit)
+              : store.get({ ...request, id: "c-1" }).pipe(Effect.asVoid, Effect.exit),
+          );
+          yield* Deferred.await(started);
+          const current = peer ? yield* Fake.openTab(origin, server, clock) : tab;
+          const userId = peer ? "user-2" : USER;
+          if (peer) {
+            const notice = yield* Effect.forkChild(
+              Stream.runHead(tab.engine.coordination.notices),
+              { startImmediately: true },
+            );
+            yield* current.session.activate(userId);
+            const activation = yield* Fiber.join(notice);
+            yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(activation));
+          } else {
+            yield* tab.session.signOut("discardUnsynced");
+            yield* tab.session.activate(USER);
+          }
+          Fake.serverPut(server, "c-2", "Replacement");
+          yield* current.session.sync(WS);
+          yield* Ref.set(origin.online, false);
+          yield* current.store.write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "New edit" },
+          });
+          const storage = yield* current.engine.persistence.open({ ...scope, userId });
+          const before = yield* storage.readCheckpoint;
+          expect(Option.isSome(before)).toBe(true);
+          yield* Deferred.succeed(release, undefined);
+          const result = yield* Fiber.join(pending);
+          expect(result._tag).toBe("Failure");
+          const after = yield* storage.readCheckpoint;
+          const stamp = yield* storage.readLostAt;
+          const rows = yield* storage.readOutbox;
+          expect(after).toEqual(before);
+          expect(stamp).toEqual(Option.none());
+          expect(rows[0]?.state._tag).toBe("Queued");
+        }),
+      ));
+  }
+}
