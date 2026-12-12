@@ -2130,7 +2130,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalOutbox.tla",
       "config": "formal/local-outbox/LocalOutbox.cfg",
       "wideConfig": "formal/local-outbox/LocalOutbox_wide.cfg",
@@ -2255,11 +2255,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2351,7 +2351,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "replay": ["formal/local-outbox/localOutbox.replay.test.ts"],
       "timeoutSeconds": 600,
       "coveredFiles": [
@@ -2361,11 +2361,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2385,7 +2385,7 @@
         },
         {
           "path": "formal/local-outbox/localOutbox.replay.test.ts",
-          "sha256": "ba8912e558c9fd7f7a4993ed9b99610225984d2523aeb50ff5d6b04d2f14dcdd"
+          "sha256": "3e5c122a974185981129fa7e3ad32784fbf1ec4cd4d4b5fe26a149983e867999"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "90af2b10d",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2568,11 +2568,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "ff67293617ad9e4ac6636d218d4bab496dfaef492beaa8019c770bc59635120d"
+          "sha256": "62369ca0f66acf5b0bbfaf079aedfe6f7cb328e1a842c29970cd08176a9bafa0"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -2584,7 +2584,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
@@ -2665,7 +2665,7 @@
         "Writes.write (enqueueIntent)",
         "LocalEngine.onNotice"
       ],
-      "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). 853,522 distinct states, depth 25. Wide: 2 writes by other devices and 1 queued update",
+      "bounds": "Tabs {a, b} under symmetry; one record x at revision 1; 1 write by another device; 1 queued update; 1 feed compaction; the session ends once (lost cookie or sign-out). 810,695 distinct states, depth 25. Wide: 2 writes by other devices and 1 queued update",
       "assumptions": [
         "One user and one Workspace database shared by two tabs; one record and one collection (Contacts) stand for every collection",
         "Each read reply is served from the server state at an event the model picks when it lands, which yields the same behaviours as a separate serve step",
@@ -2686,7 +2686,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "90af2b10d",
+      "syncCommit": "15f692b78",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
@@ -2708,11 +2708,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "ff67293617ad9e4ac6636d218d4bab496dfaef492beaa8019c770bc59635120d"
+          "sha256": "62369ca0f66acf5b0bbfaf079aedfe6f7cb328e1a842c29970cd08176a9bafa0"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/revoke.ts",
@@ -2724,7 +2724,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/layer.ts",
@@ -2744,7 +2744,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "1aa977415e383f1263bdfce59b54625deeae54a83d898bea3843cb7e8079edcd"
+          "sha256": "5ca9889f7092b40cf926b1103c76ef8e6b0b3a81dbe6d7db1742326d43232781"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
@@ -2780,7 +2780,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_wide.cfg",
@@ -2981,11 +2981,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -2997,7 +2997,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "7a7d1801347d68cab5db2cfd42417665fccaa2d6a846bf6bb142e229b01e758c"
+          "sha256": "5ba8f2091284d3ac030efd1597231b789969fe72fdedbee6eb4837c7fadbb823"
         },
         {
           "path": "formal/local-outbox/LocalSession.cfg",
@@ -3086,7 +3086,7 @@
         "Intents.guard (Unauthorized without a user or while paused)",
         "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
-      "bounds": "Tabs {a, b} and users {u, v} under symmetry; 2 queued writes on day 0; day 0 (no retention ends before day 3; the retention and resume configs cover later days); 2 sign-ins (adopt and cleanup as two steps), 1 session the server ends, 2 sign-outs, no clock set-back. 47,858 distinct states, depth 18. Wide: 3 sign-ins, days 0..1, 1 sign-out; fails LiveSessionUnstamped at depth 13 on an open product counterexample; a one-off local run without that invariant (not a CI check) passed every other invariant with 4,671,207 distinct states, depth 24, about 24 min on one worker. notice-without-permit needs 3 sign-ins and runs in local-signins.model",
+      "bounds": "Tabs {a, b} and users {u, v} under symmetry; 2 queued writes on day 0; day 0 (no retention ends before day 3; the retention and resume configs cover later days); 2 sign-ins (adopt and cleanup as two steps), 1 session the server ends, 2 sign-outs, no clock set-back. 46,680 distinct states, depth 18. Wide: 3 sign-ins, days 0..1, 1 sign-out; fails LiveSessionUnstamped at depth 13 on an open product counterexample; a one-off local run without that invariant (not a CI check) passed every other invariant with 4,671,207 distinct states, depth 24, about 24 min on one worker. notice-without-permit needs 3 sign-ins and runs in local-signins.model",
       "assumptions": [
         "Two tabs of one origin; one Workspace database per user; writes create contacts, so each intent is its own aggregate and a drain sends every queued intent",
         "Each engine entry point is one atomic step, apart from activate: adopt, then the cleanup with the drain it forks. The session-notice handler holds the activation permit, so no notice lands on the activating tab in between; write and guard only wait for an activation in flight and run after releasing the permit, and each is one step disabled during an activation, so an activation starting inside one is not modelled. Every sweep drop and clamp holds the admission lock (sweep_without_lock splits them)",
@@ -3108,7 +3108,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_retention.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_retention_wide.cfg",
@@ -3189,11 +3189,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3205,7 +3205,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "7a7d1801347d68cab5db2cfd42417665fccaa2d6a846bf6bb142e229b01e758c"
+          "sha256": "5ba8f2091284d3ac030efd1597231b789969fe72fdedbee6eb4837c7fadbb823"
         },
         {
           "path": "formal/local-outbox/LocalSession_retention.cfg",
@@ -3246,7 +3246,7 @@
         "Intents.guard (Unauthorized without a user or while paused)",
         "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
-      "bounds": "Tabs {a, b} under symmetry and one user; 2 queued writes on days 0..1; days 0..8; 1 sign-in, 1 session end, 1 sign-out, 1 clock set-back. 116,465 distinct states, depth 22. Wide: writes on days 0..8, 1,026,406 distinct states, depth 22, about 4.5 min",
+      "bounds": "Tabs {a, b} under symmetry and one user; 2 queued writes on days 0..1; days 0..8; 1 sign-in, 1 session end, 1 sign-out, 1 clock set-back. 120,396 distinct states, depth 22. Wide: writes on days 0..8, 1,026,406 distinct states, depth 22, about 4.5 min",
       "assumptions": [
         "Two tabs of one origin; one Workspace database per user; writes create contacts, so each intent is its own aggregate and a drain sends every queued intent",
         "Each engine entry point is one atomic step, apart from activate: adopt, then the cleanup with the drain it forks. The session-notice handler holds the activation permit, so no notice lands on the activating tab in between; write and guard only wait for an activation in flight and run after releasing the permit, and each is one step disabled during an activation, so an activation starting inside one is not modelled. Every sweep drop and clamp holds the admission lock (sweep_without_lock splits them)",
@@ -3268,7 +3268,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_resume.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_resume_wide.cfg",
@@ -3319,11 +3319,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3335,7 +3335,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "7a7d1801347d68cab5db2cfd42417665fccaa2d6a846bf6bb142e229b01e758c"
+          "sha256": "5ba8f2091284d3ac030efd1597231b789969fe72fdedbee6eb4837c7fadbb823"
         },
         {
           "path": "formal/local-outbox/LocalSession_resume.cfg",
@@ -3364,7 +3364,7 @@
         "Intents.guard (Unauthorized without a user or while paused)",
         "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
-      "bounds": "Tabs {a, b} under symmetry and one user; 1 queued write on days 0..1; days 0..8; 2 sign-ins, 1 session end, no sign-out, no clock set-back, so activate's sweep and resume run after a retention ended. 72,869 distinct states, depth 23. Wide: 1 clock set-back, 957,337 distinct states, depth 24, about 4.5 min",
+      "bounds": "Tabs {a, b} under symmetry and one user; 1 queued write on days 0..1; days 0..8; 2 sign-ins, 1 session end, no sign-out, no clock set-back, so activate's sweep and resume run after a retention ended. 67,137 distinct states, depth 23. Wide: 1 clock set-back, 957,337 distinct states, depth 24, about 4.5 min",
       "assumptions": [
         "Two tabs of one origin; one Workspace database per user; writes create contacts, so each intent is its own aggregate and a drain sends every queued intent",
         "Each engine entry point is one atomic step, apart from activate: adopt, then the cleanup with the drain it forks. The session-notice handler holds the activation permit, so no notice lands on the activating tab in between; write and guard only wait for an activation in flight and run after releasing the permit, and each is one step disabled during an activation, so an activation starting inside one is not modelled. Every sweep drop and clamp holds the admission lock (sweep_without_lock splits them)",
@@ -3386,7 +3386,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession_signins.cfg",
       "mutants": [
@@ -3425,11 +3425,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3441,7 +3441,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "7a7d1801347d68cab5db2cfd42417665fccaa2d6a846bf6bb142e229b01e758c"
+          "sha256": "5ba8f2091284d3ac030efd1597231b789969fe72fdedbee6eb4837c7fadbb823"
         },
         {
           "path": "formal/local-outbox/LocalSession_signins.cfg",
@@ -3462,7 +3462,7 @@
         "Intents.guard (Unauthorized without a user or while paused)",
         "LocalEngine (onNotice, tick, the activation permit held by activate and the session-notice handler and awaited by write and guard)"
       ],
-      "bounds": "Tabs {a, b} and users {u, v} under symmetry; 1 queued write on day 0; day 0; 3 sign-ins, no session end, 1 sign-out, no clock set-back. Every LocalSession invariant but LiveSessionUnstamped, which fails there at depth 13 on an open product counterexample. 23,908 distinct states, depth 18",
+      "bounds": "Tabs {a, b} and users {u, v} under symmetry; 1 queued write on day 0; day 0; 3 sign-ins, no session end, 1 sign-out, no clock set-back. Every LocalSession invariant but LiveSessionUnstamped, which fails there at depth 13 on an open product counterexample. 23,501 distinct states, depth 18",
       "assumptions": [
         "Two tabs of one origin; one Workspace database per user; writes create contacts, so each intent is its own aggregate and a drain sends every queued intent",
         "Each engine entry point is one atomic step, apart from activate: adopt, then the cleanup with the drain it forks. The session-notice handler holds the activation permit, so no notice lands on the activating tab in between; write and guard only wait for an activation in flight and run after releasing the permit, and each is one step disabled during an activation, so an activation starting inside one is not modelled. Every sweep drop and clamp holds the admission lock (sweep_without_lock splits them)",
@@ -3484,7 +3484,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "3f0d2c6e7",
+      "syncCommit": "15f692b78",
       "replay": ["formal/local-outbox/localSession.replay.test.ts"],
       "timeoutSeconds": 900,
       "coveredFiles": [
@@ -3510,11 +3510,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
-          "sha256": "c8422e86e3e52df8cc91f2317e2aaeee910b952fbe3271a8e2fe825ed650f287"
+          "sha256": "3cba8e81309582b09336c1d450417f3386b3bcdebd22ae28f5ea4b90264dd965"
         },
         {
           "path": "packages/ui-port/src/local/engine/writes.ts",
-          "sha256": "aaf729090173d254818fe76aa59d3438de62bb3ec74d4b1cf15edb47d6e66c0d"
+          "sha256": "62a24cda3daed50f5a7fe5c28f969c9c6059850c09b3be6b545a97d93ac6c724"
         },
         {
           "path": "packages/ui-port/src/local/engine/intents.ts",
@@ -3526,7 +3526,7 @@
         },
         {
           "path": "formal/local-outbox/LocalSession.tla",
-          "sha256": "7a7d1801347d68cab5db2cfd42417665fccaa2d6a846bf6bb142e229b01e758c"
+          "sha256": "5ba8f2091284d3ac030efd1597231b789969fe72fdedbee6eb4837c7fadbb823"
         },
         {
           "path": "formal/local-outbox/LocalSession_witness.cfg",
@@ -3538,7 +3538,7 @@
         },
         {
           "path": "formal/local-outbox/localSession.replay.test.ts",
-          "sha256": "7a73ccc6964a02cc8d057e05647bf35be991b59deb29db5aba046551ea22544a"
+          "sha256": "ba729524ce80043428c5fbfcddc2192fd48e9b4629be78e3d0f96bf011c632f7"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",

@@ -900,3 +900,51 @@ for (const kind of ["create", "conflict"] as const) {
     );
   });
 }
+
+for (const path of ["recovery401", "recovery404", "direct404"] as const) {
+  test(`${path}: a write-side denial clears the warm workspace`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup({ locksAvailable: path !== "direct404" });
+        yield* quiesce;
+        Fake.serverPut(server, X, "private");
+        yield* tab.session.sync(WS);
+        const request = { collection: "contacts", workspaceId: WS, id: X } as const;
+        const warm = yield* tab.store.get(request);
+        expect(warm.source).toBe("cache");
+        Fake.serverPut(server, X, "newer");
+        const denied = NotFound.make({ entity: "Workspace", id: WS });
+        const remote = tab.engine.remote;
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            send:
+              path === "direct404"
+                ? () =>
+                    Effect.succeed({
+                      reply: { _tag: "Http", status: 404, lostWorkspace: true, code: null },
+                      error: denied,
+                    })
+                : remote.send,
+            get: () => Effect.fail(path === "recovery401" ? unauthorized : denied),
+          },
+        });
+        yield* store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: X,
+          expectedRevision: 1,
+          payload: { name: "mine" },
+        });
+        server.up = false;
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        const checkpoint = yield* storage.readCheckpoint;
+        const record = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(tab.store.get(request));
+        expect(Option.isNone(checkpoint)).toBe(true);
+        expect(Option.isNone(record)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
+}

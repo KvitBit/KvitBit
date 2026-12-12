@@ -182,8 +182,8 @@ Session notices carry an epoch from `nextEpoch`, a `localStorage` counter every 
 | `Hear(t)` | `onSessionNotice` for the oldest notice, after any activation in flight. A notice older than `sessionAt` is ignored (`stale`). Otherwise `sessionAt` takes its epoch, and: `session` (`Session.pause`) pauses, wipes every cache and stamps the tab's user's databases. `signedOut` (`onSignedOut`) pauses, forgets the user, wipes and stamps that user's databases. `activated` for this tab's user takes the shared-device flag, then wipes the user's caches (`wipeUserCaches`, shared) or resumes its databases (`resumeUser`, stored), unpauses, and drains unless shared. `activated` for another user pauses, forgets the user and stamps its databases. |
 | `Write(t)` | `Writes.write`, after any activation in flight. No user: `Unauthorized`. A shared-device session (no stored user) sends direct, refused while paused; a 401 runs `sessionLost`. Otherwise `enqueueIntent` under the admission lock, creating the database if missing; a paused tab stamps it in the same admission (`lostAt ?? now`). |
 | `OnlineWrite(t)` | `guard` on a non-read call: `Unauthorized` without a user or while paused; otherwise sent. |
-| `Read(t)` | A page read: cached through `workspaceScope` only with a stored user, not paused and the server answering (the cookie is the user's). |
-| `DrainSend(t)` | `drainAll` on a later pass. `mayDrain` before the first transaction. 2xx drains and caches, 401 marks the oldest NeedsSignIn and runs `sessionLost`, 403 (another user's cookie) blocks. |
+| `Read(t)` | Bootstrap and read a page through `workspaceScope`. The real engine checks for an active stored session. The fake feed answers only when the cookie matches. |
+| `DrainSend(t)` | `drainAll` on a later pass. `mayDrain` before the first transaction. 2xx drains and updates an already bootstrapped cache, 401 marks the oldest NeedsSignIn and runs `sessionLost`, 403 (another user's cookie) blocks. |
 | `TabTick(t)` | `tick` of a paused or user-less tab: `sweepExpired`. |
 | `Tick` / `ClockBack(d)` | A day passes; the device clock is set back. |
 
@@ -291,7 +291,7 @@ After every step the harness compares:
 
 ### LocalCache
 
-**Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. Result: 853,522 distinct states, depth 25, complete search.
+**Base (`LocalCache.cfg`).** Tabs `{a, b}` under symmetry; 1 write by another device; 1 queued update; 1 feed compaction; one session end. Result: 810,695 distinct states, depth 25, complete search.
 
 **Wide (`LocalCache_wide.cfg`, nightly).** 2 writes by other devices and 1 queued update. Before the list revision and 401 changes the wide run found 5,224,901 distinct states, depth 28, complete search, about 7 min (timeout 1200 s). Before the `signedOut` notice, with 2 queued updates as well it reached 39,650,383 states in about 51 min, past the nightly job's 60-minute cap; with 1 write and 2 updates, 7,800,101 states in about 14 min.
 
@@ -299,13 +299,13 @@ After every step the harness compares:
 
 ### LocalSession
 
-**Sessions (`LocalSession.cfg`, `local-session.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 2 queued writes on day 0; day 0; 2 sign-ins; 1 session the server ends; 2 sign-outs; no clock set-back. No retention can end before day 3, so later days add nothing the retention and resume configs do not check. Every invariant passes: 47,858 distinct states, depth 18, about 15 s.
+**Sessions (`LocalSession.cfg`, `local-session.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 2 queued writes on day 0; day 0; 2 sign-ins; 1 session the server ends; 2 sign-outs; no clock set-back. No retention can end before day 3, so later days add nothing the retention and resume configs do not check. Every invariant passes: 46,680 distinct states, depth 18.
 
-**Retention (`LocalSession_retention.cfg`, `local-retention.model`).** Tabs `{a, b}` under symmetry and one user; 2 queued writes on days 0..1; days 0..8, past the 7-day newest-intent leg; 1 sign-in; 1 session end; 1 sign-out; 1 clock set-back to any earlier day. It declares every invariant except `SignInRetiresOthers`, `UserMatchesCookie` and `NoCrossUserWrite`, which need a second user. Every declared invariant passes: 116,465 distinct states, depth 22, about 31 s.
+**Retention (`LocalSession_retention.cfg`, `local-retention.model`).** Tabs `{a, b}` under symmetry and one user; 2 queued writes on days 0..1; days 0..8, past the 7-day newest-intent leg; 1 sign-in; 1 session end; 1 sign-out; 1 clock set-back to any earlier day. It declares every invariant except `SignInRetiresOthers`, `UserMatchesCookie` and `NoCrossUserWrite`, which need a second user. Every declared invariant passes: 120,396 distinct states, depth 22.
 
-**Resume (`LocalSession_resume.cfg`, `local-resume.model`).** The retention invariants with one user; 1 queued write on days 0..1; days 0..8; 2 sign-ins, so `activate`'s sweep drops an outbox past its retention and `resume` runs after a loss; 1 session end; no sign-out or clock set-back. Every declared invariant passes: 72,869 distinct states, depth 23, about 20 s.
+**Resume (`LocalSession_resume.cfg`, `local-resume.model`).** The retention invariants with one user; 1 queued write on days 0..1; days 0..8; 2 sign-ins, so `activate`'s sweep drops an outbox past its retention and `resume` runs after a loss; 1 session end; no sign-out or clock set-back. Every declared invariant passes: 67,137 distinct states, depth 23.
 
-**Sign-ins (`LocalSession_signins.cfg`, `local-signins.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 1 queued write on day 0; day 0; 3 sign-ins; no server session end; 1 sign-out; no clock set-back. It declares every invariant but `LiveSessionUnstamped`, which fails there at depth 13 on the open counterexample. Every declared invariant passes: 23,908 distinct states, depth 18, about 7 s. It has no wide config: `LocalSession_wide.cfg` already runs 3 sign-ins.
+**Sign-ins (`LocalSession_signins.cfg`, `local-signins.model`).** Tabs `{a, b}` and users `{u, v}` under symmetry; 1 queued write on day 0; day 0; 3 sign-ins; no server session end; 1 sign-out; no clock set-back. It declares every invariant but `LiveSessionUnstamped`, which fails there at depth 13 on the open counterexample. Every declared invariant passes: 23,501 distinct states, depth 18. It has no wide config: `LocalSession_wide.cfg` already runs 3 sign-ins.
 
 **Wide (nightly).** Each wide config declares the same invariants as its base. `LocalSession_wide.cfg` fails `LiveSessionUnstamped` at depth 13 on an open product counterexample (see the coverage record). Its row is a one-off local run with that invariant removed, in which every other invariant passed. No CI check runs that search:
 
@@ -338,7 +338,7 @@ The harness runs two tabs on one `LocalMemory` origin, offline, against a fake s
 - LocalCache:
   - Each cache commit is atomic with its paused check. On IndexedDB a pause landing after the check is answered by a second wipe after the commit, so a commit can be visible for a moment.
   - `sessionLost` and the notice handler are atomic. Sign-out's count and drop are two steps.
-  - Not modelled: query projection, subscriber scheduling, background repair after a 304, page reads through `reads.ts`, the 412 `fetchCurrent` path (unit-tested in `packages/ui-port/test/local/cache-session.test.ts`), re-activation, the Account database and other collections. LocalSession covers `activate`, `retire` and the notices between users.
+  - Not modelled: query projection, subscriber scheduling, background repair after a 304, page reads through `reads.ts`, the 412 `fetchCurrent` path and direct-send denial (exercised by `formal/local-outbox/localCache.replay.test.ts`), re-activation, the Account database and other collections. LocalSession covers `activate`, `retire` and the notices between users.
   - No tab crashes. A tab that dies between a cache commit and the session wipe can leave cached data at rest until the next activation. ADR-0014 leaves data at rest after tab death open.
   - Cross-lock races neither model sees: a sign-out discard against a drain send already in flight, the `keepUnsynced` window between settle and the CacheWrite, and `discard`/`resolve` outside the admission lock.
   - LocalMemory recreates a dropped database on a later commit, and IndexedDB does not. The model follows LocalMemory.
@@ -388,6 +388,14 @@ When a change to the covered files is intended, work in this order:
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+### Access checks during writes at `15f692b78`
+
+The cache replay is **updated**. With a warm workspace, a recovery GET returning 401 or Workspace 404 and a direct send returning Workspace 404 must leave no checkpoint, record or offline result. These real-engine checks failed before the fix. They exercise error paths outside the TLC transitions.
+
+The outbox replay is **updated**. Its initial confirmed contact now has a checkpoint. Without that checkpoint, `ForeignStale` diverged when the guarded recovery GET discarded the record at step 9. The cache replay separately checks that replies without a checkpoint cannot populate storage. The cache and outbox models are **in sync**. The access checks reuse the session and workspace wipes without changing queue order or request keys.
+
+The session model, its retention, resume and sign-in configurations and the session replay are **updated**. In `HeardResumes`, the server applied the write at step 8 but the engine correctly left the cache empty after the earlier wipe. The old model predicted a nonempty cache. The model now treats `Read` as bootstrap followed by a record read. A drain alone cannot change an empty cache to a warm one. The replay runs the real workspace sync for the matching cookie. All session invariants remain unchanged.
 
 ### Outbox replies after workspace denial at `90af2b10d`
 
