@@ -5,15 +5,25 @@ import {
   Forbidden,
   Invalid,
   IsoDate,
+  NotFound,
   TaxProfiles,
   Unavailable,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
-import { makeTaxProfiles, TaxProfilesRepo } from "../../../src/modules/taxProfile";
-import { StoreUnavailable } from "../../../src/store/CoreStore";
+import {
+  makeTaxProfiles,
+  TaxProfilesRepo,
+  TaxProfilesRepoMemory,
+} from "../../../src/modules/taxProfile";
+import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
+import { CoreStore, StoreUnavailable, UniqueViolation } from "../../../src/store/CoreStore";
+import { MemoryTables } from "../../../src/store/tables";
 import { TestCore } from "../../../src/testing/TestCore";
 import { TEST_NOW } from "../../helpers";
 import { as, failure, history, seed, USERS, W } from "../workspaces/harness";
@@ -65,6 +75,76 @@ describe("TaxProfiles", () => {
         const write = yield* writer.save(owner, PROFILE, 0).pipe(as(owner), failure);
         expect(read).toEqual(Unavailable.make({ dependency: "database" }));
         expect(write).toEqual(Unavailable.make({ dependency: "database" }));
+      }),
+    ));
+
+  test("a workspace lock outage prevents the first save", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* seed();
+        const workspaces = yield* WorkspacesRepo;
+        const writer = yield* makeTaxProfiles.pipe(
+          Effect.provideService(WorkspacesRepo, {
+            ...workspaces,
+            lockWorkspace: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const error = yield* writer.save(owner, PROFILE, 0).pipe(as(owner), failure);
+        expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+        const repo = yield* TaxProfilesRepo;
+        const stored = yield* repo.get(workspaceId);
+        expect(stored).toBeNull();
+      }),
+    ));
+
+  test("the memory repository propagates first insert outages", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { workspaceId } = yield* seed();
+        const tables = yield* MemoryTables;
+        const store = yield* CoreStore;
+        const outage = StoreUnavailable.make({});
+        const failing = Layer.succeed(MemoryTables, {
+          collection: (def) => ({ ...tables.collection(def), insert: () => Effect.fail(outage) }),
+        });
+        const repo = yield* TaxProfilesRepo.pipe(
+          Effect.provide(TaxProfilesRepoMemory.pipe(Layer.provide(failing), Layer.fresh)),
+        );
+        const error = yield* store
+          .transaction(repo.save(workspaceId, PROFILE, 0, "2026-11-23T09:00:00.000Z"))
+          .pipe(failure);
+        expect(error).toEqual(outage);
+        const stored = yield* repo.get(workspaceId);
+        expect(stored).toBeNull();
+      }),
+    ));
+
+  test("unexpected update failures preserve the original defect and profile", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { workspaceId } = yield* seed();
+        const tables = yield* MemoryTables;
+        const store = yield* CoreStore;
+        const repo = yield* TaxProfilesRepo;
+        const at = "2026-11-23T09:00:00.000Z";
+        const before = yield* store.transaction(repo.save(workspaceId, PROFILE, 0, at));
+        for (const error of [
+          NotFound.make({ entity: "Workspace", id: workspaceId }),
+          UniqueViolation.make({ collection: "workspace_tax_profiles", constraint: "unexpected" }),
+        ]) {
+          const failing = Layer.succeed(MemoryTables, {
+            collection: (def) => ({ ...tables.collection(def), update: () => Effect.fail(error) }),
+          });
+          const writer = yield* TaxProfilesRepo.pipe(
+            Effect.provide(TaxProfilesRepoMemory.pipe(Layer.provide(failing), Layer.fresh)),
+          );
+          const exit = yield* Effect.exit(store.transaction(writer.save(workspaceId, {}, 1, at)));
+          const defect =
+            Exit.isFailure(exit) && exit.cause.pipe(Cause.findDefect, Result.getOrUndefined);
+          expect(defect).toBe(error);
+          const stored = yield* repo.get(workspaceId);
+          expect(stored).toEqual(before);
+        }
       }),
     ));
 

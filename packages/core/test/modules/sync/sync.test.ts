@@ -42,7 +42,8 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { AttachmentsTable } from "../../../src/modules/expenses/repo";
 import { type PaymentRecord, PaymentsTable } from "../../../src/modules/payments/record";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { makeSync } from "../../../src/modules/sync/live";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryTables } from "../../../src/store/tables";
 import { account, asCaller, member, runCore, system } from "../../helpers";
 import { failureOf, successOf } from "../contacts/harness";
@@ -287,6 +288,30 @@ describe("Sync.changes over module writes", () => {
 });
 
 describe("Sync.changes access", () => {
+  test("a watermark outage fails both the feed and collection tag", async () => {
+    const exit = await runCore(
+      account(),
+      Effect.gen(function* () {
+        const owner = yield* openWorkspace("Alfa s.r.o.");
+        const store = yield* CoreStore;
+        const sync = yield* makeSync.pipe(
+          Effect.provideService(CoreStore, {
+            ...store,
+            changes: { ...store.changes, watermark: () => Effect.fail(StoreUnavailable.make({})) },
+          }),
+        );
+        return {
+          feed: yield* asCaller(owner, Effect.exit(sync.changes(owner))),
+          tag: yield* asCaller(owner, Effect.exit(sync.collectionTag(owner, "contacts"))),
+        };
+      }),
+    );
+    const result = successOf(exit);
+    for (const error of [failureOf(result.feed), failureOf(result.tag)]) {
+      expect(error).toMatchObject({ _tag: "Unavailable", dependency: "database" });
+    }
+  });
+
   test("every member role reads every collection; the System caller reads too", async () => {
     const exit = await runCore(
       account(),
@@ -337,16 +362,22 @@ describe("Sync.changes access", () => {
             scoped,
             Effect.exit(feed(scoped, { collections: ["contacts", "documents"] })),
           ),
+          reversed: yield* asCaller(
+            unscoped,
+            Effect.exit(feed(unscoped, { collections: ["documents", "contacts"] })),
+          ),
           empty: yield* asCaller(unscoped, Effect.exit(feed(unscoped))),
           tag: yield* asCaller(scoped, Effect.exit(tagOf(scoped, "documents"))),
         };
       }),
     );
-    const { page, documents, mixed, empty, tag } = successOf(exit);
+    const { page, documents, mixed, reversed, empty, tag } = successOf(exit);
     expect(EffectArray.map(page.changes, (e) => e.collection)).toEqual(["contacts"]);
     expect(page.tag).toBe("1.1");
     const errors = [failureOf(documents), failureOf(mixed), failureOf(empty), failureOf(tag)];
     for (const error of errors) expect(error).toMatchObject({ _tag: "Forbidden" });
+    const reversedError = failureOf(reversed);
+    expect(reversedError).toMatchObject({ _tag: "Forbidden", action: "contact.read" });
     const emptyError = failureOf(empty);
     expect(emptyError).toMatchObject({ action: "contact.read" });
   });
