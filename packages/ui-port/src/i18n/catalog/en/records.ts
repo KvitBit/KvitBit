@@ -181,7 +181,7 @@ export const records = {
   "reports.tax.year": "Year",
   "reports.tax.office": "Tax office",
   "reports.tax.officePlaceholder": "Choose a tax office",
-  "reports.tax.officeRequired": "Choose a tax office.",
+  "reports.tax.officeRequired": "Select a tax office to preview the export.",
   "reports.tax.workplace": "Territorial office (optional)",
   "reports.tax.workplaceHint":
     "The territorial office's four-digit code. Without it the filing goes to the regional office.",

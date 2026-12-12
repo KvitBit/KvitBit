@@ -24,7 +24,7 @@ Covered files and guarded symbols:
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
 - Oracle source: `docs/design/core-ports.md` lines 157-301 (2.1 Caller, 2.3 table rows 272-286, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1463-1492 (the 6.5 tool catalog table).
 
-If `git diff c603068c -- <those paths>` is non-empty, run the check.
+If `git diff fda9f632 -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -46,7 +46,7 @@ Wide bound (accepted by the ADR-0005 orchestration as nightly/sync-time per its 
 KVITBIT_FORMAL_WIDE=1 bun test --cwd packages/core ./test/policy/can.property.test.ts -t wide
 ```
 
-Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.1.4. `bun run test` runs it with the rest of `@kvitbit/core`.
+Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.2.0. `bun run test` runs it with the rest of `@kvitbit/core`.
 
 The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `auth-policy.can`. `bun run verify:formal --check-digests` reports checks whose covered files changed since they were last confirmed. Update the entry there when you move the sync commit (`bun run verify:formal --update-digests --only auth-policy.can`).
 
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- In sync at `fda9f632`. Since the last recorded check at `20a5600d`, the shared-device, bank account and Android release edits leave the MCP scope table and core policy unchanged. The manifest now reflects the 57 Actions already checked since `535cb148`. The standard and wide runs passed on Bun 1.4.2. Granting accountants `contact.write` in a temporary copy failed both normalized and raw grant checks.
 
 - Sync on `feat/local-first-indexeddb-state` merge `20a5600d` of `origin/main` `7c39d297` (in sync: core-ports 2.1-2.3 is identical to main's, which `535cb148` already synced with the `taxProfile.export` row, and http-mcp-contracts 6.3-6.5 is identical in both parents and the merge. The merged files differ from main only outside the oracle: core-ports gains the branch's 4.11 `Sync` section and rule S8, and http-mcp-contracts gains the branch's 3.2 and 3.5.5 sync text with the 3.5 count now 29 groups and 150 endpoints. The tool table line range above now points at the merged file. The three-file check (74 tests) passes on Bun 1.4.4.)
 - Sync on `feat/local-first-indexeddb-state` merge `9a033ad3` of `origin/main` `f017f510` (in sync: the oracle content, core-ports 2.1-2.3 and http-mcp-contracts 6.3-6.5, is identical in both parents and the merge. Against the branch, `docs/design/core-ports.md` gains only main's 4.9 corrective-filings paragraph, and `docs/design/http-mcp-contracts.md` gains only main's section 1 tax export body limit, its 3.5.4 tax export rows, the 6.10 transfer row and the 3.5 count, now 28 groups and 148 endpoints. The three-file check (74 tests) passes on Bun 1.4.4.)

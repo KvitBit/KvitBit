@@ -8,6 +8,7 @@ import {
 } from "../helpers/bootstrap";
 import { expireMagicLink, expirePasswordReset } from "../helpers/db-expiry";
 import { findEmailLink, MailpitClient } from "../helpers/mailpit";
+import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
 const mailpit = new MailpitClient(env);
@@ -128,6 +129,23 @@ const verifyLinkFrom = async (to: string, subjectIncludes: string): Promise<stri
   );
 
 test.describe("Group 1: public pages", () => {
+  test("Reload recovers from a transient page module failure", async ({ page }) => {
+    await page.route("**/assets/contact-*.js", (route) => route.abort(), { times: 1 });
+    await page.goto("/about");
+    await waitForUiSdk(page);
+    await page.locator('footer a[href="/contact"]').click();
+    const reload = page.getByRole("link", { name: "Reload", exact: true });
+    await expect(reload).toBeVisible();
+    const navigation = page.waitForResponse(
+      (response) =>
+        response.request().isNavigationRequest() && new URL(response.url()).pathname === "/contact",
+    );
+    await reload.click();
+    expect((await navigation).ok()).toBe(true);
+    await expect(page.locator("#main h1")).toHaveText("Contact");
+    await waitForUiSdk(page);
+  });
+
   test("1.1, 1.7 public landing, legal pages, /android, and Google OAuth error banners", async ({
     page,
   }) => {
@@ -143,16 +161,30 @@ test.describe("Group 1: public pages", () => {
       await expect(page).toHaveTitle(kvitbitTitlePattern);
     });
 
-    await test.step("legal pages and /android render cleanly", async () => {
-      for (const path of ["/legal/terms", "/legal/privacy", "/android"]) {
+    await test.step("secondary pages have prominent titles", async () => {
+      for (const path of [
+        "/about",
+        "/contact",
+        "/legal/terms",
+        "/legal/privacy",
+        "/reset-password",
+        "/android",
+      ]) {
         await page.goto(path, { waitUntil: "domcontentloaded" });
-        await expect(page.locator("#main")).toBeVisible();
+        await expect(page.locator("#main h1")).toHaveCSS("font-size", "24px");
         await expect(page.locator(".kb-root")).toBeVisible();
       }
       await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
         "href",
         "/app/manifest.webmanifest",
       );
+    });
+
+    await test.step("incomplete authorization links explain how to restart", async () => {
+      await page.goto("/oauth/consent");
+      await expect(page.locator("#main")).toContainText("MCP client");
+      await page.goto("/cli/authorize");
+      await expect(page.locator("#main")).toContainText("kvitbit login");
     });
 
     await test.step("Google OAuth callback error banners display on /sign-in and /sign-up", async () => {
@@ -691,6 +723,18 @@ test.describe("Group 1: feedback widget", () => {
       const launch = picker.getByRole("button", { name: "Feedback", exact: true });
       const comment = picker.getByRole("textbox", { name: "What should change?" });
       const heading = page.locator("#main h1");
+
+      await test.step("the command palette starts feedback picking", async () => {
+        await expect(launch).toBeVisible();
+        await page.keyboard.press("ControlOrMeta+k");
+        const palette = page.getByRole("dialog", { name: "Command palette" });
+        await palette.getByRole("combobox").fill("feedback");
+        await palette.getByRole("option", { name: "Send feedback" }).click();
+        await expect(palette).toBeHidden();
+        await expect(picker.getByRole("button", { name: "Stop picking" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(launch).toHaveAttribute("aria-pressed", "false");
+      });
 
       await test.step("f toggles picking and Escape stops it", async () => {
         await expect(launch).toHaveAttribute("aria-keyshortcuts", "f");

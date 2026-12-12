@@ -5,6 +5,8 @@ import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
@@ -15,6 +17,9 @@ import { testRunApi } from "../support/local-store";
 
 const HEADER_RE = /<header\b[^>]*>[\s\S]*?<\/header>/;
 const HEADER_ACTIONS_ORDER_RE = /Browse address books[\s\S]*New contact/;
+const ADVANCED_OVERRIDES_RE =
+  /<details\b[^>]*data-testid="contact-advanced-overrides"[^>]*>[\s\S]*?<\/details>/;
+const DETAILS_OPEN_RE = /<details\b[^>]*>/;
 
 const SAMPLE_CONTACT: ContactRecord = {
   id: "0193a000-0000-7000-8000-000000000201",
@@ -334,6 +339,12 @@ describe("Contacts page TEA", () => {
     const enNew = await renderPath(`/w/${WS}/contacts/new?mode=edit`, { locale: "en" });
     expect(enNew.title).toContain("New contact");
     expect(enNew.html).toContain("ARES");
+    const advancedOverrides = Option.getOrThrow(Str.match(ADVANCED_OVERRIDES_RE)(enNew.html));
+    const details = advancedOverrides[0];
+    const detailsOpeningTag = Option.getOrThrow(Str.match(DETAILS_OPEN_RE)(details))[0];
+    expect(detailsOpeningTag).not.toContain("open");
+    expect(details).toContain('id="contact-def-currency"');
+    expect(enNew.html).toContain("Advanced billing and email overrides");
   });
 
   test("pasting a full address into the contact editor prefills empty address fields", async () => {

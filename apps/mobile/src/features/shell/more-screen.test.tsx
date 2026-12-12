@@ -133,7 +133,7 @@ describe("MoreScreen", () => {
     expect(text).toContain("Templates");
     expect(text).toContain("Price list");
     expect(text).toContain("Reports");
-    expect(text).toContain("Business details");
+    expect(text).toContain("Issuing entity");
     expect(text).toContain("Tax regime");
     expect(text).toContain("Bank accounts");
     expect(text).toContain("Branding");
