@@ -16,7 +16,11 @@ import * as Struct from "effect/Struct";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
-import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
+import {
+  fromMobilePromise,
+  runRequestIntent,
+  settlesRequestIntent,
+} from "../../runtime/request-intent";
 import type { useOverlay } from "../../ui";
 import type { useWorkspace } from "../../workspace/workspace-provider";
 import { type AutosaveAdapterResult, autosaveOutcomeFromError } from "../shared/use-autosave";
@@ -385,6 +389,9 @@ const issueDraft = Effect.fnUntraced(function* (
       }),
     ),
   );
+  // A refresh may already see the issued document after a lost reply. Replay
+  // the original revision and key until the server confirms the outcome.
+  context.controls.setIssueBase(settlesRequestIntent(result) ? null : document);
   if (result._tag === "Err") {
     applyWriteError(context, result.error, true);
     return null;

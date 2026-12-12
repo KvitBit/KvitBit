@@ -8,6 +8,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import {
+  CachePlanner,
   type Intent,
   LocalEngine,
   type Origin,
@@ -637,6 +638,8 @@ describe("council fixes", () => {
       Effect.gen(function* () {
         const { tab, origin, server } = yield* setup();
         Fake.serverPut(server, "c-1", "Acme");
+        const storage = yield* tab.engine.persistence.open(scope);
+        yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
         yield* tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const cached = (yield* database(origin))?.cache.records.size;
         yield* LocalEngine.onNotice(tab.engine, {
@@ -727,6 +730,8 @@ describe("council fixes", () => {
         yield* b.session.activate("user-2");
         const c = yield* Fake.openTab(origin, server, clock);
         yield* c.session.activate(USER, { ephemeral: true });
+        const storage = yield* a.engine.persistence.open(scope);
+        yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, 0));
         yield* a.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" });
         const epochC = yield* Ref.get(c.engine.sessionAt);
         yield* LocalEngine.onNotice(a.engine, {

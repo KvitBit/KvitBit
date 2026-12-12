@@ -235,10 +235,11 @@ Own(s, w, e) ==
 Queued(s, u) == {i \in s.db[u].out : s.wr[i].st = "q"}
 CanDrain(s, u) == u # None /\ s.db[u].ex /\ Queued(s, u) # {}
 
-(* 2xx for each: confirmed, and runEffect caches the created record. *)
+(* 2xx confirms each write. Only Read bootstraps the checkpoint here. A   *)
+(* drain can update a warm cache but cannot populate an unanchored one.   *)
 Drained(s, u) ==
   LET Q == Queued(s, u) IN
-  [s EXCEPT !.db[u].out = @ \ Q, !.db[u].cache = TRUE, !.wr = Fate(s, Q, "drained")]
+  [s EXCEPT !.db[u].out = @ \ Q, !.wr = Fate(s, Q, "drained")]
 
 (* 401 on the oldest: NeedsSignIn, and the drain halts. *)
 Unauth(s, u) ==
@@ -575,7 +576,7 @@ OnlineWrite(t) ==
   /\ UNCHANGED <<now, real, cookie, db, wr, seen, rloss, user, eph, paused, inbox, sat, res, ended,
                  sw, cnt>>
 
-(* A page read of the user's record: cached through workspaceScope (the   *)
+(* Bootstrap and read the user's record through workspaceScope (the      *)
 (* stored user, not paused) when the server answers (the cookie is the     *)
 (* user's); otherwise straight from the server or failed.                  *)
 Read(t) ==

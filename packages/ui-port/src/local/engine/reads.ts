@@ -1,23 +1,28 @@
-/**
- * Read-through cache (ADR-0014 "Confirmed state"): ask the server first, with the collection tag
- * for lists, store what it confirms, and answer from the cache only when the server cannot be
- * reached. Without a signed-in user, reads are network-only.
- */
-
+/** Warm reads use committed rows. Only misses and explicit validation wait for HTTP. */
+import { PAGE_LIMIT_DEFAULT } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Rec from "effect/Record";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import type { ScopeStorage } from "../ports";
-import type { CachedCollection, Intent, StorageScope } from "../schema";
+import { projectList } from "../projection";
+import {
+  type CachedCollection,
+  type CachedList,
+  databaseName,
+  type Intent,
+  type StorageScope,
+} from "../schema";
 import { type GettableCollection, INTENT_SPECS } from "../specs";
 import type { GetRequest, Got, Listed, ListRequest, ReadSource } from "../store";
 import { decodeList, decodeRecord } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { Sync } from "./sync";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
@@ -78,6 +83,54 @@ const cursorBefore = (opened: Option.Option<readonly [StorageScope, ScopeStorage
       ),
   });
 
+type Opened = Option.Option<readonly [StorageScope, ScopeStorage]>;
+
+const refresh = Effect.fn("LocalEngine.refresh")(function* (
+  engine: Engine,
+  opened: Opened,
+  key: string,
+  read: Effect.Effect<unknown, UiError>,
+) {
+  if (Option.isNone(opened)) return;
+  const id = `${databaseName(opened.value[0])}/${key}`;
+  const start = yield* Ref.modify(engine.refreshing, (keys) =>
+    keys.has(id) ? [false, keys] : [true, new Set([...keys, id])],
+  );
+  if (!start) return;
+  const release = Ref.update(engine.refreshing, (keys) => {
+    const next = new Set(keys);
+    next.delete(id);
+    return next;
+  });
+  yield* Effect.forkIn(read.pipe(Effect.ignore, Effect.ensuring(release)), engine.fibers);
+});
+
+const localList = Effect.fn("LocalEngine.localList")(
+  function* <C extends CachedCollection>(request: ListRequest<C>, opened: Opened, key: string) {
+    if (Option.isNone(opened)) return Option.none();
+    const storage = opened.value[1];
+    const exact = yield* storage.readList(request.collection, key);
+    if (Option.isSome(exact)) return exact;
+    const canonical = CachePlanner.listKey(CachePlanner.defaultQuery(request.collection));
+    if (key === canonical) return Option.none();
+    const page = yield* storage.readList(request.collection, canonical);
+    return Option.flatMap(page, (list) =>
+      Option.map(projectList(request.collection, request.query, list), (body) => ({
+        ...list,
+        body,
+        stale:
+          list.stale !== false ||
+          Arr.some(
+            Rec.toEntries<string, unknown>({ ...request.query }),
+            ([field, value]) => field !== "limit" && value !== undefined,
+          ),
+        tag: list.tag,
+      })),
+    );
+  },
+  (effect) => effect.pipe(Effect.orElseSucceed(() => Option.none<CachedList>())),
+);
+
 interface ListAnswer {
   readonly body: Schema.Json;
   readonly source: ReadSource;
@@ -89,21 +142,55 @@ const fetchList = <C extends CachedCollection>(
   opened: Option.Option<readonly [StorageScope, ScopeStorage]>,
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
-    const key = CachePlanner.listKey(request.query);
-    const cached = yield* Option.match(opened, {
-      onNone: () => Effect.succeedNone,
-      onSome: ([, storage]) =>
-        storage.readList(request.collection, key).pipe(Effect.orElseSucceed(() => Option.none())),
-    });
-    const tag = Option.getOrNull(Option.flatMapNullishOr(cached, (list) => list.tag));
+    const key =
+      request.collection === "priceListItems"
+        ? CachePlanner.listKey(request.query)
+        : CachePlanner.listKey({
+            ...request.query,
+            limit:
+              ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
+          });
+    const cached: Option.Option<CachedList> = yield* localList(request, opened, key);
+    const now = yield* engine.clock.now;
+    const fresh = Option.isSome(cached) && CachePlanner.isListFresh(cached.value, now);
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
+      if (!fresh)
+        yield* refresh(
+          engine,
+          opened,
+          `${request.collection}/list/${key}`,
+          fetchList(engine, { ...request, policy: "networkFirst" }, opened),
+        );
+      return { body: cached.value.body, source: "cache" };
+    }
+    const tag =
+      fresh && Option.isSome(cached) && cached.value.key === key ? cached.value.tag : null;
+    return yield* requestList(engine, request, opened, key, cached, tag);
+  });
+
+const requestList = <C extends CachedCollection>(
+  engine: Engine,
+  request: ListRequest<C>,
+  opened: Opened,
+  key: string,
+  cached: Option.Option<CachedList>,
+  tag: string | null,
+): Effect.Effect<ListAnswer, UiError> =>
+  Effect.gen(function* () {
     const readAt = yield* cursorBefore(opened);
     const reply = yield* Effect.result(
       engine.remote.list(request.workspaceId, request.collection, request.query, tag),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
+      if (Option.isSome(opened))
+        yield* Sync.invalidateAccess(engine, ...opened.value, reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "NotModified") {
@@ -111,7 +198,7 @@ const fetchList = <C extends CachedCollection>(
         ? { body: cached.value.body, source: "notModified" }
         : yield* Effect.fail(UiError.unexpected(304));
     }
-    if (Option.isSome(opened)) {
+    if (Option.isSome(opened) && readAt !== null) {
       const [scope, storage] = opened.value;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(request.collection, key, reply.success, now);
@@ -119,7 +206,10 @@ const fetchList = <C extends CachedCollection>(
         .commitCache(CachePlanner.readAt(plan, readAt))
         .pipe(
           Effect.andThen(
-            publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
+            Effect.when(
+              publish(engine, { _tag: "Cache", scope, collections: [request.collection] }),
+              Effect.succeed(Option.isSome(cached)),
+            ),
           ),
           Effect.ignore,
         );
@@ -154,6 +244,7 @@ const commitRecord = (
   id: string,
   found: { readonly revision: number; readonly body: Schema.Json } | null,
   readAt: string | null,
+  notify: boolean,
 ) =>
   Option.match(opened, {
     onNone: () => Effect.void,
@@ -168,7 +259,12 @@ const commitRecord = (
               ),
         ),
       ).pipe(
-        Effect.andThen(publish(engine, { _tag: "Cache", scope, collections: [collection] })),
+        Effect.andThen(
+          Effect.when(
+            publish(engine, { _tag: "Cache", scope, collections: [collection] }),
+            Effect.succeed(notify && readAt !== null),
+          ),
+        ),
         Effect.ignore,
       ),
   });
@@ -182,25 +278,54 @@ const fetchRecord = <C extends GettableCollection>(
     const cached = yield* Option.match(opened, {
       onNone: () => Effect.succeedNone,
       onSome: ([, storage]) =>
-        storage
-          .readRecord(request.collection, request.id)
-          .pipe(Effect.orElseSucceed(() => Option.none())),
+        storage.readRecord(request.collection, request.id).pipe(
+          Effect.map(Option.filter((record) => record.raced !== true)),
+          Effect.orElseSucceed(() => Option.none()),
+        ),
     });
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
+      if (cached.value.stale)
+        yield* refresh(
+          engine,
+          opened,
+          `${request.collection}/get/${request.id}`,
+          fetchRecord(engine, { ...request, policy: "networkFirst" }, opened),
+        );
+      return { body: cached.value.body, source: "cache" };
+    }
     const readAt = yield* cursorBefore(opened);
     const reply = yield* Effect.result(
       engine.remote.get(request.workspaceId, request.collection, request.id),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
+      if (Option.isSome(opened))
+        yield* Sync.invalidateAccess(engine, ...opened.value, reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "Gone") {
-      yield* commitRecord(engine, opened, request.collection, request.id, null, readAt);
+      if (Option.isSome(cached))
+        yield* commitRecord(engine, opened, request.collection, request.id, null, readAt, true);
       return yield* Effect.fail(reply.success.error);
     }
-    yield* commitRecord(engine, opened, request.collection, request.id, reply.success, readAt);
+    // Without a checkpoint there is no way to distinguish a late reply from a new
+    // session after a wipe. Only anchored foreground reads may populate storage.
+    if (readAt !== null)
+      yield* commitRecord(
+        engine,
+        opened,
+        request.collection,
+        request.id,
+        reply.success,
+        readAt,
+        Option.isSome(cached),
+      );
     return { body: reply.success.body, source: "server" };
   });
 

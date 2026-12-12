@@ -407,16 +407,14 @@ const play = (world: World, act: ReadonlyArray<TlaValue>, day: number) =>
         return yield* write(world, tab, text(act[2]) ?? "");
       case "OnlineWrite":
         return yield* onlineWrite(world, tab, text(act[2]) ?? "");
-      case "Read":
-        return yield* Effect.ignore(
-          Effect.flatMap(userOf(tab), (user) =>
-            tab.store.get({
-              collection: "contacts",
-              workspaceId: WORKSPACE[modelUser(user)] ?? WS,
-              id: X,
-            }),
-          ),
-        );
+      case "Read": {
+        const user = yield* userOf(tab);
+        const workspaceId = WORKSPACE[modelUser(user)] ?? WS;
+        // The fake feed is available only under the matching cookie. The real
+        // engine still guards paused and shared-device sessions.
+        if (user !== null && world.server.cookie === user) yield* tab.session.sync(workspaceId);
+        return yield* Effect.ignore(tab.store.get({ collection: "contacts", workspaceId, id: X }));
+      }
       case "DrainSend":
         return yield* LocalEngine.drainAll(tab.engine);
       case "TabTick":

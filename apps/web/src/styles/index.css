@@ -276,7 +276,24 @@
   );
   background-size: 100vw 100%;
   background-attachment: fixed;
-  animation: kb-shimmer 1.15s linear infinite;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kb-skeleton::after {
+    animation: kb-shimmer 1.15s linear infinite;
+  }
+}
+/* Reserve layout immediately. Most IndexedDB reads finish before the first loading paint. */
+[data-slot="app"] main .kb-skeleton {
+  transition: background-color 0s 150ms;
+  @starting-style {
+    background-color: transparent;
+  }
+}
+[data-slot="app"] main .kb-skeleton::after {
+  transition: opacity 0s 150ms;
+  @starting-style {
+    opacity: 0;
+  }
 }
 @keyframes kb-shimmer {
   from {
@@ -288,7 +305,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .kb-skeleton::after {
-    animation: none;
     background: none;
   }
 }

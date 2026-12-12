@@ -235,6 +235,7 @@ describe("skeleton alignment across distinct screen sizes", () => {
       run: () => neverSettled,
       store: () => neverSettled,
       session: () => neverSettled,
+      subscribe: () => () => undefined,
       origin: "https://kvitbit.test",
       credentials: { _tag: "SessionCookie" },
     };

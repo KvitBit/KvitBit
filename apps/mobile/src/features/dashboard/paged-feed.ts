@@ -1,4 +1,4 @@
-import type { Page } from "@kvitbit/domain/contract";
+import type { Page, WorkspaceId } from "@kvitbit/domain/contract";
 import {
   DEFAULT_TIMEOUT,
   fromCause,
@@ -9,12 +9,24 @@ import {
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { useEffect, useState } from "react";
-import { useApi, useReloadSignal } from "../../runtime/api-runtime";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import {
+  type ApiRunner,
+  type StoreChangeFilter,
+  useApi,
+  useReloadSignal,
+  useStoreChanges,
+} from "../../runtime/api-runtime";
 import { runFeatureCallback } from "../ui-effect";
 
 // A scan may take longer than a single request. Time out each read independently.
 export const feedRequest = Effect.timeout(DEFAULT_TIMEOUT);
+
+export interface PagedFeedRequest<A, E> {
+  readonly load: ((store: LocalStoreShape) => Effect.Effect<A, E>) | null;
+  readonly workspaceId?: WorkspaceId;
+  readonly collections?: StoreChangeFilter["collections"];
+}
 
 export const scanFeedPages = Effect.fn("scanFeedPages")(function* <A, E, F>({
   fetchPage,
@@ -36,37 +48,67 @@ export const scanFeedPages = Effect.fn("scanFeedPages")(function* <A, E, F>({
   } while (cursor !== null);
 });
 
-export function usePagedFeed<A, E>(load: ((store: LocalStoreShape) => Effect.Effect<A, E>) | null) {
+type StoreFeed<A, E> = (store: LocalStoreShape) => Effect.Effect<A, E>;
+
+const readPagedFeed = <A, E>(
+  store: ApiRunner["store"],
+  load: StoreFeed<A, E>,
+): Effect.Effect<A, E | UiError> =>
+  Effect.gen(function* () {
+    const localStore = yield* Effect.promise(() => store(Effect.succeed));
+    if (localStore._tag === "Err") return yield* Effect.fail(localStore.error);
+    return yield* load(localStore.value);
+  });
+
+const publishPagedFeed = <A, E>(
+  setState: Dispatch<SetStateAction<Remote<A>>>,
+  exit: Exit.Exit<A, E | UiError>,
+) =>
+  setState((current) =>
+    Exit.isSuccess(exit)
+      ? RemoteOps.ready(exit.value)
+      : RemoteOps.fail(current, fromCause(exit.cause)),
+  );
+
+const connectPagedFeed = <A, E>({
+  load,
+  setState,
+  signal,
+  store,
+}: {
+  readonly load: StoreFeed<A, E>;
+  readonly setState: Dispatch<SetStateAction<Remote<A>>>;
+  readonly signal: AbortSignal;
+  readonly store: ApiRunner["store"];
+}) => {
+  let live = true;
+  setState((current) => RemoteOps.load(current));
+  const interrupt = runFeatureCallback({
+    effect: readPagedFeed(store, load),
+    onExit: (exit) => {
+      if (live && !signal.aborted) publishPagedFeed(setState, exit);
+    },
+  });
+  return () => {
+    live = false;
+    interrupt();
+  };
+};
+
+export function usePagedFeed<A, E>(request: PagedFeedRequest<A, E>) {
+  const { load } = request;
   const { store } = useApi();
   const [state, setState] = useState<Remote<A>>(RemoteOps.idle);
   const [signal, reload] = useReloadSignal();
+  const filter: StoreChangeFilter = {
+    workspaceId: request.workspaceId,
+    collections: request.collections,
+  };
+  useStoreChanges({ enabled: load !== null, filter, onChange: reload });
 
   useEffect(() => {
     if (load === null || signal.aborted) return;
-    let cancelled = false;
-    setState((current) => RemoteOps.load(current));
-
-    const scan = Effect.gen(function* () {
-      const localStore = yield* Effect.promise(() => store(Effect.succeed));
-      if (localStore._tag === "Err") return yield* Effect.fail(localStore.error);
-      return yield* load(localStore.value);
-    });
-    const interrupt = runFeatureCallback({
-      effect: scan,
-      onExit: (exit) => {
-        if (cancelled || signal.aborted) return;
-        setState((current) =>
-          Exit.isSuccess(exit)
-            ? RemoteOps.ready(exit.value)
-            : RemoteOps.fail(current, fromCause(exit.cause)),
-        );
-      },
-    });
-
-    return () => {
-      cancelled = true;
-      interrupt();
-    };
+    return connectPagedFeed({ load, setState, signal, store });
   }, [load, store, signal]);
 
   return { state, reload };

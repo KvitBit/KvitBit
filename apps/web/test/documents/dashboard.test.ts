@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { CurrencyCode, DashboardView } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -221,6 +222,7 @@ describe("Dashboard page (Screen 08)", () => {
       commands: [recentCommand],
       fetch: (request) => {
         expect(new URL(request.url).pathname).toEndWith("/documents");
+        expect(new URL(request.url).searchParams.get("limit")).toBe("100");
         return Response.json({ items: Effect.runSync(encode(sampleRecent)), nextCursor: null });
       },
     });
@@ -230,6 +232,22 @@ describe("Dashboard page (Screen 08)", () => {
     expect(encode(recent.data).pipe(Effect.runSync)).toEqual(
       encode(sampleRecent).pipe(Effect.runSync),
     );
+  });
+
+  test("a full bootstrap page only displays the most recent eight documents", async () => {
+    const ctx = ctxFor({ route });
+    const { model, commands } = Dashboard.init(route, ctx);
+    const command = commands?.[1];
+    if (command === undefined) throw new Error("Missing recent documents command");
+    const encode = Schema.encodeEffect(Schema.toCodecJson(Schema.Array(DocumentSummaryData)));
+    const items = Effect.runSync(encode(Arr.flatten(Arr.makeBy(100, () => sampleRecent))));
+    const message = await runCommand({
+      commands: [command],
+      fetch: () => Response.json({ items, nextCursor: "server-cursor" }),
+    });
+    const recent = Dashboard.update(model, message, ctx).model.recent;
+    if (recent._tag !== "Loaded") throw new Error("Recent documents were not loaded");
+    expect(recent.data).toHaveLength(8);
   });
 
   test("accountants can read the dashboard without draft creation links", async () => {

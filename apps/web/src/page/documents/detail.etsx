@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Subscription, UiSchema } from "@effect/ui";
 import type { RecordPaymentInput, SendInput } from "@kvitbit/api-contract";
 /**
  * Screen 11 — Document Detail & Action Dialogs: invoice preview, Payments list, Share Link
@@ -25,12 +25,14 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 import { type Client, Failure, queuedWrite } from "../../app/api";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
@@ -992,11 +994,14 @@ const ActiveDialog = Schema.NullOr(
 
 const DetailBundle = Schema.Struct({
   doc: DocumentView,
-  payments: Schema.Array(PaymentViewData),
-  history: Schema.Array(AuditEntry),
-  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr), // null: the activity read failed
   /** Queued edits of this document (ADR-0014 pending overlay); `doc` stays the confirmed value. */
   pending: Schema.Array(PendingEdit),
+});
+
+const DetailActivity = Schema.Struct({
+  payments: Schema.Array(PaymentViewData),
+  history: Schema.Array(AuditEntry),
+  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr),
 });
 
 const SendPreview = Schema.Struct({
@@ -1033,11 +1038,13 @@ type PendingWriteKind = typeof PendingWriteKind.Type;
 export const Model = Schema.Struct({
   route: Route,
   detail: Remote.remoteSchema(DetailBundle),
+  activity: Remote.remoteSchema(DetailActivity),
   activeDialog: ActiveDialog,
   busy: Schema.Boolean,
   dialogError: Schema.NullOr(Schema.String),
   pendingRequestKey: Schema.NullOr(Schema.String),
   pendingAction: Schema.NullOr(PendingWriteKind),
+  pendingIssueRevision: Schema.NullOr(Schema.Int),
   // Send dialog
   sendTo: Schema.String,
   sendLanguage: Locale,
@@ -1063,6 +1070,9 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedDetail: { seq: Remote.Seq, data: DetailBundle },
   FailedDetail: { seq: Remote.Seq, failure: Failure },
+  LoadedActivity: { seq: Remote.Seq, data: DetailActivity },
+  FailedActivity: { seq: Remote.Seq, failure: Failure },
+  CacheChanged: {},
   ClickedRetry: {},
   OpenedDialog: { dialog: ActiveDialog, paymentId: Schema.optionalKey(Schema.String) },
   ClosedDialog: {},
@@ -1109,46 +1119,58 @@ const loadDetailCommand = (
   workspaceId: WorkspaceId,
   documentId: DocumentId,
   seq: Remote.Seq,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
     "LoadDocumentDetail",
-    Effect.all(
-      {
-        doc: getStrict({ collection: "documents", workspaceId, id: documentId }),
-        // Payments, history and share views are online only; the document itself is cached.
-        online: requestStrict((c: Client) =>
-          Effect.all(
-            {
-              payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
-              history: c.documents.history({ params: { workspaceId, documentId } }),
-              shareViews: c.shareLinks
-                .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
-                .pipe(
-                  Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
-                  // Activity is secondary; a failed read shows a retry instead of blocking the page.
-                  Effect.orElseSucceed(() => null),
-                ),
-            },
-            { concurrency: 1 },
-          ),
-        ),
-      },
-      { concurrency: 1 },
-    ).pipe(
+    getStrict({
+      collection: "documents",
+      workspaceId,
+      id: documentId,
+      policy: policy ?? "cacheFirst",
+    }).pipe(
       Effect.match({
-        onSuccess: ({ doc, online }): Message =>
+        onSuccess: (doc): Message =>
           Message.LoadedDetail({
             seq,
             data: {
               doc: doc.value,
-              payments: readPayments(online.payments),
-              history: online.history,
-              shareViews: online.shareViews,
               pending: doc.pending,
             },
           }),
         onFailure: (failure): Message => Message.FailedDetail({ seq, failure }),
+      }),
+    ),
+  );
+
+const loadActivityCommand = (
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "LoadDocumentActivity",
+    requestStrict((c: Client) =>
+      Effect.all(
+        {
+          payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
+          history: c.documents.history({ params: { workspaceId, documentId } }),
+          shareViews: c.shareLinks
+            .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
+            .pipe(
+              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+              Effect.orElseSucceed(() => null),
+            ),
+        },
+        { concurrency: 1 },
+      ),
+    ).pipe(
+      Effect.match({
+        onSuccess: (data): Message =>
+          Message.LoadedActivity({ seq, data: { ...data, payments: readPayments(data.payments) } }),
+        onFailure: (failure): Message => Message.FailedActivity({ seq, failure }),
       }),
     ),
   );
@@ -1211,11 +1233,13 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const base: Model = {
     route,
     detail: Remote.idle,
+    activity: Remote.idle,
     activeDialog: allowedDialog,
     busy: false,
     dialogError: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     sendTo: "",
     sendLanguage: ctx.locale,
     sendPurpose: "document",
@@ -1249,6 +1273,7 @@ const reloadDetail = (
   model: Model,
   workspaceId: WorkspaceId,
   documentId: DocumentId,
+  policy?: "cacheFirst" | "networkFirst",
 ): {
   readonly model: Model;
   readonly commands: ReadonlyArray<PageCommand<Message>>;
@@ -1256,7 +1281,7 @@ const reloadDetail = (
   const detail = Remote.load(model.detail);
   return {
     model: { ...model, detail },
-    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail))],
+    commands: [loadDetailCommand(workspaceId, documentId, Remote.seqOf(detail), policy)],
   };
 };
 
@@ -1293,7 +1318,7 @@ const executeIdempotentWrite = (
     case "final":
       return writeFinal(base, ws, route, headers, locale);
     case "issue": {
-      return writeIssue(bundle, model, base, ws, route, headers, locale);
+      return writeIssue(model, base, ws, route, headers, locale);
     }
   }
 };
@@ -1597,7 +1622,6 @@ const writeFinal = (
 });
 
 const writeIssue = (
-  bundle: typeof DetailBundle.Type | undefined,
   model: Model,
   base: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -1605,7 +1629,8 @@ const writeIssue = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
-  if (bundle === undefined) return { model: { ...model, busy: false } };
+  const revision = model.pendingIssueRevision;
+  if (revision === null) return { model: { ...model, busy: false } };
   return {
     model: base,
     commands: [
@@ -1615,7 +1640,7 @@ const writeIssue = (
         (c) =>
           c.documents.issueDraft({
             params: { workspaceId: ws.id, documentId: route.id },
-            headers: { ...headers, ...ifMatch(bundle.doc.revision) },
+            headers: { ...headers, ...ifMatch(revision) },
             payload: {},
           }),
         (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastIssued"), reload: true }),
@@ -1645,11 +1670,34 @@ const startIdempotentWrite = (
     );
   }
   return {
-    model: { ...model, busy: true, dialogError: null, pendingAction: action },
+    model: {
+      ...model,
+      busy: true,
+      dialogError: null,
+      pendingAction: action,
+      // Key generation and retries can outlive the revision the user confirmed.
+      pendingIssueRevision: action === "issue" ? (bundle?.doc.revision ?? null) : null,
+    },
     commands: [
       mintRequestKeyCommand(`MintKey_${action}`, (key) => Message.GotRequestKey({ action, key })),
     ],
   };
+};
+
+const availableActions = (
+  model: Model,
+  actions: ReturnType<typeof documentActions> | undefined,
+) => {
+  type Action = keyof ReturnType<typeof documentActions>;
+  // A refresh keeps the document visible. Opening a dialog is safe before its revision settles.
+  const canOpen = (action: Action) =>
+    !model.busy &&
+    actions?.[action] === true &&
+    (model.pendingAction === null || model.pendingAction === action);
+  // Sharing uses the ID alone. Issuing pins the displayed revision for server-side If-Match.
+  const canStart = (action: Action) =>
+    canOpen(action) && (action === "share" || action === "issue" || model.detail._tag === "Loaded");
+  return { canOpen, canStart };
 };
 
 const updateImpl = (
@@ -1662,11 +1710,7 @@ const updateImpl = (
   const bundle = Remote.dataOf(model.detail);
 
   const actions = bundle === undefined ? undefined : documentActions(bundle.doc, ws?.role);
-  const canStart = (action: keyof ReturnType<typeof documentActions>) =>
-    actions?.[action] === true &&
-    model.detail._tag === "Loaded" &&
-    !model.busy &&
-    (model.pendingAction === null || model.pendingAction === action);
+  const { canOpen, canStart } = availableActions(model, actions);
   const canSubmit = (currentDialog: NonNullable<typeof ActiveDialog.Type>) =>
     model.activeDialog === currentDialog && canStart(currentDialog);
   if ((model.busy || model.pendingAction !== null) && editedFieldTag.test(message._tag))
@@ -1675,12 +1719,13 @@ const updateImpl = (
   const submitWrite = (action: PendingWriteKind) =>
     submitIdempotentWrite(model, ctx, bundle, canSubmit, action);
   return Message.match(message, {
+    ...cacheChangeHandlers(model, ws, route),
     LoadedDetail: (reply) => onLoadedDetail(model, ws, reply),
     FailedDetail: ({ seq, failure }) => ({
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
     ClickedRetry: () => onClickedRetry(ws, model, route),
-    OpenedDialog: (reply) => onOpenedDialog(canStart, model, ws, reply),
+    OpenedDialog: (reply) => onOpenedDialog(canOpen, model, ws, reply),
     ClosedDialog: () => onClosedDialog(model, ws),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
     ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
@@ -1831,6 +1876,7 @@ const onActionFailed = (
           dialogError: textOf(translator(ctx.locale), failure.text),
           pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
           pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
+          pendingIssueRevision: preserveRequestKey(failure) ? model.pendingIssueRevision : null,
         },
         outMessage:
           model.activeDialog === null
@@ -1859,7 +1905,7 @@ const onLoadedDetail = (
   model: Model,
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedDetail" }>,
-) => {
+): PageReturn<Model, Message> => {
   const detail = Remote.succeed(model.detail, seq, data);
   if (detail === model.detail) return { model };
   const contact = readContactSnapshot(data.doc.contact);
@@ -1874,26 +1920,47 @@ const onLoadedDetail = (
       model.payAmount === ""
         ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
         : model.payAmount,
-    payMethod: data.doc.paymentMethod,
+    payMethod: Remote.dataOf(model.detail) === undefined ? data.doc.paymentMethod : model.payMethod,
   };
-  // A dialog opened from the route waits for the document before its first preview.
-  return next.activeDialog !== null && next.dialogPreview._tag === "Idle"
-    ? requestDialogPreview(next, ws, false)
-    : { model: next };
+  // Render the confirmed document before any online-only history or payment read.
+  const followup: PageReturn<Model, Message> =
+    next.activeDialog !== null && next.dialogPreview._tag === "Idle"
+      ? requestDialogPreview(next, ws, false)
+      : { model: next };
+  if (ws === null) return followup;
+  const activity = Remote.load(model.activity);
+  return {
+    model: { ...followup.model, activity },
+    commands: [
+      ...(followup.commands ?? []),
+      loadActivityCommand(ws.id, model.route.id, Remote.seqOf(activity)),
+    ],
+  };
 };
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null || model.busy || model.pendingAction !== null) return { model };
-  return reloadDetail(model, ws.id, route.id);
+  return reloadDetail(model, ws.id, route.id, "networkFirst");
 };
 
+const cacheChangeHandlers = (model: Model, ws: PageContext["workspace"], route: Route) =>
+  ({
+    LoadedActivity: ({ seq, data }) => ({
+      model: { ...model, activity: Remote.succeed(model.activity, seq, data) },
+    }),
+    FailedActivity: ({ seq, failure }) => ({
+      model: { ...model, activity: Remote.fail(model.activity, seq, failure) },
+    }),
+    CacheChanged: () => (ws === null ? { model } : reloadDetail(model, ws.id, route.id)),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
 const onOpenedDialog = (
-  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  canOpen: (action: keyof ReturnType<typeof documentActions>) => boolean,
   model: Model,
   ws: PageContext["workspace"],
   { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
 ): PageReturn<Model, Message> => {
-  if (dlg === null || !canStart(dlg)) return { model };
+  if (dlg === null || !canOpen(dlg)) return { model };
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -1921,7 +1988,7 @@ const onGotRequestKey = (
   if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
     return { model };
   if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
-    return { model: { ...model, busy: false, pendingAction: null } };
+    return { model: { ...model, busy: false, pendingAction: null, pendingIssueRevision: null } };
   }
   return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
 };
@@ -2127,6 +2194,7 @@ const onActionSucceeded = (
     removingPaymentId: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     dialogPreview: Remote.idle,
     dialogPreviewSeq: model.dialogPreviewSeq + 1,
   };
@@ -2134,7 +2202,7 @@ const onActionSucceeded = (
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
-    const refreshed = reloadDetail(nextBase, ws.id, route.id);
+    const refreshed = reloadDetail(nextBase, ws.id, route.id, "networkFirst");
     return { ...refreshed, outMessage: Intent_.toast(toast) };
   }
   return { model: nextBase, outMessage: Intent_.toast(toast) };
@@ -2144,6 +2212,15 @@ export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(3, updateImpl);
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("document-detail-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ];
 
 const titleImpl = (model: Model, ctx: PageContext): string => {
   const bundle = Remote.dataOf(model.detail);
@@ -2269,7 +2346,8 @@ const renderDialogSend = (
   />,
 ];
 
-const previewReady = (model: Model): boolean => model.dialogPreview._tag === "Loaded";
+const previewReady = (model: Model): boolean =>
+  model.detail._tag === "Loaded" && model.dialogPreview._tag === "Loaded";
 
 const PREVIEW_REGION_CLASS =
   "rounded-control border border-outline-variant bg-surface-container-low p-3";
@@ -2453,6 +2531,7 @@ const renderDialogPayment = (
         testId="document-payment-submit"
         onClick={send(Message.SubmittedPayment())}
         variant="primary"
+        disabled={model.detail._tag !== "Loaded"}
         busy={model.busy}
       />,
     ]}
@@ -2488,7 +2567,7 @@ const renderDialogCancel = (
         label={txt(locale, "dlgCancelSubmit")}
         onClick={send(Message.SubmittedCancel())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2560,7 +2639,7 @@ const renderDialogUnlock = (
         label={txt(locale, "dlgUnlockSubmit")}
         onClick={send(Message.SubmittedUnlock())}
         variant="primary"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2596,7 +2675,7 @@ const renderDialogRemovePayment = (
         label={txt(locale, "dlgRemovePaySubmit")}
         onClick={send(Message.SubmittedRemovePayment())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2675,7 +2754,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
     return renderDetailLoading(locale, route);
   }
 
-  const { doc, payments } = bundle;
+  const { doc } = bundle;
   const contact = readContactSnapshot(doc.contact);
   const permissions = documentActions(doc, ws.role);
 
@@ -2692,8 +2771,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
         {...(contact === undefined ? {} : { subtitle: contact.name })}
         actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
       />
-      {renderDetailTabs(locale, route, slug, doc, payments)}
-      {renderDetailTab(send, locale, model, ws, bundle, permissions)}
+      {renderDetailTabs(locale, route, slug, doc, Remote.dataOf(model.activity)?.payments)}
+      {renderDetailTab(send, locale, model, ws, bundle, model.activity, permissions)}
       {model.activeDialog !== null &&
         permissions[model.activeDialog] &&
         renderActiveDialog(send, model, locale)}
@@ -2707,27 +2786,55 @@ const renderDetailTab = (
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
   bundle: typeof DetailBundle.Type,
+  activity: Remote.Remote<typeof DetailActivity.Type>,
   permissions: ReturnType<typeof documentActions>,
 ) => {
-  const { doc, payments, history, shareViews } = bundle;
+  const { doc } = bundle;
+  if (model.route.tab === "preview") return renderPreviewTab(locale, doc, ws);
+  const data = Remote.dataOf(activity);
+  if (data === undefined) {
+    return activity._tag === "Failed"
+      ? renderActivityFailure(send, locale, activity.failure)
+      : renderDetailTabLoading(locale, model.route.tab);
+  }
   switch (model.route.tab) {
     case "payments":
       return renderPaymentsTab(
         send,
         locale,
-        payments,
+        data.payments,
         ws.slug,
         permissions.payment,
         permissions.removePayment,
       );
     case "share":
-      return renderShareTab(send, locale, doc, shareViews, model.busy, permissions.share);
+      return renderShareTab(send, locale, doc, data.shareViews, model.busy, permissions.share);
     case "history":
-      return renderHistoryTab(locale, history);
+      return renderHistoryTab(locale, data.history);
     default:
       return renderPreviewTab(locale, doc, ws);
   }
 };
+
+const renderActivityFailure = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  failure: Failure,
+) => (
+  <Card>
+    <Banner
+      text={textOf(translator(locale), failure.text)}
+      tone="error"
+      action={
+        <Button
+          label={sharedCopy(locale, "retry")}
+          onClick={send(Message.ClickedRetry())}
+          small={true}
+        />
+      }
+    />
+  </Card>
+);
 
 const primaryActions = [
   { dialog: "issue", label: "issueAction", variant: "primary" },
@@ -3020,7 +3127,7 @@ const renderDetailTabs = (
   route: Route,
   slug: NonNullable<PageContext["workspace"]>["slug"],
   doc: DocumentView,
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"] | undefined,
 ) => (
   <Tabs
     label={txt(locale, "tabsLabel")}
@@ -3033,7 +3140,10 @@ const renderDetailTabs = (
       },
       {
         id: "payments",
-        label: `${txt(locale, "tabPayments")} (${payments.length})`,
+        label:
+          payments === undefined
+            ? txt(locale, "tabPayments")
+            : `${txt(locale, "tabPayments")} (${payments.length})`,
         href: href({ _tag: "Document", ws: slug, id: doc.id, tab: "payments" }),
       },
       {
@@ -3053,7 +3163,7 @@ const renderDetailTabs = (
 const renderPaymentsTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   canRecordPayment: boolean,
   canRemovePayment: boolean,
@@ -3147,7 +3257,7 @@ const renderShareTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
   doc: DocumentView,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   busy: boolean,
   canWriteShare: boolean,
 ) => (
@@ -3205,7 +3315,7 @@ const renderShareTab = (
 
 const renderShareEvents = (
   send: Send<Message>,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   locale: PageContext["locale"],
 ) =>
   shareViews === null ? (
@@ -3237,7 +3347,7 @@ const renderShareEvents = (
 
 const renderHistoryTab = (
   locale: PageContext["locale"],
-  history: (typeof DetailBundle.Type)["history"],
+  history: (typeof DetailActivity.Type)["history"],
 ) => (
   <Card>
     <CardTitle title={txt(locale, "tabHistory")} />

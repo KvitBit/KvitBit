@@ -253,24 +253,24 @@ const online = <Result, Failure>(
     Effect.map((value): Served<Result> => ({ value, source: "server" })),
   );
 
-/** Cached reads: served by the server, else the local cache (ADR-0014). */
+/** Ask the server first so a cache result can be labeled as an offline fallback. */
 const cachedList = <C extends CachedCollection>(
   workspaceId: WorkspaceId,
   collection: C,
   query: ListQuery<C>,
 ) =>
-  Effect.flatMap(LocalStore, (store) => store.list({ collection, workspaceId, query })).pipe(
-    Effect.map(({ value, source }) => ({ value, source })),
-  );
+  Effect.flatMap(LocalStore, (store) =>
+    store.list({ collection, workspaceId, query, policy: "networkFirst" }),
+  ).pipe(Effect.map(({ value, source }) => ({ value, source })));
 
 const cachedGet = <C extends GettableCollection>(
   workspaceId: WorkspaceId,
   collection: C,
   id: string,
 ) =>
-  Effect.flatMap(LocalStore, (store) => store.get({ collection, workspaceId, id })).pipe(
-    Effect.map(({ value, source }) => ({ value, source })),
-  );
+  Effect.flatMap(LocalStore, (store) =>
+    store.get({ collection, workspaceId, id, policy: "networkFirst" }),
+  ).pipe(Effect.map(({ value, source }) => ({ value, source })));
 
 const registrar =
   (context: ModelContext, run: RunTool) =>
