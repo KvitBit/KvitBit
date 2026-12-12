@@ -9,9 +9,10 @@ import {
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import { useState } from "react";
-import { ScrollView, Switch, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { BackdropModal, Banner, Button, Card, Text } from "../../ui";
+import { TouchSwitch } from "../../ui/controls";
 import { insetPadding, useWindowInsets } from "../../ui/safe-area";
 import { importCategories, type useImportWizard } from "./use-import";
 
@@ -118,7 +119,7 @@ export function ImportPreview({
               {copy[category]}
             </Text>
             <Text variant="labelLarge">{counts[category]}</Text>
-            <Switch
+            <TouchSwitch
               accessibilityLabel={copy[category]}
               value={wizard.include[category]}
               disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
