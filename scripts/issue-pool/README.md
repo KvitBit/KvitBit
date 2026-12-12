@@ -63,10 +63,11 @@ extra dispatch can occur. The workflow serializes runs and deduplicates tickets.
 The timer needs the host's existing kvitbit gcloud configuration and gh login.
 It never receives notification content or creates tickets itself.
 
-Install or refresh the fallback from the repository root on the IPD host.
+Check the dispatch boundaries, then install or refresh the fallback from the repository root on the IPD host.
 
 ```sh
-install -Dm755 scripts/issue-pool/dependency-incidents.sh ~/.local/lib/kvitbit/dependency-incidents.sh
+bash scripts/issue-pool/dependency-incidents.test.sh
+install -Dm755 scripts/issue-pool/dependency-incidents.sh ~/.local/libexec/kvitbit/dependency-incidents.sh
 install -Dm644 -t ~/.config/systemd/user scripts/issue-pool/kvitbit-dependency-incidents.{service,timer}
 systemctl --user daemon-reload
 systemctl --user enable --now kvitbit-dependency-incidents.timer
