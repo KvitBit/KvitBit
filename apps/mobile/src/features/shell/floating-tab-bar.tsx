@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
-import { BackHandler, Pressable, Text as RNText, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, Pressable, Text as RNText, StyleSheet, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
@@ -78,7 +78,7 @@ const CREATE_LABEL_KEY = {
 /** Closes the Create menu on Android's hardware back while it is open. */
 function useBackToClose(open: boolean, close: () => void) {
   useEffect(() => {
-    if (!open) return;
+    if (!open || Platform.OS === "web") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       close();
       return true;

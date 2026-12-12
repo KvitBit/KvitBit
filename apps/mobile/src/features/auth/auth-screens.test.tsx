@@ -3,6 +3,8 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { makeI18n } from "../../i18n/i18n-context";
+import { makeAuthFetch } from "../../session/auth-http";
+import { SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
@@ -27,6 +29,7 @@ mock.module("expo-router", () => {
   };
 });
 
+const { default: PasskeySetupRoute } = await import("../../../app/passkey-setup");
 const { AuthMethods } = await import("./auth-methods");
 const { AuthLinkScreen } = await import("./auth-link-screen");
 const { BotProofWidget } = await import("./bot-proof-widget");
@@ -396,7 +399,46 @@ describe("auth screens", () => {
     expect(allText(confirmTree)).toContain("Set new password");
   });
 
-  test("ErrorScreen renders all four kinds and requestId on server errors", () => {
+  test("signed-in users can skip passkey setup and recover to the dashboard", () => {
+    const origin = "https://kvitbit.test";
+    const session = {
+      state: {
+        status: "signed-in",
+        token: null,
+        user: { id: "test", name: "Test", email: "test@example.test", emailVerified: true },
+      } as const,
+      origin,
+      auth: makeAuthFetch(origin, () => null),
+      signedIn: async () => true,
+      refresh: async () => undefined,
+      clear: async () => undefined,
+    };
+    const within = (node: ReactElement) => (
+      <TestProviders>
+        <SessionContext.Provider value={session}>{node}</SessionContext.Provider>
+      </TestProviders>
+    );
+    const setup = hostTree(<PasskeySetupRoute />, within);
+    expect(allText(setup)).toContain("Skip for now");
+    const buttons = findAll<{ onPress?: () => void }>(setup, "Pressable");
+    Arr.last(buttons).pipe(Option.getOrThrow).props.onPress?.();
+    expect(replacements.at(-1)).toBe("/");
+    expect(allText(hostTree(<ErrorScreen kind="not_found" />, within))).toContain(
+      "Go to Dashboard",
+    );
+  });
+
+  test("invalid and missing links offer sign-in to visitors", () => {
+    for (const kind of ["invalid_link", "not_found"]) {
+      const tree = hostTree(<ErrorScreen kind={parseErrorKind(kind)} />, withProviders());
+      expect(allText(tree)).toContain(kind === "invalid_link" ? "Invalid link" : "Page not found");
+      expect(allText(tree)).toContain("Sign in");
+      findAll<{ onPress?: () => void }>(tree, "Pressable")[0]?.props.onPress?.();
+      expect(replacements.at(-1)).toBe("/sign-in");
+    }
+  });
+
+  test("ErrorScreen renders offline and server errors with requestId", () => {
     expect(parseErrorKind("offline")).toBe("offline");
     expect(parseErrorKind("weird")).toBe("not_found");
 
