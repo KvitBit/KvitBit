@@ -849,9 +849,12 @@ test("server cards carry a strong ETag and answer If-None-Match with 304", () =>
     expect(etags.size).toBe(1);
   }));
 
-test("robots.txt lets crawlers fetch the server card while /mcp stays disallowed", () =>
+test("robots.txt allows public discovery documents within restricted paths", () =>
   withSite("production", async (request) => {
     const robots = await (await request("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /api/\n");
+    expect(robots).toContain("Allow: /api/v1/openapi.json\n");
+    expect(robots).toContain("Allow: /api/openapi.json\n");
     expect(robots).toContain("Allow: /mcp/server-card\n");
     expect(robots).toContain("Disallow: /mcp\n");
   }));

@@ -668,6 +668,21 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       config: { webDir: Option.some(mounts.webDir), pwaDir: Option.some(mounts.pwaDir) },
     });
 
+    const canonical = await harness.fetch("/api/v1/openapi.json");
+    const spec = await canonical.text();
+    expect(spec).toContain('"openapi":"3.1.0"');
+    for (const path of ["/openapi.json", "/.well-known/openapi.json", "/api/openapi.json"]) {
+      const response = await harness.fetch(path, { headers: { accept: "text/html" } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.text()).toBe(spec);
+
+      const unsupported = await harness.fetch(path, { method: "POST" });
+      expect(unsupported.status).toBe(405);
+      expect(unsupported.headers.get("allow")).toBe("GET, HEAD");
+      expect(await unsupported.json()).toMatchObject({ _tag: "MethodNotAllowed" });
+    }
+
     // Web SPA fallback on client route
     const webSpa = await harness.fetch("/w/some-ws/documents");
     expect(webSpa.status).toBe(200);

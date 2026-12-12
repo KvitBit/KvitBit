@@ -50,7 +50,7 @@ Cross-cutting edge behaviour:
 
 - TLS terminates at Cloud Run or the self-host reverse proxy. The server trusts `X-Forwarded-For` only from the configured proxy hops, for rate limits and `VisitorHash`.
 - Every response carries `X-Request-Id` (generated, or echoed when the client sent a valid UUID). Logs and traces carry it too.
-- CORS: `/api/v1/*` and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
+- CORS: `/api/v1/*`, the OpenAPI discovery aliases and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
 - Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB, tax export bodies 8 MB (up to 12 earlier EPO files of 512 KiB). Larger bodies get 413 before the handler runs.
 
 ---
@@ -209,7 +209,7 @@ When both credential and endpoint limits are checked, the fields report the one 
 | Surface | Key | Limit |
 |---|---|---|
 | `/api/auth/*` sign-up, sign-in, magic link, password reset | IP and email | Better Auth `rateLimit`: 5 per minute per email, 20 per minute per IP |
-| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared across all three endpoints |
+| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared with the OpenAPI discovery aliases |
 | `GET /api/v1/bot-protection/challenges/{scope}` | IP | 30 per minute |
 | `GET /api/v1/registry/companies/{ico}`, `POST .../contacts/from-ico` | user | 20 per minute (protects ARES) |
 | `POST /api/v1/themes/resolve`, `POST .../branding/preview-pdf` | user | 60 and 30 per minute |
@@ -1260,7 +1260,7 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 
 ### 3.7 OpenAPI
 
-- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
+- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. The same document is available at `/openapi.json`, `/.well-known/openapi.json` and `/api/openapi.json`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
 - Security schemes: `session` (cookie `__Secure-kvitbit.session_token`) and `bearer` (session token or API Key). Each group's middleware annotation lists the schemes it accepts.
 - Each endpoint carries an `operationId` of `<group>.<endpoint>` (for example `documents.issueDraft`), a summary in English, and its error responses from the error schemas, so generated clients get typed errors.
 - `IssueCode` and `Action` are emitted as enums, so integrators can switch on them.
