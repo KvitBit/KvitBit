@@ -41,6 +41,9 @@ export interface UseAutosaveOptions<TPayload, TResult = void> {
   readonly getPayload: () => TPayload;
   readonly validate?: (() => AutosaveValidation) | undefined;
   readonly pending?: ReadonlyArray<AutosavePendingRow> | undefined;
+  /** Advance write metadata (refs only), even after unmount, before reading a trailing payload. */
+  readonly onAcknowledged?: ((value: TResult) => void) | undefined;
+  /** Publish the result to the mounted editor. */
   readonly onConfirmed?: ((value: TResult | undefined) => void) | undefined;
 }
 
@@ -59,7 +62,7 @@ interface Controller<TPayload, TResult> {
   state: Autosave<UiError>;
   options: UseAutosaveOptions<TPayload, TResult>;
   cancelTimer: (() => void) | null;
-  mounted: boolean;
+  unmountGate: AutosaveGate | null;
   readonly setState: (next: Autosave<UiError>) => void;
 }
 
@@ -78,7 +81,7 @@ export function useAutosave<TPayload, TResult = void>(
   const [state, setState] = useState<Autosave<UiError>>(() => Autosave.init(options.mode));
   const ctrlRef = useRef<Controller<TPayload, TResult> | null>(null);
   if (ctrlRef.current === null) {
-    ctrlRef.current = { state, options, cancelTimer: null, mounted: true, setState };
+    ctrlRef.current = { state, options, cancelTimer: null, unmountGate: null, setState };
   }
   ctrlRef.current.options = options;
 
@@ -95,12 +98,12 @@ export function useAutosave<TPayload, TResult = void>(
     );
   }, [options.pending]);
 
-  useEffect(
-    () => () => {
-      if (ctrlRef.current !== null) unmountFlush(ctrlRef.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    const ctrl = ctrlRef.current;
+    if (ctrl === null) return;
+    ctrl.unmountGate = null;
+    return () => unmountFlush(ctrl);
+  }, []);
 
   return {
     state,
@@ -134,10 +137,9 @@ const buildActions = <TPayload, TResult>(
 });
 
 const unmountFlush = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>) => {
-  ctrl.mounted = false;
   clearTimer(ctrl);
-  const step = Autosave.flush(ctrl.state, readGate(ctrl));
-  if (step.directive._tag === "Write") runWrite(ctrl, step.directive.seq);
+  ctrl.unmountGate = readGate(ctrl);
+  applyStep(ctrl, Autosave.flush(ctrl.state, ctrl.unmountGate));
 };
 
 const applyStep = <TPayload, TResult>(
@@ -172,7 +174,7 @@ const scheduleDue = <TPayload, TResult>(
     effect: Effect.sleep(delayMs),
     onExit: (exit) => {
       ctrl.cancelTimer = null;
-      if (Exit.isSuccess(exit) && ctrl.mounted) {
+      if (Exit.isSuccess(exit) && ctrl.unmountGate === null) {
         applyStep(ctrl, Autosave.due(ctrl.state, seq, readGate(ctrl)));
       }
     },
@@ -184,9 +186,16 @@ const runWrite = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>, seq: n
   runFeatureCallback({
     effect: ctrl.options.adapter.write(payload),
     onExit: (exit) => {
-      if (!ctrl.mounted) return;
-      const settled = settleFromExit(exit, ctrl.options.onConfirmed);
-      applyStep(ctrl, Autosave.settle(ctrl.state, seq, settled, readGate(ctrl)));
+      const { status } = ctrl.state;
+      if (status._tag !== "Saving" || status.seq !== seq) return;
+      const settled = settleFromExit(exit, (value) => {
+        if (value !== undefined) ctrl.options.onAcknowledged?.(value);
+        if (ctrl.unmountGate === null) ctrl.options.onConfirmed?.(value);
+      });
+      applyStep(
+        ctrl,
+        Autosave.settle(ctrl.state, seq, settled, ctrl.unmountGate ?? readGate(ctrl)),
+      );
     },
   });
 };
@@ -196,7 +205,7 @@ const setMachineState = <TPayload, TResult>(
   next: Autosave<UiError>,
 ) => {
   ctrl.state = next;
-  ctrl.setState(next);
+  if (ctrl.unmountGate === null) ctrl.setState(next);
 };
 
 const clearTimer = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>) => {
@@ -216,7 +225,7 @@ const readGate = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>): Autos
 
 const settleFromExit = <TResult>(
   exit: Exit.Exit<AutosaveAdapterResult<TResult>, unknown>,
-  onConfirmed: ((value: TResult | undefined) => void) | undefined,
+  onConfirmed: (value: TResult | undefined) => void,
 ): AutosaveWriteOutcome<UiError> => {
   if (Exit.isFailure(exit)) {
     const error = fromExit(exit).pipe(Option.getOrUndefined);
@@ -226,7 +235,7 @@ const settleFromExit = <TResult>(
   }
   const result = exit.value;
   if (result._tag === "Confirmed") {
-    onConfirmed?.(result.value);
+    onConfirmed(result.value);
     return { _tag: "Confirmed" };
   }
   return result;

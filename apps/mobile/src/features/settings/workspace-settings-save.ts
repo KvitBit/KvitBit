@@ -40,6 +40,7 @@ export function useWorkspaceSettingsAutosave({
   getRevision,
   makePatch,
   validate,
+  onAcknowledged,
   onSaved,
   setErrorState,
 }: {
@@ -48,6 +49,7 @@ export function useWorkspaceSettingsAutosave({
   readonly getRevision: () => number;
   readonly makePatch: () => WorkspaceSettingsPatch;
   readonly validate?: (() => AutosaveValidation) | undefined;
+  readonly onAcknowledged: (workspace: WorkspaceView) => void;
   readonly onSaved: (workspace: WorkspaceView) => void;
   readonly setErrorState: (error: FormErrorState) => void;
 }) {
@@ -70,6 +72,7 @@ export function useWorkspaceSettingsAutosave({
     },
     getPayload: () => ({ revision: getRevision(), patch: makePatch() }),
     validate,
+    onAcknowledged,
     onConfirmed: (value) => {
       if (value !== undefined) onSaved(value);
     },

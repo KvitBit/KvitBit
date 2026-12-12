@@ -303,9 +303,11 @@ function useContactAutosave(
       const errors = validateContactForm(formRef.current);
       return { valid: Rec.keys(errors).length === 0 };
     },
+    onAcknowledged: (saved) => {
+      formRef.current = { ...formRef.current, editingRevision: saved.revision };
+    },
     onConfirmed: (saved) => {
       if (saved === undefined) return;
-      formRef.current = { ...formRef.current, editingRevision: saved.revision };
       context.contactRemote.set(saved);
       draft.setForm((prev) => ({ ...prev, editingRevision: saved.revision }));
     },

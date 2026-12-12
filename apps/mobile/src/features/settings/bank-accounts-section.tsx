@@ -658,16 +658,11 @@ function BankAccountAutosaveForm({
     },
     getPayload: () => draftRef.current,
     validate: () => ({ valid: Str.trim(draftRef.current.iban) !== "" }),
-    onConfirmed: (nextRevision) => {
-      if (nextRevision !== undefined) {
-        const updated: ExistingBankAccountDraft = {
-          ...draftRef.current,
-          editing: { ...draftRef.current.editing, revision: nextRevision },
-        };
-        draftRef.current = updated;
-        setDraft(updated);
-      }
+    onAcknowledged: (revision) => {
+      const current = draftRef.current;
+      draftRef.current = { ...current, editing: { ...current.editing, revision } };
     },
+    onConfirmed: () => setDraft(draftRef.current),
   });
 
   const handleChange = (next: BankAccountDraft, kind: "text" | "discrete") => {

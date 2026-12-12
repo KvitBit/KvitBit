@@ -88,7 +88,6 @@ export function IssuingEntitySection() {
     setErrorState,
     onConfirmed: (value) => {
       const parsed = parseWorkspaceView(value);
-      revisionRef.current = parsed.revision;
       remote.set(value);
       setRevision(parsed.revision);
       ares.reset();
@@ -189,7 +188,7 @@ function useIssuingEntityAutosave({
   readonly workspaceId: WorkspaceId;
   readonly editable: boolean;
   readonly draftRef: { readonly current: IssuingEntityData | null };
-  readonly revisionRef: { readonly current: number };
+  readonly revisionRef: { current: number };
   readonly setErrorState: (error: FormErrorState) => void;
   readonly onConfirmed: (value: WorkspaceView) => void;
 }) {
@@ -209,6 +208,9 @@ function useIssuingEntityAutosave({
       }),
     },
     getPayload: () => draftRef.current,
+    onAcknowledged: (value) => {
+      revisionRef.current = value.revision;
+    },
     onConfirmed: (value) => {
       if (value !== undefined) onConfirmed(value);
     },

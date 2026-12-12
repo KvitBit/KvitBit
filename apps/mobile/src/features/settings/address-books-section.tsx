@@ -521,9 +521,11 @@ function useAddressBookAutosave(
     },
     getPayload: () => payloadRef.current,
     validate: () => ({ valid: payloadRef.current !== undefined }),
+    onAcknowledged: (updated) => {
+      revisionRef.current = updated.revision;
+    },
     onConfirmed: (updated) => {
       if (updated === undefined) return;
-      revisionRef.current = updated.revision;
       onDirty(false);
     },
   });

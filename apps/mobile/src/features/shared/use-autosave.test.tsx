@@ -5,7 +5,8 @@ import { Autosave, type AutosaveStatus as Status } from "@kvitbit/ui-port/view-m
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { createElement, type ReactElement } from "react";
+import { act, createElement, type ReactElement } from "react";
+import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { TestProviders } from "../../testing/providers";
 import { AutosaveStatus } from "./autosave-status";
@@ -122,6 +123,101 @@ describe("useAutosave", () => {
     api.current?.retry();
     expect(writes).toBe(2);
   });
+});
+
+describe("edits during a save", () => {
+  const root = clientRoot();
+
+  const startSave = async (mode: "debounced" | "blurOnly", valid = true) => {
+    const api = box<UseAutosaveResult | null>(null);
+    const held = Promise.withResolvers<AutosaveAdapterResult<number>>();
+    const writes: Array<{ name: string; revision: number }> = [];
+    const published: Array<number | undefined> = [];
+    let name = "first";
+    let revision = 5;
+    await root.render(
+      <AutosaveHarness<{ name: string; revision: number }, number>
+        options={{
+          mode,
+          getPayload: () => ({ name, revision }),
+          validate: () => ({ valid: name === "first" || valid }),
+          adapter: {
+            write: (payload) => {
+              writes.push(payload);
+              return writes.length === 1
+                ? Effect.promise(() => held.promise)
+                : Effect.succeed({ _tag: "Confirmed", value: 7 });
+            },
+          },
+          onAcknowledged: (next) => {
+            revision = next;
+          },
+          onConfirmed: (value) => {
+            published.push(value);
+          },
+        }}
+        onResult={(result) => {
+          api.current = result;
+        }}
+      />,
+    );
+    await act(() => {
+      api.current?.commitNow();
+      name = "intermediate";
+      api.current?.markDirty();
+      name = "latest";
+      api.current?.markDirty();
+    });
+    return {
+      writes,
+      published,
+      finish: (result: AutosaveAdapterResult<number>) =>
+        act(async () => {
+          held.resolve(result);
+          await held.promise;
+        }),
+    };
+  };
+
+  test("unmount flushes blur-only edits once without publishing to the editor", async () => {
+    const save = await startSave("blurOnly");
+    await root.render(null);
+    expect(save.writes).toHaveLength(1);
+    await save.finish({ _tag: "Confirmed", value: 6 });
+    expect(save.writes).toEqual([
+      { name: "first", revision: 5 },
+      { name: "latest", revision: 6 },
+    ]);
+    expect(save.published).toEqual([]);
+  });
+
+  test("mounted edits still publish both confirmations", async () => {
+    const save = await startSave("debounced");
+    await save.finish({ _tag: "Confirmed", value: 6 });
+    expect(save.writes).toEqual([
+      { name: "first", revision: 5 },
+      { name: "latest", revision: 6 },
+    ]);
+    expect(save.published).toEqual([6, 7]);
+    await root.render(null);
+  });
+
+  const outcomes: AutosaveAdapterResult<number>[] = [
+    { _tag: "Stale" },
+    { _tag: "Failed", error: UiError.offline },
+    { _tag: "PendingSync" },
+    { _tag: "Confirmed", value: 6 },
+  ];
+  for (const outcome of outcomes) {
+    const reason = outcome._tag === "Confirmed" ? "invalid draft" : outcome._tag;
+    test(`unmount holds the trailing edit on ${reason}`, async () => {
+      const save = await startSave("debounced", outcome._tag !== "Confirmed");
+      await root.render(null);
+      await save.finish(outcome);
+      expect(save.writes).toEqual([{ name: "first", revision: 5 }]);
+      expect(save.published).toEqual([]);
+    });
+  }
 });
 
 describe("AutosaveStatus", () => {

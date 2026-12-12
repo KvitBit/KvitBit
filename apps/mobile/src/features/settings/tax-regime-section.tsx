@@ -258,9 +258,11 @@ function useTaxRegimeSettings() {
     validate: () => ({
       valid: ISO_DATE_SHAPE.test(Str.trim(draftRef.current.effectiveFrom)),
     }),
+    onAcknowledged: (value) => {
+      draftRef.current = { ...draftRef.current, revision: value.revision };
+    },
     onConfirmed: (value) => {
       if (value === undefined) return;
-      draftRef.current = { ...draftRef.current, revision: value.revision };
       updateDraft({ revision: value.revision });
       remote.set(value);
       reloadWorkspaces();

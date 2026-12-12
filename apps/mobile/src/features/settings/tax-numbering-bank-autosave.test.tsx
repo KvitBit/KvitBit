@@ -190,6 +190,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
 
   let currentAccounts = [makeBankAccount(2)];
   let accountUpdates: Array<{ readonly ifMatch: string | null; readonly body: unknown }> = [];
+  let accountResponse: Promise<void> | undefined;
   let nextAccountStatus: number | null = null;
 
   beforeAll(() => {
@@ -259,6 +260,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
           const ifMatch = req.headers.get("if-match");
           const body = await req.json();
           accountUpdates.push({ ifMatch, body });
+          await accountResponse;
           if (nextAccountStatus !== null) {
             const status = nextAccountStatus;
             nextAccountStatus = null;
@@ -597,6 +599,46 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     await Effect.runPromise(eventually(() => Str.includes("Flushed On Switch")(text()), text));
     expect(root.container().querySelector('[data-testid="bank-account-save"]')).not.toBeNull();
     expect(hasButtonWithText(root.container(), "Cancel")).toBe(false);
+  });
+
+  test("switching to Add during a save flushes the latest edit with the confirmed revision", async () => {
+    currentAccounts = [makeBankAccount(5)];
+    accountUpdates = [];
+    await renderInWorkspace(<BankAccountsSection key="bank-in-flight" />);
+    const text = () => root.container().textContent ?? "";
+    await Effect.runPromise(eventually(() => Str.includes("Main CZK")(text()), text));
+    await act(() => {
+      findButtonByText(root.container(), "Edit").click();
+    });
+    const input = findInputByValue(root.container(), "Main CZK");
+    const held = Promise.withResolvers<void>();
+    accountResponse = held.promise;
+    try {
+      await act(() => {
+        setInputValue(input, "First");
+        blurInput(input);
+      });
+      await waitForRender({ check: () => accountUpdates.length === 1, attempts: 200 });
+      await act(() => {
+        setInputValue(input, "Latest");
+      });
+      await act(() => {
+        root
+          .container()
+          .querySelector<HTMLButtonElement>('[data-testid="bank-account-add"]')
+          ?.click();
+      });
+      expect(root.container().querySelector('[data-testid="bank-account-save"]')).not.toBeNull();
+      expect(accountUpdates).toHaveLength(1);
+    } finally {
+      accountResponse = undefined;
+      held.resolve();
+    }
+    await Effect.runPromise(eventually(() => Str.includes("Latest")(text()), text));
+    expect(accountUpdates).toEqual([
+      { ifMatch: '"5"', body: expect.objectContaining({ name: "First" }) },
+      { ifMatch: '"6"', body: expect.objectContaining({ name: "Latest" }) },
+    ]);
   });
 
   test("BankAccountsSection card-level Make default syncs open edit form revision", async () => {

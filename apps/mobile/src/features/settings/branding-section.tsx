@@ -209,9 +209,11 @@ function useSyncAccountPreferences() {
       },
     },
     getPayload: () => pendingRef.current,
+    onAcknowledged: (value) => {
+      prefsRef.current = value;
+    },
     onConfirmed: (value) => {
       if (value === undefined) return;
-      prefsRef.current = value;
       prefsRemote.set(value);
     },
   });
@@ -487,9 +489,11 @@ function useBrandingAutosave({
       const trimmed = Str.trim(stateRef.current.accentColor);
       return { valid: trimmed === "" || HEX_RE.test(trimmed) };
     },
+    onAcknowledged: (value) => {
+      stateRef.current = { ...stateRef.current, revision: value.revision };
+    },
     onConfirmed: (value) => {
       if (value === undefined) return;
-      stateRef.current = { ...stateRef.current, revision: value.revision };
       remote.set(value);
       setRevision(value.revision);
     },

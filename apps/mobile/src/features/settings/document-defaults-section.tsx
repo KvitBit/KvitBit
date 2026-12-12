@@ -265,8 +265,10 @@ export function DocumentDefaultsSection() {
       });
     },
     validate: () => ({ valid: parseDueDays(draftRef.current.dueDays) !== null }),
-    onSaved: (value) => {
+    onAcknowledged: (value) => {
       revisionRef.current = value.revision;
+    },
+    onSaved: (value) => {
       remote.set(value);
       setRevision(value.revision);
     },
