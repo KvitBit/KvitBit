@@ -20,6 +20,7 @@ export * from "./modules/payments";
 export * from "./modules/reports";
 export * from "./modules/sync";
 export * from "./modules/taxProfile";
+export * from "./modules/taxWorkplaces";
 export * from "./modules/webhooks";
 export * from "./modules/workspaces";
 export * as MoneyMath from "./money";

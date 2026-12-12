@@ -13,7 +13,7 @@ import type {
   TaxProfile,
   TaxSubjectType,
 } from "@kvitbit/domain/contract";
-import { Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
+import { compatibleWorkplace, Invalid, TAX_FILING_TYPES } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -73,6 +73,9 @@ const optionIssues = (q: TaxExportQuery): ReadonlyArray<QueryIssue> => {
     !WORKPLACE.test(q.workplace)
   ) {
     issues.push({ path: "workplace", reason: "four_digits" });
+  }
+  if (compatibleWorkplace({ office: q.office, code: q.workplace }) !== q.workplace) {
+    issues.push({ path: "workplace", reason: "office_mismatch" });
   }
   if (q.filingType !== undefined && !TAX_FILING_TYPES[q.form].includes(q.filingType)) {
     issues.push({ path: "filingType", reason: "not_supported" });
@@ -144,7 +147,7 @@ export const withProfileDefaults = ({
             ? undefined
             : (request.workplace ??
               (profile.officeCode === undefined || profile.officeCode === request.office
-                ? profile.workplaceCode
+                ? compatibleWorkplace({ office: request.office, code: profile.workplaceCode })
                 : undefined)),
         expenseMode: request.expenseMode ?? profile.defaultExpenseMode ?? query.expenseMode,
       };

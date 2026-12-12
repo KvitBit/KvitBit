@@ -169,16 +169,16 @@ describe("tax export panel", () => {
     const restored = step(
       model,
       TaxExport.Message.RestoredPrefs({
-        prefs: { office: "461", workplace: "2901", subjectType: "P" },
+        prefs: { office: "460", workplace: "2901", subjectType: "P" },
       }),
       ctx,
     ).model;
-    expect(restored).toMatchObject({ office: "461", workplace: "2901", subjectType: "P" });
+    expect(restored).toMatchObject({ office: "460", workplace: "2901", subjectType: "P" });
 
     const chosen = run(ctx, [
       ...withOffice,
       TaxExport.Message.RestoredPrefs({
-        prefs: { office: "461", workplace: "2901", subjectType: "P" },
+        prefs: { office: "460", workplace: "2901", subjectType: "P" },
       }),
     ]);
     expect(chosen.office).toBe("451");
@@ -518,12 +518,31 @@ describe("tax profile on a DPFDP7 preview", () => {
     expect(vatHtml).toContain(PROFILE_PATH);
   });
 
+  test("ignores known mismatches on load and preview but keeps historical codes", () => {
+    const load = (workplaceCode: string) =>
+      TaxExport.Message.LoadedDefaults({ defaults: { officeCode: "452", workplaceCode } });
+    expect(run(ctx, [load("3001")]).workplace).toBe("");
+    expect(run(ctx, [load("9999")]).workplace).toBe("9999");
+    expect(
+      run(ctx, [TaxExport.Message.LoadedDefaults({ defaults: { workplaceCode: "3001" } })]),
+    ).toMatchObject({ office: "461", workplace: "3001" });
+    expect(
+      loadedWith({ ...DPFO, taxProfile: { applied: true, workplaceCode: "3001" } }).workplace,
+    ).toBe("");
+    expect(
+      loadedWith({
+        ...DPFO,
+        taxProfile: { applied: true, officeCode: "452", workplaceCode: "2001" },
+      }).workplace,
+    ).toBe("");
+  });
+
   test("profile defaults fill unchosen inputs once and the preview is requested again", async () => {
     const submitted = run(ctx, dpfoPreview);
     const profile = {
       applied: true,
       officeCode: TaxOfficeCode.make("451"),
-      workplaceCode: "2901",
+      workplaceCode: "2002",
       expenseMode: "flat_40" as const,
     };
     const prefilled = step(
@@ -533,14 +552,14 @@ describe("tax profile on a DPFDP7 preview", () => {
     );
     expect(prefilled.model).toMatchObject({
       office: "451",
-      workplace: "2901",
+      workplace: "2002",
       expenseMode: "flat_40",
       profilePrefilled: true,
     });
     expect(prefilled.commands?.length).toBe(1);
     expect(prefilled.model.preview._tag).toBe("Refreshing");
     expect(prefilled.model.previewKey).toBe(
-      "DPFDP7?year=2025&office=451&workplace=2901&filingType=B&expenseMode=flat_40",
+      "DPFDP7?year=2025&office=451&workplace=2002&filingType=B&expenseMode=flat_40",
     );
 
     const settled = step(
@@ -568,7 +587,7 @@ describe("tax profile on a DPFDP7 preview", () => {
         seq: 1,
         result: {
           ...DPFO,
-          taxProfile: { applied: true, workplaceCode: "2901", expenseMode: "flat_40" },
+          taxProfile: { applied: true, workplaceCode: "2002", expenseMode: "flat_40" },
         },
       }),
       ctx,
@@ -593,11 +612,11 @@ describe("tax profile on a DPFDP7 preview", () => {
       emptyPrefs,
       TaxExport.Message.LoadedPreview({
         seq: 1,
-        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2901" } },
+        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2002" } },
       }),
       ctx,
     );
-    expect(filled.model.workplace).toBe("2901");
+    expect(filled.model.workplace).toBe("2002");
     expect(filled.commands?.length).toBe(1);
   });
 
@@ -619,7 +638,7 @@ describe("tax profile on a DPFDP7 preview", () => {
         seq: 2,
         result: {
           ...DPFO,
-          taxProfile: { applied: true, workplaceCode: "2901", expenseMode: "flat_40" },
+          taxProfile: { applied: true, workplaceCode: "2002", expenseMode: "flat_40" },
         },
       }),
       ctx,
@@ -634,7 +653,7 @@ describe("tax profile on a DPFDP7 preview", () => {
       changed,
       TaxExport.Message.LoadedPreview({
         seq: 1,
-        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2901" } },
+        result: { ...DPFO, taxProfile: { applied: true, workplaceCode: "2002" } },
       }),
       ctx,
     );

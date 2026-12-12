@@ -6,6 +6,7 @@
 import { UiSchema, View } from "@effect/ui";
 import { TaxExportXmlBytes } from "@kvitbit/api-contract";
 import {
+  compatibleWorkplace,
   IncomeExpenseMode,
   IsoDate,
   isCorrectiveFiling,
@@ -20,6 +21,7 @@ import {
   TaxSubjectType,
   type TaxSummaryLine,
   type WorkspaceId,
+  workplaceOffice,
 } from "@kvitbit/domain/contract";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
@@ -53,7 +55,7 @@ import {
   taxExportPrefsKey,
   writeTaxExportPrefs,
 } from "../../app/tax-export-prefs";
-import { workplaceOffice, workplaceOptions } from "../../app/tax-workplaces";
+import { workplaceOptions } from "../../app/tax-workplaces";
 import { readTextFile } from "../../app/text-file";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
@@ -822,7 +824,8 @@ const loadDefaults = (model: Model, defaults: TaxFilingDefaults): PageReturn<Mod
     workplace:
       model.office !== null || model.workplaceChosen
         ? model.workplace
-        : (defaults.workplaceCode ?? ""),
+        : (compatibleWorkplace({ office: defaults.officeCode, code: defaults.workplaceCode }) ??
+          ""),
     subjectType: model.subjectTypeChosen ? model.subjectType : (defaults.subjectType ?? null),
     expenseMode: model.expenseModeChosen
       ? model.expenseMode
@@ -838,6 +841,7 @@ const restorePrefs = (model: Model, prefs: TaxExportPrefs | null): PageReturn<Mo
         model: {
           ...model,
           ...prefs,
+          workplace: compatibleWorkplace({ office: prefs.office, code: prefs.workplace }) ?? "",
           subjectType: model.subjectTypeChosen ? model.subjectType : prefs.subjectType,
           workplaceChosen: prefs.workplace !== "",
         },
@@ -848,6 +852,7 @@ const profileWorkplace = (model: Model, profile: TaxExportProfileUse): Partial<M
   model.workplaceChosen ||
   (profile.officeCode !== undefined && profile.officeCode !== model.office) ||
   profile.workplaceCode === undefined ||
+  compatibleWorkplace({ office: model.office, code: profile.workplaceCode }) === undefined ||
   !WORKPLACE.test(profile.workplaceCode)
     ? {}
     : { workplace: profile.workplaceCode };

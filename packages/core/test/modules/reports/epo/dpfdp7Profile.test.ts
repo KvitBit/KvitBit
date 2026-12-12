@@ -100,7 +100,7 @@ const FAMILY: TaxProfile = {
   lastName: "Novák",
   title: "Ing.",
   birthNumber: "8001011234",
-  officeCode: "452",
+  officeCode: "461",
   workplaceCode: "3001",
   defaultExpenseMode: "flat_40",
   czNace: "620100",
@@ -248,7 +248,7 @@ describe("DPFDP7 with a Tax Profile", () => {
     );
     expect(result.view.taxProfile).toEqual({
       applied: true,
-      officeCode: "452",
+      officeCode: "461",
       workplaceCode: "3001",
       expenseMode: "flat_40",
     });
@@ -364,14 +364,14 @@ describe("DPFDP7 with a Tax Profile", () => {
 
   test("an omitted workplace or expense mode falls back to the profile's defaults", () => {
     const resolved = query("flat_60");
-    const request = { form: "DPFDP7", year: 2025, office: "452" } as const;
+    const request = { form: "DPFDP7", year: 2025, office: "461" } as const;
     expect(withProfileDefaults({ request, query: resolved, profile: FAMILY })).toMatchObject({
       workplace: "3001",
       expenseMode: "flat_40",
     });
     expect(
       withProfileDefaults({
-        request: { ...request, workplace: "2001", expenseMode: "actual" },
+        request: { ...request, office: "451", workplace: "2001", expenseMode: "actual" },
         query: { ...resolved, expenseMode: "actual" },
         profile: FAMILY,
       }),
