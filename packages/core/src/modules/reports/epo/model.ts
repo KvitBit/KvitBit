@@ -4,6 +4,7 @@
  * figures, and each builder only maps those figures onto its form's records (`Veta*`).
  */
 import type {
+  Dphdp3Field,
   IncomeExpenseMode,
   IsoDate,
   TaxExportProfileUse,
@@ -75,6 +76,7 @@ export interface EpoContext {
 export interface EpoResult {
   /** The form element's children in XSD order. */
   readonly vety: ReadonlyArray<XmlElement>;
+  readonly dphdp3Rows?: ReadonlyArray<Dphdp3Field>;
   readonly summary: ReadonlyArray<TaxSummaryLine>;
   readonly warnings: ReadonlyArray<TaxExportWarning>;
   /** DPFDP7: how the Tax Profile fed the return. */

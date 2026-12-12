@@ -262,8 +262,8 @@ export const total: {
 );
 
 /**
- * Where the supplier sits: a VAT ID's state prefix, else the saved Contact's country. A bare
- * number without a Contact counts as a Czech DIČ only when it has a DIČ's 1-10 digits; with
+ * Where the supplier sits: a VAT ID's state prefix, else the manual or linked supplier's country. A bare
+ * number without a country counts as a Czech DIČ only when it has a DIČ's 1-10 digits; with
  * neither the state is `unknown` (a self-assessed Expense then blocks the VAT forms).
  */
 const supplierOf = (e: ReportExpense): EpoSupplier => {

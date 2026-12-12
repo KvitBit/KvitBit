@@ -18,6 +18,7 @@ import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Struct from "effect/Struct";
 import { profit, regimeOn } from "../compute";
 import type { ReportDocument, ReportExpense, ReportTaxpayer, TaxRegimePeriod } from "../source";
 import { correctionIssues, correctionOf, isDeltaFiling, triggerWarnings } from "./correction";
@@ -272,6 +273,7 @@ export const buildTaxExport = (
       },
       filename: taxExportFilename(ctx.query),
       summary: result.summary,
+      ...Struct.pick(result, ["dphdp3Rows"]),
       warnings,
       blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
       taxProfile: result.taxProfile,

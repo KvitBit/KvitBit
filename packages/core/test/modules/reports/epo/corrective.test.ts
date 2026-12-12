@@ -235,6 +235,16 @@ describe("DPHDP3 dodatečné", () => {
       odp_sum_nar: "-84",
     });
     expect(single(xml)("Veta6")).toEqual({ dan_zocelk: "-60", odp_zocelk: "-84", dano: "24" });
+    expect(EffectArray.map(view.dphdp3Rows ?? [], (f) => [f.row, f.valueCzk])).toEqual([
+      [2, "-500"],
+      [2, "-60"],
+      [40, "-400"],
+      [40, "-84"],
+      [46, "-84"],
+      [62, "-60"],
+      [63, "-84"],
+      [66, "24"],
+    ]);
     expect(records(xml)("VetaR")).toEqual([
       { kod_sekce: "D", poradi: "1", t_prilohy: "Chybně uplatněný odpočet." },
     ]);
@@ -268,6 +278,9 @@ describe("DPHDP3 dodatečné", () => {
       }),
     });
     expect(blocking(same.view)).toEqual(["discovery_date_invalid", "no_changes"]);
+    expect(same.view.dphdp3Rows).toEqual([
+      { row: 66, record: "Veta6", column: "total", attribute: "dano", valueCzk: "0" },
+    ]);
   });
 
   test("blocks earlier filings that are unreadable, foreign or not one baseline", () => {

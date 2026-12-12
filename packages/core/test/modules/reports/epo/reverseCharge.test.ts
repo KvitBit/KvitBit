@@ -55,6 +55,17 @@ test("November US subscription reconciles the stored Expense with the VAT summar
   expect(single(dp.xml)("Veta1")).toEqual({ p_sl23_z: "380", dan_psl23_z: "80" });
   expect(single(dp.xml)("Veta4")).toEqual({ nar_zdp23: "190", od_zdp23: "40", odp_sum_nar: "40" });
   expect(single(dp.xml)("Veta6")).toEqual({ dan_zocelk: "80", odp_zocelk: "40", dano_da: "40" });
+  expect(dp.view.dphdp3Rows).toEqual([
+    { row: 12, record: "Veta1", column: "base", attribute: "p_sl23_z", valueCzk: "380" },
+    { row: 12, record: "Veta1", column: "tax", attribute: "dan_psl23_z", valueCzk: "80" },
+    { row: 43, record: "Veta4", column: "base", attribute: "nar_zdp23", valueCzk: "190" },
+    { row: 43, record: "Veta4", column: "deduction", attribute: "od_zdp23", valueCzk: "40" },
+    { row: 46, record: "Veta4", column: "total", attribute: "odp_sum_nar", valueCzk: "40" },
+    { row: 62, record: "Veta6", column: "total", attribute: "dan_zocelk", valueCzk: "80" },
+    { row: 63, record: "Veta6", column: "total", attribute: "odp_zocelk", valueCzk: "40" },
+    { row: 64, record: "Veta6", column: "total", attribute: "dano_da", valueCzk: "40" },
+  ]);
+  expect(kh.view.dphdp3Rows).toBeUndefined();
   expect(summaryOf(dp.view)).toEqual({
     output_vat: "80",
     input_vat: "40",
@@ -175,4 +186,40 @@ test("Northern Ireland's XI prefix applies to goods only", () => {
     p_sl5_z: "200",
     dan_psl5_z: "24",
   });
+});
+
+test("non-Union OSS services use row 12 and deduction rows round before summing", () => {
+  const purchase = (
+    id: number,
+    dic: string | null,
+    country: string | null,
+    deductiblePercent: number,
+  ) =>
+    storedExpense(
+      expense(id, {
+        supplier: { contactId: null, name: "Hosting", dic, country },
+        deductiblePercent,
+      }),
+      "100",
+      [{ treatment: "reverse_charge", base: d("100"), vat: d("0"), selfAssessed: null }],
+    );
+  const expenses = [
+    purchase(1, "EU056329113", null, 100),
+    purchase(2, null, "US", 50),
+    expense(3, { buckets: [bucket("standard", "21", "160", "33.60")] }),
+  ];
+  const dp = vatExport({ form: "DPHDP3", expenses });
+  const kh = vatExport({ form: "DPHKH1", expenses });
+  expect([...dp.errors, ...kh.errors, ...dp.view.warnings, ...kh.view.warnings]).toEqual([]);
+  expect(single(dp.xml)("Veta1")).toEqual({ p_sl23_z: "200", dan_psl23_z: "42" });
+  expect(single(dp.xml)("Veta4")).toEqual({
+    pln23: "160",
+    odp_tuz23_nar: "34",
+    nar_zdp23: "150",
+    od_zdp23: "32",
+    odp_sum_nar: "66",
+  });
+  expect(summaryOf(dp.view)).toMatchObject({ input_vat: "66", excess_deduction: "24" });
+  expect(summaryOf(kh.view)).toMatchObject({ kh_a2_rows: 2 });
+  expect(kh.xml).not.toContain('k_stat="EU"');
 });

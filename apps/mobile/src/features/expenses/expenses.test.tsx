@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
+  ContactId,
   ExpenseId,
   WorkspaceId,
   WorkspaceSlug,
@@ -36,6 +37,7 @@ import {
   decodeExpenseSummary,
   decodePayment,
   emptyExpenseForm,
+  expenseFormFromDetail,
   extractCategories,
   filterExpenses,
   remainingAmount,
@@ -218,6 +220,33 @@ describe("expenses model", () => {
       total: "",
     });
     expect(Rec.keys(incomplete.errors)).toHaveLength(0);
+  });
+
+  test("manual supplier country survives edits, normalizes, clears and rejects unknown codes", () => {
+    const detail = decodeExpenseDetail({
+      ...sampleExpenseView,
+      supplier: { ...sampleExpenseView.supplier, country: "CZ" },
+    });
+    if (detail === null) throw new Error("Missing expense");
+    const form = expenseFormFromDetail(detail);
+    const save = (supplierCountry: string) => buildExpensePayload({ ...form, supplierCountry });
+    expect(form.supplierCountry).toBe("CZ");
+    expect(save(" de ").payload.supplier).toMatchObject({ manual: { country: "DE" } });
+    expect(save("").payload.supplier).toMatchObject({ manual: { country: null } });
+    expect(save("ZZ").errors["supplier.manual.country"]).toBe("invalid_country");
+  });
+
+  test("an unrelated edit keeps the linked supplier", () => {
+    const contactId = ContactId.make("01937c7a-0000-7000-8000-000000000201");
+    const detail = decodeExpenseDetail({
+      ...sampleExpenseView,
+      supplier: { ...sampleExpenseView.supplier, contactId, country: "CZ" },
+    });
+    if (detail === null) throw new Error("Missing expense");
+    const form = expenseFormFromDetail(detail);
+    expect(buildExpensePayload({ ...form, note: "Edited" }).payload.supplier).toEqual({
+      contact: contactId,
+    });
   });
 
   test("computes VAT breakdown difference, remaining amount, and attachment validation", () => {

@@ -4,12 +4,13 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
+import * as EffectString from "effect/String";
 import * as Struct from "effect/Struct";
 import { IssueCode } from "../action";
 import type { Caller } from "../caller";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import type { AttachmentId, ExpenseId, TemplateId } from "../ids";
-import { DeliveryId, DocumentId } from "../ids";
+import { ContactId, DeliveryId, DocumentId } from "../ids";
 import type { FileDownload, ScheduleRule } from "../shared";
 import { OpenStruct } from "../shared";
 import type { Page, RequestOptions } from "../vocabulary";
@@ -20,13 +21,57 @@ import { DocumentInput } from "./documents";
 export const ExpenseStatus = Schema.Literals(["complete", "incomplete"]);
 export type ExpenseStatus = typeof ExpenseStatus.Type;
 
+// ISO 3166-1 alpha-2. An unknown code must not silently route a purchase to a third-country row.
+const countries = new Set(
+  EffectString.split(
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO " +
+      "BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ " +
+      "DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP " +
+      "GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG " +
+      "KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML " +
+      "MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE " +
+      "PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL " +
+      "SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM " +
+      "US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW",
+    " ",
+  ),
+);
+export const ExpenseSupplierCountry = Schema.String.pipe(
+  Schema.check(
+    Schema.isPattern(/^[A-Z]{2}$/),
+    Schema.makeFilter((code) => countries.has(code), {
+      expected: "an ISO 3166-1 alpha-2 country code",
+    }),
+  ),
+).annotate({
+  description:
+    "Supplier country, ISO 3166-1 alpha-2 (e.g. US or IE). For a manual supplier without a VAT ID, set this to classify reverse-charge purchases.",
+});
+
+/** Supplier: a saved Contact, an IČO resolved to a supplier Contact, or typed by hand. */
+export const ExpenseSupplierRef = Schema.Union([
+  Schema.Struct({ contact: ContactId }),
+  Schema.Struct({ ico: Schema.String }),
+  Schema.Struct({
+    manual: Schema.Struct({
+      name: Schema.String,
+      ico: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      dic: Schema.String.pipe(Schema.NullOr, Schema.optional),
+      country: ExpenseSupplierCountry.pipe(Schema.NullOr, Schema.optional),
+    }),
+  }),
+]);
+export type ExpenseSupplierRef = typeof ExpenseSupplierRef.Type;
+
 /** Supplier, dates, VAT breakdown, category, tags; `status?: ExpenseStatus` (default "complete"). */
 export const ExpenseInput = OpenStruct({
+  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
   status: Schema.optional(ExpenseStatus), // default "complete"
 });
 export type ExpenseInput = typeof ExpenseInput.Type;
 /** `status?: ExpenseStatus`; "complete" runs the full validation. */
 export const ExpensePatch = OpenStruct({
+  supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optional),
   status: Schema.optional(ExpenseStatus),
 });
 export type ExpensePatch = typeof ExpensePatch.Type;
@@ -53,7 +98,7 @@ export type AttachmentView = typeof AttachmentView.Type;
 export class Expenses extends Context.Service<
   Expenses,
   {
-    /** Supplier is a Contact or an IČO (resolved through Contacts.fromIco). */
+    /** Supplier is a Contact, an IČO or a manual supplier. */
     readonly record: (
       caller: Caller,
       input: ExpenseInput,

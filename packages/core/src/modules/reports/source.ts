@@ -122,7 +122,7 @@ export interface ReportExpense {
     readonly name: string | null;
     /** DIČ or EU VAT ID as entered on the Expense. */
     readonly dic: string | null;
-    /** The saved Contact's country (ISO 3166-1); null for a supplier typed by hand. */
+    /** ISO 3166-1 country from a saved Contact or the manual supplier. */
     readonly country: string | null;
   } | null;
   readonly category: string | null;

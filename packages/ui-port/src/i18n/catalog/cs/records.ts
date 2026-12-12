@@ -65,6 +65,8 @@ export const records = {
   "expenses.capture.openJob": "Otevřít",
   "expenses.editor.title": "Náklad",
   "expenses.editor.supplier": "Dodavatel",
+  "expenses.editor.supplierCountry": "Kód země dodavatele (nepovinné)",
+  "expenses.editor.invalidCountry": "Zadejte platný dvoupísmenný kód země, např. CZ.",
   "expenses.editor.supplierSearch": "Hledejte v kontaktech nebo zadejte IČO",
   "expenses.editor.number": "Číslo dokladu dodavatele",
   "expenses.editor.issueDate": "Datum vystavení",

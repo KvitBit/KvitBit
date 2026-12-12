@@ -6,6 +6,7 @@ import {
   type ExpenseInput,
   type ExpenseStatus,
   type ExpenseSummary,
+  ExpenseSupplierCountry,
   type ExpenseView,
   IsoDate,
   PaymentId,
@@ -22,6 +23,7 @@ import * as Str from "effect/String";
 export type ExpenseSettlement = "unpaid" | "partially_paid" | "paid" | "overpaid";
 
 interface ExpenseSupplierData {
+  readonly country: string | null;
   readonly contactId: ContactId | null;
   readonly name: string | null;
   readonly ico: string | null;
@@ -273,6 +275,7 @@ function decodeExpenseSupplier(
     name: asString(supplier["name"]),
     ico: asString(supplier["ico"]),
     dic: asString(supplier["dic"]),
+    country: asString(supplier["country"]),
   };
 }
 
@@ -460,6 +463,8 @@ export type DeductibilityMode = "full" | "none" | "partial";
 export interface ExpenseFormState {
   readonly status: ExpenseStatus;
   readonly supplierName: string;
+  readonly supplierContactId: ContactId | null;
+  readonly supplierCountry: string;
   readonly supplierIco: string;
   readonly supplierDic: string;
   readonly supplierDocumentNumber: string;
@@ -484,6 +489,8 @@ export const todayIsoDate = (now?: Date): IsoDate =>
 export const emptyExpenseForm = (now?: Date): ExpenseFormState => ({
   status: "complete",
   supplierName: "",
+  supplierContactId: null,
+  supplierCountry: "",
   supplierIco: "",
   supplierDic: "",
   supplierDocumentNumber: "",
@@ -506,6 +513,8 @@ export const expenseFormFromDetail = (detail: ExpenseDetailData): ExpenseFormSta
   return {
     status: detail.status,
     supplierName: detail.supplier?.name ?? "",
+    supplierContactId: detail.supplier?.contactId ?? null,
+    supplierCountry: detail.supplier?.country ?? "",
     supplierIco: detail.supplier?.ico ?? "",
     supplierDic: detail.supplier?.dic ?? "",
     supplierDocumentNumber: detail.supplierDocumentNumber ?? "",
@@ -569,10 +578,6 @@ export const remainingAmount = (detail: ExpenseDetailData): string | null => {
 
 interface ExpenseDraftPayload extends ExpenseInput {
   status: ExpenseStatus;
-  supplier?:
-    | { manual: { name: string; ico: string | null; dic: string | null } }
-    | { ico: string }
-    | null;
   supplierDocumentNumber?: string | null;
   issuedOn?: string | null;
   taxableSupplyOn?: string | null;
@@ -595,11 +600,18 @@ type ExpenseFieldErrors = Record<string, string>;
 
 const trimmedOrNull = (value: string): string | null => Str.trim(value) || null;
 
-function expenseSupplier(form: ExpenseFormState) {
+function expenseSupplier(form: ExpenseFormState, errors: ExpenseFieldErrors) {
+  if (form.supplierContactId !== null) return { contact: form.supplierContactId };
   const name = Str.trim(form.supplierName);
   const ico = trimmedOrNull(form.supplierIco);
+  const country = trimmedOrNull(Str.toUpperCase(form.supplierCountry));
+  if (country !== null) {
+    if (!Schema.is(ExpenseSupplierCountry)(country))
+      errors["supplier.manual.country"] = "invalid_country";
+    if (name === "") errors["supplier.manual.name"] = "required";
+  }
   if (name !== "") {
-    return { manual: { name, ico, dic: trimmedOrNull(form.supplierDic) } };
+    return { manual: { name, ico, dic: trimmedOrNull(form.supplierDic), country } };
   }
   return ico === null ? null : { ico };
 }
@@ -680,7 +692,7 @@ export const buildExpensePayload = (form: ExpenseFormState): BuiltExpensePayload
   const isComplete = form.status === "complete";
   const payload: ExpenseDraftPayload = {
     status: form.status,
-    supplier: expenseSupplier(form),
+    supplier: expenseSupplier(form, errors),
     supplierDocumentNumber: trimmedOrNull(form.supplierDocumentNumber),
   };
   writeExpenseDate(payload, errors, "issuedOn", form.issuedOn, isComplete);

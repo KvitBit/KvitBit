@@ -320,6 +320,23 @@ describe("ReportsSourceLive repository failures", () => {
     expect(result).toEqual({ regimes: outage, taxpayer: outage });
   });
 
+  test("a manual supplier's country reaches tax reports without a Contact", async () => {
+    const rows = ok(
+      await run(
+        Effect.gen(function* () {
+          yield* recordExpense({
+            ...czkInput,
+            supplier: { manual: { name: "Hosting", country: "US" } },
+          });
+          return yield* read((source) =>
+            source.expenses(WORKSPACE_A, { ...NOV, field: "taxPoint" }),
+          );
+        }),
+      ),
+    );
+    expect(rows[0]?.supplier).toMatchObject({ contactId: null, country: "US" });
+  });
+
   test("expense and payment reports propagate supplier and exchange-rate lookup failures", async () => {
     const result = ok(
       await run(

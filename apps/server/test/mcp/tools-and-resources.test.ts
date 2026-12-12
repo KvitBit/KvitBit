@@ -199,6 +199,29 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
 };
 
 describe("MCP tools, resources, two-step confirmation, and scope enforcement", () => {
+  test("reports_tax_export_preview returns DPHDP3 deduction fields and totals", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const call = await h.callTool(rw.token, "reports_tax_export_preview", {
+      params: { form: "DPHDP3" },
+      payload: { year: 2026, month: 11, office: "451" },
+    });
+    expect(call.result?.structuredContent?.["result"]).toMatchObject({
+      dphdp3Rows: [
+        { row: 40, record: "Veta4", column: "base", attribute: "pln23", valueCzk: "1000" },
+        {
+          row: 40,
+          record: "Veta4",
+          column: "deduction",
+          attribute: "odp_tuz23_nar",
+          valueCzk: "210",
+        },
+        { row: 46, attribute: "odp_sum_nar", valueCzk: "210" },
+        { row: 63, attribute: "odp_zocelk", valueCzk: "210" },
+        { row: 65, attribute: "dano_no", valueCzk: "210" },
+      ],
+    });
+  });
+
   test("tools/list exposes legacy and contract-derived tools according to the grant", async () => {
     const { h, rw, ro } = await setupSeededWorkspace();
 
@@ -297,6 +320,37 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(text).toContain("replace");
     expect(text).not.toContain("private-query");
     expect(text).not.toContain("private-password");
+  });
+
+  test("manual expense country survives MCP creation, editing and retrieval", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const supplier = (country: string | null) => ({ manual: { name: "Hosting", country } });
+    const created = await h.callTool(rw.token, "record_expense", {
+      expense: { status: "incomplete", supplier: supplier("US") },
+      idempotencyKey: "manual-country-create",
+    });
+    const expense = created.result?.structuredContent?.["expense"];
+    expect(expense).toMatchObject({ supplier: { country: "US" } });
+    const { id, revision } = await decodeRevisioned(expense);
+    const edit = (country: string | null, expectedRevision: number) =>
+      h.callTool(rw.token, "expenses_edit", {
+        params: { expenseId: id },
+        expectedRevision,
+        payload: { supplier: supplier(country) },
+      });
+    const invalid = await edit("ZZ", revision);
+    expect(invalid.result?.isError ?? Boolean(invalid.error)).toBe(true);
+    const updated = await edit("IE", revision);
+    const result = updated.result?.structuredContent?.["result"];
+    expect(result).toMatchObject({ supplier: { country: "IE" } });
+    const fetched = await h.callTool(rw.token, "get_expense", { expenseId: id });
+    expect(fetched.result?.structuredContent?.["expense"]).toMatchObject({
+      supplier: { country: "IE" },
+    });
+    const cleared = await edit(null, (await decodeRevisioned(result)).revision);
+    expect(cleared.result?.structuredContent?.["result"]).toMatchObject({
+      supplier: { country: null },
+    });
   });
 
   test("generated templates create, update, schedule, and archive through HTTP handlers", async () => {

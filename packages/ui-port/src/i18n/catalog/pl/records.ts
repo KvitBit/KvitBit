@@ -65,6 +65,8 @@ export const records = {
   "expenses.capture.openJob": "Otwórz",
   "expenses.editor.title": "Wydatek",
   "expenses.editor.supplier": "Dostawca",
+  "expenses.editor.supplierCountry": "Kod kraju dostawcy (opcjonalnie)",
+  "expenses.editor.invalidCountry": "Wpisz prawidłowy dwuliterowy kod kraju, np. PL.",
   "expenses.editor.supplierSearch": "Szukaj w kontaktach lub wpisz IČO",
   "expenses.editor.number": "Numer dokumentu dostawcy",
   "expenses.editor.issueDate": "Data wystawienia",

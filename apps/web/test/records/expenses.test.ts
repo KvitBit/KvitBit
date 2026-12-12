@@ -3,15 +3,20 @@ import { Command } from "@effect/ui";
 import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
-import { ExpenseId } from "@kvitbit/domain";
+import { ExpenseId, type ExpensePatch } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
+import { routes } from "../../src/demo/records";
+import { isStatus, match } from "../../src/demo/router";
+import { demoId } from "../../src/demo/shell";
 import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
   computeExpensePreview,
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
+  normalizeExpenseView,
 } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
@@ -255,10 +260,11 @@ describe("Expenses page TEA", () => {
   });
 
   // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.
-  test("expense editor dispatches supplier name input", async () => {
+  test("expense editor dispatches supplier name and country input", async () => {
     const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
     const ctx = ctxFor({ route });
     const page = definePage("ExpenseEditorFixture", Expenses);
+    const countryInput = Locator.attr("id", "exp-supplier-country");
     const supplierInput = Locator.attr("id", "exp-supplier-name");
 
     const debounce = Command.make("ExpensesAutosaveDebounce", { args: {}, mode: "switch" }, () =>
@@ -271,8 +277,82 @@ describe("Expenses page TEA", () => {
         .fire(supplierInput, "input", { value: "Alza.cz a.s." })
         .expect(supplierInput)
         .toHaveValue("Alza.cz a.s.")
-        .resolve(debounce, Expenses.Message.AutosaveDue({ seq: 1 }));
+        .resolve(debounce, Expenses.Message.AutosaveDue({ seq: 1 }))
+        .fire(countryInput, "input", { value: "CZ" })
+        .expect(countryInput)
+        .toHaveValue("CZ")
+        .resolve(debounce, Expenses.Message.AutosaveDue({ seq: 2 }));
     }).pipe(Effect.provide(testRunApi()), Effect.scoped, Effect.runPromise);
+  });
+
+  test("manual country loads, blocks invalid saves, and can be cleared", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route, locale: "en" });
+    const expense = normalizeExpenseView({
+      ...SAMPLE_VIEW,
+      supplier: { ...SAMPLE_VIEW.supplier, country: "DE" },
+    });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense }),
+      ctx,
+    );
+    expect(loaded.model.editor?.supplierCountry).toBe("DE");
+    const change = (value: string) =>
+      Expenses.update(
+        loaded.model,
+        Expenses.Message.ChangedEditorField({ field: "supplierCountry", value }),
+        ctx,
+      ).model;
+    const invalid = change("ZZ");
+    const blocked = Expenses.update(invalid, Expenses.Message.SubmittedEditor(), ctx);
+    expect(blocked.model.editor?.error).toContain("country code");
+    expect(
+      Expenses.update(invalid, Expenses.Message.BlurredEditor(), ctx).model.editor?.autosave.status
+        ._tag,
+    ).toBe("ValidationError");
+    expect(
+      Expenses.update(change(""), Expenses.Message.SubmittedEditor(), ctx).model.editor?.saving,
+    ).toBe(true);
+    expect(
+      Expenses.update(change("sk"), Expenses.Message.SubmittedEditor(), ctx).model.editor?.saving,
+    ).toBe(true);
+  });
+
+  test("demo preserves a manual country on partial edits and accepts an explicit clear", () => {
+    const base = `/api/v1/workspaces/${demoId(1)}/expenses`;
+    const request = (method: string, path: string, body: ExpensePatch) => {
+      const found = match(routes, method, path);
+      if (found === undefined) throw new Error("Missing demo route");
+      return found.route.respond({
+        method,
+        path,
+        params: found.params,
+        query: new URLSearchParams(),
+        body,
+      });
+    };
+    const manual = { name: "Example", country: "DE" };
+    const created = request("POST", base, { supplier: { manual } });
+    if (!isStatus(created)) throw new Error("Expected demo response");
+    const hasId = Schema.is(Schema.Struct({ id: Schema.String }));
+    if (!hasId(created.body)) throw new Error("Missing demo expense id");
+    const { id } = created.body;
+    const expensePath = `${base}/${id}`;
+    expect(request("PATCH", expensePath, { note: "Updated" })).toMatchObject({
+      supplier: { country: "DE" },
+    });
+    expect(
+      request("PATCH", expensePath, { supplier: { manual: { ...manual, country: null } } }),
+    ).toMatchObject({
+      supplier: { country: null },
+    });
+    request("DELETE", expensePath, {});
   });
 
   test("auto-create navigation keeps the same instanceKey and preserves trailing edits in place", () => {
