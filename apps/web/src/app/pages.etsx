@@ -277,7 +277,7 @@ const PageLoadFailed = ({ ctx, path }: { readonly ctx: PageContext; readonly pat
     title={local(ctx.locale, "failedTitle")}
     subtitle={local(ctx.locale, "failedBody")}
     actions={[
-      <a class={buttonVariants({ variant: "secondary" })} href={path} target="_top">
+      <a class={buttonVariants({ variant: "secondary" })} href={path} {...{ target: "_top" }}>
         {local(ctx.locale, "reload")}
       </a>,
     ]}
