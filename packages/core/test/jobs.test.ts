@@ -5,22 +5,27 @@ import {
   DocumentId,
   Documents,
   IsoDate,
+  NotFound,
   Reports,
   TemplateId,
   Templates,
+  Unavailable,
   UserId,
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { DocumentsModule } from "../src/index";
+import { DocumentIssuers, StartedDeliveries } from "../src/modules/documents";
 import { DeliveriesRepo } from "../src/modules/documents/deliveries/repo";
 import { ScheduleViewSchema } from "../src/modules/recurring/view";
 import { WorkspacesRepo } from "../src/modules/workspaces/repo";
 import { deliveryJob, exportJob, invitationJob, recurringJob, reminderJob } from "../src/runtime";
+import { StoreUnavailable } from "../src/store/CoreStore";
 import { TestCore, type TestCoreServices } from "../src/testing/TestCore";
 import { account } from "./helpers/callers";
 import { dec } from "./modules/documents/fixtures";
@@ -63,6 +68,24 @@ const setupWorkspaceAndContact = () =>
     };
   });
 
+const today = IsoDate.make("2026-04-15");
+
+const queueInvoice = Effect.gen(function* () {
+  const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
+  const documents = yield* Documents;
+  const invoice = yield* documents.issue(ownerCaller, {
+    input: {
+      kind: "invoice",
+      contact: contactId,
+      issuedOn: IsoDate.make("2026-04-01"),
+      due: { on: IsoDate.make("2026-04-10") },
+      lines: [{ description: "Work", quantity: dec("1"), unitPrice: dec("500") }],
+    },
+  });
+  const { deliveryId } = yield* documents.send(ownerCaller, invoice.id);
+  return { workspaceId, deliveryId, documentId: DocumentId.make(invoice.id) };
+});
+
 describe("CoreJobs System-caller entry points (#894)", () => {
   test("delivery steps are reachable through the runtime entry point only", () => {
     expect(DocumentsModule).not.toHaveProperty("dispatch");
@@ -71,50 +94,140 @@ describe("CoreJobs System-caller entry points (#894)", () => {
     expect(deliveryJob.dispatch).toBeFunction();
   });
 
-  test("deliveryJob claim/dispatch/deliver runs as sealed System caller", async () => {
-    const status = await runWithCore(
+  test("deliveryJob.deliver persists the sent status as the sealed System caller", async () => {
+    const result = await runWithCore(
       Effect.gen(function* () {
-        const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
-        const doc = yield* Effect.flatMap(Documents, (d) =>
-          d.issue(ownerCaller, {
-            input: {
-              kind: "invoice",
-              contact: contactId,
-              issuedOn: IsoDate.make("2026-04-15"),
-              lines: [{ description: "Consulting", quantity: dec("1"), unitPrice: dec("1000") }],
-            },
-          }),
-        );
-
-        const sent = yield* Effect.flatMap(Documents, (d) => d.send(ownerCaller, doc.id));
-        return yield* deliveryJob.deliver(workspaceId, sent.deliveryId);
+        const { workspaceId, deliveryId } = yield* queueInvoice;
+        const repo = yield* DeliveriesRepo;
+        const status = yield* deliveryJob.deliver(workspaceId, deliveryId);
+        const row = yield* repo.get(workspaceId, deliveryId);
+        return { status, stored: row.status };
       }),
     );
-    expect(status).toBe("sent");
+    expect(result).toEqual({ status: "sent", stored: "sent" });
   });
+
+  test("dispatch requires a claim and repeating the claim cannot reopen a sent delivery", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, deliveryId } = yield* queueInvoice;
+        const before = yield* deliveryJob.dispatch(workspaceId, deliveryId);
+        const claimed = yield* deliveryJob.claim(workspaceId, deliveryId);
+        const sent = yield* deliveryJob.dispatch(workspaceId, deliveryId);
+        const replay = yield* deliveryJob.claim(workspaceId, deliveryId);
+        return { before, claimed, sent, replay };
+      }),
+    );
+    expect(result).toEqual({ before: "queued", claimed: "sending", sent: "sent", replay: "sent" });
+  });
+
+  test("giving up a claimed delivery records the reason and prevents later dispatch", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, deliveryId } = yield* queueInvoice;
+        const repo = yield* DeliveriesRepo;
+        yield* deliveryJob.claim(workspaceId, deliveryId);
+        const status = yield* deliveryJob.giveUp(workspaceId, deliveryId, "provider_timeout");
+        const row = yield* repo.get(workspaceId, deliveryId);
+        const replay = yield* deliveryJob.dispatch(workspaceId, deliveryId);
+        return { status, reason: row.failure, replay };
+      }),
+    );
+    expect(result).toEqual({ status: "failed", reason: "provider_timeout", replay: "failed" });
+  });
+
+  test("reconciliation restarts a stale claim and reports a failed backlog read", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, deliveryId } = yield* queueInvoice;
+        const repo = yield* DeliveriesRepo;
+        const starts = yield* StartedDeliveries;
+        yield* deliveryJob.claim(workspaceId, deliveryId);
+        yield* Ref.set(starts, []);
+        const fresh = yield* deliveryJob.reconcileStaleDeliveries(60000);
+        yield* TestClock.setTime(TEST_TIME + 60001);
+        const stale = yield* deliveryJob.reconcileStaleDeliveries(60000);
+        const failure = yield* deliveryJob.reconcileStaleDeliveries(60000).pipe(
+          Effect.provideService(DeliveriesRepo, {
+            ...repo,
+            findStaleQueuedOrSending: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        return { workspaceId, deliveryId, fresh, stale, started: yield* Ref.get(starts), failure };
+      }),
+    );
+    const { workspaceId, deliveryId } = result;
+    expect(result.fresh).toEqual([]);
+    expect(result.stale).toEqual([{ workspaceId, deliveryId, status: "sending" }]);
+    expect(result.started).toEqual([{ workspaceId, deliveryId }]);
+    expect(result.failure).toEqual(StoreUnavailable.make({}));
+  });
+
+  test("selecting and enqueuing a reminder twice queues only one delivery for the due step", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const { workspaceId, documentId } = yield* queueInvoice;
+        const repo = yield* DeliveriesRepo;
+        const [due] = yield* reminderJob.selectDue(workspaceId, today);
+        if (due === undefined) return yield* Effect.die("Expected the first reminder");
+        const queued = yield* reminderJob.enqueue(workspaceId, due);
+        const replay = yield* reminderJob.enqueue(workspaceId, due);
+        const rows = yield* repo.byDocument(workspaceId, documentId);
+        return { documentId, due, queued, replay, rows };
+      }),
+    );
+    expect(result.due).toMatchObject({
+      documentId: result.documentId,
+      offsetDays: 3,
+      date: "2026-04-13",
+    });
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[1]).toMatchObject({
+      id: result.queued,
+      purpose: "reminder",
+      status: "queued",
+    });
+    expect(result.replay).toBe(result.queued);
+  });
+
+  for (const reason of ["NotFound", "StoreUnavailable"] as const) {
+    test(`reminder selection, sweep and enqueue propagate an issuer ${reason}`, async () => {
+      const result = await runWithCore(
+        Effect.gen(function* () {
+          const { workspaceId, documentId } = yield* queueInvoice;
+          const repo = yield* DeliveriesRepo;
+          const [due] = yield* reminderJob.selectDue(workspaceId, today);
+          if (due === undefined) return yield* Effect.die("Expected the first reminder");
+          const missing = NotFound.make({ entity: "Workspace", id: workspaceId });
+          const issuer = DocumentIssuers.of({
+            forDocument: () =>
+              Effect.fail(reason === "NotFound" ? missing : StoreUnavailable.make({})),
+          });
+          const failures = yield* Effect.gen(function* () {
+            return {
+              select: yield* Effect.flip(reminderJob.selectDue(workspaceId, today)),
+              sweep: yield* Effect.flip(reminderJob.sweepWorkspace(workspaceId, today)),
+              enqueue: yield* Effect.flip(reminderJob.enqueue(workspaceId, due)),
+            };
+          }).pipe(Effect.provideService(DocumentIssuers, issuer));
+          return { failures, missing, rows: yield* repo.byDocument(workspaceId, documentId) };
+        }),
+      );
+      const expected =
+        reason === "NotFound" ? result.missing : Unavailable.make({ dependency: "database" });
+      expect(result.failures).toEqual({ select: expected, sweep: expected, enqueue: expected });
+      expect(result.rows).toHaveLength(1);
+    });
+  }
 
   test("reminderJob sweepWorkspaces selects and enqueues due reminders without external caller", async () => {
     const results = await runWithCore(
       Effect.gen(function* () {
-        const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
-        const doc = yield* Effect.flatMap(Documents, (d) =>
-          d.issue(ownerCaller, {
-            input: {
-              kind: "invoice",
-              contact: contactId,
-              issuedOn: IsoDate.make("2026-04-01"),
-              due: { on: IsoDate.make("2026-04-10") },
-              lines: [{ description: "Work", quantity: dec("1"), unitPrice: dec("500") }],
-            },
-          }),
-        );
-
-        // Send document so reminders are armed (default offsets [3, 10, 30] -> due 2026-04-13)
-        yield* Effect.flatMap(Documents, (d) => d.send(ownerCaller, doc.id));
-
-        const swept = yield* reminderJob.sweepWorkspaces([workspaceId], IsoDate.make("2026-04-15"));
+        const { workspaceId, documentId } = yield* queueInvoice;
+        const swept = yield* reminderJob.sweepWorkspaces([workspaceId], today);
         const deliveries = yield* Effect.flatMap(DeliveriesRepo, (r) =>
-          r.byDocument(workspaceId, DocumentId.make(doc.id)),
+          r.byDocument(workspaceId, documentId),
         );
         return { swept, deliveryCount: deliveries.length };
       }),
