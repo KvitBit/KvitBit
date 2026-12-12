@@ -89,11 +89,12 @@ const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
     if (scope._tag !== "Workspace") return;
     const user = yield* EngineContext.storedUser(engine);
     if (!Option.contains(user, scope.userId)) return;
-    if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId))
-      return yield* retryCleanup(engine, scope);
     const local = yield* Tracking.epoch(engine);
     const origin = yield* Revoke.originEpoch(engine);
     const epoch = Math.max(local, origin);
+    // A peer may have repopulated storage since an earlier denial in this tab.
+    const previous = (yield* Ref.get(engine.push.revoked)).get(scope.workspaceId);
+    if (previous !== undefined && previous >= epoch) return yield* retryCleanup(engine, scope);
     yield* Tracking.revoke(engine, scope.workspaceId, epoch);
     const database = databaseName(scope);
     yield* Tracking.markPending(engine, scope);

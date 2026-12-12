@@ -713,18 +713,28 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
   run(
     Effect.gen(function* () {
       const { tab, origin, server, clock } = yield* setup();
+      const get = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
+      const store = LocalEngine.makeStore({ ...tab.engine, remote: { ...tab.engine.remote, get } });
+      const deny = Effect.result(
+        store.get({ collection: "contacts", workspaceId: WS, id: "c-1", policy: "networkFirst" }),
+      );
+      const earlier = yield* deny;
+      expect(earlier._tag).toBe("Failure");
       const peer = yield* Fake.openTab(origin, server, clock);
       const hearing = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
         startImmediately: true,
       });
       yield* peer.session.activate(USER);
       const notice = yield* Fiber.join(hearing);
-      const get = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
-      const store = LocalEngine.makeStore({ ...tab.engine, remote: { ...tab.engine.remote, get } });
-      const result = yield* Effect.result(
-        store.get({ collection: "contacts", workspaceId: WS, id: "c-1", policy: "networkFirst" }),
-      );
+      Fake.serverPut(server, "c-1", "Repopulated");
+      yield* peer.session.sync(WS);
+      const storage = yield* peer.engine.persistence.open(scope);
+      const before = yield* storage.readCheckpoint;
+      expect(Option.isSome(before)).toBe(true);
+      const result = yield* deny;
       expect(result._tag).toBe("Failure");
+      const after = yield* storage.readCheckpoint;
+      expect(after).toEqual(Option.none());
       yield* Ref.set(origin.online, false);
       yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
       const input = { workspaceId: WS, payload: { name: "Pending" } };
