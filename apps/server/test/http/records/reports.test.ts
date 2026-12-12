@@ -356,6 +356,7 @@ describe("reports group", () => {
       );
       expect(view.summary).toBeArray();
       expect(view.dphdp3Rows).toEqual([]);
+      expect(view.dphdp3Purchases).toEqual([]);
       const legacy = await h.fetch(
         `${wsBase}/tax-exports/DPHDP3/preview?year=2026&month=11&office=451`,
         { headers: as.mobile(owner) },
@@ -515,7 +516,11 @@ describe("reports group", () => {
         workplace: "2001",
       });
       expect(posted.headers.get("deprecation")).toBeNull();
-      expect(await preview.json()).toEqual(await posted.json());
+      const legacyView = Schema.decodeUnknownEffect(Schema.JsonObject)(await preview.json()).pipe(
+        Effect.runSync,
+      );
+      expect(legacyView).not.toHaveProperty("dphkh1A2");
+      expect(await posted.json()).toEqual({ ...legacyView, dphkh1A2: [] });
 
       const file = await get(`DPHKH1?${query}`);
       expect(file.status).toBe(200);
