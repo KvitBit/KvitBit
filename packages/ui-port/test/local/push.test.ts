@@ -1046,3 +1046,49 @@ for (const status of [401, 404]) {
       }),
     ));
 }
+
+test("unsent create drains when the session resumes after 23h", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, clock, server } = yield* setup();
+
+      const storage = yield* tab.engine.persistence.open(scope);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const delayed = {
+        ...storage,
+        readCheckpoint: Effect.gen(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+          return yield* storage.readCheckpoint;
+        }),
+      };
+      const engine = {
+        ...tab.engine,
+        persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
+      };
+      const req = yield* Effect.forkChild(
+        LocalEngine.makeStore(engine).write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Edit" },
+        }),
+      );
+      yield* Deferred.await(started);
+      yield* tab.session.onSessionLost;
+      yield* Deferred.succeed(release, undefined);
+      const answer = yield* Fiber.join(req);
+      const before = yield* storage.readOutbox;
+      expect(answer._tag).toBe("Queued");
+      expect(server.sent).toHaveLength(0);
+      expect(before[0]?.firstSentAt).toBeNull();
+      expect(before[0]?.attempts).toBe(0);
+      expect(before[0]?.state._tag).toBe("Queued");
+      yield* clock.advance(23 * 60 * 60 * 1000);
+      yield* tab.session.activate(USER);
+      yield* LocalEngine.drainAll(tab.engine);
+      const after = yield* storage.readOutbox;
+      expect(server.sent).toHaveLength(1);
+      expect(server.sent[0]?.requestKey).toBe(before[0]?.requestKey);
+      expect(after).toHaveLength(0);
+    }),
+  ));

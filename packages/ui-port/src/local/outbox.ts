@@ -203,6 +203,14 @@ const begin = (outbox: Outbox, id: string, now: number): Outbox =>
       }),
   });
 
+/** Nothing reached HTTP. Undo only this pick, preserving any earlier genuine attempts. */
+const cancelBegin = (outbox: Outbox, picked: Intent): Outbox =>
+  Arr.map(outbox, (row) =>
+    row.id === picked.id && row.state._tag === "InFlight"
+      ? { ...row, state: picked.state, attempts: picked.attempts, firstSentAt: picked.firstSentAt }
+      : row,
+  );
+
 /** Creates past the replay window move to `Unconfirmed`; the server may have forgotten the key. */
 const expire = (outbox: Outbox, now: number): Outbox =>
   Arr.map(outbox, (intent) =>
@@ -470,6 +478,7 @@ export const OutboxReducer = {
   next: nextIntent,
   nextWakeAt,
   begin,
+  cancelBegin,
   expire,
   recover,
   resumeAfterSignIn,

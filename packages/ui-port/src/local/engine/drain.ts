@@ -155,14 +155,16 @@ const requeued = (intent: Intent) => {
 // Activation can start while reading the checkpoint. Recheck the picked scope
 // and capture the session together, releasing the permit before network I/O.
 const prepareSend = Effect.fn("LocalEngine.prepareSend")(
-  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage) {
+  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage, intent: Intent) {
     const dispatch = yield* Sync.dispatch(engine, scope);
     if (
       (yield* Sync.stillCurrent(engine, dispatch)) &&
       (yield* EngineContext.mayCache(engine, scope))
     )
       return dispatch;
-    yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), undefined] as const);
+    yield* storage.updateOutbox(
+      (rows) => [OutboxReducer.cancelBegin(rows, intent), undefined] as const,
+    );
     yield* publish(engine, { _tag: "Outbox", scope });
     return null;
   },
@@ -178,7 +180,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
-  const dispatch = yield* prepareSend(engine, scope, storage);
+  const dispatch = yield* prepareSend(engine, scope, storage, intent);
   if (dispatch === null) return requeued(intent);
   const sent = yield* boundedSend(engine, intent, targetId);
   const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
