@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AlertEventId, WebhookId } from "@kvitbit/domain/contract";
+import { AlertEventId, Forbidden, Unavailable, WebhookId } from "@kvitbit/domain/contract";
 import {
   type OutboundWebhook,
   WebhookNotAccepted,
@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import {
   StartedAlertJobs,
   WebhookSecretGenerator,
@@ -24,7 +25,7 @@ import {
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import { isHttpsUrl } from "../../../src/modules/notifications/webhooks-live";
 import { webhookJob } from "../../../src/runtime";
-import { StoreUnavailable } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { type Env, failure, history, scenario, seed } from "../workspaces/harness";
 
 type Failure = "rejected" | "not_accepted" | "network";
@@ -87,7 +88,13 @@ const fakes = (enabled: boolean, keyless = false) => {
   );
 };
 
-type Services = Webhooks | WebhooksRepo | WebhookSender | WebhookSecretCipher | CaptureWebhooks;
+type Services =
+  | WebhookSecretGenerator
+  | Webhooks
+  | WebhooksRepo
+  | WebhookSender
+  | WebhookSecretCipher
+  | CaptureWebhooks;
 
 const run =
   (enabled = true, keyless = false) =>
@@ -283,3 +290,112 @@ describe("Webhooks", () => {
       }),
     ));
 });
+
+test("webhook updates audit changed fields and omit unchanged topics and secrets", () =>
+  run()(
+    Effect.gen(function* () {
+      const { owner, workspaceId } = yield* seed();
+      const hooks = yield* H;
+      const { webhook } = yield* hooks.create(owner, input);
+      yield* hooks.update(owner, webhook.id, {
+        name: "Support",
+        enabled: false,
+        topics: [...input.topics],
+      });
+      const entries = yield* history(workspaceId);
+      const updates = EffectArray.filter(entries, (e) => e.action === "webhook.update");
+      expect(EffectArray.map(updates, (e) => e.changes)).toEqual([
+        [
+          { path: "webhook.id", before: null, after: webhook.id },
+          { path: "webhook.name", before: input.name, after: "Support" },
+          { path: "webhook.enabled", before: true, after: false },
+        ],
+      ]);
+    }),
+  ));
+
+test("webhooks list oldest first even when inserted out of order", () =>
+  run()(
+    Effect.gen(function* () {
+      const { owner } = yield* seed();
+      const hooks = yield* H;
+      yield* TestClock.setTime(Date.parse("2026-12-03T08:00:00Z"));
+      const newer = yield* hooks.create(owner, input);
+      yield* TestClock.setTime(Date.parse("2026-12-02T08:00:00Z"));
+      const older = yield* hooks.create(owner, {
+        ...input,
+        name: "Support",
+        url: "https://hooks.example.com/support",
+      });
+      const rows = yield* hooks.list(owner);
+      expect(rows).toEqual([older.webhook, newer.webhook]);
+    }),
+  ));
+
+test("a member cannot edit, test or remove a webhook", () =>
+  run()(
+    Effect.gen(function* () {
+      const { owner, member } = yield* seed();
+      const hooks = yield* H;
+      const { webhook } = yield* hooks.create(owner, input);
+      const errors = [
+        yield* failure(hooks.update(member, webhook.id, { enabled: false })),
+        yield* failure(hooks.test(member, webhook.id)),
+        yield* failure(hooks.remove(member, webhook.id)),
+      ];
+      for (const error of errors)
+        expect(error).toEqual(Forbidden.make({ action: "webhook.manage" }));
+      const messages = yield* sent;
+      expect(messages).toEqual([]);
+      const rows = yield* hooks.list(owner);
+      expect(rows).toEqual([webhook]);
+    }),
+  ));
+
+const offline = () => Effect.fail(StoreUnavailable.make({}));
+
+test("webhook repository failures surface as database outages without sending a test event", () =>
+  run()(
+    Effect.gen(function* () {
+      const { owner } = yield* seed();
+      const live = yield* H;
+      const { webhook } = yield* live.create(owner, input);
+      const repo = yield* WebhooksRepo;
+      const hooks = yield* H.pipe(
+        Effect.provide(WebhooksLive.pipe(Layer.fresh)),
+        Effect.provideService(WebhooksRepo, {
+          ...repo,
+          list: offline,
+          insert: offline,
+          find: offline,
+        }),
+      );
+      const errors = [
+        yield* failure(hooks.list(owner)),
+        yield* failure(hooks.create(owner, input)),
+        yield* failure(hooks.update(owner, webhook.id, { enabled: false })),
+        yield* failure(hooks.test(owner, webhook.id)),
+        yield* failure(hooks.remove(owner, webhook.id)),
+      ];
+      for (const error of errors)
+        expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+      const messages = yield* sent;
+      expect(messages).toEqual([]);
+      const rows = yield* live.list(owner);
+      expect(rows).toEqual([webhook]);
+    }),
+  ));
+
+test("a failed audit append prevents webhook creation from reporting success", () =>
+  run()(
+    Effect.gen(function* () {
+      const { owner } = yield* seed();
+      const store = yield* CoreStore;
+      const hooks = yield* H.pipe(
+        Effect.provide(WebhooksLive.pipe(Layer.fresh)),
+        Effect.provideService(CoreStore, { ...store, audit: { ...store.audit, append: offline } }),
+      );
+      const error = yield* failure(hooks.create(owner, input));
+      expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+    }),
+  ));

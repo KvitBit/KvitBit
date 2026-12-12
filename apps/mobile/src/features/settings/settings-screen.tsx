@@ -1,4 +1,4 @@
-import type { SettingsSection } from "@kvitbit/ui-port/view-models";
+import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -7,6 +7,7 @@ import { useSession } from "../../session/session-provider";
 import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
+import { WebhooksPanel } from "../notifications/webhooks";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
 import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
@@ -119,6 +120,14 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
   const section = parseSettingsSection(props.sectionParam);
+
+  if (props.sectionParam === "webhooks" && canManageWebhooks(workspace.role)) {
+    return (
+      <Screen title={t("workspace.webhooks.title")} back>
+        <WebhooksPanel workspaceId={workspace.id} />
+      </Screen>
+    );
+  }
 
   if (section === null) {
     return (
