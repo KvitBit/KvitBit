@@ -6,6 +6,7 @@
  * - `create`: creates a schema-only branch from `PREVIEW_NEON_PARENT_BRANCH_ID`, waits for
  *   Neon operations and compute readiness, resets schemas for a clean migration run, and writes
  *   `branch_id`, `database_url`, and `database_direct_url` to `GITHUB_OUTPUT`.
+ * - `runtime`: after migrations, provision the disposable runtime login and output its URLs.
  * - `delete`: deletes `NEON_BRANCH_ID`.
  * - `reap`: deletes all `preview-*` branches older than `MAX_AGE_MINUTES` (default 120).
  */
@@ -158,6 +159,63 @@ export const createBranch = Effect.fn("NeonBranch.create")(function* (
   yield* Console.log(`Created schema-only Neon preview branch ${branchName} (${branchId})`);
 });
 
+// The schema-only branch is destroyed with its login. Never pass the migration
+// owner's direct URI to the preview server or the worker.
+const provisionRuntime = Effect.fn("NeonBranch.runtime")(function* () {
+  const pooled = yield* Config.String("DATABASE_URL");
+  const direct = yield* Config.String("DATABASE_URL_UNPOOLED");
+  if ((yield* Config.String("GITHUB_ACTIONS")) !== "true") {
+    return yield* NeonApiError.make({
+      message: "Preview runtime provisioning requires GitHub Actions",
+    });
+  }
+  const password = yield* Effect.acquireUseRelease(
+    Effect.sync(() => new SQL(direct)),
+    (db) =>
+      Effect.tryPromise({
+        try: () =>
+          db.begin((tx) =>
+            tx
+              .unsafe(`
+          DO $runtime$
+          DECLARE pwd text := replace(gen_random_uuid()::text, '-', '');
+          BEGIN
+            EXECUTE format('CREATE ROLE preview_runtime LOGIN NOINHERIT PASSWORD %L', pwd);
+            PERFORM set_config('kvitbit.preview_password', pwd, true);
+          END
+          $runtime$;
+          GRANT USAGE ON SCHEMA public, auth TO preview_runtime;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, auth TO preview_runtime;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public, auth TO preview_runtime;
+        `)
+              .then(() => tx`SELECT current_setting('kvitbit.preview_password') AS password`),
+          ),
+        catch: () => NeonApiError.make({ message: "Failed to provision preview runtime" }),
+      }),
+    (db) => Effect.promise(() => db.close()).pipe(Effect.ignore),
+  ).pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(
+        Schema.Tuple([Schema.Struct({ password: Schema.NonEmptyString })]),
+      ),
+    ),
+    Effect.mapError(() => NeonApiError.make({ message: "Failed to provision preview runtime" })),
+  );
+  const runtime = (source: string) => {
+    const url = new URL(source);
+    url.username = "preview_runtime";
+    url.password = password[0].password;
+    return url.href;
+  };
+  yield* maskIfCi(password[0].password);
+  yield* maskIfCi(runtime(pooled));
+  yield* maskIfCi(runtime(direct));
+  yield* writeGithubOutput([
+    ["database_url", runtime(pooled)],
+    ["database_direct_url", runtime(direct)],
+  ]);
+});
+
 const deleteBranch = Effect.fn("NeonBranch.delete")(function* (project_id: string) {
   const branchId = yield* Config.String("NEON_BRANCH_ID");
   yield* Neon.deleteProjectBranch({ project_id, branch_id: branchId });
@@ -218,6 +276,7 @@ const runCommand = Effect.fn("NeonBranch.runCommand")(function* (projectId: stri
 });
 
 const program = Effect.gen(function* () {
+  if (process.argv[2] === "runtime") return yield* provisionRuntime();
   const apiKey = yield* Config.Redacted("NEON_PREVIEW_API_KEY");
   const projectId = yield* Config.String("PREVIEW_NEON_PROJECT_ID");
 
