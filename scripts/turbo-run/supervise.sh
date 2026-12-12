@@ -13,19 +13,24 @@ touch -r "$start" "$run/start"
 # worktree cannot change the rest of a task that is already running.
 cp "$(dirname "$0")/task.sh" "$run/bun"
 ln -s "$(dirname "$0")/task-status.ts" "$run/task-status.ts"
+held=${KVITBIT_TURBO_HELD_LOCKS:-:}
 while [[ $1 != -- ]]; do
   hash=${1%:*}
   kind=${1#*:}
   touch "$run/$hash.$kind"
   # Wait for Turbo to publish declared outputs before another cache lookup.
   # The caller supplies hashes in canonical order to avoid lock cycles.
-  if [[ $kind == outputs ]]; then
+  if [[ $kind == outputs && $held != *":output-$hash:"* ]]; then
     exec {fd}>"$shared/$hash.outputs.lock"
     flock -x "$fd"
+    held+="output-$hash:"
   fi
   shift
 done
 shift
+# Strict Turbo environments filter the inherited list. Each task picks it
+# up here, including uncached tasks that may themselves invoke the runner.
+printf '%s\n' "$held" > "$run/held"
 export PATH="$run:$PATH"
 "$@" <&0 &
 child=$!

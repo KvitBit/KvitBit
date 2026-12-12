@@ -4,11 +4,11 @@
 set -eu
 run=${0%/*}
 export PATH=${PATH#"$run":}
-# Even an uncached task may invoke this runner for a hash locked by its
-# ancestor. Nested Turbo still uses its cache, without taking more locks.
-export KVITBIT_TURBO_SINGLEFLIGHT=0
+IFS= read -r KVITBIT_TURBO_HELD_LOCKS < "$run/held"
+export KVITBIT_TURBO_HELD_LOCKS
 hash=${TURBO_HASH:-}
 if [[ ${1:-} != run || ! $hash =~ ^[a-zA-Z0-9_-]+$ ]] ||
+   [[ $KVITBIT_TURBO_HELD_LOCKS == *":task-$hash:"* ]] ||
    [[ ! -f $run/$hash.logs && ! -f $run/$hash.outputs ]]; then
   exec bun "$@"
 fi
@@ -16,6 +16,7 @@ shared=${run%/*}
 record=$shared/$hash.result
 exec 9>"$shared/$hash.lock"
 flock -x 9
+KVITBIT_TURBO_HELD_LOCKS+="task-$hash:"
 
 # A waiter may reach this task after other dependencies. Only replay a record
 # published during its own invocation. Successful outputs require Turbo restore.

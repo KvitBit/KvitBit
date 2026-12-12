@@ -213,7 +213,7 @@ const fixture = async (exitCode = 7) => {
         scripts: {
           bad: "bash probe.sh",
           good: "echo good-task",
-          build: "echo built >> ../builds && echo artifact > output.txt",
+          build: "bash build.sh",
           nested: `bun "${runner}" //#build && echo nested-done`,
           mutate: "echo ran >> ../mutations",
         },
@@ -225,7 +225,7 @@ const fixture = async (exitCode = 7) => {
         tasks: {
           "//#bad": task,
           "//#good": task,
-          "//#build": { inputs: ["probe.sh"], outputs: ["output.txt"] },
+          "//#build": { inputs: ["build.sh"], outputs: ["output.txt"] },
           "//#nested": {
             cache: false,
             passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
@@ -233,6 +233,13 @@ const fixture = async (exitCode = 7) => {
           "//#mutate": { cache: false },
         },
       }),
+    );
+    await Bun.write(
+      `${base}/build.sh`,
+      `echo built >> ../builds
+for i in {1..1500}; do [[ ! -f ../pause || -f ../finish ]] && break; sleep .02; done
+echo artifact > output.txt
+`,
     );
     await Bun.write(
       `${base}/probe.sh`,
@@ -255,13 +262,13 @@ exit ${exitCode}
   return { dir, shared, spawn };
 };
 
-const waitForSupervisors = async (shared: string) => {
+const waitForSupervisors = async (shared: string, count = 2) => {
   const supervisors = new Bun.Glob("run.*/start");
   for (let attempt = 0; attempt < 1500; attempt += 1) {
-    if ([...supervisors.scanSync({ cwd: shared })].length === 2) return;
+    if ([...supervisors.scanSync({ cwd: shared })].length === count) return;
     await Bun.sleep(20);
   }
-  throw new Error("Timed out waiting for both Turbo supervisors");
+  throw new Error("Timed out waiting for concurrent Turbo supervisors");
 };
 
 describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
@@ -339,6 +346,20 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
       expect(await readFileText(`${dir}/builds`)).toBe("built\n");
     }, 60000);
+
+    test("a nested cold build shares outputs with an independent caller", async () => {
+      const { dir, shared, spawn } = await fixture();
+      await Bun.write(`${dir}/pause`, "");
+      const parent = spawn("one", "//#good", "//#nested");
+      await waitForFile(`${dir}/builds`);
+      const independent = spawn("two", "//#build");
+      await waitForSupervisors(shared, 3);
+      await Bun.write(`${dir}/finish`, "");
+      expect(await parent.exited).toBe(0);
+      expect(await independent.exited).toBe(0);
+      expect(await readFileText(`${dir}/builds`)).toBe("built\n");
+      expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
+    }, 75000);
 
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
