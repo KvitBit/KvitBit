@@ -575,6 +575,9 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     });
     expect(accountUpdates[5]?.ifMatch).toBe('"5"');
 
+    // Wait for the new revision before testing a separate dirty edit on unmount.
+    await Effect.runPromise(eventually(() => Str.includes("Saved")(text()), text));
+
     // Unmount flush when switching to Add refreshes the list with the saved name.
     await act(() => {
       setInputValue(reloadedNameInput, "Flushed On Switch");
@@ -590,6 +593,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
       attempts: 200,
       label: "bank account switch flush",
     });
+    expect(accountUpdates[6]?.ifMatch).toBe('"6"');
     await Effect.runPromise(eventually(() => Str.includes("Flushed On Switch")(text()), text));
     expect(root.container().querySelector('[data-testid="bank-account-save"]')).not.toBeNull();
     expect(hasButtonWithText(root.container(), "Cancel")).toBe(false);

@@ -349,7 +349,11 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
   const editable = canEditSettings(ctx);
   const ws = Remote.dataOf(model.workspace);
   const currentRegime = ws?.taxRegime ?? ctx.workspace?.taxRegime ?? "vat_payer";
-  const history = ws?.taxRegimeHistory ?? [];
+  // A creation-day reversal can repeat both the date and regime of the initial period.
+  const history = Arr.map(ws?.taxRegimeHistory ?? [], (period, position) => ({
+    ...period,
+    position,
+  }));
   const regimeOptions = Arr.map(
     TAX_REGIMES,
     (r) =>
@@ -436,7 +440,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               <Table<(typeof history)[number]>
                 caption={sCopy(ctx.locale, "tax.history")}
                 rows={history}
-                rowKey={(row) => `${row.effectiveFrom}-${row.regime}`}
+                rowKey={(row) => `${row.effectiveFrom}-${row.position}`}
                 columns={[
                   {
                     header: sCopy(ctx.locale, "tax.effective"),
