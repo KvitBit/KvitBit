@@ -154,11 +154,37 @@ const step = Effect.fn("LocalEngine.step")(function* (
   const sentAt = yield* cursorBefore(scope, storage);
   const dispatch = yield* Sync.dispatch(engine, scope);
   const sent = yield* boundedSend(engine, intent, targetId);
-  // A stale 404 would block the whole scope and a stale 401 would miss the sign-in
-  // that already resumed this queue. Recover the sole in-flight row under its drain
-  // lock, keeping its request key and replay window, and let the next drain retry.
-  if (denied(sent) && !(yield* Sync.stillCurrent(engine, dispatch))) {
-    yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), undefined] as const);
+  const finish = settleSend(engine, storage, intent, sentAt, dispatch, sent);
+  return yield* denied(sent) ? engine.activation.withPermits(1)(finish) : finish;
+});
+
+// The activation permit excludes local resume. Peer resume and enqueue share the
+// admission lock. Release admission before cleanup, which takes that lock itself.
+const settleSend = Effect.fn("LocalEngine.settleSend")(function* (
+  engine: Engine,
+  storage: ScopeStorage,
+  intent: Intent,
+  sentAt: Option.Option<string | null>,
+  dispatch: Dispatch,
+  sent: SendResult,
+) {
+  const { scope } = dispatch;
+  const settle = Effect.gen(function* () {
+    // A superseded denial must not block newer edits or miss an already completed sign-in.
+    // Recover the sole in-flight row under the drain lock, retaining its original key.
+    if (denied(sent) && !(yield* Sync.stillCurrent(engine, dispatch))) {
+      return yield* storage.updateOutbox((rows) => [OutboxReducer.recover(rows), null] as const);
+    }
+    const now = yield* engine.clock.now;
+    return yield* storage.updateOutbox((rows) => {
+      const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
+      return [result.outbox, result] as const;
+    });
+  });
+  const settled = yield* denied(sent)
+    ? EngineContext.withAdmission(engine, [scope], settle)
+    : settle;
+  if (settled === null) {
     yield* publish(engine, { _tag: "Outbox", scope });
     const drained: Drained = {
       intentId: intent.id,
@@ -167,11 +193,6 @@ const step = Effect.fn("LocalEngine.step")(function* (
     };
     return { drained, halt: true };
   }
-  const now = yield* engine.clock.now;
-  const settled = yield* storage.updateOutbox((rows) => {
-    const result = OutboxReducer.settle(rows, intent.id, sent.reply, now);
-    return [result.outbox, result] as const;
-  });
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,

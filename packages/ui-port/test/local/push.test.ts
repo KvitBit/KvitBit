@@ -866,3 +866,111 @@ for (const status of [401, 404]) {
       ));
   }
 }
+
+for (const status of [401, 404]) {
+  test(`current queued ${status} waits for a peer notice in progress`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        const peer = yield* Fake.openTab(origin, server, clock);
+        const hearing = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+          startImmediately: true,
+        });
+        yield* peer.session.activate(USER);
+        const activation = yield* Fiber.join(hearing);
+        Fake.serverPut(server, "c-1", "Existing");
+        yield* peer.session.sync(WS);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        server.next.push({ _tag: "Http", status, code: null, lostWorkspace: status === 404 });
+        const send = Effect.fn("test.currentSend")(function* (
+          ...args: Parameters<typeof tab.engine.remote.send>
+        ) {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+          return yield* tab.engine.remote.send(...args);
+        });
+        const engine = { ...tab.engine, remote: { ...tab.engine.remote, send } };
+        const req = yield* Effect.forkChild(
+          LocalEngine.makeStore(engine).write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "Edit" },
+          }),
+        );
+        yield* Deferred.await(started);
+        const resume = yield* peer.engine.coordination.withLock(
+          `${databaseName(scope)}:admit`,
+          { wait: true },
+          Effect.gen(function* () {
+            const applying = yield* Effect.forkIn(
+              LocalEngine.onNotice(engine, Option.getOrThrow(activation)),
+              engine.fibers,
+              { startImmediately: true },
+            );
+            while (!(yield* Ref.get(engine.paused))) yield* Effect.yieldNow;
+            yield* Deferred.succeed(release, undefined);
+            while (server.sent.length === 0) yield* Effect.yieldNow;
+            yield* Ref.set(origin.online, false);
+            return applying;
+          }),
+        );
+        if (resume._tag === "Acquired") yield* Fiber.join(resume.value);
+        yield* Fiber.join(req);
+        const after = yield* storage.readCheckpoint;
+        const rows = yield* storage.readOutbox;
+        expect(after).toEqual(Option.none());
+        expect(rows[0]?.state._tag).toBe(status === 401 ? "NeedsSignIn" : "Blocked");
+        expect(server.sent).toHaveLength(1);
+      }),
+    ));
+
+  test(`queued ${status} holds admission across validation and outbox settlement`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* tab.session.sync(WS);
+        const peer = yield* Fake.openTab(origin, server, clock);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        server.next.push({ _tag: "Http", status, code: null, lostWorkspace: status === 404 });
+        const delayed: ScopeStorage = {
+          ...storage,
+          updateOutbox: (update) =>
+            Effect.gen(function* () {
+              if (server.sent.length === 1) {
+                yield* Deferred.succeed(started, undefined);
+                yield* Deferred.await(release);
+              }
+              return yield* storage.updateOutbox(update);
+            }),
+        };
+        const engine = {
+          ...tab.engine,
+          persistence: { ...tab.engine.persistence, open: () => Effect.succeed(delayed) },
+        };
+        const req = yield* Effect.forkChild(
+          LocalEngine.makeStore(engine).write("contacts.create", {
+            workspaceId: WS,
+            payload: { name: "Edit" },
+          }),
+        );
+        yield* Deferred.await(started);
+        const probe = yield* peer.engine.coordination.withLock(
+          `${databaseName(scope)}:admit`,
+          { wait: false },
+          Effect.void,
+        );
+        yield* Ref.set(origin.online, false);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(req);
+        expect(probe._tag).toBe("Busy");
+        yield* peer.session.activate(USER);
+        yield* peer.store.write("contacts.create", { workspaceId: WS, payload: { name: "New" } });
+        const rows = yield* storage.readOutbox;
+        expect(rows[1]?.state._tag).toBe("Queued");
+        expect(rows[0]?.state._tag).toBe(status === 401 ? "Queued" : "Blocked");
+      }),
+    ));
+}
