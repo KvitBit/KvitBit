@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  Conflict,
   ContactId,
   Contacts,
   DocumentId,
   Documents,
+  Forbidden,
+  Invalid,
   IsoDate,
   NotFound,
   Reports,
+  ScheduleId,
   TemplateId,
   Templates,
   Unavailable,
@@ -24,7 +28,14 @@ import { DocumentIssuers, StartedDeliveries } from "../src/modules/documents";
 import { DeliveriesRepo } from "../src/modules/documents/deliveries/repo";
 import { ScheduleViewSchema } from "../src/modules/recurring/view";
 import { WorkspacesRepo } from "../src/modules/workspaces/repo";
-import { deliveryJob, exportJob, invitationJob, recurringJob, reminderJob } from "../src/runtime";
+import {
+  deliveryJob,
+  exportJob,
+  invitationJob,
+  RecurringIssuance,
+  recurringJob,
+  reminderJob,
+} from "../src/runtime";
 import { StoreUnavailable } from "../src/store/CoreStore";
 import { TestCore, type TestCoreServices } from "../src/testing/TestCore";
 import { account } from "./helpers/callers";
@@ -84,6 +95,30 @@ const queueInvoice = Effect.gen(function* () {
   });
   const { deliveryId } = yield* documents.send(ownerCaller, invoice.id);
   return { workspaceId, deliveryId, documentId: DocumentId.make(invoice.id) };
+});
+
+const scheduleInvoice = Effect.gen(function* () {
+  const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
+  const templates = yield* Templates;
+  const saved = yield* templates.save(ownerCaller, templateInput({ contact: contactId }));
+  const templateId = yield* Schema.decodeUnknownEffect(TemplateId)(saved["id"]);
+  const scheduled = yield* templates.schedule(
+    ownerCaller,
+    templateId,
+    {
+      every: { months: 1 },
+      startOn: today,
+      issueAs: "invoice",
+      autoSend: true,
+    },
+    saved.revision,
+  );
+  const schedule = yield* Schema.decodeUnknownEffect(Schema.toType(ScheduleViewSchema))(
+    scheduled.schedule,
+  );
+  if (schedule.nextOccurrence === null)
+    return yield* Effect.die("Expected a first recurring occurrence");
+  return { workspaceId, scheduleId: schedule.id, occurrence: schedule.nextOccurrence };
 });
 
 describe("CoreJobs System-caller entry points (#894)", () => {
@@ -241,38 +276,135 @@ describe("CoreJobs System-caller entry points (#894)", () => {
   test("recurringJob run issues a scheduled occurrence as sealed System caller", async () => {
     const result = await runWithCore(
       Effect.gen(function* () {
-        const { workspaceId, ownerCaller, contactId } = yield* setupWorkspaceAndContact();
-        const tpl = yield* Effect.flatMap(Templates, (t) =>
-          t.save(ownerCaller, templateInput({ contact: contactId })),
-        );
-
-        const templateId = yield* Schema.decodeUnknownEffect(TemplateId)(tpl["id"]);
-        const scheduled = yield* Effect.flatMap(Templates, (t) =>
-          t.schedule(
-            ownerCaller,
-            templateId,
-            {
-              every: { months: 1 },
-              startOn: IsoDate.make("2026-04-15"),
-              issueAs: "invoice",
-              autoSend: true,
-            },
-            tpl.revision,
-          ),
-        );
-
-        const schedule = yield* Schema.decodeUnknownEffect(Schema.toType(ScheduleViewSchema))(
-          scheduled.schedule,
-        );
-        const { id: scheduleId, nextOccurrence: first } = schedule;
-        if (first === null) return yield* Effect.die("Expected a first recurring occurrence");
-        return yield* recurringJob.run(workspaceId, scheduleId, first);
+        const { workspaceId, scheduleId, occurrence } = yield* scheduleInvoice;
+        return yield* recurringJob.run(workspaceId, scheduleId, occurrence);
       }),
     );
-
     expect(result.issue._tag).toBe("Issued");
     expect(result.send?._tag).toBe("Queued");
   });
+
+  test("issuing advances the wake and a repeated send reuses the queued delivery", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const job = yield* scheduleInvoice;
+        const { workspaceId, scheduleId, occurrence } = job;
+        const wake = { ...job, revision: 1 };
+        const before = yield* recurringJob.check(wake);
+        const issued = yield* recurringJob.issue(workspaceId, scheduleId, occurrence);
+        const after = yield* recurringJob.check(wake);
+        const sent = yield* recurringJob.send(workspaceId, scheduleId, occurrence);
+        const replay = yield* recurringJob.send(workspaceId, scheduleId, occurrence);
+        return { before, issued, after, sent, replay };
+      }),
+    );
+    expect(result.before).toEqual({ _tag: "Due" });
+    expect(result.issued).toMatchObject({
+      _tag: "Issued",
+      replayed: false,
+      run: { send: "pending" },
+    });
+    expect(result.after).toEqual({ _tag: "Superseded" });
+    if (result.sent._tag !== "Queued") throw new Error("Expected a queued delivery");
+    expect(result.sent.replayed).toBe(false);
+    expect(result.replay).toEqual({ ...result.sent, replayed: true });
+  });
+
+  test("reconciliation recovers an interrupted send only after the age threshold", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const job = yield* scheduleInvoice;
+        const { workspaceId, scheduleId, occurrence } = job;
+        const issued = yield* recurringJob.issue(workspaceId, scheduleId, occurrence);
+        if (issued._tag !== "Issued" || issued.run.documentId === null)
+          return yield* Effect.die("Expected an issued document");
+        const fresh = yield* recurringJob.reconcilePendingSends(60000);
+        yield* TestClock.setTime(TEST_TIME + 60001);
+        const stale = yield* recurringJob.reconcilePendingSends(60000);
+        const remaining = yield* recurringJob.reconcilePendingSends(60000);
+        const repo = yield* DeliveriesRepo;
+        const deliveries = yield* repo.byDocument(workspaceId, issued.run.documentId);
+        return { job, fresh, stale, remaining, deliveries };
+      }),
+    );
+    expect(result.fresh).toEqual([]);
+    expect(result.stale).toEqual([result.job]);
+    expect(result.remaining).toEqual([]);
+    expect(result.deliveries).toHaveLength(1);
+    expect(result.deliveries[0]?.status).toBe("queued");
+  });
+
+  test("a missed occurrence pauses once and invalidates its wake", async () => {
+    const result = await runWithCore(
+      Effect.gen(function* () {
+        const job = yield* scheduleInvoice;
+        const { workspaceId, scheduleId, occurrence } = job;
+        const current = yield* recurringJob.pauseMissed(workspaceId, scheduleId, occurrence);
+        yield* TestClock.setTime(Date.parse("2026-04-23T10:00:00Z"));
+        const missed = yield* recurringJob.pauseMissed(workspaceId, scheduleId, occurrence);
+        const replay = yield* recurringJob.pauseMissed(workspaceId, scheduleId, occurrence);
+        const wake = yield* recurringJob.check({ ...job, revision: 1 });
+        return { current, missed, replay, wake };
+      }),
+    );
+    expect(result.current).toEqual({ _tag: "Skipped", reason: "not_missed" });
+    expect(result.missed).toMatchObject({
+      _tag: "Paused",
+      reason: "schedule.missed_occurrences",
+      run: { documentId: null, outcome: "skipped_missed" },
+    });
+    expect(result.replay).toEqual({ _tag: "Skipped", reason: "paused" });
+    expect(result.wake).toEqual({ _tag: "Superseded" });
+  });
+
+  for (const failure of [
+    Conflict.make({ reason: "revision_changed", currentRevision: 2 }),
+    Forbidden.make({ action: "document.send" }),
+    NotFound.make({ entity: "Schedule", id: "01960000-0000-7000-8000-000000000003" }),
+    Invalid.make({ issues: [{ path: ["contact"], code: "document.buyer_vat_id_required" }] }),
+    Unavailable.make({ dependency: "database" }),
+  ]) {
+    test(`recurring job entry points preserve ${failure._tag} from the issuance service`, async () => {
+      const result = await runWithCore(
+        Effect.gen(function* () {
+          const service = yield* RecurringIssuance;
+          const workspaceId = WorkspaceId.make("01960000-0000-7000-8000-000000000002");
+          const scheduleId = ScheduleId.make("01960000-0000-7000-8000-000000000003");
+          const fail = () => Effect.fail(failure);
+          return yield* Effect.gen(function* () {
+            return {
+              issue: yield* Effect.flip(recurringJob.issue(workspaceId, scheduleId, today)),
+              pause: yield* Effect.flip(recurringJob.pauseMissed(workspaceId, scheduleId, today)),
+              send: yield* Effect.flip(recurringJob.send(workspaceId, scheduleId, today)),
+              run: yield* Effect.flip(recurringJob.run(workspaceId, scheduleId, today)),
+              check: yield* Effect.flip(
+                recurringJob.check({ workspaceId, scheduleId, occurrence: today, revision: 1 }),
+              ),
+              pending: yield* Effect.flip(recurringJob.reconcilePendingSends(60000)),
+            };
+          }).pipe(
+            Effect.provideService(RecurringIssuance, {
+              ...service,
+              issue: fail,
+              pauseMissed: fail,
+              send: fail,
+              run: fail,
+              check: fail,
+              pendingSends: fail,
+            }),
+          );
+        }),
+      );
+      expect(result).toEqual({
+        issue: failure,
+        pause: failure,
+        send: failure,
+        run: failure,
+        check: failure,
+        pending: failure,
+      });
+    });
+  }
 
   test("exportJob builds reporting tables and finishes a ready export", async () => {
     const out = await runWithCore(
