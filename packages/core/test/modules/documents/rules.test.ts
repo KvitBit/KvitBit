@@ -30,12 +30,14 @@ import {
   DocumentActivityNone,
   DocumentFakesLive,
   DocumentFixtures,
+  DocumentPriceList,
   DocumentSender,
   DocumentSenderStub,
   DocumentSummaryData,
   DocumentsLive,
   DocumentsRepo,
   DocumentsRepoMemory,
+  NUMBER_PER_KIND,
   SCHEDULE_OCCURRENCE,
 } from "../../../src/modules/documents";
 import { NumberingSeries, NumberingTestLayer } from "../../../src/modules/numbering";
@@ -695,8 +697,152 @@ test("a contacts-only API key cannot read documents", async () => {
   ]);
 });
 
-describe("store outages", () => {
-  test("a StoreUnavailable from the repo is Unavailable{database} on reads and discard", async () => {
+describe("document storage and rollback", () => {
+  const withSeries = { billingA: { seriesByKind: {} } };
+  const seedSeries = Effect.gen(function* () {
+    const store = yield* CoreStore;
+    const numbering = yield* NumberingSeries;
+    yield* store.transaction(numbering.ensureDefaults(WS, ["invoice", "credit_note"]));
+  });
+
+  test("price list outages fail preview and edits before saving any changes", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const outage = Effect.provideService(DocumentPriceList, {
+          forLine: () => Effect.fail(StoreUnavailable.make({})),
+        });
+        const draft = yield* docs.createDraft(owner, invoiceInput());
+        const issued = yield* docs.issue(owner, { input: invoiceInput() });
+        const patch = { lines: [{ item: ITEM }] } as const;
+        const preview = yield* Effect.flip(docs.preview(owner, invoiceInput(patch)).pipe(outage));
+        expect(preview).toEqual(Unavailable.make({ dependency: "database" }));
+        for (const { id, revision } of [draft, issued]) {
+          const error = yield* Effect.flip(docs.edit(owner, id, patch, revision).pipe(outage));
+          expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+          const unchanged = yield* docs.get(owner, id);
+          expect(unchanged.revision).toBe(revision);
+        }
+      }),
+      withSeries,
+    );
+    ok(exit);
+  });
+
+  test("invoice and credit note allocation failures retain the typed error and roll back", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const numbering = yield* NumberingSeries;
+        const input = invoiceInput();
+        const original = yield* docs.issue(owner, { input });
+        const correction = { reason: "duplicate", lines: "full" } as const;
+        const missing = NotFound.make({ entity: "NumberingSeries", id: MISSING });
+        for (const failure of [missing, StoreUnavailable.make({})]) {
+          const failAllocation = Effect.provideService(NumberingSeries, {
+            ...numbering,
+            allocate: () => Effect.fail(failure),
+          });
+          const expected =
+            failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });
+          const issue = yield* Effect.flip(docs.issue(owner, { input }).pipe(failAllocation));
+          const preview = yield* Effect.flip(
+            docs.previewCorrection(owner, original.id, correction).pipe(failAllocation),
+          );
+          const credit = yield* Effect.flip(
+            docs.correct(owner, original.id, correction).pipe(failAllocation),
+          );
+          expect(issue).toEqual(expected);
+          expect(preview).toEqual(expected);
+          expect(credit).toEqual(expected);
+        }
+        const remaining = yield* docs.list(owner, {});
+        expect(remaining.items).toHaveLength(1);
+        const unchanged = yield* docs.get(owner, original.id);
+        expect(unchanged.revision).toBe(original.revision);
+      }),
+      withSeries,
+    );
+    ok(exit);
+  });
+
+  test("a linked document outage cannot silently remove related credit notes", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const { id } = yield* docs.issue(owner, { input: invoiceInput() });
+        yield* docs.correct(owner, id, { reason: "duplicate", lines: "full" });
+        return yield* docs.get(owner, id).pipe(
+          Effect.flip,
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            getMany: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+      }),
+      withSeries,
+    );
+    const error = ok(exit);
+    expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+  });
+
+  test("issue propagates sender unavailability and leaves the draft unchanged", async () => {
+    const unavailable = Unavailable.make({ dependency: "database" });
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const sender = yield* DocumentSender;
+        const docs = yield* Documents;
+        const failSend = Effect.provideService(DocumentSender, {
+          ...sender,
+          send: () => Effect.fail(unavailable),
+        });
+        const draft = yield* docs.createDraft(owner, invoiceInput());
+        const error = yield* Effect.flip(
+          docs
+            .issue(owner, { draft: draft.id, expectedRevision: draft.revision }, { send: {} })
+            .pipe(failSend),
+        );
+        expect(error).toEqual(unavailable);
+        const stored = yield* docs.get(owner, draft.id);
+        expect(stored.status).toBe("draft");
+        expect(stored.revision).toBe(draft.revision);
+      }),
+      withSeries,
+    );
+    ok(exit);
+  });
+
+  test("the document table rejects duplicate invoice numbers independently of allocation", async () => {
+    const exit = await scenario(
+      Effect.gen(function* () {
+        yield* seedSeries;
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const store = yield* CoreStore;
+        const first = yield* docs.issue(owner, { input: invoiceInput() });
+        const second = yield* docs.issue(owner, { input: invoiceInput() });
+        const row = yield* repo.get(WS, second.id);
+        return yield* Effect.flip(
+          store.transaction(repo.update({ ...row, number: first.number }, row.revision)),
+        );
+      }),
+      withSeries,
+    );
+    const error = ok(exit);
+    expect(error).toMatchObject({ _tag: "UniqueViolation", constraint: NUMBER_PER_KIND });
+  });
+
+  test("a StoreUnavailable from the repo is Unavailable{database} on reads and writes", async () => {
     const failing = Layer.effect(
       DocumentsRepo,
       Effect.map(DocumentsRepo, (repo) =>
@@ -704,6 +850,8 @@ describe("store outages", () => {
           ...repo,
           get: () => Effect.fail(StoreUnavailable.make({})),
           getForUpdate: () => Effect.fail(StoreUnavailable.make({})),
+          lock: () => Effect.fail(StoreUnavailable.make({})),
+          insert: () => Effect.fail(StoreUnavailable.make({})),
           search: () => Effect.fail(StoreUnavailable.make({})),
         }),
       ),
@@ -720,17 +868,28 @@ describe("store outages", () => {
       ),
     );
     const id = DocumentId.make(MISSING);
+    const owner = member("owner");
+    const correction = { reason: "duplicate", lines: "full" } as const;
     const exit = await runTest(
-      member("owner"),
+      owner,
       Effect.gen(function* () {
         yield* seed();
         const docs = yield* Documents;
         return [
-          yield* Effect.flip(docs.get(member("owner"), id)),
-          yield* Effect.flip(docs.list(member("owner"), {})),
-          yield* Effect.flip(docs.history(member("owner"), id)),
-          yield* Effect.flip(docs.pdf(member("owner"), id)),
-          yield* Effect.flip(docs.discardDraft(member("owner"), id, 1)),
+          yield* Effect.flip(docs.get(owner, id)),
+          yield* Effect.flip(docs.list(owner, {})),
+          yield* Effect.flip(docs.history(owner, id)),
+          yield* Effect.flip(docs.pdf(owner, id)),
+          yield* Effect.flip(docs.createDraft(owner, invoiceInput())),
+          yield* Effect.flip(docs.discardDraft(owner, id, 1)),
+          yield* Effect.flip(docs.issue(owner, { draft: id, expectedRevision: 1 })),
+          yield* Effect.flip(docs.lock(owner, id)),
+          yield* Effect.flip(docs.unlock(owner, id, "edit")),
+          yield* Effect.flip(docs.cancel(owner, id, { reason: "duplicate" })),
+          yield* Effect.flip(docs.previewCorrection(owner, id, correction)),
+          yield* Effect.flip(docs.correct(owner, id, correction)),
+          yield* Effect.flip(docs.previewFinalInvoice(owner, id)),
+          yield* Effect.flip(docs.issueFinalInvoice(owner, id)),
         ] as const;
       }).pipe(Effect.provide(layer)),
     );
