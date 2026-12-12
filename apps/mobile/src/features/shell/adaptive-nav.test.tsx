@@ -169,4 +169,13 @@ describe("AdaptiveWorkspaceNav", () => {
       currentPathname = "/w/acme";
     },
   );
+
+  test("drawer navigation items and workspace header meet the 44px touch-target floor", () => {
+    const tree = hostTree(<AdaptiveWorkspaceNav mode="drawer" />, within);
+    const buttons = findAll<{ className?: string }>(tree, "Pressable");
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button.props.className).toContain("min-h-11");
+    }
+  });
 });

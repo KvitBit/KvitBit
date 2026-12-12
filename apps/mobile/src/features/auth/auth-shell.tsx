@@ -102,7 +102,7 @@ export function AuthFooterLink({
         accessibilityRole="button"
         onPress={onPress}
         testID={testID}
-        className="py-1 active:opacity-70"
+        className="min-h-11 justify-center py-1 active:opacity-70"
       >
         <Text variant="labelLarge" color="primary">
           {actionLabel}

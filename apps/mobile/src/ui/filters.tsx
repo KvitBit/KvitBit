@@ -66,7 +66,7 @@ export function SearchField(props: {
 }
 
 const filterChipVariants = cva(
-  "min-h-10 flex-row items-center gap-1.5 rounded-control border px-3 active:opacity-70",
+  "min-h-11 flex-row items-center gap-1.5 rounded-control border px-3 active:opacity-70",
   {
     variants: {
       tone: { neutral: "", overdue: "" },

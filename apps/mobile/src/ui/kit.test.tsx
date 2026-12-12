@@ -8,6 +8,7 @@ import { allText, find, findAll, type HostProps, hostTree } from "../testing/ele
 import { TestProviders } from "../testing/providers";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
+import { SegmentedChoice, SwitchRow } from "./controls";
 import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
@@ -346,5 +347,59 @@ describe("ui kit", () => {
     const labelNode = find<{ numberOfLines?: number; children?: unknown }>(tree, "Text");
     expect(labelNode?.props.numberOfLines).toBe(1);
     expect(labelNode?.props.children).toBe("Add");
+  });
+
+  test("SegmentedChoice pills meet the 44px touch-target floor", () => {
+    const tree = hostTree(
+      <SegmentedChoice
+        value="a"
+        choices={[
+          { value: "a", label: "All" },
+          { value: "b", label: "Paid" },
+        ]}
+        onChange={() => undefined}
+      />,
+      within,
+    );
+    const radios = findAll<{ accessibilityRole?: string; className?: string }>(tree, "Pressable");
+    expect(radios).toHaveLength(2);
+    for (const radio of radios) {
+      expect(radio.props.accessibilityRole).toBe("radio");
+      expect(radio.props.className).toContain("min-h-11");
+    }
+  });
+
+  test("SwitchRow exposes a single labeled >= 44x44 switch without nested interactive wrappers", () => {
+    const changes: boolean[] = [];
+    const tree = hostTree(
+      <SwitchRow
+        label="Email reminders"
+        value={false}
+        onChange={(value) => {
+          changes.push(value);
+        }}
+      />,
+      within,
+    );
+    expect(findAll(tree, "Pressable")).toHaveLength(0);
+    const switches = findAll<{
+      accessibilityLabel?: string;
+      value?: boolean;
+      style?: { minWidth?: number; minHeight?: number };
+      onValueChange?: (next: boolean) => void;
+    }>(tree, "Switch");
+    expect(switches).toHaveLength(1);
+    expect(switches[0]?.props.accessibilityLabel).toBe("Email reminders");
+    expect(switches[0]?.props.value).toBe(false);
+    expect(switches[0]?.props.style).toEqual({ minWidth: 44, minHeight: 44 });
+    switches[0]?.props.onValueChange?.(true);
+    expect(changes).toEqual([true]);
+  });
+
+  test("Badge uses >= 12px typography", () => {
+    const tree = hostTree(<Badge label="Paid" tone="success" />, within);
+    const labelNode = find<{ style?: ReadonlyArray<{ fontSize?: number }> }>(tree, "Text");
+    const fontSize = labelNode?.props.style?.[0]?.fontSize;
+    expect(fontSize).toBeGreaterThanOrEqual(12);
   });
 });

@@ -48,6 +48,8 @@ export function SegmentedChoice<T extends string>(props: {
   );
 }
 
+const SWITCH_TOUCH_TARGET = { minWidth: 44, minHeight: 44 } as const;
+
 export function SwitchRow(props: {
   readonly label: string;
   readonly description?: string;
@@ -71,6 +73,8 @@ export function SwitchRow(props: {
         value={props.value}
         disabled={props.disabled}
         onValueChange={props.onChange}
+        hitSlop={12}
+        style={SWITCH_TOUCH_TARGET}
         trackColor={{ true: theme.colors.primary, false: theme.colors.surfaceContainerHighest }}
         thumbColor={props.value ? theme.colors.onPrimary : theme.colors.outline}
       />

@@ -71,6 +71,12 @@ describe("filter kit", () => {
     expect(input?.props.testID).toBe("search");
     expect(pressables(empty)).toEqual([]);
 
+    const chipTree = hostTree(
+      <FilterChip label="Overdue" selected={false} onPress={() => undefined} />,
+      within,
+    );
+    expect(pressables(chipTree)[0]?.props.className).toContain("min-h-11");
+
     const filled = hostTree(
       <SearchField
         label="Search documents"

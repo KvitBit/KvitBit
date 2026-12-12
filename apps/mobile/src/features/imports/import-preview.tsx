@@ -89,6 +89,8 @@ export function ImportDetailsSheet({
   );
 }
 
+const SWITCH_TOUCH_TARGET = { minWidth: 44, minHeight: 44 } as const;
+
 export function ImportPreview({
   provider,
   inspection,
@@ -112,20 +114,25 @@ export function ImportPreview({
         {copy.preview}
       </Text>
       <Card>
-        {Arr.map(importCategories, (category) => (
-          <View key={category} className="min-h-12 flex-row items-center gap-3">
-            <Text variant="bodyMedium" className="flex-1">
-              {copy[category]}
-            </Text>
-            <Text variant="labelLarge">{counts[category]}</Text>
-            <Switch
-              accessibilityLabel={copy[category]}
-              value={wizard.include[category]}
-              disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
-              onValueChange={() => wizard.toggle(category)}
-            />
-          </View>
-        ))}
+        {Arr.map(importCategories, (category) => {
+          const disabled = counts[category] === 0 || unavailableCategory(category, wizard.include);
+          return (
+            <View key={category} className="min-h-12 flex-row items-center gap-3">
+              <Text variant="bodyMedium" className="flex-1">
+                {copy[category]}
+              </Text>
+              <Text variant="labelLarge">{counts[category]}</Text>
+              <Switch
+                accessibilityLabel={copy[category]}
+                value={wizard.include[category]}
+                disabled={disabled}
+                onValueChange={() => wizard.toggle(category)}
+                hitSlop={12}
+                style={SWITCH_TOUCH_TARGET}
+              />
+            </View>
+          );
+        })}
         <Text variant="bodySmall" color="onSurfaceVariant">
           {copy.matches(inspection.preview.contactsMatchedByIco)}
         </Text>
