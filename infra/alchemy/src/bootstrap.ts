@@ -10,6 +10,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { edgeOriginSecretBinding, type KvitbitStackConfig } from "./config";
+import { releaseWorkloadConfig } from "./release/replay-config";
 import { declareReleaseAdoption } from "./resources/adoption";
 import { declareCloudflareDns, declareCloudflareEdge } from "./resources/cloudflare";
 import { declareKvitbitDns } from "./resources/dns";
@@ -292,7 +293,10 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     };
   }
 
-  return yield* declareWorkloadStack(config, foundation, tokenRouteExclusion, servingEdge);
+  // IAM belongs to the shared foundation. Rolling back a revision must keep
+  // its successor's grants while restoring the exact historical container env.
+  const workload = yield* releaseWorkloadConfig(config);
+  return yield* declareWorkloadStack(workload, foundation, tokenRouteExclusion, servingEdge);
 });
 
 const bootstrapSecretBase = (config: KvitbitStackConfig) => ({

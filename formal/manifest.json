@@ -4131,7 +4131,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "9d2811628",
+      "syncCommit": "85263f32a",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -4204,7 +4204,7 @@
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "36e85bb71c7e7ca87f538ae9ca21c3e7fcbe42fbf77a96ccb978d3280a325ec4"
+          "sha256": "d84b49f03837dd7493bfede79280f6903d68033d60ec3265d9b5b07818d37476"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",

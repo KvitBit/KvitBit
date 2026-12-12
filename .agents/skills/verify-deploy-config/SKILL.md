@@ -95,6 +95,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- In sync at `85263f32a`. The current boot and preflight contract still requires the direct DML binding on cluster HTTP. Only historical release replay (unversioned or version 1) restores the runner-only container binding after declaring shared IAM. Run `bun test --cwd infra/alchemy ./test/release-replay.test.ts ./test/stack.test.ts` for the historical fingerprint and compiled workload checks outside the exhaustive matrix. Bypassing the historical projection failed the runner-only stack test.
+
 - Updated at `9d2811628`. Cluster HTTP requires `SERVER_DATABASE_URL_DIRECT` even with a migration URL. Alchemy exposes the direct DML secret under this name only on HTTP. The runtime matrix crosses both workloads and both runner modes with absent, blank, malformed, HTTPS, pooled Neon and direct Postgres inputs. Removing the direct URL check failed the cluster HTTP case. The restored runtime and stack checks passed. The validator cannot establish database privileges or identify arbitrary third-party pooler hosts.
 
 - Sync commit `535cb148` (in sync: `runtime/workflows.ts` changed only inside the `DataExport` build, which reads the export row's `includes_tax_profile` and skips `workspace_tax_profiles` unless it is set; no config read, layer or registration changed. The 25 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` pass on Bun 1.4.4.)
