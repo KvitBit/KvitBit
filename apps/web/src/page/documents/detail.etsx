@@ -1675,14 +1675,21 @@ const startIdempotentWrite = (
   };
 };
 
-const availableActions =
-  (model: Model, actions: ReturnType<typeof documentActions> | undefined) =>
-  (action: keyof ReturnType<typeof documentActions>) => {
-    if (model.busy || actions?.[action] !== true) return false;
-    // Share operations address the document by ID and do not submit a cached revision.
-    if (action !== "share" && model.detail._tag !== "Loaded") return false;
-    return model.pendingAction === null || model.pendingAction === action;
-  };
+const availableActions = (
+  model: Model,
+  actions: ReturnType<typeof documentActions> | undefined,
+) => {
+  type Action = keyof ReturnType<typeof documentActions>;
+  // A refresh keeps the document visible. Opening a dialog is safe before its revision settles.
+  const canOpen = (action: Action) =>
+    !model.busy &&
+    actions?.[action] === true &&
+    (model.pendingAction === null || model.pendingAction === action);
+  // Only share operations address the document by ID without submitting a cached revision.
+  const canStart = (action: Action) =>
+    canOpen(action) && (action === "share" || model.detail._tag === "Loaded");
+  return { canOpen, canStart };
+};
 
 const updateImpl = (
   model: Model,
@@ -1694,7 +1701,7 @@ const updateImpl = (
   const bundle = Remote.dataOf(model.detail);
 
   const actions = bundle === undefined ? undefined : documentActions(bundle.doc, ws?.role);
-  const canStart = availableActions(model, actions);
+  const { canOpen, canStart } = availableActions(model, actions);
   const canSubmit = (currentDialog: NonNullable<typeof ActiveDialog.Type>) =>
     model.activeDialog === currentDialog && canStart(currentDialog);
   if ((model.busy || model.pendingAction !== null) && editedFieldTag.test(message._tag))
@@ -1709,7 +1716,7 @@ const updateImpl = (
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
     ClickedRetry: () => onClickedRetry(ws, model, route),
-    OpenedDialog: (reply) => onOpenedDialog(canStart, model, ws, reply),
+    OpenedDialog: (reply) => onOpenedDialog(canOpen, model, ws, reply),
     ClosedDialog: () => onClosedDialog(model, ws),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
     ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
@@ -1938,12 +1945,12 @@ const cacheChangeHandlers = (model: Model, ws: PageContext["workspace"], route: 
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
 const onOpenedDialog = (
-  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  canOpen: (action: keyof ReturnType<typeof documentActions>) => boolean,
   model: Model,
   ws: PageContext["workspace"],
   { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
 ): PageReturn<Model, Message> => {
-  if (dlg === null || !canStart(dlg)) return { model };
+  if (dlg === null || !canOpen(dlg)) return { model };
   if (model.pendingAction === dlg)
     return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
   return requestDialogPreview(
@@ -2328,7 +2335,8 @@ const renderDialogSend = (
   />,
 ];
 
-const previewReady = (model: Model): boolean => model.dialogPreview._tag === "Loaded";
+const previewReady = (model: Model): boolean =>
+  model.detail._tag === "Loaded" && model.dialogPreview._tag === "Loaded";
 
 const PREVIEW_REGION_CLASS =
   "rounded-control border border-outline-variant bg-surface-container-low p-3";
@@ -2512,6 +2520,7 @@ const renderDialogPayment = (
         testId="document-payment-submit"
         onClick={send(Message.SubmittedPayment())}
         variant="primary"
+        disabled={model.detail._tag !== "Loaded"}
         busy={model.busy}
       />,
     ]}
@@ -2547,7 +2556,7 @@ const renderDialogCancel = (
         label={txt(locale, "dlgCancelSubmit")}
         onClick={send(Message.SubmittedCancel())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2619,7 +2628,7 @@ const renderDialogUnlock = (
         label={txt(locale, "dlgUnlockSubmit")}
         onClick={send(Message.SubmittedUnlock())}
         variant="primary"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2655,7 +2664,7 @@ const renderDialogRemovePayment = (
         label={txt(locale, "dlgRemovePaySubmit")}
         onClick={send(Message.SubmittedRemovePayment())}
         variant="danger"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={model.detail._tag !== "Loaded" || Str.trim(model.reasonText) === ""}
         busy={model.busy}
       />,
     ]}
@@ -2705,6 +2714,7 @@ const renderDialogIssue = (
         testId="document-issue-submit"
         onClick={send(Message.SubmittedIssueDraft())}
         variant="primary"
+        disabled={model.detail._tag !== "Loaded"}
         busy={model.busy}
       />,
     ]}

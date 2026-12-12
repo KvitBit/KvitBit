@@ -420,6 +420,34 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(issuing.html).toContain('data-testid="document-issue-submit"');
   });
 
+  test.each(["issue", "payment"] as const)(
+    "opens %s during refresh but waits for detail before writing",
+    async (dialog) => {
+      const doc =
+        dialog === "issue" ? { ...sampleProforma, status: "draft" as const } : sampleProforma;
+      const { model, update, ctx } = loadedDetail(doc);
+      const refreshing = update(model, Detail.Message.CacheChanged()).model;
+      const opened = update(refreshing, Detail.Message.OpenedDialog({ dialog })).model;
+      expect(opened.activeDialog).toBe(dialog);
+      const disabledSubmit = new RegExp(
+        '<button(?=[^>]*data-testid="document-' + dialog + '-submit")[^>]* disabled(?:=| |>)',
+      );
+      expect((await renderDetail(opened, ctx)).html).toMatch(disabledSubmit);
+      const submit =
+        dialog === "issue"
+          ? Detail.Message.SubmittedIssueDraft()
+          : Detail.Message.SubmittedPayment();
+      expect(update(opened, submit).commands).toBeUndefined();
+      const ready = update(
+        opened,
+        Detail.Message.LoadedDetail({ seq: 2, data: { doc, pending: [] } }),
+      ).model;
+      expect(ready.activeDialog).toBe(dialog);
+      expect((await renderDetail(ready, ctx)).html).not.toMatch(disabledSubmit);
+      expect(update(ready, submit).commands).toHaveLength(1);
+    },
+  );
+
   test("a cache refresh does not swallow a share click and the write revalidates the document", async () => {
     const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
     const { model, update } = loadedDetail(sampleProforma, ctx);
