@@ -89,6 +89,8 @@ export const Model = Schema.Struct({
   route: ViewModels.Route,
   prefs: Prefs,
   session: SessionState,
+  /** Non-destructive session failure (e.g. 429) kept while preserving an active SignedIn shell. */
+  sessionNotice: Schema.NullOr(Failure),
   waitingForSession: Schema.Boolean,
   sessionSeq: Schema.Int,
   pendingNav: Schema.NullOr(PendingNavigation),

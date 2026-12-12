@@ -724,6 +724,21 @@ test.describe("Group 1: feedback widget", () => {
         expect(elementShot?.element?.tag).toBe("h1");
       });
 
+      await test.step("the pins list fits its pin without dead space on either side", async () => {
+        await launch.click();
+        await heading.click();
+        await comment.fill("Check the pins list width.");
+        await picker.getByRole("form").getByRole("button", { name: "Close", exact: true }).click();
+        await picker.getByRole("button", { name: "Pins (1)", exact: true }).click();
+        const list = await picker.locator("#pin-list").boundingBox();
+        const pin = await picker.locator("#pin-list button").boundingBox();
+        if (list === null || pin === null) throw new Error("Missing bounds for the pins list");
+        const leftInset = pin.x - list.x;
+        const rightInset = list.x + list.width - (pin.x + pin.width);
+        expect(Math.abs(rightInset - leftInset)).toBeLessThanOrEqual(1);
+        await page.keyboard.press("Escape");
+      });
+
       await test.step("Czech labels, and no picker chunk for a non-owner", async () => {
         await checkCzechOverlay(browser, user);
       });

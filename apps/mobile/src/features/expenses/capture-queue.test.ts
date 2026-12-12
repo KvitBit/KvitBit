@@ -97,6 +97,7 @@ function fixture() {
     });
   return {
     start,
+    journal,
     bytes,
     writes,
     advance: (ms: number) => {
@@ -306,6 +307,44 @@ describe("expense capture replay", () => {
     expect(mayCapture("account", { ...workspace, role: "accountant" })).toBe(false);
     expect(mayCapture("account", { ...workspace, closed: true })).toBe(false);
     expect(mayCapture(null, workspace)).toBe(false);
+  });
+
+  test("replays valid receipts after an offline HEIF pick from an older client", async () => {
+    const disk = fixture();
+    const queue = disk.start();
+    const { job } = await queue.stage(access, null, [
+      { ...first, name: "old.heif", contentType: "image/heic" },
+      { ...second, name: "valid.png", contentType: "image/png" },
+    ]);
+    if (job === undefined) throw new Error("Missing staged job");
+    const uploaded: string[] = [];
+    const network: CaptureNetwork = {
+      record: async () => done(expenseId),
+      upload: ({ file }) => {
+        uploaded.push(file.name);
+        return Promise.resolve(done({}));
+      },
+    };
+    await queue.submit(
+      access,
+      { ...network, isOnline: async () => false },
+      job.key,
+      fields,
+      progress,
+    );
+    // Restore the MIME metadata saved when the picker still allowed HEIF.
+    for (const [key, value] of disk.journal) {
+      disk.journal.set(key, Str.replace("image/heic", "image/heif")(value));
+    }
+    await disk.start().drain(access, network, { reconnect: true });
+    expect(uploaded).toEqual(["valid.png"]);
+    expect(await disk.start().load(scope)).toEqual([]);
+    expect(await disk.start().loadRejected(scope, expenseId)).toMatchObject([
+      {
+        name: "old.heif",
+        error: { _tag: "Invalid", issues: [{ code: "attachment.type_rejected" }] },
+      },
+    ]);
   });
 
   test("preserves rejected receipt filenames and issues across mixed job cleanup and restart", async () => {

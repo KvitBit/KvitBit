@@ -3,6 +3,7 @@ import {
   type ContactId,
   Invalid,
   IsoDate,
+  NotFound,
   type TemplateId,
   type TemplateSchedule,
   Templates,
@@ -41,7 +42,7 @@ import {
 } from "../../../src/modules/notifications";
 import { RecurringIssuance } from "../../../src/runtime";
 import { IdGeneratorTest } from "../../../src/shared/ids";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import {
@@ -187,6 +188,44 @@ const probeUntil = (
 const documents = Effect.flatMap(DocumentsStub, (s) => s.documents(WORKSPACE_A));
 
 describe("probeBook", () => {
+  test("probe, safety net and missing-card writes report repository failures", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const { layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          const repo = yield* AddressBookHealthRepo;
+          const failure = StoreUnavailable.make({});
+          const fail = () => Effect.fail(failure);
+          const outage = Effect.provideService(AddressBookHealthRepo, {
+            ...repo,
+            get: fail,
+            listDue: fail,
+            markMissing: fail,
+          });
+          const probe = yield* probeBook(WORKSPACE_A, BOOK, 0, null).pipe(outage, Effect.flip);
+          const due = yield* dueProbes().pipe(outage, Effect.flip);
+          const mark = yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT).pipe(
+            outage,
+            Effect.flip,
+          );
+          const missing = NotFound.make({ entity: "Contact", id: MISSING_CONTACT });
+          const absent = yield* markCardMissing(WORKSPACE_A, MISSING_CONTACT).pipe(
+            Effect.provideService(AddressBookHealthRepo, {
+              ...repo,
+              markMissing: () => Effect.fail(missing),
+            }),
+            Effect.flip,
+          );
+          return { probe, due, mark, absent };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const result = ok(exit);
+    for (const error of [result.probe, result.due, result.mark])
+      expect(error).toEqual(StoreUnavailable.make({}));
+    expect(result.absent).toEqual(NotFound.make({ entity: "Contact", id: MISSING_CONTACT }));
+  });
+
   test("day 7 pauses the book's schedules once; reconnect resumes and the held occurrence issues once (J1)", async () => {
     const exit = await scenario(member("owner"))(
       Effect.gen(function* () {

@@ -16,6 +16,7 @@ import {
   NotFound,
   RequestKey,
   ScheduleId,
+  Unavailable,
 } from "@kvitbit/domain/contract";
 import { EmailNotAccepted, EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
@@ -30,6 +31,7 @@ import { systemCaller } from "../../../../src/internal/system";
 import {
   DeliveriesRepo,
   DeliveryRetry,
+  DocumentContacts,
   DocumentFixtures,
   DocumentsRepo,
   StartedDeliveries,
@@ -45,10 +47,10 @@ import {
   create as createShare,
   revoke as revokeShare,
 } from "../../../../src/modules/sharelinks/members";
-import { CoreStore } from "../../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
-import { as, B_BUYER, DE_BUYER, dec, invoiceInput, issuer } from "../fixtures";
+import { as, B_BUYER, CZ_BUYER, DE_BUYER, dec, invoiceInput, issuer } from "../fixtures";
 import { issueInvoice, patchDocument, deliveryScenario as run } from "./helpers";
 
 const worker = system();
@@ -131,6 +133,66 @@ describe("Documents.send", () => {
     expect(Exit.isSuccess(exit)).toBe(true);
   });
 
+  test("preview and send preserve contact errors without queuing a delivery", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const id = yield* issueInvoice();
+        const missing = NotFound.make({ entity: "Contact", id: CZ_BUYER });
+        for (const failure of [missing, StoreUnavailable.make({})]) {
+          const failContact = Effect.provideService(DocumentContacts, {
+            forDocument: () => Effect.fail(failure),
+          });
+          const expected =
+            failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });
+          const preview = yield* docs.previewSend(owner, id).pipe(failContact, Effect.flip);
+          const send = yield* docs.send(owner, id).pipe(failContact, Effect.flip);
+          expect(preview).toEqual(expected);
+          expect(send).toEqual(expected);
+        }
+        const deliveries = yield* DeliveriesRepo;
+        const rows = yield* deliveries.byDocument(WORKSPACE_A, id);
+        expect(rows).toEqual([]);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("a failed share lookup or credit lookup cannot produce incomplete email copy", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const id = yield* issueInvoice();
+        const links = yield* ShareLinksRepo;
+        const repo = yield* DocumentsRepo;
+        const unavailable = Unavailable.make({ dependency: "database" });
+        const preview = yield* docs.previewSend(owner, id).pipe(
+          Effect.provideService(ShareLinksRepo, {
+            ...links,
+            activeFor: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(preview).toEqual(unavailable);
+        yield* docs.correct(owner, id, { reason: "duplicate", lines: "full" });
+        const failCredits = Effect.provideService(DocumentsRepo, {
+          ...repo,
+          getMany: () => Effect.fail(StoreUnavailable.make({})),
+        });
+        const amount = yield* docs.previewSend(owner, id).pipe(failCredits, Effect.flip);
+        expect(amount).toEqual(unavailable);
+        const send = yield* docs.send(owner, id).pipe(failCredits, Effect.flip);
+        expect(send).toEqual(unavailable);
+        const deliveries = yield* DeliveriesRepo;
+        const rows = yield* deliveries.byDocument(WORKSPACE_A, id);
+        expect(rows).toEqual([]);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
   test("explicit recipients and language; invalid or missing recipients are Invalid", async () => {
     const exit = await run(
       Effect.gen(function* () {
@@ -142,6 +204,8 @@ describe("Documents.send", () => {
         expect(row.to).toEqual(["a@b.cz"]);
         expect(EffectString.startsWith("Invoice ")(row.subject)).toBe(true);
         const bad = yield* Effect.flip(d.send(testCaller, id, { to: ["nope"] }));
+        const preview = yield* Effect.flip(d.previewSend(testCaller, id, { to: ["nope"] }));
+        expect(preview).toEqual(bad);
         expect(bad).toBeInstanceOf(Invalid);
         Schema.asserts(Invalid, bad);
         expect(bad.issues[0]).toMatchObject({

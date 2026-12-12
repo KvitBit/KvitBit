@@ -35,7 +35,6 @@ import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useAppTheme } from "../theme/theme-context";
 import { startFrameClock } from "../ui/frame-clock";
 import type { RevealEntry } from "./launch-reveal";
-import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./launch-update";
 import { LaunchStatusCaption } from "./launch-update-screen";
 import {
   applyRevealPaint,
@@ -48,6 +47,7 @@ import {
   revealPaint,
   toMatrix,
 } from "./splash-reveal-paint";
+import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./splash-surface";
 
 export interface SplashRevealOverlayProps {
   readonly entry: RevealEntry;

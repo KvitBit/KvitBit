@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import type { TaxChild, TaxChildYear, TaxProfile } from "@kvitbit/domain/contract";
-import { Conflict, Forbidden, Invalid, IsoDate, TaxProfiles } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  Forbidden,
+  Invalid,
+  IsoDate,
+  TaxProfiles,
+  Unavailable,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import { makeTaxProfiles, TaxProfilesRepo } from "../../../src/modules/taxProfile";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { TestCore } from "../../../src/testing/TestCore";
 import { TEST_NOW } from "../../helpers";
 import { as, failure, history, seed, USERS, W } from "../workspaces/harness";
@@ -40,6 +49,25 @@ const PROFILE: TaxProfile = {
 const SECRETS = ["8551011234", "1452011234", "1984-02-03", "Nováková", "Petr", "24000"];
 
 describe("TaxProfiles", () => {
+  test("database failures cannot look like an unsaved profile or a successful save", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const repo = yield* TaxProfilesRepo;
+        const fail = () => Effect.fail(StoreUnavailable.make({}));
+        const reader = yield* makeTaxProfiles.pipe(
+          Effect.provideService(TaxProfilesRepo, { ...repo, get: fail }),
+        );
+        const writer = yield* makeTaxProfiles.pipe(
+          Effect.provideService(TaxProfilesRepo, { ...repo, save: fail }),
+        );
+        const read = yield* reader.get(owner).pipe(as(owner), failure);
+        const write = yield* writer.save(owner, PROFILE, 0).pipe(as(owner), failure);
+        expect(read).toEqual(Unavailable.make({ dependency: "database" }));
+        expect(write).toEqual(Unavailable.make({ dependency: "database" }));
+      }),
+    ));
+
   test("an unsaved profile reads as revision 0 with no profile", () =>
     scenario(
       Effect.gen(function* () {

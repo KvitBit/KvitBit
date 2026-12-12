@@ -548,10 +548,13 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
       "onb-ico",
       "onb-legal-name",
       "onb-ws-name",
+      "onb-slug",
       "onb-dic",
       "onb-street",
       "onb-city",
       "onb-postal",
+      "onb-legal-form",
+      "onb-register",
     ]) {
       expect(cs.html).toContain(`for="${id}"`);
     }

@@ -272,14 +272,13 @@ function DockBadge({
   return (
     <View
       testID="dock-badge"
-      className="absolute -top-1 right-1 h-4 min-w-4 items-center justify-center rounded-full px-1"
+      className="absolute -top-1 right-1 min-h-4 min-w-4 items-center justify-center rounded-full px-1"
       style={{ backgroundColor: blocked ? theme.colors.error : theme.colors.primary }}
     >
       <RNText
         maxFontSizeMultiplier={1.3}
         style={[
-          textStyle(theme.fonts.labelSmall),
-          styles.badgeText,
+          textStyle(theme.fonts.labelMedium),
           { color: blocked ? theme.colors.onError : theme.colors.onPrimary },
         ]}
       >
@@ -355,5 +354,4 @@ const styles = StyleSheet.create({
   dock: { minHeight: DOCK_HEIGHT },
   create: { width: DOCK_HEIGHT, minHeight: DOCK_HEIGHT },
   fade: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  badgeText: { fontSize: 10, lineHeight: 14 },
 });
