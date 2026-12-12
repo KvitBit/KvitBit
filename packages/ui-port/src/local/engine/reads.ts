@@ -150,24 +150,43 @@ interface ListAnswer {
 const invalidateRead = Effect.fn("LocalEngine.invalidateRead")(function* (
   engine: Engine,
   read: ReadContext,
+  started: { readonly userId: string; readonly epoch: number } | null,
   error: UiError,
 ) {
   if (Option.isNone(read.owner)) return;
-  if (read.generation !== (yield* Ref.get(engine.push.sessionGeneration))) return;
+  const { userId } = read.owner.value;
   const user = yield* EngineContext.storedUser(engine);
-  if (!Option.contains(user, read.owner.value.userId) || (yield* Ref.get(engine.paused))) return;
-  if (yield* Revoke.superseded(engine, read.epoch)) return;
+  if (!Option.contains(user, userId) || (yield* Ref.get(engine.paused))) return;
+  if (started !== null && started.userId !== userId) return;
+  const current = yield* Revoke.resumed(engine);
+  if (
+    current !== null &&
+    (current.userId !== userId || current.epoch > (started?.epoch ?? read.epoch))
+  )
+    return;
+  // A peer can finish sign-in before sending its notice. Receiving that notice
+  // during HTTP does not replace the session already observed at dispatch.
+  if (read.generation !== (yield* Ref.get(engine.push.sessionGeneration))) {
+    if (started === null || started.epoch <= read.epoch || current?.epoch !== started.epoch) return;
+  }
   yield* Sync.invalidateAccess(engine, read.owner.value, error);
 });
 
-const readRemote = <A>(engine: Engine, read: ReadContext, request: Effect.Effect<A, UiError>) =>
-  Effect.result(
-    request.pipe(
-      Effect.tapError((error) =>
-        engine.activation.withPermits(1)(invalidateRead(engine, read, error)),
-      ),
-    ),
-  );
+const readRemote = Effect.fn("LocalEngine.readRemote")(function* <A>(
+  engine: Engine,
+  read: ReadContext,
+  request: Effect.Effect<A, UiError>,
+) {
+  const started = yield* Revoke.resumed(engine);
+  const reply = yield* Effect.result(request);
+  if (
+    reply._tag === "Failure" &&
+    (reply.failure._tag === "Unauthorized" || reply.failure._tag === "NotFound")
+  ) {
+    yield* engine.activation.withPermits(1)(invalidateRead(engine, read, started, reply.failure));
+  }
+  return reply;
+});
 
 const fetchList = <C extends CachedCollection>(
   engine: Engine,

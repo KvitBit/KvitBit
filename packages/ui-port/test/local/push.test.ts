@@ -665,3 +665,46 @@ for (const replacement of ["same user", "peer account"] as const) {
       ));
   }
 }
+
+for (const status of [401, 404]) {
+  for (const deliver of [false, true]) {
+    test(`current ${status} survives a ${deliver ? "delayed" : "missing"} peer activation notice`, () =>
+      run(
+        Effect.gen(function* () {
+          const { tab, origin, server, clock } = yield* setup();
+          const peer = yield* Fake.openTab(origin, server, clock);
+          const hearing = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+            startImmediately: true,
+          });
+          yield* peer.session.activate(USER);
+          const notice = yield* Fiber.join(hearing);
+          Fake.serverPut(server, "c-1", "Existing");
+          yield* peer.session.sync(WS);
+          const storage = yield* tab.engine.persistence.open(scope);
+          const before = yield* storage.readCheckpoint;
+          expect(Option.isSome(before)).toBe(true);
+          const get = Effect.fn("test.currentDenial")(function* () {
+            if (deliver) yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(notice));
+            return yield* status === 401
+              ? UiError.signedOut
+              : NotFound.make({ entity: "Workspace", id: WS });
+          });
+          const store = LocalEngine.makeStore({
+            ...tab.engine,
+            remote: { ...tab.engine.remote, get },
+          });
+          const result = yield* Effect.result(
+            store.get({
+              collection: "contacts",
+              workspaceId: WS,
+              id: "c-1",
+              policy: "networkFirst",
+            }),
+          );
+          expect(result._tag).toBe("Failure");
+          const after = yield* storage.readCheckpoint;
+          expect(after).toEqual(Option.none());
+        }),
+      ));
+  }
+}

@@ -83,12 +83,8 @@ const markResumed = (engine: Engine, userId: string, epoch: number) =>
       .pipe(Effect.when(Effect.succeed(!keep)), Effect.asVoid);
   });
 
-// A peer may already have activated a new session before its notice reaches this tab.
-const superseded = (engine: Engine, epoch: number) =>
-  Effect.map(engine.keyValue.get("local", RESUMED_KEY), (stored) => {
-    const current = parseResumed(stored);
-    return current !== null && current.epoch > epoch;
-  });
+const resumed = (engine: Engine) =>
+  Effect.map(engine.keyValue.get("local", RESUMED_KEY), parseResumed);
 
 /** Drops the origin's live-stored-user marker when the session ends or another user signs in. */
 const clearResumed = (engine: Engine) => engine.keyValue.remove("local", RESUMED_KEY);
@@ -256,7 +252,7 @@ export const Revoke = {
   markBoundary,
   markResumed,
   clearResumed,
-  superseded,
+  resumed,
   isCurrentForUser,
   isLiveForUser,
   withListed,
