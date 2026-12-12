@@ -170,6 +170,17 @@
       "inputs": ["scripts/system-notice*.ts", "packages/db/drizzle/**"],
       "outputs": []
     },
+    "//#check:cnb": {
+      "inputs": [
+        "scripts/generate-cnb.mjs",
+        "packages/adapters/openapi/cnb.swagger.json",
+        "packages/adapters/src/fx/generated/client.ts",
+        "biome.jsonc",
+        "lint/**",
+        "bun.lock"
+      ],
+      "outputs": []
+    },
     "//#check:bun-nix": {
       "inputs": [
         "bun.lock",

@@ -27,6 +27,12 @@ const rootEffectImport = 'import * as Lib from "effect";';
 
 const ruleCases: readonly RuleCase[] = [
   {
+    rule: "no-manual-provider-http",
+    directory: "packages/adapters/src/fx",
+    invalid: 'import * as Transport from "effect/http/HttpClient";',
+    valid: 'import * as CnbClient from "./generated/client";',
+  },
+  {
     rule: "no-leaked-send",
     directory: "apps/web/src",
     invalid: "const alias = send;",
@@ -997,6 +1003,93 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
 
     const cases = [
       ...scopeCases,
+      {
+        file: "packages/adapters/src/fx/raw-effect.ts",
+        source:
+          'import * as Transport from "effect/http/FetchHttpClient"; const send = Transport.Fetch;',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/raw-named.ts",
+        source: 'import { Fetch as send } from "effect/http/FetchHttpClient";',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/effect-layer.ts",
+        source:
+          'import * as Transport from "effect/http/FetchHttpClient"; const live = Transport.layer;',
+        rules: [],
+      },
+      {
+        file: "packages/adapters/src/carddav/egress.ts",
+        source: "const send = FetchHttpClient.Fetch;",
+        rules: [],
+      },
+      {
+        file: "apps/server/src/http/node-https.ts",
+        source: 'const transport = import("node:https");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/require-http.ts",
+        source: 'const transport = require("node:http");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/destructured.ts",
+        source: "const { fetch: send } = globalThis;",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/assigned.ts",
+        source: "({ fetch: send } = globalThis);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/raw-computed.ts",
+        source: 'const send = Transport["Fetch"];',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/manual-node.ts",
+        source: 'import { request as send } from "node:https";',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/manual-dynamic.ts",
+        source: 'const raw = import("effect/http/HttpClientRequest");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/alias-fetch.ts",
+        source: 'const send = globalThis["fetch"];',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/generated-call.ts",
+        source: 'client["/exrates"].dailyUsingGET1({query:{date}});',
+        rules: [],
+      },
+      {
+        file: "apps/server/src/manual-fetch.ts",
+        source: "globalThis.fetch(url);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/manual-fetch.ts",
+        source: "fetch(url);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/generated/client.ts",
+        source: 'import * as HttpClientRequest from "effect/http/HttpClientRequest";',
+        rules: [],
+      },
+      {
+        file: "packages/adapters/src/fx/manual-request.ts",
+        source: 'client.get("https://api.cnb.cz/cnbapi/exrates/daily", {urlParams: {date}});',
+        rules: ["no-manual-provider-http"],
+      },
       {
         file: "apps/server/src/http/runtime-import-invalid.ts",
         source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
