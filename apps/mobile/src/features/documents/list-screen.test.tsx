@@ -262,6 +262,10 @@ describe("DocumentsListScreen", () => {
     expect(text).toContain("Draft");
     expect(text).toContain("Gamma a.s.");
     expect(text).toContain("€500.00");
+    expect(byTestId(`document-quick-actions-${FIRST_ROW_ID}`)?.getAttribute("aria-label")).toBe(
+      "Quick actions for invoice 2026-0001",
+    );
+    expect(byTestId(`document-quick-actions-${SECOND_ROW_ID}`)).toBeUndefined();
 
     expect(root.container().querySelector('[data-testid="documents-create-invoice"]')).toBeNull();
     expect(root.container().querySelector('[data-testid="documents-create-proforma"]')).toBeNull();
@@ -609,6 +613,7 @@ describe("DocumentsListScreen", () => {
       root.container().querySelector('[data-testid="documents-quick-create-invoice"]'),
     ).toBeNull();
     expect(root.container().querySelector('[data-testid="documents-create-invoice"]')).toBeNull();
+    expect(byTestId(`document-quick-actions-${FIRST_ROW_ID}`)).toBeUndefined();
     expect(root.container().textContent ?? "").toContain("not change it");
   });
 });

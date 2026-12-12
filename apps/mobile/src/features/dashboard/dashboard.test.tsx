@@ -520,6 +520,19 @@ describe("DashboardContent", () => {
     expect(text).toContain("2026-0042");
     expect(text).toContain("Novák s.r.o.");
     expect(text).toContain(formatMoney("en", overdueBalance));
+    const quickActions = findAll<{ readonly testID?: string }>(tree, "Pressable");
+    expect(
+      Arr.some(
+        quickActions,
+        (node) => node.props.testID === `dashboard-quick-actions-${sampleDoc.id}`,
+      ),
+    ).toBe(true);
+    expect(
+      Arr.some(
+        quickActions,
+        (node) => node.props.testID === `recent-document-quick-actions-${sampleDoc.id}`,
+      ),
+    ).toBe(true);
     for (const point of sampleDashboard.cashflow) {
       expect(text).toContain(formatMonthShort("en", point.month));
     }

@@ -35,6 +35,7 @@ import type { DocumentSummaryView } from "./codecs";
 import { useDocumentFilters } from "./list-filter-state";
 import { DocumentFilterBar } from "./list-filters";
 import { useDocumentPages } from "./list-pages";
+import { DocumentQuickActions } from "./quick-actions";
 
 type DocumentListParams = Partial<Record<keyof DocumentListQuery, string | string[]>>;
 type NewDocumentKind = "invoice" | "proforma" | "credit_note";
@@ -121,9 +122,11 @@ function DocumentsList({
         {(items) => (
           <DocumentListResults
             items={items}
-            workspaceSlug={workspace.slug}
+            workspace={workspace}
             t={t}
             locale={locale}
+            canWrite={canWrite && !workspace.closed}
+            onActionComplete={list.reload}
             list={list}
             loadMore={() =>
               list.loadMore((error) => overlay.toast(resolveText(describeError(error).text)))
@@ -146,17 +149,21 @@ function DocumentsList({
 
 function DocumentListResults({
   items,
-  workspaceSlug,
+  workspace,
   t,
   locale,
+  canWrite,
+  onActionComplete,
   list,
   loadMore,
   empty,
 }: {
   readonly items: ReadonlyArray<DocumentSummaryView>;
-  readonly workspaceSlug: WorkspaceSummary["slug"];
+  readonly workspace: WorkspaceSummary;
   readonly t: Translator["t"];
   readonly locale: Locale;
+  readonly canWrite: boolean;
+  readonly onActionComplete: () => void;
   readonly list: Pick<
     ReturnType<typeof useDocumentPages>,
     "hasMore" | "loadingMore" | "refreshing"
@@ -170,7 +177,15 @@ function DocumentListResults({
     <View className="gap-3">
       <Card density="list">
         {Arr.map(items, (doc) => (
-          <DocumentRow key={doc.id} doc={doc} workspaceSlug={workspaceSlug} t={t} locale={locale} />
+          <DocumentRow
+            key={doc.id}
+            doc={doc}
+            workspace={workspace}
+            t={t}
+            locale={locale}
+            canWrite={canWrite}
+            onActionComplete={onActionComplete}
+          />
         ))}
       </Card>
       {list.hasMore && (
@@ -231,14 +246,18 @@ function DocumentListEmpty({
 
 function DocumentRow({
   doc,
-  workspaceSlug,
+  workspace,
   t,
   locale,
+  canWrite,
+  onActionComplete,
 }: {
   readonly doc: DocumentSummaryView;
-  readonly workspaceSlug: WorkspaceSummary["slug"];
+  readonly workspace: WorkspaceSummary;
   readonly t: Translator["t"];
   readonly locale: Locale;
+  readonly canWrite: boolean;
+  readonly onActionComplete: () => void;
 }) {
   const status = documentStatusBadge(doc.status, t);
   const settlement = settlementBadge(doc.settlement, doc.overdue, t);
@@ -250,23 +269,45 @@ function DocumentRow({
     extraMeta: [`${t("documents.list.column.due")} ${formatDate({ locale, date: doc.dueOn })}`],
     fallbackLabel: t("documents.list.draftNumber"),
   });
+  const isIssuedInvoice = doc.kind === "invoice" && doc.status === "issued";
+  const canRecordPayment =
+    canWrite &&
+    isIssuedInvoice &&
+    (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
+  const canCopyShareLink = canWrite && isIssuedInvoice;
   return (
-    <ListRow
-      testID={`document-row-${doc.id}`}
-      layout="stacked"
-      title={row.title}
-      subtitle={row.meta}
-      trailing={formatMoney(locale, doc.total)}
-      {...(doc.locked ? { leading: Lock } : {})}
-      badge={
-        <View className="flex-row flex-wrap gap-1">
-          {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
-          <Badge label={status.label} tone={status.tone} />
-          {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
-          {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
-        </View>
-      }
-      onPress={() => navigate({ _tag: "Document", ws: workspaceSlug, id: doc.id, tab: "preview" })}
-    />
+    <View className="flex-row items-center">
+      <View className="min-w-0 flex-1">
+        <ListRow
+          testID={`document-row-${doc.id}`}
+          layout="stacked"
+          chevron={!canCopyShareLink}
+          title={row.title}
+          subtitle={row.meta}
+          trailing={formatMoney(locale, doc.total)}
+          {...(doc.locked ? { leading: Lock } : {})}
+          badge={
+            <View className="flex-row flex-wrap gap-1">
+              {doc.kind !== "invoice" && <Badge label={kind.label} tone={kind.tone} />}
+              <Badge label={status.label} tone={status.tone} />
+              {doc.status === "issued" && <Badge label={settlement.label} tone={settlement.tone} />}
+              {doc.locked && <Badge label={t("enum.badge.locked")} tone="neutral" />}
+            </View>
+          }
+          onPress={() =>
+            navigate({ _tag: "Document", ws: workspace.slug, id: doc.id, tab: "preview" })
+          }
+        />
+      </View>
+      <DocumentQuickActions
+        documentId={doc.id}
+        workspace={workspace}
+        invoiceNumber={doc.number}
+        canRecordPayment={canRecordPayment}
+        canCopyShareLink={canCopyShareLink}
+        onActionComplete={onActionComplete}
+        testID={`document-quick-actions-${doc.id}`}
+      />
+    </View>
   );
 }

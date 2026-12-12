@@ -5,9 +5,10 @@ import { Command, Subscription, UiSchema } from "@effect/ui";
  * skeleton, and empty state.
  */
 import { DocumentSettlement, DocumentStatus, type WorkspaceId } from "@kvitbit/domain";
-import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import { importCopy } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -48,6 +49,15 @@ import {
 import { cn, ui } from "../../ui/styles";
 import { canOpenImport, importHref } from "../import/access";
 import { type QueryPatch, routeWithQuery, withoutText } from "./instance-key";
+import {
+  emptyQuickActionModel,
+  QuickActionMessage,
+  QuickActionModel,
+  quickActionTitle,
+  renderQuickActionDialog,
+  renderQuickActionMenu,
+  updateQuickAction,
+} from "./quick-actions.etsx";
 import {
   canRole,
   DocumentSummaryData,
@@ -275,6 +285,7 @@ export const Model = Schema.Struct({
   route: Route,
   searchInput: Schema.String,
   list: Remote.remoteSchema(DocumentsPageData),
+  quickAction: QuickActionModel,
 });
 export type Model = typeof Model.Type;
 
@@ -291,6 +302,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedClearFilters: {},
   ClickedLoadMore: {},
   ClickedRetry: {},
+  QuickAction: { message: QuickActionMessage },
 });
 export type Message = typeof Message.Type;
 
@@ -339,11 +351,18 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const ws = ctx.workspace;
   const initialSearch = route.query.text ?? "";
   if (ws === null) {
-    return { model: { route, searchInput: initialSearch, list: Remote.idle } };
+    return {
+      model: {
+        route,
+        searchInput: initialSearch,
+        list: Remote.idle,
+        quickAction: emptyQuickActionModel,
+      },
+    };
   }
   const list = Remote.load(Remote.idle);
   return {
-    model: { route, searchInput: initialSearch, list },
+    model: { route, searchInput: initialSearch, list, quickAction: emptyQuickActionModel },
     commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
   };
 };
@@ -352,6 +371,69 @@ export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
+
+const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
+  Message.match(message, {
+    Loaded: ({ seq, data, append }) => {
+      if (append) {
+        const existing = Remote.dataOf(model.list);
+        const merged: DocumentsPageData = {
+          items: [...(existing?.items ?? []), ...data.items],
+          nextCursor: data.nextCursor,
+          pending: data.pending,
+        };
+        return {
+          model: { ...model, list: Remote.succeed(model.list, seq, merged) },
+        };
+      }
+      return {
+        model: { ...model, list: Remote.succeed(model.list, seq, data) },
+      };
+    },
+    Failed: ({ seq, failure }) => ({
+      model: { ...model, list: Remote.fail(model.list, seq, failure) },
+    }),
+    ChangedSearch: ({ value }) => ({
+      model: { ...model, searchInput: value },
+      commands: [DebounceSearch.make()],
+    }),
+    DebouncedSearch: () => applySearch(model, ctx),
+    ChangedUrlText: ({ text }) => followUrlText(model, ctx, text),
+    SubmittedSearch: () => submitSearch(model, ctx),
+    SelectedStatus: ({ value }) => ({
+      model,
+      outMessage: navigateWithQuery(model, {
+        status: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentStatus)(value)),
+      }),
+    }),
+    SelectedSettlement: ({ value }) => ({
+      model,
+      outMessage: navigateWithQuery(model, {
+        settlement: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentSettlement)(value)),
+      }),
+    }),
+    ToggledOverdue: ({ checked }) => ({
+      model,
+      outMessage: navigateWithQuery(model, { overdue: checked ? true : undefined }),
+    }),
+    ClickedClearFilters: () => clearFilters(model, ctx),
+    ClickedLoadMore: () => loadMore(model, ctx),
+    ClickedRetry: () => reloadInPlace(model, ctx),
+    QuickAction: ({ message: action }) => {
+      const result = updateQuickAction(model.quickAction, action, ctx);
+      const next = { ...model, quickAction: result.model };
+      const base = result.paymentSaved === true ? reloadInPlace(next, ctx) : { model: next };
+      const commands = Arr.map(result.commands ?? [], (command) =>
+        Command.map(command, (nested) => Message.QuickAction({ message: nested })),
+      );
+      return { ...base, commands: base.commands ?? commands, outMessage: result.outMessage };
+    },
+  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, updateImpl);
 
 const searchText = (input: string): string | undefined => Str.trim(input) || undefined;
 
@@ -452,60 +534,6 @@ const loadMore = (model: Model, ctx: PageContext): PageReturn<Model, Message> =>
   };
 };
 
-const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
-  Message.match(message, {
-    Loaded: ({ seq, data, append }) => {
-      if (append) {
-        const existing = Remote.dataOf(model.list);
-        const merged: DocumentsPageData = {
-          items: [...(existing?.items ?? []), ...data.items],
-          nextCursor: data.nextCursor,
-          pending: data.pending,
-        };
-        return {
-          model: { ...model, list: Remote.succeed(model.list, seq, merged) },
-        };
-      }
-      return {
-        model: { ...model, list: Remote.succeed(model.list, seq, data) },
-      };
-    },
-    Failed: ({ seq, failure }) => ({
-      model: { ...model, list: Remote.fail(model.list, seq, failure) },
-    }),
-    ChangedSearch: ({ value }) => ({
-      model: { ...model, searchInput: value },
-      commands: [DebounceSearch.make()],
-    }),
-    DebouncedSearch: () => applySearch(model, ctx),
-    ChangedUrlText: ({ text }) => followUrlText(model, ctx, text),
-    SubmittedSearch: () => submitSearch(model, ctx),
-    SelectedStatus: ({ value }) => ({
-      model,
-      outMessage: navigateWithQuery(model, {
-        status: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentStatus)(value)),
-      }),
-    }),
-    SelectedSettlement: ({ value }) => ({
-      model,
-      outMessage: navigateWithQuery(model, {
-        settlement: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentSettlement)(value)),
-      }),
-    }),
-    ToggledOverdue: ({ checked }) => ({
-      model,
-      outMessage: navigateWithQuery(model, { overdue: checked ? true : undefined }),
-    }),
-    ClickedClearFilters: () => clearFilters(model, ctx),
-    ClickedLoadMore: () => loadMore(model, ctx),
-    ClickedRetry: () => reloadInPlace(model, ctx),
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
-
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, updateImpl);
-
 const titleImpl = (_model: Model, ctx: PageContext): string => txt(ctx.locale, "title");
 
 export const title: {
@@ -535,6 +563,9 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   }
   const slug = ws.slug;
   const canCreateDraft = canRole(ws.role, "document.draft");
+  const canPayment = !ws.closed && canRole(ws.role, "payment.write");
+  const canShare = !ws.closed && canRole(ws.role, "share.write");
+  const quickActionSend = (message: QuickActionMessage) => send(Message.QuickAction({ message }));
   const q = route.query;
   const hasFilters = hasDocumentFilters(q);
   return (
@@ -564,7 +595,19 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         selected={activeTabId(q)}
       />
       {renderFilters(send, locale, model, hasFilters)}
-      {renderList(send, locale, slug, model, hasFilters, canCreateDraft, canOpenImport(ctx))}
+      {renderList(
+        send,
+        quickActionSend,
+        locale,
+        slug,
+        model,
+        hasFilters,
+        canCreateDraft,
+        canOpenImport(ctx),
+        canPayment,
+        canShare,
+      )}
+      {renderQuickActionDialog({ send: quickActionSend, locale, model: model.quickAction })}
     </Page>
   );
 };
@@ -726,12 +769,15 @@ const renderFilters = (
 
 const renderList = (
   send: Send<Message>,
+  quickSend: (message: QuickActionMessage) => Action,
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   model: Model,
   hasFilters: boolean,
   canCreateDraft: boolean,
   canImport: boolean,
+  canPayment: boolean,
+  canShare: boolean,
 ) => {
   const t = translator(locale);
   const headers = [
@@ -766,7 +812,17 @@ const renderList = (
       {renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })}
     </div>
   ) : (
-    renderDocumentTable(send, locale, slug, data, Remote.isPending(model.list))
+    renderDocumentTable(
+      send,
+      quickSend,
+      locale,
+      slug,
+      data,
+      Remote.isPending(model.list),
+      canPayment,
+      canShare,
+      model.quickAction,
+    )
   );
 };
 
@@ -827,10 +883,14 @@ const renderEmptyDocuments = ({
 
 const renderDocumentTable = (
   send: Send<Message>,
+  quickSend: (message: QuickActionMessage) => Action,
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   data: DocumentsPageData,
   pending: boolean,
+  canPayment: boolean,
+  canShare: boolean,
+  quickAction: QuickActionModel,
 ) => (
   <div class={ui.stack}>
     {queuedCreatesBadge(locale, data)}
@@ -841,15 +901,34 @@ const renderDocumentTable = (
       columns={[
         {
           header: txt(locale, "colNumber"),
-          cell: (row) => (
-            <a
-              data-row-primary="true"
-              href={href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" })}
-              class="font-medium no-underline hover:underline"
-            >
-              <Mono value={row.number ?? txt(locale, "draftNumber")} />
-            </a>
-          ),
+          cell: (row) => {
+            const invoice = row.kind === "invoice" && row.status === "issued";
+            const paymentAvailable =
+              invoice && (row.settlement === "unpaid" || row.settlement === "partially_paid");
+            return (
+              <span class="inline-flex items-center gap-2">
+                <a
+                  data-row-primary="true"
+                  href={href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" })}
+                  class="font-medium no-underline hover:underline"
+                >
+                  <Mono value={row.number ?? txt(locale, "draftNumber")} />
+                </a>
+                {invoice && ((paymentAvailable && canPayment) || canShare)
+                  ? renderQuickActionMenu({
+                      number: row.number ?? txt(locale, "draftNumber"),
+                      id: row.id,
+                      paymentLabel: quickActionTitle({ locale, kind: "payment" }),
+                      shareLabel: quickActionTitle({ locale, kind: "share" }),
+                      send: quickSend,
+                      canPayment: paymentAvailable && canPayment,
+                      canShare,
+                      busy: quickAction.busy || quickAction.selection !== null,
+                    })
+                  : ""}
+              </span>
+            );
+          },
         },
         {
           header: txt(locale, "colKind"),

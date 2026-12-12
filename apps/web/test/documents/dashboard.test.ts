@@ -106,6 +106,7 @@ describe("Dashboard page (Screen 08)", () => {
   test("renders both dashboard lists with localized activity and preview links", async () => {
     const { html } = await renderLoaded("en", sampleDashboard);
     expect(html).toContain('aria-label="Most overdue"');
+    expect(html).toContain(`data-testid="document-row-actions-${reportDocument.id}"`);
     expect(html).toContain('aria-label="Recent activity"');
     expect(html).toContain("Alza.cz a.s. · 2026-0041");
     expect(html).toContain("26 days overdue");
