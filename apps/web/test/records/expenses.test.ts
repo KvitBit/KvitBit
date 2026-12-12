@@ -14,6 +14,7 @@ import {
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
 } from "../../src/page/records/shared.etsx";
+import { runCommand } from "../documents/fixtures";
 import { ctxFor, renderPath, WS } from "../support";
 import { testRunApi } from "../support/local-store";
 
@@ -158,6 +159,70 @@ describe("Expenses page TEA", () => {
         expense.revision,
       );
     }
+  });
+
+  test("repeated receipt uploads preserve the actual PATCH revision and detach clears the receipt", async () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route });
+    const receipt = {
+      id: "0193a000-0000-7000-8000-000000000402",
+      expenseId: SAMPLE_VIEW.id,
+      name: "receipt.pdf",
+      bytes: 3,
+      contentType: "application/pdf",
+      sha256: "abc",
+      createdAt: SAMPLE_VIEW.createdAt,
+    };
+    let server = { ...SAMPLE_VIEW, attachments: [receipt] };
+    const sent: string[] = [];
+    const matchHeaders: Array<string | null> = [];
+    const fetch = (request: Request) => {
+      sent.push(request.method);
+      if (request.method === "POST") return Response.json(receipt, { status: 201 });
+      if (request.method === "PATCH") {
+        matchHeaders.push(request.headers.get("if-match"));
+        server = { ...server, note: "Edited", revision: 3 };
+      }
+      if (request.method === "DELETE") {
+        server = { ...server, attachments: [], revision: 4 };
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(server);
+    };
+    let model = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: server }),
+      ctx,
+    ).model;
+    const dispatch = async (message: Expenses.Message) => {
+      const result = Expenses.update(model, message, ctx);
+      const reply = await runCommand({ commands: result.commands, fetch });
+      model = Expenses.update(result.model, reply, ctx).model;
+    };
+    const upload = Expenses.Message.SelectedDetailFiles({
+      files: [new File(["abc"], receipt.name, { type: receipt.contentType })],
+    });
+    await dispatch(upload);
+    await dispatch(upload);
+    expect(model.detail._tag === "Loaded" && model.detail.data.attachments).toEqual([receipt]);
+    model = Expenses.update(
+      model,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Edited" }),
+      ctx,
+    ).model;
+    await dispatch(Expenses.Message.BlurredEditor());
+    expect(matchHeaders).toEqual(['"2"']);
+    expect(model.editor?.autosave.status._tag).toBe("Saved");
+    model = Expenses.update(model, Expenses.Message.RequestedDetach({ id: receipt.id }), ctx).model;
+    await dispatch(Expenses.Message.ConfirmedDetach());
+    expect(sent).toEqual(["POST", "GET", "POST", "GET", "PATCH", "DELETE", "GET"]);
+    expect(model.detail._tag === "Loaded" && model.detail.data.attachments).toEqual([]);
+    expect(model.editor?.revision).toBe(4);
   });
 
   test("attachment removal installs the validated revision and drops pre-detach reads", () => {

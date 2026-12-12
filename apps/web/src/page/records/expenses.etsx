@@ -645,7 +645,7 @@ export const Message = UiSchema.TaggedEnum({
   SelectedAttachment: { id: Schema.String },
   ChangedZoom: { delta: Schema.Int },
   SelectedDetailFiles: { files: Schema.Array(Schema.Unknown) },
-  UploadedAttachment: { attachment: ExpenseAttachmentRecord },
+  UploadedAttachment: { id: Schema.String, expense: ExpenseViewRecord },
   FailedUploadAttachment: { failure: Failure },
   ClickedDownloadAttachment: { attachment: ExpenseAttachmentRecord },
   CompletedDownload: {},
@@ -947,6 +947,25 @@ const removeExpenseCommand = (
     ),
   );
 
+// A duplicate upload or repeated detach can succeed without advancing the revision.
+// Read the committed attachment list and its exact revision together before resuming edits.
+const readAfterAttachmentChange = (
+  workspaceId: string,
+  expenseId: string,
+  onSuccess: (expense: ExpenseViewRecord) => Message,
+  onFailure: (failure: Failure) => Message,
+) =>
+  cachedGet(
+    {
+      collection: "expenses",
+      workspaceId: WorkspaceId.make(workspaceId),
+      id: expenseId,
+      policy: "serverOnly",
+    },
+    (raw) => onSuccess(normalizeExpenseView(raw)),
+    onFailure,
+  );
+
 const detachAttachmentCommand = (
   workspaceId: string,
   expenseId: string,
@@ -964,18 +983,12 @@ const detachAttachmentCommand = (
             attachmentId: AttachmentId.make(attachmentId),
           },
         }),
-      // Detach is idempotent and returns 204. Read the actual revision before enabling edit.
       () =>
-        cachedGet(
-          {
-            collection: "expenses",
-            workspaceId: WorkspaceId.make(workspaceId),
-            id: expenseId,
-            policy: "serverOnly",
-          },
-          (raw): Message =>
-            Message.DetachedAttachment({ id: attachmentId, expense: normalizeExpenseView(raw) }),
-          (failure): Message => Message.FailedDetach({ failure }),
+        readAfterAttachmentChange(
+          workspaceId,
+          expenseId,
+          (expense) => Message.DetachedAttachment({ id: attachmentId, expense }),
+          (failure) => Message.FailedDetach({ failure }),
         ),
       (failure) => Effect.succeed<Message>(Message.FailedDetach({ failure })),
     ).pipe(Effect.flatten),
@@ -1516,6 +1529,17 @@ const applyExpenseDetail = (
     editor: editing && !preserve ? editorFromExpense(confirmed, floor) : model.editor,
     selectedAttachmentId: model.selectedAttachmentId ?? confirmed.attachments[0]?.id ?? null,
   };
+};
+
+const applyAttachmentChange = (model: Model, ctx: PageContext, expense: ExpenseViewRecord) => {
+  if (model.route._tag !== "Expense" || model.route.id !== expense.id) return null;
+  const confirmed = latestExpense(model, expense);
+  const next = applyExpenseDetail(model, ctx, confirmed, {
+    _tag: "Loaded",
+    seq: Remote.seqOf(model.detail) + 1,
+    data: confirmed,
+  });
+  return { next, confirmed };
 };
 
 const expenseDetailHandlers = (
@@ -2114,28 +2138,32 @@ const expenseAttachmentHandlers = (
               workspaceId: wsId,
               expenseId: expense.id,
               file: first,
-              onSuccess: (attachment) => Message.UploadedAttachment({ attachment }),
-              onFailure: (failure) => Message.FailedUploadAttachment({ failure }),
-            }),
+              onSuccess: (attachment) =>
+                readAfterAttachmentChange(
+                  wsId,
+                  expense.id,
+                  (updated) => Message.UploadedAttachment({ id: attachment.id, expense: updated }),
+                  (failure) => Message.FailedUploadAttachment({ failure }),
+                ),
+              onFailure: (failure) =>
+                Effect.succeed<Message>(Message.FailedUploadAttachment({ failure })),
+            }).pipe(Effect.flatten),
           ),
         ],
       };
     },
 
-    UploadedAttachment: ({ attachment }) => {
-      const expense = Remote.dataOf(model.detail);
-      if (expense === undefined) return { model: { ...model, uploadingAttachment: false } };
-      const updated: ExpenseViewRecord = {
-        ...expense,
-        revision: expense.revision + 1,
-        attachments: [...expense.attachments, attachment],
-      };
+    UploadedAttachment: ({ id, expense }) => {
+      const updated = applyAttachmentChange(model, ctx, expense);
+      if (updated === null) return { model };
+      const { next, confirmed } = updated;
       return {
         model: {
-          ...model,
+          ...next,
           uploadingAttachment: false,
-          selectedAttachmentId: attachment.id,
-          detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail), data: updated },
+          selectedAttachmentId: Arr.some(confirmed.attachments, (a) => a.id === id)
+            ? id
+            : next.selectedAttachmentId,
         },
         outMessage: Intent_.toast(tLocal(ctx.locale, "attachmentAdded"), "info"),
       };
@@ -2195,13 +2223,9 @@ const expenseDetachHandlers = (
     },
 
     DetachedAttachment: ({ id, expense }) => {
-      if (model.route._tag !== "Expense" || model.route.id !== expense.id) return { model };
-      const confirmed = latestExpense(model, expense);
-      const next = applyExpenseDetail(model, ctx, confirmed, {
-        _tag: "Loaded",
-        seq: Remote.seqOf(model.detail) + 1,
-        data: confirmed,
-      });
+      const updated = applyAttachmentChange(model, ctx, expense);
+      if (updated === null) return { model };
+      const { next, confirmed } = updated;
       return {
         model: {
           ...next,
