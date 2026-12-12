@@ -52,7 +52,7 @@ function PasskeySetupCard({
   error: string | null;
   onAdd: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, local } = useI18n();
   return (
     <Screen title={t("account.security.addPasskey")}>
       {error !== null && <Banner tone="error" text={error} />}
@@ -60,6 +60,19 @@ function PasskeySetupCard({
         <Text variant="bodyMedium">{email}</Text>
         <Text variant="bodyMedium">{t("auth.passkey.prompt")}</Text>
         <Button label={t("account.security.addPasskey")} onPress={onAdd} busy={busy} />
+        <Button
+          kind="text"
+          disabled={busy}
+          onPress={() => router.replace("/")}
+          label={local({
+            cs: "Prozatím přeskočit",
+            en: "Skip for now",
+            pl: "Pomiń na razie",
+            sk: "Zatiaľ preskočiť",
+            uk: "Поки пропустити",
+            vi: "Tạm thời bỏ qua",
+          })}
+        />
       </Card>
     </Screen>
   );
