@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { AccessEvent } from "@kvitbit/domain/contract";
+import { type AccessEvent, NotFound } from "@kvitbit/domain/contract";
+import {
+  EmailNotAccepted,
+  EmailOutcomeUnknown,
+  EmailRejected,
+  EmailSender,
+} from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,6 +20,7 @@ import {
   NotificationsRepoMemory,
 } from "../../../src/modules/notifications/repo";
 import * as steps from "../../../src/modules/notifications/steps";
+import { UserDirectory } from "../../../src/modules/workspaces/ports";
 import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
 import { alertJob } from "../../../src/runtime";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
@@ -301,5 +308,114 @@ test("reconciliation warns on a failed fan-out start and continues with later ev
       const retried = yield* fanouts;
       expect(retried).toEqual(rest);
       expect(levels).toEqual(["Warn"]);
+    }),
+  ));
+
+const queuedEmail = Effect.gen(function* () {
+  const { workspaceId, id } = yield* pendingEvent;
+  yield* steps.fanout(workspaceId, id);
+  const repo = yield* NotificationsRepo;
+  const [delivery] = yield* repo.deliveriesOfEvent(workspaceId, id);
+  if (delivery === undefined) return yield* Effect.die("expected queued email");
+  return delivery;
+});
+
+test("rejected email stays failed on replay and records the provider rejection", () =>
+  scenarioPush(
+    Effect.gen(function* () {
+      const { workspaceId, id } = yield* queuedEmail;
+      const result = yield* steps
+        .deliver(workspaceId, id)
+        .pipe(
+          Effect.provideService(EmailSender, { send: () => Effect.fail(EmailRejected.make({})) }),
+        );
+      expect(result).toBe("failed");
+      const replay = yield* steps.deliver(workspaceId, id);
+      expect(replay).toBe("failed");
+      const repo = yield* NotificationsRepo;
+      const row = yield* repo.getDelivery(workspaceId, id);
+      expect(row).toMatchObject({
+        status: "failed",
+        attempts: 1,
+        lastError: "rejected",
+        sentAt: null,
+      });
+    }),
+  ));
+
+for (const [error, cause] of [
+  [EmailNotAccepted.make({}), "not_accepted"],
+  [EmailOutcomeUnknown.make({}), "outcome_unknown"],
+] as const) {
+  test(`email retry preserves ${cause} and reuses the delivery key`, () =>
+    scenarioPush(
+      Effect.gen(function* () {
+        const { workspaceId, id, idempotencyKey } = yield* queuedEmail;
+        const failed = yield* steps.deliver(workspaceId, id).pipe(
+          Effect.provideService(EmailSender, {
+            send: (_, options) => {
+              expect(options.idempotencyKey).toBe(idempotencyKey);
+              return Effect.fail(error);
+            },
+          }),
+          Effect.flip,
+        );
+        expect(failed).toEqual(steps.NotificationRetry.make({ deliveryId: id, cause }));
+        const repo = yield* NotificationsRepo;
+        const pending = yield* repo.getDelivery(workspaceId, id);
+        expect(pending).toMatchObject({
+          status: "sending",
+          attempts: 1,
+          lastError: cause,
+          sentAt: null,
+        });
+        const result = yield* steps.dispatch(workspaceId, id);
+        expect(result).toBe("sent");
+        const sent = yield* repo.getDelivery(workspaceId, id);
+        expect(sent).toMatchObject({ attempts: 2, lastError: null, idempotencyKey });
+        const capture = yield* CaptureEmailSender;
+        const messages = yield* Ref.get(capture.sent);
+        expect(messages).toMatchObject([{ idempotencyKey }]);
+      }),
+    ));
+}
+
+test("dispatch uses the recipient's preferred language", () =>
+  scenarioPush(
+    Effect.gen(function* () {
+      const { workspaceId, id } = yield* queuedEmail;
+      const directory = yield* UserDirectory;
+      yield* steps.deliver(workspaceId, id).pipe(
+        Effect.provideService(UserDirectory, {
+          lookup: (ids) =>
+            Effect.map(directory.lookup(ids), (users) =>
+              EffectArray.map(users, (user) => ({ ...user, locale: "en" as const })),
+            ),
+        }),
+      );
+      const capture = yield* CaptureEmailSender;
+      const messages = yield* Ref.get(capture.sent);
+      expect(messages).toMatchObject([{ message: { tags: { language: "en" } } }]);
+    }),
+  ));
+
+test("exhausted retries propagate lock failures and leave the delivery sending", () =>
+  scenarioPush(
+    Effect.gen(function* () {
+      const { workspaceId, id } = yield* queuedEmail;
+      yield* steps.claim(workspaceId, id);
+      const repo = yield* NotificationsRepo;
+      for (const error of [NotFound.make({ entity: "Workspace", id }), StoreUnavailable.make({})]) {
+        const failed = yield* steps.giveUp(workspaceId, id).pipe(
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            lockDelivery: () => Effect.fail(error),
+          }),
+          Effect.flip,
+        );
+        expect(failed).toEqual(error);
+      }
+      const row = yield* repo.getDelivery(workspaceId, id);
+      expect(row.status).toBe("sending");
     }),
   ));
