@@ -574,6 +574,11 @@ export const Message = UiSchema.TaggedEnum({
   CaptureFailed: { jobId: Schema.String, failure: Failure },
 
   LoadedDetail: { seq: Schema.Int, expense: ExpenseViewRecord },
+  ReloadedConflictDetail: {
+    seq: Schema.Int,
+    autosaveSeq: Schema.Int,
+    expense: ExpenseViewRecord,
+  },
   FailedDetail: { seq: Schema.Int, failure: Failure },
   ClickedRetryDetail: {},
   LoadedPayments: { seq: Schema.Int, payments: Schema.Array(PaymentRecord) },
@@ -702,7 +707,8 @@ const loadDetailCommand = (
   workspaceId: string,
   expenseId: string,
   seq: number,
-  policy?: "cacheFirst" | "networkFirst",
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
+  conflictReloadAutosaveSeq?: number,
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -714,7 +720,16 @@ const loadDetailCommand = (
         id: expenseId,
         policy: policy ?? "cacheFirst",
       },
-      (raw): Message => Message.LoadedDetail({ seq, expense: normalizeExpenseView(raw) }),
+      (raw): Message => {
+        const expense = normalizeExpenseView(raw);
+        return policy !== "serverOnly" || conflictReloadAutosaveSeq === undefined
+          ? Message.LoadedDetail({ seq, expense })
+          : Message.ReloadedConflictDetail({
+              seq,
+              autosaveSeq: conflictReloadAutosaveSeq,
+              expense,
+            });
+      },
       (failure): Message => Message.FailedDetail({ seq, failure }),
     ),
   );
@@ -1190,6 +1205,31 @@ const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEdit
   };
 };
 
+const hasUnsavedExpenseEdits = (editor: ExpenseEditorDraft): boolean => {
+  if (
+    editor.saving ||
+    editor.aresBusy ||
+    editor.fxBusy ||
+    editor.error !== null ||
+    editor.aresError !== null
+  ) {
+    return true;
+  }
+  switch (editor.autosave.status._tag) {
+    case "Clean":
+    case "Saved":
+      return false;
+    default:
+      return true;
+  }
+};
+
+const shouldPreserveExpenseEditor = (
+  editor: ExpenseEditorDraft | null,
+  expenseId: string,
+): editor is ExpenseEditorDraft =>
+  editor !== null && editor.id === expenseId && hasUnsavedExpenseEdits(editor);
+
 // --- Init & Update -------------------------------------------------------------------------------
 
 export const init: {
@@ -1451,15 +1491,47 @@ const expenseDetailHandlers = (
         return { model };
       }
       const shouldEdit = route.mode === "edit" && canWrite(ctx);
+      const preserveEditor = shouldPreserveExpenseEditor(model.editor, expense.id);
       const nextFloor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
       const firstAtt = model.selectedAttachmentId ?? expense.attachments[0]?.id ?? null;
       return {
         model: {
           ...model,
-          autosaveFloor: nextFloor,
+          autosaveFloor: preserveEditor ? model.autosaveFloor : nextFloor,
           detail: nextDetail,
-          editor: shouldEdit ? editorFromExpense(expense, nextFloor) : model.editor,
+          editor:
+            shouldEdit && !preserveEditor ? editorFromExpense(expense, nextFloor) : model.editor,
           selectedAttachmentId: firstAtt,
+        },
+      };
+    },
+
+    ReloadedConflictDetail: ({ seq, autosaveSeq, expense }) => {
+      const nextDetail = Remote.succeed(model.detail, seq, expense);
+      if (nextDetail === model.detail) return { model };
+      const editor = model.editor;
+      const canReloadEditor =
+        route._tag === "Expense" &&
+        route.id === expense.id &&
+        route.mode === "edit" &&
+        editor !== null &&
+        editor.id === expense.id &&
+        editor.autosave.status._tag === "Stale" &&
+        editor.autosave.seq === autosaveSeq;
+      if (!canReloadEditor || editor === null) {
+        return { model: { ...model, detail: nextDetail } };
+      }
+      const autosave = Autosave.reloaded(editor.autosave);
+      const nextEditor: ExpenseEditorDraft = {
+        ...editorFromExpense(expense, autosave.seq),
+        autosave,
+      };
+      return {
+        model: {
+          ...model,
+          detail: nextDetail,
+          editor: nextEditor,
+          autosaveFloor: Math.max(model.autosaveFloor, seq, autosave.seq) + 1,
         },
       };
     },
@@ -1889,14 +1961,21 @@ const expenseAutosaveHandlers = (
 
     ClickedReloadAutosave: () => {
       const ed = model.editor;
-      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      if (wsId === undefined || !canReloadExpenseConflict(ed)) return { model };
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
+        commands: [
+          loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail), "serverOnly", ed.autosave.seq),
+        ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
+
+const canReloadExpenseConflict = (
+  editor: ExpenseEditorDraft | null,
+): editor is ExpenseEditorDraft & { readonly id: string } =>
+  editor !== null && editor.id !== null && editor.autosave.status._tag === "Stale";
 
 const expenseSaveHandlers = (
   model: Model,
@@ -2360,6 +2439,8 @@ const refreshExpensesAfterCacheChange = (
     };
   }
   if (route._tag !== "Expense" || route.id === "new") return { model };
+  // The validated GET publishes its own cache notice before its command can settle.
+  if (canReloadExpenseConflict(model.editor)) return { model };
   const detail = Remote.load(model.detail);
   return {
     model: { ...model, detail },
@@ -3687,6 +3768,8 @@ export const view: {
 
   // --- Screen 14: Expense Editor / Detail ---
   const loadedExpense = Remote.dataOf(model.detail);
+  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
+    return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
   if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
     const isEdit = route.mode === "edit" && writable;
@@ -3741,10 +3824,6 @@ export const view: {
       </Page>
     );
   }
-
-  // Editor mode
-  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
-    return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
   // Detail (read-only / accountant view)
   if (loadedExpense === undefined)

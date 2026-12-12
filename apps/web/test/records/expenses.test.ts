@@ -4,6 +4,7 @@ import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ExpenseId } from "@kvitbit/domain";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
@@ -114,6 +115,171 @@ describe("Expenses page TEA", () => {
     if (model.list._tag !== "Loaded") throw new Error("Expected Loaded");
     expect(model.list.data).toHaveLength(1);
     expect(model.list.data[0]?.status).toBe("incomplete");
+  });
+
+  test("cache-triggered detail refresh preserves a dirty expense draft and its revision", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const edited = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Unsaved note" }),
+      ctx,
+    ).model;
+    const autosaveSeq = edited.editor?.autosave.seq;
+    const refreshing = Expenses.update(edited, Expenses.Message.CacheChanged(), ctx).model;
+    const refreshed = Expenses.update(
+      refreshing,
+      Expenses.Message.LoadedDetail({
+        seq: refreshing.detail._tag === "Refreshing" ? refreshing.detail.seq : 0,
+        expense: { ...SAMPLE_VIEW, revision: 3, note: "Server note" },
+      }),
+      ctx,
+    ).model;
+
+    expect(refreshed.editor?.note).toBe("Unsaved note");
+    expect(refreshed.editor?.revision).toBe(SAMPLE_VIEW.revision);
+    expect(refreshed.editor?.autosave.seq).toBe(autosaveSeq);
+    expect(refreshed.editor?.autosave.status._tag).toBe("Dirty");
+    expect(refreshed.detail._tag).toBe("Loaded");
+  });
+
+  test("cache-triggered detail refresh preserves an expense save already in flight", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const edited = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Saving note" }),
+      ctx,
+    ).model;
+    const saving = Expenses.update(edited, Expenses.Message.BlurredEditor(), ctx).model;
+    const autosaveSeq = saving.editor?.autosave.seq;
+    const refreshing = Expenses.update(saving, Expenses.Message.CacheChanged(), ctx).model;
+    const refreshed = Expenses.update(
+      refreshing,
+      Expenses.Message.LoadedDetail({
+        seq: refreshing.detail._tag === "Refreshing" ? refreshing.detail.seq : 0,
+        expense: { ...SAMPLE_VIEW, revision: 3, note: "Server note" },
+      }),
+      ctx,
+    ).model;
+
+    expect(refreshed.editor?.note).toBe("Saving note");
+    expect(refreshed.editor?.revision).toBe(SAMPLE_VIEW.revision);
+    expect(refreshed.editor?.autosave.seq).toBe(autosaveSeq);
+    expect(refreshed.editor?.autosave.status._tag).toBe("Saving");
+  });
+
+  test("conflict reload requires a server-only read and keeps the conflict after failure", async () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const edited = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Conflicted note" }),
+      ctx,
+    ).model;
+    const saving = Expenses.update(edited, Expenses.Message.BlurredEditor(), ctx);
+    const autosaveSeq = saving.model.editor?.autosave.seq ?? 0;
+    const stale = Expenses.update(
+      saving.model,
+      Expenses.Message.AutosaveSettled({
+        seq: autosaveSeq,
+        expenseId: SAMPLE_VIEW.id,
+        outcome: { _tag: "Stale" },
+      }),
+      ctx,
+    );
+    const reload = Expenses.update(stale.model, Expenses.Message.ClickedReloadAutosave(), ctx);
+    expect(Expenses.update(reload.model, Expenses.Message.CacheChanged(), ctx).model).toBe(
+      reload.model,
+    );
+    const requestedPolicies: Array<string | undefined> = [];
+    const store: Partial<LocalStoreShape> = {
+      get: (request) => {
+        requestedPolicies.push(request.policy);
+        return Effect.fail({ _tag: "Offline" });
+      },
+    };
+    const command = reload.commands?.[0];
+    if (command?._tag !== "Effect") throw new Error("Expected a conflict reload command");
+    const failedReply = await Effect.runPromise(
+      command.effect.pipe(Effect.provide(testRunApi({ store }))),
+    );
+    const failedReload = Expenses.update(reload.model, failedReply, ctx);
+
+    expect(requestedPolicies).toEqual(["serverOnly"]);
+    expect(failedReply._tag).toBe("FailedDetail");
+    expect(failedReload.model.editor?.note).toBe("Conflicted note");
+    expect(failedReload.model.editor?.revision).toBe(SAMPLE_VIEW.revision);
+    expect(failedReload.model.editor?.autosave.status._tag).toBe("Stale");
+    const failedPage = definePage("ExpenseConflictReloadFixture", {
+      ...Expenses,
+      init: () => ({ model: failedReload.model }),
+    });
+    const failedHtml = await Effect.runPromise(
+      HtmlServer.renderToHtml(failedPage, ctx).pipe(Effect.provide(testRunApi())),
+    );
+    expect(failedHtml.html).toContain('id="exp-note"');
+    expect(failedHtml.html).toContain("Conflicted note");
+
+    const acceptedReload = Expenses.update(
+      reload.model,
+      Expenses.Message.ReloadedConflictDetail({
+        seq: reload.model.detail._tag === "Refreshing" ? reload.model.detail.seq : 0,
+        autosaveSeq,
+        expense: { ...SAMPLE_VIEW, revision: 4, note: "Server value" },
+      }),
+      ctx,
+    );
+    expect(acceptedReload.model.editor?.note).toBe("Server value");
+    expect(acceptedReload.model.editor?.revision).toBe(4);
+    expect(acceptedReload.model.editor?.autosave.status._tag).toBe("Clean");
+
+    const changedDuringReload = Expenses.update(
+      reload.model,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Edit during reload" }),
+      ctx,
+    ).model;
+    const keptEdit = Expenses.update(
+      changedDuringReload,
+      Expenses.Message.ReloadedConflictDetail({
+        seq: reload.model.detail._tag === "Refreshing" ? reload.model.detail.seq : 0,
+        autosaveSeq,
+        expense: { ...SAMPLE_VIEW, revision: 4, note: "Server value" },
+      }),
+      ctx,
+    );
+    expect(keptEdit.model.editor?.note).toBe("Edit during reload");
+    expect(keptEdit.model.editor?.autosave.status._tag).toBe("Stale");
   });
 
   test("VAT & FX math preview computes partial deductibility and CNB CZK equivalent", () => {
@@ -597,7 +763,19 @@ describe("Expenses page TEA", () => {
     // ClickedRetryAutosave & ClickedReloadAutosave
     const retried = Expenses.update(settled.model, Expenses.Message.ClickedRetryAutosave(), ctx);
     expect(retried.commands?.length).toBe(1);
-    const reloaded = Expenses.update(settled.model, Expenses.Message.ClickedReloadAutosave(), ctx);
+    expect(
+      Expenses.update(settled.model, Expenses.Message.ClickedReloadAutosave(), ctx).commands ?? [],
+    ).toHaveLength(0);
+    const stale = Expenses.update(
+      blurred.model,
+      Expenses.Message.AutosaveSettled({
+        seq: seq2,
+        expenseId: SAMPLE_VIEW.id,
+        outcome: { _tag: "Stale" },
+      }),
+      ctx,
+    );
+    const reloaded = Expenses.update(stale.model, Expenses.Message.ClickedReloadAutosave(), ctx);
     expect(reloaded.commands?.length).toBe(1);
 
     // Autosave guards with workspace: null
@@ -612,7 +790,7 @@ describe("Expenses page TEA", () => {
         [],
     ).toHaveLength(0);
     expect(
-      Expenses.update(settled.model, Expenses.Message.ClickedReloadAutosave(), noWsCtx).commands ??
+      Expenses.update(stale.model, Expenses.Message.ClickedReloadAutosave(), noWsCtx).commands ??
         [],
     ).toHaveLength(0);
 
