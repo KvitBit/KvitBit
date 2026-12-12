@@ -19,6 +19,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
+import { logUnavailable } from "../logging/dependency";
+
 const encodeError = Schema.encodeEffect(Schema.toCodecJson(McpToolError));
 export const encodeToolError = (error: CoreError) =>
   encodeError({ error }).pipe(
@@ -431,6 +433,7 @@ export interface McpToolCallResult {
 
 export const coreErrorToolResult = (caller: MemberCaller) => (error: CoreError) =>
   encodeToolError(error).pipe(
+    Effect.tap(() => logUnavailable(error)),
     Effect.map(
       (structuredContent): McpToolCallResult => ({
         isError: true,

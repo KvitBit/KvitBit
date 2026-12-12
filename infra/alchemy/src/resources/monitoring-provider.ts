@@ -41,7 +41,8 @@ export interface UptimeCheckProps extends MonitoringProps {
 
 export type MetricAggregation = {
   readonly alignmentPeriod: "300s" | "1200s";
-  readonly perSeriesAligner: "ALIGN_DELTA" | "ALIGN_NEXT_OLDER";
+  readonly perSeriesAligner: "ALIGN_DELTA" | "ALIGN_NEXT_OLDER" | "ALIGN_SUM";
+  readonly groupByFields?: ReadonlyArray<string>;
   readonly crossSeriesReducer: "REDUCE_SUM" | "REDUCE_COUNT_FALSE";
 };
 
