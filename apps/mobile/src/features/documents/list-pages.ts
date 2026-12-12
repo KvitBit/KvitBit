@@ -76,7 +76,7 @@ const requestPage = Effect.fn("request")(function* (
   session: PageSession,
   step: DocumentPageStep,
   reportError?: ReportError,
-  countLoadedPage = true,
+  countLoadedPage?: boolean,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
@@ -97,12 +97,12 @@ const requestPage = Effect.fn("request")(function* (
       session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
     }
     yield* requestPage(scope, session, received, reportError, countLoadedPage);
-  } else {
-    if (countLoadedPage && step.paged.status === "loading_more" && response._tag === "Ok") {
-      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
-    }
-    publishPageResult(received.paged, session.publish, reportError);
+    return;
   }
+  if (countLoadedPage !== false && step.paged.status === "loading_more" && response._tag === "Ok") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
+  }
+  publishPageResult(received.paged, session.publish, reportError);
 });
 
 const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (

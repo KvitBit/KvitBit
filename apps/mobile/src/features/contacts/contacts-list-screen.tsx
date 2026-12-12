@@ -263,7 +263,7 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
   scope: ContactPageScope,
   session: ContactPageSession,
   step: ContactPageStep,
-  countLoadedPage = true,
+  countLoadedPage?: boolean,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
@@ -303,7 +303,7 @@ const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
     yield* requestContactPage(scope, session, next, countLoadedPage);
     return;
   }
-  if (countLoadedPage && step.paged.status === "loading_more" && result._tag === "Ok") {
+  if (countLoadedPage !== false && step.paged.status === "loading_more" && result._tag === "Ok") {
     session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
   }
   session.publish(next.paged);
