@@ -26,6 +26,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { NotFound } from "../../packages/domain/src/contract";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
 import {
@@ -794,4 +795,47 @@ for (const event of ["edit", "delete", "expire"] as const) {
       });
     }
   }
+}
+
+// A first read can race a denial before a head exists. A pre-existing unanchored
+// row (for example a confirmed write) must disappear along with the late reply.
+for (const kind of ["list", "get"] as const) {
+  test(`foreground ${kind}: workspace access revoked before the initial checkpoint`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, X, "old");
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        yield* storage.commitCache(CachePlanner.planRecord("contacts", "other", 1, {}, 0));
+        const remote = tab.engine.remote;
+        const denied = LocalEngine.makeSession({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+          },
+        });
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            list: (ws, collection, query) =>
+              remote.list(ws, collection, query, null).pipe(Effect.tap(() => denied.sync(WS))),
+            get: (ws, collection, id) =>
+              remote.get(ws, collection, id).pipe(Effect.tap(() => denied.sync(WS))),
+          },
+        });
+        const request = { collection: "contacts", workspaceId: WS } as const;
+        if (kind === "list") yield* Effect.ignore(store.list({ ...request, query: {} }));
+        else yield* Effect.ignore(store.get({ ...request, id: X }));
+        server.up = false;
+        const old = yield* storage.readRecord("contacts", "other");
+        const late = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(tab.store.get({ ...request, id: X }));
+        expect(Option.isNone(old)).toBe(true);
+        expect(Option.isNone(late)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
 }

@@ -389,6 +389,10 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+### Pre-bootstrap revocation at `c254072b8`
+
+The cache model is **in sync**. Scheduling subscriber notifications before refetch leaves the modeled storage steps unchanged. The cache replay is **updated** to exercise foreground GET and list replies after workspace denial without a checkpoint. It checks deletion of prior unanchored data and that neither late response restores a row. Foreground reads are covered by these engine tests outside the TLC state variables.
+
 ### Short-page session expiry at `5aec51008`
 
 The cache model and replay are **in sync**. A 401 on a speculative shorter list uses the existing expired-list transition. The engine regression test with 26 contacts failed before routing that response to session loss and passed after the fix. The replay covers expiry around foreground reads and on reconnect.

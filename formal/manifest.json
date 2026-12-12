@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "5aec51008",
+      "syncCommit": "c254072b8",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2568,7 +2568,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "74d9245713aad35ba0bdbc40dfff901e08b580272d37f8c087bd2ccc2d96fa20"
+          "sha256": "ff67293617ad9e4ac6636d218d4bab496dfaef492beaa8019c770bc59635120d"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -2686,13 +2686,13 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "5aec51008",
+      "syncCommit": "c254072b8",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
-          "sha256": "67ab834ae87a141a6cea75ce6f3e9459a7141cb4e5eaffc6459eb4fc78807c6a"
+          "sha256": "348b47dd5f05abe6d7bdc274dc552a4710c84ab5fa49a68129890adbe698893b"
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
@@ -2708,7 +2708,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/sync.ts",
-          "sha256": "74d9245713aad35ba0bdbc40dfff901e08b580272d37f8c087bd2ccc2d96fa20"
+          "sha256": "ff67293617ad9e4ac6636d218d4bab496dfaef492beaa8019c770bc59635120d"
         },
         {
           "path": "packages/ui-port/src/local/engine/drain.ts",
@@ -2744,7 +2744,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "792badf0d343911b00ae06887f9805984c5619a6bc36e9b253a5e3aeda7918df"
+          "sha256": "71a20eb149635e67d435a46cd25837ce4d72f9ad458d092a2a4078a5754f3e14"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",
