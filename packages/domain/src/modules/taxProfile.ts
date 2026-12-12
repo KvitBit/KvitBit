@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, Forbidden, Invalid, Unavailable } from "../errors";
 import { IsoDate } from "../vocabulary";
-import { IncomeExpenseMode, TaxOfficeCode } from "./reports";
+import { IncomeExpenseMode, TaxOfficeCode, TaxSubjectType } from "./reports";
 
 const text = (max: number) =>
   Schema.String.pipe(
@@ -145,6 +145,15 @@ export type TaxProfileYear = typeof TaxProfileYear.Type;
 
 export const TaxYearKey = digits(/^\d{4}$/);
 
+export const TaxFilingDefaults = Schema.Struct({
+  /** Defaults for a tax export: `c_ufo_cil`, `c_pracufo` and the §7 expense mode. */
+  officeCode: Schema.optional(TaxOfficeCode),
+  workplaceCode: Schema.optional(TaxWorkplaceCode),
+  defaultExpenseMode: Schema.optional(IncomeExpenseMode),
+  subjectType: Schema.optional(TaxSubjectType),
+});
+export type TaxFilingDefaults = typeof TaxFilingDefaults.Type;
+
 export const TaxProfile = Schema.Struct({
   /** VetaP `jmeno`, `prijmeni`, `titul`; else split from the Issuing Entity's name. */
   firstName: Schema.optional(TaxPersonName),
@@ -152,10 +161,7 @@ export const TaxProfile = Schema.Struct({
   title: Schema.optional(TaxPersonTitle),
   /** VetaP `rod_c`. */
   birthNumber: Schema.optional(BirthNumber),
-  /** Defaults for a tax export: `c_ufo_cil`, `c_pracufo` and the §7 expense mode. */
-  officeCode: Schema.optional(TaxOfficeCode),
-  workplaceCode: Schema.optional(TaxWorkplaceCode),
-  defaultExpenseMode: Schema.optional(IncomeExpenseMode),
+  ...TaxFilingDefaults.fields,
   /** Příloha č. 1 `c_nace`. */
   czNace: Schema.optional(CzNaceCode),
   spouse: Schema.optional(TaxSpouse),
@@ -173,10 +179,14 @@ export const TaxProfileView = Schema.Struct({
 });
 export type TaxProfileView = typeof TaxProfileView.Type;
 
-/** Tax Profile module. Both operations need `workspace.settings` (owner and admin). */
+/** Tax Profile module. Full reads and writes need `workspace.settings` (owner and admin). */
 export class TaxProfiles extends Context.Service<
   TaxProfiles,
   {
+    /** Only the filing defaults, for callers with taxProfile.export. */
+    readonly defaults: (
+      caller: Caller,
+    ) => Effect.Effect<TaxFilingDefaults, Unavailable | Forbidden>;
     readonly get: (caller: Caller) => Effect.Effect<TaxProfileView, Unavailable | Forbidden>;
     /**
      * Replaces the profile. `expectedRevision` is 0 for the first save. Invalid when facts

@@ -620,7 +620,7 @@ const createCommands: ReadonlyArray<CommandSpec> = [
   }),
   scoped("report.taxExport", "report", navigate(report("vat_summary")), {
     requires: "taxProfile.export",
-    core: ["Reports.taxExportPreview", "Reports.taxExportFile"],
+    core: ["TaxProfiles.defaults", "Reports.taxExportPreview", "Reports.taxExportFile"],
     http: ["reports.taxExport"],
   }),
   scoped(

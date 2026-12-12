@@ -90,6 +90,7 @@ describe("tax export query", () => {
     expect(reasons({ ...base, month: 13 })).toEqual(["out_of_range"]);
     expect(reasons({ ...base, month: undefined, quarter: 5 })).toEqual(["out_of_range"]);
     expect(reasons({ ...base, year: 1999 })).toEqual(["out_of_range"]);
+    expect(reasons({ ...base, workplace: "3001" })).toEqual(["office_mismatch"]);
     expect(reasons({ ...base, workplace: "123" })).toEqual(["four_digits"]);
     expect(reasons({ ...base, filingType: "R" })).toEqual(["not_supported"]);
     expect(reasons({ ...base, form: "DPHSHV", filingType: "D" })).toEqual(["not_supported"]);

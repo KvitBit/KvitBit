@@ -188,8 +188,6 @@ export const records = {
   "reports.tax.officePlaceholder": "Wybierz urząd skarbowy",
   "reports.tax.officeRequired": "Wybierz urząd skarbowy, aby wyświetlić podgląd eksportu.",
   "reports.tax.workplace": "Oddział terenowy (opcjonalnie)",
-  "reports.tax.workplaceHint":
-    "Czterocyfrowy kod oddziału terenowego. Bez niego deklaracja trafi do urzędu wojewódzkiego.",
   "reports.tax.workplaceInvalid": "Wpisz cztery cyfry.",
   "reports.tax.subjectType": "Rodzaj podatnika",
   "reports.tax.subjectType.auto": "Według formy prawnej",

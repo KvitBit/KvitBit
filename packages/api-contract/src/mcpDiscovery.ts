@@ -298,6 +298,7 @@ const endpointPolicies: EndpointPolicies = {
     ),
   },
   taxProfile: {
+    defaults: read("taxProfile.export"),
     get: read("workspace.settings"),
     save: confirm("workspace.settings"),
   },

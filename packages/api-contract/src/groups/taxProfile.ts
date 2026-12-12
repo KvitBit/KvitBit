@@ -1,11 +1,12 @@
 /**
  * The Workspace's optional Tax Profile (DPFDP7 family, deductions, advances and filing
- * defaults). A singleton at revision 0 until the first save; `workspace.settings` only.
+ * defaults). A singleton at revision 0 until the first save; `workspace.settings` for the full profile.
  */
 
 import {
   Conflict,
   Invalid,
+  TaxFilingDefaults,
   TaxProfile,
   TaxProfileView,
   Unavailable,
@@ -19,6 +20,13 @@ import { Authentication, EdgeGuard, WorkspaceMember } from "../security";
 import { WorkspaceParams } from "./shared";
 
 export class TaxProfileGroup extends HttpApiGroup.make("taxProfile")
+  .add(
+    HttpApiEndpoint.get("defaults", "/tax-profile/defaults", {
+      params: WorkspaceParams,
+      success: TaxFilingDefaults,
+      error: [Unavailable.schema],
+    }).annotate(OpenApi.Summary, "Get workspace tax export defaults"),
+  )
   .add(
     HttpApiEndpoint.get("get", "/tax-profile", {
       params: WorkspaceParams,

@@ -3,6 +3,7 @@ import {
   TaxChildOrder,
   TaxDisability,
   TaxOfficeCode,
+  TaxSubjectType,
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
@@ -13,6 +14,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import { type Translator, textOf, translator } from "../../app/i18n";
 import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
+import { workplaceOptions } from "../../app/tax-workplaces";
 import type { Markup } from "../../ui/html";
 import {
   Badge,
@@ -100,10 +102,12 @@ const notSet = (t: Translator) => ({ value: "", label: t.t("settings.taxProfile.
 const viewTaxpayer = (v: View): Markup => {
   const { t, act } = v;
   const fields = v.state.draft.fields;
-  const change = (field: "officeCode" | "defaultExpenseMode") => (value: string) =>
-    act(TaxProfileMessage.ChangedField({ field, value }));
+  const change =
+    (field: "officeCode" | "workplaceCode" | "subjectType" | "defaultExpenseMode") =>
+    (value: string) =>
+      act(TaxProfileMessage.ChangedField({ field, value }));
   const text = (
-    field: "firstName" | "lastName" | "title" | "birthNumber" | "workplaceCode" | "czNace",
+    field: "firstName" | "lastName" | "title" | "birthNumber" | "czNace",
     label: string,
     extra: Partial<InputOptions> = {},
   ) =>
@@ -146,10 +150,31 @@ const viewTaxpayer = (v: View): Markup => {
           ]}
           onChange={change("officeCode")}
         />
-        {text("workplaceCode", t.t("settings.taxProfile.field.workplace"), {
-          kind: "digits",
-          hint: t.t("settings.taxProfile.field.workplaceHint"),
-        })}
+        <SelectField
+          id={idOf("workplaceCode")}
+          label={t.t("settings.taxProfile.field.workplace")}
+          value={fields.workplaceCode}
+          disabled={v.disabled}
+          options={[
+            notSet(t),
+            ...workplaceOptions({ office: fields.officeCode, current: fields.workplaceCode }),
+          ]}
+          onChange={change("workplaceCode")}
+        />
+        <SelectField
+          id={idOf("subjectType")}
+          label={t.t("reports.tax.subjectType")}
+          value={fields.subjectType}
+          disabled={v.disabled}
+          options={[
+            { value: "", label: t.t("reports.tax.subjectType.auto") },
+            ...Arr.map(TaxSubjectType.literals, (code) => ({
+              value: code,
+              label: enumLabel(t, "taxSubjectType", code),
+            })),
+          ]}
+          onChange={change("subjectType")}
+        />
         <SelectField
           id={idOf("defaultExpenseMode")}
           label={t.t("settings.taxProfile.field.expenseMode")}

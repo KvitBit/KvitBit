@@ -191,8 +191,6 @@ export const records = {
   "reports.tax.officePlaceholder": "Vyberte finanční úřad",
   "reports.tax.officeRequired": "Pro náhled exportu vyberte finanční úřad.",
   "reports.tax.workplace": "Územní pracoviště (nepovinné)",
-  "reports.tax.workplaceHint":
-    "Čtyřmístný kód územního pracoviště. Bez něj podání míří na krajský úřad.",
   "reports.tax.workplaceInvalid": "Zadejte čtyři číslice.",
   "reports.tax.subjectType": "Typ subjektu",
   "reports.tax.subjectType.auto": "Podle právní formy",

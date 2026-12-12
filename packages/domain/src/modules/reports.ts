@@ -171,7 +171,7 @@ export const TaxExportQuery = Schema.Struct({
   month: Schema.optional(Schema.Int),
   quarter: Schema.optional(Schema.Int),
   office: TaxOfficeCode,
-  /** `c_pracufo`, the territorial workplace (4 digits). */
+  /** `c_pracufo`, the territorial workplace (4 digits). DPFDP7 accepts "" to skip the profile default. */
   workplace: Schema.optional(Schema.String),
   subjectType: Schema.optional(TaxSubjectType),
   filingType: Schema.optional(TaxFilingType),

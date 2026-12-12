@@ -185,8 +185,6 @@ export const records = {
   "reports.tax.officePlaceholder": "Choose a tax office",
   "reports.tax.officeRequired": "Select a tax office to preview the export.",
   "reports.tax.workplace": "Territorial office (optional)",
-  "reports.tax.workplaceHint":
-    "The territorial office's four-digit code. Without it the filing goes to the regional office.",
   "reports.tax.workplaceInvalid": "Enter four digits.",
   "reports.tax.subjectType": "Taxpayer type",
   "reports.tax.subjectType.auto": "From legal form",

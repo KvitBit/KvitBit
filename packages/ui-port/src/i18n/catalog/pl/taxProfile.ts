@@ -14,7 +14,7 @@ export const taxProfile = {
 
   "settings.taxProfile.taxpayer.title": "Podatnik i domyślne dane zeznania",
   "settings.taxProfile.taxpayer.intro":
-    "Jeśli nie podasz imienia i nazwiska, użyta zostanie nazwa Twojej firmy. Domyślna placówka terytorialna i tryb wydatków wypełniają eksport; urząd skarbowy wybierasz w nim sam.",
+    "Jeśli nie podasz imienia i nazwiska, użyta zostanie nazwa firmy. Urząd, oddział i typ podatnika zostaną uzupełnione w eksportach podatkowych. Możesz je zmienić dla każdej deklaracji.",
   "settings.taxProfile.field.firstName": "Imię",
   "settings.taxProfile.field.lastName": "Nazwisko",
   "settings.taxProfile.field.title": "Tytuł naukowy",
@@ -24,7 +24,6 @@ export const taxProfile = {
   "settings.taxProfile.field.birthDateHint": "Tylko gdy nie nadano numeru urodzenia.",
   "settings.taxProfile.field.office": "Urząd skarbowy",
   "settings.taxProfile.field.workplace": "Domyślna placówka terytorialna",
-  "settings.taxProfile.field.workplaceHint": "4 cyfry, np. 2001.",
   "settings.taxProfile.field.expenseMode": "Domyślny sposób rozliczania kosztów",
   "settings.taxProfile.field.czNace": "Główna działalność (CZ-NACE)",
   "settings.taxProfile.field.czNaceHint": "Do 6 cyfr, np. 62010.",
