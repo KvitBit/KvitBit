@@ -123,7 +123,7 @@ const contact = (origin: Origin) =>
   );
 
 describe("cache coverage (LocalCache.tla CacheCovered)", () => {
-  test("a read begun with no checkpoint lands stale and stores no list (unanchored_fresh)", () => {
+  test("a read begun and settled without a checkpoint stores nothing (unanchored_fresh)", () => {
     const record = {
       collection: "contacts",
       id: "c-1",
@@ -137,7 +137,7 @@ describe("cache coverage (LocalCache.tla CacheCovered)", () => {
       null,
     );
     const applied = CachePlanner.applyCachePlan(emptyCache, plan);
-    expect(applied.records.get("contacts/c-1")?.stale).toBe(true);
+    expect(applied.records.has("contacts/c-1")).toBe(false);
     expect(CachePlanner.guardPlan(Option.none(), plan).putLists).toEqual([]);
   });
 

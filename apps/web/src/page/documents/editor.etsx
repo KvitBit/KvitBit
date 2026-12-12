@@ -54,6 +54,7 @@ import {
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import { localeOptions } from "../../app/locales";
 import {
   type MessageHandlers,
@@ -822,9 +823,25 @@ const LookupsData = Schema.Struct({
   series: Schema.Array(NumberingSeriesView),
   bankAccounts: Schema.Array(BankAccountData),
   templates: Schema.Array(TemplateViewData),
-  existingDoc: Schema.NullOr(DocumentView),
-  existingPending: Schema.Array(PendingEdit),
 });
+
+const OnlineLookupsData = Schema.Struct({
+  workspace: Schema.NullOr(WorkspaceInfoData),
+  series: Schema.Array(NumberingSeriesView),
+  bankAccounts: Schema.Array(BankAccountData),
+  templates: Schema.Array(TemplateViewData),
+});
+
+const SourceDocumentData = Schema.Struct({ doc: DocumentView, pending: Schema.Array(PendingEdit) });
+
+const EMPTY_LOOKUPS_DATA: typeof LookupsData.Type = {
+  workspace: null,
+  contacts: [],
+  priceList: [],
+  series: [],
+  bankAccounts: [],
+  templates: [],
+};
 
 /** A confirmed document id, or the queued create a follow-up edit chains on (ADR-0014). */
 const DocumentRef = Schema.Union([DocumentId, Schema.Struct({ pendingIntentId: Schema.String })]);
@@ -860,7 +877,9 @@ type DraftWrite = typeof DraftWrite.Type;
 
 export const Model = Schema.Struct({
   route: Route,
+  sourceDocument: Remote.remoteSchema(SourceDocumentData),
   lookups: Remote.remoteSchema(LookupsData),
+  onlineLookups: Remote.remoteSchema(OnlineLookupsData),
   fxLookup: Remote.remoteSchema(FxRateView),
   kind: Schema.Literals(["invoice", "proforma"]),
   savedDoc: Schema.NullOr(DocumentView),
@@ -873,10 +892,12 @@ export const Model = Schema.Struct({
   pending: Schema.Array(PendingEdit),
   /** Intent id of this draft's queued create while it has no server id. */
   pendingCreate: Schema.NullOr(Schema.String),
+  /** Source document hydration runs once so lookup retries cannot replace the user's edits. */
   /** The queued create left the outbox (synced or discarded): no server id, so writing stops. */
   createSynced: Schema.Boolean,
   /** Bumped when `pending` grows; an outbox read from before that cannot drop the new edit. */
   outboxEpoch: Schema.Int,
+  cacheCheckSeq: Schema.Int,
   /** Re-reading the draft after its edits drained; writes wait for the confirmed revision. */
   rereading: Schema.Boolean,
   contactId: Schema.String,
@@ -919,8 +940,12 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  LoadedSourceDocument: { seq: Remote.Seq, data: SourceDocumentData },
+  FailedSourceDocument: { seq: Remote.Seq, failure: Failure },
   LoadedLookups: { seq: Remote.Seq, data: LookupsData },
   FailedLookups: { seq: Remote.Seq, failure: Failure },
+  LoadedOnlineLookups: { seq: Remote.Seq, data: OnlineLookupsData },
+  FailedOnlineLookups: { seq: Remote.Seq, failure: Failure },
   LoadedFx: { seq: Remote.Seq, data: FxRateView },
   FailedFx: { seq: Remote.Seq, failure: Failure },
   SelectedTemplate: { templateId: Schema.String },
@@ -976,6 +1001,9 @@ export const Message = UiSchema.TaggedEnum({
   ReadOutbox: { epoch: Schema.Int, edits: Schema.Array(PendingEdit) },
   LoadedSyncedDraft: { doc: DocumentView, pending: Schema.Array(PendingEdit) },
   FailedSyncedDraft: {},
+  CacheChanged: {},
+  CachedRevisionRead: { seq: Schema.Int, id: Schema.String, revision: Schema.Int },
+  FailedCachedRevisionRead: { seq: Schema.Int },
   RefusedSyncedCreate: {},
   ClickedRetryAutosave: {},
   ClickedReloadRevision: {},
@@ -1000,49 +1028,28 @@ const emptyLine = (key: number, regime: TaxRegime): EditorLine => ({
   vat: regime === "vat_payer" ? "standard" : "outside_scope",
 });
 
-const loadLookupsCommand = (
-  workspaceId: WorkspaceId,
-  route: Route,
-  seq: Remote.Seq,
-): PageCommand<Message> =>
+const loadLookupsCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCommand<Message> =>
   storeCommand(
     Message,
     "LoadEditorLookups",
     Effect.all(
       {
-        online: requestStrict((c: Client) =>
-          Effect.all(
-            {
-              workspace: c.workspace.current({ params: { workspaceId } }).pipe(Effect.option),
-              series: c.workspace.listSeries({ params: { workspaceId } }),
-              bankAccounts: c.workspace.listBankAccounts({ params: { workspaceId } }),
-              templates: c.templates.list({ params: { workspaceId } }),
-            },
-            { concurrency: 1 },
-          ),
-        ),
         contacts: listStrict({ collection: "contacts", workspaceId, query: { limit: 100 } }),
         priceList: listStrict({ collection: "priceListItems", workspaceId, query: {} }),
-        existingDoc: loadSourceDocument(workspaceId, route),
       },
-      { concurrency: 1 },
+      { concurrency: 3 },
     ).pipe(
       Effect.match({
-        onSuccess: ({ online, contacts, priceList, existingDoc }): Message =>
+        onSuccess: ({ contacts, priceList }): Message =>
           Message.LoadedLookups({
             seq,
             data: {
-              workspace:
-                online.workspace._tag === "Some"
-                  ? (readWorkspaceInfo(online.workspace.value) ?? null)
-                  : null,
+              workspace: null,
               contacts: readContacts(contacts.value.items),
               priceList: readPriceList(priceList.value),
-              series: online.series,
-              bankAccounts: readBankAccounts(online.bankAccounts),
-              templates: readTemplates(online.templates),
-              existingDoc: existingDoc?.value ?? null,
-              existingPending: existingDoc?.pending ?? [],
+              series: [],
+              bankAccounts: [],
+              templates: [],
             },
           }),
         onFailure: (failure): Message => Message.FailedLookups({ seq, failure }),
@@ -1050,17 +1057,88 @@ const loadLookupsCommand = (
     ),
   );
 
-/** The edited document, or the one a duplicate starts from; `null` for a fresh draft. */
-const loadSourceDocument = (workspaceId: WorkspaceId, route: Route) => {
-  const id =
-    route._tag === "DocumentEdit"
-      ? route.id
-      : route.from?._tag === "Duplicate"
-        ? route.from.id
-        : null;
-  return id === null
-    ? Effect.succeed(null)
-    : getStrict({ collection: "documents", workspaceId, id });
+const sourceDocumentId = (route: Route): DocumentId | null =>
+  route._tag === "DocumentEdit"
+    ? route.id
+    : route._tag === "DocumentNew" && route.from?._tag === "Duplicate"
+      ? route.from.id
+      : null;
+
+const loadSourceDocumentCommand = (
+  workspaceId: WorkspaceId,
+  id: DocumentId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "LoadEditorSourceDocument",
+    getStrict({ collection: "documents", workspaceId, id }).pipe(
+      Effect.match({
+        onSuccess: ({ value, pending }): Message =>
+          Message.LoadedSourceDocument({ seq, data: { doc: value, pending } }),
+        onFailure: (failure): Message => Message.FailedSourceDocument({ seq, failure }),
+      }),
+    ),
+  );
+
+const loadOnlineLookupsCommand = (workspaceId: WorkspaceId, seq: Remote.Seq) =>
+  storeCommand(
+    Message,
+    "LoadEditorOnlineLookups",
+    requestStrict((c: Client) =>
+      Effect.all(
+        {
+          workspace: c.workspace.current({ params: { workspaceId } }).pipe(Effect.option),
+          series: c.workspace.listSeries({ params: { workspaceId } }),
+          bankAccounts: c.workspace.listBankAccounts({ params: { workspaceId } }),
+          templates: c.templates.list({ params: { workspaceId } }),
+        },
+        { concurrency: 1 },
+      ),
+    ).pipe(
+      Effect.match({
+        onSuccess: ({ workspace, series, bankAccounts, templates }): Message =>
+          Message.LoadedOnlineLookups({
+            seq,
+            data: {
+              workspace:
+                workspace._tag === "Some" ? (readWorkspaceInfo(workspace.value) ?? null) : null,
+              series,
+              bankAccounts: readBankAccounts(bankAccounts),
+              templates: readTemplates(templates),
+            },
+          }),
+        onFailure: (failure): Message => Message.FailedOnlineLookups({ seq, failure }),
+      }),
+    ),
+  );
+
+const startOnlineLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
+  if (
+    workspaceId === undefined ||
+    (model.onlineLookups._tag !== "Idle" && model.onlineLookups._tag !== "Failed")
+  ) {
+    return { model, commands: Arr.empty<PageCommand<Message>>() };
+  }
+  const onlineLookups = Remote.load<typeof OnlineLookupsData.Type>(model.onlineLookups);
+  return {
+    model: { ...model, onlineLookups },
+    commands: [loadOnlineLookupsCommand(workspaceId, Remote.seqOf(onlineLookups))],
+  };
+};
+
+const startLocalLookups = (model: Model, workspaceId: WorkspaceId | undefined) => {
+  if (
+    workspaceId === undefined ||
+    (model.lookups._tag !== "Idle" && model.lookups._tag !== "Failed")
+  ) {
+    return { model, commands: Arr.empty<PageCommand<Message>>() };
+  }
+  const lookups = Remote.load<typeof LookupsData.Type>(model.lookups);
+  return {
+    model: { ...model, lookups },
+    commands: [loadLookupsCommand(workspaceId, Remote.seqOf(lookups))],
+  };
 };
 
 const loadFxCommand = (
@@ -1148,7 +1226,9 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const regime: TaxRegime = ctx.workspace?.taxRegime ?? "vat_payer";
   const base: Model = {
     route,
+    sourceDocument: Remote.idle,
     lookups: Remote.idle,
+    onlineLookups: Remote.idle,
     fxLookup: Remote.idle,
     kind: route._tag === "DocumentNew" ? route.kind : "invoice",
     savedDoc: null,
@@ -1159,6 +1239,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     pendingCreate: null,
     createSynced: false,
     outboxEpoch: 0,
+    cacheCheckSeq: 0,
     rereading: false,
     contactId: route._tag === "DocumentNew" && route.from?._tag === "Contact" ? route.from.id : "",
     issuedOn: today,
@@ -1198,10 +1279,20 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     submitError: null,
   };
   if (ctx.workspace === null) return { model: base };
+  const sourceId = sourceDocumentId(route);
+  if (sourceId !== null) {
+    const sourceDocument = Remote.load(Remote.idle);
+    return {
+      model: { ...base, sourceDocument },
+      commands: [
+        loadSourceDocumentCommand(ctx.workspace.id, sourceId, Remote.seqOf(sourceDocument)),
+      ],
+    };
+  }
   const lookups = Remote.load(Remote.idle);
   return {
     model: { ...base, lookups },
-    commands: [loadLookupsCommand(ctx.workspace.id, route, Remote.seqOf(lookups))],
+    commands: [loadLookupsCommand(ctx.workspace.id, Remote.seqOf(lookups))],
   };
 };
 
@@ -1211,7 +1302,7 @@ export const init: {
 } = Fn.dual(2, initImpl);
 
 const resolveEffective = (model: Model): ViewModels.EffectiveBilling => {
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const contact = Arr.findFirst(data?.contacts ?? [], (c) => c.id === model.contactId).pipe(
     Option.getOrUndefined,
   );
@@ -1221,6 +1312,15 @@ const resolveEffective = (model: Model): ViewModels.EffectiveBilling => {
     contact: contact?.defaults,
     workspace: workspaceBillingDefaults(data),
   });
+};
+
+const lookupsData = (model: Model): typeof LookupsData.Type | undefined => {
+  const local =
+    Remote.dataOf(model.lookups) ??
+    (Remote.dataOf(model.sourceDocument) === undefined ? undefined : EMPTY_LOOKUPS_DATA);
+  if (local === undefined) return undefined;
+  const online = Remote.dataOf(model.onlineLookups);
+  return online === undefined ? local : { ...local, ...online };
 };
 
 const documentBillingOverrides = (model: Model): ViewModels.DocumentBillingValues => {
@@ -1445,6 +1545,7 @@ const canWriteDraft = (
 ): boolean => {
   const doc = model.savedDoc;
   return (
+    (sourceDocumentId(model.route) === null || Remote.dataOf(model.sourceDocument) !== undefined) &&
     (model.route._tag === "DocumentNew" || doc !== null) &&
     !model.createSynced &&
     (doc === null || (doc.status === "draft" && !doc.locked)) &&
@@ -1738,9 +1839,20 @@ const updateImpl = (
   if (writeFreezesForm(model) && editedFieldTag.test(message._tag)) return { model };
 
   return Message.match(message, {
-    LoadedLookups: (reply) => onLoadedLookups(model, route, ctx, ws, reply),
+    LoadedSourceDocument: (reply) => onLoadedSourceDocument(model, route, ctx, ws, reply),
+    FailedSourceDocument: ({ seq, failure }) => ({
+      model: {
+        ...model,
+        sourceDocument: Remote.fail(model.sourceDocument, seq, failure),
+      },
+    }),
+    LoadedLookups: (reply) => onLoadedLookups(model, ws, reply),
     FailedLookups: ({ seq, failure }) => ({
       model: { ...model, lookups: Remote.fail(model.lookups, seq, failure) },
+    }),
+    LoadedOnlineLookups: (reply) => onLoadedOnlineLookups(model, route, ws, reply),
+    FailedOnlineLookups: ({ seq, failure }) => ({
+      model: { ...model, onlineLookups: Remote.fail(model.onlineLookups, seq, failure) },
     }),
     LoadedFx: ({ seq, data }) => ({
       model: { ...model, fxLookup: Remote.succeed(model.fxLookup, seq, data) },
@@ -1837,6 +1949,36 @@ const editorWriteHandlers = (
   regime: TaxRegime,
 ) =>
   ({
+    CacheChanged: () => {
+      const doc = model.savedDoc;
+      if (ws === null || doc === null) return { model };
+      const seq = model.cacheCheckSeq + 1;
+      return {
+        model: { ...model, cacheCheckSeq: seq },
+        commands: [checkCachedRevisionCommand(ws.id, doc.id, seq)],
+      };
+    },
+    CachedRevisionRead: ({ seq, id, revision }) => {
+      const doc = model.savedDoc;
+      if (
+        seq !== model.cacheCheckSeq ||
+        model.rereading ||
+        doc === null ||
+        doc.id !== id ||
+        revision <= doc.revision ||
+        model.revisionState !== "current"
+      ) {
+        return { model };
+      }
+      return {
+        model: {
+          ...model,
+          revisionState: "stale",
+          submitError: txt(ctx.locale, "changedElsewhere"),
+        },
+      };
+    },
+    FailedCachedRevisionRead: () => ({ model }),
     DebouncedPreview: (reply) => onDebouncedPreview(ws, model, ctx, reply),
     GotPreview: (reply) => onGotPreview(model, regime, reply),
     FailedPreview: ({ seq, failure }) => ({
@@ -1974,27 +2116,75 @@ const onFailedRevision = (
       }
     : { model };
 
+// A draft view omits inherited billing defaults. Compare edits against the defaults
+// for the original contact once lookups arrive, without touching the live form.
+const withDraftDefaults = (model: Model): Model => {
+  const saved = model.savedInput;
+  const source = Remote.dataOf(model.sourceDocument);
+  if (saved === null || source === undefined || source.doc.revision !== model.savedDoc?.revision)
+    return model;
+  const defaults = resolveEffective({
+    ...model,
+    contactId: saved.contact,
+    languageOverride: null,
+    seriesOverride: null,
+    noteOverride: null,
+  });
+  const input: DocumentInput = {
+    ...saved,
+    language: defaults.language.value,
+    series: defaults.series.value ?? undefined,
+    note: defaults.note.value === "" ? undefined : defaults.note.value,
+  };
+  return { ...model, savedInput: input, confirmedInput: input };
+};
+
 const onLoadedLookups = (
   model: Model,
-  route: Route,
-  ctx: PageContext,
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedLookups" }>,
 ) => {
   const lookups = Remote.succeed(model.lookups, seq, data);
-  let next: Model = { ...model, lookups };
   if (lookups === model.lookups) return { model };
-  if (route._tag === "DocumentEdit" && data.existingDoc !== null) {
-    next = openDraft(next, data.existingDoc, data.existingPending, ctx.locale);
-  } else if (
-    route._tag === "DocumentNew" &&
-    route.from?._tag === "Duplicate" &&
-    data.existingDoc !== null
-  ) {
-    const fxRes = maybeLoadFx(hydrateFromDocument(next, data.existingDoc, false), ws?.id);
-    return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-  } else if (route._tag === "DocumentNew" && route.from?._tag === "Template") {
-    const tpl = Arr.findFirst(data.templates, (t) => t.id === route.from?.id).pipe(
+  const online = startOnlineLookups(withDraftDefaults({ ...model, lookups }), ws?.id);
+  const fx = maybeLoadFx(online.model, ws?.id);
+  return { ...fx, commands: [...online.commands, ...fx.commands] };
+};
+
+const onLoadedSourceDocument = (
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedSourceDocument" }>,
+) => {
+  const sourceDocument = Remote.succeed(model.sourceDocument, seq, data);
+  if (sourceDocument === model.sourceDocument) return { model };
+  const sourced: Model = { ...model, sourceDocument };
+  const hydrated =
+    route._tag === "DocumentEdit"
+      ? openDraft(sourced, data.doc, data.pending, ctx.locale)
+      : hydrateFromDocument(sourced, data.doc, false);
+  const local = startLocalLookups(hydrated, ws?.id);
+  const online = startOnlineLookups(local.model, ws?.id);
+  const fx = maybeLoadFx(online.model, ws?.id);
+  const commands = [...local.commands, ...online.commands, ...fx.commands];
+  return route._tag === "DocumentNew" && route.from?._tag === "Duplicate"
+    ? scheduleAfterEdit(fx.model, ws?.id, commands)
+    : { ...fx, commands };
+};
+
+const onLoadedOnlineLookups = (
+  model: Model,
+  route: Route,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedOnlineLookups" }>,
+) => {
+  const onlineLookups = Remote.succeed(model.onlineLookups, seq, data);
+  if (onlineLookups === model.onlineLookups) return { model };
+  let next = withDraftDefaults({ ...model, onlineLookups });
+  if (route._tag === "DocumentNew" && route.from?._tag === "Template" && !model.dirty) {
+    const tpl = Arr.findFirst(data.templates, (template) => template.id === route.from?.id).pipe(
       Option.getOrUndefined,
     );
     if (tpl !== undefined) next = applyTemplateToModel(next, tpl);
@@ -2007,7 +2197,7 @@ const onSelectedTemplate = (
   ws: PageContext["workspace"],
   { templateId }: Extract<Message, { readonly _tag: "SelectedTemplate" }>,
 ) => {
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const tpl = Arr.findFirst(data?.templates ?? [], (t) => t.id === templateId).pipe(
     Option.getOrUndefined,
   );
@@ -2075,7 +2265,7 @@ const onAresSucceeded = (
   ctx: PageContext,
   { contact }: Extract<Message, { readonly _tag: "AresSucceeded" }>,
 ) => {
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const nextLookups =
     data === undefined || model.lookups._tag !== "Loaded"
       ? model.lookups
@@ -2154,7 +2344,7 @@ const onAddedPriceListItem = (
   ws: PageContext["workspace"],
   { itemId }: Extract<Message, { readonly _tag: "AddedPriceListItem" }>,
 ) => {
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const item = Arr.findFirst(data?.priceList ?? [], (p) => p.id === itemId).pipe(
     Option.getOrUndefined,
   );
@@ -2369,9 +2559,24 @@ const syncedDraftCommand = (workspaceId: WorkspaceId, id: DocumentView["id"]) =>
     Message,
     "ReadSyncedDraft",
     cachedGet(
-      { collection: "documents", workspaceId, id },
+      { collection: "documents", workspaceId, id, policy: "serverOnly" },
       (doc, meta): Message => Message.LoadedSyncedDraft({ doc, pending: meta.pending }),
       (): Message => Message.FailedSyncedDraft(),
+    ),
+  );
+
+const checkCachedRevisionCommand = (
+  workspaceId: WorkspaceId,
+  id: DocumentView["id"],
+  seq: number,
+) =>
+  storeCommand(
+    Message,
+    "CheckCachedDocumentRevision",
+    cachedGet(
+      { collection: "documents", workspaceId, id },
+      (doc): Message => Message.CachedRevisionRead({ seq, id: doc.id, revision: doc.revision }),
+      (): Message => Message.FailedCachedRevisionRead({ seq }),
     ),
   );
 
@@ -2593,7 +2798,12 @@ const onClickedReloadRevision = (
         Message,
         "ReloadDocumentRevision",
         cachedGet(
-          { collection: "documents", workspaceId: ws.id, id: doc.id },
+          {
+            collection: "documents",
+            workspaceId: ws.id,
+            id: doc.id,
+            policy: "serverOnly",
+          },
           // Reviewing a stale draft needs the server's revision; a cached copy is no newer.
           (loadedDoc, meta): Message =>
             meta.source === "cache"
@@ -2630,10 +2840,25 @@ const onLoadedRevision = (
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null) return { model };
-  const lookups = Remote.load(model.lookups);
+  const sourceId = sourceDocumentId(route);
+  if (sourceId !== null && model.sourceDocument._tag === "Failed") {
+    const sourceDocument = Remote.load<typeof SourceDocumentData.Type>(model.sourceDocument);
+    return {
+      model: { ...model, sourceDocument },
+      commands: [loadSourceDocumentCommand(ws.id, sourceId, Remote.seqOf(sourceDocument))],
+    };
+  }
+  const commands: Array<PageCommand<Message>> = [];
+  let next = model;
+  if (model.lookups._tag === "Failed" || model.lookups._tag === "Idle") {
+    const lookups = Remote.load<typeof LookupsData.Type>(model.lookups);
+    next = { ...next, lookups };
+    commands.push(loadLookupsCommand(ws.id, Remote.seqOf(lookups)));
+  }
+  const online = startOnlineLookups(next, ws.id);
   return {
-    model: { ...model, lookups },
-    commands: [loadLookupsCommand(ws.id, route, Remote.seqOf(lookups))],
+    model: online.model,
+    commands: [...commands, ...online.commands],
   };
 };
 
@@ -2659,7 +2884,7 @@ export const title: {
 
 const computePreview = (model: Model, regime: TaxRegime): ViewModels.LivePreview | null => {
   const effective = resolveEffective(model);
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const taxPoint = isIsoDateString(model.taxableSupplyOn) ? model.taxableSupplyOn : todayPrague();
   const previewLines: Array<ViewModels.PreviewLine> = Arr.map(model.lines, (l) => ({
     quantity:
@@ -2712,7 +2937,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     );
   }
 
-  const data = Remote.dataOf(model.lookups);
+  const data = lookupsData(model);
   const issuedIso = isIsoDateString(model.issuedOn) ? model.issuedOn : todayPrague();
   const mayEdit =
     canRole(ws.role, "document.edit") &&
@@ -2768,6 +2993,23 @@ export const subscriptions: {
   (model: Model): (ctx: PageContext) => EditorSubscriptions;
   (ctx: PageContext, model: Model): EditorSubscriptions;
 } = Fn.dual(2, subscriptionsImpl);
+
+const cacheSubscriptionsImpl = (ctx: PageContext, model: Model): EditorSubscriptions => {
+  const doc = model.savedDoc;
+  const ws = ctx.workspace;
+  return ws === null || doc === null
+    ? []
+    : [
+        Subscription.make("document-editor-cache", [ws.id, doc.id] as const, ([workspaceId]) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ];
+};
+
+export const cacheSubscriptions: {
+  (model: Model): (ctx: PageContext) => EditorSubscriptions;
+  (ctx: PageContext, model: Model): EditorSubscriptions;
+} = Fn.dual(2, cacheSubscriptionsImpl);
 
 const renderEditorActions = (
   send: Send<Message>,
@@ -2856,13 +3098,23 @@ const renderDraftActions = (
   ];
 };
 
+const lookupFailure = (model: Model): Failure | undefined =>
+  model.sourceDocument._tag === "Failed"
+    ? model.sourceDocument.failure
+    : model.lookups._tag === "Failed"
+      ? model.lookups.failure
+      : model.onlineLookups._tag === "Failed"
+        ? model.onlineLookups.failure
+        : undefined;
+
 const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {
   const t = translator(locale);
   const error = model.submitError ?? model.autosaveError;
-  return model.lookups._tag === "Failed"
+  const lookup = lookupFailure(model);
+  return lookup !== undefined
     ? [
         <Banner
-          text={textOf(t, model.lookups.failure.text)}
+          text={textOf(t, lookup.text)}
           tone="error"
           action={
             <Button

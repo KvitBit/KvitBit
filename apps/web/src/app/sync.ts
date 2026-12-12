@@ -103,14 +103,32 @@ type SignedIn = Extract<SessionState, { readonly _tag: "SignedIn" }>;
  * Starts syncing the signed-in user's databases (and drops other users' databases). A
  * shared-device session activates ephemeral: online only, nothing cached or queued.
  */
-export const activateCommand = (session: SignedIn): SyncCommand =>
+const activateCommand = (session: SignedIn, workspaceId?: string): SyncCommand =>
   Command.asNoop(
     shellCommand(
       Schema.Undefined,
       "Sync.Activate",
       Effect.flatMap(LocalSession, (local) =>
-        local.activate(session.user.id, { ephemeral: session.sharedDevice === true }),
+        local
+          .activate(session.user.id, { ephemeral: session.sharedDevice === true })
+          .pipe(
+            Effect.andThen(
+              workspaceId === undefined ? Effect.void : local.sync(WorkspaceId.make(workspaceId)),
+            ),
+          ),
       ).pipe(Effect.as(undefined)),
+    ),
+  );
+
+/** Starts the active Workspace feed when navigation enters a different Workspace. */
+export const syncWorkspaceCommand = (workspaceId: string): SyncCommand =>
+  Command.asNoop(
+    shellCommand(
+      Schema.Undefined,
+      "Sync.Workspace",
+      Effect.flatMap(LocalSession, (local) => local.sync(WorkspaceId.make(workspaceId))).pipe(
+        Effect.as(undefined),
+      ),
     ),
   );
 
@@ -271,29 +289,50 @@ export const startSignOut = (model: Model): SyncReturn =>
  * Activation when the signed-in user or its shared-device mode changes (sign-in, session load,
  * hydration).
  */
+interface ActivationTarget {
+  readonly session: SessionState;
+  readonly workspaceId?: string | undefined;
+}
+
+const activationForImpl = (
+  previous: SessionState,
+  nextOrTarget: SessionState | ActivationTarget,
+): ReadonlyArray<SyncCommand> => {
+  const target: ActivationTarget =
+    "session" in nextOrTarget ? nextOrTarget : { session: nextOrTarget };
+  const next = target.session;
+  return next._tag === "SignedIn" && activationChanged(previous, next)
+    ? [activateCommand(next, target.workspaceId)]
+    : [];
+};
+
 export const activationFor: {
-  (next: SessionState): (previous: SessionState) => ReadonlyArray<SyncCommand>;
-  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand>;
-} = Fn.dual(
-  2,
-  (previous: SessionState, next: SessionState): ReadonlyArray<SyncCommand> =>
-    next._tag === "SignedIn" && activationChanged(previous, next) ? [activateCommand(next)] : [],
-);
+  (next: SessionState | ActivationTarget): (previous: SessionState) => ReadonlyArray<SyncCommand>;
+  (previous: SessionState, next: SessionState | ActivationTarget): ReadonlyArray<SyncCommand>;
+} = Fn.dual(2, activationForImpl);
 
 /**
  * Activation for a settled session: on a user change, or for the same user signing in again
  * after a 401 paused syncing (`needsSession`).
  */
-export const activationOnSettle: {
-  (next: SessionState): (model: Model) => ReadonlyArray<SyncCommand>;
-  (model: Model, next: SessionState): ReadonlyArray<SyncCommand>;
-} = Fn.dual(2, (model: Model, next: SessionState): ReadonlyArray<SyncCommand> => {
-  const changed = activationFor(model.session, next);
+const activationOnSettleImpl = (
+  model: Model,
+  nextOrTarget: SessionState | ActivationTarget,
+): ReadonlyArray<SyncCommand> => {
+  const target: ActivationTarget =
+    "session" in nextOrTarget ? nextOrTarget : { session: nextOrTarget };
+  const next = target.session;
+  const changed = activationFor(model.session, target);
   if (changed.length > 0 || next._tag !== "SignedIn" || !model.sync.status.needsSession) {
     return changed;
   }
-  return [activateCommand(next)];
-});
+  return [activateCommand(next, target.workspaceId)];
+};
+
+export const activationOnSettle: {
+  (next: SessionState | ActivationTarget): (model: Model) => ReadonlyArray<SyncCommand>;
+  (model: Model, next: SessionState | ActivationTarget): ReadonlyArray<SyncCommand>;
+} = Fn.dual(2, activationOnSettleImpl);
 
 /** The account was deleted: its outbox can never sync, so wipe every local database now. */
 export const accountDeletedCommand: SyncCommand = Command.asNoop(

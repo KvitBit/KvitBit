@@ -55,6 +55,8 @@ export const CachedRecord = Schema.Struct({
   body: Schema.Json,
   /** The feed reported a newer write: serve it offline, refetch it online. */
   stale: Schema.Boolean,
+  /** A feed page overtook the response and may have deleted the row. Validate before display. */
+  raced: Schema.optionalKey(Schema.Boolean),
   storedAt: EpochMillis,
 });
 export type CachedRecord = typeof CachedRecord.Type;
@@ -68,6 +70,8 @@ export const CachedList = Schema.Struct({
   body: Schema.Json,
   /** Ids in the body, so a tombstone can drop a list it no longer matches. */
   ids: Schema.Array(Schema.String),
+  /** The feed reported a newer write in this collection: serve immediately and revalidate. */
+  stale: Schema.optionalKey(Schema.Boolean),
   storedAt: EpochMillis,
 });
 export type CachedList = typeof CachedList.Type;

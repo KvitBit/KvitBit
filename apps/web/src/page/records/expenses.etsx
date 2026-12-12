@@ -26,6 +26,7 @@ import { Format } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -45,6 +46,7 @@ import { AutosaveStatus } from "../../app/autosave-view.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
@@ -557,6 +559,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedExpenseRoute: { route: RouteCases.Expense },
   LoadedList: { seq: Schema.Int, items: Schema.Array(ExpenseSummaryRecord) },
   FailedList: { seq: Schema.Int, failure: Failure },
+  CacheChanged: {},
   ChangedSearch: { value: Schema.String },
   SelectedFilter: { filter: ListFilterLiteral },
   ClickedRetryList: {},
@@ -572,6 +575,11 @@ export const Message = UiSchema.TaggedEnum({
   CaptureFailed: { jobId: Schema.String, failure: Failure },
 
   LoadedDetail: { seq: Schema.Int, expense: ExpenseViewRecord },
+  ReloadedConflictDetail: {
+    seq: Schema.Int,
+    autosaveSeq: Schema.Int,
+    expense: ExpenseViewRecord,
+  },
   FailedDetail: { seq: Schema.Int, failure: Failure },
   ClickedRetryDetail: {},
   LoadedPayments: { seq: Schema.Int, payments: Schema.Array(PaymentRecord) },
@@ -637,7 +645,7 @@ export const Message = UiSchema.TaggedEnum({
   SelectedAttachment: { id: Schema.String },
   ChangedZoom: { delta: Schema.Int },
   SelectedDetailFiles: { files: Schema.Array(Schema.Unknown) },
-  UploadedAttachment: { attachment: ExpenseAttachmentRecord },
+  UploadedAttachment: { id: Schema.String, expense: ExpenseViewRecord },
   FailedUploadAttachment: { failure: Failure },
   ClickedDownloadAttachment: { attachment: ExpenseAttachmentRecord },
   CompletedDownload: {},
@@ -645,7 +653,7 @@ export const Message = UiSchema.TaggedEnum({
   RequestedDetach: { id: Schema.String },
   CancelledDetach: {},
   ConfirmedDetach: {},
-  DetachedAttachment: { id: Schema.String },
+  DetachedAttachment: { id: Schema.String, expense: ExpenseViewRecord },
   FailedDetach: { failure: Failure },
 
   RequestedRemove: {},
@@ -678,6 +686,7 @@ const loadListCommand = (
   workspaceId: string,
   seq: number,
   incompleteOnly: boolean,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   apiCommand(
     Message,
@@ -686,6 +695,7 @@ const loadListCommand = (
       {
         collection: "expenses",
         workspaceId: WorkspaceId.make(workspaceId),
+        policy: policy ?? "cacheFirst",
         query: incompleteOnly ? { incomplete: true } : {},
       },
       (pageRes): Message =>
@@ -698,13 +708,29 @@ const loadDetailCommand = (
   workspaceId: string,
   expenseId: string,
   seq: number,
+  policy?: "cacheFirst" | "networkFirst" | "serverOnly",
+  conflictReloadAutosaveSeq?: number,
 ): PageCommand<Message> =>
   apiCommand(
     Message,
     "ExpensesGet",
     cachedGet(
-      { collection: "expenses", workspaceId: WorkspaceId.make(workspaceId), id: expenseId },
-      (raw): Message => Message.LoadedDetail({ seq, expense: normalizeExpenseView(raw) }),
+      {
+        collection: "expenses",
+        workspaceId: WorkspaceId.make(workspaceId),
+        id: expenseId,
+        policy: policy ?? "cacheFirst",
+      },
+      (raw): Message => {
+        const expense = normalizeExpenseView(raw);
+        return policy !== "serverOnly" || conflictReloadAutosaveSeq === undefined
+          ? Message.LoadedDetail({ seq, expense })
+          : Message.ReloadedConflictDetail({
+              seq,
+              autosaveSeq: conflictReloadAutosaveSeq,
+              expense,
+            });
+      },
       (failure): Message => Message.FailedDetail({ seq, failure }),
     ),
   );
@@ -921,6 +947,25 @@ const removeExpenseCommand = (
     ),
   );
 
+// A duplicate upload or repeated detach can succeed without advancing the revision.
+// Read the committed attachment list and its exact revision together before resuming edits.
+const readAfterAttachmentChange = (
+  workspaceId: string,
+  expenseId: string,
+  onSuccess: (expense: ExpenseViewRecord) => Message,
+  onFailure: (failure: Failure) => Message,
+) =>
+  cachedGet(
+    {
+      collection: "expenses",
+      workspaceId: WorkspaceId.make(workspaceId),
+      id: expenseId,
+      policy: "serverOnly",
+    },
+    (raw) => onSuccess(normalizeExpenseView(raw)),
+    onFailure,
+  );
+
 const detachAttachmentCommand = (
   workspaceId: string,
   expenseId: string,
@@ -938,9 +983,15 @@ const detachAttachmentCommand = (
             attachmentId: AttachmentId.make(attachmentId),
           },
         }),
-      (): Message => Message.DetachedAttachment({ id: attachmentId }),
-      (failure): Message => Message.FailedDetach({ failure }),
-    ),
+      () =>
+        readAfterAttachmentChange(
+          workspaceId,
+          expenseId,
+          (expense) => Message.DetachedAttachment({ id: attachmentId, expense }),
+          (failure) => Message.FailedDetach({ failure }),
+        ),
+      (failure) => Effect.succeed<Message>(Message.FailedDetach({ failure })),
+    ).pipe(Effect.flatten),
   );
 
 const recordPaymentCommand = (
@@ -1180,6 +1231,33 @@ const editorFromExpense = (e: ExpenseViewRecord, autosaveFloor = 0): ExpenseEdit
   };
 };
 
+const hasUnsavedExpenseEdits = (editor: ExpenseEditorDraft): boolean => {
+  if (
+    editor.saving ||
+    editor.aresBusy ||
+    editor.fxBusy ||
+    editor.error !== null ||
+    editor.aresError !== null
+  ) {
+    return true;
+  }
+  switch (editor.autosave.status._tag) {
+    case "Clean":
+    case "Saved":
+      return false;
+    default:
+      return true;
+  }
+};
+
+const shouldPreserveExpenseEditor = (
+  editor: ExpenseEditorDraft | null,
+  expense: ExpenseViewRecord,
+): boolean =>
+  editor !== null &&
+  editor.id === expense.id &&
+  (editor.revision === expense.revision || hasUnsavedExpenseEdits(editor));
+
 // --- Init & Update -------------------------------------------------------------------------------
 
 export const init: {
@@ -1317,7 +1395,14 @@ const expenseListHandlers = (model: Model, wsId: string | undefined) =>
         commands:
           wsId === undefined
             ? []
-            : [loadListCommand(wsId, Remote.seqOf(nextList), model.filter === "incomplete")],
+            : [
+                loadListCommand(
+                  wsId,
+                  Remote.seqOf(nextList),
+                  model.filter === "incomplete",
+                  "networkFirst",
+                ),
+              ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
@@ -1421,6 +1506,42 @@ const expenseCaptureHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const latestExpense = (model: Model, expense: ExpenseViewRecord) => {
+  const current = Remote.dataOf(model.detail);
+  return current?.id === expense.id && current.revision > expense.revision ? current : expense;
+};
+
+const applyExpenseDetail = (
+  model: Model,
+  ctx: PageContext,
+  confirmed: ExpenseViewRecord,
+  detail: Model["detail"],
+): Model => {
+  const preserve = shouldPreserveExpenseEditor(model.editor, confirmed);
+  const floor = preserve
+    ? model.autosaveFloor
+    : Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
+  const editing = model.route._tag === "Expense" && model.route.mode === "edit" && canWrite(ctx);
+  return {
+    ...model,
+    autosaveFloor: floor,
+    detail,
+    editor: editing && !preserve ? editorFromExpense(confirmed, floor) : model.editor,
+    selectedAttachmentId: model.selectedAttachmentId ?? confirmed.attachments[0]?.id ?? null,
+  };
+};
+
+const applyAttachmentChange = (model: Model, ctx: PageContext, expense: ExpenseViewRecord) => {
+  if (model.route._tag !== "Expense" || model.route.id !== expense.id) return null;
+  const confirmed = latestExpense(model, expense);
+  const next = applyExpenseDetail(model, ctx, confirmed, {
+    _tag: "Loaded",
+    seq: Remote.seqOf(model.detail) + 1,
+    data: confirmed,
+  });
+  return { next, confirmed };
+};
+
 const expenseDetailHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1429,20 +1550,40 @@ const expenseDetailHandlers = (
 ) =>
   ({
     LoadedDetail: ({ seq, expense }) => {
+      if (route._tag !== "Expense" || route.id !== expense.id) return { model };
+      const confirmed = latestExpense(model, expense);
+      const detail = Remote.succeed(model.detail, seq, confirmed);
+      return detail === model.detail
+        ? { model }
+        : { model: applyExpenseDetail(model, ctx, confirmed, detail) };
+    },
+
+    ReloadedConflictDetail: ({ seq, autosaveSeq, expense }) => {
       const nextDetail = Remote.succeed(model.detail, seq, expense);
-      if (nextDetail === model.detail || route._tag !== "Expense" || route.id !== expense.id) {
-        return { model };
+      if (nextDetail === model.detail) return { model };
+      const editor = model.editor;
+      const canReloadEditor =
+        route._tag === "Expense" &&
+        route.id === expense.id &&
+        route.mode === "edit" &&
+        editor !== null &&
+        editor.id === expense.id &&
+        editor.autosave.status._tag === "Stale" &&
+        editor.autosave.seq === autosaveSeq;
+      if (!canReloadEditor || editor === null) {
+        return { model: { ...model, detail: nextDetail } };
       }
-      const shouldEdit = route.mode === "edit" && canWrite(ctx);
-      const nextFloor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
-      const firstAtt = model.selectedAttachmentId ?? expense.attachments[0]?.id ?? null;
+      const autosave = Autosave.reloaded(editor.autosave);
+      const nextEditor: ExpenseEditorDraft = {
+        ...editorFromExpense(expense, autosave.seq),
+        autosave,
+      };
       return {
         model: {
           ...model,
-          autosaveFloor: nextFloor,
           detail: nextDetail,
-          editor: shouldEdit ? editorFromExpense(expense, nextFloor) : model.editor,
-          selectedAttachmentId: firstAtt,
+          editor: nextEditor,
+          autosaveFloor: Math.max(model.autosaveFloor, seq, autosave.seq) + 1,
         },
       };
     },
@@ -1456,7 +1597,7 @@ const expenseDetailHandlers = (
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail))],
+        commands: [loadDetailCommand(wsId, route.id, Remote.seqOf(nextDetail), "networkFirst")],
       };
     },
 
@@ -1872,14 +2013,21 @@ const expenseAutosaveHandlers = (
 
     ClickedReloadAutosave: () => {
       const ed = model.editor;
-      if (ed === null || ed.id === null || wsId === undefined) return { model };
+      if (wsId === undefined || !canReloadExpenseConflict(ed)) return { model };
       const nextDetail = Remote.load(model.detail);
       return {
         model: { ...model, detail: nextDetail },
-        commands: [loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail))],
+        commands: [
+          loadDetailCommand(wsId, ed.id, Remote.seqOf(nextDetail), "serverOnly", ed.autosave.seq),
+        ],
       };
     },
   }) satisfies Partial<UpdateHandlers>;
+
+const canReloadExpenseConflict = (
+  editor: ExpenseEditorDraft | null,
+): editor is ExpenseEditorDraft & { readonly id: string } =>
+  editor !== null && editor.id !== null && editor.autosave.status._tag === "Stale";
 
 const expenseSaveHandlers = (
   model: Model,
@@ -1990,28 +2138,32 @@ const expenseAttachmentHandlers = (
               workspaceId: wsId,
               expenseId: expense.id,
               file: first,
-              onSuccess: (attachment) => Message.UploadedAttachment({ attachment }),
-              onFailure: (failure) => Message.FailedUploadAttachment({ failure }),
-            }),
+              onSuccess: (attachment) =>
+                readAfterAttachmentChange(
+                  wsId,
+                  expense.id,
+                  (updated) => Message.UploadedAttachment({ id: attachment.id, expense: updated }),
+                  (failure) => Message.FailedUploadAttachment({ failure }),
+                ),
+              onFailure: (failure) =>
+                Effect.succeed<Message>(Message.FailedUploadAttachment({ failure })),
+            }).pipe(Effect.flatten),
           ),
         ],
       };
     },
 
-    UploadedAttachment: ({ attachment }) => {
-      const expense = Remote.dataOf(model.detail);
-      if (expense === undefined) return { model: { ...model, uploadingAttachment: false } };
-      const updated: ExpenseViewRecord = {
-        ...expense,
-        revision: expense.revision + 1,
-        attachments: [...expense.attachments, attachment],
-      };
+    UploadedAttachment: ({ id, expense }) => {
+      const updated = applyAttachmentChange(model, ctx, expense);
+      if (updated === null) return { model };
+      const { next, confirmed } = updated;
       return {
         model: {
-          ...model,
+          ...next,
           uploadingAttachment: false,
-          selectedAttachmentId: attachment.id,
-          detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail), data: updated },
+          selectedAttachmentId: Arr.some(confirmed.attachments, (a) => a.id === id)
+            ? id
+            : next.selectedAttachmentId,
         },
         outMessage: Intent_.toast(tLocal(ctx.locale, "attachmentAdded"), "info"),
       };
@@ -2070,26 +2222,19 @@ const expenseDetachHandlers = (
       };
     },
 
-    DetachedAttachment: ({ id }) => {
-      const expense = Remote.dataOf(model.detail);
-      if (expense === undefined) {
-        return { model: { ...model, detaching: false, confirmDetachId: null } };
-      }
-      const nextAtts = Arr.filter(expense.attachments, (a) => a.id !== id);
+    DetachedAttachment: ({ id, expense }) => {
+      const updated = applyAttachmentChange(model, ctx, expense);
+      if (updated === null) return { model };
+      const { next, confirmed } = updated;
       return {
         model: {
-          ...model,
+          ...next,
           detaching: false,
           confirmDetachId: null,
           selectedAttachmentId:
-            model.selectedAttachmentId === id
-              ? (nextAtts[0]?.id ?? null)
-              : model.selectedAttachmentId,
-          detail: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.detail),
-            data: { ...expense, attachments: nextAtts },
-          },
+            next.selectedAttachmentId === id
+              ? (confirmed.attachments[0]?.id ?? null)
+              : next.selectedAttachmentId,
         },
         outMessage: Intent_.toast(tLocal(ctx.locale, "attachmentRemoved"), "info"),
       };
@@ -2329,6 +2474,34 @@ const handleChangedExpenseRoute = (
   };
 };
 
+const refreshExpensesAfterCacheChange = (
+  model: Model,
+  route: Route,
+  workspaceId: string | undefined,
+): PageReturn<Model, Message> => {
+  if (workspaceId === undefined) return { model };
+  if (route._tag === "Expenses") {
+    const list = Remote.load(model.list);
+    return {
+      model: { ...model, list },
+      commands: [loadListCommand(workspaceId, Remote.seqOf(list), model.filter === "incomplete")],
+    };
+  }
+  if (route._tag !== "Expense" || route.id === "new") return { model };
+  // The validated GET publishes its own cache notice before its command can settle.
+  if (canReloadExpenseConflict(model.editor)) return { model };
+  const detail = Remote.load(model.detail);
+  return {
+    model: { ...model, detail },
+    commands: [loadDetailCommand(workspaceId, route.id, Remote.seqOf(detail))],
+  };
+};
+
+const cacheChangeHandlers = (model: Model, route: Route, workspaceId: string | undefined) =>
+  ({
+    CacheChanged: () => refreshExpensesAfterCacheChange(model, route, workspaceId),
+  }) satisfies Partial<UpdateHandlers>;
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -2338,6 +2511,7 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
+    ...cacheChangeHandlers(model, route, wsId),
     ChangedExpenseRoute: ({ route: nextRoute }) => handleChangedExpenseRoute(model, nextRoute, ctx),
     ...expenseListHandlers(model, wsId),
     ...expenseCaptureHandlers(model, ctx, tr, route, wsId),
@@ -2355,14 +2529,28 @@ export const update: {
 
 export { instanceKey } from "./expense-instance-key";
 
-export const subscriptions = ({ route }: PageContext) =>
-  route._tag === "Expense"
-    ? [
-        Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
-          Stream.make(Message.ChangedExpenseRoute({ route })),
-        ),
-      ]
-    : [];
+export const subscriptions = ({ route, workspace }: PageContext) => {
+  const routeSubscription =
+    route._tag === "Expense"
+      ? [
+          Subscription.make("expense-route", `${route.id}:${route.mode}`, () =>
+            Stream.make(Message.ChangedExpenseRoute({ route })),
+          ),
+        ]
+      : [];
+  if (
+    workspace === null ||
+    (route._tag !== "Expenses" && (route._tag !== "Expense" || route.id === "new"))
+  ) {
+    return routeSubscription;
+  }
+  return [
+    ...routeSubscription,
+    Subscription.make("expenses-cache", workspace.id, (workspaceId) =>
+      Stream.map(localCacheChanges(workspaceId, ["expenses"]), () => Message.CacheChanged()),
+    ),
+  ];
+};
 
 export const title: {
   (ctx: PageContext): (model: Model) => string;
@@ -3629,6 +3817,8 @@ export const view: {
 
   // --- Screen 14: Expense Editor / Detail ---
   const loadedExpense = Remote.dataOf(model.detail);
+  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
+    return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
   if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
     const isEdit = route.mode === "edit" && writable;
@@ -3683,10 +3873,6 @@ export const view: {
       </Page>
     );
   }
-
-  // Editor mode
-  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
-    return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
   // Detail (read-only / accountant view)
   if (loadedExpense === undefined)

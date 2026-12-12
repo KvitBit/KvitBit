@@ -1,16 +1,24 @@
 import type { ExpenseId, ExpenseSummary, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { err, type Remote, Remote as RemoteOps, UiError } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
-import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { Camera, Paperclip, Plus, Receipt } from "lucide-react-native";
-import { useCallback, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi, useStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Badge,
@@ -64,6 +72,7 @@ export function ExpensesListScreen(props: {
     remote,
     loadMore,
     extraPages,
+    loadedPages,
     nextCursor,
     loadingMore,
     handleRefresh,
@@ -94,7 +103,10 @@ export function ExpensesListScreen(props: {
     <Screen
       title={t("expenses.list.title")}
       onRefresh={handleRefresh}
-      refreshing={remote.state._tag === "Loading"}
+      refreshing={
+        remote.state._tag === "Loading" ||
+        (remote.state._tag === "Ready" && remote.state.refreshing)
+      }
       actions={
         writable ? (
           <>
@@ -124,6 +136,7 @@ export function ExpensesListScreen(props: {
           <ExpenseListPage
             page={page}
             extraPages={extraPages}
+            loadedPages={loadedPages}
             nextCursor={nextCursor}
             loadingMore={loadingMore}
             filters={{ status: statusFilter, category: categoryFilter, search }}
@@ -159,88 +172,208 @@ function useExpensePages(
   workspaceId: WorkspaceSummary["id"],
   initialIncomplete: boolean | undefined,
 ) {
+  const api = useApi();
   const [statusFilter, setStatusFilter] = useState<ExpenseStatusFilter>(
     initialIncomplete === true ? "incomplete" : "all",
   );
-  const remote = useStoreRemote(
-    useCallback(
-      (store: LocalStoreShape) =>
-        store
-          .list({
-            collection: "expenses",
-            workspaceId,
-            query: incompleteQuery(statusFilter),
-          })
-          .pipe(Effect.map((listed) => listed.value)),
-      [workspaceId, statusFilter],
-    ),
+  const scope = useMemo<ExpensePageScope>(
+    () => ({ api, workspaceId, statusFilter, key: `${workspaceId}:${statusFilter}` }),
+    [api, statusFilter, workspaceId],
   );
-
-  const { resetPagination, ...pagination } = useExpensePagination(workspaceId, statusFilter);
-  const handleRefresh = useCallback(() => {
-    resetPagination();
-    remote.reload();
-  }, [remote, resetPagination]);
-
-  const handleStatusChange = useCallback(
-    (next: ExpenseStatusFilter) => {
-      setStatusFilter(next);
-      resetPagination();
-    },
-    [resetPagination],
-  );
+  const pages = useExpensePageState(scope);
+  const handleRefresh = useExpensePageRefresh(scope, pages.sessionRef, pages.publishers);
+  const loadMore = useExpensePageLoadMore(scope, pages.sessionRef, pages.publishers);
+  const handleStatusChange = useCallback((next: ExpenseStatusFilter) => setStatusFilter(next), []);
 
   return {
-    remote,
-    ...pagination,
+    ...pages,
+    remote: { state: pages.remoteState },
+    loadMore,
     handleRefresh,
     handleStatusChange,
     statusFilter,
   };
 }
 
-function useExpensePagination(
-  workspaceId: WorkspaceSummary["id"],
-  statusFilter: ExpenseStatusFilter,
-) {
-  const api = useApi();
+interface ExpensePageScope {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly statusFilter: ExpenseStatusFilter;
+  readonly key: string;
+}
 
+function useExpensePageState(scope: ExpensePageScope) {
+  const [remoteState, setRemoteState] = useState<Remote<ExpensePageValue>>(() =>
+    RemoteOps.load(RemoteOps.idle),
+  );
   const [extraPages, setExtraPages] = useState<ReadonlyArray<ExpenseSummaryData>>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadedPages, setLoadedPages] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
-
-  const resetPagination = useCallback(() => {
-    setExtraPages([]);
-    setNextCursor(null);
-  }, []);
-  const loadMore = useCallback(
-    (cursor: string) =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          setLoadingMore(true);
-          const result = yield* fromMobilePromise(() =>
-            api.store((store) =>
-              store
-                .list({
-                  collection: "expenses",
-                  workspaceId,
-                  query: { ...incompleteQuery(statusFilter), cursor },
-                })
-                .pipe(Effect.map((listed) => listed.value)),
-            ),
-          );
-          setLoadingMore(false);
-          if (result._tag === "Err") return;
-          const items = decodeExpensePage(result.value.items);
-          setExtraPages((prev) => [...prev, ...items]);
-          setNextCursor(result.value.nextCursor);
-        }),
-      ),
-    [api, workspaceId, statusFilter],
+  const sessionRef = useRef<ExpensePageSession | null>(null);
+  const publishers = useMemo(
+    () => ({ setRemoteState, setExtraPages, setNextCursor, setLoadedPages, setLoadingMore }),
+    [],
   );
 
-  return { resetPagination, loadMore, extraPages, nextCursor, loadingMore };
+  useEffect(() => {
+    const session: ExpensePageSession = {
+      ...scope,
+      active: true,
+      loadedPages: 1,
+      generation: 0,
+      nextCursor: null,
+      loadingMore: false,
+    };
+    sessionRef.current = session;
+    setRemoteState(RemoteOps.load(RemoteOps.idle));
+    setExtraPages([]);
+    setNextCursor(null);
+    setLoadedPages(1);
+    setLoadingMore(false);
+    runFeatureEffect(refreshExpensePages(session, publishers));
+    return () => {
+      session.active = false;
+    };
+  }, [scope, publishers]);
+
+  return { remoteState, extraPages, nextCursor, loadedPages, loadingMore, sessionRef, publishers };
 }
+
+function useExpensePageRefresh(
+  scope: ExpensePageScope,
+  sessionRef: { readonly current: ExpensePageSession | null },
+  publishers: ExpensePagePublishers,
+) {
+  const refresh = useCallback(() => {
+    const session = sessionRef.current;
+    if (session === null) return;
+    if (!session.active) return;
+    if (session.key !== scope.key) return;
+    runFeatureEffect(refreshExpensePages(session, publishers));
+  }, [publishers, scope.key, sessionRef]);
+
+  useStoreChanges({
+    filter: { workspaceId: scope.workspaceId, collections: ["expenses"] },
+    onChange: refresh,
+  });
+
+  return refresh;
+}
+
+function useExpensePageLoadMore(
+  scope: ExpensePageScope,
+  sessionRef: { readonly current: ExpensePageSession | null },
+  publishers: ExpensePagePublishers,
+) {
+  return useCallback(
+    (cursor: string) => {
+      const session = sessionRef.current;
+      if (session === null) return;
+      if (!session.active) return;
+      if (session.key !== scope.key) return;
+      if (session.nextCursor !== cursor || session.loadingMore) return;
+      session.loadingMore = true;
+      publishers.setLoadingMore(true);
+      runFeatureEffect(refreshExpensePages(session, publishers));
+    },
+    [publishers, scope.key, sessionRef],
+  );
+}
+
+interface ExpensePageValue {
+  readonly items: ReadonlyArray<ExpenseSummary>;
+  readonly nextCursor: string | null;
+}
+
+interface ExpensePageSession {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly statusFilter: ExpenseStatusFilter;
+  readonly key: string;
+  active: boolean;
+  generation: number;
+  loadedPages: number;
+  nextCursor: string | null;
+  loadingMore: boolean;
+}
+
+interface ExpensePagePublishers {
+  readonly setRemoteState: Dispatch<SetStateAction<Remote<ExpensePageValue>>>;
+  readonly setExtraPages: Dispatch<SetStateAction<ReadonlyArray<ExpenseSummaryData>>>;
+  readonly setNextCursor: Dispatch<SetStateAction<string | null>>;
+  readonly setLoadedPages: Dispatch<SetStateAction<number>>;
+  readonly setLoadingMore: Dispatch<SetStateAction<boolean>>;
+}
+
+const expensePageQuery = (status: ExpenseStatusFilter, cursor: string | null) =>
+  cursor === null ? incompleteQuery(status) : { ...incompleteQuery(status), cursor };
+
+const readExpensePage = (session: ExpensePageSession, cursor: string | null) =>
+  session.api.store((store) =>
+    store
+      .list({
+        collection: "expenses",
+        workspaceId: session.workspaceId,
+        query: expensePageQuery(session.statusFilter, cursor),
+      })
+      .pipe(Effect.map((listed) => listed.value)),
+  );
+
+const currentExpenseRead = (session: ExpensePageSession, generation: number) =>
+  session.active && session.generation === generation;
+
+const refreshExpensePages = Effect.fn("ExpenseList.refreshPages")(function* (
+  session: ExpensePageSession,
+  publish: ExpensePagePublishers,
+): Effect.fn.Return<void> {
+  session.generation += 1;
+  const generation = session.generation;
+  // A cache event can supersede an in-flight append. Keep the requested depth
+  // until the newest read settles, rebuilding cursors from the current first page.
+  const targetPages = session.loadedPages + Number(session.loadingMore);
+  const finish = () => {
+    session.loadingMore = false;
+    publish.setLoadingMore(false);
+  };
+  publish.setRemoteState((current) => RemoteOps.load(current));
+  const first = yield* fromMobilePromise(() => readExpensePage(session, null)).pipe(
+    Effect.orElseSucceed(() => err(UiError.unexpected())),
+  );
+  if (!currentExpenseRead(session, generation)) return;
+  if (first._tag === "Err") {
+    finish();
+    publish.setRemoteState((current) => RemoteOps.fromResult(current, first));
+    return;
+  }
+
+  const extras: Array<ExpenseSummaryData> = [];
+  let cursor = first.value.nextCursor;
+  let pageCount = 1;
+  while (pageCount < targetPages && cursor !== null) {
+    const currentCursor = cursor;
+    const next = yield* fromMobilePromise(() => readExpensePage(session, currentCursor)).pipe(
+      Effect.orElseSucceed(() => err(UiError.unexpected())),
+    );
+    if (!currentExpenseRead(session, generation)) return;
+    if (next._tag === "Err") {
+      finish();
+      publish.setRemoteState((current) => RemoteOps.fromResult(current, next));
+      return;
+    }
+    extras.push(...decodeExpensePage(next.value.items));
+    cursor = next.value.nextCursor;
+    pageCount += 1;
+  }
+
+  finish();
+  session.loadedPages = pageCount;
+  session.nextCursor = cursor;
+  publish.setRemoteState(RemoteOps.ready(first.value));
+  publish.setExtraPages(extras);
+  publish.setNextCursor(cursor);
+  publish.setLoadedPages(pageCount);
+});
 
 function incompleteQuery(status: ExpenseStatusFilter) {
   return status === "incomplete" ? { incomplete: true } : {};
@@ -276,6 +409,7 @@ function ExpenseStatusChoice({
 interface ExpenseListPageProps {
   readonly page: { readonly items: readonly ExpenseSummary[]; readonly nextCursor: string | null };
   readonly extraPages: readonly ExpenseSummaryData[];
+  readonly loadedPages: number;
   readonly nextCursor: string | null;
   readonly loadingMore: boolean;
   readonly filters: ExpenseFilterState;
@@ -288,7 +422,7 @@ interface ExpenseListPageProps {
 }
 
 function ExpenseListPage(props: ExpenseListPageProps) {
-  const { page, extraPages, nextCursor, filters } = props;
+  const { page, extraPages, loadedPages, nextCursor, filters } = props;
   const { t } = useI18n();
   const allItems = [...decodeExpensePage(page.items), ...extraPages];
   if (allItems.length === 0 && Str.trim(filters.search) === "" && filters.category === null) {
@@ -314,7 +448,7 @@ function ExpenseListPage(props: ExpenseListPageProps) {
         openDetail={props.openDetail}
       />
       <ExpenseLoadMore
-        cursor={extraPages.length > 0 ? nextCursor : page.nextCursor}
+        cursor={loadedPages > 1 ? nextCursor : page.nextCursor}
         busy={props.loadingMore}
         loadMore={props.loadMore}
       />

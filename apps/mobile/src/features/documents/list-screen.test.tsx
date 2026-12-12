@@ -576,6 +576,54 @@ describe("DocumentsListScreen", () => {
     },
   );
 
+  test("a refresh during load more preserves the requested second page", async () => {
+    const request = holdRequests();
+    await renderScreen();
+    await (await request(0)).respond(listItems.slice(0, 1), "old");
+    await waitFor(() => row(FIRST_ROW_ID) !== null, "first document");
+    await click(button("Load more"));
+    const pending = await request(1);
+    await click(button("Refresh screen"));
+    await (await request(2)).respond(listItems.slice(0, 1), "new");
+    const replacement = await request(3);
+    expect(replacement.url.searchParams.get("cursor")).toBe("new");
+    await replacement.respond(listItems.slice(1));
+    await pending.respond([]);
+    await waitFor(() => row(SECOND_ROW_ID) !== null, "replacement second page");
+    expect(requests).toHaveLength(4);
+  });
+
+  test("refresh replays the displayed pages without appending unseen pages", async () => {
+    const request = holdRequests();
+    await renderScreen();
+    await (await request(0)).respond(listItems.slice(0, 1), "second");
+    await waitFor(() => row(FIRST_ROW_ID) !== null, "first document");
+    await click(button("Load more"));
+    await (await request(1)).respond(listItems.slice(1), "third");
+    await waitFor(() => row(SECOND_ROW_ID) !== null, "second document");
+
+    const replay = async (index: number) => {
+      await click(button("Refresh screen"));
+      const first = await request(index);
+      expect(first.url.searchParams.get("cursor")).toBeNull();
+      await first.respond(listItems.slice(0, 1), "next");
+      const second = await request(index + 1);
+      expect(second.url.searchParams.get("cursor")).toBe("next");
+      await second.respond(listItems.slice(1), "unseen");
+      await waitFor(() => button("Load more")?.disabled === false, "refresh settled");
+      expect(requests).toHaveLength(index + 2);
+    };
+    await replay(2);
+    await replay(4);
+    await click(button("Refresh screen"));
+    await (await request(6)).respond(listItems.slice(0, 1));
+    await waitFor(() => row(SECOND_ROW_ID) === null, "the cursor chain shrank");
+    await click(button("Refresh screen"));
+    await (await request(7)).respond(listItems.slice(0, 1), "next");
+    await waitFor(() => button("Load more")?.disabled === false, "one refreshed page");
+    expect(requests).toHaveLength(8);
+  });
+
   test("a failed current continuation can retry the same cursor", async () => {
     const request = holdRequests();
     await renderScreen();

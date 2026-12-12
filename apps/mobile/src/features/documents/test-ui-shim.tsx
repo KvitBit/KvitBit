@@ -247,7 +247,10 @@ function AppBar(props: { readonly title?: string; readonly actions?: ReactNode }
   );
 }
 
+const refreshLabel = "Refresh screen";
+
 function Screen(props: {
+  readonly onRefresh?: () => void;
   readonly title?: string;
   readonly actions?: ReactNode;
   readonly children: ReactNode;
@@ -256,6 +259,11 @@ function Screen(props: {
   return (
     <div>
       {props.title !== undefined && <h1>{props.title}</h1>}
+      {props.onRefresh !== undefined && (
+        <button type="button" onClick={props.onRefresh}>
+          {refreshLabel}
+        </button>
+      )}
       {props.actions}
       {props.children}
       {props.footer}

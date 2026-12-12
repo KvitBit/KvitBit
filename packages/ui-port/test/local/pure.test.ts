@@ -189,6 +189,25 @@ describe("checkpoint compare-and-set", () => {
     tag: "f3",
   } as const;
 
+  test("a partial page never sends the full watermark as a validator on resume", () => {
+    const plan = CachePlanner.planChanges({ ...page, hasMore: true }, "2", T0);
+    expect(Option.map(plan.checkpoint, (c) => c.tag)).toEqual(Option.some(null));
+  });
+
+  test("quoted document collection tags expire at Prague midnight", () => {
+    const list = {
+      collection: "documents",
+      key: "[]",
+      tag: '"16.20260701"',
+      stale: false,
+      ids: [],
+      body: [],
+      storedAt: T0,
+    } as const;
+    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T21:59:59Z"))).toBe(true);
+    expect(CachePlanner.isListFresh(list, Date.parse("2026-07-01T22:00:00Z"))).toBe(false);
+  });
+
   test("a feed page read after cursor 2 advances a stored cursor 2", () => {
     const state = {
       ...emptyCache,

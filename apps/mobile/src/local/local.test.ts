@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import {
   activeCaptureUserId,
   captureSessionLostAt,
@@ -24,7 +25,10 @@ import {
   sweepCaptureRetention,
 } from "../platform/capture/capture-session";
 import { fromMobilePromise, runMobileEffect, runMobileSync } from "../runtime/request-intent";
-import { defaultLayer as nativeCoordinationLayer } from "./coordination";
+import {
+  layer as coordinationLayer,
+  defaultLayer as nativeCoordinationLayer,
+} from "./coordination";
 import { NOTICE_CHANNEL } from "./coordination.web";
 import { parseScope } from "./idb/persistence.web";
 import { PWA_DATABASE_PREFIX, pwaDatabaseName, REGISTRY_NAME } from "./idb/schema";
@@ -56,6 +60,39 @@ describe("mobile local adapters", () => {
       }).pipe(Effect.provide(nativeCoordinationLayer)),
     );
     expect(result).toEqual({ _tag: "Acquired", value: 42 });
+  });
+
+  test("native reconnects emit once per recovery and release the listener", async () => {
+    let removed = false;
+    const connectivity = coordinationLayer({
+      getNetworkStateAsync: () =>
+        Promise.resolve({ isConnected: true, isInternetReachable: false }),
+      addNetworkStateListener: (changed) => {
+        changed({ isConnected: true });
+        changed({ isConnected: false });
+        changed({ isConnected: true, isInternetReachable: false });
+        changed({});
+        changed({ isConnected: true, isInternetReachable: true });
+        changed({ isConnected: true });
+        changed({ isConnected: false });
+        changed({ isConnected: true });
+        return {
+          remove: () => {
+            removed = true;
+          },
+        };
+      },
+    });
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const coord = yield* LocalCoordination;
+        const online = yield* coord.online;
+        const signals = yield* Stream.runCollect(Stream.take(coord.reconnects, 2));
+        return { online, signals };
+      }).pipe(Effect.provide(connectivity), Effect.timeout("2 seconds")),
+    );
+    expect(result).toEqual({ online: false, signals: [undefined, undefined] });
+    expect(removed).toBe(true);
   });
 
   test("native KeyValue isolates (area, key) pairs cleanly", async () => {
@@ -101,6 +138,7 @@ describe("mobile local adapters", () => {
             deleteRecords: [],
             staleRecords: [],
             putLists: [],
+            staleLists: [],
             dropListsWith: [],
             checkpoint: Option.none(),
             readAtCursor: Option.none(),
@@ -110,7 +148,8 @@ describe("mobile local adapters", () => {
         );
         yield* storage.commitCache(plan);
         const stored = yield* storage.readRecord("contacts", "c1");
-        expect(Option.isSome(stored) && stored.value.stale).toBe(true);
+        expect(Option.isNone(stored)).toBe(true);
+        yield* storage.commitCache({ ...plan, readAtCursor: Option.none() });
 
         // Multi-commit: update rev 1 -> 2, reject lower rev 1, mark stale, and delete.
         yield* storage.commitCache({

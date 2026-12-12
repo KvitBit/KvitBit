@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -13,6 +14,10 @@ import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
+
+interface MountedApi {
+  current?: ApiRunner;
+}
 
 const createdId = "01937c7a-0000-7000-8000-000000000009";
 let openId: string | null = null;
@@ -60,6 +65,9 @@ const created = {
 const fromIcoCalls: unknown[] = [];
 let release: (() => void) | null = null;
 let server: ReturnType<typeof Bun.serve>;
+let conflict = false;
+let failedReads = 0;
+let offline = false;
 
 beforeAll(() => {
   mock.module("../../ui", () => uiShim);
@@ -82,7 +90,18 @@ beforeAll(() => {
         await pending.promise;
         return Response.json(created);
       }
-      if (Str.endsWith(`/contacts/${createdId}`)(url.pathname)) return Response.json(created);
+      if (Str.endsWith("/changes")(url.pathname))
+        return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+      if (Str.endsWith(`/contacts/${createdId}`)(url.pathname)) {
+        if (!conflict) return Response.json(created);
+        if (req.method === "PUT")
+          return Response.json({ _tag: "PreconditionFailed", currentRevision: 2 }, { status: 412 });
+        if (offline) {
+          failedReads += 1;
+          return new Response(null, { status: 503 });
+        }
+        return Response.json({ ...created, revision: 2, phone: "+420 777 000 222" });
+      }
       if (Str.includes("/contacts")(url.pathname))
         return Response.json({ items: [], nextCursor: null });
       return new Response(null, { status: 404 });
@@ -92,6 +111,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   openId = null;
+  conflict = false;
+  offline = false;
+  failedReads = 0;
   replaced.length = 0;
   fromIcoCalls.length = 0;
   release = null;
@@ -208,4 +230,46 @@ test("a found company opens the saved contact in the editor with typed values ke
   ).toBe(true);
   expect(button("Save")).toBeNull();
   expect(button("Cancel")).toBeNull();
+});
+
+test("contact conflict reload keeps the typed phone until a validated response", async () => {
+  openId = createdId;
+  const clients: MountedApi = {};
+  const { CaptureApi } = await import("../expenses/expenses-probe");
+  await renderScreen(
+    <>
+      <CaptureApi clients={clients} />
+      <ContactDetailScreen />
+    </>,
+  );
+  const reload = () =>
+    container().querySelector('[data-testid="autosave-reload"]') ?? button("Reload");
+  await waitFor(() => inputValue(icoInput()) === "27074358", "contact ready");
+  const api = clients.current;
+  if (api === undefined) throw new Error("Missing mounted API");
+  await api.session((session) => session.sync(workspace.id));
+  await api.store((store) =>
+    store.get({
+      collection: "contacts",
+      id: createdId,
+      workspaceId: workspace.id,
+      policy: "serverOnly",
+    }),
+  );
+  await type(field("Phone"), "+420 777 000 111");
+  conflict = true;
+  offline = true;
+  await act(async () => {
+    await Bun.sleep(1100);
+  });
+  await waitFor(() => reload() !== null, "contact conflict");
+  const before = failedReads;
+  await act(async () => reactEventHandler(reload(), "onClick")());
+  await waitFor(() => failedReads > before, "failed server reload");
+  expect(inputValue(field("Phone"))).toBe("+420 777 000 111");
+  expect(reload()).not.toBeNull();
+  offline = false;
+  await act(async () => reactEventHandler(reload(), "onClick")());
+  await waitFor(() => inputValue(field("Phone")) === "+420 777 000 222", "validated contact");
+  expect(reload()).toBeNull();
 });

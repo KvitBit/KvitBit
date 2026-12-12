@@ -11,12 +11,14 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import type { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
-import type { ChangesReply, ListReply, ScopeStorage } from "../ports";
+import type { ChangesReply, ListReply, ScopeStorage, StorageError } from "../ports";
 import { CachedCollection, type StorageScope } from "../schema";
 import type { ListQuery } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
+import { Revoke } from "./revoke";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
@@ -28,20 +30,54 @@ const MAX_BOOTSTRAP_PAGES = 10;
 
 type FeedPage = Extract<ChangesReply, { _tag: "Page" }>;
 
+type Workspace = StorageScope & { readonly _tag: "Workspace" };
+
+const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
+  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage) {
+    const checkpoint = yield* storage.readCheckpoint.pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    yield* storage.wipeCache;
+    // Once empty, repeated 404s from mounted views must not trigger another reload.
+    if (Option.isNone(checkpoint)) return;
+    yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+  },
+  (effect) => Effect.ignore(effect),
+);
+
+/** A failed access check invalidates the previously confirmed snapshot, even during polling. */
+const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
+  function* (
+    engine: Engine,
+    scope: StorageScope,
+    storage: ScopeStorage,
+    error: UiError | StorageError,
+  ) {
+    if (error._tag === "Unauthorized") return yield* Revoke.sessionLost(engine);
+    if (error._tag !== "NotFound" || error.entity !== "Workspace") return;
+    yield* invalidateWorkspace(engine, scope, storage);
+  },
+  (effect) => Effect.ignore(effect),
+);
+
 const refetch = Effect.fn("LocalEngine.refetch")(
   function* (
     engine: Engine,
     scope: StorageScope & { readonly _tag: "Workspace" },
     storage: ScopeStorage,
     ref: { readonly collection: CachedCollection; readonly id: string },
+    warm: boolean,
   ) {
     const collection = ref.collection;
     if (!isGettable(collection)) return;
     const cached = yield* storage.readRecord(collection, ref.id);
-    if (Option.isNone(cached) || !cached.value.stale) return;
+    if (Option.isSome(cached) ? !cached.value.stale : !warm) return;
     const checkpoint = yield* storage.readCheckpoint;
+    if (warm && Option.isNone(checkpoint)) return;
     const readAt = Option.getOrNull(Option.map(checkpoint, (c) => c.cursor));
-    const reply = yield* engine.remote.get(scope.workspaceId, collection, ref.id);
+    const reply = yield* engine.remote
+      .get(scope.workspaceId, collection, ref.id)
+      .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)));
     const now = yield* engine.clock.now;
     const plan =
       reply._tag === "Gone"
@@ -51,6 +87,7 @@ const refetch = Effect.fn("LocalEngine.refetch")(
             readAt,
           );
     yield* storage.commitCache(plan);
+    yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
   },
   (effect) => Effect.ignore(effect),
 );
@@ -64,22 +101,51 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
 ) {
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
+  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
+  yield* publish(engine, { _tag: "Cache", scope, collections });
   const refs = CachePlanner.upsertedRefs(page);
-  yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref), {
+  yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref, false), {
     concurrency: 4,
     discard: true,
   });
-  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
-  yield* publish(engine, { _tag: "Cache", scope, collections });
 });
 
 const NextCursor = Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) });
 const decodeNextCursor = Schema.decodeUnknownOption(NextCursor);
 
-const defaultQuery = <C extends CachedCollection>(collection: C, cursor: string | null) => {
-  const paging = cursor === null ? { limit: FEED_PAGE_LIMIT } : { limit: FEED_PAGE_LIMIT, cursor };
-  return collection === "priceListItems" ? {} : paging;
-};
+/** Cursors are opaque. Ask for the common shorter first pages only when a slice needs one. */
+const warmFirstPage = Effect.fn("LocalEngine.warmFirstPage")(
+  function* (
+    engine: Engine,
+    scope: Workspace,
+    storage: ScopeStorage,
+    collection: CachedCollection,
+    head: string,
+    ids: ReadonlyArray<string>,
+  ) {
+    if (collection === "priceListItems") return;
+    for (const limit of [25, 50]) {
+      if (ids.length <= limit) continue;
+      const query = { limit };
+      const reply = yield* engine.remote
+        .list(scope.workspaceId, collection, query, null)
+        .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)));
+      if (reply._tag !== "Fresh") continue;
+      const now = yield* engine.clock.now;
+      const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
+      yield* storage.commitCache(CachePlanner.readAt(plan, head));
+    }
+    // Summary bodies cannot populate a detail editor. Bound speculative reads on large workspaces.
+    if (collection === "documents" || collection === "expenses") {
+      yield* Effect.forEach(
+        Arr.take(ids, 5),
+        (id) => refetch(engine, scope, storage, { collection, id }, true),
+        { concurrency: 2, discard: true },
+      );
+    }
+  },
+  (effect) => Effect.ignore(effect),
+);
 
 /**
  * One collection's full list read, page by page, into the cache. Each page is tagged with the
@@ -95,7 +161,7 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
   ) {
     let cursor: string | null = Option.getOrNull(Option.none<string>());
     for (let page = 0; page < MAX_BOOTSTRAP_PAGES; page++) {
-      const query: ListQuery<typeof collection> = defaultQuery(collection, cursor);
+      const query: ListQuery<typeof collection> = CachePlanner.defaultQuery(collection, cursor);
       const reply: ListReply = yield* engine.remote.list(
         scope.workspaceId,
         collection,
@@ -108,6 +174,10 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
       yield* storage.commitCache(
         CachePlanner.readAt(CachePlanner.planList(collection, key, reply, now), head),
       );
+      if (page === 0) {
+        yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
+        yield* warmFirstPage(engine, scope, storage, collection, head, reply.ids);
+      }
       const next: Option.Option<string> = Option.flatMapNullishOr(
         decodeNextCursor(reply.body),
         (body) => body.nextCursor,
@@ -116,7 +186,11 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
       cursor = next.value;
     }
   },
-  (effect) => Effect.ignore(effect),
+  (effect, engine, scope, storage) =>
+    effect.pipe(
+      Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)),
+      Effect.ignore,
+    ),
 );
 
 /**
@@ -158,6 +232,27 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
   }
 });
 
+/**
+ * A feed can be current while an interrupted bootstrap or a failed refetch left stale pages.
+ * Repair those snapshots on a tick even after a 304. In particular a reconnect may have no
+ * new changes with which to wake an already mounted view.
+ */
+const repair = Effect.fn("LocalEngine.repair")(function* (
+  engine: Engine,
+  scope: Workspace,
+  storage: ScopeStorage,
+) {
+  const checkpoint = yield* storage.readCheckpoint;
+  if (Option.isNone(checkpoint)) return;
+  const now = yield* engine.clock.now;
+  for (const collection of CachedCollection.literals) {
+    const key = CachePlanner.listKey(CachePlanner.defaultQuery(collection));
+    const page = yield* storage.readList(collection, key);
+    if (Option.isSome(page) && CachePlanner.isListFresh(page.value, now)) continue;
+    yield* rehydrateCollection(engine, scope, storage, collection, checkpoint.value.cursor);
+  }
+});
+
 /** Calls `navigator.storage.persist()` once, after the first successful sync (invariant 4). */
 const persistOnce = (engine: Engine) =>
   Effect.flatMap(Ref.getAndSet(engine.persisted, true), (done) =>
@@ -166,15 +261,19 @@ const persistOnce = (engine: Engine) =>
 
 /** One sync of a Workspace's cache; failures leave the cache as it was, to retry later. */
 const syncWorkspace = Effect.fn("LocalEngine.syncWorkspace")(
-  function* (engine: Engine, workspaceId: string) {
+  function* (engine: Engine, workspaceId: string, maintain?: boolean) {
     const found = yield* workspaceScope(engine, workspaceId);
     if (Option.isNone(found) || found.value._tag !== "Workspace") return;
+    yield* Ref.update(engine.active, (active) => new Set([...active, workspaceId]));
     const scope = found.value;
     const storage = yield* cacheStorage(engine, scope);
-    yield* followFeed(engine, scope, storage);
+    yield* followFeed(engine, scope, storage).pipe(
+      Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)),
+    );
+    if (maintain === true) yield* repair(engine, scope, storage);
     yield* persistOnce(engine);
   },
   (effect, engine) => effect.pipe(engine.syncGate.withPermits(1), Effect.ignore),
 );
 
-export const Sync = { syncWorkspace } as const;
+export const Sync = { syncWorkspace, invalidateAccess, invalidateWorkspace } as const;

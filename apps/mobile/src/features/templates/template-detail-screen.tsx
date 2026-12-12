@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import { Archive } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Banner,
   Button,
@@ -272,15 +272,17 @@ const contactChoice = (contact: ContactView): ReadonlyArray<Choice<string>> => {
 };
 
 function useTemplateContactChoices(workspaceId: WorkspaceId) {
-  const remote = useStoreRemote(
-    useCallback(
+  const remote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 50 } })
           .pipe(Effect.map((r) => r.value)),
       [workspaceId],
     ),
-  );
+    workspaceId,
+    collections: ["contacts"],
+  });
   const { state } = remote;
   return useMemo(
     () => (state._tag === "Ready" ? Arr.flatMap(state.value.items, contactChoice) : []),

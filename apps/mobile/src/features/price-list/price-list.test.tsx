@@ -15,8 +15,9 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
-import { makeApiRunner } from "../../runtime/api-client-runtime";
+import { makeApiRunner, makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -345,6 +346,106 @@ describe("PriceListContent", () => {
 
 describe("usePriceList autosave", () => {
   const root = clientRoot();
+
+  test("a warm price list preserves conflicts and intervening edits until validation", async () => {
+    let reads = 0;
+    let mode: "warm" | "offline" | "held" | "online" = "warm";
+    const pending = Promise.withResolvers<Response>();
+    const latest = { ...sampleItem, revision: 3, name: "Server name", unitPrice: "2400" };
+    const server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        if (Str.endsWith("/changes")(path))
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        if (req.method !== "GET")
+          return Response.json({ _tag: "PreconditionFailed", currentRevision: 3 }, { status: 412 });
+        if (!Str.endsWith("/price-list-items")(path))
+          return Response.json({ items: [], nextCursor: null });
+        reads += 1;
+        if (mode === "offline") return new Response(null, { status: 503 });
+        if (mode === "held") return pending.promise;
+        return Response.json([mode === "warm" ? { ...sampleItem, unitPrice: "2400" } : latest]);
+      },
+    });
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "price-conflict",
+    });
+    let hook: ReturnType<typeof usePriceList> | undefined;
+    const current = () => {
+      if (hook === undefined) throw new Error("Missing price list");
+      return hook;
+    };
+    try {
+      await api.store((store) =>
+        store.list({ collection: "priceListItems", workspaceId: workspace.id, query: {} }),
+      );
+      await api.session((session) => session.sync(workspace.id));
+      const warm = await api.store((store) =>
+        store.list({ collection: "priceListItems", workspaceId: workspace.id, query: {} }),
+      );
+      expect(warm._tag === "Ok" && warm.value.source).toBe("cache");
+      await root.render(
+        within(
+          <ApiContext.Provider value={api}>
+            <PriceListProbe
+              api={api}
+              workspaceId={workspace.id}
+              sink={(value) => {
+                hook = value;
+              }}
+            />
+          </ApiContext.Provider>,
+        ),
+      );
+      await waitForRender({
+        check: () => current().itemsRemote.state._tag === "Ready",
+        attempts: 100,
+      });
+      await act(() => current().draft.openEdit(sampleItem));
+      await act(() => {
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Typed" }), "text");
+        current().autosave.flush();
+      });
+      await waitForRender({
+        check: () => current().autosave.state.status._tag === "Stale",
+        attempts: 150,
+      });
+      mode = "offline";
+      const before = reads;
+      await act(() => current().handleReload());
+      await waitForRender({ check: () => reads > before, attempts: 100 });
+      expect(current().draft.form?.name).toBe("Typed");
+      expect(current().autosave.state.status._tag).toBe("Stale");
+      mode = "held";
+      const previous = reads;
+      await act(() => current().handleReload());
+      await waitForRender({ check: () => reads > previous, attempts: 100 });
+      await act(() =>
+        current().draft.handleChangeForm((prev) => ({ ...prev, name: "Newer edit" }), "text"),
+      );
+      await act(async () => {
+        pending.resolve(Response.json([latest]));
+        await Bun.sleep(100);
+      });
+      expect(current().draft.form?.name).toBe("Newer edit");
+      mode = "online";
+      await act(() => current().handleReload());
+      await waitForRender({
+        check: () => current().draft.form?.name === latest.name,
+        attempts: 100,
+      });
+      expect(current().draft.form?.editingRevision).toBe(3);
+      expect(current().autosave.state.status._tag).not.toBe("Stale");
+    } finally {
+      await root.render(null);
+      await api.dispose();
+      server.stop(true);
+    }
+  });
 
   test("uses updated revision for trailing edit and keeps editor open when close flush fails", async () => {
     const ifMatches: Array<string | null> = [];

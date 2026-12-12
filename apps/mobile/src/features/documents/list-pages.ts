@@ -5,8 +5,9 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type ApiRunner, useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
+import { loadedPageCount } from "../loaded-page-count";
 import { runFeatureEffect } from "../ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
@@ -28,6 +29,8 @@ interface DocumentPageScope {
 interface PageSession {
   active: boolean;
   page: DocumentPage;
+  loadedPages: number;
+  refresh: ReturnType<typeof loadedPageCount.beginRefresh> | null;
   readonly publish: (page: DocumentPage) => void;
 }
 
@@ -73,6 +76,7 @@ const requestPage = Effect.fn("request")(function* (
   session: PageSession,
   step: DocumentPageStep,
   reportError?: ReportError,
+  countLoadedPage?: boolean,
 ): Effect.fn.Return<void> {
   const { fetch } = step;
   if (fetch === null) return;
@@ -89,10 +93,51 @@ const requestPage = Effect.fn("request")(function* (
 
   const received = Paged.receive(session.page, fetch.seq, decodePageResponse(response));
   if (received.fetch !== null) {
-    yield* requestPage(scope, session, received);
-  } else {
-    publishPageResult(received.paged, session.publish, reportError);
+    if (received.paged.status === "loading") {
+      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
+    }
+    yield* requestPage(scope, session, received, reportError, countLoadedPage);
+    return;
   }
+  if (countLoadedPage !== false && step.paged.status === "loading_more" && response._tag === "Ok") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
+  }
+  publishPageResult(received.paged, session.publish, reportError);
+});
+
+const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
+  scope: DocumentPageScope,
+  session: PageSession,
+): Effect.fn.Return<void> {
+  const priorPage = session.page;
+  const depth = loadedPageCount.beginRefresh(session);
+  const pageCount = depth.requested;
+  const first = Paged.refresh(session.page);
+  session.publish(first.paged);
+  session.refresh = depth;
+  yield* requestPage(scope, session, first);
+  if (session.refresh !== depth) return;
+  let refreshedPages = session.page.status === "ready" ? 1 : 0;
+  for (let index = 1; index < pageCount; index += 1) {
+    if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
+    yield* requestPage(scope, session, Paged.loadMore(session.page), undefined, false);
+    if (session.refresh !== depth) return;
+    if (session.page.status === "ready") refreshedPages += 1;
+  }
+  if (session.page.status === "failed" && pageCount > 1) {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: depth.completed,
+    });
+    session.page = { ...session.page, items: priorPage.items, nextCursor: priorPage.nextCursor };
+  } else if (session.page.status === "ready") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: refreshedPages,
+    });
+  }
+  session.refresh = null;
+  session.publish(session.page);
 });
 
 export function useDocumentPages({
@@ -118,15 +163,17 @@ export function useDocumentPages({
     const session: PageSession = {
       active: true,
       page: scope.initial.paged,
+      loadedPages: 1,
+      refresh: null,
       publish: (next) => {
         session.page = next;
-        setResult({ scope, page: next });
+        if (session.refresh === null) setResult({ scope, page: next });
       },
     };
 
     actions.current = {
       reload: () => {
-        runFeatureEffect(requestPage(scope, session, Paged.refresh(session.page)));
+        runFeatureEffect(refreshLoadedPages(scope, session));
       },
       loadMore: (reportError) => {
         runFeatureEffect(requestPage(scope, session, Paged.loadMore(session.page), reportError));
@@ -138,6 +185,11 @@ export function useDocumentPages({
       actions.current = idlePageActions;
     };
   }, [scope]);
+
+  useStoreChanges({
+    filter: { workspaceId, collections: ["documents"] },
+    onChange: () => actions.current.reload(),
+  });
 
   // A query change immediately hides the previous rows, even before the new request starts.
   const page = result.scope === scope ? result.page : scope.initial.paged;

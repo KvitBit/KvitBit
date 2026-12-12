@@ -32,13 +32,17 @@ import type {
   WriteValue,
 } from "./specs";
 
-/** Where a read was answered from. `cache` means the server could not be reached. */
+/** Where a read was answered from. `cache` means answered from local storage. */
 export type ReadSource = "server" | "notModified" | "cache";
+
+/** Cache-first serves fresh/stale local data immediately; serverOnly refuses cached fallback on failure. */
+export type ReadPolicy = "cacheFirst" | "networkFirst" | "serverOnly";
 
 export interface ListRequest<C extends CachedCollection> {
   readonly collection: C;
   readonly workspaceId: WorkspaceId;
   readonly query: ListQuery<C>;
+  readonly policy?: ReadPolicy;
 }
 
 export interface Listed<C extends CachedCollection> {
@@ -52,6 +56,7 @@ export interface GetRequest<C extends GettableCollection> {
   readonly collection: C;
   readonly workspaceId: WorkspaceId;
   readonly id: string;
+  readonly policy?: ReadPolicy;
 }
 
 export interface Got<C extends GettableCollection> {

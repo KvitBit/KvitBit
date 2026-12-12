@@ -56,7 +56,12 @@ const expenseRevision = Effect.fn("palette.expense.revision")(function* (
   const known = knownRevision(expense);
   if (known !== null) return known;
   const store = yield* LocalStore;
-  const got = yield* store.get({ collection: "expenses", workspaceId: ws.id, id: expense.id });
+  const got = yield* store.get({
+    collection: "expenses",
+    workspaceId: ws.id,
+    id: expense.id,
+    policy: "networkFirst",
+  });
   return got.value.revision;
 });
 

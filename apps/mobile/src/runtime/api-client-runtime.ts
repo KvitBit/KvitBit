@@ -13,10 +13,12 @@ import {
 import { LocalEngine, LocalMemory, LocalSession, LocalStore } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Fn from "effect/Function";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Stream from "effect/Stream";
 import { makeMobileLocalLayer, SiteOrigin } from "../local";
 import { ClockLive } from "../local/clock";
 import { LocalRemoteLive, withIfNoneMatch } from "../local/remote";
@@ -56,6 +58,24 @@ export const makeSessionApiRunner = (input: SessionApiRunnerInput): SessionApiRu
     run: (call) => runEffect(LocalStore.pipe(Effect.flatMap((store) => store.online(call)))),
     store: (call) => runEffect(LocalStore.pipe(Effect.flatMap(call))),
     session: (call) => runEffect(LocalSession.pipe(Effect.flatMap(call)), false),
+    subscribe: (listener) => {
+      let active = true;
+      const fiber = runtime.runFork(
+        LocalStore.pipe(
+          Effect.flatMap((store) =>
+            Stream.runForEach(store.changes, (change) =>
+              Effect.sync(() => {
+                if (active) listener(change);
+              }),
+            ),
+          ),
+        ),
+      );
+      return () => {
+        active = false;
+        runtime.runFork(Fiber.interrupt(fiber));
+      };
+    },
     withToken: (token) =>
       makeSessionApiRunner({ origin, credentials: credentialsFor(token), acceptLanguage }),
     dispose: () => runtime.dispose(),
