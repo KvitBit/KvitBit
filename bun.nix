@@ -3565,9 +3565,9 @@
     url = "https://registry.npmjs.org/react-native-safe-area-context/-/react-native-safe-area-context-5.11.1.tgz";
     hash = "sha512-yCltXXwhwp42vMqfhAsH5BWgAysbLNgwfn3PDwNpOn/CgwfM+eMWgScZIbHbMzJYNLi5bKJEOIUEG4RwKNiECA==";
   };
-  "react-native-screens@4.30.1" = fetchurl {
-    url = "https://registry.npmjs.org/react-native-screens/-/react-native-screens-4.30.1.tgz";
-    hash = "sha512-wLzZSQpvMx3FxIlDnb6raDJjsv2x45tFLGFz8RFUvxHzsKU9dWOkZYv9fy2siWtFf3eWGcRh66hL+o+dHhRJLQ==";
+  "react-native-screens@4.31.0" = fetchurl {
+    url = "https://registry.npmjs.org/react-native-screens/-/react-native-screens-4.31.0.tgz";
+    hash = "sha512-PbTiP2fN+KTgTOYNnM1f+z2vmK7N67upknSDXw/gIwYynbGX70Ghe/gdFsu6ABuEfbwTAg87Pue5fd7vpLPLBw==";
   };
   "react-native-svg@15.16.0" = fetchurl {
     url = "https://registry.npmjs.org/react-native-svg/-/react-native-svg-15.16.0.tgz";
