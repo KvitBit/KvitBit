@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { RateLimited } from "@kvitbit/api-contract";
 import { WorkspaceId, WorkspaceSlug } from "@kvitbit/domain";
+import type { SiteRequest } from "@kvitbit/ui-port/local";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import { failureOf, sendAuthRequest } from "../../src/app/api";
 import { defaultPrefs } from "../../src/app/prefs";
 import { Message } from "../../src/app/root";
 import { fetchSession, SessionState } from "../../src/app/session";
 import { init, update } from "../../src/main.etsx";
+import { mainText, renderPath } from "../support";
 import { testLocalStore } from "../support/local-store";
 
 const USER = { id: "u1", email: "ada@example.com", name: "Ada", emailVerified: true };
@@ -119,6 +123,54 @@ describe("session: get-session caching, deduplication, and 429 handling", () => 
     expect(getSessionCalls).toBe(2);
   });
 
+  test("a session read finishing after sign-out cannot repopulate the cache", async () => {
+    const program = Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let reads = 0;
+      const response = (body: string) => ({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: new TextEncoder().encode(body),
+      });
+      const layer = testLocalStore({
+        site: Effect.fn(function* (request: SiteRequest) {
+          if (request.method === "POST") return response("{}");
+          reads += 1;
+          if (reads > 1) return response("null");
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+          return response(JSON.stringify({ user: USER }));
+        }),
+      });
+      yield* Effect.gen(function* () {
+        const get = sendAuthRequest({ path: "/get-session" });
+        const old = yield* Effect.forkChild(get);
+        yield* Deferred.await(started);
+        yield* sendAuthRequest({ method: "POST", path: "/sign-out", body: {} });
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(old);
+        const afterSignOut = yield* get;
+        expect(afterSignOut).toBeNull();
+      }).pipe(Effect.provide(layer));
+    });
+    await Effect.runPromise(program);
+  });
+
+  test("a malformed 429 body still uses the rate-limit header", async () => {
+    const layer = testLocalStore({
+      site: () =>
+        Effect.succeed({
+          status: 429,
+          headers: { "content-type": "application/json", "x-retry-after": "9" },
+          body: new Uint8Array(),
+        }),
+    });
+    expect(await Effect.runPromise(fetchSession.pipe(Effect.provide(layer)))).toEqual(
+      rateLimitedSession(9),
+    );
+  });
+
   test("maps 429 from get-session to Unavailable(RateLimited) with Retry-After and never caches it", async () => {
     let attempts = 0;
     spyOn(globalThis, "fetch").mockImplementation(
@@ -166,9 +218,13 @@ describe("session: get-session caching, deduplication, and 429 handling", () => 
       session: SIGNED_IN,
     });
     const after429 = update(
-      boot.model,
+      {
+        ...boot.model,
+        sync: { ...boot.model.sync, status: { ...boot.model.sync.status, needsSession: true } },
+      },
       Message.LoadedSession({ state: rateLimitedSession(20), seq: boot.model.sessionSeq }),
     );
+    expect(after429.commands ?? []).toHaveLength(0);
     expect(after429.model.session._tag).toBe("SignedIn");
     expect(after429.model.path).toBe("/w/novak-design/settings/danger-zone");
     expect(after429.model.sessionNotice?.tag).toBe("RateLimited");
@@ -187,9 +243,21 @@ describe("session: get-session caching, deduplication, and 429 handling", () => 
     expect(recovered.model.path).toBe("/w/novak-design/settings/danger-zone");
   });
 
+  test.each(["/w/novak-design/settings/dangerZone", "/account/sessions", "/sign-in"])(
+    "renders the rate limit and retry action on %s",
+    async (path) => {
+      const { html } = await renderPath(path, { locale: "en", session: rateLimitedSession(17) });
+      const content = mainText(html);
+      expect(content).toContain("Too many attempts. Try again in 17 s.");
+      expect(content).toContain("Try again in 17 s. Try again");
+      expect(content).not.toContain("Page not found");
+    },
+  );
+
   test("deep-link reload hitting 429 keeps route context and restores cleanly on retry", () => {
     const paths = [
       "/w/novak-design/settings/danger-zone",
+      "/w/novak-design/settings/dangerZone",
       "/account/danger",
       "/account/security",
       "/account/sessions",
@@ -220,6 +288,7 @@ describe("session: get-session caching, deduplication, and 429 handling", () => 
       );
       expect(restored.model.session._tag).toBe("SignedIn");
       expect(restored.model.path).toBe(path);
+      expect(restored.model.route._tag).not.toBe("Error");
       expect(restored.model.pendingNav).toBeNull();
       expect(restored.model.waitingForSession).toBe(false);
     }

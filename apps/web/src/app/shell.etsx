@@ -421,11 +421,12 @@ const PageOrSplash = ({
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
   );
-  return notice === null ? (
-    page
-  ) : (
+  // Keep the page in the same slot when a background refresh adds or clears a notice.
+  return (
     <div class="contents">
-      <SessionFailureBanner ctx={ctx} failure={notice} send={send} />
+      <div class="contents">
+        {notice !== null && <SessionFailureBanner ctx={ctx} failure={notice} send={send} />}
+      </div>
       {page}
     </div>
   );

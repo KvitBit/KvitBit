@@ -234,15 +234,6 @@ const reloadSession = (model: Model, pendingNav: PendingNavigation | null): Upda
 };
 
 const settleSessionRoute = (model: Model, session: Model["session"]): UpdateReturn => {
-  if (
-    session._tag === "Unavailable" &&
-    session.failure.tag === "RateLimited" &&
-    model.session._tag === "SignedIn"
-  ) {
-    return {
-      model: { ...model, waitingForSession: false, sessionNotice: session.failure },
-    };
-  }
   const pendingNav = model.pendingNav;
   if (session._tag === "Unavailable" && pendingNav !== null) {
     return { model: { ...model, session, sessionNotice: null, waitingForSession: false } };
@@ -263,14 +254,22 @@ const settleSessionRoute = (model: Model, session: Model["session"]): UpdateRetu
 
 /** Settles the route for a session and activates the local store when the user changed. */
 const settleSession = (model: Model, session: Model["session"]): UpdateReturn => {
+  if (
+    session._tag === "Unavailable" &&
+    session.failure.tag === "RateLimited" &&
+    model.session._tag === "SignedIn"
+  ) {
+    return {
+      model: { ...model, waitingForSession: false, sessionNotice: session.failure },
+    };
+  }
   const settled = settleSessionRoute(model, session);
-  const nextSession = settled.model.session;
   return {
     model: settled.model,
     commands: [
       ...(settled.commands ?? []),
-      ...activationOnSettle(model, nextSession),
-      ...sessionLossFor(model.session, nextSession),
+      ...activationOnSettle(model, session),
+      ...sessionLossFor(model.session, session),
     ],
   };
 };

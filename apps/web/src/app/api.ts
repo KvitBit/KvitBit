@@ -29,9 +29,7 @@ import {
   type Written,
 } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fn from "effect/Function";
@@ -336,23 +334,6 @@ interface AuthCall extends AuthRequest {
 const SESSION_CACHE_TTL_MS = 30_000;
 const DEFAULT_RATE_LIMIT_RETRY_SECONDS = 60;
 
-type AuthRequestError = AuthResponseError | RateLimited | Api.UiError | Schema.SchemaError;
-
-interface GetSessionCache {
-  cached: { readonly json: Schema.Json; readonly expiresAt: number } | null;
-  inFlight: Deferred.Deferred<Schema.Json, AuthRequestError> | null;
-}
-
-const sessionCaches = new WeakMap<LocalStoreShape, GetSessionCache>();
-
-const getSessionCache = (store: LocalStoreShape): GetSessionCache => {
-  const existing = sessionCaches.get(store);
-  if (existing !== undefined) return existing;
-  const created: GetSessionCache = { cached: null, inFlight: null };
-  sessionCaches.set(store, created);
-  return created;
-};
-
 const parseRetrySeconds = (raw: string | undefined): number | undefined => {
   if (raw === undefined) return undefined;
   const n = Number(raw);
@@ -394,38 +375,28 @@ const executeAuthSite = Effect.fn("executeAuthSite")(function* (
   const response = yield* store.site(
     init.body === undefined ? base : { ...base, body: { _tag: "Json", value: init.body } },
   );
-  const json = yield* responseJson(response);
   if (response.status === 429) {
+    const json = yield* responseJson(response).pipe(Effect.orElseSucceed(() => null));
     return yield* RateLimited.make({ retryAfterSeconds: retryAfterOf(response, json) });
   }
+  const json = yield* responseJson(response);
   if (!isOk(response)) return yield* AuthResponseError.make({ status: response.status, json });
   return json;
 });
+
+const sessionCaches = new WeakMap<LocalStoreShape, ReturnType<typeof executeAuthSite>>();
 
 const fetchCachedGetSession = Effect.fn("fetchCachedGetSession")(function* (
   store: LocalStoreShape,
   init: AuthCall,
 ) {
-  const cache = getSessionCache(store);
-  const now = yield* Clock.currentTimeMillis;
-  if (cache.cached !== null && now < cache.cached.expiresAt) return cache.cached.json;
-  if (cache.inFlight !== null) return yield* Deferred.await(cache.inFlight);
-
-  const deferred = yield* Deferred.make<Schema.Json, AuthRequestError>();
-  cache.inFlight = deferred;
-  const exit = yield* Effect.exit(executeAuthSite(store, init)).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        if (cache.inFlight === deferred) cache.inFlight = null;
-      }),
-    ),
+  const existing = sessionCaches.get(store);
+  if (existing !== undefined) return yield* existing;
+  const cached = yield* Effect.cachedWithTTL(executeAuthSite(store, init), (exit) =>
+    Exit.isSuccess(exit) ? SESSION_CACHE_TTL_MS : 0,
   );
-  if (Exit.isSuccess(exit)) {
-    const doneAt = yield* Clock.currentTimeMillis;
-    cache.cached = { json: exit.value, expiresAt: doneAt + SESSION_CACHE_TTL_MS };
-  }
-  yield* Deferred.done(deferred, exit);
-  return yield* exit;
+  sessionCaches.set(store, cached);
+  return yield* cached;
 });
 
 /** A Better Auth route under `/api/auth`; fails `RateLimited` on 429 and `AuthResponseError` on other non-2xx. */
@@ -436,8 +407,11 @@ export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: Aut
     return yield* fetchCachedGetSession(store, init);
   }
   if (method === "POST") {
-    const cache = sessionCaches.get(store);
-    if (cache !== undefined) cache.cached = null;
+    // Detach reads begun both before and during the mutation, even if they finish later.
+    sessionCaches.delete(store);
+    return yield* executeAuthSite(store, init).pipe(
+      Effect.ensuring(Effect.sync(() => sessionCaches.delete(store))),
+    );
   }
   return yield* executeAuthSite(store, init);
 });
