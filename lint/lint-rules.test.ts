@@ -1004,6 +1004,53 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     const cases = [
       ...scopeCases,
       {
+        file: "packages/adapters/src/fx/raw-effect.ts",
+        source:
+          'import * as Transport from "effect/http/FetchHttpClient"; const send = Transport.Fetch;',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/raw-named.ts",
+        source: 'import { Fetch as send } from "effect/http/FetchHttpClient";',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "packages/adapters/src/fx/effect-layer.ts",
+        source:
+          'import * as Transport from "effect/http/FetchHttpClient"; const live = Transport.layer;',
+        rules: [],
+      },
+      {
+        file: "packages/adapters/src/carddav/egress.ts",
+        source: "const send = FetchHttpClient.Fetch;",
+        rules: [],
+      },
+      {
+        file: "apps/server/src/http/node-https.ts",
+        source: 'const transport = import("node:https");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/require-http.ts",
+        source: 'const transport = require("node:http");',
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/destructured.ts",
+        source: "const { fetch: send } = globalThis;",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/assigned.ts",
+        source: "({ fetch: send } = globalThis);",
+        rules: ["no-manual-provider-http"],
+      },
+      {
+        file: "apps/server/src/http/raw-computed.ts",
+        source: 'const send = Transport["Fetch"];',
+        rules: ["no-manual-provider-http"],
+      },
+      {
         file: "apps/server/src/http/manual-node.ts",
         source: 'import { request as send } from "node:https";',
         rules: ["no-manual-provider-http"],

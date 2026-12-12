@@ -6,13 +6,20 @@ language js(typescript, jsx)
 or {
   or {
     JsModuleSource() as $source,
+    JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[
+      JsStringLiteralExpression() as $source
+    ])),
     JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
   } where {
     $source <: r"^[\x22'](?:effect/(?:unstable/)?http(?:/HttpClient(?:Request)?)?|axios|undici|node-fetch)[\x22']$"
   },
+  or {
+    JsImportCallExpression(arguments=JsCallArguments(args=[$transport])),
+    JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[$transport]))
+  } where { $transport <: r"^[\x22'\x60](?:node:)?https?[\x22'\x60]$" },
   JsImport() as $nodeImport where {
     $nodeImport <: contains JsModuleSource() as $module where {
-      $module <: r"^[\x22']node:https?[\x22']$"
+      $module <: r"^[\x22'](?:node:)?https?[\x22']$"
     },
     $nodeImport <: contains or {
       JsNamedImportSpecifier(name=r"^(?:get|request)$"),
@@ -21,6 +28,17 @@ or {
       JsDefaultImportSpecifier()
     }
   },
+  // Allow the FetchHttpClient layer, but not its raw Fetch reference.
+  JsStaticMemberExpression(member=r"^Fetch$"),
+  JsComputedMemberExpression(member=r"^[\x22'\x60]Fetch[\x22'\x60]$"),
+  JsNamedImportSpecifier(name=r"^Fetch$"),
+  JsShorthandNamedImportSpecifier(local_name=r"^Fetch$"),
+  or {
+    JsObjectBindingPatternShorthandProperty(identifier=$key),
+    JsObjectAssignmentPatternShorthandProperty(identifier=$key),
+    JsObjectBindingPatternProperty(member=$key),
+    JsObjectAssignmentPatternProperty(member=$key)
+  } where { $key <: r"^\[?[\x22'\x60]?[fF]etch[\x22'\x60]?\]?$" },
   JsIdentifierExpression() as $id where { $id <: r"^fetch$" },
   JsStaticMemberExpression(object=r"^(?:globalThis|window|self|Bun)$", member=r"^fetch$"),
   JsComputedMemberExpression(object=r"^(?:globalThis|window|self|Bun)$", member=r"^[\x22'\x60]fetch[\x22'\x60]$"),

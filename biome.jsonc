@@ -39,6 +39,7 @@
         "!packages/adapters/src/push/{fcm,webpush}.ts",
         "!packages/adapters/src/registry/ares-v3.ts",
         "!packages/adapters/src/webhook/http.ts",
+        "!packages/adapters/src/carddav/egress.ts",
         // The separate daily text file is outside ČNB's Swagger API.
         "!packages/adapters/src/fx/CnbDailyTxt.ts",
         "!apps/server/src/http/{analyticsProxy,feedback/issue,feedback/routes,mobile/storage}.ts",
