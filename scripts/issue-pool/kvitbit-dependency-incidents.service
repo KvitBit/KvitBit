@@ -1,0 +1,9 @@
+[Unit]
+Description=Dispatch the KvitBit incident workflow if GitHub scheduling lags
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CLOUDSDK_ACTIVE_CONFIG_NAME=kvitbit
+ExecStart=/bin/bash %h/.local/lib/kvitbit/dependency-incidents.sh
