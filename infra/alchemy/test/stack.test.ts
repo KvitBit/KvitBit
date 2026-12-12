@@ -3679,7 +3679,37 @@ describe("Cloud Monitoring", () => {
       KvitbitServer: { serviceId: "kvitbit-prod-server" },
       MonitoringEmail: { name: channel },
       MonitoringReadinessCheck: { resourceId: "kvitbit-ready-123" },
+      DependencyFailures: { metricId: "kvitbit-prod-dependency-failures" },
     };
+    expect(
+      await resolveOutputs(configured.resources["DependencyFailures"]?.Props, upstream),
+    ).toMatchObject({
+      metricId: "kvitbit-prod-dependency-failures",
+      filter:
+        'resource.type="cloud_run_revision" AND resource.labels.service_name="kvitbit-prod-server" AND severity=ERROR AND jsonPayload.annotations.event="dependency_unavailable" AND jsonPayload.annotations.dependency:*',
+      labelExtractors: { dependency: "EXTRACT(jsonPayload.annotations.dependency)" },
+    });
+    expect(
+      await resolveOutputs(configured.resources["MonitoringDependencyFailures"]?.Props, upstream),
+    ).toMatchObject({
+      notificationChannels: [channel],
+      condition: {
+        conditionThreshold: {
+          filter:
+            'metric.type="logging.googleapis.com/user/kvitbit-prod-dependency-failures" AND resource.type="cloud_run_revision"',
+          aggregations: [
+            {
+              alignmentPeriod: "1200s",
+              perSeriesAligner: "ALIGN_SUM",
+              crossSeriesReducer: "REDUCE_SUM",
+              groupByFields: ["metric.label.dependency"],
+            },
+          ],
+          comparison: "COMPARISON_GT",
+          thresholdValue: 2,
+        },
+      },
+    });
     const denominatorFilter =
       'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.label.service_name="kvitbit-prod-server"';
     const aggregations = [

@@ -31,7 +31,8 @@ import { RequestIdsLive, withRequestLogging } from "../../src/http/edge/requestI
 import { makeServerLogger, selectLogFormat } from "../../src/logging/logger";
 import { parseCloudTrace, RequestLogContext } from "../../src/logging/trace";
 import { makeEmailSenderLayer, parseSmtpUrl } from "../../src/wiring/email";
-import { makeHarness, ORIGIN } from "../http/harness";
+import { as, makeHarness, ORIGIN } from "../http/harness";
+import { makeMcpHarness } from "../mcp/harness";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -651,4 +652,42 @@ describe("server logging", () => {
     expect(await new Response(child.stderr).text()).toBe("program completed\n");
     expect(await child.exited).toBe(0);
   }, 30000);
+});
+
+test("an unavailable FX provider logs once per HTTP and MCP call without changing the responses", async () => {
+  const { lines, layer } = capture();
+  const api = makeHarness({ logger: layer, fixings: [] });
+  const mcp = makeMcpHarness({ logger: layer, fixings: [] });
+  const error = { _tag: "Unavailable", dependency: "exchange_rates" };
+  try {
+    const owner = api.addUser("Owner");
+    const { workspaceId } = await api.createWorkspace(owner);
+    const response = await api.fetch(
+      `/api/v1/workspaces/${workspaceId}/fx-rates/EUR?on=2026-11-20`,
+      { headers: as.mobile(owner) },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject(error);
+    const user = mcp.addUser("Owner");
+    const workspace = await mcp.createWorkspace(user);
+    const grant = mcp.addReadWriteGrant(user, workspace.workspaceId, "en");
+    const call = await mcp.callTool(grant.token, "get_fx_rate", {
+      currency: "EUR",
+      on: "2026-11-20",
+    });
+    expect(call.result).toMatchObject({ isError: true, structuredContent: { error } });
+    await mcp.callTool(grant.token, "get_fx_rate", { currency: "bad" });
+    const failures = Arr.filter(entries(lines), (entry) => entry["severity"] === "ERROR");
+    expect(failures).toHaveLength(2);
+    for (const failure of failures) {
+      expect(failure).toMatchObject({
+        message: "Dependency unavailable",
+        annotations: { event: "dependency_unavailable", dependency: "exchange_rates" },
+      });
+      expect(failure["cause"]).toBeUndefined();
+    }
+  } finally {
+    await api.dispose();
+    await mcp.dispose();
+  }
 });
