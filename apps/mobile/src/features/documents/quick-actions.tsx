@@ -22,7 +22,7 @@ import { useMemo, useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useApi, useManualStoreRemote, useRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Banner,
@@ -104,6 +104,12 @@ const quickActionLabel = (local: I18n["local"], number: string | null) =>
 const canShare = (doc: DocumentView, workspace: WorkspaceSummary) =>
   doc.share !== null || canWriteWorkspace(workspace);
 
+const currentDocument =
+  (workspaceId: WorkspaceSummary["id"], id: DocumentId) => (store: LocalStoreShape) =>
+    store
+      .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+      .pipe(Effect.map((got) => got.value));
+
 function QuickActionsSheet({
   documentId,
   workspace,
@@ -122,18 +128,12 @@ function QuickActionsSheet({
   readonly onClose: () => void;
 }) {
   const { t, local, text } = useI18n();
-  const { run } = useApi();
+  const { run, store } = useApi();
   const overlay = useOverlay();
   const [mode, setMode] = useState<"menu" | "payment" | "copy">("menu");
   const [error, setError] = useState<string | null>(null);
-  const docRemote = useStoreRemote(
-    useMemo(
-      () => (store: LocalStoreShape) =>
-        store
-          .get({ collection: "documents", workspaceId: workspace.id, id: documentId })
-          .pipe(Effect.map((got) => got.value)),
-      [workspace.id, documentId],
-    ),
+  const docRemote = useManualStoreRemote(
+    useMemo(() => currentDocument(workspace.id, documentId), [workspace.id, documentId]),
   );
   const doc = docRemote.state._tag === "Ready" ? docRemote.state.value : null;
   return (
@@ -166,6 +166,8 @@ function QuickActionsSheet({
                       doc: loaded,
                       workspaceId: workspace.id,
                       run,
+                      store,
+                      onRefresh: docRemote.set,
                       local,
                       text,
                       overlay,
@@ -248,6 +250,8 @@ const copyShareLabel = (doc: DocumentView, t: I18n["t"], local: I18n["local"]) =
     : t("documents.share.copy");
 
 interface CopyShareLinkParams {
+  readonly store: ReturnType<typeof useApi>["store"];
+  readonly onRefresh: (doc: DocumentView) => void;
   readonly doc: DocumentView;
   readonly workspaceId: WorkspaceSummary["id"];
   readonly run: ReturnType<typeof useApi>["run"];
@@ -260,7 +264,20 @@ interface CopyShareLinkParams {
 }
 
 const copyShareLink = Effect.fn("copyShareLink")(function* (params: CopyShareLinkParams) {
-  const url = yield* shareUrl(params);
+  const current = yield* fromMobilePromise(() =>
+    params.store(currentDocument(params.workspaceId, params.doc.id)),
+  );
+  if (current._tag === "Err") {
+    params.onFailure(params.text(describeError(current.error).text));
+    return;
+  }
+  params.onRefresh(current.value);
+  // A copy tap never authorizes creating a replacement for a revoked link.
+  if (current.value.share === null && params.doc.share !== null) {
+    params.onFailure(params.t("documents.share.none"));
+    return;
+  }
+  const url = yield* shareUrl({ ...params, doc: current.value });
   if (url === null) return;
   const { copyText } = yield* fromMobilePromise(() => import("./clipboard"));
   const copied = yield* fromMobilePromise(() => copyText(url));

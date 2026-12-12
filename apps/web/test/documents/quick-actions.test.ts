@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { DocumentView } from "@kvitbit/domain";
+import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import {
   emptyQuickActionModel,
@@ -21,6 +22,23 @@ const select = (kind: "payment" | "share") =>
   Msg.Selected({ kind, id: DOC_ID, number: "2026-001" });
 
 describe("Invoice row actions", () => {
+  test("copy cannot fall back to a cached link when the server is unreachable", async () => {
+    const selected = updateQuickAction(emptyQuickActionModel, select("share"), ctx);
+    const policies: Array<string | undefined> = [];
+    const failed = await runCommand({
+      commands: selected.commands,
+      store: {
+        get: (request) => {
+          policies.push(request.policy);
+          return Effect.fail({ _tag: "Offline" });
+        },
+      },
+    });
+    expect(policies).toEqual(["serverOnly"]);
+    expect(failed._tag).toBe("Failed");
+    expect(updateQuickAction(selected.model, failed, ctx).commands).toBeUndefined();
+  });
+
   test("accountants can copy active links but cannot create links or record payments", async () => {
     const readOnly = ctxFor({ route, session: sessionWithRole("accountant") });
     expect(

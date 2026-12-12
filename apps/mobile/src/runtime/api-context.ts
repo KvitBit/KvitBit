@@ -146,6 +146,11 @@ export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle
   return useStoreRemoteInternal(call);
 }
 
+// Server-only reads can publish cache changes themselves. Only reload on explicit request.
+export function useManualStoreRemote<A, E>(call: StoreCall<A, E>): RemoteHandle<A> {
+  return useStoreRemoteInternal(call, undefined, "manual");
+}
+
 export interface StoreChangeFilter {
   readonly workspaceId: string | undefined;
   readonly collections: ReadonlyArray<CachedCollection> | undefined;
@@ -187,13 +192,14 @@ export function useScopedStoreRemote<A, E>(
 function useStoreRemoteInternal<A, E>(
   call: StoreCall<A, E> | null,
   filter?: Pick<ScopedStoreRemoteRequest<A, E>, "workspaceId" | "collections">,
+  refresh: "onChange" | "manual" = "onChange",
 ): RemoteHandle<A> {
   const { store } = useApi();
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
   const [signal, reload] = useReloadSignal();
-  useStoreChanges({ enabled: call !== null, filter, onChange: reload });
+  useStoreChanges({ enabled: call !== null && refresh === "onChange", filter, onChange: reload });
   useEffect(() => {
     if (call === null || signal.aborted) return;
     let live = true;

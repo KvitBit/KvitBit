@@ -885,6 +885,27 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(pushed).toEqual([]);
   });
 
+  test("copy checks for a replacement link while the sheet is open", async () => {
+    await openInvoiceActions("accountant");
+    const url = "https://kvitbit.com/i/replacement";
+    wireDoc = { ...wireDoc, share: { url, views: 0, lastViewedAt: null } };
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied replacement");
+    expect(copiedStrings).toEqual([url]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("a revoked link is neither copied nor recreated by a copy tap", async () => {
+    await openInvoiceActions();
+    wireDoc = { ...wireDoc, share: null };
+    await click("quick-action-copy-share-link");
+    await waitFor(() =>
+      Str.includes("No active share link yet.")(root.container().textContent ?? ""),
+    );
+    expect(copiedStrings).toEqual([]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
   test("accountants cannot create a missing share link", async () => {
     await openInvoiceActions("accountant", { share: null });
     expect(root.container().textContent).toContain("No active share link yet.");

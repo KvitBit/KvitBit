@@ -91,6 +91,7 @@ const loadQuickAction = (workspaceId: WorkspaceId, selection: QuickActionSelecti
         collection: "documents",
         workspaceId,
         id: selection.id,
+        policy: "serverOnly",
       });
       if (selection.kind === "share") {
         return {
