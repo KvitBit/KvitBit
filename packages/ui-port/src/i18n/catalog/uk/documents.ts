@@ -224,6 +224,7 @@ export const documents = {
   "documents.cancel.confirm": "Скасувати документ",
   "documents.cancel.done": "Документ скасовано",
 
+  "documents.share.none": "Посилання для доступу ще не створено.",
   "documents.share.title": "Посилання для доступу",
   "documents.share.body":
     "Будь-хто з посиланням може переглянути й оплатити цей документ. Обліковий запис не потрібен.",

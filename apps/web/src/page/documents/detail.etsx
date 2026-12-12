@@ -174,7 +174,6 @@ const CopyTable: Copy<
   | "shareCreate"
   | "shareCopy"
   | "shareRevoke"
-  | "shareNone"
   | "shareDraftBlocked"
   | "shareStats"
   | "shareEventsTitle"
@@ -296,7 +295,6 @@ const CopyTable: Copy<
     shareCreate: "Vytvořit sdílený odkaz",
     shareCopy: "Kopírovat odkaz",
     shareRevoke: "Zneplatnit odkaz",
-    shareNone: "Sdílený odkaz zatím nebyl vytvořen.",
     shareDraftBlocked: "Sdílený odkaz lze vytvořit až po vystavení dokladu.",
     shareStats: "Zobrazení: {views}",
     shareEventsTitle: "Poslední přístupy",
@@ -418,7 +416,6 @@ const CopyTable: Copy<
     shareCreate: "Create share link",
     shareCopy: "Copy link",
     shareRevoke: "Revoke link",
-    shareNone: "No active share link yet.",
     shareDraftBlocked: "Share links are available once the document is issued.",
     shareStats: "Views: {views}",
     shareEventsTitle: "Recent activity",
@@ -540,7 +537,6 @@ const CopyTable: Copy<
     shareCreate: "Utwórz link do udostępnienia",
     shareCopy: "Kopiuj link",
     shareRevoke: "Unieważnij link",
-    shareNone: "Link do udostępnienia nie został jeszcze utworzony.",
     shareDraftBlocked: "Link do udostępnienia możesz utworzyć dopiero po wystawieniu dokumentu.",
     shareStats: "Wyświetlenia: {views}",
     shareEventsTitle: "Ostatnia aktywność",
@@ -663,7 +659,6 @@ const CopyTable: Copy<
     shareCreate: "Vytvoriť zdieľaný odkaz",
     shareCopy: "Kopírovať odkaz",
     shareRevoke: "Zrušiť odkaz",
-    shareNone: "Zdieľaný odkaz zatiaľ nebol vytvorený.",
     shareDraftBlocked: "Zdieľaný odkaz môžete vytvoriť až po vystavení dokladu.",
     shareStats: "Zobrazenia: {views}",
     shareEventsTitle: "Posledné prístupy",
@@ -786,7 +781,6 @@ const CopyTable: Copy<
     shareCreate: "Створити посилання для доступу",
     shareCopy: "Копіювати посилання",
     shareRevoke: "Відкликати посилання",
-    shareNone: "Посилання для доступу ще не створено.",
     shareDraftBlocked: "Посилання для доступу можна створити лише після виставлення документа.",
     shareStats: "Перегляди: {views}",
     shareEventsTitle: "Остання активність",
@@ -911,7 +905,6 @@ const CopyTable: Copy<
     shareCreate: "Tạo liên kết chia sẻ",
     shareCopy: "Sao chép liên kết",
     shareRevoke: "Thu hồi liên kết",
-    shareNone: "Chưa có liên kết chia sẻ nào.",
     shareDraftBlocked: "Bạn chỉ có thể tạo liên kết chia sẻ sau khi chứng từ được phát hành.",
     shareStats: "Lượt xem: {views}",
     shareEventsTitle: "Hoạt động gần đây",
@@ -3157,7 +3150,7 @@ const renderShareTab = (
       <Banner text={txt(locale, "shareDraftBlocked")} tone="info" />
     ) : doc.share === null ? (
       <EmptyState
-        title={txt(locale, "shareNone")}
+        title={translator(locale).t("documents.share.none")}
         action={
           canWriteShare ? (
             <Button

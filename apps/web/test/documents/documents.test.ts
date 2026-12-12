@@ -421,6 +421,7 @@ describe("Documents list page (Screen 09)", () => {
     ).toEqual(Option.some(2));
     expect(html).toContain("Waiting to sync");
     expect(html).toContain("Needs attention");
+    expect(html).toContain(`data-testid="document-row-actions-${row.id}"`);
     expect(Remote.dataOf(loaded.model.list)?.items).toEqual(items);
   });
 

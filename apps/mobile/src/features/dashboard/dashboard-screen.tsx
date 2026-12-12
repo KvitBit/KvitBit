@@ -5,7 +5,7 @@ import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useFocusEffect } from "expo-router";
-import { FilePlus2, MailPlus, UserPlus } from "lucide-react-native";
+import { FilePlus2, MailPlus, UserPlus, Users } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -16,6 +16,7 @@ import {
   type Choice,
   DashboardOverviewSkeleton,
   FilterChipRow,
+  IconButton,
   ListRow,
   Screen,
   Section,
@@ -62,6 +63,12 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
   const { t } = useI18n();
   const { workspace, isWide, onNavigate } = props;
   const ws = workspace.slug;
+  const refreshAfterDocumentAction = useCallback(() => {
+    props.onRetryDashboard();
+    props.onRetryOverdue();
+    props.onRetryRecent();
+    props.onRetryActivity();
+  }, [props.onRetryDashboard, props.onRetryOverdue, props.onRetryRecent, props.onRetryActivity]);
   const openReport = (report: ReportKind) =>
     onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
   const periodChoices: ReadonlyArray<Choice<DashboardPeriodPreset>> = useMemo(
@@ -76,18 +83,23 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
   const overdue = (
     <OverdueDocuments
       ws={ws}
+      workspace={workspace}
+      canWrite={canWriteWorkspace(workspace)}
       onNavigate={onNavigate}
       state={props.overdueDocs}
       onRetry={props.onRetryOverdue}
       openReceivables={() => openReport("receivables")}
+      onActionComplete={refreshAfterDocumentAction}
     />
   );
   const recentDocs = (
     <RecentDocuments
       ws={ws}
+      workspace={workspace}
       onNavigate={onNavigate}
       state={props.recentDocs}
       onRetry={props.onRetryRecent}
+      onActionComplete={refreshAfterDocumentAction}
     />
   );
   const recentActivity = (
@@ -264,14 +276,26 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
   );
 
   const { t } = useI18n();
-  const { isExpanded } = useWindowSizeClass();
+  const { isExpanded, isWide } = useWindowSizeClass();
 
   return (
     <Screen
       title={dashboardScreenTitle(isExpanded, workspace.name, t("dashboard.title"))}
       onRefresh={onRefresh}
       refreshing={refreshing}
-      actions={<NotificationBell />}
+      actions={
+        <>
+          {!isWide && (
+            <IconButton
+              icon={Users}
+              label={t("shell.nav.contacts")}
+              className="mr-2"
+              onPress={() => navigate({ _tag: "Contacts", ws: workspace.slug, query: {} })}
+            />
+          )}
+          <NotificationBell />
+        </>
+      }
     >
       <DashboardContent
         workspace={workspace}

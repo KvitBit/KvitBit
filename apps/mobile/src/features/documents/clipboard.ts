@@ -7,7 +7,6 @@ import { runFeatureEffect } from "../ui-effect";
 export const copyText = Effect.fn("copyText")(
   (value: string) =>
     fromMobilePromise(() => Clipboard.setStringAsync(value)).pipe(
-      Effect.as(true),
       Effect.catch(() => {
         const clipboard = globalThis.navigator?.clipboard;
         return clipboard?.writeText === undefined

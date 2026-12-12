@@ -49,6 +49,7 @@ const pushed: string[] = [];
 const replaced: string[] = [];
 let mockParams: Record<string, string> = {};
 const copiedStrings: string[] = [];
+let clipboardAvailable = true;
 const overlay = recordedOverlay();
 
 mock.module("expo-router", () => ({
@@ -66,7 +67,8 @@ mock.module("expo-router", () => ({
 mock.module("expo-clipboard", () => ({
   setStringAsync: (value: string) =>
     Effect.sync(() => {
-      copiedStrings.push(value);
+      if (clipboardAvailable) copiedStrings.push(value);
+      return clipboardAvailable;
     }).pipe(Effect.runPromise),
 }));
 
@@ -74,6 +76,7 @@ const realUi = { ...(await import("../../ui")) };
 const transferFake = fakeTransfer();
 registerFakeTransfer(transferFake);
 
+const { DocumentQuickActions } = await import("./quick-actions");
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
 const { CreditNoteModal, SendEmailModal } = await import("./modals");
@@ -267,6 +270,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
             ? "credit_note"
             : "invoice";
           return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
+        }
+        if (Str.endsWith("/reports/receivables")(url.pathname)) {
+          const outstanding = { amount: "100", currency: "EUR" };
+          return Response.json({
+            report: "receivables",
+            period: { from: "2026-11-01", to: "2026-11-30" },
+            buckets: [
+              { bucket: "not_due", documents: [{ id: DOC_ID, currency: "EUR", outstanding }] },
+            ],
+          });
         }
         if (req.method === "GET" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
           return Response.json(wireDoc);
@@ -520,6 +533,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     pushed.length = 0;
     replaced.length = 0;
     copiedStrings.length = 0;
+    clipboardAvailable = true;
     overlay.toasts.length = 0;
     overlay.answer = true;
     transferFake.downloads.length = 0;
@@ -795,6 +809,125 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       "final invoice issued and navigated",
     );
     expect(Arr.some(pushed, (href) => Str.includes(FINAL_ID)(href))).toBe(true);
+  });
+
+  const openInvoiceActions = async (
+    role: WorkspaceSummary["role"] = "member",
+    overrides: WireDocOverrides = {},
+  ) => {
+    wireDoc = makeWireDoc({
+      kind: "invoice",
+      number: "2026-001",
+      settlement: "partially_paid",
+      ...overrides,
+    });
+    const refresh = mock(() => undefined);
+    await show(
+      <DocumentQuickActions
+        documentId={DOC_ID}
+        workspace={{ ...WORKSPACE, role }}
+        invoiceNumber={wireDoc.number}
+        canRecordPayment={role !== "accountant"}
+        canCopyShareLink
+        onActionComplete={refresh}
+        testID="open-actions"
+      />,
+    );
+    await waitFor(() => root.container().querySelector('[data-testid="open-actions"]') !== null);
+    await click("open-actions");
+    await waitFor(
+      () =>
+        root.container().querySelector('[data-testid="quick-action-copy-share-link"]') !== null ||
+        Str.includes("No active share link yet.")(root.container().textContent ?? ""),
+    );
+    return refresh;
+  };
+
+  test("invoice shortcut copies the active link without issuing another one or navigating", async () => {
+    await openInvoiceActions("accountant");
+    expect(
+      root.container().querySelector('[data-testid="quick-action-record-payment"]'),
+    ).toBeNull();
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied");
+    expect(copiedStrings).toEqual(["https://kvitbit.com/i/tok123"]);
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+    expect(pushed).toEqual([]);
+  });
+
+  test("accountants cannot create a missing share link", async () => {
+    await openInvoiceActions("accountant", { share: null });
+    expect(root.container().textContent).toContain("No active share link yet.");
+    expect(
+      root.container().querySelector('[data-testid="quick-action-copy-share-link"]'),
+    ).toBeNull();
+    expect(Arr.some(calls, (call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("clipboard refusal leaves the sheet open and permits retry", async () => {
+    clipboardAvailable = false;
+    await openInvoiceActions();
+    await click("quick-action-copy-share-link");
+    await waitFor(
+      () => Str.includes("Could not copy link.")(root.container().textContent ?? ""),
+      "copy failure",
+    );
+    expect(overlay.toasts).not.toContain("Link copied");
+    clipboardAvailable = true;
+    await click("quick-action-copy-share-link");
+    await waitFor(() => copiedStrings.length === 1, "copied on retry");
+  });
+
+  test("a lost partial payment response preserves edits and the request key", async () => {
+    dropNext = `/api/v1/workspaces/${WS_ID}/payments`;
+    const refresh = await openInvoiceActions();
+    await click("quick-action-record-payment");
+    const amount = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+        ?.value;
+    await waitFor(() => amount() === "100", "outstanding balance");
+    await change("payment-amount-input", "25");
+    await click("payment-modal-submit");
+    await waitFor(
+      () => Arr.some(overlay.toasts, (message) => Str.includes("Please try again")(message)),
+      "lost response",
+    );
+    expect(amount()).toBe("25");
+    await click("payment-modal-submit");
+    await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const writes = Arr.filter(
+      calls,
+      (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
+    );
+    expect(writes).toHaveLength(2);
+    expect(writes[0]?.key).toMatch(uuidV7Pattern);
+    expect(writes[1]?.key).toBe(writes[0]?.key);
+    expect(writes[0]?.body).toMatchObject({ amount: { amount: "25", currency: "EUR" } });
+    expect(writes[1]?.body).toEqual(writes[0]?.body);
+  });
+
+  test("invoice shortcut records the outstanding amount once and refreshes the list", async () => {
+    const refresh = await openInvoiceActions();
+    await click("quick-action-record-payment");
+    await waitFor(
+      () =>
+        root.container().querySelector<HTMLInputElement>('[data-testid="payment-amount-input"]')
+          ?.value === "100",
+      "payment form with current balance",
+    );
+    await click("payment-modal-submit");
+    await waitFor(() => refresh.mock.calls.length > 0, "list refreshed");
+    const writes = Arr.filter(
+      calls,
+      (call) => call.method === "POST" && Str.endsWith("/payments")(call.path),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.key).toMatch(uuidV7Pattern);
+    expect(writes[0]?.body).toMatchObject({
+      target: { document: DOC_ID },
+      amount: { amount: "100", currency: "EUR" },
+    });
+    expect(pushed).toEqual([]);
   });
 
   test("detail share tab copies and revokes public share link", async () => {

@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import type { DocumentView } from "@kvitbit/domain";
+import * as Str from "effect/String";
+import {
+  emptyQuickActionModel,
+  QuickActionMessage as Msg,
+  updateQuickAction,
+} from "../../src/page/documents/quick-actions.etsx";
+import { ctxFor, WS } from "../support";
+import { DOC_ID, jsonDocument, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
+
+const route = { _tag: "Dashboard", ws: WS } as const;
+const ctx = ctxFor({ route, locale: "en" });
+const invoice: DocumentView = {
+  ...sampleProforma,
+  kind: "invoice",
+  number: "2026-001",
+  settlement: "partially_paid",
+};
+const select = (kind: "payment" | "share") =>
+  Msg.Selected({ kind, id: DOC_ID, number: "2026-001" });
+
+describe("Invoice row actions", () => {
+  test("accountants can copy active links but cannot create links or record payments", async () => {
+    const readOnly = ctxFor({ route, session: sessionWithRole("accountant") });
+    expect(
+      updateQuickAction(emptyQuickActionModel, select("payment"), readOnly).commands,
+    ).toBeUndefined();
+    const selected = updateQuickAction(emptyQuickActionModel, select("share"), readOnly);
+    const load = (share: DocumentView["share"]) =>
+      runCommand({ commands: selected.commands, fetch: () => jsonDocument({ ...invoice, share }) });
+    const missing = updateQuickAction(selected.model, await load(null), readOnly);
+    expect(missing.model.action).toBeNull();
+    expect(missing.commands).toBeUndefined();
+    const active = await load({ url: "https://example.test/i/link", views: 0, lastViewedAt: null });
+    const copying = updateQuickAction(selected.model, active, readOnly);
+    expect(copying.commands).toHaveLength(1);
+    expect(copying.model.action).toBeNull();
+  });
+
+  test("a missing share requires confirmation, an active one goes directly to copy", async () => {
+    const selected = updateQuickAction(emptyQuickActionModel, select("share"), ctx);
+    const load = (share: DocumentView["share"]) =>
+      runCommand({ commands: selected.commands, fetch: () => jsonDocument({ ...invoice, share }) });
+    const missing = updateQuickAction(selected.model, await load(null), ctx);
+    expect(missing.commands).toBeUndefined();
+    expect(missing.model.action?.kind).toBe("share");
+    expect(updateQuickAction(missing.model, Msg.Closed(), ctx).model).toEqual(
+      emptyQuickActionModel,
+    );
+    const confirmed = updateQuickAction(missing.model, Msg.Confirmed(), ctx);
+    const url = "https://example.test/i/new";
+    const created = await runCommand({
+      commands: confirmed.commands,
+      fetch: () => Response.json({ url }),
+    });
+    expect(created).toEqual(Msg.CreatedShare({ url }));
+    const pending = updateQuickAction(confirmed.model, created, ctx);
+    expect(pending.commands).toHaveLength(1);
+    expect(updateQuickAction(pending.model, Msg.CopiedShare({ ok: true }), ctx).model).toEqual(
+      emptyQuickActionModel,
+    );
+    const active = await load({ url: "https://example.test/i/link", views: 0, lastViewedAt: null });
+    const copying = updateQuickAction(selected.model, active, ctx);
+    expect(copying.model.action).toBeNull();
+    expect(copying.commands).toHaveLength(1);
+    expect(updateQuickAction(emptyQuickActionModel, active, ctx).commands).toBeUndefined();
+  });
+
+  test("payment requires confirmation, uses the current balance and reuses the key on retry", async () => {
+    const selected = updateQuickAction(emptyQuickActionModel, select("payment"), ctx);
+    const outstanding = { amount: "123.45", currency: "CZK" };
+    const loaded = await runCommand({
+      commands: selected.commands,
+      fetch: (request) =>
+        Str.endsWith("/receivables")(new URL(request.url).pathname)
+          ? Response.json({
+              report: "receivables",
+              buckets: [{ bucket: "not_due", documents: [{ id: DOC_ID, outstanding }] }],
+            })
+          : jsonDocument(invoice),
+    });
+    const ready = updateQuickAction(selected.model, loaded, ctx);
+    expect(ready.commands).toBeUndefined();
+    expect(ready.model.action?.kind).toBe("payment");
+    if (ctx.workspace === null) throw new Error("Missing test workspace");
+    const closed = { ...ctx, workspace: { ...ctx.workspace, closed: true } };
+    expect(updateQuickAction(ready.model, Msg.Confirmed(), closed).commands).toBeUndefined();
+    const writing = updateQuickAction(ready.model, Msg.Confirmed(), ctx);
+    expect(updateQuickAction(writing.model, Msg.Confirmed(), ctx).commands).toBeUndefined();
+    const keys: Array<string | null> = [];
+    const bodies: unknown[] = [];
+    const failWrite = async (request: Request) => {
+      keys.push(request.headers.get("idempotency-key"));
+      bodies.push(await request.json());
+      return new Response(null, { status: 503 });
+    };
+    const failed = await runCommand({ commands: writing.commands, fetch: failWrite });
+    const retry = updateQuickAction(writing.model, failed, ctx);
+    const second = updateQuickAction(retry.model, Msg.Confirmed(), ctx);
+    await runCommand({ commands: second.commands, fetch: failWrite });
+    expect(bodies[0]).toMatchObject({ target: { document: DOC_ID }, amount: outstanding });
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    const success = updateQuickAction(second.model, Msg.PaymentSaved(), ctx);
+    expect(success.paymentSaved).toBe(true);
+    expect(success.model).toEqual(emptyQuickActionModel);
+  });
+});
