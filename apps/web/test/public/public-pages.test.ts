@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ConfigView, DEVELOPER_DOCS, ReleaseInfo } from "@kvitbit/api-contract";
 import { I18n } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -51,6 +52,8 @@ const sampleRelease: ReleaseInfo = Effect.runSync(
   }),
 );
 
+const mainRegion = /<main\b[^>]*>.*?<\/main>/s;
+
 describe("Landing page (Screen 01)", () => {
   test("init loads config with seq=1 and ignores stale seq replies", () => {
     const ctx = ctxFor({ route: { _tag: "Landing" }, locale: "en", session: anonymous });
@@ -100,6 +103,32 @@ describe("Landing page (Screen 01)", () => {
       expect(html).toMatch(new RegExp(`data-slot="landing-tagline"[^>]*>${tagline}</span>`));
       expect(html).toMatch(new RegExp(`data-slot="landing-title"[^>]*>${heading}</h1>`));
       expect(Str.split(html, heading)).toHaveLength(2);
+    }
+  });
+
+  test("the main invoice guide stays readable without JavaScript in every locale", async () => {
+    for (const locale of I18n.LOCALES) {
+      const { html } = await renderPath("/", { locale, session: anonymous });
+      // Track the SSR main region independently of the external scanner's page extraction.
+      const main = mainRegion.exec(html)?.[0] ?? "";
+      const text = mainText(main);
+      expect(text.length).toBeGreaterThanOrEqual(1800);
+      expect(text.length / main.length).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+
+  test("public pages and every developer guide have direct anchors and server-rendered text", async () => {
+    const { html } = await renderPath("/", { session: anonymous });
+    const paths = [
+      "/about",
+      "/contact",
+      "/android",
+      ...Arr.map(DEVELOPER_DOCS, (page) => page.path),
+    ];
+    for (const path of paths) {
+      expect(html).toMatch(new RegExp(`<a\\b[^>]*href="${path}"`));
+      const page = await renderPath(path, { session: anonymous });
+      expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
     }
   });
 
