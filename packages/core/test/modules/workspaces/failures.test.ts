@@ -1,6 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { Forbidden, NotFound, Unavailable } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  Forbidden,
+  Invalid,
+  IssuingEntityPatch,
+  NotFound,
+  RequestKey,
+  Unavailable,
+  WorkspaceSlug,
+} from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { makeWorkspaces, UserDirectory, WorkspacesRepo } from "../../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
@@ -11,6 +22,7 @@ import {
   as,
   failure,
   historyOf,
+  ICO,
   lastToken,
   MEMBER,
   OUTSIDER,
@@ -19,6 +31,7 @@ import {
   scoped,
   seed,
   W,
+  workspaceView,
 } from "./harness";
 
 const down = () => Effect.fail(StoreUnavailable.make({}));
@@ -268,6 +281,120 @@ describe("workspace invitation failures", () => {
         const error = yield* racing.acceptInvitation(outsider, first).pipe(as(outsider), failure);
         expect(error).toEqual(NotFound.make({ entity: "Invitation", id: "token" }));
         yield* ws.acceptInvitation(outsider, second).pipe(as(outsider));
+      }),
+    ));
+});
+
+describe("workspace settings failures", () => {
+  test("a registry-backed creation stops on a request key mismatch or a transient claim outage", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const opts = { requestKey: RequestKey.make("registry-create") };
+        yield* ws.create(account, { name: "Acme" }, opts).pipe(as(account));
+        const store = yield* CoreStore;
+        const claims = yield* Ref.make<ReadonlyArray<RequestKey>>([]);
+        const fresh = RequestKey.make("new-key");
+        const guarded = yield* makeWorkspaces.pipe(
+          Effect.provideService(CoreStore, {
+            ...store,
+            requestLog: {
+              ...store.requestLog,
+              claim: (scope, key, now) =>
+                Effect.gen(function* () {
+                  const previous = yield* Ref.getAndUpdate(claims, (keys) => [...keys, key]);
+                  if (key === fresh && !previous.includes(key)) return yield* down();
+                  return yield* store.requestLog.claim(scope, key, now);
+                }),
+            },
+          }),
+        );
+        const mismatch = yield* guarded
+          .create(account, { ico: ICO }, opts)
+          .pipe(as(account), failure);
+        expect(mismatch).toEqual(Conflict.make({ reason: "idempotency_mismatch" }));
+        const outage = yield* guarded
+          .create(account, { ico: ICO }, { requestKey: fresh })
+          .pipe(as(account), failure);
+        expect(outage).toEqual(database);
+        const attempts = yield* Ref.get(claims);
+        expect(attempts).toEqual([opts.requestKey, fresh]);
+        const mine = yield* ws.listMine(account).pipe(as(account));
+        expect(mine).toMatchObject([{ name: "Acme" }]);
+      }),
+    ));
+
+  test("issuing entity updates propagate lock and write outages", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const patch = IssuingEntityPatch.make({ name: "New issuer" });
+        for (const overrides of [{ lockWorkspace: down }, { updateWorkspace: down }]) {
+          const broken = yield* withRepo(overrides);
+          const error = yield* broken.updateIssuingEntity(owner, patch, 1).pipe(as(owner), failure);
+          expect(error).toEqual(database);
+        }
+      }),
+    ));
+
+  test("slug lookup, write and audit outages leave settings and aliases unchanged", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const ws = yield* W;
+        const repo = yield* WorkspacesRepo;
+        const before = yield* ws.current(owner).pipe(as(owner), Effect.flatMap(workspaceView));
+        const patch = { slug: WorkspaceSlug.make("new-slug") };
+        const lookup = yield* withRepo({ findWorkspaceBySlug: down });
+        const write = yield* withRepo({ updateWorkspace: down });
+        const audit = yield* withAuditOutage;
+        for (const broken of [lookup, write, audit]) {
+          const error = yield* broken
+            .updateSettings(owner, patch, before.revision)
+            .pipe(as(owner), failure);
+          expect(error).toEqual(database);
+          const current = yield* ws.current(owner).pipe(as(owner));
+          const alias = yield* repo.findSlugAlias(before.slug);
+          expect(current).toEqual(before);
+          expect(alias).toEqual(Option.none());
+        }
+        const saved = yield* ws
+          .updateSettings(owner, patch, before.revision)
+          .pipe(as(owner), Effect.flatMap(workspaceView));
+        expect(saved.slug).toBe(patch.slug);
+      }),
+    ));
+
+  test("a revision conflict at write time preserves the latest revision", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const conflict = Conflict.make({ reason: "revision_changed", currentRevision: 2 });
+        const broken = yield* withRepo({ updateWorkspace: () => Effect.fail(conflict) });
+        const error = yield* broken
+          .updateSettings(owner, { name: "Renamed" }, 1)
+          .pipe(as(owner), failure);
+        expect(error).toEqual(conflict);
+      }),
+    ));
+
+  test("a competing workspace taking the slug after lookup returns the slug issue", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const ws = yield* W;
+        const slug = WorkspaceSlug.make("competing");
+        const repo = yield* WorkspacesRepo;
+        const stale = yield* repo.findWorkspaceBySlug(slug);
+        yield* ws.create(account, { name: "Competing", slug }).pipe(as(account));
+        const racing = yield* withRepo({ findWorkspaceBySlug: () => Effect.succeed(stale) });
+        const error = yield* racing.updateSettings(owner, { slug }, 1).pipe(as(owner), failure);
+        expect(error).toEqual(
+          Invalid.make({ issues: [{ path: ["slug"], code: "workspace.slug_taken" }] }),
+        );
+        const current = yield* ws.current(owner).pipe(as(owner), Effect.flatMap(workspaceView));
+        expect(current.revision).toBe(1);
+        expect(current.slug).not.toBe(slug);
       }),
     ));
 });
