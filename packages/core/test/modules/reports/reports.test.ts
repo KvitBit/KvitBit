@@ -31,12 +31,13 @@ import {
   exportBlobKey,
   FakeExportWorkflow,
   FakeReportPdfRenderer,
+  ReportsSource,
   ReportsSourceFake,
   ReportsTestLayer,
 } from "../../../src/modules/reports";
 import { ExportJobs, ExportsRepo } from "../../../src/modules/reports/exports";
 import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modules/reports/views";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";
 import { FixtureRates } from "../../../src/testing";
 import {
@@ -105,6 +106,82 @@ const bodyText = (bytes: Stream.Stream<Uint8Array>) =>
       Uint8Array.from(EffectArray.flatMap(chunks, (c) => [...c])),
     ),
   );
+
+describe("report source", () => {
+  test("filters by inclusive tax point and keeps counts and tax regimes workspace scoped", async () => {
+    const body = Effect.gen(function* () {
+      yield* seedBoth;
+      const fake = yield* ReportsSourceFake;
+      yield* fake.seed({
+        documents: [
+          document(3, { taxPoint: NOV.from }),
+          document(4, { taxPoint: NOV.to }),
+          document(5, { taxPoint: IsoDate.make("2026-10-31") }),
+          document(6, { taxPoint: IsoDate.make("2026-12-01") }),
+          document(7, { kind: "proforma", taxPoint: null }),
+        ],
+        taxRegimes: [
+          { workspaceId: WORKSPACE_B, effectiveFrom: NOV.from, regime: "non_vat_payer" },
+        ],
+      });
+      const source = yield* ReportsSource;
+      const rows = yield* source.documents(WORKSPACE_A, { ...NOV, field: "taxPoint" });
+      const regimes = yield* source.taxRegimes(WORKSPACE_A);
+      const incomplete = yield* source.incompleteExpenses(WORKSPACE_B);
+      return { ids: EffectArray.map(rows, (row) => row.id).sort(), regimes, incomplete };
+    });
+    const exit = await run(member("owner"), body);
+    expect(exit).toEqual(
+      Exit.succeed({
+        ids: [docId(1), docId(3), docId(4)],
+        regimes: [{ effectiveFrom: IsoDate.make("2024-01-01"), regime: "vat_payer" }],
+        incomplete: 0,
+      }),
+    );
+  });
+
+  test("unavailable source reads cannot return empty or default data", async () => {
+    const body = Effect.gen(function* () {
+      const fake = yield* ReportsSourceFake;
+      yield* Ref.set(fake.unavailable, true);
+      const source = yield* ReportsSource;
+      const range = { ...NOV, field: "issuedOn" } as const;
+      const failures = [
+        yield* Effect.flip(
+          source.recentActivity(WORKSPACE_A, new Set(), "2026-12-01T00:00:00Z", 10),
+        ),
+        yield* Effect.flip(source.documents(WORKSPACE_A, range)),
+        yield* Effect.flip(source.openReceivables(WORKSPACE_A)),
+        yield* Effect.flip(source.expenses(WORKSPACE_A, range)),
+        yield* Effect.flip(source.payments(WORKSPACE_A, NOV)),
+        yield* Effect.flip(source.incompleteExpenses(WORKSPACE_A)),
+        yield* Effect.flip(source.taxRegimes(WORKSPACE_A)),
+        yield* Effect.flip(source.taxpayer(WORKSPACE_A)),
+        yield* Effect.flip(source.taxProfile(WORKSPACE_A)),
+      ];
+      for (const error of failures) expect(error).toEqual(StoreUnavailable.make({}));
+    });
+    const exit = await run(member("owner"), body);
+    expect(exit).toEqual(Exit.succeed(undefined));
+  });
+
+  test("dashboard and CSV export expose database outages", async () => {
+    const body = Effect.gen(function* () {
+      const caller = yield* TestCaller;
+      const fake = yield* ReportsSourceFake;
+      yield* Ref.set(fake.unavailable, true);
+      const reports = yield* Reports;
+      const dashboard = yield* Effect.flip(reports.dashboard(caller, NOV));
+      const csv = yield* Effect.flip(
+        reports.export(caller, { report: "revenue", period: NOV }, "csv"),
+      );
+      return { dashboard, csv };
+    });
+    const exit = await run(member("owner"), body);
+    const outage = Unavailable.make({ dependency: "database" });
+    expect(exit).toEqual(Exit.succeed({ dashboard: outage, csv: outage }));
+  });
+});
 
 describe("authorization", () => {
   const runReport = Effect.flatMap(Reports, (r) =>
@@ -355,13 +432,17 @@ describe("run", () => {
       member("owner"),
       Effect.flatMap(Reports, (r) => Effect.flatMap(TestCaller, (caller) => r.run(caller, query))),
     );
-    expect(exit.pipe(withoutStackTrace)).toEqual(
-      Exit.fail(
-        Invalid.make({
-          issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
-        }),
-      ),
+    const download = await run(
+      member("owner"),
+      Effect.flatMap(Reports, (r) => r.export(member("owner"), query, "csv")),
     );
+    const invalid = Exit.fail(
+      Invalid.make({
+        issues: [{ path: [...path], code: "request.malformed", params: { reason } }],
+      }),
+    );
+    expect(download.pipe(withoutStackTrace)).toEqual(invalid);
+    expect(exit.pipe(withoutStackTrace)).toEqual(invalid);
   });
 
   test.each(["revenue", "vat_summary", "receivables", "expenses", "profit", "cashflow"] as const)(
