@@ -31,9 +31,9 @@ export const apiDoc: DocPage = {
   path: REST_API_POLICY_PATH,
   mirror: `${REST_API_POLICY_PATH}.md`,
   navTitle: "REST API",
-  title: "Kvitbit REST API",
+  title: "Kvitbit REST API reference",
   description:
-    "Base URL, request rules, paging, optimistic concurrency, idempotent retries, errors, rate limits, and the versioning and deprecation policy of the REST API.",
+    "Use the Kvitbit REST API to manage invoices and expenses. Find the OpenAPI specification, request rules, pagination, retries, rate limits and versioning policy.",
   blocks: [
     p(
       `The REST API lives under ${c(API_PREFIX)} and exchanges JSON. The [OpenAPI 3.1 document](${API_PREFIX}/openapi.json) describes every operation, and the [interactive reference](${API_PREFIX}/docs) renders it. Kvitbit publishes no SDK: generate a client from the OpenAPI document.`,
