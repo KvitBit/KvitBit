@@ -18,8 +18,7 @@ import { databaseName, type Intent, type StorageScope } from "../schema";
 import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
-import { Revoke } from "./revoke";
-import { Sync } from "./sync";
+import { type Dispatch, Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
 
@@ -44,9 +43,10 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
     if (collection === null || !isGettable(collection) || workspaceId === null) return;
     if (intent.target?._tag !== "Server") return;
     const readAt = yield* cursorBefore(scope, storage);
+    const sent = yield* Sync.dispatch(engine, scope);
     const reply = yield* engine.remote
       .get(workspaceId, collection, intent.target.id)
-      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, scope, error)));
+      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, sent, error)));
     if (reply._tag === "Gone") return;
     const now = yield* engine.clock.now;
     const plan = CachePlanner.planRecord(
@@ -74,6 +74,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
     intent: Intent,
     effect: SettleEffect,
     sentAt: Option.Option<string | null>,
+    dispatch: Dispatch,
   ) {
     switch (effect._tag) {
       case "CacheWrite": {
@@ -94,12 +95,12 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
         yield* storage.commitCache(CachePlanner.planRemove(effect.collection, effect.id));
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       case "WipeCache":
-        return yield* Sync.invalidateWorkspace(engine, scope);
+        return yield* Sync.deny(engine, dispatch, "AccessLost");
       case "FetchCurrent":
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
         // a 401 means the origin's cookie is gone: same as the shell reporting a lost session
-        return yield* Revoke.sessionLost(engine);
+        return yield* Sync.deny(engine, dispatch, "Unauthorized");
     }
   },
   (effect) => Effect.ignore(effect),
@@ -148,6 +149,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   const targetId = intent.target?._tag === "Server" ? intent.target.id : null;
   const sentAt = yield* cursorBefore(scope, storage);
+  const dispatch = yield* Sync.dispatch(engine, scope);
   const sent = yield* boundedSend(engine, intent, targetId);
   const now = yield* engine.clock.now;
   const settled = yield* storage.updateOutbox((rows) => {
@@ -157,7 +159,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   yield* publish(engine, { _tag: "Outbox", scope });
   yield* Effect.forEach(
     settled.effects,
-    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt),
+    (effect) => runEffect(engine, scope, storage, intent, effect, sentAt, dispatch),
     { concurrency: 1, discard: true },
   );
   const drained: Drained = { intentId: intent.id, outcome: settled.outcome, error: sent.error };

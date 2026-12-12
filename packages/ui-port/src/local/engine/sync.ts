@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import type { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
 import { OutboxReducer } from "../outbox";
-import type { ChangesReply, ListReply, ScopeStorage, StorageError } from "../ports";
+import type { ChangesReply, ListReply, ScopeStorage } from "../ports";
 import { CachedCollection, databaseName, type StorageScope } from "../schema";
 import type { ListQuery } from "../specs";
 import { isGettable } from "./codecs";
@@ -85,13 +85,10 @@ const retryPending = Effect.fn("LocalEngine.retryPending")(function* (engine: En
 });
 
 const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
-  function* (engine: Engine, scope: StorageScope) {
+  function* (engine: Engine, scope: StorageScope, epoch: number) {
     if (scope._tag !== "Workspace") return;
     const user = yield* EngineContext.storedUser(engine);
     if (!Option.contains(user, scope.userId)) return;
-    const local = yield* Tracking.epoch(engine);
-    const origin = yield* Revoke.originEpoch(engine);
-    const epoch = Math.max(local, origin);
     // A peer may have repopulated storage since an earlier denial in this tab.
     const previous = (yield* Ref.get(engine.push.revoked)).get(scope.workspaceId);
     if (previous !== undefined && previous >= epoch) return yield* retryCleanup(engine, scope);
@@ -117,15 +114,85 @@ const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
   (effect) => Effect.uninterruptible(effect),
 );
 
-/** A failed access check invalidates the previously confirmed snapshot, even during polling. */
-const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
-  function* (engine: Engine, scope: StorageScope, error: UiError | StorageError) {
-    if (error._tag === "Unauthorized") return yield* Revoke.sessionLost(engine);
-    if (error._tag !== "NotFound" || error.entity !== "Workspace") return;
-    yield* invalidateWorkspace(engine, scope);
+interface Boundary {
+  readonly generation: number;
+  readonly epoch: number;
+}
+
+export interface Dispatch extends Boundary {
+  readonly scope: StorageScope;
+  readonly started: { readonly userId: string; readonly epoch: number } | null;
+  readonly origin: number;
+}
+
+const dispatch = Effect.fn("LocalEngine.dispatch")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  boundary?: Boundary,
+) {
+  const generation = boundary?.generation ?? (yield* Ref.get(engine.push.sessionGeneration));
+  const epoch = boundary?.epoch ?? (yield* Tracking.epoch(engine));
+  const started = yield* Revoke.resumed(engine);
+  const origin = yield* Revoke.originEpoch(engine);
+  return { scope, generation, epoch, started, origin: Math.max(epoch, origin) };
+});
+
+// A peer can finish sign-in before sending its notice. Receiving that notice
+// during HTTP does not replace the session already observed at dispatch.
+const stillCurrent = Effect.fn("LocalEngine.stillCurrent")(function* (
+  engine: Engine,
+  sent: Dispatch,
+) {
+  const {
+    scope: { userId },
+    started,
+  } = sent;
+  const user = yield* Ref.get(engine.user);
+  if (!Option.contains(user, userId) || (yield* Ref.get(engine.paused))) return false;
+  if ((started?.userId ?? userId) !== userId) return false;
+  const current = yield* Revoke.resumed(engine);
+  if (
+    current !== null &&
+    (current.userId !== userId || current.epoch > (started?.epoch ?? sent.epoch))
+  )
+    return false;
+  if (sent.generation === (yield* Ref.get(engine.push.sessionGeneration))) return true;
+  return started !== null && started.epoch > sent.epoch && current?.epoch === started.epoch;
+});
+
+const deny = Effect.fn("LocalEngine.deny")(
+  function* (engine: Engine, sent: Dispatch, reason: "Unauthorized" | "AccessLost") {
+    if (!(yield* stillCurrent(engine, sent))) return;
+    if (reason === "Unauthorized") return yield* Revoke.sessionLost(engine);
+    yield* invalidateWorkspace(engine, sent.scope, sent.origin);
   },
   (effect) => Effect.uninterruptible(effect),
 );
+
+const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(function* (
+  engine: Engine,
+  sent: Dispatch,
+  error: UiError,
+) {
+  if (error._tag === "Unauthorized") return yield* deny(engine, sent, "Unauthorized");
+  if (error._tag === "NotFound" && error.entity === "Workspace")
+    yield* deny(engine, sent, "AccessLost");
+});
+
+// Bind every read, including feed pages and bootstrap refetches, before starting HTTP.
+const request = Effect.fn("LocalEngine.request")(function* <A>(
+  engine: Engine,
+  scope: StorageScope,
+  remote: Effect.Effect<A, UiError>,
+  boundary?: Boundary,
+) {
+  const sent = yield* dispatch(engine, scope, boundary);
+  return yield* remote.pipe(
+    Effect.tapError((error) =>
+      engine.activation.withPermits(1)(invalidateAccess(engine, sent, error)),
+    ),
+  );
+});
 
 const refetch = Effect.fn("LocalEngine.refetch")(
   function* (
@@ -142,9 +209,11 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     const checkpoint = yield* storage.readCheckpoint;
     if (warm && Option.isNone(checkpoint)) return;
     const readAt = Option.getOrNull(Option.map(checkpoint, (c) => c.cursor));
-    const reply = yield* engine.remote
-      .get(scope.workspaceId, collection, ref.id)
-      .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, error)));
+    const reply = yield* request(
+      engine,
+      scope,
+      engine.remote.get(scope.workspaceId, collection, ref.id),
+    );
     const now = yield* engine.clock.now;
     const plan =
       reply._tag === "Gone"
@@ -194,9 +263,11 @@ const warmFirstPage = Effect.fn("LocalEngine.warmFirstPage")(
     for (const limit of [25, 50]) {
       if (ids.length <= limit) continue;
       const query = { limit };
-      const reply = yield* engine.remote
-        .list(scope.workspaceId, collection, query, null)
-        .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, error)));
+      const reply = yield* request(
+        engine,
+        scope,
+        engine.remote.list(scope.workspaceId, collection, query, null),
+      );
       if (reply._tag !== "Fresh") continue;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
@@ -229,11 +300,10 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
     let cursor: string | null = Option.getOrNull(Option.none<string>());
     for (let page = 0; page < MAX_BOOTSTRAP_PAGES; page++) {
       const query: ListQuery<typeof collection> = CachePlanner.defaultQuery(collection, cursor);
-      const reply: ListReply = yield* engine.remote.list(
-        scope.workspaceId,
-        collection,
-        query,
-        null,
+      const reply: ListReply = yield* request(
+        engine,
+        scope,
+        engine.remote.list(scope.workspaceId, collection, query, null),
       );
       if (reply._tag !== "Fresh") return;
       const now = yield* engine.clock.now;
@@ -253,11 +323,7 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
       cursor = next.value;
     }
   },
-  (effect, engine, scope) =>
-    effect.pipe(
-      Effect.tapError((error) => invalidateAccess(engine, scope, error)),
-      Effect.ignore,
-    ),
+  (effect) => Effect.ignore(effect),
 );
 
 /**
@@ -270,7 +336,11 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   storage: ScopeStorage,
 ) {
   yield* storage.wipeCache;
-  const head = yield* engine.remote.changes(scope.workspaceId, null, 0, null);
+  const head = yield* request(
+    engine,
+    scope,
+    engine.remote.changes(scope.workspaceId, null, 0, null),
+  );
   if (head._tag !== "Page") return;
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now));
@@ -291,7 +361,11 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
     const checkpoint = yield* storage.readCheckpoint;
     if (Option.isNone(checkpoint)) return yield* rehydrate(engine, scope, storage);
     const { cursor, tag } = checkpoint.value;
-    const reply = yield* engine.remote.changes(scope.workspaceId, cursor, FEED_PAGE_LIMIT, tag);
+    const reply = yield* request(
+      engine,
+      scope,
+      engine.remote.changes(scope.workspaceId, cursor, FEED_PAGE_LIMIT, tag),
+    );
     if (reply._tag === "NotModified") return;
     if (reply._tag === "CursorMismatch") return yield* rehydrate(engine, scope, storage);
     yield* applyPage(engine, scope, storage, reply, cursor);
@@ -336,9 +410,7 @@ const pull = Effect.fn("LocalEngine.pull")(
     const storage = yield* cacheStorage(engine, scope);
     const anchored = maintenance === "repair" ? yield* storage.readCheckpoint : Option.none();
     if (Option.isNone(anchored)) {
-      const completed = yield* followFeed(engine, scope, storage).pipe(
-        Effect.tapError((error) => invalidateAccess(engine, scope, error)),
-      );
+      const completed = yield* followFeed(engine, scope, storage);
       if (completed === false) return null;
     }
     if (maintenance !== undefined) yield* repair(engine, scope, storage);
@@ -375,5 +447,7 @@ export const Sync = {
   pull,
   syncWorkspace,
   invalidateAccess,
-  invalidateWorkspace,
+  request,
+  dispatch,
+  deny,
 } as const;

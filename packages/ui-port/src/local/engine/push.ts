@@ -10,8 +10,7 @@ import * as Stream from "effect/Stream";
 import type { RemotePushEvent, StoreNotice } from "../ports";
 import { databaseName, type StorageScope } from "../schema";
 import { type Engine, EngineContext } from "./context";
-import { Revoke } from "./revoke";
-import { Sync } from "./sync";
+import { type Dispatch, Sync } from "./sync";
 import { Tracking } from "./tracking";
 
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
@@ -72,6 +71,7 @@ const event = Effect.fn("LocalEngine.pushEvent")(function* (
   scope: Workspace,
   dirty: Queue.Queue<void>,
   message: RemotePushEvent,
+  sent: Dispatch,
   revision: number,
 ) {
   if (revision !== (yield* Ref.get(engine.push.revision))) return false;
@@ -79,10 +79,8 @@ const event = Effect.fn("LocalEngine.pushEvent")(function* (
     case "Reconnect":
       return false;
     case "Unauthorized":
-      yield* Effect.uninterruptible(Revoke.sessionLost(engine));
-      return false;
     case "AccessLost":
-      yield* Sync.invalidateWorkspace(engine, scope);
+      yield* engine.activation.withPermits(1)(Sync.deny(engine, sent, message._tag));
       return false;
     case "Heartbeat":
     case "Nudge": {
@@ -121,12 +119,13 @@ const connect = Effect.fn("LocalEngine.connectPush")(function* (
   const cursor = yield* Sync.pull(engine, id);
   if (cursor === null || revision !== (yield* Ref.get(engine.push.revision))) return;
   const dirty = yield* Queue.sliding<void>(1);
+  const sent = yield* Sync.dispatch(engine, scope);
   const reader = subscribe(id, cursor).pipe(
     Stream.timeout(TTL),
-    Stream.runForEachWhile((message) => event(engine, scope, dirty, message, revision)),
+    Stream.runForEachWhile((message) => event(engine, scope, dirty, message, sent, revision)),
     Effect.catch((error) =>
       Effect.when(
-        Sync.invalidateAccess(engine, scope, error),
+        engine.activation.withPermits(1)(Sync.invalidateAccess(engine, sent, error)),
         Effect.map(Ref.get(engine.push.revision), (current) => current === revision),
       ),
     ),

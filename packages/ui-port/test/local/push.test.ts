@@ -750,3 +750,58 @@ test("a peer activation posted before a denial cannot re-enable offline edits wh
       expect(edit._tag).toBe("Queued");
     }),
   ));
+
+for (const mode of ["sync", "poll"] as const) {
+  test(`late ${mode} denial leaves the peer's recovered checkpoint and queued edit intact`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* tab.session.sync(WS);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const get = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
+        const changes = Effect.fn("test.lateFeed")(function* () {
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(release);
+          return yield* get();
+        });
+        const engine = { ...tab.engine, remote: { ...tab.engine.remote, get, changes } };
+        const pull = yield* Effect.forkChild(
+          mode === "sync" ? LocalEngine.makeSession(engine).sync(WS) : LocalEngine.tick(engine),
+        );
+        yield* Deferred.await(started);
+        const first = yield* Effect.result(
+          LocalEngine.makeStore(engine).get({
+            collection: "contacts",
+            workspaceId: WS,
+            policy: "networkFirst",
+            id: "c-1",
+          }),
+        );
+        expect(first).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
+        const peer = yield* Fake.openTab(origin, server, clock);
+        const notice = yield* Effect.forkChild(Stream.runHead(tab.engine.coordination.notices), {
+          startImmediately: true,
+        });
+        yield* peer.session.activate(USER);
+        const activation = yield* Fiber.join(notice);
+        Fake.serverPut(server, "c-1", "Recovered");
+        yield* peer.session.sync(WS);
+        const storage = yield* peer.engine.persistence.open(scope);
+        yield* Ref.set(origin.online, false);
+        yield* peer.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Pending" },
+        });
+        const before = yield* storage.readCheckpoint;
+        expect(Option.isSome(before)).toBe(true);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(pull);
+        yield* LocalEngine.onNotice(tab.engine, Option.getOrThrow(activation));
+        const after = yield* storage.readCheckpoint;
+        const rows = yield* storage.readOutbox;
+        expect(rows[0]?.state._tag).toBe("Queued");
+        expect(after).toEqual(before);
+      }),
+    ));
+}
