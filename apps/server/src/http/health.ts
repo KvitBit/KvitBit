@@ -1,6 +1,6 @@
 /**
  * Operational probes (board agreement #871/#878/#913, http-mcp-contracts section 1):
- * - `GET /healthz`: liveness (200 `{ status: "ok" }` whenever the process can answer).
+ * - `GET /healthz` and `GET /ops/liveness`: liveness (200 `{ status: "ok" }` whenever the process can answer).
  * - `GET /readyz`: readiness (`SELECT 1` within 1s -> 200 `{ status: "ok" }`, else 503).
  */
 import * as Duration from "effect/Duration";
@@ -15,16 +15,14 @@ export const HealthRoutesLive = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const sql = yield* SqlClient.SqlClient;
 
-    yield* router.add(
-      "GET",
-      "/healthz",
-      Effect.succeed(
-        HttpServerResponse.jsonUnsafe(
-          { status: "ok" },
-          { status: 200, headers: { "cache-control": "no-store" } },
-        ),
+    const live = Effect.succeed(
+      HttpServerResponse.jsonUnsafe(
+        { status: "ok" },
+        { status: 200, headers: { "cache-control": "no-store" } },
       ),
     );
+    yield* router.add("GET", "/healthz", live);
+    yield* router.add("GET", "/ops/liveness", live);
 
     yield* router.add(
       "GET",

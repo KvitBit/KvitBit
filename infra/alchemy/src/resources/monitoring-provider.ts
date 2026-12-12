@@ -601,8 +601,8 @@ export const UptimeCheckProvider = Provider.succeed(
     mutable: ({ port }) => ({
       httpCheck: {
         requestMethod: "GET",
-        // Use /healthz so 60s global uptime probes don't wake Neon Postgres (scale-to-zero).
-        path: "/healthz",
+        // Google returns 404 for public /healthz before Cloud Run. Keep uptime probes off Postgres.
+        path: "/ops/liveness",
         port,
         useSsl: true,
         validateSsl: true,
