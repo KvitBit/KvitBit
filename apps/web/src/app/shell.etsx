@@ -228,10 +228,10 @@ const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
                 ),
                 onSome: (route) => (
                   <a
-                    class="truncate text-on-surface-variant no-underline hover:text-on-surface hover:underline"
+                    class="grid min-h-11 min-w-11 items-center text-on-surface-variant no-underline hover:text-on-surface hover:underline md:min-h-8 md:min-w-8"
                     href={href(route)}
                   >
-                    {label}
+                    <span class="truncate">{label}</span>
                   </a>
                 ),
               })}
@@ -435,7 +435,7 @@ const PublicChrome = ({
             <Lockup layout="horizontal" height={22} />
           </span>
         </a>
-        <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @[480px]:gap-2">
           {[
             ...publicTrigger(model, ctx, send),
             <CompactPrefs
@@ -505,7 +505,10 @@ const PublicChrome = ({
           {text(ctx.locale, "rights", { year: Number(Str.slice(0, 4)(ctx.today)) })}
         </span>
         <nav
-          class={cn(ui.row, "[&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center md:[&_a]:min-h-8")}
+          class={cn(
+            ui.row,
+            "[&_a]:inline-flex [&_a]:min-h-11 [&_a]:min-w-11 [&_a]:items-center md:[&_a]:min-h-8 md:[&_a]:min-w-8",
+          )}
           aria-label="Legal"
         >
           <a href={href({ _tag: "About" })}>{text(ctx.locale, "about")}</a>

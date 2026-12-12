@@ -373,7 +373,7 @@ export const Select = (o: SelectOptions): Markup => {
     return (
       <UiSelectItem
         key={itemValue}
-        class="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] px-2.5 py-1.5 text-sm text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
+        class="flex min-h-11 cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] md:min-h-8 px-2.5 py-1.5 text-sm text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
         value={itemValue}
         label={option.label}
       >
@@ -538,14 +538,14 @@ export const Badge = ({
   onClear === undefined ? (
     <span class={badgeVariants({ tone })}>{label}</span>
   ) : (
-    <span class="group/badge relative inline-flex">
+    <span class="inline-flex items-center">
       <span class={badgeVariants({ tone })}>{label}</span>
       <UiButton onAction={onClear}>
         <button
           type="button"
           aria-label={clearLabel}
           title={clearLabel}
-          class="absolute -top-1.5 -right-1.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-high text-on-surface-variant opacity-0 transition-opacity hover:text-on-surface focus-visible:opacity-100 group-hover/badge:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-2.5"
+          class="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-on-surface-variant hover:bg-surface-container-high md:min-h-8 md:min-w-8"
         >
           <Icon name="close" />
         </button>
@@ -1007,7 +1007,7 @@ export const SearchInput = (o: {
                 element.class(
                   cn(
                     controlVariants({ kind: "input" }),
-                    "pr-8 [&::-webkit-search-cancel-button]:hidden",
+                    "pr-12 md:pr-9 [&::-webkit-search-cancel-button]:hidden",
                     o.inputClassName,
                   ),
                 ),
@@ -1269,7 +1269,7 @@ const actionButtonClass = (o: {
           })
         : "flex cursor-pointer flex-col gap-1.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3.5 text-left aria-[pressed=true]:border-primary aria-[pressed=true]:bg-primary-container aria-[pressed=true]:text-on-primary-container";
     case "pill":
-      return "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container md:min-h-8";
+      return "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container md:min-h-8 md:min-w-8";
     case "removeChip":
       return "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface md:min-h-8 md:min-w-8";
   }

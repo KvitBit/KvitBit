@@ -21,9 +21,9 @@ export interface AuthMethodItem {
   readonly testId?: string | undefined;
 }
 
-const largeMethodClass = "min-h-9.5 w-full gap-2 px-3 text-sm";
+const largeMethodClass = "md:min-h-9.5 w-full gap-2 px-3 text-sm";
 const compactMethodClass =
-  "min-h-9.5 w-full bg-surface-container-low px-0 hover:bg-surface-container active:bg-surface-container-high";
+  "md:min-h-9.5 w-full bg-surface-container-low px-0 hover:bg-surface-container active:bg-surface-container-high";
 
 const renderLargeMethod = (item: AuthMethodItem, index: number, total: number): Markup => {
   const spanFull = total % 2 === 1 && index === total - 1;

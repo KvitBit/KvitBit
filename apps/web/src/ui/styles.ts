@@ -22,8 +22,8 @@ export const buttonVariants = cva(
           "bg-error text-on-error border-error hover:bg-[color-mix(in_srgb,var(--md-sys-color-error)_90%,var(--md-sys-color-surface))] active:bg-[color-mix(in_srgb,var(--md-sys-color-error)_84%,var(--md-sys-color-surface))]",
       },
       size: {
-        default: "min-h-11 px-3.5 text-sm md:min-h-9",
-        small: "min-h-11 px-2.5 text-xs md:min-h-8",
+        default: "min-h-11 min-w-11 px-3.5 text-sm md:min-h-9 md:min-w-9",
+        small: "min-h-11 min-w-11 px-2.5 text-xs md:min-h-8 md:min-w-8",
         icon: "min-h-11 min-w-11 p-0 text-sm md:min-h-9 md:min-w-9",
       },
       block: {
@@ -122,7 +122,7 @@ export const barToneVariants = cva("w-[min(1rem,45%)] min-h-px rounded-t-xs", {
 });
 
 export const chipVariants = cva(
-  "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45 md:min-h-8",
+  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-badge border px-3 text-xs font-medium transition-[background-color,border-color,color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-45 md:min-h-8 md:min-w-8",
   {
     variants: {
       active: {
@@ -136,7 +136,7 @@ export const chipVariants = cva(
 );
 
 export const segmentedButtonVariants = cva(
-  "grid min-h-11 cursor-pointer select-none place-items-center border-0 bg-transparent text-center text-xs text-on-surface-variant md:min-h-8 [&+&]:border-l [&+&]:border-outline-variant data-[checked]:text-on-primary-container aria-[checked=true]:text-on-primary-container [&[aria-checked=true]:not([data-checked])]:bg-primary-container",
+  "grid min-h-11 min-w-11 cursor-pointer select-none place-items-center border-0 bg-transparent text-center text-xs text-on-surface-variant md:min-h-8 md:min-w-8 [&+&]:border-l [&+&]:border-outline-variant data-[checked]:text-on-primary-container aria-[checked=true]:text-on-primary-container [&[aria-checked=true]:not([data-checked])]:bg-primary-container",
   {
     variants: {
       sizing: {

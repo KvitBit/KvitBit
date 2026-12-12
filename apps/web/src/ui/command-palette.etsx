@@ -170,7 +170,7 @@ export const CommandOption = ({
     aria-disabled={disabled ? "true" : undefined}
     data-slot="palette-row"
     class={cn(
-      "flex min-h-10 cursor-pointer items-center gap-3 rounded-control px-3 py-2 text-sm",
+      "flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2 text-sm md:min-h-10",
       selected
         ? "bg-secondary-container text-on-secondary-container"
         : "text-on-surface hover:bg-surface-container-high",
@@ -278,7 +278,7 @@ export const CommandTrigger = ({
     aria-haspopup="dialog"
     class={cn(
       buttonVariants({ variant: look === "compact" ? "secondary" : "ghost", size: "small" }),
-      "min-w-11 gap-2 px-2 md:min-w-8",
+      "gap-2 px-2",
       look === "compact"
         ? "text-on-surface-variant @[640px]:min-w-40 @[640px]:justify-start"
         : undefined,
