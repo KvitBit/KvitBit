@@ -217,7 +217,7 @@ const acceptBySignUp = async (page: Page, invite: Invite, email: string, slug: s
   await page.locator("#auth-signup-password").fill(inviteePassword);
   const terms = page.locator("#auth-signup-terms");
   await terms.click();
-  await expect(terms).toHaveAttribute("aria-checked", "true");
+  await expect(terms).toBeChecked();
   await submit.click();
   await expect(page).toHaveURL((url) => url.pathname === `/w/${slug}`, { timeout: 30_000 });
 };

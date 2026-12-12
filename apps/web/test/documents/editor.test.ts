@@ -30,6 +30,12 @@ import {
   sessionWithRole,
 } from "./fixtures";
 
+const lineInputPatterns = [
+  /<input[^>]*id="line-desc-[^"]+"[^>]*aria-label="Description"/,
+  /<input[^>]*id="line-qty-[^"]+"[^>]*aria-label="Qty"/,
+  /<input[^>]*id="line-unit-[^"]+"[^>]*aria-label="Unit"/,
+  /<input[^>]*id="line-price-[^"]+"[^>]*aria-label="Unit price"/,
+];
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 const createDraftPathPattern = /^POST .*\/documents$/;
 const disabledIssueButtonPattern = /<button[^>]*disabled[^>]*>Issue document<\/button>/;
@@ -638,6 +644,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     const enDirty = enEditor.describeLine(enEditor.model, "Saved line updated");
     const enHtml = (await renderEditor(enDirty.model, enEditor.ctx)).html;
     expect(enHtml).toContain("Unit price");
+    for (const pattern of lineInputPatterns) expect(enHtml).toMatch(pattern);
     expect(enHtml).toContain(">Total incl. VAT<");
     expect(enHtml).toContain(">Subtotal (excl. VAT)<");
   });

@@ -345,6 +345,8 @@ export const sendAuthRequest = Effect.fn("sendAuthRequest")(function* (init: Aut
   return json;
 });
 
+const isUnverifiedEmail = Schema.is(Schema.Struct({ code: Schema.Literal("EMAIL_NOT_VERIFIED") }));
+
 /** Same-origin JSON call outside the typed contract (Better Auth routes under /api/auth). */
 const authFetchImpl = <M, F = M>(
   path: `/${string}`,
@@ -353,7 +355,21 @@ const authFetchImpl = <M, F = M>(
   onFailure: (failure: Failure) => F,
 ): Effect.Effect<M | F, never, PageServices> =>
   sendAuthRequest({ ...init, path }).pipe(
-    Effect.match({ onSuccess, onFailure: (error) => onFailure(failureFromUnknown(error)) }),
+    Effect.match({
+      onSuccess,
+      onFailure: (error) =>
+        onFailure(
+          path === "/sign-in/email" &&
+            error._tag === "AuthResponseError" &&
+            error.status === 403 &&
+            isUnverifiedEmail(error.json)
+            ? failureOf({
+                _tag: "Invalid",
+                issues: [{ code: "auth.email_not_verified", path: ["email"] }],
+              })
+            : failureFromUnknown(error),
+        ),
+    }),
   );
 
 export const authFetch: {
