@@ -550,7 +550,7 @@ const LEGACY_TAX_EXPORT = deprecateEndpoint({ deprecatedAt: "2026-12-08T00:00:00
  * before corrective filings. Frozen, because widening a response enum breaks existing clients.
  */
 export const LegacyTaxExportView = Schema.Struct({
-  ...Struct.omit(TaxExportView.fields, ["dphdp3Rows"]),
+  ...Struct.omit(TaxExportView.fields, ["dphdp3Rows", "dphdp3Purchases", "dphkh1A2"]),
   summary: Schema.Array(
     Schema.Struct({
       ...TaxSummaryLine.fields,
@@ -633,7 +633,10 @@ export class ReportsGroup extends HttpApiGroup.make("reports")
       payload: TaxExportInput,
       success: TaxExportView,
       error: [Invalid.schema, Unavailable.schema],
-    }).annotate(OpenApi.Summary, "Preview an EPO tax export including DPHDP3 row values"),
+    }).annotate(
+      OpenApi.Summary,
+      "Preview an EPO tax export with DPHDP3 rows and, with expense read access, DPHDP3 and KH A.2 purchase details",
+    ),
   )
   .add(
     HttpApiEndpoint.post("taxExport", "/tax-exports/:form", {

@@ -9,7 +9,19 @@ import { roundAt } from "../../../engines/decimal";
 import type { EpoAmounts, EpoInputLine, EpoPurchase, EpoSale } from "./ledger";
 import type { EpoContext } from "./model";
 import { vatTaxpayerAttrs } from "./party";
-import { veta, type XmlElement } from "./xml";
+import { amount2, veta, type XmlElement } from "./xml";
+
+export const purchaseIdentity = (p: EpoPurchase) => ({
+  expenseId: p.id,
+  supplierName: p.supplier.name,
+  supplierDocumentNumber: p.supplierDocumentNumber,
+  taxPoint: p.taxPoint,
+});
+
+export const assessedAmounts = (line: EpoAmounts) => ({
+  baseCzk: amount2(line.base),
+  taxCzk: amount2(line.vat),
+});
 
 const nonZero = (value: BigDecimal.BigDecimal) => !BigDecimal.isZero(value);
 

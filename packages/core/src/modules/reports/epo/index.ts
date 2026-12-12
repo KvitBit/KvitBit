@@ -273,7 +273,7 @@ export const buildTaxExport = (
       },
       filename: taxExportFilename(ctx.query),
       summary: result.summary,
-      ...Struct.pick(result, ["dphdp3Rows"]),
+      ...Struct.pick(result, ["dphdp3Rows", "dphdp3Purchases", "dphkh1A2"]),
       warnings,
       blocked: EffectArray.some(warnings, (w) => w.severity === "error"),
       taxProfile: result.taxProfile,

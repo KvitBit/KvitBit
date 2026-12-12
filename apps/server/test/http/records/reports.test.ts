@@ -361,7 +361,9 @@ describe("reports group", () => {
         { headers: as.mobile(owner) },
       );
       expect(legacy.status).toBe(200);
-      expect(await legacy.json()).not.toHaveProperty("dphdp3Rows");
+      const legacyView = await legacy.json();
+      expect(legacyView).not.toHaveProperty("dphdp3Rows");
+      expect(legacyView).not.toHaveProperty("dphdp3Purchases");
       expect(view.warnings).toContainEqual({ code: "missing_taxpayer_dic", severity: "error" });
     });
 

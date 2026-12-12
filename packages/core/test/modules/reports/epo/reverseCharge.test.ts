@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { computeFigures, type ExpenseRow } from "../../../../src/modules/expenses/model";
 import { vatSummary } from "../../../../src/modules/reports/compute";
 import { bucket, d, expense, s } from "../fixtures";
-import { single, summaryOf, vatExport } from "./vatExport";
+import { records, single, summaryOf, vatExport } from "./vatExport";
 
 const storedExpense = (
   purchase: ReturnType<typeof expense>,
@@ -105,6 +105,20 @@ test("EU services and goods on one document have separate return rows and one A.
   ];
   const dp = vatExport({ form: "DPHDP3", expenses });
   const kh = vatExport({ form: "DPHKH1", expenses });
+  expect(dp.view.dphdp3Purchases).toMatchObject([
+    { row: 3, supplierName: "Cloud", baseCzk: "100.00", taxCzk: "21.00" },
+    { row: 5, supplierName: "Cloud", baseCzk: "100.00", taxCzk: "21.00" },
+    { row: 6, supplierName: "Cloud", baseCzk: "200.00", taxCzk: "24.00" },
+  ]);
+  expect(kh.view.dphkh1A2).toMatchObject([
+    {
+      entry: 1,
+      supplierName: "Cloud",
+      supplierDocumentNumber: "FA-1",
+      standard: { baseCzk: "200.00", taxCzk: "42.00" },
+      reduced: { baseCzk: "200.00", taxCzk: "24.00" },
+    },
+  ]);
   expect(single(dp.xml)("Veta1")).toEqual({
     p_sl23_e: "100",
     dan_psl23_e: "21",
@@ -222,4 +236,27 @@ test("non-Union OSS services use row 12 and deduction rows round before summing"
   expect(summaryOf(dp.view)).toMatchObject({ input_vat: "66", excess_deduction: "24" });
   expect(summaryOf(kh.view)).toMatchObject({ kh_a2_rows: 2 });
   expect(kh.xml).not.toContain('k_stat="EU"');
+});
+
+test("service attribution splits EU and non-Union OSS and follows KH XML order", () => {
+  const purchase = (id: number, name: string, dic: string) =>
+    storedExpense(
+      expense(id, {
+        supplier: { contactId: null, name, dic, country: null },
+      }),
+      "101",
+      [{ treatment: "reverse_charge", base: d("101"), vat: d("0"), selfAssessed: null }],
+    );
+  const expenses = [purchase(2, "Cloud", "IE1234567A"), purchase(1, "Hosting", "EU056329113")];
+  const dp = vatExport({ form: "DPHDP3", expenses });
+  const kh = vatExport({ form: "DPHKH1", expenses });
+  expect(dp.view.dphdp3Purchases).toMatchObject([
+    { row: 5, supplierName: "Cloud", supplierDocumentNumber: "FA-2", taxCzk: "21.21" },
+    { row: 12, supplierName: "Hosting", supplierDocumentNumber: "FA-1", taxCzk: "21.21" },
+  ]);
+  const entries = records(kh.xml)("VetaA2");
+  expect(kh.view.dphkh1A2).toMatchObject([
+    { entry: 1, supplierName: "Hosting", supplierDocumentNumber: entries[0]?.["c_evid_dd"] },
+    { entry: 2, supplierName: "Cloud", supplierDocumentNumber: entries[1]?.["c_evid_dd"] },
+  ]);
 });

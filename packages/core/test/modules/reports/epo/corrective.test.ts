@@ -278,6 +278,7 @@ describe("DPHDP3 dodatečné", () => {
       }),
     });
     expect(blocking(same.view)).toEqual(["discovery_date_invalid", "no_changes"]);
+    expect(same.view.dphdp3Purchases).toBeUndefined();
     expect(same.view.dphdp3Rows).toEqual([
       { row: 66, record: "Veta6", column: "total", attribute: "dano", valueCzk: "0" },
     ]);
