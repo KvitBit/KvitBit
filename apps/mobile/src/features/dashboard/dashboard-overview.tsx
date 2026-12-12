@@ -11,7 +11,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Option from "effect/Option";
 import { AlertCircle } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
@@ -221,18 +221,18 @@ function CashflowLegend({ maxMoney }: { readonly maxMoney: Money }) {
       <View className="flex-row gap-3">
         <View className="flex-row items-center gap-1">
           <View className="size-2.5 rounded-full bg-primary" />
-          <Text variant="labelSmall" color="onSurfaceVariant">
+          <Text variant="labelMedium" color="onSurfaceVariant">
             {t("dashboard.cashflow.income")}
           </Text>
         </View>
         <View className="flex-row items-center gap-1">
           <View className="size-2.5 rounded-full bg-tertiary" />
-          <Text variant="labelSmall" color="onSurfaceVariant">
+          <Text variant="labelMedium" color="onSurfaceVariant">
             {t("dashboard.cashflow.outgoing")}
           </Text>
         </View>
       </View>
-      <Text variant="labelSmall" color="onSurfaceVariant" numeric>
+      <Text variant="labelMedium" color="onSurfaceVariant" numeric>
         {t("dashboard.cashflow.max", { amount: formatCompactMoney(locale, maxMoney) })}
       </Text>
     </View>
@@ -296,7 +296,7 @@ function CashflowColumn({
   const inPct = cashflowBarPercent(point.in.amount, cashflowMax);
   const outPct = cashflowBarPercent(point.out.amount, cashflowMax);
   const shortLabel = formatMonthShort(locale, point.month);
-  const barWidth = isWide ? "w-2" : "w-1.5";
+  const barWidth = isWide ? "w-2" : "w-3";
   const a11yLabel = `${formatMonth(locale, point.month)}, ${t("dashboard.cashflow.income")} ${formatMoney(locale, point.in)}, ${t("dashboard.cashflow.outgoing")} ${formatMoney(locale, point.out)}`;
 
   return (
@@ -306,7 +306,7 @@ function CashflowColumn({
       accessibilityState={{ selected }}
       accessibilityLabel={a11yLabel}
       onPress={onSelect}
-      className="flex-1 items-center"
+      className="min-w-12 flex-1 items-center"
     >
       <View
         className={cn(
@@ -319,7 +319,7 @@ function CashflowColumn({
       </View>
       <View className={cn("items-center justify-center", isWide ? "mt-1 h-4" : "mt-1 h-7")}>
         <Text
-          variant="labelSmall"
+          variant="labelMedium"
           color={selected ? "onSurface" : "onSurfaceVariant"}
           numberOfLines={1}
           {...(isWide
@@ -378,7 +378,11 @@ function CashflowSection({
             pointerEvents="none"
             className="absolute top-12 right-0 left-0 border-t border-outline-variant/40"
           />
-          <View className={cn("flex-row items-end", isWide ? "gap-1.5" : "gap-0.5")}>
+          <ScrollView
+            horizontal
+            testID="cashflow-months"
+            contentContainerClassName="grow items-end gap-2"
+          >
             {Arr.map(points, (point) => (
               <CashflowColumn
                 key={point.month}
@@ -389,7 +393,7 @@ function CashflowSection({
                 onSelect={() => setSelectedMonth(point.month)}
               />
             ))}
-          </View>
+          </ScrollView>
         </View>
       </Card>
     </Section>

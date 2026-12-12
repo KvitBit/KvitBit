@@ -11,6 +11,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { Markup } from "../ui/html";
 import type { PageServices } from "./api";
 import type { PageCommand } from "./commands";
@@ -120,7 +121,10 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
     },
     subscriptions: ({ props, model }) => page.subscriptions?.(props, model) ?? [],
     view: (h, model) => renderActions(h, page.view(model, h.props, send)),
-    head: ({ model, props }) => [Head.title(`${page.title(model, props)} · Kvitbit`)],
+    head: ({ model, props }) => {
+      const title = page.title(model, props);
+      return [Head.title(Str.startsWith("Kvitbit ")(title) ? title : `${title} · Kvitbit`)];
+    },
   });
 };
 

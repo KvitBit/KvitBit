@@ -57,7 +57,7 @@ const SessionRemote = Remote.remoteSchema(CliAuthSessionView);
 
 export const Model = Schema.Struct({
   route: Route,
-  token: Schema.String,
+  token: Schema.NullOr(Schema.String),
   session: SessionRemote,
   selectedWorkspaceId: Schema.NullOr(WorkspaceId),
   keyName: Schema.String,
@@ -88,6 +88,8 @@ export type Message = typeof Message.Type;
 
 const local = copy({
   cs: {
+    missingTitle: "Odkaz pro přihlášení CLI není úplný",
+    missingBody: "V terminálu spusťte znovu `kvitbit login` a vytvořte nový autorizační odkaz.",
     pageTitle: "Přihlášení Kvitbit CLI",
     heading: "Autorizovat Kvitbit CLI",
     devicePrefix: "Název zařízení (uvádí ho CLI):",
@@ -113,6 +115,8 @@ const local = copy({
     deniedBody: "Žádný API klíč nebyl vytvořen. Tuto kartu můžete zavřít.",
   },
   en: {
+    missingTitle: "This CLI authorization link is incomplete",
+    missingBody: "Run `kvitbit login` in your terminal again to create a new authorization link.",
     pageTitle: "Sign in to Kvitbit CLI",
     heading: "Authorize Kvitbit CLI",
     devicePrefix: "Device name (reported by the CLI):",
@@ -136,6 +140,9 @@ const local = copy({
     deniedBody: "No API key was created. You can close this tab.",
   },
   pl: {
+    missingTitle: "Link autoryzacyjny CLI jest niekompletny",
+    missingBody:
+      "Uruchom ponownie `kvitbit login` w terminalu, aby utworzyć nowy link autoryzacyjny.",
     pageTitle: "Logowanie do Kvitbit CLI",
     heading: "Autoryzuj Kvitbit CLI",
     devicePrefix: "Nazwa urządzenia (podana przez CLI):",
@@ -162,6 +169,8 @@ const local = copy({
     deniedBody: "Nie utworzono żadnego klucza API. Możesz zamknąć tę kartę.",
   },
   sk: {
+    missingTitle: "Odkaz na autorizáciu CLI nie je úplný",
+    missingBody: "V termináli znova spustite `kvitbit login` a vytvorte nový autorizačný odkaz.",
     pageTitle: "Prihlásenie do Kvitbit CLI",
     heading: "Autorizovať Kvitbit CLI",
     devicePrefix: "Názov zariadenia (uvádza ho CLI):",
@@ -187,6 +196,8 @@ const local = copy({
     deniedBody: "Nebol vytvorený žiadny API kľúč. Túto kartu môžete zavrieť.",
   },
   uk: {
+    missingTitle: "Посилання для авторизації CLI неповне",
+    missingBody: "Запустіть `kvitbit login` у терміналі ще раз, щоб створити нове посилання.",
     pageTitle: "Вхід у Kvitbit CLI",
     heading: "Авторизувати Kvitbit CLI",
     devicePrefix: "Назва пристрою (повідомлена CLI):",
@@ -213,6 +224,8 @@ const local = copy({
     deniedBody: "Ключ API не створено. Можете закрити цю вкладку.",
   },
   vi: {
+    missingTitle: "Liên kết cấp quyền CLI chưa đầy đủ",
+    missingBody: "Chạy lại `kvitbit login` trong terminal để tạo liên kết cấp quyền mới.",
     pageTitle: "Đăng nhập Kvitbit CLI",
     heading: "Cấp quyền cho Kvitbit CLI",
     devicePrefix: "Tên thiết bị (do CLI cung cấp):",
@@ -286,10 +299,11 @@ const initPickerForWorkspace = (ws: CliAuthWorkspace | undefined): ViewModels.Sc
 const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
   const session = Remote.load(Remote.idle);
   const seq = Remote.seqOf(session);
+  const token = route.token ?? null;
   return {
     model: {
       route,
-      token: route.token,
+      token,
       session,
       selectedWorkspaceId: null,
       keyName: "",
@@ -301,7 +315,7 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
       submitFailure: null,
       outcome: null,
     },
-    commands: [FetchSession({ token: route.token, seq })],
+    commands: token === null ? [] : [FetchSession({ token, seq })],
   };
 };
 
@@ -351,7 +365,9 @@ const selectWorkspace = (
 
 const approveSession = (model: Model): PageReturn<Model, Message> => {
   const trimmedName = Str.trim(model.keyName);
-  if (model.selectedWorkspaceId === null || trimmedName.length === 0) return { model };
+  if (model.token === null || model.selectedWorkspaceId === null || trimmedName.length === 0) {
+    return { model };
+  }
   const accessReq = ViewModels.toAccessRequest(pickerFromModel(model));
   if (Option.isNone(accessReq)) return { model };
   const seq = model.submitSeq + 1;
@@ -378,6 +394,7 @@ const updateImpl = (
       model: { ...model, session: Remote.fail(model.session, seq, failure) },
     }),
     ClickedRetry: () => {
+      if (model.token === null) return { model };
       const session = Remote.load(model.session);
       const seq = Remote.seqOf(session);
       return {
@@ -400,6 +417,7 @@ const updateImpl = (
     }),
     ClickedApprove: () => approveSession(model),
     ClickedDeny: () => {
+      if (model.token === null) return { model };
       const seq = model.submitSeq + 1;
       return {
         model: { ...model, submitSeq: seq, submitting: true, submitFailure: null },
@@ -652,6 +670,18 @@ const permissionsCard = (
 
 const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
+  if (model.token === null) {
+    return (
+      <div class={shellClass}>
+        <Card>
+          <div class={ui.stack}>
+            <h1 class="text-2xl leading-8">{local(ctx.locale, "missingTitle")}</h1>
+            <p class={ui.muted}>{local(ctx.locale, "missingBody")}</p>
+          </div>
+        </Card>
+      </div>
+    );
+  }
   if (model.outcome !== null) return outcomeView(ctx, model.outcome);
 
   if (model.session._tag === "Loading" || model.session._tag === "Idle") {

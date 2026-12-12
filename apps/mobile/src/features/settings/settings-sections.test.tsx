@@ -34,6 +34,7 @@ import { OverlayContextProvider } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
 
+const push = mock((_url: string) => undefined);
 const systemBack = { blocked: () => undefined };
 let onBlockedBack: () => void = systemBack.blocked;
 
@@ -45,7 +46,7 @@ mock.module("expo-router", () => ({
   router: {
     back: () => undefined,
     canGoBack: () => false,
-    push: () => undefined,
+    push,
     replace: () => undefined,
   },
 }));
@@ -118,6 +119,14 @@ describe("SettingsScreen & static guards", () => {
     expect(backButtonsAt(390, screen, wrap("owner"))).toBe(1);
     expect(backButtonsAt(600, screen, wrap("owner"))).toBe(1);
     expect(backButtonsAt(1280, screen, wrap("owner"))).toBe(1);
+  });
+
+  test("opens the workspace tax profile outside the PWA", () => {
+    const tree = hostTree(<SettingsScreen sectionParam="taxProfile" />, wrap("owner"));
+    expect(allText(tree)).toContain("Open in web app");
+    const buttons = findAll<{ onPress?: () => void }>(tree, "Pressable");
+    Arr.last(buttons).pipe(Option.getOrThrow).props.onPress?.();
+    expect(push).toHaveBeenCalledWith("http://localhost/w/acme/settings/tax-profile");
   });
 
   test("renders not-found empty state for unknown settings section", () => {

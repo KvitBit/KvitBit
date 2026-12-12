@@ -82,7 +82,11 @@ const upload = Effect.fn("WebTransfer.upload")(function* (
     xhr.ontimeout = () => complete(failed(UiError.timeout));
     xhr.onabort = () => complete(failed(UiError.cancelled));
     const form = new FormData();
-    form.append("file", blob, req.file.name);
+    const typed =
+      req.file.contentType !== "" && blob.type !== req.file.contentType
+        ? new File([blob], req.file.name, { type: req.file.contentType })
+        : blob;
+    form.append("file", typed, req.file.name);
     xhr.send(form);
   });
   return yield* Deferred.await(result);

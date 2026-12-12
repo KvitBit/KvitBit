@@ -239,6 +239,7 @@ export const Message = UiSchema.TaggedEnum({
   FailedPreviousFilings: { epoch: Schema.Int, name: Schema.String },
   RemovedPreviousFiling: { id: Schema.Int },
   SubmittedPreview: {},
+  FocusedOffice: {},
   LoadedPreview: { seq: Remote.Seq, result: TaxExportView },
   FailedPreview: { seq: Remote.Seq, failure: Failure },
   RequestedDownload: {},
@@ -515,6 +516,15 @@ const previewCommand = (input: {
     ),
   );
 
+const focusOfficeCommand = (): PageCommand<Message> =>
+  browserCommand(
+    "TaxExportFocusOffice",
+    Effect.sync(() => {
+      globalThis.document?.getElementById("tax-export-office")?.querySelector("button")?.focus();
+      return Message.FocusedOffice();
+    }),
+  );
+
 /** Reads the chosen EPO files in their declared encoding; the first unreadable one fails the batch. */
 const readFilingsCommand = (epoch: number, files: ReadonlyArray<File>): PageCommand<Message> =>
   browserCommand(
@@ -612,7 +622,12 @@ const fitCadence = (
 const submitPreview = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const workspaceId = ctx.workspace?.id;
   const query = queryOf(model);
-  if (query === null) return { model: { ...model, showErrors: true } };
+  if (query === null) {
+    return {
+      model: { ...model, showErrors: true },
+      commands: model.office === null ? [focusOfficeCommand()] : [],
+    };
+  }
   if (workspaceId === undefined) return { model };
   const preview = Remote.load(model.preview);
   return {
@@ -692,6 +707,7 @@ export const update: {
           filingError: null,
         }),
       SubmittedPreview: () => submitPreview(model, ctx),
+      FocusedOffice: () => ({ model }),
       LoadedPreview: ({ seq, result }) =>
         prefillFromProfile({ ...model, preview: Remote.succeed(model.preview, seq, result) }, ctx),
       FailedPreview: ({ seq, failure }) => ({
@@ -1378,48 +1394,50 @@ export const view: {
 } = Fn.dual(3, (model: Model, ctx: PageContext, act: Act): Markup => {
   const tr = translator(ctx.locale);
   return (
-    <Card data-testid={"tax-export-panel"}>
-      <div class={"@container flex flex-col gap-4"}>
-        <div class={"grid gap-1"}>
-          <CardTitle title={tr.t("reports.tax.title")} />
-          <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
+    <div id={"tax-export-panel"}>
+      <Card data-testid={"tax-export-panel"}>
+        <div class={"@container flex flex-col gap-4"}>
+          <div class={"grid gap-1"}>
+            <CardTitle title={tr.t("reports.tax.title")} />
+            <p class={ui.muted}>{tr.t("reports.tax.intro")}</p>
+          </div>
+          <form
+            class={"grid gap-4"}
+            aria-label={tr.t("reports.tax.title")}
+            use={(element) =>
+              element.on("submit", act(Message.SubmittedPreview()), { preventDefault: true })
+            }
+          >
+            <div class={ui.formGrid}>
+              <SelectField
+                id={"tax-export-form"}
+                label={tr.t("reports.tax.form")}
+                value={model.form}
+                options={Arr.map(TaxForm.literals, (form) => ({
+                  value: form,
+                  label: enumLabel(tr, "taxForm", form),
+                }))}
+                onChange={(form) =>
+                  decodeTaxForm(form) ? act(Message.ChangedForm({ form })) : undefined
+                }
+              />
+              {viewPeriodFields(model, ctx, tr, act)}
+              {viewTaxpayerFields(model, tr, act)}
+              {viewFilingFields(model, tr, act)}
+            </div>
+            {viewCorrective(model, tr, act)}
+            <div class={ui.row}>
+              <Button
+                label={tr.t("reports.tax.preview")}
+                type={"submit"}
+                busy={Remote.isPending(model.preview)}
+              />
+            </div>
+          </form>
+          <div aria-live={"polite"}>{viewPreview(model, ctx, tr, act)}</div>
+          {viewHowTo(tr)}
         </div>
-        <form
-          class={"grid gap-4"}
-          aria-label={tr.t("reports.tax.title")}
-          use={(element) =>
-            element.on("submit", act(Message.SubmittedPreview()), { preventDefault: true })
-          }
-        >
-          <div class={ui.formGrid}>
-            <SelectField
-              id={"tax-export-form"}
-              label={tr.t("reports.tax.form")}
-              value={model.form}
-              options={Arr.map(TaxForm.literals, (form) => ({
-                value: form,
-                label: enumLabel(tr, "taxForm", form),
-              }))}
-              onChange={(form) =>
-                decodeTaxForm(form) ? act(Message.ChangedForm({ form })) : undefined
-              }
-            />
-            {viewPeriodFields(model, ctx, tr, act)}
-            {viewTaxpayerFields(model, tr, act)}
-            {viewFilingFields(model, tr, act)}
-          </div>
-          {viewCorrective(model, tr, act)}
-          <div class={ui.row}>
-            <Button
-              label={tr.t("reports.tax.preview")}
-              type={"submit"}
-              busy={Remote.isPending(model.preview)}
-            />
-          </div>
-        </form>
-        <div aria-live={"polite"}>{viewPreview(model, ctx, tr, act)}</div>
-        {viewHowTo(tr)}
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 });

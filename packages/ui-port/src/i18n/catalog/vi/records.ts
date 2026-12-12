@@ -183,7 +183,7 @@ export const records = {
   "reports.tax.year": "Năm",
   "reports.tax.office": "Cơ quan thuế",
   "reports.tax.officePlaceholder": "Chọn cơ quan thuế",
-  "reports.tax.officeRequired": "Hãy chọn cơ quan thuế.",
+  "reports.tax.officeRequired": "Chọn cơ quan thuế để xem trước bản xuất.",
   "reports.tax.workplace": "Chi cục địa phương (không bắt buộc)",
   "reports.tax.workplaceHint":
     "Mã bốn chữ số của chi cục địa phương. Nếu không có, tờ khai sẽ gửi đến cục thuế vùng.",

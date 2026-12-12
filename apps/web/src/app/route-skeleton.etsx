@@ -731,11 +731,8 @@ const contactsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
     <SkeletonPageHeader
       title={t.t("contacts.list.title")}
       subtitle={text(locale, "contactsSub")}
-      actionWidths={["7.5rem"]}
+      actionWidths={["10rem", "7.5rem"]}
     />,
-    <div>
-      <SkeletonButton width="10rem" />
-    </div>,
     <SkeletonFilterBar chips={3} hasCheckbox={true} />,
     <SkeletonTable
       headers={[

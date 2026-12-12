@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LOCALES, type Locale, PushDeviceId, UserId } from "@kvitbit/domain/contract";
+import { LOCALES, type Locale, PushDeviceId, Unavailable, UserId } from "@kvitbit/domain/contract";
 import {
   type OutboundPush,
   PushNotAccepted,
@@ -19,6 +19,7 @@ import {
   PushDevicesRepo,
   PushDevicesRepoMemory,
 } from "../../../src/modules/notifications";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { IdGeneratorTest } from "../../../src/testing";
 
 const OLGA = UserId.make("01900000-0000-7000-8000-0000000000a1");
@@ -72,7 +73,20 @@ const world = (
     const ctx = yield* Layer.build(layer);
     const run = <A, E>(effect: Effect.Effect<A, E, PushDevices | PushDevicesRepo>) =>
       Effect.provide(effect, ctx);
-    return { run, sent, mode };
+    const withRepo = (patch: Partial<PushDevicesRepo["Service"]>) =>
+      Effect.gen(function* () {
+        const repo = yield* PushDevicesRepo.pipe(Effect.service, run);
+        return yield* Effect.service(PushDevices).pipe(
+          Effect.provide(
+            PushDevicesLive.pipe(
+              Layer.provide(Layer.succeed(PushDevicesRepo, { ...repo, ...patch })),
+              Layer.fresh,
+            ),
+          ),
+          Effect.provide(ctx),
+        );
+      });
+    return { run, sent, mode, withRepo };
   });
 
 const register = (userId: UserId, token: string) =>
@@ -84,6 +98,55 @@ const scoped = <A, E>(effect: Effect.Effect<A, E, import("effect/Scope").Scope>)
   effect.pipe(Effect.scoped, Effect.runPromise);
 
 describe("PushDevices", () => {
+  test("devices are listed by last use even when an older registration is refreshed", () =>
+    scoped(
+      Effect.gen(function* () {
+        const w = yield* world(true);
+        const repo = yield* w.run(Effect.service(PushDevicesRepo));
+        const first = yield* w.run(register(OLGA, "first"));
+        const second = yield* w.run(register(OLGA, "second"));
+        const third = yield* w.run(register(OLGA, "third"));
+        yield* repo.upsert({ ...first, lastSeenAt: "2026-12-03T00:00:00Z" });
+        yield* repo.upsert({ ...second, lastSeenAt: "2026-12-01T00:00:00Z" });
+        yield* repo.upsert({ ...third, lastSeenAt: "2026-12-02T00:00:00Z" });
+        const devices = yield* w.run(Effect.service(PushDevices));
+        const rows = yield* devices.list(OLGA);
+        expect(Arr.map(rows, (row) => row.id)).toEqual([first.id, third.id, second.id]);
+      }),
+    ));
+
+  test("device outages fail registration, listing, ownership checks and dead-token revocation", () =>
+    scoped(
+      Effect.gen(function* () {
+        const w = yield* world(true);
+        const own = yield* w.run(register(OLGA, "first"));
+        const down = () => Effect.fail(StoreUnavailable.make({}));
+        const offline = yield* w.withRepo({ upsert: down, activeOfUser: down, findOwn: down });
+        const errors = [
+          yield* Effect.flip(
+            offline.register(OLGA, {
+              platform: "android_fcm",
+              token: "second",
+              deviceLabel: "Phone",
+            }),
+          ),
+          yield* Effect.flip(offline.list(OLGA)),
+          yield* Effect.flip(offline.revoke(OLGA, own.id)),
+          yield* Effect.flip(offline.sendTest(OLGA, own.id, "cs")),
+        ];
+        const before = yield* Ref.get(w.sent);
+        expect(before).toEqual([]);
+        const readonly = yield* w.withRepo({ revoke: down });
+        yield* Ref.set(w.mode, "dead");
+        const revoke = yield* Effect.flip(readonly.revoke(OLGA, own.id));
+        const dead = yield* Effect.flip(readonly.sendTest(OLGA, own.id, "cs"));
+        for (const error of [...errors, revoke, dead])
+          expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+        const active = yield* readonly.list(OLGA);
+        expect(active).toEqual([own]);
+      }),
+    ));
+
   test("register encrypts, dedupes by hash and reactivates a revoked device", () =>
     scoped(
       Effect.gen(function* () {

@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller, CoreError } from "@kvitbit/domain/contract";
-import { ContactId, Contacts, RequestKey } from "@kvitbit/domain/contract";
+import {
+  Conflict,
+  ContactId,
+  Contacts,
+  Forbidden,
+  NotFound,
+  RequestKey,
+  Unavailable,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -8,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
 import * as EffectRecord from "effect/Record";
 import * as Redacted from "effect/Redacted";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
@@ -21,16 +30,25 @@ import {
   AddressBooksLive,
   AddressBooksRepo,
   AddressBooksRepoMemory,
+  ContactsBackendRepo,
   ContactsBackendRepoMemory,
+  FakeRemoteBook,
+  FakeRemoteBookLayer,
+  makeAddressBooks,
   RemoteAddressBook,
+  RemoteRefused,
   RemoteUnavailable,
   SecretBox,
+  SecretBoxError,
+  SecretBoxTest,
 } from "../../../src/modules/addressBooks";
 import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
 import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
 import { RecurringWakeupsMemory } from "../../../src/modules/recurring/wakeups";
-import { member, runTest, WORKSPACE_A } from "../../helpers";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
+import { MemoryTables } from "../../../src/store/tables";
+import { member, runTest, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 
 const owner = member("owner");
@@ -111,11 +129,13 @@ const setup = () => {
       ),
     ),
     Layer.provideMerge(repos),
-    Layer.provide(Layer.merge(remote.layer, sealedBox)),
+    Layer.provideMerge(Layer.merge(remote.layer, sealedBox)),
     Layer.provideMerge(ContactsTestLayer),
   );
-  const run = <A, E>(caller: Caller, effect: Effect.Effect<A, E, Layer.Success<typeof layer>>) =>
-    runTest(caller, Effect.provide(effect, layer), { registry });
+  const run = <A, E>(
+    caller: Caller,
+    effect: Effect.Effect<A, E, Layer.Success<typeof layer> | Layer.Services<typeof layer>>,
+  ) => runTest(caller, Effect.provide(effect, layer), { registry });
   return { remote, run };
 };
 
@@ -161,6 +181,198 @@ describe("AddressBooks manage", () => {
     expect(row.authCiphertext).toStartWith(`sealed:${WORKSPACE_A}|${view.id}:`);
     // The opened password reached the remote only as Redacted.
     expect(ctx.remote.calls.basic).toEqual(["s3cret-pass"]);
+  });
+
+  test("management and contact reads enforce their distinct permissions", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        const scoped = member("owner", { scopes: ["documents:read"] });
+        return [
+          yield* Effect.flip(books.get(plain, book.id)),
+          yield* Effect.flip(
+            books.update(plain, book.id, { expectedRevision: book.revision, name: "Other" }),
+          ),
+          yield* Effect.flip(books.remove(plain, book.id, book.revision)),
+          yield* Effect.flip(books.browse(scoped, book.id, {})),
+          yield* Effect.flip(books.getBackend(scoped)),
+        ];
+      }),
+    );
+    const errors = successOf(exit);
+    expect(errors).toEqual([
+      Forbidden.make({ action: "workspace.settings" }),
+      Forbidden.make({ action: "workspace.settings" }),
+      Forbidden.make({ action: "workspace.settings" }),
+      Forbidden.make({ action: "contact.read" }),
+      Forbidden.make({ action: "contact.read" }),
+    ]);
+  });
+
+  test("malformed ids never reach storage and incomplete creates are invalid", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const repo = yield* AddressBooksRepo;
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provideService(AddressBooksRepo, {
+            ...repo,
+            get: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const missing = yield* Effect.flip(books.get(owner, "bad-id"));
+        const incomplete = yield* Effect.flip(
+          books.create(owner, { kind: "carddav", url: "https://dav.example.cz/" }),
+        );
+        return { missing, incomplete };
+      }),
+    );
+    const { missing, incomplete } = successOf(exit);
+    expect(missing).toEqual(NotFound.make({ entity: "Workspace", id: "bad-id" }));
+    expect(incomplete._tag).toBe("Invalid");
+  });
+
+  test("a failed backend insert leaves the workspace on its builtin default", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const tables = yield* MemoryTables;
+        const failing = Layer.succeed(MemoryTables, {
+          collection: (def) => ({
+            ...tables.collection(def),
+            insert: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        });
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provide(ContactsBackendRepoMemory.pipe(Layer.provide(failing), Layer.fresh)),
+        );
+        const change = yield* Effect.flip(
+          books.setBackend(owner, { backend: "byo", addressBookId: book.id }),
+        );
+        return { change, current: yield* books.getBackend(owner) };
+      }),
+    );
+    expect(exit.pipe(successOf)).toEqual({
+      change: Unavailable.make({ dependency: "database" }),
+      current: { backend: "builtin" },
+    });
+  });
+
+  test("stale writes, invalid changes and reads after deletion return typed failures", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        const { id, revision } = book;
+        const renamed = yield* books.update(owner, id, {
+          expectedRevision: revision,
+          name: "Office",
+        });
+        const stale = Conflict.make({
+          reason: "revision_changed",
+          currentRevision: renamed.revision,
+        });
+        const update = yield* Effect.flip(
+          books.update(owner, id, { expectedRevision: revision, name: "Retry" }),
+        );
+        const remove = yield* Effect.flip(books.remove(owner, id, revision));
+        expect(update).toEqual(stale);
+        expect(remove).toEqual(stale);
+        const invalid = yield* Effect.flip(
+          books.update(owner, id, { expectedRevision: renamed.revision, name: "" }),
+        );
+        expect(invalid).toMatchObject({ _tag: "Invalid", issues: [{ path: ["name"] }] });
+        const extra = { backend: "builtin", addressBookId: id } as const;
+        const backend = yield* Effect.flip(books.setBackend(owner, extra));
+        expect(backend).toMatchObject({ _tag: "Invalid" });
+        const limit = yield* Effect.flip(books.browse(owner, id, { limit: 0 }));
+        expect(limit).toMatchObject({ _tag: "Invalid", issues: [{ path: ["limit"] }] });
+        yield* books.remove(owner, id, renamed.revision);
+        return [
+          yield* Effect.flip(
+            books.update(owner, id, { expectedRevision: renamed.revision, name: "Gone" }),
+          ),
+          yield* Effect.flip(books.remove(owner, id, renamed.revision)),
+          yield* Effect.flip(books.browse(owner, id, {})),
+        ];
+      }),
+    );
+    for (const error of successOf(exit)) expect(error).toBeInstanceOf(NotFound);
+  });
+
+  test("database failures cannot return empty books or acknowledge changes", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const repo = yield* AddressBooksRepo;
+        const fail = () => Effect.fail(StoreUnavailable.make({}));
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provideService(AddressBooksRepo, {
+            ...repo,
+            get: fail,
+            list: fail,
+            insert: fail,
+            getForUpdate: fail,
+          }),
+          Effect.provideService(ContactsBackendRepo, { get: fail, set: fail }),
+        );
+        return [
+          yield* Effect.flip(books.list(owner)),
+          yield* Effect.flip(books.get(owner, book.id)),
+          yield* Effect.flip(books.browse(owner, book.id, {})),
+          yield* Effect.flip(
+            books.create(owner, {
+              name: "Another",
+              kind: "carddav",
+              url: "https://dav.example.cz/b/",
+            }),
+          ),
+          yield* Effect.flip(
+            books.update(owner, book.id, { expectedRevision: book.revision, name: "New" }),
+          ),
+          yield* Effect.flip(books.remove(owner, book.id, book.revision)),
+          yield* Effect.flip(books.getBackend(owner)),
+          yield* Effect.flip(books.setBackend(owner, { backend: "builtin" })),
+        ];
+      }),
+    );
+    for (const error of successOf(exit))
+      expect(error).toEqual(Unavailable.make({ dependency: "database" }));
+  });
+
+  test("credential failures prevent creation, updates and remote reads", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const fail = () => Effect.fail(SecretBoxError.make({ reason: "no_key" }));
+        const books = yield* makeAddressBooks.pipe(
+          Effect.provideService(SecretBox, { seal: fail, open: fail }),
+        );
+        const credentials = { username: "test", password: "example" };
+        return [
+          yield* Effect.flip(
+            books.create(owner, { name: "Other", kind: "carddav", url: book.url, credentials }),
+          ),
+          yield* Effect.flip(
+            books.update(owner, book.id, { expectedRevision: book.revision, credentials }),
+          ),
+          yield* Effect.flip(books.browse(owner, book.id, {})),
+        ];
+      }),
+    );
+    for (const error of successOf(exit))
+      expect(error).toEqual(Unavailable.make({ dependency: "address_book" }));
+    expect(ctx.remote.calls.list).toBe(0);
   });
 
   test("only owners and admins manage books and switch the backend", async () => {
@@ -254,6 +466,82 @@ describe("AddressBooks manage", () => {
 });
 
 describe("AddressBooks browse and adopt", () => {
+  test("a competing adoption supplies the winning anchor after the unique index rejects insert", async () => {
+    const ctx = setup();
+    ctx.remote.cards.set("u1", card("u1"));
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const winner = yield* AddressBooks.use((b) => b.adopt(owner, book.id, { uid: "u1" }));
+        const repo = yield* ContactsRepo;
+        // Hide the competing row until insert encounters its real remote UID constraint.
+        const attempted = yield* Ref.make(false);
+        const racing = yield* makeAddressBooks.pipe(
+          Effect.provideService(ContactsRepo, {
+            ...repo,
+            findByRemoteUid: (...args) =>
+              Effect.flatMap(Ref.get(attempted), (visible) =>
+                visible ? repo.findByRemoteUid(...args) : Effect.succeedNone,
+              ),
+            insert: (row) => Effect.andThen(Ref.set(attempted, true), repo.insert(row)),
+          }),
+        );
+        const result = yield* racing.adopt(owner, book.id, { uid: "u1" });
+        return {
+          winner,
+          result,
+          attempted: yield* Ref.get(attempted),
+          rows: yield* repo.search(WORKSPACE_A, { limit: 10 }),
+        };
+      }),
+    );
+    const { winner, result, attempted, rows } = successOf(exit);
+    expect(attempted).toBe(true);
+    expect(result).toEqual(winner);
+    expect(EffectArray.map(rows, (row) => row.id)).toEqual([winner.id]);
+  });
+
+  test("the shared book fixture supports filtered adoption, conditional refresh and removal", async () => {
+    const exit = await setup().run(
+      owner,
+      Effect.gen(function* () {
+        const remote = yield* FakeRemoteBook;
+        const books = yield* makeAddressBooks;
+        const book = yield* createBook.pipe(Effect.provideService(AddressBooks, books));
+        yield* remote.put(card("u1", { org: "  ", fn: " Alice ", phone: "  ", note: " desk " }));
+        yield* remote.put(card("u2"));
+        const matches = yield* books.browse(owner, book.id, { text: "ALICE" });
+        const first = yield* books.adopt(owner, book.id, { uid: "u1" });
+        const unchanged = yield* books.refresh(owner, first.id);
+        yield* remote.remove("u1");
+        const removed = yield* books.refresh(owner, first.id);
+        return { matches, first, unchanged, removed };
+      }).pipe(Effect.provide(Layer.merge(FakeRemoteBookLayer, SecretBoxTest))),
+    );
+    const { matches, first, unchanged, removed } = successOf(exit);
+    expect(EffectArray.map(matches.items, (item) => item.uid)).toEqual(["u1"]);
+    expect(first).toMatchObject({ name: "Alice", phone: null, note: "desk" });
+    expect(unchanged.outcome).toBe("not_modified");
+    expect(removed.outcome).toBe("missing");
+  });
+
+  test("the shared secret box rejects envelopes moved between books or workspaces", async () => {
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const box = yield* SecretBox;
+        const aad = { workspaceId: WORKSPACE_A, bookId: "team" };
+        const envelope = yield* box.seal(aad, Redacted.make("example"));
+        return [
+          yield* Effect.flip(box.open({ ...aad, bookId: "other" }, envelope)),
+          yield* Effect.flip(box.open({ ...aad, workspaceId: WORKSPACE_B }, envelope)),
+        ];
+      }).pipe(Effect.provide(SecretBoxTest)),
+    );
+    for (const error of result)
+      expect(error).toEqual(SecretBoxError.make({ reason: "auth_failed" }));
+  });
+
   test("browse creates no rows; adopt is idempotent per card and per request key", async () => {
     const ctx = setup();
     ctx.remote.cards.set("u1", card("u1"));
@@ -355,6 +643,79 @@ describe("Contacts.save on a BYO anchor", () => {
 });
 
 describe("AddressBooks.refresh", () => {
+  test("refused remote reads fail adoption and refresh, and outages fail adoption", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const anchor = yield* adopted(ctx);
+        const book = yield* createBook;
+        const remote = yield* RemoteAddressBook;
+        const refused = yield* makeAddressBooks.pipe(
+          Effect.provideService(RemoteAddressBook, {
+            ...remote,
+            fetchCard: () => Effect.fail(RemoteRefused.make({ detail: "refused" })),
+          }),
+        );
+        const adoption = yield* Effect.flip(refused.adopt(owner, book.id, { uid: "u1" }));
+        const refresh = yield* Effect.flip(refused.refresh(owner, anchor.id));
+        ctx.remote.calls.outage.add("down");
+        const books = yield* AddressBooks;
+        const outage = yield* Effect.flip(books.adopt(owner, book.id, { uid: "u1" }));
+        return { adoption, refresh, outage };
+      }),
+    );
+    const { adoption, refresh, outage } = successOf(exit);
+    for (const error of [adoption, refresh]) {
+      expect(error).toMatchObject({
+        _tag: "Invalid",
+        issues: [{ path: ["url"], params: { reason: "url_refused" } }],
+      });
+    }
+    expect(outage).toEqual(Unavailable.make({ dependency: "address_book" }));
+  });
+
+  test("refresh reports a missing book or outage while recording health", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const anchor = yield* adopted(ctx);
+        const health = yield* AddressBookHealthRepo;
+        const missing = NotFound.make({ entity: "Workspace", id: WORKSPACE_A });
+        for (const error of [missing, StoreUnavailable.make({})]) {
+          const books = yield* makeAddressBooks.pipe(
+            Effect.provideService(AddressBookHealthRepo, {
+              ...health,
+              get: () => Effect.fail(error),
+            }),
+          );
+          const failure = yield* Effect.flip(books.refresh(owner, anchor.id));
+          expect(failure).toEqual(
+            error._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" }),
+          );
+        }
+      }),
+    );
+    successOf(exit);
+  });
+
+  test("a different UID at the same href cannot replace an adopted contact", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const anchor = yield* adopted(ctx);
+        ctx.remote.cards.set("u1", card("other", { href: "/book/u1.vcf" }));
+        return yield* AddressBooks.use((books) => books.refresh(owner, anchor.id));
+      }),
+    );
+    const result = successOf(exit);
+    expect(result.outcome).toBe("missing");
+    expect(result.contact).toMatchObject({ name: "Org u1", remote: { uid: "u1" } });
+    expect(result.contact.remote?.missingAt).not.toBeNull();
+  });
+
   test("304, 200 and 404 never bump the revision", async () => {
     const ctx = setup();
     const exit = await ctx.run(
@@ -470,6 +831,10 @@ describe("council fixes", () => {
         const key = RequestKey.make("create-b");
         const first = yield* books.create(owner, input, { requestKey: key });
         const again = yield* books.create(owner, input, { requestKey: key });
+        const mismatch = yield* Effect.flip(
+          books.create(owner, { ...input, name: "Different" }, { requestKey: key }),
+        );
+        expect(mismatch).toEqual(Conflict.make({ reason: "idempotency_mismatch" }));
         const listed = yield* books.list(owner);
         const malformed = yield* Effect.flip(books.get(owner, "not-a-uuid"));
         return { first, again, listed, malformed };

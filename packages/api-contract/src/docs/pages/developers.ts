@@ -1,5 +1,6 @@
 import * as Arr from "effect/Array";
 import { MCP_PATH } from "../../mcp";
+import { OAUTH_AUTHORIZATION_SERVER_METADATA_PATH } from "../../oauth";
 import { c, code, type DocPage, list, p, section, steps, table } from "../model";
 
 export const SOURCE_REPOSITORY_URL = "https://github.com/KvitBit/KvitBit";
@@ -11,11 +12,17 @@ export const FREE_PROJECT_TEXT =
 export const NO_HOSTED_SANDBOX_TEXT =
   "Kvitbit has no hosted write sandbox API: API keys and OAuth grants on a hosted instance always act on a real workspace.";
 
+export const REGISTRATION_PATH = "/api/auth/oauth2/register";
+
+export const REGISTRATION_CHECK = `For Remote MCP, GET [OAuth server metadata](${OAUTH_AUTHORIZATION_SERVER_METADATA_PATH}) without credentials. Expect HTTP 200 and a ${c("registration_endpoint")} pointing to [dynamic client registration](${REGISTRATION_PATH}). To check the handler without creating a client, POST ${c('{"token_endpoint_auth_method":"unsupported"}')} as ${c("application/json")} to that endpoint. Expect HTTP 400 with ${c("error")} set to ${c("invalid_client_metadata")}.`;
+
+export const SANDBOX_CHECK = `After starting Docker Compose, GET [local sandbox readiness](http://localhost:8080/readyz). Expect HTTP 200 and ${c('{"status":"ok"}')}. Use [local sign-up](http://localhost:8080/sign-up) and keep sandbox credentials on localhost.`;
+
 /** Sign-up to first API key; also quoted by `llms.txt`. */
 export const ONBOARDING_STEPS: ReadonlyArray<string> = [
   "[Sign up](/sign-up). If Kvitbit emails you a confirmation link, open it to confirm your address.",
   `Create a workspace. After you sign in without one, the app opens workspace setup at ${c("/onboarding")}.`,
-  `Create a scoped API key in Workspace Settings → API keys (${c("/w/<workspace-slug>/settings/api-keys")} in the app). Workspace owners and admins create keys from a signed-in session.`,
+  `Create a scoped API key in Workspace Settings → API keys (${c("/w/<workspace-slug>/settings/api-keys")} in the app). Workspace owners and admins create keys from a signed-in session with ${c("POST /api/v1/workspaces/{workspaceId}/api-keys")}.`,
   `Send the key with every REST request in the header ${c("Authorization: Bearer <key>")}. A key has the form ${c("kvb_<key id>_<secret>")}.`,
 ];
 
@@ -41,13 +48,17 @@ export const developersDoc = (guides: ReadonlyArray<DocPage>): DocPage => ({
   path: "/developers",
   mirror: "/developers.md",
   navTitle: "Overview",
-  title: "Kvitbit developer documentation",
+  title: "Kvitbit API documentation and developer guides",
   description:
-    "Free sign-up, quickstarts, and guides for the Kvitbit REST API, OAuth, Remote MCP, webhooks, CLI, CardDAV, and WebMCP, plus a local sandbox.",
+    "Automate Czech invoicing and expense management with Kvitbit. Get an API key, try the REST API in a local sandbox, or connect via MCP, webhooks or the CLI.",
   blocks: [
     p(FREE_PROJECT_TEXT),
     section("Get started", [
       steps(ONBOARDING_STEPS),
+      p(REGISTRATION_CHECK),
+      p(
+        `To register a public client, POST JSON with your ${c("redirect_uris")} array, ${c("client_name")} and ${c('"token_endpoint_auth_method": "none"')}. Use the returned ${c("client_id")} for [OAuth with PKCE](/docs/auth). A user must still sign in and consent to workspace access.`,
+      ),
       p("To test an agent without touching real data, use the [local sandbox](#local-sandbox)."),
     ]),
     section("Guides", [
@@ -82,6 +93,7 @@ export const developersDoc = (guides: ReadonlyArray<DocPage>): DocPage => ({
         `${NO_HOSTED_SANDBOX_TEXT} To test an agent safely, run a local Kvitbit sandbox with Docker Compose from the [source repository](${SOURCE_REPOSITORY_URL}). PostgreSQL, Kvitbit, and a Mailpit inbox run on your machine, so nothing reaches production.`,
       ),
       code("sh", sandboxScript),
+      p(SANDBOX_CHECK),
       list([
         `Git ignores ${c(".env")}, and Compose reads it for every command, so ${c("docker compose logs")} and ${c("docker compose down")} also see ${c("BETTER_AUTH_SECRET")}. ${c("docker-compose.yml")} refuses to run without ${c("BETTER_AUTH_SECRET")}.`,
         `${c("KVITBIT_ENV=development")} turns on local defaults: files stay in a Docker volume, sign-up has no bot check, and the app runs at ${c("http://localhost:8080")}. Without it, the container applies production rules and stops when real email, storage, HTTPS, and bot protection settings are missing.`,

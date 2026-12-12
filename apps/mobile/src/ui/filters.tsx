@@ -66,7 +66,7 @@ export function SearchField(props: {
 }
 
 const filterChipVariants = cva(
-  "min-h-10 flex-row items-center gap-1.5 rounded-control border px-3 active:opacity-70",
+  "min-h-12 min-w-12 flex-row items-center gap-1.5 rounded-control border px-3 active:opacity-70",
   {
     variants: {
       tone: { neutral: "", overdue: "" },
@@ -280,7 +280,7 @@ export function FilterMenuButton(props: {
       />
       {active && (
         <View className="absolute -top-1.5 -right-1.5 min-h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1">
-          <Text variant="labelSmall" numeric className="text-on-primary">
+          <Text variant="labelMedium" numeric className="text-on-primary">
             {props.count}
           </Text>
         </View>
