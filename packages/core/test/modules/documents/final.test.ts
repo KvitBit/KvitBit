@@ -41,6 +41,7 @@ import {
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { ReportCompute } from "../../../src/modules/reports";
+import { FxFixings } from "../../../src/shared/fx";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
@@ -590,6 +591,146 @@ describe("payments seam", () => {
         entity: "Document",
         id: Schema.is(NotFound)(results[5]) ? results[5].id : "",
       }),
+    ]);
+  });
+
+  test("payment locking requires credit history and settlement must commit its update", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const store = yield* CoreStore;
+        const seam = yield* DocumentPayments;
+        const invoice = yield* issueInvoice();
+        yield* docs.correct(caller, invoice.id, {
+          reason: "return",
+          lines: [{ line: lineOf(invoice, 0), quantity: dec("1") }],
+        });
+        const before = yield* repo.get(WS, invoice.id);
+        const outage = StoreUnavailable.make({});
+        const lock = yield* store
+          .transaction(seam.lock(WS, invoice.id))
+          .pipe(
+            Effect.provideService(DocumentsRepo, { ...repo, getMany: () => Effect.fail(outage) }),
+            Effect.flip,
+          );
+        expect(lock).toEqual(outage);
+        for (const error of [outage, NotFound.make({ entity: "Document", id: invoice.id })]) {
+          const failed = yield* store
+            .transaction(
+              seam.settle(
+                caller,
+                WS,
+                invoice.id,
+                { payments: 1, amount: dec("100") },
+                { action: "payment.record" },
+              ),
+            )
+            .pipe(
+              Effect.provideService(DocumentsRepo, { ...repo, update: () => Effect.fail(error) }),
+              Effect.flip,
+            );
+          expect(failed).toEqual(error);
+        }
+        const after = yield* repo.get(WS, invoice.id);
+        expect(after).toEqual(before);
+      }),
+    );
+    ok(exit);
+  });
+
+  test("unreadable final invoices block both payment routing and removal checks", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const store = yield* CoreStore;
+        const seam = yield* DocumentPayments;
+        const p = yield* issueProforma();
+        const { ptd } = yield* pay(p.id, "1000");
+        const final = yield* docs.issueFinalInvoice(caller, p.id);
+        for (const error of [
+          StoreUnavailable.make({}),
+          NotFound.make({ entity: "Document", id: final.id }),
+        ]) {
+          const failFinal = Effect.provideService(DocumentsRepo, {
+            ...repo,
+            lock: (ws, id) => (id === final.id ? Effect.fail(error) : repo.lock(ws, id)),
+            get: (ws, id) => (id === final.id ? Effect.fail(error) : repo.get(ws, id)),
+          });
+          const lock = yield* store.transaction(seam.lock(WS, p.id)).pipe(failFinal, Effect.flip);
+          const removal = yield* store
+            .transaction(seam.removalBlocked(WS, p.id, present(ptd).id))
+            .pipe(failFinal, Effect.flip);
+          expect(lock).toEqual(error);
+          expect(removal).toEqual(error);
+        }
+      }),
+    );
+    ok(exit);
+  });
+
+  test("failed advance tax document creation rolls back payment until a successful retry", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma({ currency: EUR });
+        const before = yield* repo.get(WS, p.id);
+        const outage = StoreUnavailable.make({});
+        const unavailable = yield* pay(p.id, "100").pipe(
+          Effect.provideService(FxFixings, { fixing: () => Effect.fail(outage) }),
+          Effect.flip,
+        );
+        expect(unavailable).toEqual(outage);
+        const missing = NotFound.make({ entity: "NumberingSeries", id: "payment_tax_document" });
+        const numbering = yield* NumberingSeries;
+        const absent = yield* pay(p.id, "100").pipe(
+          Effect.provideService(NumberingSeries, {
+            ...numbering,
+            resolve: () => Effect.fail(missing),
+          }),
+          Effect.flip,
+        );
+        expect(absent).toEqual(missing);
+        const after = yield* repo.get(WS, p.id);
+        expect(after).toEqual(before);
+        const retry = yield* pay(p.id, "100");
+        expect(retry.ptd?.number).toBe("DD-2026-0001");
+      }),
+      { fixings: [fixing("2026-11-23", "25")] },
+    );
+    ok(exit);
+  });
+
+  test("advance reporting preserves missing CZK VAT separately for each tax rate", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma({ currency: EUR });
+        yield* pay(p.id, "1000");
+        const invoice = yield* docs.issueFinalInvoice(caller, p.id);
+        const row = yield* repo.get(WS, invoice.id);
+        const partial = EffectArray.map(row.totals.buckets, (b) =>
+          b.treatment === "standard" ? { ...b, vatCzk: null } : b,
+        );
+        const figures = reportFigures(
+          { ...row, totals: { ...row.totals, buckets: partial } },
+          () => true,
+        );
+        return EffectArray.map(figures.advanceDeductions, (b) => [
+          b.treatment,
+          b.vatCzk === null ? null : str(b.vatCzk),
+        ]);
+      }),
+      { fixings: [fixing("2026-11-23", "25")] },
+    );
+    expect(exit.pipe(ok)).toEqual([
+      ["standard", null],
+      ["reduced", "503.25"],
     ]);
   });
 
