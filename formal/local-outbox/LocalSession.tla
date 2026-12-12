@@ -308,7 +308,7 @@ Init ==
   /\ flags = {}
   /\ cnt = [signIns |-> 0, losses |-> 0, signOuts |-> 0, backs |-> 0, writes |-> 0]
   /\ acting = [t \in Tabs |-> Idle]
-  /\ hist = [forgot |-> {}, flip |-> FALSE, unstamp |-> FALSE, lostOver |-> {}, waited |-> {}]
+  /\ hist = [heldAgain |-> FALSE, forgot |-> {}, flip |-> FALSE, unstamp |-> FALSE, lostOver |-> {}, waited |-> {}]
   /\ act = <<"Init", "none", "", "">>
 
 (* The shell signs w in on tab t (the cookie is w's) and activate starts *)
@@ -359,7 +359,7 @@ Activate(t) ==
                   /\ paused' = [paused EXCEPT ![t] = FALSE]
                   /\ inbox' = ib
                   /\ UNCHANGED sat
-        /\ res' = IF ~e /\ user[t] = w /\ ~eph[t] /\ CanDrain(s3, w) /\ cookie = None
+        /\ res' = IF ~e /\ user[t] = w /\ ~eph[t] /\ CanDrain(s3, w) /\ DrainCode(w) = "401"
                   THEN [u \in Users |-> NoEpoch]
                   ELSE [u \in Users |-> IF u = w THEN res[u] ELSE NoEpoch]
         /\ act' = <<"Activated", t, w, mode>>
@@ -500,7 +500,7 @@ Hear(t) ==
             ELSE /\ eph' = [eph EXCEPT ![t] = n.e]
                  /\ IF CanDrain(s0, su)
                       THEN /\ DrainOn(s0, t, su, ib, n.ep, 0)
-                           /\ res' = IF cookie = None THEN [x \in Users |-> NoEpoch] ELSE res
+                           /\ res' = IF DrainCode(su) = "401" THEN [x \in Users |-> NoEpoch] ELSE res
                       ELSE /\ SetStore(s0)
                            /\ paused' = [paused EXCEPT ![t] = FALSE]
                            /\ inbox' = ib
@@ -607,7 +607,7 @@ Read(t) ==
 DrainSend(t) ==
   /\ ~paused[t] /\ CanDrain(St, StoredUser(t))
   /\ DrainBy(t, StoredUser(t), inbox, sat[t])
-  /\ res' = IF cookie = None THEN [u \in Users |-> NoEpoch] ELSE res
+  /\ res' = IF DrainCode(StoredUser(t)) = "401" THEN [u \in Users |-> NoEpoch] ELSE res
   /\ act' = <<"DrainSend", t, DrainCode(StoredUser(t)), "">>
   /\ UNCHANGED <<now, real, cookie, user, eph, ended, sw, cnt>>
 
@@ -664,7 +664,9 @@ HistNext ==
       heard == act'[1] = "Hear"
       since(S) == IF act'[1] = "SignIn" THEN S \ {t} ELSE S
   IN hist' =
-       [forgot |-> IF heard /\ user[t] # None /\ user'[t] = None THEN hist.forgot \cup {t}
+       [heldAgain |-> cookie = None /\ act = <<"DrainSend", t, "held", "">>
+                         /\ act' = <<"DrainSend", t, "held", "">>,
+        forgot |-> IF heard /\ user[t] # None /\ user'[t] = None THEN hist.forgot \cup {t}
                    ELSE since(hist.forgot),
         flip |-> IF heard THEN user[t] # None /\ user'[t] = user[t] /\ eph'[t] # eph[t]
                  ELSE hist.flip,
@@ -890,6 +892,7 @@ W_EphemeralKeepsStamp ==
   /\ db[act[3]].out # {}
 W_EphemeralSignOut == act[1] = "SignOut" /\ act[4] = "ephemeral-stamped" /\ \E u \in Users : Stamped(St, u) /\ db[u].out # {}
 W_ResumedDrain == act[1] = "Hear" /\ act[3] = "resumed-ok"
+W_HeldAgain == hist.heldAgain
 W_StaleHeld == act[1] = "DrainSend" /\ act[3] = "held"
 W_StaleRefused == act[1] = "DrainSend" /\ act[3] = "403"
 W_LostSweeps == act[1] = "SessionLost" /\ \E i \in Ids : wr[i].fate = "expired"
@@ -929,6 +932,7 @@ NotW_EphemeralDirect == ~W_EphemeralDirect
 NotW_EphemeralKeepsStamp == ~W_EphemeralKeepsStamp
 NotW_EphemeralSignOut == ~W_EphemeralSignOut
 NotW_ResumedDrain == ~W_ResumedDrain
+NotW_HeldAgain == ~W_HeldAgain
 NotW_StaleHeld == ~W_StaleHeld
 NotW_StaleRefused == ~W_StaleRefused
 NotW_LostSweeps == ~W_LostSweeps
