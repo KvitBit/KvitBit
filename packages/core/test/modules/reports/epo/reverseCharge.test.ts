@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
-import { computeFigures } from "../../../../src/modules/expenses/model";
+import { computeFigures, type ExpenseRow } from "../../../../src/modules/expenses/model";
 import { vatSummary } from "../../../../src/modules/reports/compute";
 import { bucket, d, expense, s } from "../fixtures";
 import { single, summaryOf, vatExport } from "./vatExport";
 
-test("November US subscription reconciles the stored Expense with the VAT summary and both forms", () => {
-  const purchase = expense(1, {
-    supplier: { contactId: null, name: "Subscription", dic: null, country: "US" },
-    deductiblePercent: 50,
-  });
+const storedExpense = (
+  purchase: ReturnType<typeof expense>,
+  total: string,
+  vatLines: ExpenseRow["vatLines"],
+) => {
   const figures = computeFigures(
     {
       ...purchase,
@@ -19,17 +19,29 @@ test("November US subscription reconciles the stored Expense with the VAT summar
       revision: 1,
       taxableSupplyOn: null,
       dueOn: null,
-      total: d("380"),
+      total: d(total),
       note: null,
       figures: null,
       removedAt: null,
       createdAt: purchase.issuedOn,
       updatedAt: purchase.issuedOn,
-      vatLines: [{ treatment: "reverse_charge", base: d("380"), vat: d("0"), selfAssessed: null }],
+      vatLines,
     },
     null,
   );
-  const expenses = [{ ...purchase, ...figures }];
+  return { ...purchase, ...figures };
+};
+
+test("November US subscription reconciles the stored Expense with the VAT summary and both forms", () => {
+  const purchase = expense(1, {
+    supplier: { contactId: null, name: "Subscription", dic: null, country: "US" },
+    deductiblePercent: 50,
+  });
+  const expenses = [
+    storedExpense(purchase, "380", [
+      { treatment: "reverse_charge", base: d("380"), vat: d("0"), selfAssessed: null },
+    ]),
+  ];
   const dp = vatExport({ form: "DPHDP3", expenses });
   const kh = vatExport({ form: "DPHKH1", expenses });
   const { totals } = vatSummary(
@@ -119,4 +131,48 @@ test("the partial base uses the saved percentage even when the deduction rounds 
   ];
   const dp = vatExport({ form: "DPHDP3", expenses });
   expect(single(dp.xml)("Veta4")).toEqual({ nar_zdp23: "50", od_zdp23: "11", odp_sum_nar: "11" });
+});
+
+test("offsetting EU services and goods remain separate before row rounding", () => {
+  const supplier = { contactId: null, name: "Supplier", dic: "DE123456789", country: "DE" };
+  const expenses = [
+    storedExpense(expense(1, { supplier }), "50", [
+      { treatment: "reverse_charge", base: d("102"), vat: d("0"), selfAssessed: null },
+      { treatment: "exempt_intra_eu_goods", base: d("-102"), vat: d("0"), selfAssessed: null },
+      { treatment: "outside_scope", base: d("50"), vat: d("0"), selfAssessed: null },
+    ]),
+    storedExpense(expense(2, { supplier }), "2", [
+      { treatment: "reverse_charge", base: d("2"), vat: d("0"), selfAssessed: null },
+    ]),
+  ];
+  const dp = vatExport({ form: "DPHDP3", expenses });
+  expect(dp.errors).toEqual([]);
+  expect(single(dp.xml)("Veta1")).toEqual({
+    p_zb23: "-102",
+    dan_pzb23: "-21",
+    p_sl23_e: "104",
+    dan_psl23_e: "22",
+  });
+  expect(summaryOf(dp.view)).toMatchObject({ output_vat: "1" });
+});
+
+test("Northern Ireland's XI prefix applies to goods only", () => {
+  const supplier = { contactId: null, name: "Supplier", dic: "XI123456789", country: "GB" };
+  const expenses = [
+    storedExpense(expense(1, { supplier }), "600", [
+      { treatment: "reverse_charge", base: d("100"), vat: d("0"), selfAssessed: null },
+      { treatment: "reverse_charge", base: d("200"), vat: d("0"), selfAssessed: "reduced" },
+      { treatment: "exempt_intra_eu_goods", base: d("300"), vat: d("0"), selfAssessed: null },
+    ]),
+  ];
+  const dp = vatExport({ form: "DPHDP3", expenses });
+  expect(dp.errors).toEqual([]);
+  expect(single(dp.xml)("Veta1")).toEqual({
+    p_zb23: "300",
+    dan_pzb23: "63",
+    p_sl23_z: "100",
+    dan_psl23_z: "21",
+    p_sl5_z: "200",
+    dan_psl5_z: "24",
+  });
 });

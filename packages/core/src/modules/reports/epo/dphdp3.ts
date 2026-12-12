@@ -18,7 +18,6 @@ import {
   claimedAmounts,
   claimsInput,
   claimsSelfAssessed,
-  hasSelfAssessed,
   taxpayerRecord,
   unknownOrigins,
 } from "./vatRows";
@@ -38,7 +37,8 @@ const channelOf = (p: EpoPurchase, line: Assessment): Channel | null => {
   const { origin } = p.supplier;
   if (origin === "unknown") return null;
   if (origin !== "eu") return origin;
-  return line.goods ? "eu_goods" : "eu_services";
+  if (line.goods) return "eu_goods";
+  return p.supplier.vatId?.country === "XI" ? "third_country" : "eu_services";
 };
 
 /** Base and tax attributes at 21 % and 12 %: ř.3/4, ř.5/6, ř.10/11 (§92a), ř.12/13. */
@@ -83,32 +83,29 @@ const channelPairs = (
 };
 
 /** Veta1 rows ř.1-13 as base/tax pairs. */
-const outputPairs = (ctx: EpoContext): ReadonlyArray<Pair> => {
-  const selfAssessed = EffectArray.filter(ctx.purchases, hasSelfAssessed);
-  return [
-    [
-      row(
-        "obrat23",
-        total(ctx.sales, (s) => s.standard.base),
-      ),
-      row(
-        "dan23",
-        total(ctx.sales, (s) => s.standard.vat),
-      ),
-    ],
-    [
-      row(
-        "obrat5",
-        total(ctx.sales, (s) => s.reduced.base),
-      ),
-      row(
-        "dan5",
-        total(ctx.sales, (s) => s.reduced.vat),
-      ),
-    ],
-    ...EffectArray.flatMap(CHANNEL_ROWS, (c) => channelPairs(selfAssessed, c)),
-  ];
-};
+const outputPairs = (ctx: EpoContext): ReadonlyArray<Pair> => [
+  [
+    row(
+      "obrat23",
+      total(ctx.sales, (s) => s.standard.base),
+    ),
+    row(
+      "dan23",
+      total(ctx.sales, (s) => s.standard.vat),
+    ),
+  ],
+  [
+    row(
+      "obrat5",
+      total(ctx.sales, (s) => s.reduced.base),
+    ),
+    row(
+      "dan5",
+      total(ctx.sales, (s) => s.reduced.vat),
+    ),
+  ],
+  ...EffectArray.flatMap(CHANNEL_ROWS, (c) => channelPairs(ctx.purchases, c)),
+];
 
 const reverseChargeTo = (sales: ReadonlyArray<EpoSale>, origin: Origin) =>
   total(
