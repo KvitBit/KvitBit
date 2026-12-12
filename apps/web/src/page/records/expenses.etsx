@@ -11,10 +11,12 @@ import { Subscription, UiSchema, View } from "@effect/ui";
  */
 import {
   AttachmentId,
+  ContactId,
   CurrencyCode,
   ExpenseId,
   ExpenseInput,
   ExpensePatch,
+  ExpenseSupplierCountry,
   IsoDate,
   type Money,
   PaymentId,
@@ -492,6 +494,7 @@ const ExpenseEditorDraft = Schema.Struct({
   supplierIco: Schema.String,
   supplierName: Schema.String,
   supplierDic: Schema.String,
+  supplierCountry: Schema.String,
   aresBusy: Schema.Boolean,
   aresSeq: Schema.Int,
   aresError: Schema.NullOr(Schema.String),
@@ -590,6 +593,7 @@ export const Message = UiSchema.TaggedEnum({
       "supplierIco",
       "supplierName",
       "supplierDic",
+      "supplierCountry",
       "supplierDocumentNumber",
       "issuedOn",
       "taxableSupplyOn",
@@ -614,6 +618,7 @@ export const Message = UiSchema.TaggedEnum({
   },
   ClickedAresLookup: {},
   LoadedAresSupplier: {
+    country: Schema.optionalKey(Schema.String),
     seq: Schema.Int,
     contactId: Schema.String,
     name: Schema.String,
@@ -808,6 +813,7 @@ const lookupSupplierAresCommand = (
           name: c.name,
           ico: c.ico,
           dic: c.dic,
+          country: c.address.country,
         });
       },
       (failure): Message => Message.FailedAresSupplier({ seq, failure }),
@@ -843,7 +849,7 @@ const createCaptureExpenseCommand = (
   );
 
 const expenseSupplierPayload = (ed: ExpenseEditorDraft) => {
-  if (ed.supplierContactId !== null) return { contact: ed.supplierContactId };
+  if (ed.supplierContactId !== null) return { contact: ContactId.make(ed.supplierContactId) };
   const name = trimToNull(ed.supplierName);
   if (name === null) return null;
   return {
@@ -851,6 +857,7 @@ const expenseSupplierPayload = (ed: ExpenseEditorDraft) => {
       name,
       ico: normalizeOptionalText(Format.normalizeIco)(ed.supplierIco),
       dic: normalizeOptionalText(Format.normalizeVatId)(ed.supplierDic),
+      country: trimToNull(Str.toUpperCase(ed.supplierCountry)),
     },
   };
 };
@@ -1090,6 +1097,13 @@ const autosaveExpenseCommand = (
   );
 };
 
+const supplierCountryError = (ed: ExpenseEditorDraft) => {
+  const country = Str.toUpperCase(Str.trim(ed.supplierCountry));
+  if (ed.supplierContactId !== null || country === "") return null;
+  if (!Schema.is(ExpenseSupplierCountry)(country)) return "country";
+  return Str.trim(ed.supplierName) === "" ? "name" : null;
+};
+
 const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
   if (ed.status === "complete") {
     if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") return false;
@@ -1108,7 +1122,7 @@ const expenseValidForAutosave = (ed: ExpenseEditorDraft): boolean => {
 
 const expenseGate = (ed: ExpenseEditorDraft) =>
   autosaveGate({
-    valid: expenseValidForAutosave(ed),
+    valid: supplierCountryError(ed) === null && expenseValidForAutosave(ed),
     pending: [],
     target: { _tag: "Kinds", kinds: [] },
   });
@@ -1148,6 +1162,7 @@ const emptyEditor = (autosaveFloor = 0): ExpenseEditorDraft => {
     supplierIco: "",
     supplierName: "",
     supplierDic: "",
+    supplierCountry: "",
     aresBusy: false,
     aresSeq: 0,
     aresError: null,
@@ -1180,6 +1195,7 @@ const expenseSupplierDraft = (supplier: ExpenseViewRecord["supplier"]) => ({
   supplierIco: textOrEmpty(supplier?.ico),
   supplierName: textOrEmpty(supplier?.name),
   supplierDic: textOrEmpty(supplier?.dic),
+  supplierCountry: textOrEmpty(supplier?.country),
 });
 
 const expenseFxDraft = (fx: ExpenseViewRecord["fx"]) => ({
@@ -1696,7 +1712,7 @@ const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
         ...model.editor,
         [field]: value,
         supplierContactId:
-          field === "supplierName" || field === "supplierIco"
+          field === "supplierName" || field === "supplierIco" || field === "supplierDic"
             ? null
             : model.editor.supplierContactId,
         error: null,
@@ -1811,7 +1827,7 @@ const expenseLookupHandlers = (
       };
     },
 
-    LoadedAresSupplier: ({ seq, contactId, name, ico, dic }) => {
+    LoadedAresSupplier: ({ seq, contactId, name, ico, dic, country }) => {
       if (model.editor === null || model.editor.aresSeq !== seq) return { model };
       const base: PageReturn<Model, Message> = {
         model: {
@@ -1823,6 +1839,7 @@ const expenseLookupHandlers = (
             supplierName: name,
             supplierIco: ico ?? model.editor.supplierIco,
             supplierDic: dic ?? model.editor.supplierDic,
+            supplierCountry: country ?? "",
           },
         },
         outMessage: Intent_.toast(tLocal(ctx.locale, "aresLoaded"), "info"),
@@ -1872,6 +1889,13 @@ const expenseValidationError = (
   ed: ExpenseEditorDraft,
   locale: PageContext["locale"],
 ): string | null => {
+  const supplierError = supplierCountryError(ed);
+  if (supplierError !== null) {
+    const tr = translator(locale);
+    return supplierError === "name"
+      ? `${tLocal(locale, "supplierName")} · ${tr.t("common.state.required")}`
+      : tr.t("expenses.editor.invalidCountry");
+  }
   if (ed.status !== "complete") return null;
   if (parseUserDecimal(ed.total) === null || Str.trim(ed.issuedOn) === "") {
     return tLocal(locale, "totalRequired");
@@ -2039,37 +2063,8 @@ const expenseSaveHandlers = (
   ({
     SubmittedEditor: () => {
       if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
-      if (model.editor.status === "complete") {
-        if (
-          parseUserDecimal(model.editor.total) === null ||
-          Str.trim(model.editor.issuedOn) === ""
-        ) {
-          return {
-            model: {
-              ...model,
-              editor: { ...model.editor, error: tLocal(ctx.locale, "totalRequired") },
-            },
-          };
-        }
-        const preview = computeExpensePreview(model.editor);
-        if (preview.difference !== null && Math.abs(preview.difference) > 0.001) {
-          return {
-            model: {
-              ...model,
-              editor: {
-                ...model.editor,
-                error: tLocal(ctx.locale, "vatMismatch", {
-                  diff: moneyText(
-                    ctx.locale,
-                    formatDecimalFixed(preview.difference, 2),
-                    model.editor.currency,
-                  ),
-                }),
-              },
-            },
-          };
-        }
-      }
+      const error = expenseValidationError(model.editor, ctx.locale);
+      if (error !== null) return { model: { ...model, editor: { ...model.editor, error } } };
       const nextEd: ExpenseEditorDraft = { ...model.editor, saving: true, error: null };
       return {
         model: { ...model, editor: nextEd },
@@ -3128,6 +3123,17 @@ const viewExpenseSupplierForm = (
         mono={true}
         onInput={(value) => send(Message.ChangedEditorField({ field: "supplierDic", value }))}
       />
+      {ed.supplierContactId === null && (
+        <TextField
+          id={"exp-supplier-country"}
+          label={tr.t("expenses.editor.supplierCountry")}
+          placeholder="CZ"
+          value={ed.supplierCountry}
+          mono={true}
+          autocomplete="off"
+          onInput={(value) => send(Message.ChangedEditorField({ field: "supplierCountry", value }))}
+        />
+      )}
     </div>
   </Card>
 );

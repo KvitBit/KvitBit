@@ -92,23 +92,43 @@ function ExpenseSupplierFields({ form, onFieldChange, onBlur, errMsg }: FormSect
       <TextField
         label={t("common.field.name")}
         value={form.supplierName}
-        onChangeText={(supplierName) => onFieldChange((f) => ({ ...f, supplierName }), "text")}
+        onChangeText={(supplierName) =>
+          onFieldChange((f) => ({ ...f, supplierName, supplierContactId: null }), "text")
+        }
         onBlur={onBlur}
         error={errMsg("supplier.manual.name")}
       />
       <TextField
         label={t("common.field.ico")}
         value={form.supplierIco}
-        onChangeText={(supplierIco) => onFieldChange((f) => ({ ...f, supplierIco }), "text")}
+        onChangeText={(supplierIco) =>
+          onFieldChange((f) => ({ ...f, supplierIco, supplierContactId: null }), "text")
+        }
         onBlur={onBlur}
         error={errMsg("supplier.ico")}
       />
       <TextField
         label={t("common.field.dic")}
         value={form.supplierDic}
-        onChangeText={(supplierDic) => onFieldChange((f) => ({ ...f, supplierDic }), "text")}
+        onChangeText={(supplierDic) =>
+          onFieldChange((f) => ({ ...f, supplierDic, supplierContactId: null }), "text")
+        }
         onBlur={onBlur}
       />
+      {form.supplierContactId === null && (
+        <TextField
+          label={t("expenses.editor.supplierCountry")}
+          placeholder="CZ"
+          value={form.supplierCountry}
+          onChangeText={(supplierCountry) =>
+            onFieldChange((f) => ({ ...f, supplierCountry }), "text")
+          }
+          autoCapitalize="characters"
+          maxLength={2}
+          onBlur={onBlur}
+          error={errMsg("supplier.manual.country")}
+        />
+      )}
       <TextField
         label={t("expenses.editor.number")}
         value={form.supplierDocumentNumber}

@@ -66,6 +66,8 @@ export const records = {
   "expenses.capture.openJob": "Відкрити",
   "expenses.editor.title": "Витрата",
   "expenses.editor.supplier": "Постачальник",
+  "expenses.editor.supplierCountry": "Код країни постачальника (необов’язково)",
+  "expenses.editor.invalidCountry": "Введіть дійсний дволітерний код країни, наприклад UA.",
   "expenses.editor.supplierSearch": "Шукайте в контактах або введіть IČO",
   "expenses.editor.number": "Номер документа постачальника",
   "expenses.editor.issueDate": "Дата виставлення",

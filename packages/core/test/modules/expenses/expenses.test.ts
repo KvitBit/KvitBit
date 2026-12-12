@@ -369,7 +369,7 @@ describe("authorization and Workspace scoping", () => {
         const byIco = fields(result);
         const result2 = yield* record({
           ...czkInput,
-          supplier: { manual: { name: "Foreign GmbH", dic: "DE123" } },
+          supplier: { manual: { name: "Foreign GmbH", country: "DE", dic: "DE123" } },
         });
         const manual = fields(result2);
         return [byIco.supplier, manual.supplier];
@@ -383,7 +383,7 @@ describe("authorization and Workspace scoping", () => {
           ico: "27074358",
           dic: "CZ27074358",
         },
-        { contactId: null, name: "Foreign GmbH", ico: null, dic: "DE123" },
+        { contactId: null, name: "Foreign GmbH", country: "DE", ico: null, dic: "DE123" },
       ]),
     );
   });

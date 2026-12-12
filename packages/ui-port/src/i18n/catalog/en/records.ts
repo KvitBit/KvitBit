@@ -58,6 +58,8 @@ export const records = {
   "expenses.capture.openJob": "Open",
   "expenses.editor.title": "Expense",
   "expenses.editor.supplier": "Supplier",
+  "expenses.editor.supplierCountry": "Supplier country code (optional)",
+  "expenses.editor.invalidCountry": "Enter a valid two-letter country code, such as CZ.",
   "expenses.editor.supplierSearch": "Search contacts or enter an IČO",
   "expenses.editor.number": "Supplier document number",
   "expenses.editor.issueDate": "Issue date",

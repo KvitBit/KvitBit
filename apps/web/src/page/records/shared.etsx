@@ -153,6 +153,7 @@ export const ExpenseSettlementLiteral = Schema.Literals([
 export type ExpenseSettlementLiteral = typeof ExpenseSettlementLiteral.Type;
 
 const ExpenseSupplierRecord = Schema.Struct({
+  country: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
   contactId: Schema.NullOr(Schema.String),
   name: Schema.NullOr(Schema.String),
   ico: Schema.NullOr(Schema.String),
@@ -614,6 +615,7 @@ const parseExpenseSupplier = (value: WireField): ExpenseSupplierRecord | null =>
     name: optStr(supplier["name"]),
     ico: optStr(supplier["ico"]),
     dic: optStr(supplier["dic"]),
+    country: optStr(supplier["country"]),
   };
 };
 

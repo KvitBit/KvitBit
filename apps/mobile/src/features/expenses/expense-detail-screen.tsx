@@ -528,6 +528,7 @@ function useSyncExpenseForm(
 
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
   if (code === undefined) return null;
+  if (code === "invalid_country") return t("expenses.editor.invalidCountry");
   if (code === "required") return t("common.state.required");
   if (code === "invalid_date")
     return local({

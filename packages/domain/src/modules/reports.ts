@@ -308,6 +308,16 @@ export const TaxExportProfileUse = Schema.Struct({
 });
 export type TaxExportProfileUse = typeof TaxExportProfileUse.Type;
 
+/** One populated DPHDP3 field, with the exact signed whole-CZK text written to EPO XML. */
+export const Dphdp3Field = Schema.Struct({
+  row: Schema.Int,
+  record: Schema.Literals(["Veta1", "Veta2", "Veta4", "Veta6"]),
+  column: Schema.Literals(["base", "tax", "deduction", "total"]),
+  attribute: Schema.String,
+  valueCzk: Schema.String,
+});
+export type Dphdp3Field = typeof Dphdp3Field.Type;
+
 export const TaxExportView = Schema.Struct({
   form: TaxForm,
   period: Schema.Struct({
@@ -320,6 +330,8 @@ export const TaxExportView = Schema.Struct({
   /** `<FORM>-<period>.xml`, e.g. `DPHDP3-2026-11.xml`, `DPHKH1-2026-Q3.xml`, `DPFDP7-2025.xml`. */
   filename: Schema.String,
   summary: Schema.Array(TaxSummaryLine),
+  /** DPHDP3 only. B/O period values or D/E differences, one entry per emitted attribute. */
+  dphdp3Rows: Dphdp3Field.pipe(Schema.Array, Schema.optionalKey),
   warnings: Schema.Array(TaxExportWarning),
   /** True when a warning has severity `error`; the file download then fails Invalid. */
   blocked: Schema.Boolean,
@@ -344,7 +356,7 @@ export class Reports extends Context.Service<
       caller: Caller,
       period: ReportPeriod,
     ) => Effect.Effect<DashboardView, Invalid | Unavailable | Forbidden>;
-    /** Tax export preview: headline figures and warnings for one EPO form (report.export). */
+    /** Tax export preview: headline figures, DPHDP3 fields and warnings for one EPO form (report.export). */
     readonly taxExportPreview: (
       caller: Caller,
       q: TaxExportQuery,

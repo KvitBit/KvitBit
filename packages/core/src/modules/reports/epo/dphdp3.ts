@@ -9,6 +9,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import { sumAll, ZERO } from "../../../engines/decimal";
 import { isCorrective, triggerAttrs } from "./correction";
 import { differenceReturn } from "./dphdp3Difference";
+import { previewRows } from "./dphdp3Preview";
 import { amountOf, type Pair, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
 import { type Assessment, type EpoPurchase, type EpoSale, total } from "./ledger";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
@@ -246,6 +247,7 @@ export const dphdp3: EpoBuilder = (ctx) => {
   return {
     // `trans` is N only for a return without any row ("neexistují-li údaje").
     vety: [...header(ctx, result.body.length > 0), ...result.body],
+    dphdp3Rows: previewRows(result.body),
     summary: result.summary,
     warnings: [...unknownOrigins(ctx.purchases), ...result.warnings],
   };

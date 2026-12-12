@@ -5,7 +5,6 @@
  */
 
 import type {
-  ContactId,
   CurrencyCode,
   ExpenseId,
   IsoDate,
@@ -20,18 +19,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { FxRate } from "../../engines/fx";
 import type { StoreUnavailable } from "../../store/CoreStore";
-import type { ExpenseRow } from "./model";
+import type { ExpenseRow, SupplierRecord } from "./model";
 import { ExpensesRepo } from "./repo";
 
 export interface ExpenseRecord {
   readonly id: ExpenseId;
   readonly supplierDocumentNumber: string | null;
-  readonly supplier: {
-    readonly contactId: ContactId | null;
-    readonly name: string | null;
-    readonly ico: string | null;
-    readonly dic: string | null;
-  } | null;
+  readonly supplier: SupplierRecord | null;
   readonly category: string | null;
   readonly tags: ReadonlyArray<string>;
   readonly issuedOn: IsoDate;

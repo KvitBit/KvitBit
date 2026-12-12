@@ -290,6 +290,7 @@ describe("sync_record_change triggers", () => {
         expect(preferred.log).toEqual([`contacts:${customer.id}:upsert:${customer.revision}`]);
         const kept = yield* Effect.flatMap(
           expenses.record(member, {
+            supplier: { manual: { name: "Hosting", country: "US" } },
             status: "incomplete",
             issuedOn: IsoDate.make("2026-11-21"),
             currency: CurrencyCode.make("CZK"),
@@ -297,6 +298,8 @@ describe("sync_record_change triggers", () => {
           }),
           readRef,
         );
+        const reloaded = yield* expenses.get(member, ExpenseId.make(kept.id));
+        expect(reloaded).toMatchObject({ supplier: { country: "US" } });
         const attached = yield* logged(
           ws,
           expenses.attach(member, ExpenseId.make(kept.id), {

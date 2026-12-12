@@ -168,6 +168,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
       "supplier_name",
       "supplier_ico",
       "supplier_dic",
+      "supplier_country",
       "supplier_document_number",
       col.date("issued_on"),
       col.date("taxable_supply_on"),
@@ -205,6 +206,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
             name: readNullableText(row["supplier_name"] ?? null),
             ico: readNullableText(row["supplier_ico"] ?? null),
             dic: readNullableText(row["supplier_dic"] ?? null),
+            country: readNullableText(row["supplier_country"] ?? null),
           }
         : null,
       supplierDocumentNumber: readNullableText(row["supplier_document_number"] ?? null),
@@ -234,6 +236,7 @@ const expenseSpec: TableSpec<ExpenseRow> = {
     supplier_name: row.supplier?.name ?? null,
     supplier_ico: row.supplier?.ico ?? null,
     supplier_dic: row.supplier?.dic ?? null,
+    supplier_country: row.supplier?.country ?? null,
     supplier_document_number: row.supplierDocumentNumber,
     issued_on: row.issuedOn,
     taxable_supply_on: row.taxableSupplyOn,

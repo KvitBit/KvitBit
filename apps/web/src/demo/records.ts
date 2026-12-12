@@ -6,9 +6,9 @@
 import { ContactRole, FromIcoInput, RecordPaymentInput } from "@kvitbit/api-contract";
 import {
   ContactDefaults,
-  ContactId,
   CurrencyCode,
   ExpenseStatus,
+  ExpenseSupplierRef,
   IsoDate,
   Money,
   type VatBreakdown,
@@ -68,12 +68,6 @@ const decodePriceListItem = Schema.decodeUnknownResult(
   }),
 );
 
-const ExpenseSupplierInput = Schema.Union([
-  Schema.Struct({ contact: ContactId }),
-  Schema.Struct({ ico: Schema.String }),
-  Schema.Struct({ manual: Schema.Struct({ name: TextField, ico: TextField, dic: TextField }) }),
-]);
-
 const ExpenseVatInput = Schema.Struct({
   treatment: VatTreatment,
   base: DecimalText,
@@ -90,7 +84,7 @@ const ExpenseDateField = IsoDate.pipe(Schema.NullOr, Schema.optionalKey);
 const decodeExpense = Schema.decodeUnknownResult(
   Schema.Struct({
     status: Schema.optionalKey(ExpenseStatus),
-    supplier: ExpenseSupplierInput.pipe(Schema.NullOr, Schema.optionalKey),
+    supplier: ExpenseSupplierRef.pipe(Schema.NullOr, Schema.optionalKey),
     supplierDocumentNumber: TextField,
     issuedOn: ExpenseDateField,
     taxableSupplyOn: ExpenseDateField,
@@ -203,19 +197,25 @@ const contacts: Array<DemoContact> = [
 ];
 
 const expenseSupplier = (
-  supplier: typeof ExpenseSupplierInput.Type | null | undefined,
+  supplier: ExpenseSupplierRef | null | undefined,
 ): DemoExpense["supplier"] => {
   if (supplier === null || supplier === undefined) return null;
   if ("manual" in supplier) {
-    const { name = null, ico = null, dic = null } = supplier.manual;
-    return { contactId: null, name, ico, dic };
+    const { name, ico = null, dic = null, country = null } = supplier.manual;
+    return { contactId: null, name, ico, dic, country };
   }
   if ("contact" in supplier) {
     const contact = Option.getOrUndefined(
       Arr.findFirst(contacts, ({ id }) => id === supplier.contact),
     );
     if (contact !== undefined) {
-      return { contactId: contact.id, name: contact.name, ico: contact.ico, dic: contact.dic };
+      return {
+        contactId: contact.id,
+        name: contact.name,
+        ico: contact.ico,
+        dic: contact.dic,
+        country: contact.address.country,
+      };
     }
   }
   return null;
@@ -274,6 +274,7 @@ interface DemoExpense {
   revision: number;
   status: "complete" | "incomplete";
   supplier: {
+    country: string | null;
     contactId: string | null;
     name: string | null;
     ico: string | null;
@@ -329,7 +330,13 @@ const expenses: Array<DemoExpense> = [
     id: demoId(401),
     revision: 2,
     status: "complete",
-    supplier: { contactId: demoId(202), name: "Alza.cz a.s.", ico: "27082440", dic: "CZ27082440" },
+    supplier: {
+      country: "CZ",
+      contactId: demoId(202),
+      name: "Alza.cz a.s.",
+      ico: "27082440",
+      dic: "CZ27082440",
+    },
     supplierDocumentNumber: "2026-ALZ-88412",
     issuedOn: "2026-11-16",
     taxableSupplyOn: "2026-11-16",
@@ -382,7 +389,13 @@ const expenses: Array<DemoExpense> = [
     id: demoId(402),
     revision: 1,
     status: "complete",
-    supplier: { contactId: null, name: "Hetzner Online GmbH", ico: null, dic: "DE812871812" },
+    supplier: {
+      country: "DE",
+      contactId: null,
+      name: "Hetzner Online GmbH",
+      ico: null,
+      dic: "DE812871812",
+    },
     supplierDocumentNumber: "INV-DE-99104",
     issuedOn: "2026-11-10",
     taxableSupplyOn: "2026-11-10",
@@ -1121,6 +1134,7 @@ const expenseRoutes: ReadonlyArray<DemoRoute> = [
       if (decoded._tag === "Failure") return malformedBody();
       const {
         status: expenseStatus = existing.status,
+        supplier,
         supplierDocumentNumber = existing.supplierDocumentNumber,
         issuedOn = existing.issuedOn,
         taxableSupplyOn = existing.taxableSupplyOn,
@@ -1135,6 +1149,7 @@ const expenseRoutes: ReadonlyArray<DemoRoute> = [
         ...existing,
         revision: existing.revision + 1,
         status: expenseStatus,
+        supplier: supplier === undefined ? existing.supplier : expenseSupplier(supplier),
         supplierDocumentNumber,
         issuedOn,
         taxableSupplyOn,

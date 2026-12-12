@@ -61,6 +61,8 @@ export const records = {
   "expenses.capture.openJob": "Mở",
   "expenses.editor.title": "Chi phí",
   "expenses.editor.supplier": "Nhà cung cấp",
+  "expenses.editor.supplierCountry": "Mã quốc gia của nhà cung cấp (không bắt buộc)",
+  "expenses.editor.invalidCountry": "Nhập mã quốc gia hợp lệ gồm hai chữ cái, ví dụ VN.",
   "expenses.editor.supplierSearch": "Tìm liên hệ hoặc nhập IČO",
   "expenses.editor.number": "Số chứng từ của nhà cung cấp",
   "expenses.editor.issueDate": "Ngày phát hành",
