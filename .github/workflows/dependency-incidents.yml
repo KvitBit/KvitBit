@@ -1,0 +1,36 @@
+name: Production dependency incidents
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  id-token: write
+
+concurrency: dependency-incidents
+
+jobs:
+  incidents:
+    if: github.ref == 'refs/heads/main' && github.repository == 'KvitBit/KvitBit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/monitoring.read
+          create_credentials_file: false
+      - name: Route production incidents to the issue pool
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONITORING_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: node scripts/issue-pool/incidents.mjs

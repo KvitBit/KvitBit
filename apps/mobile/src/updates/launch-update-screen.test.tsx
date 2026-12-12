@@ -7,8 +7,9 @@ import appConfig from "../../app.json" with { type: "json" };
 import { allText, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { ThemeProvider } from "../theme/theme-provider";
-import { launchUpdateSurface, SPLASH_LOADER_OFFSET_X, SPLASH_MARK_HEIGHT } from "./launch-update";
+import { SPLASH_LOADER_OFFSET_X } from "./launch-update";
 import { LaunchUpdateScreen } from "./launch-update-screen";
+import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./splash-surface";
 
 describe("launchUpdateSurface", () => {
   test("selects dark master and light ink on dark background", () => {

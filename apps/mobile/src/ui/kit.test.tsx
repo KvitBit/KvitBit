@@ -4,10 +4,12 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import * as React from "react";
+import { Platform } from "react-native";
 import { allText, find, findAll, type HostProps, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
+import { SegmentedChoice, SwitchRow } from "./controls";
 import { TextField } from "./field";
 import { MetaLine } from "./meta-line";
 import { RemoteView } from "./remote-view";
@@ -29,6 +31,35 @@ const renderWrappedRow = ({ title }: { readonly title: string }) => (
 );
 
 describe("ui kit", () => {
+  test("segmented choices keep a touch-sized minimum even for short labels", () => {
+    const tree = hostTree(
+      <SegmentedChoice
+        choices={[{ value: "a", label: "A" }]}
+        value="a"
+        onChange={() => undefined}
+      />,
+      within,
+    );
+    expect(find<ClassProps>(tree, "Pressable")?.props.className).toContain("min-h-12");
+  });
+
+  test("the PWA switch has one input inside a touch-sized label", () => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "web" });
+    try {
+      const tree = hostTree(
+        <SwitchRow label="Show archived" value={false} onChange={() => undefined} />,
+        within,
+      );
+      const label = find<ClassProps>(tree, "label");
+      expect(label?.props.className).toContain("min-h-12");
+      expect(label?.props.className).toContain("min-w-12");
+      expect(findAll(label, "Switch")).toHaveLength(1);
+    } finally {
+      Object.assign(Platform, { OS: os });
+    }
+  });
+
   test("a list row shows title, subtitle and the amount", () => {
     const tree = hostTree(
       <ListRow title="Invoice 2026-0001" subtitle="Acme s.r.o." trailing="12 100,00 Kč" />,

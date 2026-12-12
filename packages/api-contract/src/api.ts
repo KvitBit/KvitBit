@@ -2,7 +2,11 @@
 import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as OpenApi from "effect/http-api/OpenApi";
+import * as Rec from "effect/Record";
+import * as Str from "effect/String";
+import { OAUTH_SCOPES_SUPPORTED, type OAuthScopeToken } from "./access";
 import { DeprecationHeaders } from "./deprecation";
+import { REGISTRATION_CHECK, REGISTRATION_PATH, SANDBOX_CHECK } from "./docs/pages/developers";
 import { describeApiErrors } from "./error-envelope";
 import {
   MeGroup,
@@ -49,6 +53,37 @@ export const API_PREFIX = "/api/v1";
 /** Parse options for request payloads and queries: unknown fields are rejected. */
 export const STRICT_REQUEST = { onExcessProperty: "error" } as const;
 
+const describeScope = (scope: OAuthScopeToken) => {
+  switch (scope) {
+    case "offline_access":
+      return "Request a refresh token.";
+    case "kvitbit:read":
+      return "Read all workspace areas.";
+    case "kvitbit:write":
+      return "Read and write all workspace areas.";
+    default: {
+      const [, area, level] = Str.split(scope, ":");
+      return level === "read" ? `Read ${area}.` : `Read and write ${area}.`;
+    }
+  }
+};
+
+// MCP tokens are not REST credentials. Publish the scheme without applying it to REST operations.
+const mcpOAuth = {
+  type: "oauth2",
+  description: "OAuth 2.1 with PKCE for the /mcp endpoint only.",
+  "x-registration-url": REGISTRATION_PATH,
+  flows: {
+    authorizationCode: {
+      authorizationUrl: "/api/auth/oauth2/authorize",
+      tokenUrl: "/api/auth/oauth2/token",
+      scopes: Rec.fromEntries(
+        Arr.map(OAUTH_SCOPES_SUPPORTED, (scope) => [scope, describeScope(scope)]),
+      ),
+    },
+  },
+};
+
 const restLimits = [
   RATE_LIMITS.apiKey,
   RATE_LIMITS.session,
@@ -77,9 +112,12 @@ const rateLimitDescription = Arr.join(
 const onboardingDescription = Arr.join(
   [
     "Kvitbit is a free personal project. Registration is self-serve: there are no pricing tiers, no sales form, and no paid plan.",
-    "To get an API key: sign up at `/sign-up`, confirm your email address if Kvitbit sends a link, create a workspace (the app opens `/onboarding`), then, as a workspace owner or admin in a signed-in session, create a scoped key in Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`). Choose `read`, `read_write`, or `custom` access; scopes take the form `<area>:read` or `<area>:write`.",
+    "To get an API key: [sign up](/sign-up), confirm your email address if Kvitbit sends a link, create a workspace (the app opens `/onboarding`), then, as a workspace owner or admin in a signed-in session, create a scoped key in Workspace Settings → API keys (`/w/<workspace-slug>/settings/api-keys`). Choose `read`, `read_write`, or `custom` access; scopes take the form `<area>:read` or `<area>:write`.",
+    "The app sends `POST /api/v1/workspaces/{workspaceId}/api-keys` with your session.",
     "Authenticate workspace requests with `Authorization: Bearer <key>`, where the key has the form `kvb_<key id>_<secret>`.",
+    REGISTRATION_CHECK,
     "There is no hosted write sandbox API: API keys and OAuth grants on a hosted instance always act on a real workspace. To test safely, run a local Docker sandbox with `docker compose` as described in the [developer guide](/developers.md#local-sandbox).",
+    SANDBOX_CHECK,
   ],
   " ",
 );
@@ -120,5 +158,22 @@ export class Api extends HttpApi.make("kvitbit")
       "\n\n",
     ),
   )
+  .annotate(OpenApi.Servers, [
+    { url: "/", description: "Current Kvitbit instance" },
+    {
+      url: "http://localhost:8080",
+      description: "Local Docker sandbox after setup. Use local credentials only.",
+    },
+  ])
   .annotate(OpenApi.Version, "1.0.0")
-  .annotate(OpenApi.Transform, (spec) => addWebhooksToOpenApi(describeApiErrors(spec))) {}
+  .annotate(OpenApi.Transform, (spec) => {
+    const document = addWebhooksToOpenApi(describeApiErrors(spec));
+    const components = document["components"];
+    return {
+      ...document,
+      components: {
+        ...components,
+        securitySchemes: { ...components["securitySchemes"], mcpOAuth },
+      },
+    };
+  }) {}

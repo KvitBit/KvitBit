@@ -44,7 +44,9 @@ const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "ResetPassword" },
   { _tag: "ResetPassword", token: "r" },
   { _tag: "AndroidDownload" },
+  { _tag: "McpConsent" },
   { _tag: "McpConsent", consentId: "c-1" },
+  { _tag: "CliAuthorize" },
   { _tag: "CliAuthorize", token: "tok-1" },
   { _tag: "Invitation", token: "inv" },
   { _tag: "Error", kind: "not_found" },
@@ -209,6 +211,9 @@ describe("Routes.toPath / fromPath", () => {
 
   test("requires", () => {
     expect(Routes.requires({ _tag: "SignIn" })).toBe("public");
+    expect(Routes.requires({ _tag: "McpConsent" })).toBe("public");
+    expect(Routes.requires({ _tag: "CliAuthorize" })).toBe("public");
+    expect(Routes.requires({ _tag: "CliAuthorize", token: "tok-1" })).toBe("account");
     expect(Routes.requires({ _tag: "Account", tab: "profile" })).toBe("account");
     expect(Routes.requires({ _tag: "Onboarding" })).toBe("account");
     expect(Routes.requires(decode({ _tag: "Dashboard", ws: "acme" }))).toBe("workspace");
@@ -245,9 +250,17 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
     expect(Routes.fromPath("/oauth/consent?consent_id=c-1", "/")).toEqual(
       Option.some(decode({ _tag: "McpConsent", consentId: "c-1" })),
     );
+    expect(Routes.fromPath("/oauth/consent", "/")).toEqual(
+      Option.some(decode({ _tag: "McpConsent" })),
+    );
+    expect(Routes.fromPath("/cli/authorize", "/")).toEqual(
+      Option.some(decode({ _tag: "CliAuthorize" })),
+    );
     expect(Routes.toPath(share, "/")).toBe("/i/v1.abc");
     expect(Routes.toPath(invitation, "/")).toBe("/invite/inv");
     expect(Routes.toPath(consent, "/")).toBe("/oauth/consent?consent_id=c%201%2F2");
+    expect(Routes.toPath(decode({ _tag: "McpConsent" }), "/")).toBe("/oauth/consent");
+    expect(Routes.toPath(decode({ _tag: "CliAuthorize" }), "/")).toBe("/cli/authorize");
     expect(Routes.fromPath(Routes.toPath(consent, "/"), "/")).toEqual(Option.some(consent));
     expect(Routes.fromDeepLink("https://kvitbit.com/i/v1.abc")).toEqual(Option.some(share));
     expect(Routes.fromDeepLink("https://kvitbit.com/invite/inv")).toEqual(Option.some(invitation));
@@ -284,8 +297,19 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
       expect(Routes.fromPath(path, "/")).toEqual(Option.none());
     }
   });
-  test("a consent page without consent_id is no route", () => {
-    expect(Routes.fromPath("/oauth/consent", "/")).toEqual(Option.none());
+  test("bare and empty OAuth and CLI query values decode as incomplete public routes", () => {
+    expect(Routes.fromPath("/oauth/consent", "/")).toEqual(
+      Option.some(decode({ _tag: "McpConsent" })),
+    );
+    expect(Routes.fromPath("/oauth/consent?consent_id=", "/")).toEqual(
+      Option.some(decode({ _tag: "McpConsent" })),
+    );
+    expect(Routes.fromPath("/cli/authorize", "/")).toEqual(
+      Option.some(decode({ _tag: "CliAuthorize" })),
+    );
+    expect(Routes.fromPath("/cli/authorize?token=", "/")).toEqual(
+      Option.some(decode({ _tag: "CliAuthorize" })),
+    );
     expect(Routes.fromPath("/oauth/consent/c-1", "/")).toEqual(Option.none());
   });
 });

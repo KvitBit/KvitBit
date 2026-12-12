@@ -371,7 +371,7 @@ function SignInFormBody({
                 accessibilityRole="button"
                 onPress={() => navigate({ _tag: "ResetPassword" })}
                 testID="sign-in-forgot"
-                className="active:opacity-70"
+                className="min-h-12 min-w-12 justify-center active:opacity-70"
               >
                 <Text variant="bodySmall" color="onSurfaceVariant">
                   {t("auth.signIn.forgotPassword")}

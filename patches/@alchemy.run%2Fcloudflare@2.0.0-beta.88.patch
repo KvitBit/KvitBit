@@ -34,7 +34,7 @@ index 7536f2d9392ecab10e013f02e0425a4a97c86f6d..0ee2030fa1be5fcca125fc52264f427f
 @@ -540,6 +540,20 @@ export class AmbiguousDnsRecordError extends Data.TaggedError("AmbiguousDnsRecor
    readonly message: string;
  }> {}
- 
+
 +// Cloudflare treats `v=a`, `"v=a"` and `"v=" "a"` as one TXT value (a create
 +// fails with `DnsRecordAlreadyExists`) but returns whichever form was stored,
 +// so TXT records are compared by the text of their character strings.

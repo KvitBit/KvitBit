@@ -1,4 +1,9 @@
-import type { ExpenseId, ExpenseInput, WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  type ExpenseId,
+  type ExpenseInput,
+  Invalid,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import {
   idempotencyHeaders,
   isAutoRetryable,
@@ -33,6 +38,7 @@ import {
   encodeCaptureJournal,
   type RejectedReceipt,
 } from "./capture-journal";
+import { validateAttachmentFile } from "./model";
 import { InvalidReceipt, readReceipt } from "./receipt-file";
 
 export type { CaptureFields, CaptureJob, CaptureScope, RejectedReceipt } from "./capture-journal";
@@ -333,12 +339,33 @@ const uploadReceipt = Effect.fn("CaptureQueue.upload")(function* (
   return yield* fromMobilePromise(() => replay.network.upload(request));
 });
 
+const finishReceipt = Effect.fn("CaptureQueue.finishReceipt")(function* (
+  replay: ReplayCursor,
+  receipt: CaptureFile,
+  fileResult: NonNullable<CaptureFile["result"]>,
+) {
+  yield* updateReplay(replay, {
+    files: Arr.map(replay.job.files, (entry) =>
+      entry.key === receipt.key ? { ...entry, result: fileResult } : entry,
+    ),
+    submission: replay.submitted,
+  });
+});
+
 const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
   replay: ReplayCursor,
   expenseId: ExpenseId,
   receipt: CaptureFile,
 ) {
   if (!(yield* canWriteNow(replay.access))) return false;
+  // Older clients could queue HEIF. Reject that file without blocking the remaining receipts.
+  if (validateAttachmentFile(receipt.file) === "unsupported_type") {
+    const error = Invalid.make({
+      issues: [{ path: ["file", "contentType"], code: "attachment.type_rejected" }],
+    });
+    yield* finishReceipt(replay, receipt, { kind: "rejected", error });
+    return true;
+  }
   if (!(yield* matchesStoredReceipt(replay.queue.read, receipt))) {
     yield* failReplay(replay, UiError.unexpected());
     return false;
@@ -351,12 +378,7 @@ const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
   }
   const fileResult: NonNullable<CaptureFile["result"]> =
     result._tag === "Ok" ? { kind: "uploaded" } : { kind: "rejected", error: result.error };
-  yield* updateReplay(replay, {
-    files: Arr.map(replay.job.files, (entry) =>
-      entry.key === receipt.key ? { ...entry, result: fileResult } : entry,
-    ),
-    submission: replay.submitted,
-  });
+  yield* finishReceipt(replay, receipt, fileResult);
   return true;
 });
 

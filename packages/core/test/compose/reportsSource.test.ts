@@ -44,6 +44,7 @@ import { DeliveriesRepo, DeliveriesRepoMemory } from "../../src/modules/document
 import type { DocumentRecord } from "../../src/modules/documents/record";
 import {
   ExpenseRecordsLive,
+  ExpensesRepo,
   ExpensesRepoMemory,
   ExpensesTestLayer,
   FakeSupplierDirectory,
@@ -62,8 +63,8 @@ import { ShareLinkId } from "../../src/modules/sharelinks/record";
 import { ShareLinksRepo, ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { TaxProfilesRepoMemory } from "../../src/modules/taxProfile/repo";
 import { WorkspacesTestLayer } from "../../src/modules/workspaces";
-import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
-import { CoreStore } from "../../src/store/CoreStore";
+import { WorkspacesRepo, WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
+import { CoreStore, StoreUnavailable } from "../../src/store/CoreStore";
 import { InMemoryPortsLive } from "../../src/testing";
 import { member, runTest, TEST_NOW, WORKSPACE_A, WORKSPACE_B } from "../helpers";
 import {
@@ -236,6 +237,152 @@ const corrupt = (target: DocumentId, edit: (row: DocumentRecord) => DocumentReco
     ),
   ).pipe(Effect.orDie);
 
+const insertExpensePayment = (store: CoreStore["Service"], expense: ExpenseId) =>
+  store.transaction(
+    Effect.flatMap(PaymentsRepo, (repo) =>
+      repo.insert({
+        id: OUT_PAYMENT,
+        workspaceId: WORKSPACE_A,
+        revision: 1,
+        documentId: null,
+        expenseId: expense,
+        amount: dec("121"),
+        currency: EUR,
+        paidOn: IsoDate.make("2026-11-23"),
+        method: "bank_transfer",
+        note: null,
+        taxDocumentId: null,
+        removedAt: null,
+        createdAt: "2026-11-23T09:00:00.000Z",
+        updatedAt: "2026-11-23T09:00:00.000Z",
+      }),
+    ),
+  );
+
+const outage = StoreUnavailable.make({});
+const unavailable = () => Effect.fail(outage);
+
+describe("ReportsSourceLive repository failures", () => {
+  test("document repository outages abort report and activity reads", async () => {
+    const result = ok(
+      await run(
+        Effect.gen(function* () {
+          const store = yield* CoreStore;
+          const documents = yield* Documents;
+          const caller = yield* TestCaller;
+          const original = yield* issue();
+          yield* documents.correct(caller, id(original), { reason: "sleva", lines: "full" });
+          const open = yield* issue();
+          yield* pay(id(open), "10");
+          const repo = yield* DocumentsRepo;
+          const reports = yield* ReportsSource.pipe(
+            Effect.provide(Layer.fresh(ReportsSourceLive)),
+            Effect.provideService(DocumentsRepo, {
+              ...repo,
+              getMany: unavailable,
+              receivable: unavailable,
+            }),
+          );
+          return {
+            documents: yield* reports
+              .documents(WORKSPACE_A, { ...NOV, field: "issuedOn" })
+              .pipe(store.transaction, Effect.flip),
+            receivables: yield* reports
+              .openReceivables(WORKSPACE_A)
+              .pipe(store.transaction, Effect.flip),
+            activity: yield* reports
+              .recentActivity(WORKSPACE_A, new Set(["paid"]), "2026-11-23T23:59:59.000Z", 5)
+              .pipe(store.transaction, Effect.flip),
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({ documents: outage, receivables: outage, activity: outage });
+  });
+
+  test("an unavailable workspace cannot look like missing tax details", async () => {
+    const result = ok(
+      await run(
+        Effect.gen(function* () {
+          const store = yield* CoreStore;
+          const repo = yield* WorkspacesRepo;
+          const reports = yield* ReportsSource.pipe(
+            Effect.provide(Layer.fresh(ReportsSourceLive)),
+            Effect.provideService(WorkspacesRepo, { ...repo, getWorkspace: unavailable }),
+          );
+          return {
+            regimes: yield* reports.taxRegimes(WORKSPACE_A).pipe(store.transaction, Effect.flip),
+            taxpayer: yield* reports.taxpayer(WORKSPACE_A).pipe(store.transaction, Effect.flip),
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({ regimes: outage, taxpayer: outage });
+  });
+
+  test("expense and payment reports propagate supplier and exchange-rate lookup failures", async () => {
+    const result = ok(
+      await run(
+        Effect.gen(function* () {
+          const store = yield* CoreStore;
+          const expense = yield* recordExpense({
+            ...czkInput,
+            currency: "EUR",
+            taxableSupplyOn: "2026-11-22",
+          });
+          yield* insertExpensePayment(store, expense);
+          const contacts = yield* ContactsRepo;
+          const expenses = yield* ExpensesRepo;
+          const reports = yield* ReportsSource.pipe(
+            Effect.provide(Layer.fresh(ReportsSourceLive)),
+            Effect.provideService(ContactsRepo, { ...contacts, get: unavailable }),
+            Effect.provideService(ExpensesRepo, { ...expenses, get: unavailable }),
+          );
+          return {
+            expenses: yield* reports
+              .expenses(WORKSPACE_A, { ...NOV, field: "taxPoint" })
+              .pipe(store.transaction, Effect.flip),
+            payments: yield* reports
+              .payments(WORKSPACE_A, NOV)
+              .pipe(store.transaction, Effect.flip),
+          };
+        }),
+      ),
+    );
+    expect(result).toEqual({ expenses: outage, payments: outage });
+  });
+});
+
+test("payments on one document share a single lookup and keep both payment rows", async () => {
+  const result = ok(
+    await run(
+      Effect.gen(function* () {
+        const store = yield* CoreStore;
+        const invoice = yield* issue();
+        const target = id(invoice);
+        yield* pay(target, "10");
+        yield* pay(target, "20");
+        const repo = yield* DocumentsRepo;
+        const requested: Array<ReadonlyArray<DocumentId>> = [];
+        const reports = yield* ReportsSource.pipe(
+          Effect.provide(Layer.fresh(ReportsSourceLive)),
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            getMany: (workspaceId, ids) => {
+              requested.push(ids);
+              return repo.getMany(workspaceId, ids);
+            },
+          }),
+        );
+        const payments = yield* store.transaction(reports.payments(WORKSPACE_A, NOV));
+        return { requested, target, payments };
+      }),
+    ),
+  );
+  expect(result.requested).toEqual([[result.target]]);
+  expect(result.payments).toHaveLength(2);
+});
+
 describe("ReportsSourceLive", () => {
   test("combines sent, viewed, and paid events in timestamp and ID order", async () => {
     const through = "2026-11-23T09:00:00.000Z";
@@ -399,26 +546,7 @@ describe("ReportsSourceLive", () => {
           });
           yield* recordExpense({ status: "incomplete" });
           const store = yield* CoreStore;
-          yield* store.transaction(
-            Effect.flatMap(PaymentsRepo, (repo) =>
-              repo.insert({
-                id: OUT_PAYMENT,
-                workspaceId: WORKSPACE_A,
-                revision: 1,
-                documentId: null,
-                expenseId: expense,
-                amount: dec("121"),
-                currency: EUR,
-                paidOn: IsoDate.make("2026-11-23"),
-                method: "bank_transfer",
-                note: null,
-                taxDocumentId: null,
-                removedAt: null,
-                createdAt: "2026-11-23T09:00:00.000Z",
-                updatedAt: "2026-11-23T09:00:00.000Z",
-              }),
-            ),
-          );
+          yield* insertExpensePayment(store, expense);
           // The saved supplier Contact gives the Expense's supplier its country.
           yield* store.transaction(
             Effect.flatMap(ContactsRepo, (repo) =>
@@ -514,8 +642,7 @@ describe("ReportsSourceLive", () => {
     expect(cn.correctsKind).toBe("invoice");
     cn.totals.gross.amount.pipe(str, expect).toBe("-2980");
     // The corrected document travels with it (KH files corrections with their original).
-    expect(cn.corrects?.id).toBe(id(ids.credited));
-    expect(cn.corrects?.number).toBe(ids.credited.number);
+    expect(cn.corrects).toEqual({ id: id(ids.credited), number: ids.credited.number });
     expect(doc(ids.inv).corrects).toBeNull();
     // The buyer's tax identity as printed on the document.
     expect(doc(ids.inv).counterparty).toMatchObject({ country: "CZ" });
@@ -557,7 +684,9 @@ describe("ReportsSourceLive", () => {
     expect(eurIn.length).toBe(1);
     expect(eurIn[0]?.amount.currency).toBe(EUR);
     expect(rateOf(eurIn[0]?.fx)).toBe("25");
-    expect(rateOf(doc(ids.eur).fx)).toBe("25");
+    const reportFx = doc(ids.eur).fx;
+    expect(rateOf(reportFx)).toBe("25");
+    expect(reportFx).toEqual({ rate: expect.anything(), quantity: 1 });
     const out = EffectArray.filter(r.payments, (p) => p.direction === "out");
     expect(EffectArray.map(out, (p) => [p.id, p.target, str(p.amount.amount), p.paidOn])).toEqual([
       [OUT_PAYMENT, { expense: ids.expense }, "121", "2026-11-23"],

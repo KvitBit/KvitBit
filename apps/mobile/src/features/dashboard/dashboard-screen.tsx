@@ -15,6 +15,7 @@ import {
   Card,
   type Choice,
   DashboardOverviewSkeleton,
+  FilterChipRow,
   ListRow,
   Screen,
   Section,
@@ -99,12 +100,14 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
   );
   return (
     <>
-      <SegmentedChoice
-        label={t("reports.suite.period")}
-        value={props.preset}
-        choices={periodChoices}
-        onChange={props.onSelectPreset}
-      />
+      <FilterChipRow testID="dashboard-periods">
+        <SegmentedChoice
+          label={t("reports.suite.period")}
+          value={props.preset}
+          choices={periodChoices}
+          onChange={props.onSelectPreset}
+        />
+      </FilterChipRow>
       <DashboardOverview
         state={props.dashboard}
         onRetry={props.onRetryDashboard}

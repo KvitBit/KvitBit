@@ -11,7 +11,7 @@ import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Archive } from "lucide-react-native";
+import { Archive, Check } from "lucide-react-native";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
@@ -50,7 +50,7 @@ export function TemplateDetailScreen(props: {
   const templateId = props.id === "new" ? null : props.id;
   const isNew = templateId === null;
   const { workspace } = useWorkspace();
-  const { t } = useI18n();
+  const { t, local } = useI18n();
   const [tab, setTab] = useState<TemplateDetailTab>(
     isNew ? "template" : (props.initialTab ?? "template"),
   );
@@ -78,17 +78,41 @@ export function TemplateDetailScreen(props: {
       back
       actions={
         canUse ? (
-          <IconButton icon={Archive} label={t("common.action.archive")} onPress={actions.archive} />
+          <>
+            {tab === "template" && hasActiveSchedule && (
+              <IconButton
+                icon={Check}
+                className="mr-2"
+                label={local({
+                  cs: "Použít změny",
+                  en: "Apply changes",
+                  pl: "Zastosuj zmiany",
+                  sk: "Použiť zmeny",
+                  uk: "Застосувати зміни",
+                  vi: "Áp dụng thay đổi",
+                })}
+                disabled={actions.saving}
+                onPress={actions.save}
+                testID="template-apply"
+              />
+            )}
+            <IconButton
+              icon={Archive}
+              label={t("common.action.archive")}
+              onPress={actions.archive}
+            />
+          </>
         ) : null
       }
       footer={
-        <TemplateDetailFooter
-          tab={tab}
-          isNew={isNew}
-          hasActiveSchedule={hasActiveSchedule}
-          saving={actions.saving}
-          onSave={actions.save}
-        />
+        isNew ? (
+          <Button
+            label={t("common.action.create")}
+            busy={actions.saving}
+            onPress={actions.save}
+            testID="template-create"
+          />
+        ) : undefined
       }
     >
       {actions.bannerError !== null && <Banner text={actions.bannerError} />}
@@ -142,49 +166,6 @@ export function TemplateDetailScreen(props: {
         }
       />
     </Screen>
-  );
-}
-
-function TemplateDetailFooter({
-  tab,
-  isNew,
-  hasActiveSchedule,
-  saving,
-  onSave,
-}: {
-  readonly tab: TemplateDetailTab;
-  readonly isNew: boolean;
-  readonly hasActiveSchedule: boolean;
-  readonly saving: boolean;
-  readonly onSave: () => void;
-}) {
-  const { t, local } = useI18n();
-  if (tab !== "template") return null;
-  if (isNew) {
-    return (
-      <Button
-        label={t("common.action.create")}
-        busy={saving}
-        onPress={onSave}
-        testID="template-create"
-      />
-    );
-  }
-  if (!hasActiveSchedule) return null;
-  return (
-    <Button
-      label={local({
-        cs: "Použít změny",
-        en: "Apply changes",
-        pl: "Zastosuj zmiany",
-        sk: "Použiť zmeny",
-        uk: "Застосувати зміни",
-        vi: "Áp dụng thay đổi",
-      })}
-      busy={saving}
-      onPress={onSave}
-      testID="template-apply"
-    />
   );
 }
 

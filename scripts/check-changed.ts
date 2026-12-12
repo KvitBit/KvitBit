@@ -230,11 +230,14 @@ export const planChecks = (input: {
   if (allTypechecks || filters.length > 0) {
     checks.push({
       name: "Workspace typechecks",
-      args: ["run", "turbo", "run", "typecheck", ...(allTypechecks ? [] : filters)],
+      args: ["scripts/turbo-run.ts", "typecheck", ...(allTypechecks ? [] : filters)],
     });
   }
   if (allTypechecks || Arr.some(input.files, (file) => scriptsDependencies.test(file))) {
-    checks.push({ name: "Scripts typecheck", args: ["run", "typecheck:scripts"] });
+    checks.push({
+      name: "Scripts typecheck",
+      args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+    });
   }
   if (
     allTypechecks ||
@@ -243,7 +246,10 @@ export const planChecks = (input: {
       (file) => Str.startsWith("formal/")(file) || formalDependencies.test(file),
     )
   ) {
-    checks.push({ name: "Formal typecheck", args: ["run", "typecheck:formal"] });
+    checks.push({
+      name: "Formal typecheck",
+      args: ["scripts/turbo-run.ts", "//#typecheck:formal"],
+    });
   }
   if (
     !input.tests.includes(lintRuleTest) &&

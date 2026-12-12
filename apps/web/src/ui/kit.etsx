@@ -631,13 +631,14 @@ export function Page<R = never>({ children }: { readonly children?: Children<R> 
 export const PageHeader = (o: {
   readonly title: string;
   readonly subtitle?: string;
+  readonly headingClass?: string;
   readonly actions?: ReadonlyArray<Child>;
   readonly eyebrow?: Markup;
 }): Markup => (
   <header class="flex flex-wrap items-end justify-between gap-3">
     <div class="flex flex-col gap-1">
       {o.eyebrow !== undefined && o.eyebrow}
-      <h1>{o.title}</h1>
+      <h1 class={o.headingClass}>{o.title}</h1>
       {o.subtitle !== undefined && <p class={ui.muted}>{o.subtitle}</p>}
     </div>
     {o.actions !== undefined && o.actions.length !== 0 && (

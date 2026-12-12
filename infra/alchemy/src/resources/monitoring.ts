@@ -1,3 +1,4 @@
+import { Metric } from "@alchemy.run/gcp/Logging";
 import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
@@ -50,32 +51,6 @@ const errorRateCondition = (serviceName: string) => {
   } as const;
 };
 
-const uptimeFailureCondition = (checkId: string) =>
-  ({
-    displayName: "Readiness check fails from multiple locations",
-    conditionThreshold: {
-      filter: Arr.join(
-        [
-          'metric.type="monitoring.googleapis.com/uptime_check/check_passed"',
-          'resource.type="uptime_url"',
-          `metric.label.check_id="${checkId}"`,
-        ],
-        " AND ",
-      ),
-      aggregations: [
-        {
-          alignmentPeriod: "300s",
-          perSeriesAligner: "ALIGN_NEXT_OLDER",
-          crossSeriesReducer: "REDUCE_COUNT_FALSE",
-        },
-      ],
-      comparison: "COMPARISON_GT",
-      thresholdValue: 1,
-      duration: "120s",
-      trigger: { count: 1 },
-    },
-  }) as const;
-
 export const declareMonitoring = Effect.fn("KvitbitStack.declareMonitoring")(function* (
   config: KvitbitStackConfig,
   monitoringApi: ProjectService,
@@ -108,6 +83,59 @@ export const declareMonitoring = Effect.fn("KvitbitStack.declareMonitoring")(fun
     notificationChannels,
   });
 
+  const failures = yield* Metric("DependencyFailures", {
+    metricId: `${prefix}-dependency-failures`,
+    filter: serverServiceId.pipe(
+      Output.map((service) =>
+        Arr.join(
+          [
+            'resource.type="cloud_run_revision"',
+            `resource.labels.service_name="${service}"`,
+            "severity=ERROR",
+            'jsonPayload.annotations.event="dependency_unavailable"',
+            "jsonPayload.annotations.dependency:*",
+          ],
+          " AND ",
+        ),
+      ),
+    ),
+    metricDescriptor: {
+      metricKind: "DELTA",
+      valueType: "INT64",
+      labels: [{ key: "dependency", valueType: "STRING" }],
+    },
+    labelExtractors: { dependency: "EXTRACT(jsonPayload.annotations.dependency)" },
+  });
+  yield* AlertPolicy("MonitoringDependencyFailures", {
+    project,
+    apiReady,
+    displayName: `${prefix} dependency unavailable`,
+    condition: {
+      displayName: "Three failures of the same dependency in twenty minutes",
+      conditionThreshold: {
+        filter: failures.metricId.pipe(
+          Output.map(
+            (id) =>
+              `metric.type="logging.googleapis.com/user/${id}" AND resource.type="cloud_run_revision"`,
+          ),
+        ),
+        aggregations: [
+          {
+            alignmentPeriod: "1200s",
+            perSeriesAligner: "ALIGN_SUM",
+            crossSeriesReducer: "REDUCE_SUM",
+            groupByFields: ["metric.label.dependency"],
+          },
+        ],
+        comparison: "COMPARISON_GT",
+        thresholdValue: 2,
+        duration: "0s",
+        trigger: { count: 1 },
+      },
+    },
+    notificationChannels,
+  });
+
   if (target !== null) {
     const readinessDependencies =
       edgeHttpsForwardingRule === undefined
@@ -130,3 +158,29 @@ export const declareMonitoring = Effect.fn("KvitbitStack.declareMonitoring")(fun
     });
   }
 });
+
+const uptimeFailureCondition = (checkId: string) =>
+  ({
+    displayName: "Readiness check fails from multiple locations",
+    conditionThreshold: {
+      filter: Arr.join(
+        [
+          'metric.type="monitoring.googleapis.com/uptime_check/check_passed"',
+          'resource.type="uptime_url"',
+          `metric.label.check_id="${checkId}"`,
+        ],
+        " AND ",
+      ),
+      aggregations: [
+        {
+          alignmentPeriod: "300s",
+          perSeriesAligner: "ALIGN_NEXT_OLDER",
+          crossSeriesReducer: "REDUCE_COUNT_FALSE",
+        },
+      ],
+      comparison: "COMPARISON_GT",
+      thresholdValue: 1,
+      duration: "120s",
+      trigger: { count: 1 },
+    },
+  }) as const;

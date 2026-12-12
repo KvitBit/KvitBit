@@ -309,6 +309,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
       <PageHeader
         title={heading}
         subtitle={local(ctx.locale, "updated")}
+        headingClass="text-2xl leading-8"
         actions={[
           <LinkButton
             label={local(ctx.locale, "backHome")}

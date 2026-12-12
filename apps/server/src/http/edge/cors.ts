@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import { apiPath } from "../apiPaths";
+import { apiPath, isOpenApiPath } from "../apiPaths";
 import { HttpConfig } from "../config";
 
 const restPrefix = /^\/api\/v1\//i;
@@ -43,7 +43,7 @@ export const CorsLive = HttpRouter.use(
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
         const pathname = apiPath(request.url);
         if (pathname === "/mcp") return mcpCors(handle);
-        if (restPrefix.test(pathname)) return restCors(handle);
+        if (restPrefix.test(pathname) || isOpenApiPath(pathname)) return restCors(handle);
         return handle;
       }),
     );

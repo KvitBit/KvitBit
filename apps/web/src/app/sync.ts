@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { sendAuthRequest } from "./api";
+import { invalidateSessionCache, sendAuthRequest } from "./api";
 import { Message, type Model, type SyncIntent, type SyncScope, type SyncState } from "./root";
 import type { SessionState } from "./session";
 import { type RunShell, shellCommand } from "./shell-commands";
@@ -242,8 +242,14 @@ const updateSignOut = (model: Model, message: SyncMessage): SyncReturn => {
 };
 
 const updateSyncImpl = (model: Model, message: SyncMessage): SyncReturn => {
-  if (message._tag === "GotSyncStatus")
-    return { model: withSync(model, { status: message.status }) };
+  if (message._tag === "GotSyncStatus") {
+    const next = withSync(model, { status: message.status });
+    // Replies started before another tab changed accounts must not reactivate the old user.
+    if (message.status.needsSession && !model.sync.status.needsSession) {
+      return { model: { ...next, sessionSeq: model.sessionSeq + 1, waitingForSession: false } };
+    }
+    return { model: next };
+  }
   return updateIntents(model, message) ?? updateSignOut(model, message);
 };
 
@@ -334,6 +340,9 @@ export const syncSubscription = ({ session }: Model) =>
     ? [
         Subscription.make("sync-status", [session.user.id] as const, () =>
           Stream.unwrap(Effect.map(LocalSession, (local) => local.status)).pipe(
+            Stream.tap((status) =>
+              Effect.when(invalidateSessionCache, Effect.succeed(status.needsSession)),
+            ),
             Stream.map((status) => Message.GotSyncStatus({ status })),
           ),
         ),

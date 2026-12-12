@@ -138,6 +138,27 @@ describe("RecurringWakeups: every write that leaves a runnable schedule requests
     expect(r).toEqual([]);
   });
 
+  test("health changes count every affected schedule once across repeated calls", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* setup(MONTHLY);
+        yield* setup(MONTHLY);
+        const store = yield* CoreStore;
+        const health = (write: typeof pauseForContacts) =>
+          store
+            .transaction(write(WORKSPACE_A, [templateInput().contact], ADDRESS_BOOK_DAMAGED))
+            .pipe(Effect.provide(IdGeneratorTest));
+        const paused = yield* health(pauseForContacts);
+        const pausedAgain = yield* health(pauseForContacts);
+        const resumed = yield* health(resumeForContacts);
+        const resumedAgain = yield* health(resumeForContacts);
+        return { paused, pausedAgain, resumed, resumedAgain };
+      }),
+    );
+    const counts = ok(exit);
+    expect(counts).toEqual({ paused: 2, pausedAgain: 0, resumed: 2, resumedAgain: 0 });
+  });
+
   test("a health resume requests the held occurrence's wake; a health pause does not", async () => {
     const contact = templateInput().contact;
     const exit = await scenario(member("owner"))(

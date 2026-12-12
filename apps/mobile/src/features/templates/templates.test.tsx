@@ -222,6 +222,9 @@ describe("templates screens and API integration", () => {
         if (Str.endsWith("/templates")(path) && req.method === "GET") {
           return Response.json([activeTemplateWire, pausedTemplateWire]);
         }
+        if (Str.endsWith(`/templates/${TPL_1}`)(path) && req.method === "GET") {
+          return Response.json(activeTemplateWire);
+        }
         if (Str.endsWith(`/templates/${TPL_2}`)(path) && req.method === "GET") {
           return Response.json(pausedTemplateWire);
         }
@@ -310,6 +313,18 @@ describe("templates screens and API integration", () => {
     expect(newText).toContain("Due in (days)");
   });
 
+  test("puts Apply before the editor for an active schedule", async () => {
+    await root.render(within(<TemplateDetailScreen key={TPL_1} id={TPL_1} />));
+    const controls = () =>
+      root.container().querySelectorAll('[testid="template-apply"], [testid="template-name"]');
+    await waitForRender({
+      check: () => controls().length === 2,
+      attempts: 100,
+      label: "scheduled template actions",
+    });
+    expect(controls()[0]?.getAttribute("testid")).toBe("template-apply");
+  });
+
   test("loads a saved template into the editor", async () => {
     await root.render(within(<TemplateDetailScreen id={TPL_2} />));
 
@@ -321,6 +336,7 @@ describe("templates screens and API integration", () => {
       label: "the saved template editor",
     });
     expect(nameValue()).toBe(pausedTemplateWire.name);
+    expect(root.container().querySelector('[testid="template-apply"]')).toBeNull();
     expect(root.container().querySelector('[testid="template-issue-now"]')).not.toBeNull();
   });
 

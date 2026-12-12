@@ -3551,7 +3551,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "cf487945",
+      "syncCommit": "fd5e7069",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3608,7 +3608,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "493cfa82f6303119ea8dad20c336b291f06000b13381bc8fe2d717501fa8cf58"
+          "sha256": "21fba29f14704547b1d730638c497a7dfa1fe5d954d15cc6c1b85da8a4d2dfa1"
         }
       ],
       "guardedSymbols": [
@@ -3622,15 +3622,15 @@
         "systemCaller",
         "isSealedSystem"
       ],
-      "bounds": "56 Actions x 4 roles x (3^10 normalized grants + session) = 13,227,200 calls; raw two-area lists in 2 orders + all-writes = 323,008; 12 non-Member callers; 44 callers x 56 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 56 = 234,881,024",
+      "bounds": "57 Actions x 4 roles x (3^10 normalized grants + session) = 13,463,400 calls; raw two-area lists in 2 orders + all-writes = 328,776; 12 non-Member callers; 44 callers x 57 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 57 = 239,075,328",
       "assumptions": [
-        "oracle from core-ports.md 2.3 rows 274-287 and http-mcp-contracts.md 1328-1355",
+        "oracle from core-ports.md 2.3 rows 272-286 and http-mcp-contracts.md 1463-1492",
         "invitation->members and schedule->templates are conventions",
         "R2 covered by store/Contacts example tests only"
       ],
       "toolVersions": {
         "bun": "1.4.2",
-        "effect": "4.1.4"
+        "effect": "4.2.0"
       }
     },
     {

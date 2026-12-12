@@ -1,6 +1,7 @@
 import { describe, expect, it as test } from "bun:test";
 import { IsoDate } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as EffectString from "effect/String";
 import { bucket, docId, document, expense, expenseId, s } from "../fixtures";
 import { records, summaryOf, TAXPAYER, vatExport } from "./vatExport";
 import { vety } from "./xsd";
@@ -19,6 +20,20 @@ const supplierWith = (dic: string | null, country: string | null = null) => ({
 const AT_LIMIT = bucket("standard", "21", "8264.46", "1735.54");
 
 describe("DPHKH1 control statement", () => {
+  test("clips the evidence number to 60 characters in A4", () => {
+    const prefix = EffectString.repeat(6)("1234567890");
+    const result = kh({
+      documents: [
+        document(1, {
+          number: prefix + "extra",
+          buckets: [bucket("standard", "21", "10000", "2100")],
+        }),
+      ],
+    });
+    expect(result.errors).toEqual([]);
+    expect(records(result.xml)("VetaA4")[0]?.["c_evid_dd"]).toBe(prefix);
+  });
+
   test("itemises a B2B sale over 10,000 CZK in A4 and aggregates the rest in A5", () => {
     const result = kh({
       documents: [
@@ -147,19 +162,19 @@ describe("DPHKH1 control statement", () => {
         expense(1, {
           supplier: supplierWith("DE 123 456 789"),
           buckets: [bucket("reverse_charge", "0", "1000", "0")],
-          selfAssessed: [bucket("standard", "21", "1000", "210")],
+          selfAssessed: [bucket("reverse_charge", "21", "1000", "210")],
         }),
         expense(2, {
           supplier: supplierWith("CZ87654321"),
           buckets: [bucket("reverse_charge", "0", "40000", "0")],
-          selfAssessed: [bucket("standard", "21", "40000", "8400")],
+          selfAssessed: [bucket("reverse_charge", "21", "40000", "8400")],
         }),
         expense(3, {
           // A saved Austrian Contact without a VAT ID.
           supplier: supplierWith(null, "AT"),
           supplierDocumentNumber: null,
           buckets: [bucket("reverse_charge", "0", "200", "0")],
-          selfAssessed: [bucket("reduced", "12", "200", "24")],
+          selfAssessed: [bucket("reverse_charge", "12", "200", "24")],
         }),
       ],
     });
@@ -199,13 +214,13 @@ describe("DPHKH1 control statement", () => {
         expense(1, {
           supplier: supplierWith(null),
           buckets: [bucket("reverse_charge", "0", "100", "0")],
-          selfAssessed: [bucket("standard", "21", "100", "21")],
+          selfAssessed: [bucket("reverse_charge", "21", "100", "21")],
         }),
         expense(2, {
           supplier: supplierWith("CZ87654321"),
           supplierDocumentNumber: null,
           buckets: [bucket("reverse_charge", "0", "40000", "0")],
-          selfAssessed: [bucket("standard", "21", "40000", "8400")],
+          selfAssessed: [bucket("reverse_charge", "21", "40000", "8400")],
         }),
         expense(3, {
           supplier: supplierWith("CZ87654321"),
@@ -232,7 +247,7 @@ describe("DPHKH1 control statement", () => {
         expense(1, {
           supplier: supplierWith("US123456"),
           buckets: [bucket("reverse_charge", "0", "300", "0")],
-          selfAssessed: [bucket("standard", "21", "300", "63")],
+          selfAssessed: [bucket("reverse_charge", "21", "300", "63")],
         }),
       ],
     });
@@ -348,7 +363,7 @@ describe("DPHKH1 control statement", () => {
         expense(3, {
           supplier: supplierWith("CZ87654321"),
           buckets: [bucket("reverse_charge", "0", "40000", "0")],
-          selfAssessed: [bucket("standard", "21", "40000", "8400")],
+          selfAssessed: [bucket("reverse_charge", "21", "40000", "8400")],
         }),
       ],
     };

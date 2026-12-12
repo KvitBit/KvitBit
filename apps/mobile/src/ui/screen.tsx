@@ -11,6 +11,7 @@ import { useKeyboardInset } from "./keyboard";
 import { KeyboardAwareScrollView } from "./keyboard-scroll-view";
 import { useWindowSizeClass } from "./layout";
 import { useOverlayObstruction } from "./overlay-obstruction";
+import { ScreenTitleContext } from "./screen-title-context";
 import { cn } from "./styles";
 import { Banner } from "./surface";
 import { useTabBarClearance } from "./tab-bar-clearance";
@@ -131,17 +132,19 @@ export function Screen(props: ScreenProps) {
       {!(props.title === undefined && props.back === undefined) && (
         <AppBar title={props.title} back={props.back} actions={props.actions} />
       )}
-      <ScreenBody
-        {...props}
-        closedBanner={closedBanner}
-        verticalAlign={verticalAlign}
-        keyboardInset={keyboardInset}
-        pad={
-          props.footer === undefined
-            ? contentBottomPad(tabBar.content, effectiveInset, contentBase)
-            : undefined
-        }
-      />
+      <ScreenTitleContext value={props.title}>
+        <ScreenBody
+          {...props}
+          closedBanner={closedBanner}
+          verticalAlign={verticalAlign}
+          keyboardInset={keyboardInset}
+          pad={
+            props.footer === undefined
+              ? contentBottomPad(tabBar.content, effectiveInset, contentBase)
+              : undefined
+          }
+        />
+      </ScreenTitleContext>
       {props.footer !== undefined && (
         <ScreenFooter pad={footerBottomPad(tabBar.dockTop, effectiveInset)}>
           {props.footer}

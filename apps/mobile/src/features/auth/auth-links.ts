@@ -60,9 +60,13 @@ export const nativeAuthPath: {
   ),
 );
 
-export type ErrorKind = "not_found" | "no_access" | "server" | "offline";
+export type ErrorKind = "invalid_link" | "not_found" | "no_access" | "server" | "offline";
 
 export const parseErrorKind = (raw: string | undefined): ErrorKind =>
-  raw === "not_found" || raw === "no_access" || raw === "server" || raw === "offline"
+  raw === "invalid_link" ||
+  raw === "not_found" ||
+  raw === "no_access" ||
+  raw === "server" ||
+  raw === "offline"
     ? raw
     : "not_found";

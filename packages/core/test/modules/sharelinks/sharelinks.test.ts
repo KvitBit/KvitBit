@@ -16,30 +16,41 @@ import {
   UserId,
   VisitorHash,
 } from "@kvitbit/domain/contract";
+import { BlobUnavailable } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Layer from "effect/Layer";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { DocumentDeliveryReads } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import {
   deriveToken,
   ShareFixtures,
   ShareLinkKeys,
   ShareLinksRepo,
+  ShareLinksRepoMemory,
   ShareLinksTestLayer,
   ShareVisitorDevice,
+  ShareWorkspaces,
   shareLinkKeysTest,
   tokenVersion,
 } from "../../../src/modules/sharelinks";
-import { CoreStore } from "../../../src/store/CoreStore";
-import { member, shareVisitor, system, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import {
+  MemoryTables,
+  member,
+  shareVisitor,
+  system,
+  WORKSPACE_B,
+  WORKSPACE_A as WS,
+} from "../../helpers";
 import type { Services } from "../documents/fixtures";
 import { as, invoiceInput, scenario, str } from "../documents/fixtures";
 
@@ -501,6 +512,7 @@ describe("open", () => {
           const { doc, token } = yield* shared;
           const fixtures = yield* ShareFixtures;
           yield* fixtures.addMember(WS, member("owner").userId);
+          yield* fixtures.addMember(WORKSPACE_B, OTHER_USER);
           const issuerViewResult = yield* visit(token, open, member("owner").userId);
           yield* visit(
             token,
@@ -725,4 +737,175 @@ describe("ShareLinks mutation gaps", () => {
     );
     expect(err).toBeInstanceOf(NotFound);
   });
+});
+
+describe("share link failures and document history", () => {
+  const down = () => Effect.fail(StoreUnavailable.make({}));
+  const database = Unavailable.make({ dependency: "database" });
+  const check = async <E>(body: Effect.Effect<void, E, ShareServices>) => {
+    const exit = await run(body);
+    ok(exit);
+  };
+
+  test("the public page shows the last edit after issue", () =>
+    check(
+      Effect.gen(function* () {
+        const { doc, token } = yield* shared;
+        const before = yield* visit(token, open);
+        expect(before.updatedAt).toBeNull();
+        const docs = yield* Documents;
+        const owner = yield* TestCaller;
+        yield* TestClock.adjust("1 minute");
+        const edited = yield* docs.edit(owner, doc.id, { note: "First" }, doc.revision);
+        const at = "2026-11-23T09:05:00.000Z";
+        yield* TestClock.setTime(Date.parse(at));
+        yield* docs.edit(owner, doc.id, { note: "Second" }, edited.revision);
+        const after = yield* visit(token, open);
+        expect(after.updatedAt).toBe(at);
+        expect(after.note).toBe("Second");
+      }),
+    ));
+
+  test("failed link writes and history reads surface database outages", () =>
+    check(
+      Effect.gen(function* () {
+        const doc = yield* issueInvoice;
+        const repo = yield* ShareLinksRepo;
+        const links = yield* PublicShareLinks;
+        const owner = yield* TestCaller;
+        const create = yield* share(doc.id).pipe(
+          Effect.provideService(ShareLinksRepo, { ...repo, insert: down }),
+          Effect.flip,
+        );
+        expect(create).toEqual(database);
+        const active = yield* repo.activeFor(WS, doc.id);
+        expect(active).toEqual(Option.none());
+        const { url } = yield* share(doc.id);
+        const tables = yield* MemoryTables;
+        const offline = Layer.succeed(MemoryTables, {
+          collection: (def) => ({ ...tables.collection(def), list: down, lock: down }),
+        });
+        const failing = yield* ShareLinksRepo.pipe(
+          Effect.provide(ShareLinksRepoMemory.pipe(Layer.provide(offline), Layer.fresh)),
+        );
+        const unavailable = Effect.provideService(ShareLinksRepo, failing);
+        const revoke = yield* links.revoke(owner, doc.id).pipe(unavailable, Effect.flip);
+        const history = yield* views(doc.id).pipe(unavailable, Effect.flip);
+        const activity = yield* Effect.flip(
+          failing.latestDocumentActivity(WS, "2026-11-24T00:00:00Z", 10),
+        );
+        expect(revoke).toEqual(database);
+        expect(history).toEqual(database);
+        expect(activity).toEqual(StoreUnavailable.make({}));
+        const page = yield* visit(tokenOf(url), open);
+        expect(doc.number).toBe(page.number);
+      }),
+    ));
+
+  test("an invalid token is rejected before the active-link lookup", () =>
+    check(
+      Effect.gen(function* () {
+        const { token } = yield* shared;
+        const repo = yield* ShareLinksRepo;
+        const offline = Effect.provideService(ShareLinksRepo, { ...repo, lockByTokenHash: down });
+        const invalid = yield* visit(ShareToken.make("garbage"), open).pipe(offline, Effect.flip);
+        const valid = yield* visit(token, open).pipe(offline, Effect.flip);
+        expect(invalid).toEqual(tokenNotFound);
+        expect(valid).toEqual(database);
+      }),
+    ));
+
+  test("a missing document is hidden behind the token error while a read outage propagates", () =>
+    check(
+      Effect.gen(function* () {
+        const { doc, token } = yield* shared;
+        const reads = yield* DocumentDeliveryReads;
+        const missing = NotFound.make({ entity: "Document", id: doc.id });
+        const absent = yield* visit(token, open).pipe(
+          Effect.provideService(DocumentDeliveryReads, {
+            ...reads,
+            load: () => Effect.fail(missing),
+          }),
+          Effect.flip,
+        );
+        const failed = yield* visit(token, open).pipe(
+          Effect.provideService(DocumentDeliveryReads, { ...reads, load: down }),
+          Effect.flip,
+        );
+        expect(absent).toEqual(tokenNotFound);
+        expect(failed).toEqual(database);
+      }),
+    ));
+
+  test("membership, view and audit outages cannot leave a counted visit", () =>
+    check(
+      Effect.gen(function* () {
+        const { doc, token } = yield* shared;
+        const workspaces = yield* ShareWorkspaces;
+        const repo = yield* ShareLinksRepo;
+        const store = yield* CoreStore;
+        const membership = yield* visit(token, open, OTHER_USER).pipe(
+          Effect.provideService(ShareWorkspaces, { ...workspaces, isMember: down }),
+          Effect.flip,
+        );
+        const write = yield* visit(token, open).pipe(
+          Effect.provideService(ShareLinksRepo, { ...repo, markViewed: down }),
+          Effect.flip,
+        );
+        const audit = yield* visit(token, open).pipe(
+          Effect.provideService(CoreStore, { ...store, audit: { ...store.audit, history: down } }),
+          Effect.flip,
+        );
+        for (const error of [membership, write, audit]) expect(error).toEqual(database);
+        const page = yield* views(doc.id);
+        expect(page.items).toEqual([]);
+        yield* visit(token, open);
+        const retry = yield* views(doc.id);
+        expect(retry.items).toHaveLength(1);
+      }),
+    ));
+
+  test("a missing link at the first-view write rolls back its event", () =>
+    check(
+      Effect.gen(function* () {
+        const { doc, token } = yield* shared;
+        const tables = yield* MemoryTables;
+        const missing = NotFound.make({ entity: "ShareLink", id: "missing" });
+        const offline = Layer.succeed(MemoryTables, {
+          collection: (def) => ({ ...tables.collection(def), update: () => Effect.fail(missing) }),
+        });
+        const repo = yield* ShareLinksRepo.pipe(
+          Effect.provide(ShareLinksRepoMemory.pipe(Layer.provide(offline), Layer.fresh)),
+        );
+        const error = yield* visit(token, open).pipe(
+          Effect.provideService(ShareLinksRepo, repo),
+          Effect.flip,
+        );
+        expect(error).toEqual(missing);
+        const page = yield* views(doc.id);
+        expect(page.items).toEqual([]);
+      }),
+    ));
+
+  test("logo lookup distinguishes database and blob outages", () =>
+    check(
+      Effect.gen(function* () {
+        const { token } = yield* shared;
+        const workspaces = yield* ShareWorkspaces;
+        const links = yield* PublicShareLinks;
+        const visitor = shareVisitor({ token });
+        const db = yield* links
+          .logo(visitor)
+          .pipe(Effect.provideService(ShareWorkspaces, { ...workspaces, logo: down }), Effect.flip);
+        const blob = yield* links.logo(visitor).pipe(
+          Effect.provideService(ShareWorkspaces, {
+            ...workspaces,
+            logo: () => Effect.fail(BlobUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(db).toEqual(database);
+        expect(blob).toEqual(Unavailable.make({ dependency: "blob_storage" }));
+      }),
+    ));
 });

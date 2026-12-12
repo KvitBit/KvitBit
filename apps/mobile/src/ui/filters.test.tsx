@@ -92,6 +92,7 @@ describe("filter kit", () => {
     expect(toggle?.props.accessibilityRole).toBe("button");
     expect(toggle?.props.accessibilityState).toEqual({ selected: true });
     expect(toggle?.props.className).toContain("bg-secondary-container");
+    expect(toggle?.props.className).toContain("min-h-12");
 
     const picker = chip(
       <FilterChip

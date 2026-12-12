@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { MCP_RESOURCES, MCP_TOOLS } from "@kvitbit/api-contract";
 import { CoreStore } from "@kvitbit/core/ports";
-import { StartedDeliveries } from "@kvitbit/core/testing";
+import { MemoryBlobStorage, StartedDeliveries } from "@kvitbit/core/testing";
 import {
   BankAccountInput,
   ContactId,
@@ -24,12 +24,15 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { makeServerLogger } from "../../src/logging/logger";
 import { generatedHttpTools } from "../../src/mcp/httpToolsCatalog";
 import { RequestClaimCheck } from "../../src/persistence/CoreStoreSql";
 import { makeMcpHarness } from "./harness";
@@ -65,8 +68,9 @@ const decodeResourceList = Schema.decodeUnknownPromise(
   Schema.fromJsonString(Schema.Array(Schema.Unknown)),
 );
 
-const setupSeededWorkspace = async () => {
+const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) => {
   const h = makeMcpHarness({
+    logger,
     registry: {
       [SAMPLE_ICO]: {
         name: "Alza.cz a.s.",
@@ -1283,6 +1287,35 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(
       (await decodeIssues(expiredConfirm.result?.structuredContent?.["error"])).issues[0]?.code,
     ).toBe("mcp.confirmation_expired");
+  });
+
+  test("unavailable receipt storage logs once per MCP resource error", async () => {
+    const lines: string[] = [];
+    const logger = Logger.layer([
+      makeServerLogger({ format: "json", write: (line) => lines.push(line) }),
+    ]);
+    const { h, rw, seeded } = await setupSeededWorkspace(logger);
+    const uri = `kvitbit://expenses/${seeded.expenseId}/attachments/${seeded.attachmentId}`;
+    await h.run(Effect.flatMap(MemoryBlobStorage, (storage) => Ref.set(storage.unavailable, true)));
+    const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const { res, json } = await h.readResource(rw.token, uri);
+      expect(res.status).toBe(200);
+      expect(json).toMatchObject({
+        error: {
+          code: -32002,
+          data: { error: { _tag: "Unavailable", dependency: "blob_storage" } },
+        },
+      });
+      const errors = Arr.filter(
+        await Effect.runPromise(Effect.forEach(lines, (line) => decode(line), { concurrency: 1 })),
+        (entry) => entry["severity"] === "ERROR",
+      );
+      expect(errors).toHaveLength(attempt);
+      expect(errors[attempt - 1]).toMatchObject({
+        annotations: { event: "dependency_unavailable", dependency: "blob_storage" },
+      });
+    }
   });
 
   test("all 9 MCP resources list and read properly (4 static + 5 templates)", async () => {

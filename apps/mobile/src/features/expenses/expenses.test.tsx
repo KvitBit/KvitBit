@@ -837,6 +837,10 @@ describe("expenses screens and API/transfer integration", () => {
       await waitForScreen(() => ifMatches.length === 2);
       expect(ifMatches).toEqual(['"3"', '"4"']);
 
+      // The server records If-Match before the client applies the response.
+      const saved = () => Str.includes("Saved")(root.container().textContent ?? "");
+      await waitForRender({ check: saved, attempts: 100, label: "trailing save" });
+
       // Back while dirty when flush fails -> stays in edit mode.
       failNextPatch = true;
       await act(() => {
@@ -860,7 +864,8 @@ describe("expenses screens and API/transfer integration", () => {
         if (retryBtn._tag === "Some") retryBtn.value.click();
       });
       await waitForScreen(() => ifMatches.length === 4);
-      await waitForScreen(() => !Str.includes("Try again")(root.container().textContent ?? ""));
+      await waitForRender({ check: saved, attempts: 100, label: "retry save" });
+      expect(root.container().textContent).not.toContain("Try again");
       await act(() => {
         backBtn()?.click();
       });

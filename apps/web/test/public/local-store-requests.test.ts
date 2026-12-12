@@ -40,7 +40,9 @@ describe("Android release manifest over LocalStore.site", () => {
   const fetchRelease = async (response: Response) => {
     const requests: Array<string> = [];
     const fetch = mockWire((request) => {
-      requests.push(`${request.method} ${new URL(request.url).pathname}`);
+      requests.push(
+        `${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`,
+      );
       return response;
     });
     try {
@@ -54,12 +56,17 @@ describe("Android release manifest over LocalStore.site", () => {
 
   test("a 200 decodes the release", async () => {
     const { message, requests } = await fetchRelease(Response.json(release));
-    expect(requests).toEqual(["GET /api/mobile/releases/latest"]);
+    expect(requests).toEqual(["GET /api/mobile/releases/latest?allowMissing=1"]);
     expect(message).toMatchObject({ _tag: "GotRelease", seq: 1, release: { version: "1.2.3" } });
   });
 
   test("a 404 means no release yet", async () => {
     const { message } = await fetchRelease(new Response(null, { status: 404 }));
+    expect(message).toEqual(Android.Message.NoRelease({ seq: 1 }));
+  });
+
+  test("a 204 means no release yet", async () => {
+    const { message } = await fetchRelease(new Response(null, { status: 204 }));
     expect(message).toEqual(Android.Message.NoRelease({ seq: 1 }));
   });
 

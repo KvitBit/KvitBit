@@ -1,8 +1,8 @@
 diff --git a/lib/Run/Service.d.ts b/lib/Run/Service.d.ts
-index 37bc7ce7ba23de56317030a619c79cfeafd70a5f..7585dd8dfdc75ac8a5c43e747954371621d487b4 100644
+index 85e37de3f8b862964ba0cad0cc803eb6d3be6318..22da6ca2d2f54eb1631beff4ca82c359912ce8cd 100644
 --- a/lib/Run/Service.d.ts
 +++ b/lib/Run/Service.d.ts
-@@ -222,6 +222,8 @@ export type ServiceProps = PlatformProps & {
+@@ -228,6 +228,8 @@ export type ServiceProps = PlatformProps & {
       * Human-readable description (max 512 characters).
       */
      description?: string;
@@ -12,10 +12,10 @@ index 37bc7ce7ba23de56317030a619c79cfeafd70a5f..7585dd8dfdc75ac8a5c43e7479543716
       * Ingress (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`,
       * `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`, `INGRESS_TRAFFIC_NONE`).
 diff --git a/lib/Run/Service.js b/lib/Run/Service.js
-index 5648fffeb70040e879cf3bf9e094d22e89914aa2..fe39f0e56fbb6c62d29cb55a556c977a555dfdfb 100644
+index 6eb6f664b7bb9e40ae86e5b633ee04e36dbe3d1f..f6b6a6ac34819ea76d25d917a92a8b4e2f84719f 100644
 --- a/lib/Run/Service.js
 +++ b/lib/Run/Service.js
-@@ -837,6 +837,33 @@ export const ServiceProvider = () => Provider.succeed(Service, {
+@@ -850,6 +850,33 @@ const makeServiceProvider = () => Service.Provider.of({
              yield* waitUntilGone(name);
              current = undefined;
          }
@@ -49,7 +49,7 @@ index 5648fffeb70040e879cf3bf9e094d22e89914aa2..fe39f0e56fbb6c62d29cb55a556c977a
          if (current === undefined) {
              const created = yield* cloudrun
                  .createProjectsLocationsServices({
-@@ -872,7 +899,7 @@ export const ServiceProvider = () => Provider.succeed(Service, {
+@@ -887,7 +914,7 @@ const makeServiceProvider = () => Service.Provider.of({
              scalingFingerprint(current.scaling) !== scalingFingerprint(news.scaling);
          const trafficChanged = news.traffic !== undefined &&
              trafficFingerprint(current.traffic) !== trafficFingerprint(news.traffic);
@@ -58,20 +58,20 @@ index 5648fffeb70040e879cf3bf9e094d22e89914aa2..fe39f0e56fbb6c62d29cb55a556c977a
          if (labelsChanged ||
              descriptionChanged ||
              annotationsChanged ||
-@@ -912,7 +939,7 @@ export const ServiceProvider = () => Provider.succeed(Service, {
-                     customAudiences: news.customAudiences,
-                     scaling: news.scaling,
-                     traffic: news.traffic,
--                    template,
-+                    template: useExistingRevision ? undefined : template,
-                 },
+@@ -923,7 +950,7 @@ const makeServiceProvider = () => Service.Provider.of({
+                 customAudiences: news.customAudiences,
+                 scaling: news.scaling,
+                 traffic: news.traffic,
+-                template,
++                template: useExistingRevision ? undefined : template,
+                 name,
+                 updateMask: updateMask.join(","),
              });
-             yield* waitForOperation(patched);
 diff --git a/src/Run/Service.ts b/src/Run/Service.ts
-index 62777905bf7a7b8808c9e72d1aae457ac6f4b8b9..1594aeb317d2c5e075729f99f37644741b11c831 100644
+index 444bf34d93ba2db16a035835dc79bc7475c5da33..0d1783f2c93f8ea5d98617e17c0cd03cb5e3e875 100644
 --- a/src/Run/Service.ts
 +++ b/src/Run/Service.ts
-@@ -282,6 +282,8 @@ export type ServiceProps = PlatformProps & {
+@@ -301,6 +301,8 @@ export type ServiceProps = PlatformProps & {
     * Human-readable description (max 512 characters).
     */
    description?: string;
@@ -80,7 +80,7 @@ index 62777905bf7a7b8808c9e72d1aae457ac6f4b8b9..1594aeb317d2c5e075729f99f3764474
    /**
     * Ingress (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`,
     * `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`, `INGRESS_TRAFFIC_NONE`).
-@@ -1475,6 +1477,33 @@ export const ServiceProvider = () =>
+@@ -1522,6 +1524,33 @@ const makeServiceProvider = () =>
          current = undefined;
        }
 
@@ -114,7 +114,7 @@ index 62777905bf7a7b8808c9e72d1aae457ac6f4b8b9..1594aeb317d2c5e075729f99f3764474
        if (current === undefined) {
          const created = yield* cloudrun
            .createProjectsLocationsServices({
-@@ -1523,7 +1552,7 @@ export const ServiceProvider = () =>
+@@ -1578,7 +1607,7 @@ const makeServiceProvider = () =>
        const trafficChanged =
          news.traffic !== undefined &&
          trafficFingerprint(current.traffic) !== trafficFingerprint(news.traffic);
@@ -123,12 +123,12 @@ index 62777905bf7a7b8808c9e72d1aae457ac6f4b8b9..1594aeb317d2c5e075729f99f3764474
 
        if (
          labelsChanged ||
-@@ -1567,7 +1596,7 @@ export const ServiceProvider = () =>
-             customAudiences: news.customAudiences,
-             scaling: news.scaling,
-             traffic: news.traffic,
--            template,
-+            template: useExistingRevision ? undefined : template,
-           },
+@@ -1618,7 +1647,7 @@ const makeServiceProvider = () =>
+           customAudiences: news.customAudiences,
+           scaling: news.scaling,
+           traffic: news.traffic,
+-          template,
++          template: useExistingRevision ? undefined : template,
+           name,
+           updateMask: updateMask.join(","),
          });
-         yield* waitForOperation(patched);

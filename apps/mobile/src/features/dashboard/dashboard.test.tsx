@@ -504,6 +504,12 @@ describe("DashboardContent", () => {
     });
 
     const text = allText(tree);
+    const strips = findAll<{ testID?: string; horizontal?: boolean }>(tree, "ScrollView");
+    for (const id of ["dashboard-periods", "cashflow-months"]) {
+      expect(
+        Arr.some(strips, (node) => node.props.testID === id && node.props.horizontal === true),
+      ).toBe(true);
+    }
     expect(text).not.toContain("Hello,");
     expect(text).toContain("Revenue");
     expect(text).toContain("Expenses");

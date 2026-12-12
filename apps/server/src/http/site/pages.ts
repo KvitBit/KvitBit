@@ -7,8 +7,10 @@ import {
   MCP_PATH,
   NO_HOSTED_SANDBOX_TEXT,
   ONBOARDING_STEPS,
+  REGISTRATION_CHECK,
   REST_API_POLICY_PATH,
   REST_API_POLICY_TITLE,
+  SANDBOX_CHECK,
   SOURCE_REPOSITORY_URL,
   type WebMcpVisibility,
   webMcpTools,
@@ -23,7 +25,7 @@ export const supportEmail = "support@kvitbit.com";
 export const siteLogo = "/assets/brand/web/icon-512.png";
 
 export const siteDescription =
-  "Kvitbit is an invoicing and expense management app for Czech freelancers and small businesses.";
+  "Kvitbit is a free Czech invoicing and expense management app for freelancers and small businesses.";
 
 /** Social card served from the web build's brand bundle (`assets/brand/web/og-image.png`). */
 export const siteImage = {
@@ -62,7 +64,7 @@ export interface PublicPage {
   readonly mirror: `/${string}`;
   readonly title: string;
   readonly description: string;
-  readonly schemaType: string;
+  readonly schemaType: string | readonly string[];
   readonly content: (origin: string) => string;
   /** The `<title>`, `og:title` and `twitter:title`; defaults to `title`. */
   readonly documentTitle?: string;
@@ -82,9 +84,9 @@ export const sitePages: readonly PublicPage[] = [
     mirror: "/index.md",
     title: "Kvitbit",
     // Matches the SSR document title from `public.landing.documentTitle` (en).
-    documentTitle: "Invoicing for Czech IT professionals · Kvitbit",
+    documentTitle: "Czech invoicing and expense management · Kvitbit",
     description: siteDescription,
-    schemaType: "WebApplication",
+    schemaType: ["SoftwareApplication", "WebApplication"],
     content: () => overview,
     structuredData: {
       applicationCategory: "BusinessApplication",
@@ -231,7 +233,11 @@ ${Arr.join(
   "\n",
 )}
 
+${inlineMarkdown(origin)(REGISTRATION_CHECK)}
+
 ${NO_HOSTED_SANDBOX_TEXT} To test an agent safely, run a [local Docker sandbox](${origin}/developers.md#local-sandbox) with \`docker compose\` from the [source repository](${SOURCE_REPOSITORY_URL}).
+
+${inlineMarkdown(origin)(SANDBOX_CHECK)}
 
 ## Developer documentation
 

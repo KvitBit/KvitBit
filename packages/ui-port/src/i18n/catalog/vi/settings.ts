@@ -5,7 +5,7 @@ import type { settings as en } from "../en/settings";
 export const settings = {
   "settings.title": "Cài đặt",
   "settings.readOnly": "Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi các cài đặt này.",
-  "settings.nav.issuingEntity": "Thông tin doanh nghiệp",
+  "settings.nav.issuingEntity": "Chủ thể phát hành",
   "settings.nav.taxRegime": "Chế độ thuế",
   "settings.nav.taxProfile": "Hồ sơ thuế",
   "settings.nav.bankAccounts": "Tài khoản ngân hàng",

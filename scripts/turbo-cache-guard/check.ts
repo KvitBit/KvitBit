@@ -5,16 +5,22 @@ import * as Fn from "effect/Function";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { checkPackageScriptCachePolicy } from "./script-policy";
 
 const normalizeRelPathPattern = /\/+$/;
 const normalizeRelPathPattern2 = /^(\.\/)+/;
 const tokenizeCommandPattern = /\s/;
 
 interface GuardIssue {
-  readonly scope: "workspace-tests" | "root-script-tests" | "formal-manifest";
+  readonly scope:
+    | "workspace-tests"
+    | "root-script-tests"
+    | "formal-manifest"
+    | "script-cache-policy";
   readonly message: string;
 }
 
@@ -942,13 +948,68 @@ export const checkFormalManifestCoverage = Effect.fn("CacheGuard.checkFormalMani
   },
 );
 
+export const checkScriptCachePolicy = Effect.fn("CacheGuard.checkScriptCachePolicy")(function* (
+  root: string,
+) {
+  const path = yield* Path.Path;
+  const rootAbs = path.resolve(root);
+  const rootPkg = yield* readJsonFile({
+    filePath: path.join(rootAbs, "package.json"),
+    decode: decodePackageJson,
+  });
+  const rootTurbo = yield* readJsonFile({
+    filePath: path.join(rootAbs, "turbo.json"),
+    decode: decodeTurboConfig,
+  });
+  const rootTasks = rootTurbo.tasks ?? {};
+  const rootTaskNames = new Set(EffectRecord.keys(rootTasks));
+  const issues: Array<GuardIssue> = [];
+
+  const rootIssues = yield* checkPackageScriptCachePolicy({
+    packageDirAbs: rootAbs,
+    location: "root package.json",
+    isRoot: true,
+    scripts: rootPkg.scripts ?? {},
+    rootTaskNames,
+  });
+  issues.push(...rootIssues);
+
+  const workspaces = discoverWorkspaces(rootAbs, rootPkg, path);
+  for (const wsRel of workspaces) {
+    const wsAbs = path.join(rootAbs, wsRel);
+    const pkg = yield* readJsonFile({
+      filePath: path.join(wsAbs, "package.json"),
+      decode: decodePackageJson,
+    });
+    const workspaceTurbo = yield* readOptionalTurboConfig(path.join(wsAbs, "turbo.json"));
+    const wsIssues = yield* checkPackageScriptCachePolicy({
+      packageDirAbs: wsAbs,
+      location: `${wsRel}/package.json`,
+      isRoot: false,
+      workspaceName: pkg.name,
+      scripts: pkg.scripts ?? {},
+      rootTaskNames,
+      workspaceTaskNames: new Set(EffectRecord.keys(workspaceTurbo?.tasks ?? {})),
+    });
+    issues.push(...wsIssues);
+  }
+
+  return { issues };
+});
+
 export const checkTurboCacheGraph = Effect.fn("CacheGuard.check")(function* (root: string) {
   const workspaceResult = yield* checkWorkspaceTestCoverage(root);
   const rootScriptsResult = yield* checkRootScriptTests(root);
   const formalResult = yield* checkFormalManifestCoverage(root);
+  const scriptPolicyResult = yield* checkScriptCachePolicy(root);
 
   return {
-    issues: [...workspaceResult.issues, ...rootScriptsResult.issues, ...formalResult.issues],
+    issues: [
+      ...workspaceResult.issues,
+      ...rootScriptsResult.issues,
+      ...formalResult.issues,
+      ...scriptPolicyResult.issues,
+    ],
     stats: {
       workspacesChecked: workspaceResult.workspacesChecked,
       workspaceTestFiles: workspaceResult.workspaceTestFiles,

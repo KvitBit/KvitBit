@@ -77,6 +77,7 @@ describe("TabBarLabel", () => {
       style?: ReadonlyArray<{ fontWeight?: string; color?: string; opacity?: number }>;
     }>(activeTree, "Text")[0];
     expect(activeNode?.props.className).toBeUndefined();
+    expect(activeNode?.props.style?.[0]).toMatchObject({ fontSize: 12 });
     expect(activeNode?.props.style?.[1]).toMatchObject({
       fontWeight: "600",
       color: dark.colors.onSurface,

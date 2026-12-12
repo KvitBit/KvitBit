@@ -19,9 +19,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
+import { logUnavailable } from "../logging/dependency";
+
 const encodeError = Schema.encodeEffect(Schema.toCodecJson(McpToolError));
 export const encodeToolError = (error: CoreError) =>
   encodeError({ error }).pipe(
+    Effect.tap(() => logUnavailable(error)),
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.JsonObject)),
     Effect.orDie,
   );

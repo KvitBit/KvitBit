@@ -190,7 +190,14 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
     );
     expect(statuses).toEqual(Array.from({ length: 118 }, () => 200));
 
-    for (const path of ["/api/v1/config", "/api/v1/docs", "/api/v1/openapi.json"]) {
+    for (const path of [
+      "/api/v1/config",
+      "/api/v1/docs",
+      "/api/v1/openapi.json",
+      "/api/openapi.json",
+      "/openapi.json",
+      "/.well-known/openapi.json",
+    ]) {
       const blocked = await app.fetch(path, { headers: { origin } });
       expect(blocked.status).toBe(429);
       expect(blocked.headers.get("access-control-allow-origin")).toBe(origin);

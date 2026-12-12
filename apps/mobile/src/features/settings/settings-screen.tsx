@@ -1,10 +1,13 @@
-import type { SettingsSection } from "@kvitbit/ui-port/view-models";
+import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
+import { router } from "expo-router";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate } from "../../navigation/routes";
+import { hrefOf, navigate } from "../../navigation/routes";
+import { useSession } from "../../session/session-provider";
 import { Badge, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportWizard } from "../imports/import-wizard";
+import { WebhooksPanel } from "../notifications/webhooks";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
 import { AboutSection } from "./about-section";
 import { AddressBooksSection } from "./address-books-section";
@@ -26,8 +29,22 @@ import { parseSettingsSection, sectionTitleKey } from "./workspace-data";
 /** A deep link to a section that has no mobile screen yet (`WEB_ONLY_SETTINGS`). */
 function WebOnlySection() {
   const { local } = useI18n();
+  const { origin } = useSession();
+  const { workspace } = useWorkspace();
+  const path = hrefOf({ _tag: "Settings", ws: workspace.slug, section: "taxProfile" });
   return (
     <EmptyState
+      action={{
+        label: local({
+          cs: "Otevřít ve webové aplikaci",
+          en: "Open in web app",
+          pl: "Otwórz w aplikacji internetowej",
+          sk: "Otvoriť vo webovej aplikácii",
+          uk: "Відкрити у вебзастосунку",
+          vi: "Mở trong ứng dụng web",
+        }),
+        onPress: () => router.push(new URL(path, origin).href),
+      }}
       title={local({
         cs: "Tuto sekci zatím upravíte jen na webu",
         en: "This section can only be edited on the web for now",
@@ -103,6 +120,14 @@ export function SettingsScreen(props: { readonly sectionParam: string | undefine
   const { workspace } = useWorkspace();
   const { t, local } = useI18n();
   const section = parseSettingsSection(props.sectionParam);
+
+  if (props.sectionParam === "webhooks" && canManageWebhooks(workspace.role)) {
+    return (
+      <Screen title={t("workspace.webhooks.title")} back>
+        <WebhooksPanel workspaceId={workspace.id} />
+      </Screen>
+    );
+  }
 
   if (section === null) {
     return (

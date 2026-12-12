@@ -20,8 +20,14 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { BankAccountReferencesFake, WorkspaceSnapshots } from "../../../src/modules/workspaces";
+import {
+  BankAccountReferencesFake,
+  makeWorkspaces,
+  WorkspaceSnapshots,
+  WorkspacesRepo,
+} from "../../../src/modules/workspaces";
 import type { BankAccountFields } from "../../../src/modules/workspaces/model";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
 import { MemoryBlobStorage } from "../../../src/testing";
 import {
   accountOf,
@@ -584,6 +590,75 @@ describe("Numbering Series configuration", () => {
 });
 
 describe("branding images (W7) and preview", () => {
+  const logoFile = () => ({ contentType: "image/png", bytes: chunks(png()) });
+  const preview = { branding: {}, kind: "invoice", language: "en" } as const;
+
+  test("upload and preview require settings access while download requires workspace read", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const { member, owner } = yield* seed();
+        const restricted = scoped(["contacts:read"])(owner);
+        const upload = yield* ws
+          .setBrandingImage(member, "logo", logoFile())
+          .pipe(as(member), failure);
+        const render = yield* ws.previewBranding(member, preview).pipe(as(member), failure);
+        const read = yield* ws.brandingImage(restricted, "logo").pipe(as(restricted), failure);
+        expect(upload).toEqual(Forbidden.make({ action: "workspace.settings" }));
+        expect(render).toEqual(Forbidden.make({ action: "workspace.settings" }));
+        expect(read).toEqual(Forbidden.make({ action: "workspace.read" }));
+      }),
+    ));
+
+  test("branding downloads distinguish database and blob outages, and preview needs workspace data", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const { owner } = yield* seed();
+        yield* ws.setBrandingImage(owner, "logo", logoFile()).pipe(as(owner));
+        const repo = yield* WorkspacesRepo;
+        const broken = yield* makeWorkspaces.pipe(
+          Effect.provideService(WorkspacesRepo, {
+            ...repo,
+            getWorkspace: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const read = yield* broken.brandingImage(owner, "logo").pipe(as(owner), failure);
+        const render = yield* broken.previewBranding(owner, preview).pipe(as(owner), failure);
+        expect(read).toEqual(Unavailable.make({ dependency: "database" }));
+        expect(render).toEqual(Unavailable.make({ dependency: "database" }));
+        const blobs = yield* MemoryBlobStorage;
+        yield* Ref.set(blobs.unavailable, true);
+        const download = yield* ws.brandingImage(owner, "logo").pipe(as(owner), failure);
+        expect(download).toEqual(Unavailable.make({ dependency: "blob_storage" }));
+      }),
+    ));
+
+  test("failed image replacement and removal preserve the saved logo and revision", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const { owner } = yield* seed();
+        yield* ws.setBrandingImage(owner, "logo", logoFile()).pipe(as(owner));
+        const before = yield* ws.current(owner).pipe(as(owner));
+        const repo = yield* WorkspacesRepo;
+        const broken = yield* makeWorkspaces.pipe(
+          Effect.provideService(WorkspacesRepo, {
+            ...repo,
+            updateWorkspace: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const upload = yield* broken
+          .setBrandingImage(owner, "logo", { contentType: "image/png", bytes: chunks(png(128)) })
+          .pipe(as(owner), failure);
+        const remove = yield* broken.removeBrandingImage(owner, "logo").pipe(as(owner), failure);
+        expect(upload).toEqual(Unavailable.make({ dependency: "database" }));
+        expect(remove).toEqual(Unavailable.make({ dependency: "database" }));
+        const after = yield* ws.current(owner).pipe(as(owner));
+        expect(after).toEqual(before);
+      }),
+    ));
+
   test("streams, checks and stores under branding/{workspace}/{image}/{sha256}", () =>
     scenario(
       Effect.gen(function* () {

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { Caller, TaxExportQuery, TaxProfile } from "@kvitbit/domain/contract";
-import { Forbidden, Invalid, IsoDate, Reports } from "@kvitbit/domain/contract";
+import { Forbidden, Invalid, IsoDate, Reports, Unavailable } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import { ReportsSourceFake, ReportsTestLayer } from "../../../src/modules/reports";
@@ -228,15 +229,33 @@ describe("Reports.taxExportPreview / taxExportFile", () => {
     expect(Exit.isSuccess(exit) && exit.value.taxProfile).toBeUndefined();
   });
 
+  test("tax preview and download surface a source outage before building an export", async () => {
+    const caller = member("owner");
+    const exit = await run(
+      caller,
+      Effect.gen(function* () {
+        const fake = yield* ReportsSourceFake;
+        yield* Ref.set(fake.unavailable, true);
+        const reports = yield* Reports;
+        const previewError = yield* Effect.flip(reports.taxExportPreview(caller, NOV));
+        const fileError = yield* Effect.flip(reports.taxExportFile(caller, NOV));
+        return [previewError, fileError];
+      }),
+    );
+    const outage = Unavailable.make({ dependency: "database" });
+    expect(exit).toEqual(Exit.succeed([outage, outage]));
+  });
+
   test("tax exports need report.export", async () => {
     const exits = await Promise.all([
       preview(account()),
       preview(member("member", { scopes: ["documents:read"] })),
     ]);
+    const denied = Exit.fail(Forbidden.make({ action: "report.export" }));
+    const download = await file(account());
+    expect(download.pipe(withoutStackTrace)).toEqual(denied);
     for (const exit of exits) {
-      expect(exit.pipe(withoutStackTrace)).toEqual(
-        Exit.fail(Forbidden.make({ action: "report.export" })),
-      );
+      expect(exit.pipe(withoutStackTrace)).toEqual(denied);
     }
   });
 

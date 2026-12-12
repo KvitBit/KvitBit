@@ -46,7 +46,7 @@ export function TabBarLabel({
       numberOfLines={1}
       maxFontSizeMultiplier={2}
       style={[
-        textStyle(theme.fonts.labelSmall),
+        textStyle(theme.fonts.labelMedium),
         {
           fontWeight: focused ? "600" : "400",
           color: focused ? theme.colors.onSurface : theme.colors.onSurfaceVariant,

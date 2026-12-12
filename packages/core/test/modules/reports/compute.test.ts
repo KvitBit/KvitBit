@@ -190,6 +190,22 @@ describe("vatSummary", () => {
     expect(EffectArray.map(v.output, (l) => [s(l.base), s(l.vat)])).toEqual([["245", "51.45"]]);
   });
 
+  test("equal-rate output lines follow treatment order regardless of document order", () => {
+    const summary = ReportCompute.vatSummary(
+      [
+        document(1, { buckets: [bucket("reverse_charge", "0", "300", "0")] }),
+        document(2, { buckets: [bucket("exempt_intra_eu_goods", "0", "500", "0")] }),
+      ],
+      [],
+      PAYER,
+      NOV,
+    );
+    expect(EffectArray.map(summary.output, (entry) => entry.treatment)).toEqual([
+      "exempt_intra_eu_goods",
+      "reverse_charge",
+    ]);
+  });
+
   test("rates differing within a treatment stay separate buckets, higher rate first", () => {
     const v = ReportCompute.vatSummary(
       [

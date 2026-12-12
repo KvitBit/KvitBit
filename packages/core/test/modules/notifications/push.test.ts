@@ -9,6 +9,7 @@ import { PushDevicesRepo } from "../../../src/modules/notifications/devices-repo
 import { renderPush } from "../../../src/modules/notifications/render";
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import * as steps from "../../../src/modules/notifications/steps";
+import { StoreUnavailable } from "../../../src/store/CoreStore";
 import type { Env } from "../workspaces/harness";
 import { as, scenario, seed, W } from "../workspaces/harness";
 import { CapturePush, type PushServices, registerDevice, withPush } from "./push-fakes";
@@ -189,7 +190,9 @@ describe("Member Alert push (ADR-0010)", () => {
         if (row === undefined) return yield* Effect.die("no push row");
         yield* CapturePush.failNext("not_accepted");
         const failure = yield* steps.deliver(row.workspaceId, row.id).pipe(Effect.flip);
-        expect(failure._tag).toBe("NotificationRetry");
+        expect(failure).toEqual(
+          steps.NotificationRetry.make({ deliveryId: row.id, cause: "not_accepted" }),
+        );
         const retried = yield* steps.dispatch(row.workspaceId, row.id);
         expect(retried).toBe("sent");
       }),
@@ -206,3 +209,29 @@ describe("Member Alert push (ADR-0010)", () => {
     });
   });
 });
+
+test("device lookup outages block both push claim and dispatch without sending", () =>
+  run(
+    Effect.gen(function* () {
+      const { push } = yield* setup;
+      const [row] = push;
+      if (row === undefined) return yield* Effect.die("no push row");
+      const { workspaceId, id } = row;
+      const devices = yield* PushDevicesRepo;
+      const outage = StoreUnavailable.make({});
+      const offline = Effect.provideService(PushDevicesRepo, {
+        ...devices,
+        findOwn: () => Effect.fail(outage),
+      });
+      const claim = yield* steps.claim(workspaceId, id).pipe(offline, Effect.flip);
+      expect(claim).toEqual(outage);
+      yield* steps.claim(workspaceId, id);
+      const dispatch = yield* steps.dispatch(workspaceId, id).pipe(offline, Effect.flip);
+      expect(dispatch).toEqual(outage);
+      const repo = yield* NotificationsRepo;
+      const pending = yield* repo.getDelivery(workspaceId, id);
+      expect(pending).toMatchObject({ status: "sending", attempts: 0 });
+      const messages = yield* CapturePush.sent;
+      expect(messages).toEqual([]);
+    }),
+  ));

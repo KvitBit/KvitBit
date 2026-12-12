@@ -1,6 +1,10 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as DateTime from "effect/DateTime";
+import * as Str from "effect/String";
+import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { TestProviders } from "../../testing/providers";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
@@ -70,13 +74,56 @@ describe("collectAppAboutInfo", () => {
     });
 
     expect(pwa.platform).toBe("Web (PWA)");
-    expect(pwa.updateKind).toBeNull();
+    expect(pwa.updateKind).toBe("web");
+    expect(pwa.environment).toBe("production");
     expect(browser.platform).toBe("Web");
     expect(browser.environment).toBe("development");
   });
 });
 
 describe("AboutSection", () => {
+  const root = clientRoot();
+
+  test("hybrid WebAuthn support offers another device", async () => {
+    const availability = spyOn(passkeyBridge, "availability").mockResolvedValue("hybrid_only");
+    try {
+      await root.render(
+        <TestProviders>
+          <AboutSection />
+        </TestProviders>,
+      );
+      await waitForRender({
+        check: () => Str.includes("Via another device")(root.container().textContent),
+        attempts: 20,
+      });
+      expect(root.container().textContent).not.toContain("Unavailable");
+    } finally {
+      availability.mockRestore();
+    }
+  });
+
+  test("local web hides Expo runtime and OTA metadata", () => {
+    const info = collectAppAboutInfo({
+      platformOs: "web",
+      origin: "http://localhost:8080",
+      isDev: false,
+      updates: { isEnabled: true, isEmbeddedLaunch: false, runtimeVersion: "", updateId: "native" },
+    });
+    const text = allText(
+      hostTree(
+        <ThemeProvider>
+          <I18nProvider initialLocale="en">
+            <AboutSection info={info} />
+          </I18nProvider>
+        </ThemeProvider>,
+      ),
+    );
+    expect(text).toContain("Development");
+    expect(text).toContain("Web / PWA");
+    expect(text).not.toContain("Runtime version");
+    expect(text).not.toContain("Over-the-air");
+  });
+
   test("renders app, build, platform, installer, and OTA update rows", () => {
     const tree = hostTree(
       <ThemeProvider>

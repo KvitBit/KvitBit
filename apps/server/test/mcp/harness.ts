@@ -134,11 +134,12 @@ const FakeMcpPrincipalResolver = (grants: Map<string, TestMcpGrant>) =>
   );
 
 export interface McpHarnessOptions extends TestCoreOptions {
+  readonly logger?: Layer.Layer<never>;
   readonly rateLimiter?: Layer.Layer<RateLimiter>;
 }
 
 export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
-  const { rateLimiter, ...coreOptions } = options;
+  const { rateLimiter, logger, ...coreOptions } = options;
   const users = new Map<string, TestUser>();
   const grants = new Map<string, TestMcpGrant>();
   const seededGrants = new Map<string, Promise<unknown>>();
@@ -225,7 +226,9 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
       transform === undefined
         ? app
         : app.pipe(Layer.provide(Layer.succeed(Statement.CurrentTransformer, transform)));
-    const web = HttpRouter.toWebHandler(routes, { disableLogger: true });
+    const web = HttpRouter.toWebHandler(routes.pipe(Layer.provideMerge(logger ?? Layer.empty)), {
+      disableLogger: true,
+    });
     instances.add(web);
 
     const fetch = (path: string, init: RequestInit = {}) =>
