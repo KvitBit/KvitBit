@@ -10,7 +10,7 @@ import { sumAll, ZERO } from "../../../engines/decimal";
 import { isCorrective, triggerAttrs } from "./correction";
 import { differenceReturn } from "./dphdp3Difference";
 import { amountOf, type Pair, type ReturnRows, type Row, record, row } from "./dphdp3Rows";
-import { type EpoPurchase, type EpoSale, total } from "./ledger";
+import { type Assessment, type EpoPurchase, type EpoSale, total } from "./ledger";
 import { amountLine, type EpoBuilder, type EpoContext } from "./model";
 import type { Origin } from "./party";
 import { periodAttrs } from "./period";
@@ -18,7 +18,6 @@ import {
   claimedAmounts,
   claimsInput,
   claimsSelfAssessed,
-  hasSelfAssessed,
   taxpayerRecord,
   unknownOrigins,
 } from "./vatRows";
@@ -34,11 +33,12 @@ const PLATCE: Readonly<Record<TaxRegime, string>> = {
 type Channel = "eu_goods" | "eu_services" | "domestic" | "third_country";
 
 /** Null for a supplier of unknown state: it lands on no row and blocks the export. */
-const channelOf = (p: EpoPurchase): Channel | null => {
+const channelOf = (p: EpoPurchase, line: Assessment): Channel | null => {
   const { origin } = p.supplier;
   if (origin === "unknown") return null;
   if (origin !== "eu") return origin;
-  return p.goods ? "eu_goods" : "eu_services";
+  if (line.goods) return "eu_goods";
+  return p.supplier.vatId?.country === "XI" ? "third_country" : "eu_services";
 };
 
 /** Base and tax attributes at 21 % and 12 %: ř.3/4, ř.5/6, ř.10/11 (§92a), ř.12/13. */
@@ -53,58 +53,59 @@ const channelPairs = (
   purchases: ReadonlyArray<EpoPurchase>,
   [channel, base23, tax23, base5, tax5]: (typeof CHANNEL_ROWS)[number],
 ): ReadonlyArray<Pair> => {
-  const hits = EffectArray.filter(purchases, (p) => channelOf(p) === channel);
+  const hits = EffectArray.flatMap(purchases, (p) =>
+    EffectArray.filter(p.assessments, (line) => channelOf(p, line) === channel),
+  );
+  const standard = EffectArray.filter(hits, (line) => !line.reduced);
+  const reduced = EffectArray.filter(hits, (line) => line.reduced);
   return [
     [
       row(
         base23,
-        total(hits, (p) => p.selfAssessedStandard.base),
+        total(standard, (line) => line.base),
       ),
       row(
         tax23,
-        total(hits, (p) => p.selfAssessedStandard.vat),
+        total(standard, (line) => line.vat),
       ),
     ],
     [
       row(
         base5,
-        total(hits, (p) => p.selfAssessedReduced.base),
+        total(reduced, (line) => line.base),
       ),
       row(
         tax5,
-        total(hits, (p) => p.selfAssessedReduced.vat),
+        total(reduced, (line) => line.vat),
       ),
     ],
   ];
 };
 
 /** Veta1 rows ř.1-13 as base/tax pairs. */
-const outputPairs = (ctx: EpoContext): ReadonlyArray<Pair> => {
-  const selfAssessed = EffectArray.filter(ctx.purchases, hasSelfAssessed);
-  return [
-    [
-      row(
-        "obrat23",
-        total(ctx.sales, (s) => s.standard.base),
-      ),
-      row(
-        "dan23",
-        total(ctx.sales, (s) => s.standard.vat),
-      ),
-    ],
-    [
-      row(
-        "obrat5",
-        total(ctx.sales, (s) => s.reduced.base),
-      ),
-      row(
-        "dan5",
-        total(ctx.sales, (s) => s.reduced.vat),
-      ),
-    ],
-    ...EffectArray.flatMap(CHANNEL_ROWS, (c) => channelPairs(selfAssessed, c)),
-  ];
-};
+const outputPairs = (ctx: EpoContext): ReadonlyArray<Pair> => [
+  [
+    row(
+      "obrat23",
+      total(ctx.sales, (s) => s.standard.base),
+    ),
+    row(
+      "dan23",
+      total(ctx.sales, (s) => s.standard.vat),
+    ),
+  ],
+  [
+    row(
+      "obrat5",
+      total(ctx.sales, (s) => s.reduced.base),
+    ),
+    row(
+      "dan5",
+      total(ctx.sales, (s) => s.reduced.vat),
+    ),
+  ],
+  ...EffectArray.flatMap(CHANNEL_ROWS, (c) => channelPairs(ctx.purchases, c)),
+];
 
 const reverseChargeTo = (sales: ReadonlyArray<EpoSale>, origin: Origin) =>
   total(
@@ -137,7 +138,7 @@ const deductionRows = (purchases: ReadonlyArray<EpoPurchase>) => {
   const domestic = EffectArray.filter(purchases, claimsInput);
   const selfAssessed = EffectArray.filter(
     purchases,
-    (p) => claimsSelfAssessed(p) && channelOf(p) !== null,
+    (p) => claimsSelfAssessed(p) && p.supplier.origin !== "unknown",
   );
   const deductions = [
     row(
@@ -168,11 +169,11 @@ const deductionRows = (purchases: ReadonlyArray<EpoPurchase>) => {
     ),
     row(
       "nar_zdp23",
-      total(selfAssessed, (p) => claimedAmounts(p.selfAssessedStandard).base),
+      total(selfAssessed, (p) => p.selfAssessedStandard.deductibleBase),
     ),
     row(
       "nar_zdp5",
-      total(selfAssessed, (p) => claimedAmounts(p.selfAssessedReduced).base),
+      total(selfAssessed, (p) => p.selfAssessedReduced.deductibleBase),
     ),
   ];
   return { bases, deductions };

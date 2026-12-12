@@ -102,34 +102,36 @@ describe("purchases", () => {
         currency: EUR,
         fx: fx("25"),
         buckets: [bucket("reverse_charge", "0", "40", "0")],
-        selfAssessed: [bucket("standard", "21", "40", "8.4", "210")],
+        selfAssessed: [bucket("reverse_charge", "21", "40", "8.4", "210")],
       }),
       expense(2, {
         supplier: { contactId: null, name: "Teile GmbH", dic: "DE123456789", country: null },
         buckets: [bucket("exempt_intra_eu_goods", "0", "5000", "0")],
-        selfAssessed: [bucket("standard", "21", "5000", "1050")],
+        selfAssessed: [bucket("exempt_intra_eu_goods", "21", "5000", "1050")],
       }),
       expense(3, {
         supplier: { contactId: null, name: "Stavba s.r.o.", dic: "CZ11111111", country: null },
         buckets: [bucket("reverse_charge", "0", "20000", "0")],
-        selfAssessed: [bucket("standard", "21", "20000", "4200")],
+        selfAssessed: [bucket("reverse_charge", "21", "20000", "4200")],
       }),
       expense(4, {
         supplier: null,
         buckets: [bucket("reverse_charge", "0", "100", "0")],
-        selfAssessed: [bucket("standard", "21", "100", "21")],
+        selfAssessed: [bucket("reverse_charge", "21", "100", "21")],
       }),
       expense(5, { taxPoint: IsoDate.make("2026-10-31") }),
     ];
     const purchases = purchasesOf(rows, NOV, payer);
     expect(EffectArray.map(purchases, claimsSelfAssessed)).toEqual([true, true, true, true]);
-    expect(EffectArray.map(purchases, (p) => [p.supplier.origin, p.goods])).toEqual([
-      ["eu", false],
-      ["eu", true],
-      ["domestic", false],
-      // No VAT ID and no saved Contact: the state is unknown, not guessed.
-      ["unknown", false],
-    ]);
+    expect(EffectArray.map(purchases, (p) => [p.supplier.origin, p.assessments[0]?.goods])).toEqual(
+      [
+        ["eu", false],
+        ["eu", true],
+        ["domestic", false],
+        // No VAT ID and no saved Contact: the state is unknown, not guessed.
+        ["unknown", false],
+      ],
+    );
     const [cloud] = purchases;
     expect(cloud?.selfAssessedStandard.base.pipe(s)).toBe("1000");
     expect(cloud?.selfAssessedStandard.vat.pipe(s)).toBe("210");
@@ -166,7 +168,7 @@ describe("purchases", () => {
     const row = expense(1, {
       supplier: { contactId: null, name: "Cloud Ltd", dic: "IE6388047V", country: "IE" },
       buckets: [bucket("reverse_charge", "0", "100", "0")],
-      selfAssessed: [bucket("standard", "21", "100", "21")],
+      selfAssessed: [bucket("reverse_charge", "21", "100", "21")],
     });
     const [p] = purchasesOf([row], NOV, () => "non_vat_payer");
     expect(p?.selfAssessedStandard.vat.pipe(s)).toBe("0");
