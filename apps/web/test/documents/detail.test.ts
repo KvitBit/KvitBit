@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import {
   CurrencyCode,
-  type DocumentView,
+  DocumentView,
   IsoDate,
   IssuerSnapshot,
   LineView,
@@ -12,6 +12,7 @@ import {
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as Detail from "../../src/page/documents/detail.etsx";
 import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
@@ -39,11 +40,18 @@ describe("DocumentDetail page (Screen 11)", () => {
     const update = (current: Detail.Model, message: Detail.Message) =>
       Detail.update(current, message, ctx);
     const initial = Detail.init(ctx.route._tag === "Document" ? ctx.route : route, ctx).model;
-    const { model } = update(
+    const loaded = update(
       initial,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc, payments, history: [], shareViews, pending: [] },
+        data: { doc, pending: [] },
+      }),
+    );
+    const { model } = update(
+      loaded.model,
+      Detail.Message.LoadedActivity({
+        seq: 1,
+        data: { payments, history: [], shareViews },
       }),
     );
     return { model, update, ctx };
@@ -74,6 +82,24 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(withDlg.model.activeDialog).toBe("payment");
   });
 
+  test("document preview renders while online activity is stalled", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const initial = Detail.init(route, ctx);
+    const encoded = Effect.runSync(
+      Schema.encodeEffect(Schema.toCodecJson(DocumentView))(sampleProforma),
+    );
+    const reply = await runCommand({
+      commands: initial.commands,
+      fetch: () => Response.json(encoded),
+      store: { online: () => Effect.never },
+    });
+    const loaded = Detail.update(initial.model, reply, ctx);
+    expect(loaded.model.detail._tag).toBe("Loaded");
+    expect(loaded.model.activity._tag).toBe("Loading");
+    expect(loaded.commands).toHaveLength(1);
+    expect((await renderDetail(loaded.model, ctx)).html).toContain("ZF-2026-0011");
+  });
+
   test("stale-seq safety and prefill of send/payment dialogs on load", () => {
     const ctx = ctxFor({ route });
     const { model } = Detail.init(route, ctx);
@@ -81,7 +107,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 7,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -91,7 +117,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       stale.model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -108,7 +134,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -678,9 +704,6 @@ describe("DocumentDetail page (Screen 11)", () => {
         seq: 1,
         data: {
           doc: sampleProforma,
-          payments: [],
-          history: [],
-          shareViews: [],
           pending: [
             {
               intentId: "intent-1",

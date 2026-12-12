@@ -994,11 +994,14 @@ const ActiveDialog = Schema.NullOr(
 
 const DetailBundle = Schema.Struct({
   doc: DocumentView,
-  payments: Schema.Array(PaymentViewData),
-  history: Schema.Array(AuditEntry),
-  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr), // null: the activity read failed
   /** Queued edits of this document (ADR-0014 pending overlay); `doc` stays the confirmed value. */
   pending: Schema.Array(PendingEdit),
+});
+
+const DetailActivity = Schema.Struct({
+  payments: Schema.Array(PaymentViewData),
+  history: Schema.Array(AuditEntry),
+  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr),
 });
 
 const SendPreview = Schema.Struct({
@@ -1035,6 +1038,7 @@ type PendingWriteKind = typeof PendingWriteKind.Type;
 export const Model = Schema.Struct({
   route: Route,
   detail: Remote.remoteSchema(DetailBundle),
+  activity: Remote.remoteSchema(DetailActivity),
   activeDialog: ActiveDialog,
   busy: Schema.Boolean,
   dialogError: Schema.NullOr(Schema.String),
@@ -1065,6 +1069,8 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   LoadedDetail: { seq: Remote.Seq, data: DetailBundle },
   FailedDetail: { seq: Remote.Seq, failure: Failure },
+  LoadedActivity: { seq: Remote.Seq, data: DetailActivity },
+  FailedActivity: { seq: Remote.Seq, failure: Failure },
   CacheChanged: {},
   ClickedRetry: {},
   OpenedDialog: { dialog: ActiveDialog, paymentId: Schema.optionalKey(Schema.String) },
@@ -1117,47 +1123,53 @@ const loadDetailCommand = (
   storeCommand(
     Message,
     "LoadDocumentDetail",
-    Effect.all(
-      {
-        doc: getStrict({
-          collection: "documents",
-          workspaceId,
-          id: documentId,
-          policy: policy ?? "cacheFirst",
-        }),
-        // Payments, history and share views are online only; the document itself is cached.
-        online: requestStrict((c: Client) =>
-          Effect.all(
-            {
-              payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
-              history: c.documents.history({ params: { workspaceId, documentId } }),
-              shareViews: c.shareLinks
-                .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
-                .pipe(
-                  Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
-                  // Activity is secondary; a failed read shows a retry instead of blocking the page.
-                  Effect.orElseSucceed(() => null),
-                ),
-            },
-            { concurrency: 1 },
-          ),
-        ),
-      },
-      { concurrency: 1 },
-    ).pipe(
+    getStrict({
+      collection: "documents",
+      workspaceId,
+      id: documentId,
+      policy: policy ?? "cacheFirst",
+    }).pipe(
       Effect.match({
-        onSuccess: ({ doc, online }): Message =>
+        onSuccess: (doc): Message =>
           Message.LoadedDetail({
             seq,
             data: {
               doc: doc.value,
-              payments: readPayments(online.payments),
-              history: online.history,
-              shareViews: online.shareViews,
               pending: doc.pending,
             },
           }),
         onFailure: (failure): Message => Message.FailedDetail({ seq, failure }),
+      }),
+    ),
+  );
+
+const loadActivityCommand = (
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "LoadDocumentActivity",
+    requestStrict((c: Client) =>
+      Effect.all(
+        {
+          payments: c.payments.listForDocument({ params: { workspaceId, documentId } }),
+          history: c.documents.history({ params: { workspaceId, documentId } }),
+          shareViews: c.shareLinks
+            .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
+            .pipe(
+              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+              Effect.orElseSucceed(() => null),
+            ),
+        },
+        { concurrency: 1 },
+      ),
+    ).pipe(
+      Effect.match({
+        onSuccess: (data): Message =>
+          Message.LoadedActivity({ seq, data: { ...data, payments: readPayments(data.payments) } }),
+        onFailure: (failure): Message => Message.FailedActivity({ seq, failure }),
       }),
     ),
   );
@@ -1220,6 +1232,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const base: Model = {
     route,
     detail: Remote.idle,
+    activity: Remote.idle,
     activeDialog: allowedDialog,
     busy: false,
     dialogError: null,
@@ -1870,7 +1883,7 @@ const onLoadedDetail = (
   model: Model,
   ws: PageContext["workspace"],
   { seq, data }: Extract<Message, { readonly _tag: "LoadedDetail" }>,
-) => {
+): PageReturn<Model, Message> => {
   const detail = Remote.succeed(model.detail, seq, data);
   if (detail === model.detail) return { model };
   const contact = readContactSnapshot(data.doc.contact);
@@ -1885,12 +1898,22 @@ const onLoadedDetail = (
       model.payAmount === ""
         ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
         : model.payAmount,
-    payMethod: data.doc.paymentMethod,
+    payMethod: Remote.dataOf(model.detail) === undefined ? data.doc.paymentMethod : model.payMethod,
   };
-  // A dialog opened from the route waits for the document before its first preview.
-  return next.activeDialog !== null && next.dialogPreview._tag === "Idle"
-    ? requestDialogPreview(next, ws, false)
-    : { model: next };
+  // Render the confirmed document before any online-only history or payment read.
+  const followup: PageReturn<Model, Message> =
+    next.activeDialog !== null && next.dialogPreview._tag === "Idle"
+      ? requestDialogPreview(next, ws, false)
+      : { model: next };
+  if (ws === null) return followup;
+  const activity = Remote.load(model.activity);
+  return {
+    model: { ...followup.model, activity },
+    commands: [
+      ...(followup.commands ?? []),
+      loadActivityCommand(ws.id, model.route.id, Remote.seqOf(activity)),
+    ],
+  };
 };
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
@@ -1900,6 +1923,12 @@ const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route
 
 const cacheChangeHandlers = (model: Model, ws: PageContext["workspace"], route: Route) =>
   ({
+    LoadedActivity: ({ seq, data }) => ({
+      model: { ...model, activity: Remote.succeed(model.activity, seq, data) },
+    }),
+    FailedActivity: ({ seq, failure }) => ({
+      model: { ...model, activity: Remote.fail(model.activity, seq, failure) },
+    }),
     CacheChanged: () => (ws === null ? { model } : reloadDetail(model, ws.id, route.id)),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
@@ -2700,7 +2729,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
     return renderDetailLoading(locale, route);
   }
 
-  const { doc, payments } = bundle;
+  const { doc } = bundle;
   const contact = readContactSnapshot(doc.contact);
   const permissions = documentActions(doc, ws.role);
 
@@ -2717,8 +2746,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
         {...(contact === undefined ? {} : { subtitle: contact.name })}
         actions={renderDocumentActions(send, locale, model.busy, doc, ws, permissions)}
       />
-      {renderDetailTabs(locale, route, slug, doc, payments)}
-      {renderDetailTab(send, locale, model, ws, bundle, permissions)}
+      {renderDetailTabs(locale, route, slug, doc, Remote.dataOf(model.activity)?.payments)}
+      {renderDetailTab(send, locale, model, ws, bundle, model.activity, permissions)}
       {model.activeDialog !== null &&
         permissions[model.activeDialog] &&
         renderActiveDialog(send, model, locale)}
@@ -2732,27 +2761,55 @@ const renderDetailTab = (
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
   bundle: typeof DetailBundle.Type,
+  activity: Remote.Remote<typeof DetailActivity.Type>,
   permissions: ReturnType<typeof documentActions>,
 ) => {
-  const { doc, payments, history, shareViews } = bundle;
+  const { doc } = bundle;
+  if (model.route.tab === "preview") return renderPreviewTab(locale, doc, ws);
+  const data = Remote.dataOf(activity);
+  if (data === undefined) {
+    return activity._tag === "Failed"
+      ? renderActivityFailure(send, locale, activity.failure)
+      : renderDetailTabLoading(locale, model.route.tab);
+  }
   switch (model.route.tab) {
     case "payments":
       return renderPaymentsTab(
         send,
         locale,
-        payments,
+        data.payments,
         ws.slug,
         permissions.payment,
         permissions.removePayment,
       );
     case "share":
-      return renderShareTab(send, locale, doc, shareViews, model.busy, permissions.share);
+      return renderShareTab(send, locale, doc, data.shareViews, model.busy, permissions.share);
     case "history":
-      return renderHistoryTab(locale, history);
+      return renderHistoryTab(locale, data.history);
     default:
       return renderPreviewTab(locale, doc, ws);
   }
 };
+
+const renderActivityFailure = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  failure: Failure,
+) => (
+  <Card>
+    <Banner
+      text={textOf(translator(locale), failure.text)}
+      tone="error"
+      action={
+        <Button
+          label={sharedCopy(locale, "retry")}
+          onClick={send(Message.ClickedRetry())}
+          small={true}
+        />
+      }
+    />
+  </Card>
+);
 
 const primaryActions = [
   { dialog: "issue", label: "issueAction", variant: "primary" },
@@ -3045,7 +3102,7 @@ const renderDetailTabs = (
   route: Route,
   slug: NonNullable<PageContext["workspace"]>["slug"],
   doc: DocumentView,
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"] | undefined,
 ) => (
   <Tabs
     label={txt(locale, "tabsLabel")}
@@ -3058,7 +3115,10 @@ const renderDetailTabs = (
       },
       {
         id: "payments",
-        label: `${txt(locale, "tabPayments")} (${payments.length})`,
+        label:
+          payments === undefined
+            ? txt(locale, "tabPayments")
+            : `${txt(locale, "tabPayments")} (${payments.length})`,
         href: href({ _tag: "Document", ws: slug, id: doc.id, tab: "payments" }),
       },
       {
@@ -3078,7 +3138,7 @@ const renderDetailTabs = (
 const renderPaymentsTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
-  payments: (typeof DetailBundle.Type)["payments"],
+  payments: (typeof DetailActivity.Type)["payments"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   canRecordPayment: boolean,
   canRemovePayment: boolean,
@@ -3172,7 +3232,7 @@ const renderShareTab = (
   send: Send<Message>,
   locale: PageContext["locale"],
   doc: DocumentView,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   busy: boolean,
   canWriteShare: boolean,
 ) => (
@@ -3230,7 +3290,7 @@ const renderShareTab = (
 
 const renderShareEvents = (
   send: Send<Message>,
-  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  shareViews: (typeof DetailActivity.Type)["shareViews"],
   locale: PageContext["locale"],
 ) =>
   shareViews === null ? (
@@ -3262,7 +3322,7 @@ const renderShareEvents = (
 
 const renderHistoryTab = (
   locale: PageContext["locale"],
-  history: (typeof DetailBundle.Type)["history"],
+  history: (typeof DetailActivity.Type)["history"],
 ) => (
   <Card>
     <CardTitle title={txt(locale, "tabHistory")} />
