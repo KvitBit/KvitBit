@@ -1,8 +1,8 @@
 /**
  * `KeyValue` on `localStorage` and `sessionStorage` (ui-port-contracts 5.4). Reading either
  * property can throw (`SecurityError` with storage disabled) and writes can hit the quota, so
- * every access runs inside `Effect.try`: a failed read is "absent", a failed write is dropped,
- * as preferences are a convenience, not data.
+ * every access runs inside `Effect.try`: preferences tolerate failed reads and writes.
+ * Cleanup checks must distinguish a failed read from a missing key.
  */
 
 import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
@@ -33,6 +33,7 @@ const make = (environment: KeyValueEnvironment): KeyValueShape => {
       catch: () => "storage unavailable",
     }).pipe(Effect.orElseSucceed(Option.none<A>));
   return {
+    localPresence: (key) => using("local", (storage) => storage.getItem(key) !== null),
     get: (area, key) =>
       using(area, (storage) => storage.getItem(key)).pipe(
         Effect.map(Option.flatMap(Option.fromNullishOr)),

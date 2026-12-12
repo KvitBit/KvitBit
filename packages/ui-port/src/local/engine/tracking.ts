@@ -31,15 +31,18 @@ const epoch = (engine: Engine) =>
 // IndexedDB may itself be unavailable when access is denied.
 const cleanupKey = (scope: StorageScope) => `kvitbit.cleanup:${databaseName(scope)}`;
 
-const pending = Effect.fn("LocalEngine.pendingCleanup")(function* (
+const cleanupMarker = Effect.fn("LocalEngine.cleanupMarker")(function* (
   engine: Engine,
   scope: StorageScope,
 ) {
   const key = cleanupKey(scope);
-  if ((yield* Ref.get(engine.push.pendingCleanup)).has(key)) return true;
-  const stored = yield* engine.keyValue.get("local", key);
-  return Option.isSome(stored);
+  if ((yield* Ref.get(engine.push.pendingCleanup)).has(key)) return Option.some(true);
+  return yield* engine.keyValue.localPresence(key);
 });
+
+// An unreadable marker blocks access but does not authorize wiping an unrelated cache.
+const pending = (engine: Engine, scope: StorageScope) =>
+  Effect.map(cleanupMarker(engine, scope), Option.contains(true));
 
 // KeyValue can silently drop writes at quota. Keep a tab-local fallback across activations
 // only when the marker did not stick, so a peer can otherwise complete cleanup for us.
@@ -49,8 +52,8 @@ const markPending = Effect.fn("LocalEngine.markPending")(function* (
 ) {
   const key = cleanupKey(scope);
   yield* engine.keyValue.set("local", key, "pending");
-  const saved = yield* engine.keyValue.get("local", key);
-  if (Option.isNone(saved)) {
+  const saved = yield* engine.keyValue.localPresence(key);
+  if (!Option.contains(saved, true)) {
     yield* Ref.update(engine.push.pendingCleanup, (keys) => new Set([...keys, key]));
   }
 });
@@ -71,7 +74,8 @@ const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
 const denied = Effect.fn("LocalEngine.denied")(function* (engine: Engine, scope: StorageScope) {
   if (scope._tag !== "Workspace") return false;
   if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return true;
-  return yield* pending(engine, scope);
+  const marker = yield* cleanupMarker(engine, scope);
+  return !Option.contains(marker, false);
 });
 
 const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));

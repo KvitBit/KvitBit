@@ -429,7 +429,7 @@ for (const failure of ["wipe", "outbox"] as const) {
     ));
 }
 
-test("activation retries AccessLost after a listing outage before another tab can drain", () =>
+test("an unreadable AccessLost marker blocks cache and drain until another tab retries cleanup", () =>
   run(
     Effect.gen(function* () {
       const { tab, origin, server, clock } = yield* setup();
@@ -447,9 +447,30 @@ test("activation retries AccessLost after a listing outage before another tab ca
       yield* Queue.take(leader.closed);
       yield* Ref.set(origin.available, true);
       const other = yield* Fake.openTab(origin, server, clock);
+      const storage = yield* other.engine.persistence.open(scope);
+      const unreadable = {
+        ...other.engine,
+        keyValue: { ...other.engine.keyValue, localPresence: () => Effect.succeedNone },
+      };
+      yield* Ref.set(origin.online, false);
+      server.up = false;
+      yield* LocalEngine.makeSession(unreadable).activate(USER);
+      const read = yield* Effect.result(
+        LocalEngine.makeStore(unreadable).get({
+          collection: "contacts",
+          workspaceId: WS,
+          id: "c-1",
+        }),
+      );
+      expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+      server.up = true;
+      yield* Ref.set(origin.online, true);
+      yield* LocalEngine.tick(unreadable);
+      expect(server.sent).toHaveLength(0);
+      const checkpoint = yield* storage.readCheckpoint;
+      expect(Option.isSome(checkpoint)).toBe(true);
       yield* other.session.activate(USER);
       yield* LocalEngine.tick(other.engine);
-      const storage = yield* other.engine.persistence.open(scope);
       const head = yield* storage.readCheckpoint;
       const rows = yield* storage.readOutbox;
       expect(Option.isNone(head)).toBe(true);

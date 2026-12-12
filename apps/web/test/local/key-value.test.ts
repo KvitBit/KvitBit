@@ -54,6 +54,19 @@ describe("browser key-value", () => {
     expect(result).toEqual([Option.some("dark"), Option.some("light"), Option.none()]);
   });
 
+  test("cleanup probes distinguish missing keys from inaccessible storage", async () => {
+    const local = new MemoryStorage();
+    const probe = () =>
+      run({ local: () => local, session: () => undefined }, (kv) => kv.localPresence("marker"));
+    expect(await probe()).toEqual(Option.some(false));
+    local.setItem("marker", "pending");
+    expect(await probe()).toEqual(Option.some(true));
+    local.getItem = () => {
+      throw new DOMException("denied", "SecurityError");
+    };
+    expect(await probe()).toEqual(Option.none());
+  });
+
   test("blocked or missing storage reads as absent and drops writes", async () => {
     const blocked = () => {
       throw new DOMException("denied", "SecurityError");

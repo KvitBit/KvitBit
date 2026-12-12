@@ -86,6 +86,7 @@ describe("Android release manifest over LocalStore.site", () => {
 const memoryKeyValue = () => {
   const entries = new Map<string, string>();
   const keyValue: KeyValueShape = {
+    localPresence: (key) => Effect.sync(() => Option.some(entries.has(`local:${key}`))),
     get: (area, key) => Effect.sync(() => Option.fromNullishOr(entries.get(`${area}:${key}`))),
     set: (area, key, value) =>
       Effect.sync(() => {

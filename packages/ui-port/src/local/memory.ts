@@ -195,6 +195,8 @@ const keyValue = (origin: Origin) =>
   Effect.map(Ref.make<ReadonlyMap<string, string>>(new Map()), (session): KeyValueShape => {
     const store = (area: "local" | "session") => (area === "local" ? origin.localStorage : session);
     return {
+      localPresence: (key) =>
+        Effect.map(Ref.get(origin.localStorage), (all) => Option.some(all.has(key))),
       get: (area, key) =>
         Effect.map(Ref.get(store(area)), (all) => Option.fromNullishOr(all.get(key))),
       set: (area, key, value) => Ref.update(store(area), (all) => new Map(all).set(key, value)),

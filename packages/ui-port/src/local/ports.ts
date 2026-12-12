@@ -316,6 +316,8 @@ export interface LocalRemoteShape {
 
 /** Browser key-value storage for preferences and small keys (ui-port-contracts 5.4, `KeyValue`). */
 export interface KeyValueShape {
+  /** None means storage could not be read. Only Some(false) confirms absence. */
+  readonly localPresence: (key: string) => Effect.Effect<Option.Option<boolean>>;
   readonly get: (area: "local" | "session", key: string) => Effect.Effect<Option.Option<string>>;
   readonly set: (area: "local" | "session", key: string, value: string) => Effect.Effect<void>;
   readonly remove: (area: "local" | "session", key: string) => Effect.Effect<void>;
