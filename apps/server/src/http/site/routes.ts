@@ -41,7 +41,11 @@ const skillPath = `/.well-known/agent-skills/${skillName}/SKILL.md`;
 const skillDescription =
   "Use this skill when asked to draft a Czech invoice or proforma, look up a company by IČO in ARES, or track expenses in a Kvitbit workspace. For general bookkeeping outside Kvitbit, use the relevant accounting resources.";
 const cardType = "application/mcp-server-card+json";
-const legacyCardPath = "/.well-known/mcp/server-card.json";
+const cardEndpoints = [
+  [serverCardPath, cardType],
+  ["/.well-known/mcp/server-card.json", cardType],
+  ["/.well-known/mcp.json", "application/json"],
+] as const;
 const cardCors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, HEAD",
@@ -237,10 +241,13 @@ const cardRoute = Effect.fn("buildServerCardRoute")(function* (origin: string, v
   const body = yield* Effect.orDie(encodeJson(serverCard(origin, version)));
   const etag = `"${yield* sha256Hex(body)}"`;
   const headers = { ...cardCache, ...cardCors, etag };
-  const ok = HttpServerResponse.text(body, { contentType: `${cardType}; charset=utf-8`, headers });
+
   const notModified = HttpServerResponse.empty({ status: 304, headers });
-  return (request: HttpServerRequest.HttpServerRequest) =>
-    matchesIfNoneMatch(request.headers["if-none-match"], etag) ? notModified : ok;
+  return (type: string) => {
+    const ok = HttpServerResponse.text(body, { contentType: `${type}; charset=utf-8`, headers });
+    return (request: HttpServerRequest.HttpServerRequest) =>
+      matchesIfNoneMatch(request.headers["if-none-match"], etag) ? notModified : ok;
+  };
 });
 
 const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (origin: string) {
@@ -283,12 +290,15 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
       ),
     );
     const preflight = Effect.succeed(HttpServerResponse.empty({ headers: cardCors }));
-    yield* router.add("OPTIONS", serverCardPath, preflight);
-    yield* router.add("OPTIONS", legacyCardPath, preflight);
     const respond = yield* cardRoute(appOrigin, version);
-    const card = Effect.map(HttpServerRequest.HttpServerRequest, respond);
-    yield* router.add("GET", serverCardPath, card);
-    yield* router.add("GET", legacyCardPath, card);
+    for (const [path, type] of cardEndpoints) {
+      yield* router.add("OPTIONS", path, preflight);
+      yield* router.add(
+        "GET",
+        path,
+        Effect.map(HttpServerRequest.HttpServerRequest, respond(type)),
+      );
+    }
     const discovery = yield* discoveryRoutes(appOrigin);
     for (const [path, response] of [...markdownRoutes(appOrigin), ...discovery]) {
       yield* router.add("GET", path, Effect.succeed(response));

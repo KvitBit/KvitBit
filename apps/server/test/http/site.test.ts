@@ -136,6 +136,7 @@ const endpoints = [
   ["/.well-known/api-catalog", "application/linkset+json"],
   ["/.well-known/ai-catalog.json", "application/ai-catalog+json"],
   ["/mcp/server-card", "application/mcp-server-card+json"],
+  ["/.well-known/mcp.json", "application/json"],
   ["/.well-known/mcp/server-card.json", "application/mcp-server-card+json"],
   ["/.well-known/agent-skills/index.json", "application/json"],
   [skillPath, "text/markdown"],
@@ -728,10 +729,16 @@ test("only production advertises public URLs and private routes opt out of index
   });
 });
 
-test("both server card URLs support cross-origin conditional requests", () =>
+const serverCardPaths = [
+  "/mcp/server-card",
+  "/.well-known/mcp/server-card.json",
+  "/.well-known/mcp.json",
+] as const;
+
+test("all server card URLs support cross-origin conditional requests", () =>
   withSite("production", async (request) => {
     await Promise.all(
-      Arr.map(["/mcp/server-card", "/.well-known/mcp/server-card.json"], async (path) => {
+      Arr.map(serverCardPaths, async (path) => {
         const client = "https://agent.example";
         const response = await request(path, { headers: { origin: client } });
         expect(response.headers.get("access-control-allow-origin")).toBe("*");
@@ -777,7 +784,6 @@ const cardFields = Schema.decodeUnknownEffect(
     ),
   }),
 );
-const serverCardPaths = ["/mcp/server-card", "/.well-known/mcp/server-card.json"] as const;
 const between = (value: string, min: number, max: number) =>
   value.length >= min && value.length <= max;
 
@@ -856,6 +862,7 @@ test("robots.txt allows public discovery documents within restricted paths", () 
     expect(robots).toContain("Allow: /api/v1/openapi.json\n");
     expect(robots).toContain("Allow: /api/openapi.json\n");
     expect(robots).toContain("Allow: /mcp/server-card\n");
+    expect(robots).not.toContain("Disallow: /.well-known");
     expect(robots).toContain("Disallow: /mcp\n");
   }));
 
