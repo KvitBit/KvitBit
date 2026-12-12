@@ -93,8 +93,18 @@ const preparedEditor = (
   const update = (current: Editor.Model, message: Editor.Message) =>
     Editor.update(current, message, ctx);
   const initial = Editor.init(route, ctx).model;
+  const sourced =
+    doc === null
+      ? initial
+      : update(
+          initial,
+          Editor.Message.LoadedSourceDocument({
+            seq: 1,
+            data: { doc, pending: existingPending },
+          }),
+        ).model;
   const loaded = update(
-    initial,
+    sourced,
     Editor.Message.LoadedLookups({
       seq: 1,
       data: {
@@ -104,8 +114,6 @@ const preparedEditor = (
         series: [],
         bankAccounts: [],
         templates: [],
-        existingDoc: doc,
-        existingPending,
       },
     }),
   );
@@ -150,6 +158,45 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(Editor.title(res.model, ctxEn)).toBe("New invoice");
   });
 
+  test("cached drafts load before online lookups and keep edits when lookups arrive", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const started = Editor.init(editRoute, ctx);
+    let onlineCalls = 0;
+    const reply = await runCommand({
+      commands: started.commands,
+      store: {
+        get: () => Effect.succeed({ value: draft, source: "cache" as const, pending: [] }),
+        online: () => {
+          onlineCalls += 1;
+          return Effect.never;
+        },
+      },
+    });
+    expect(reply._tag).toBe("LoadedSourceDocument");
+    expect(onlineCalls).toBe(0);
+
+    const loaded = Editor.update(started.model, reply, ctx);
+    expect(loaded.model.savedDoc).toEqual(draft);
+    expect(loaded.model.lines[0]?.description).toBe("Saved line");
+    expect((await renderEditor(loaded.model, ctx)).html).toContain("Saved line");
+
+    const edited = Editor.update(
+      loaded.model,
+      Editor.Message.ChangedNote({ value: "Unsaved note" }),
+      ctx,
+    );
+    const refreshed = Editor.update(
+      edited.model,
+      Editor.Message.LoadedOnlineLookups({
+        seq: 1,
+        data: { workspace: null, series: [], bankAccounts: [], templates: [] },
+      }),
+      ctx,
+    );
+    expect(refreshed.model.noteOverride).toBe("Unsaved note");
+    expect(refreshed.model.lines[0]?.description).toBe("Saved line");
+  });
+
   test("line items add, update, move, and remove cleanly", () => {
     const ctx = ctxFor({ route: newInvoiceRoute });
     const { model } = Editor.init(newInvoiceRoute, ctx);
@@ -192,8 +239,6 @@ describe("DocumentEditor page (Screen 10)", () => {
           series: [],
           bankAccounts: [],
           templates: [],
-          existingDoc: null,
-          existingPending: [],
         },
       }),
       ctx,
@@ -211,8 +256,6 @@ describe("DocumentEditor page (Screen 10)", () => {
           series: [],
           bankAccounts: [],
           templates: [],
-          existingDoc: null,
-          existingPending: [],
         },
       }),
       ctx,
@@ -537,16 +580,34 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(update(conflict.model, Editor.Message.ClickedIssue()).commands).toBeUndefined();
 
     const reload = update(conflict.model, Editor.Message.ClickedReloadRevision());
+    const cacheChange = update(reload.model, Editor.Message.CacheChanged());
+    const cacheNotice = update(
+      cacheChange.model,
+      Editor.Message.CachedRevisionRead({
+        seq: cacheChange.model.cacheCheckSeq,
+        id: draft.id,
+        revision: 23,
+      }),
+    );
+    expect(cacheNotice.model.revisionState).toBe("loading");
+    let readPolicy: string | undefined;
     const reviewed = update(
-      reload.model,
+      cacheNotice.model,
       await runCommand({
         commands: reload.commands,
-        fetch: (request) => {
-          expect(request.method).toBe("GET");
-          return jsonDocument({ ...draft, revision: 23, paymentMethod: "cash" });
+        store: {
+          get: (request) => {
+            readPolicy = request.policy;
+            return Effect.succeed({
+              value: { ...draft, revision: 23, paymentMethod: "cash" as const },
+              source: "server" as const,
+              pending: [],
+            });
+          },
         },
       }),
     );
+    expect(readPolicy).toBe("serverOnly");
     expect(reviewed.model.savedDoc?.revision).toBe(23);
     expect(reviewed.model.revisionState).toBe("review");
     expect(reviewed.model.revisionChanges).toContain("Způsob úhrady");
@@ -983,21 +1044,36 @@ describe("DocumentEditor due term toggle", () => {
       const { update, describeLine, writes, queued } = await queuedEdit(ctx);
       const drained = update(queued, readOutbox(queued));
       expect(drained.model).toMatchObject({ pending: [], rereading: true });
+      const notice = update(drained.model, Editor.Message.CacheChanged());
+      const ignoredNotice = update(
+        notice.model,
+        Editor.Message.CachedRevisionRead({
+          seq: notice.model.cacheCheckSeq,
+          id: draft.id,
+          revision: draft.revision + 1,
+        }),
+      );
+      expect(ignoredNotice.model.revisionState).toBe("current");
       // The order number is not read back from a document, so typing it cannot look like a conflict.
       const typed = update(
-        describeLine(drained.model, "Typed meanwhile").model,
+        describeLine(ignoredNotice.model, "Typed meanwhile").model,
         Editor.Message.ChangedOrderNumber({ value: "PO-7" }),
       ).model;
       expect(update(typed, Editor.Message.ClickedSaveDraft()).commands).toBeUndefined();
       const due = update(typed, Editor.Message.AutosaveDue({ seq: typed.previewSeq }));
       expect(due.commands).toBeUndefined();
       const confirmed = draftAt(draft.revision + 1, "Queued edit");
+      let readPolicy: string | undefined;
       const reread = await runCommand({
         commands: drained.commands,
         store: {
-          get: () => Effect.succeed({ value: confirmed, source: "server" as const, pending: [] }),
+          get: (request) => {
+            readPolicy = request.policy;
+            return Effect.succeed({ value: confirmed, source: "server" as const, pending: [] });
+          },
         },
       });
+      expect(readPolicy).toBe("serverOnly");
       const adopted = update(due.model, reread);
       expect(adopted.model.savedDoc?.revision).toBe(draft.revision + 1);
       expect(adopted.model.rereading).toBe(false);
@@ -1354,8 +1430,13 @@ describe("DocumentEditor due term toggle", () => {
         from: { _tag: "Duplicate" as const, id: draft.id },
       };
       const started = Editor.init(route, ctx);
-      const loaded = Editor.update(
+      const source = Editor.update(
         started.model,
+        Editor.Message.LoadedSourceDocument({ seq: 1, data: { doc: draft, pending: [] } }),
+        ctx,
+      );
+      const loaded = Editor.update(
+        source.model,
         Editor.Message.LoadedLookups({
           seq: 1,
           data: {
@@ -1365,14 +1446,12 @@ describe("DocumentEditor due term toggle", () => {
             bankAccounts: [],
             priceList: [],
             templates: [],
-            existingDoc: draft,
-            existingPending: [],
           },
         }),
         ctx,
       );
       expect(loaded.model.dirty).toBe(true);
-      expect(loaded.commands?.length ?? 0).toBeGreaterThan(0);
+      expect(source.commands?.length ?? 0).toBeGreaterThan(0);
       const due = Editor.update(
         loaded.model,
         Editor.Message.AutosaveDue({ seq: loaded.model.previewSeq }),
