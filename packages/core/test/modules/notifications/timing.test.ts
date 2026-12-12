@@ -1064,3 +1064,36 @@ describe("WorkspaceAlertPreferences", () => {
     );
   });
 });
+
+test("a failed release lock leaves the deferred delivery available for retry", () =>
+  run(
+    Effect.gen(function* () {
+      const s = yield* setup;
+      yield* quietFor(s.admin.userId);
+      yield* raiseApiKey(s.admin);
+      const rows = yield* fanoutAll;
+      const deferred = Option.getOrUndefined(
+        EffectArray.findFirst(rows, (row) => row.status === "deferred"),
+      );
+      if (deferred === undefined) return yield* Effect.die("expected deferred delivery");
+      yield* clearStarted;
+      const repo = yield* NotificationsRepo;
+      for (const error of [
+        NotFound.make({ entity: "Workspace", id: deferred.id }),
+        StoreUnavailable.make({}),
+      ]) {
+        const failed = yield* steps.releaseDeferred(MORNING).pipe(
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            lockDelivery: () => Effect.fail(error),
+          }),
+          Effect.flip,
+        );
+        expect(failed).toEqual(error);
+      }
+      const jobs = yield* started;
+      expect(jobs).toEqual([]);
+      const released = yield* steps.releaseDeferred(MORNING);
+      expect(released).toEqual([{ workspaceId: s.workspaceId, id: deferred.id }]);
+    }),
+  ));
