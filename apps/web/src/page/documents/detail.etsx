@@ -1675,6 +1675,15 @@ const startIdempotentWrite = (
   };
 };
 
+const availableActions =
+  (model: Model, actions: ReturnType<typeof documentActions> | undefined) =>
+  (action: keyof ReturnType<typeof documentActions>) => {
+    if (model.busy || actions?.[action] !== true) return false;
+    // Share operations address the document by ID and do not submit a cached revision.
+    if (action !== "share" && model.detail._tag !== "Loaded") return false;
+    return model.pendingAction === null || model.pendingAction === action;
+  };
+
 const updateImpl = (
   model: Model,
   message: Message,
@@ -1685,11 +1694,7 @@ const updateImpl = (
   const bundle = Remote.dataOf(model.detail);
 
   const actions = bundle === undefined ? undefined : documentActions(bundle.doc, ws?.role);
-  const canStart = (action: keyof ReturnType<typeof documentActions>) =>
-    actions?.[action] === true &&
-    model.detail._tag === "Loaded" &&
-    !model.busy &&
-    (model.pendingAction === null || model.pendingAction === action);
+  const canStart = availableActions(model, actions);
   const canSubmit = (currentDialog: NonNullable<typeof ActiveDialog.Type>) =>
     model.activeDialog === currentDialog && canStart(currentDialog);
   if ((model.busy || model.pendingAction !== null) && editedFieldTag.test(message._tag))
@@ -2179,7 +2184,7 @@ const onActionSucceeded = (
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
   }
   if (reload && ws !== null) {
-    const refreshed = reloadDetail(nextBase, ws.id, route.id);
+    const refreshed = reloadDetail(nextBase, ws.id, route.id, "networkFirst");
     return { ...refreshed, outMessage: Intent_.toast(toast) };
   }
   return { model: nextBase, outMessage: Intent_.toast(toast) };

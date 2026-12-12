@@ -26,6 +26,7 @@ import { Format } from "@kvitbit/ui-port";
 import { Autosave, type AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -652,7 +653,7 @@ export const Message = UiSchema.TaggedEnum({
   RequestedDetach: { id: Schema.String },
   CancelledDetach: {},
   ConfirmedDetach: {},
-  DetachedAttachment: { id: Schema.String },
+  DetachedAttachment: { id: Schema.String, expense: ExpenseViewRecord },
   FailedDetach: { failure: Failure },
 
   RequestedRemove: {},
@@ -963,9 +964,21 @@ const detachAttachmentCommand = (
             attachmentId: AttachmentId.make(attachmentId),
           },
         }),
-      (): Message => Message.DetachedAttachment({ id: attachmentId }),
-      (failure): Message => Message.FailedDetach({ failure }),
-    ),
+      // Detach is idempotent and returns 204. Read the actual revision before enabling edit.
+      () =>
+        cachedGet(
+          {
+            collection: "expenses",
+            workspaceId: WorkspaceId.make(workspaceId),
+            id: expenseId,
+            policy: "serverOnly",
+          },
+          (raw): Message =>
+            Message.DetachedAttachment({ id: attachmentId, expense: normalizeExpenseView(raw) }),
+          (failure): Message => Message.FailedDetach({ failure }),
+        ),
+      (failure) => Effect.succeed<Message>(Message.FailedDetach({ failure })),
+    ).pipe(Effect.flatten),
   );
 
 const recordPaymentCommand = (
@@ -1226,9 +1239,11 @@ const hasUnsavedExpenseEdits = (editor: ExpenseEditorDraft): boolean => {
 
 const shouldPreserveExpenseEditor = (
   editor: ExpenseEditorDraft | null,
-  expenseId: string,
-): editor is ExpenseEditorDraft =>
-  editor !== null && editor.id === expenseId && hasUnsavedExpenseEdits(editor);
+  expense: ExpenseViewRecord,
+): boolean =>
+  editor !== null &&
+  editor.id === expense.id &&
+  (editor.revision === expense.revision || hasUnsavedExpenseEdits(editor));
 
 // --- Init & Update -------------------------------------------------------------------------------
 
@@ -1478,6 +1493,31 @@ const expenseCaptureHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const latestExpense = (model: Model, expense: ExpenseViewRecord) => {
+  const current = Remote.dataOf(model.detail);
+  return current?.id === expense.id && current.revision > expense.revision ? current : expense;
+};
+
+const applyExpenseDetail = (
+  model: Model,
+  ctx: PageContext,
+  confirmed: ExpenseViewRecord,
+  detail: Model["detail"],
+): Model => {
+  const preserve = shouldPreserveExpenseEditor(model.editor, confirmed);
+  const floor = preserve
+    ? model.autosaveFloor
+    : Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
+  const editing = model.route._tag === "Expense" && model.route.mode === "edit" && canWrite(ctx);
+  return {
+    ...model,
+    autosaveFloor: floor,
+    detail,
+    editor: editing && !preserve ? editorFromExpense(confirmed, floor) : model.editor,
+    selectedAttachmentId: model.selectedAttachmentId ?? confirmed.attachments[0]?.id ?? null,
+  };
+};
+
 const expenseDetailHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1486,24 +1526,12 @@ const expenseDetailHandlers = (
 ) =>
   ({
     LoadedDetail: ({ seq, expense }) => {
-      const nextDetail = Remote.succeed(model.detail, seq, expense);
-      if (nextDetail === model.detail || route._tag !== "Expense" || route.id !== expense.id) {
-        return { model };
-      }
-      const shouldEdit = route.mode === "edit" && canWrite(ctx);
-      const preserveEditor = shouldPreserveExpenseEditor(model.editor, expense.id);
-      const nextFloor = Math.max(model.autosaveFloor, model.editor?.autosave.seq ?? 0) + 1;
-      const firstAtt = model.selectedAttachmentId ?? expense.attachments[0]?.id ?? null;
-      return {
-        model: {
-          ...model,
-          autosaveFloor: preserveEditor ? model.autosaveFloor : nextFloor,
-          detail: nextDetail,
-          editor:
-            shouldEdit && !preserveEditor ? editorFromExpense(expense, nextFloor) : model.editor,
-          selectedAttachmentId: firstAtt,
-        },
-      };
+      if (route._tag !== "Expense" || route.id !== expense.id) return { model };
+      const confirmed = latestExpense(model, expense);
+      const detail = Remote.succeed(model.detail, seq, confirmed);
+      return detail === model.detail
+        ? { model }
+        : { model: applyExpenseDetail(model, ctx, confirmed, detail) };
     },
 
     ReloadedConflictDetail: ({ seq, autosaveSeq, expense }) => {
@@ -2166,26 +2194,23 @@ const expenseDetachHandlers = (
       };
     },
 
-    DetachedAttachment: ({ id }) => {
-      const expense = Remote.dataOf(model.detail);
-      if (expense === undefined) {
-        return { model: { ...model, detaching: false, confirmDetachId: null } };
-      }
-      const nextAtts = Arr.filter(expense.attachments, (a) => a.id !== id);
+    DetachedAttachment: ({ id, expense }) => {
+      if (model.route._tag !== "Expense" || model.route.id !== expense.id) return { model };
+      const confirmed = latestExpense(model, expense);
+      const next = applyExpenseDetail(model, ctx, confirmed, {
+        _tag: "Loaded",
+        seq: Remote.seqOf(model.detail) + 1,
+        data: confirmed,
+      });
       return {
         model: {
-          ...model,
+          ...next,
           detaching: false,
           confirmDetachId: null,
           selectedAttachmentId:
-            model.selectedAttachmentId === id
-              ? (nextAtts[0]?.id ?? null)
-              : model.selectedAttachmentId,
-          detail: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.detail),
-            data: { ...expense, attachments: nextAtts },
-          },
+            next.selectedAttachmentId === id
+              ? (confirmed.attachments[0]?.id ?? null)
+              : next.selectedAttachmentId,
         },
         outMessage: Intent_.toast(tLocal(ctx.locale, "attachmentRemoved"), "info"),
       };

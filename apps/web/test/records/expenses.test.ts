@@ -117,6 +117,79 @@ describe("Expenses page TEA", () => {
     expect(model.list.data[0]?.status).toBe("incomplete");
   });
 
+  test("equal or older cache replies keep the editor and its confirmed revision", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "edit",
+    };
+    const ctx = ctxFor({ route });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const changed = Expenses.update(
+      loaded,
+      Expenses.Message.ChangedEditorField({ field: "note", value: "Saved note" }),
+      ctx,
+    ).model;
+    const saving = Expenses.update(changed, Expenses.Message.BlurredEditor(), ctx).model;
+    const expense = { ...SAMPLE_VIEW, revision: 3, note: "Saved note" };
+    const saved = Expenses.update(
+      saving,
+      Expenses.Message.AutosaveConfirmed({ seq: saving.editor?.autosave.seq ?? 0, expense }),
+      ctx,
+    ).model;
+    expect(saved.editor?.autosave.status._tag).toBe("Saved");
+    for (const revision of [expense.revision, expense.revision - 1]) {
+      const refreshing = Expenses.update(saved, Expenses.Message.CacheChanged(), ctx).model;
+      const refreshed = Expenses.update(
+        refreshing,
+        Expenses.Message.LoadedDetail({
+          seq: refreshing.detail._tag === "Refreshing" ? refreshing.detail.seq : 0,
+          expense: { ...expense, revision },
+        }),
+        ctx,
+      ).model;
+      expect(refreshed.editor).toEqual(saved.editor);
+      expect(refreshed.detail._tag === "Loaded" && refreshed.detail.data.revision).toBe(
+        expense.revision,
+      );
+    }
+  });
+
+  test("attachment removal installs the validated revision and drops pre-detach reads", () => {
+    const route: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const ctx = ctxFor({ route });
+    const loaded = Expenses.update(
+      Expenses.init(route, ctx).model,
+      Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    const refreshing = Expenses.update(loaded, Expenses.Message.CacheChanged(), ctx).model;
+    const detached = Expenses.update(
+      refreshing,
+      Expenses.Message.DetachedAttachment({
+        id: "removed",
+        expense: { ...SAMPLE_VIEW, revision: 4 },
+      }),
+      ctx,
+    ).model;
+    const late = Expenses.update(
+      detached,
+      Expenses.Message.LoadedDetail({ seq: 2, expense: SAMPLE_VIEW }),
+      ctx,
+    ).model;
+    expect(late.detail._tag === "Loaded" && late.detail.data.revision).toBe(4);
+  });
+
   test("cache-triggered detail refresh preserves a dirty expense draft and its revision", () => {
     const route: Expenses.Route = {
       _tag: "Expense",

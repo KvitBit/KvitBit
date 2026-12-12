@@ -420,6 +420,30 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(issuing.html).toContain('data-testid="document-issue-submit"');
   });
 
+  test("a cache refresh does not swallow a share click and the write revalidates the document", async () => {
+    const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
+    const { model, update } = loadedDetail(sampleProforma, ctx);
+    const refreshing = update(model, Detail.Message.CacheChanged());
+    expect(refreshing.model.detail._tag).toBe("Refreshing");
+    const creating = update(refreshing.model, Detail.Message.ClickedCreateShare());
+    expect(creating.model.busy).toBe(true);
+    const done = update(
+      creating.model,
+      Detail.Message.ActionSucceeded({ toast: "Created", reload: true }),
+    );
+    const policies: Array<string | undefined> = [];
+    await runCommand({
+      commands: done.commands,
+      store: {
+        get: (request) => {
+          policies.push(request.policy);
+          return Effect.fail({ _tag: "Offline" });
+        },
+      },
+    });
+    expect(policies).toEqual(["networkFirst"]);
+  });
+
   test("renders the sharing controls for an active link", async () => {
     const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
     const { model: empty } = loadedDetail(sampleProforma, ctx);
