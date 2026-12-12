@@ -12,7 +12,7 @@ import * as Ref from "effect/Ref";
 
 import { UiError } from "../../api/errors";
 import { OutboxReducer } from "../outbox";
-import type { ScopeStorage } from "../ports";
+import type { ScopeStorage, SendResult } from "../ports";
 import type { Intent, IntentKind, StorageScope } from "../schema";
 import { aggregateKey, type WriteInput, type WriteValue } from "../specs";
 import type { Written } from "../store";
@@ -44,6 +44,24 @@ const decodeConfirmed = <K extends IntentKind>(
       onFailure: () => UiError.unexpected(),
     }),
   );
+
+const invalidateDirect = Effect.fn("LocalEngine.invalidateDirect")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  { reply, error }: SendResult,
+) {
+  if (reply._tag !== "Http") return;
+  if (reply.status === 401) return yield* Revoke.sessionLost(engine);
+  if (reply.status !== 404 || scope._tag !== "Workspace") return;
+  if (!(reply.lostWorkspace || (error?._tag === "NotFound" && error.entity === "Workspace")))
+    return;
+  const user = yield* EngineContext.storedUser(engine);
+  if (!Option.contains(user, scope.userId)) return;
+  yield* openStorage(engine, scope).pipe(
+    Effect.flatMap((storage) => Sync.invalidateWorkspace(engine, scope, storage)),
+    Effect.ignore,
+  );
+});
 
 /** One send with no outbox row: Web Locks missing, a shared device, or storage unusable. */
 const sendDirect = <K extends IntentKind>(
@@ -84,8 +102,7 @@ const sendDirect = <K extends IntentKind>(
         yield* Effect.forkIn(Sync.syncWorkspace(engine, scope.workspaceId), engine.fibers);
       return yield* decodeConfirmed(ops, id, sent.reply.body);
     }
-    // the drainer treats a 401 as a lost session; a direct send must too
-    if (sent.reply._tag === "Http" && sent.reply.status === 401) yield* Revoke.sessionLost(engine);
+    yield* invalidateDirect(engine, scope, sent);
     const fallback =
       sent.reply._tag === "Network" ? UiError.offline : UiError.unexpected(sent.reply.status);
     return { _tag: "Rejected", intent: null, error: sent.error ?? fallback };

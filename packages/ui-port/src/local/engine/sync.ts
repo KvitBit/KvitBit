@@ -32,6 +32,19 @@ type FeedPage = Extract<ChangesReply, { _tag: "Page" }>;
 
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
 
+const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
+  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage) {
+    const checkpoint = yield* storage.readCheckpoint.pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    yield* storage.wipeCache;
+    // Once empty, repeated 404s from mounted views must not trigger another reload.
+    if (Option.isNone(checkpoint)) return;
+    yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+  },
+  (effect) => Effect.ignore(effect),
+);
+
 /** A failed access check invalidates the previously confirmed snapshot, even during polling. */
 const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
   function* (
@@ -42,11 +55,7 @@ const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
   ) {
     if (error._tag === "Unauthorized") return yield* Revoke.sessionLost(engine);
     if (error._tag !== "NotFound" || error.entity !== "Workspace") return;
-    const checkpoint = yield* storage.readCheckpoint;
-    yield* storage.wipeCache;
-    // Once empty, repeated 404s from mounted views must not trigger another reload.
-    if (Option.isNone(checkpoint)) return;
-    yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+    yield* invalidateWorkspace(engine, scope, storage);
   },
   (effect) => Effect.ignore(effect),
 );
@@ -267,4 +276,4 @@ const syncWorkspace = Effect.fn("LocalEngine.syncWorkspace")(
   (effect, engine) => effect.pipe(engine.syncGate.withPermits(1), Effect.ignore),
 );
 
-export const Sync = { syncWorkspace, invalidateAccess } as const;
+export const Sync = { syncWorkspace, invalidateAccess, invalidateWorkspace } as const;

@@ -19,6 +19,7 @@ import { INTENT_SPECS } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Revoke } from "./revoke";
+import { Sync } from "./sync";
 
 const { cursorBefore, guardCache, openStorage, publish, tagRead } = EngineContext;
 
@@ -43,7 +44,9 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
     if (collection === null || !isGettable(collection) || workspaceId === null) return;
     if (intent.target?._tag !== "Server") return;
     const readAt = yield* cursorBefore(scope, storage);
-    const reply = yield* engine.remote.get(workspaceId, collection, intent.target.id);
+    const reply = yield* engine.remote
+      .get(workspaceId, collection, intent.target.id)
+      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, scope, storage, error)));
     if (reply._tag === "Gone") return;
     const now = yield* engine.clock.now;
     const plan = CachePlanner.planRecord(
