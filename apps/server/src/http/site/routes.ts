@@ -15,6 +15,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { loadKvitbitEnv } from "../../config-contract";
+import { openApiMetadataPaths } from "../apiPaths";
 import { HttpConfig } from "../config";
 import { docPages, llmsText, pageMarkdown, publicPages, siteDescription, sitePages } from "./pages";
 import {
@@ -161,6 +162,7 @@ const robots = (origin: string, production: boolean) => {
       `Content-Signal: ${contentSignal}`,
       "Allow: /",
       `Allow: ${serverCardPath}`,
+      ...Arr.map(openApiMetadataPaths, (path) => `Allow: ${path}`),
       ...disallow,
       "",
       `Sitemap: ${origin}/sitemap.xml`,
