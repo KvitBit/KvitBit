@@ -228,6 +228,17 @@ test("publishes when to use Kvitbit and how to connect in both discovery files",
     }
   }));
 
+test("registration aliases lead to the canonical sign-up form", () =>
+  withSite("production", async (request) => {
+    for (const alias of ["/register", "/signup"]) {
+      const response = await request(`${alias}?next=https://other.example`, { redirect: "manual" });
+      expect(response.status).toBe(308);
+      expect(response.headers.get("location")).toBe("/sign-up");
+      expect((await request(alias, { method: "HEAD" })).status).toBe(308);
+    }
+    expect((await request("/sign-up")).status).toBe(200);
+  }));
+
 const onboardingFacts = [
   "Kvitbit is a free personal project",
   "no pricing tiers, no sales form, and no paid plan",
