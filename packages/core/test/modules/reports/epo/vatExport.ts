@@ -77,7 +77,7 @@ export const vatExport = (options: VatExportOptions) => {
     filedOn: IsoDate.make("2026-12-08"),
     taxProfile: null,
   };
-  const result = buildTaxExport(epoContext(query, data));
+  const result = buildTaxExport({ ...epoContext(query, data), includePurchaseDetails: true });
   return { ...result, errors: xsdErrors(result.xml, options.form) };
 };
 

@@ -14,18 +14,22 @@ const deduction = (row: number, base: string, amount: string): ReadonlyArray<Fie
   { row, record: "Veta4", column: "deduction", attribute: amount },
 ];
 
+// The standard-rate row is followed by its reduced-rate counterpart.
+export const CHANNEL_ROWS = [
+  ["eu_goods", 3, "p_zb23", "dan_pzb23", "p_zb5", "dan_pzb5"],
+  ["eu_services", 5, "p_sl23_e", "dan_psl23_e", "p_sl5_e", "dan_psl5_e"],
+  ["domestic", 10, "rez_pren23", "dan_rpren23", "rez_pren5", "dan_rpren5"],
+  ["third_country", 12, "p_sl23_z", "dan_psl23_z", "p_sl5_z", "dan_psl5_z"],
+] as const;
+
 // Form order differs from XML order, especially for the deduction bases and amounts.
 const fields: ReadonlyArray<Field> = [
   ...output(1, "obrat23", "dan23"),
   ...output(2, "obrat5", "dan5"),
-  ...output(3, "p_zb23", "dan_pzb23"),
-  ...output(4, "p_zb5", "dan_pzb5"),
-  ...output(5, "p_sl23_e", "dan_psl23_e"),
-  ...output(6, "p_sl5_e", "dan_psl5_e"),
-  ...output(10, "rez_pren23", "dan_rpren23"),
-  ...output(11, "rez_pren5", "dan_rpren5"),
-  ...output(12, "p_sl23_z", "dan_psl23_z"),
-  ...output(13, "p_sl5_z", "dan_psl5_z"),
+  ...EffectArray.flatMap(CHANNEL_ROWS, ([, first, base, tax, reducedBase, reducedTax]) => [
+    ...output(first, base, tax),
+    ...output(first + 1, reducedBase, reducedTax),
+  ]),
   { row: 20, record: "Veta2", column: "base", attribute: "dod_zb" },
   { row: 21, record: "Veta2", column: "base", attribute: "pln_sluzby" },
   { row: 25, record: "Veta2", column: "base", attribute: "pln_rez_pren" },

@@ -199,6 +199,50 @@ const setupSeededWorkspace = async (logger: Layer.Layer<never> = Layer.empty) =>
 };
 
 describe("MCP tools, resources, two-step confirmation, and scope enforcement", () => {
+  test("VAT previews identify expenses only with expense read access", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const scoped = h.addGrant({
+      ...rw,
+      scopes: ["reports:read"],
+      token: "reports-only-attribution",
+    });
+    const recorded = await h.callTool(rw.token, "record_expense", {
+      expense: {
+        supplier: { manual: { name: "Hosting", country: "US" } },
+        supplierDocumentNumber: "HOST-42",
+        issuedOn: "2026-11-18",
+        currency: "CZK",
+        total: "380",
+        vat: [{ treatment: "reverse_charge", base: "380", vat: "0" }],
+      },
+      idempotencyKey: "preview-purchase-hosting",
+    });
+    const { id } = await decodeRevisioned(recorded.result?.structuredContent?.["expense"]);
+    const identity = {
+      expenseId: id,
+      supplierName: "Hosting",
+      supplierDocumentNumber: "HOST-42",
+      taxPoint: "2026-11-18",
+    };
+    const amounts = { baseCzk: "380.00", taxCzk: "79.80" };
+    const preview = async (token: string, form: string) => {
+      const call = await h.callTool(token, "reports_tax_export_preview", {
+        params: { form },
+        payload: { year: 2026, month: 11, office: "451" },
+      });
+      expect(call.result?.isError).toBe(false);
+      return call.result?.structuredContent?.["result"];
+    };
+    expect(await preview(rw.token, "DPHDP3")).toMatchObject({
+      dphdp3Purchases: [{ ...identity, row: 12, ...amounts }],
+    });
+    expect(await preview(rw.token, "DPHKH1")).toMatchObject({
+      dphkh1A2: [{ ...identity, entry: 1, standard: amounts }],
+    });
+    expect(await preview(scoped.token, "DPHDP3")).not.toHaveProperty("dphdp3Purchases");
+    expect(await preview(scoped.token, "DPHKH1")).not.toHaveProperty("dphkh1A2");
+  });
+
   test("reports_tax_export_preview returns DPHDP3 deduction fields and totals", async () => {
     const { h, rw } = await setupSeededWorkspace();
     const call = await h.callTool(rw.token, "reports_tax_export_preview", {
