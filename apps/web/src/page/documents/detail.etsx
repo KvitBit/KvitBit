@@ -23,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -57,6 +58,7 @@ import {
   EmptyState,
   LinkButton,
   Mono,
+  NativeDialog,
   Page,
   PageHeader,
   PendingBadge,
@@ -2574,11 +2576,10 @@ const renderDialogRemovePayment = (
   fieldsDisabled: boolean,
   model: Model,
 ) => [
-  <Dialog
+  <NativeDialog
     id="dlg-remove-pay"
     title={txt(locale, "dlgRemovePayTitle")}
     onClose={send(Message.ClosedDialog())}
-    alert={true}
     body={[
       ...err,
       <TextField
@@ -2756,72 +2757,129 @@ const renderDocumentActions = (
         ]
       : [],
   ),
-  ...renderDocumentLinks(send, locale, doc, ws, permissions),
-  ...renderDocumentStateActions(send, locale, busy, permissions),
+  ...renderMoreActions(send, locale, busy, doc, ws, permissions),
 ];
 
-const renderDocumentLinks = (
-  send: Send<Message>,
-  locale: PageContext["locale"],
-  doc: DocumentView,
-  ws: NonNullable<PageContext["workspace"]>,
-  { edit: canEdit, correct: canCreditNote, template }: ReturnType<typeof documentActions>,
-) => {
-  const slug = ws.slug;
-  const pdfUrl = `/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`;
-  const actions: Array<Markup> = [];
-  if (canEdit) {
-    actions.push(
-      <LinkButton
-        label={txt(locale, "editAction")}
-        testId="document-action-edit"
-        href={href({ _tag: "DocumentEdit", ws: slug, id: doc.id })}
-      />,
-    );
-  }
-  if (canCreditNote) {
-    actions.push(
-      <Button
-        label={txt(locale, "creditNoteAction")}
-        testId="document-action-correct"
-        onClick={send(Message.OpenedDialog({ dialog: "correct" }))}
-      />,
-    );
-  }
-  if (template) actions.push(renderCreateMenu(locale, doc, slug));
-  if (doc.status === "issued") {
-    actions.push(
-      <a
-        class={buttonVariants({ variant: "secondary" })}
-        href={pdfUrl}
-        {...{ target: "_blank" }}
-        {...{ rel: "noopener" }}
-      >
-        {txt(locale, "pdfAction")}
-      </a>,
-    );
-  }
-  return actions;
-};
-
-const createMenuItem = (value: string, label: string, target: string) => (
+const menuLink = (value: string, label: string, target: string) => (
   <UiMenuItem value={value} label={label} as-child>
-    <a class={ui.menuItem} href={target}>
+    <a class={ui.menuItem} href={target} data-testid={`document-action-${value}`}>
       {label}
     </a>
   </UiMenuItem>
 );
 
-// Template and recurring creation share the new-template page; `from` prefills it from this document.
-const renderCreateMenu = (
+const documentCommands = [
+  ["correct", "creditNoteAction", Message.OpenedDialog({ dialog: "correct" })],
+  ["unlock", "unlockAction", Message.OpenedDialog({ dialog: "unlock" })],
+  ["lock", "lockAction", Message.ClickedLock()],
+  ["cancel", "cancelAction", Message.OpenedDialog({ dialog: "cancel" })],
+  ["discard", "discardDraftAction", Message.ClickedDiscardDraft()],
+] as const;
+
+const renderMenuCommand = (
+  locale: PageContext["locale"],
+  busy: boolean,
+  [value, key]: (typeof documentCommands)[number],
+) => {
+  const danger = value === "cancel" || value === "discard";
+  return (
+    <UiMenuItem
+      value={value}
+      label={txt(locale, key)}
+      disabled={busy}
+      destructive={danger}
+      as-child
+    >
+      <ActionButton
+        look={danger ? "dangerMenuItem" : "menuItem"}
+        data-testid={`document-action-${value}`}
+      >
+        {txt(locale, key)}
+      </ActionButton>
+    </UiMenuItem>
+  );
+};
+
+const documentMenuLinks = (
   locale: PageContext["locale"],
   doc: DocumentView,
   slug: NonNullable<PageContext["workspace"]>["slug"],
-) => (
-  <UiMenu class="relative inline-block">
+  permissions: ReturnType<typeof documentActions>,
+) => {
+  const items: Array<Markup> = [];
+  if (permissions.edit)
+    items.push(
+      menuLink(
+        "edit",
+        txt(locale, "editAction"),
+        href({ _tag: "DocumentEdit", ws: slug, id: doc.id }),
+      ),
+    );
+  if (!permissions.template) return items;
+  for (const [tab, label] of [
+    ["template", "createTemplateAction"],
+    ["schedule", "createRecurringAction"],
+  ] as const) {
+    items.push(
+      menuLink(
+        tab,
+        `${txt(locale, "createAction")} ${txt(locale, label)}`,
+        href({ _tag: "Template", ws: slug, id: "new", tab, from: doc.id }),
+      ),
+    );
+  }
+
+  return items;
+};
+
+const renderMoreActions = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  doc: DocumentView,
+  ws: NonNullable<PageContext["workspace"]>,
+  permissions: ReturnType<typeof documentActions>,
+) => {
+  const items = documentMenuLinks(locale, doc, ws.slug, permissions);
+  const commands = Arr.filter(documentCommands, ([value]) => permissions[value]);
+  if (doc.status === "issued") {
+    const pdf = (style: string) => (
+      <a
+        class={style}
+        href={`/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`}
+        {...{ target: "_blank", rel: "noopener" }}
+      >
+        {txt(locale, "pdfAction")}
+      </a>
+    );
+    if (items.length === 0 && commands.length === 0)
+      return [pdf(buttonVariants({ variant: "secondary" }))];
+    items.push(
+      <UiMenuItem value="pdf" label={txt(locale, "pdfAction")} as-child>
+        {pdf(ui.menuItem)}
+      </UiMenuItem>,
+    );
+  }
+  for (const command of commands) items.push(renderMenuCommand(locale, busy, command));
+  if (items.length === 0) return [];
+  return renderActionMenu(send, locale, items);
+};
+
+const renderActionMenu = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  items: ReadonlyArray<Markup>,
+) => [
+  <UiMenu
+    class="relative inline-block"
+    onAction={({ value }: { readonly value: string }) => {
+      const command = Arr.findFirst(documentCommands, ([id]) => id === value);
+      return Option.isSome(command) ? send(command.value[2]) : undefined;
+    }}
+  >
     <UiMenuTrigger>
-      <ActionButton look="menuButton" aria-haspopup="menu" data-testid="document-create-menu">
-        {txt(locale, "createAction")}
+      <ActionButton look="menuButton" aria-haspopup="menu" data-testid="document-more">
+        {translator(locale).t("common.action.more")}
         <Icon name="chevron" />
       </ActionButton>
     </UiMenuTrigger>
@@ -2832,76 +2890,15 @@ const renderCreateMenu = (
             "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
           )
           .attr("side", "bottom")
-          .attr("align", "start")
+          .attr("align", "end")
           .attr("side-offset", "4")
           .attr("hidden", "")
       }
     >
-      {createMenuItem(
-        "template",
-        txt(locale, "createTemplateAction"),
-        href({ _tag: "Template", ws: slug, id: "new", tab: "template", from: doc.id }),
-      )}
-      {createMenuItem(
-        "recurring",
-        txt(locale, "createRecurringAction"),
-        href({ _tag: "Template", ws: slug, id: "new", tab: "schedule", from: doc.id }),
-      )}
+      {items}
     </UiMenuContent>
-  </UiMenu>
-);
-
-const renderDocumentStateActions = (
-  send: Send<Message>,
-  locale: PageContext["locale"],
-  busy: boolean,
-  {
-    unlock: canUnlock,
-    lock: canLock,
-    cancel: canCancel,
-    discard: canDiscardDraft,
-  }: ReturnType<typeof documentActions>,
-) => {
-  const actions: Array<Markup> = [];
-  if (canUnlock) {
-    actions.push(
-      <Button
-        label={txt(locale, "unlockAction")}
-        onClick={send(Message.OpenedDialog({ dialog: "unlock" }))}
-        variant="ghost"
-      />,
-    );
-  } else if (canLock) {
-    actions.push(
-      <Button
-        label={txt(locale, "lockAction")}
-        onClick={send(Message.ClickedLock())}
-        variant="ghost"
-        busy={busy}
-      />,
-    );
-  }
-  if (canCancel) {
-    actions.push(
-      <Button
-        label={txt(locale, "cancelAction")}
-        onClick={send(Message.OpenedDialog({ dialog: "cancel" }))}
-        variant="danger"
-      />,
-    );
-  }
-  if (canDiscardDraft) {
-    actions.push(
-      <Button
-        label={txt(locale, "discardDraftAction")}
-        onClick={send(Message.ClickedDiscardDraft())}
-        variant="danger"
-        busy={busy}
-      />,
-    );
-  }
-  return actions;
-};
+  </UiMenu>,
+];
 
 const renderDetailFailure = (
   send: Send<Message>,

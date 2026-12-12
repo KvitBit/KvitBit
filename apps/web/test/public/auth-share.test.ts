@@ -844,6 +844,11 @@ describe("Public Share Link page (Screen 04)", () => {
     expect(enExVat).toContain(">Total excl. VAT<");
     expect(enExVat).toContain(">Subtotal (excl. VAT)<");
     expect(enExVat).toContain(">Total due<");
+    for (const settlement of ["paid", "credited", "partially_paid"] as const) {
+      const settled = await renderDoc({ ...decodeDemoShare("demo-paid"), settlement }, "en");
+      expect(settled).toContain(">Total<");
+      expect(settled).not.toContain(">Total due<");
+    }
 
     const csInclVat = await renderDoc({ ...baseDoc, pricesIncludeVat: true }, "cs");
     expect(csInclVat).toContain(">Celkem s DPH<");

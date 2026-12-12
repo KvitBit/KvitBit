@@ -229,6 +229,20 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(added.outMessage?._tag).toBe("Toast");
   });
 
+  test("offers explicit draft saving and opens an already saved draft without another write", async () => {
+    const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
+    const { model, update } = preparedEditor(null, ctx);
+    const { html } = await renderEditor(model, ctx);
+    expect(html).toContain(">Save draft<");
+    expect(html).toContain(">Issue document<");
+    const saved = update(
+      { ...model, savedDoc: draft, dirty: false },
+      Editor.Message.ClickedSaveDraft(),
+    );
+    expect(saved.commands).toBeUndefined();
+    expect(saved.outMessage?._tag).toBe("Navigate");
+  });
+
   test("validation rejects missing contact before submitting", () => {
     const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
     const { model } = Editor.init(newInvoiceRoute, ctx);
@@ -608,6 +622,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     const rendered = await renderEditor(readOnly.model, readOnly.ctx);
     expect(rendered.html).toContain("This document cannot be edited here.");
     expect(rendered.html).not.toContain("Issue document");
+    expect(rendered.html).not.toContain("Save draft");
     expect(
       readOnly.update(readOnly.model, Editor.Message.ClickedSaveDraft()).commands,
     ).toBeUndefined();

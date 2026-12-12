@@ -223,8 +223,27 @@ const sendManualReminder = async (lane: Lane, shareUrl: string) => {
 const removePayment = async (lane: Lane) => {
   const { page } = lane;
   await page.goto(documentUrl(lane, "payments"), { waitUntil: "domcontentloaded" });
-  await paymentsTable(page).getByRole("button", { name: "Remove", exact: true }).click();
-  const dialog = page.locator("#dlg-remove-pay");
+  // A short viewport puts the payment below the fold even with just one row.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 320 });
+  const remove = paymentsTable(page).getByRole("button", { name: "Remove", exact: true });
+  await remove.scrollIntoViewIfNeeded();
+  await remove.focus();
+  await remove.press("Enter");
+  const dialog = page.locator("dialog#dlg-remove-pay:modal");
+  await expect(dialog.locator("#remove-pay-reason")).toBeFocused();
+  await page.mouse.move(8, 50);
+  await page.mouse.wheel(0, -600);
+  const backdrop = await dialog.evaluate((node) => {
+    const style = getComputedStyle(node, "::backdrop");
+    return [style.overflowY, style.overscrollBehaviorY];
+  });
+  expect(backdrop).toEqual(["hidden", "contain"]);
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeFocused();
+  await expect(remove).toBeInViewport();
+  if (viewport !== null) await page.setViewportSize(viewport);
+  await remove.click();
   await expect(dialog).toBeVisible();
   await dialog.locator("#remove-pay-reason").fill("Entered wrong amount");
   await dialog.getByRole("button", { name: "Remove payment" }).click();

@@ -1588,6 +1588,13 @@ const issueCommand = (
 const retainedVariableSymbol = (model: Model): string | undefined =>
   Str.trim(model.variableSymbol) === "" ? model.savedInput?.variableSymbol : undefined;
 
+// A new invoice may already have been saved by the time the user clicks Save draft.
+const canOpenAutosavedDraft = (model: Model) =>
+  model.route._tag === "DocumentNew" &&
+  !model.dirty &&
+  model.revisionState === "current" &&
+  model.pending.length === 0;
+
 const startDraftWrite = (
   model: Model,
   intent: WriteIntent,
@@ -1611,6 +1618,9 @@ const startDraftWrite = (
 
   if (retainedVariableSymbol(model) !== undefined) return { model };
   const doc = model.savedDoc;
+  if (doc !== null && intent === "save_draft" && canOpenAutosavedDraft(model)) {
+    return showSavedDocument(model, doc);
+  }
   // In a review the form is saved onto the latest revision first; see `onDraftWriteSucceeded`.
   if (doc !== null && intent === "issue" && !model.dirty && model.revisionState === "current") {
     // The confirmed revision lags behind this draft's queued edits; issuing it would skip them.
@@ -2832,7 +2842,8 @@ const renderDraftActions = (
     writesWait(model) ||
     (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
   return [
-    ...(model.revisionState === "review" && canWriteDraft(model, "save_draft", ws)
+    ...((model.route._tag === "DocumentNew" || model.revisionState === "review") &&
+    canWriteDraft(model, "save_draft", ws)
       ? [
           <Button
             label={txt(locale, "saveDraft")}

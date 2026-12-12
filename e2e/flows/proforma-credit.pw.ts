@@ -11,6 +11,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, ItemsListSchema } from "../helpers/decode";
+import { openDocumentMenu } from "../helpers/document-menu";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
@@ -79,10 +80,12 @@ const currentDocumentId = async (page: Page, slug: string, excludeId?: string): 
 
 /** Reads the PDF behind the detail page's "Download PDF" link, as the browser would request it. */
 const downloadLinkPdfText = async (page: Page): Promise<string> => {
-  const link = page.getByRole("link", { name: "Download PDF" });
+  await openDocumentMenu(page);
+  const link = page.getByRole("menuitem", { name: "Download PDF" });
   await expect(link).toHaveAttribute("target", "_blank");
   const href = await link.getAttribute("href");
   expect(href).toMatch(pdfHrefPattern);
+  await page.keyboard.press("Escape");
   const res = await page.request.get(href ?? "");
   expect(res.ok(), `PDF ${href} failed (${res.status()})`).toBe(true);
   const { text } = extractPdfText(await res.body());
@@ -205,6 +208,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
 
       await page.goto(`/w/${ws.slug}/documents/${invoice.id}`, { waitUntil: "domcontentloaded" });
       await expect(heading(page)).toHaveText(invoice.number);
+      await openDocumentMenu(page);
       await page.getByTestId("document-action-correct").click();
       const dialog = page.locator("#dlg-correct");
       await expect(dialog).toBeVisible();
