@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import * as Arr from "effect/Array";
 import { Platform } from "react-native";
 import { ensureDom } from "../../testing/client-root";
 
@@ -99,6 +100,59 @@ describe("defaultReceiptPicker.takePhoto without a system camera app", () => {
       expect(await defaultReceiptPicker.takePhoto()).toEqual({ _tag: "Cancelled" });
     } finally {
       launchSpy.mockRestore();
+    }
+  });
+});
+
+describe("defaultReceiptPicker.pickDocument", () => {
+  test("infers only supported receipt types before reading untyped documents", async () => {
+    Platform.OS = "web";
+    const picker = await import("expo-document-picker");
+    const receipts = await import("./receipt-file");
+    const { validateAttachmentFile } = await import("./model");
+    const names = [
+      "scan.PNG",
+      "scan.jpeg",
+      "scan.jpg",
+      "scan.heic",
+      "scan.pdf",
+      "scan.unknown",
+      "scan.heif",
+      "scan",
+    ];
+    const pick = spyOn(picker, "getDocumentAsync").mockResolvedValue({
+      canceled: false,
+      assets: Arr.map(names, (name) => ({
+        name,
+        uri: name,
+        mimeType: "",
+        size: 1,
+        lastModified: 0,
+      })),
+    });
+    const read = spyOn(receipts, "readReceipt").mockImplementation(async (file) => ({
+      file: { ...file, sha256: "hash" },
+      bytes: new Uint8Array([1]),
+    }));
+    try {
+      const result = await defaultReceiptPicker.pickDocument();
+      if (result._tag !== "Picked") throw new Error("Expected picked documents");
+      expect(
+        Arr.map(result.files, (file) => validateAttachmentFile(file) ?? file.contentType),
+      ).toEqual([
+        "image/png",
+        "image/jpeg",
+        "image/jpeg",
+        "image/heic",
+        "application/pdf",
+        "unsupported_type",
+        "unsupported_type",
+        "unsupported_type",
+      ]);
+      expect(read).toHaveBeenCalledTimes(5);
+    } finally {
+      read.mockRestore();
+      pick.mockRestore();
     }
   });
 });
