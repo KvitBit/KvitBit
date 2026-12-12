@@ -322,6 +322,26 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(text).not.toContain("private-password");
   });
 
+  test("record_expense rejects misspelled or misplaced country fields before creating an expense", async () => {
+    const { h, rw } = await setupSeededWorkspace();
+    const list = async () =>
+      (await h.callTool(rw.token, "list_expenses", { incomplete: true })).result
+        ?.structuredContent?.["items"];
+    const before = await list();
+    expect(before).toBeArray();
+    for (const supplier of [
+      { manual: { name: "Hosting", countryCode: "IE" } },
+      { manual: { name: "Hosting" }, country: "IE" },
+    ]) {
+      const bad = await h.callTool(rw.token, "record_expense", {
+        expense: { status: "incomplete", supplier },
+        idempotencyKey: "bad-country-create",
+      });
+      expect(bad.error?.code).toBe(-32602);
+    }
+    expect(await list()).toEqual(before);
+  });
+
   test("manual expense country survives MCP creation, editing and retrieval", async () => {
     const { h, rw } = await setupSeededWorkspace();
     const supplier = (country: string | null) => ({ manual: { name: "Hosting", country } });

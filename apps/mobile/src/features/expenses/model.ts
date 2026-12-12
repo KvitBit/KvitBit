@@ -452,6 +452,7 @@ export const extractCategories = (
 // --- Form state & payload construction ------------------------------------------------------------
 
 export interface VatRowDraft {
+  readonly selfAssessed?: ExpenseVatLineData["selfAssessed"];
   readonly id: string;
   readonly treatment: VatTreatment;
   readonly base: string;
@@ -526,6 +527,7 @@ export const expenseFormFromDetail = (detail: ExpenseDetailData): ExpenseFormSta
     vatRows: Arr.map(detail.vat ?? [], (line, i) => ({
       id: `vat-${i}`,
       treatment: line.treatment,
+      selfAssessed: line.selfAssessed,
       base: line.base,
       vat: line.vat,
     })),
@@ -584,7 +586,12 @@ interface ExpenseDraftPayload extends ExpenseInput {
   dueOn?: string | null;
   currency?: string | null;
   total?: string | null;
-  vat?: Array<{ treatment: VatTreatment; base: string; vat: string }> | null;
+  vat?: Array<{
+    treatment: VatTreatment;
+    base: string;
+    vat: string;
+    selfAssessed?: "standard" | "reduced";
+  }> | null;
   deductibility?: ExpenseDeductibility;
   category?: string | null;
   tags?: ReadonlyArray<string>;
@@ -656,7 +663,14 @@ function expenseVatLine(row: VatRowDraft, index: number, errors: ExpenseFieldErr
   const vat = Str.trim(row.vat) === "" ? "0" : normalizeDecimal(row.vat);
   if (base === null) errors[`vat.${index}.base`] = "invalid_number";
   if (vat === null) errors[`vat.${index}.vat`] = "invalid_number";
-  return base === null || vat === null ? null : { treatment: row.treatment, base, vat };
+  if (base === null || vat === null) return null;
+  const { treatment, selfAssessed } = row;
+  const amounts = { treatment, base, vat };
+  return selfAssessed !== null &&
+    selfAssessed !== undefined &&
+    (treatment === "reverse_charge" || treatment === "exempt_intra_eu_goods")
+    ? { ...amounts, selfAssessed }
+    : amounts;
 }
 
 function expenseVatLines(rows: ExpenseFormState["vatRows"], errors: ExpenseFieldErrors) {

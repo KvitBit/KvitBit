@@ -222,6 +222,23 @@ describe("expenses model", () => {
     expect(Rec.keys(incomplete.errors)).toHaveLength(0);
   });
 
+  test("a country-only edit keeps reduced self-assessment on services and EU goods", () => {
+    for (const treatment of ["reverse_charge", "exempt_intra_eu_goods"] as const) {
+      const vat = [{ treatment, base: "100", vat: "0", selfAssessed: "reduced" as const }];
+      const detail = decodeExpenseDetail({ ...sampleExpenseView, total: "100", vat });
+      if (detail === null) throw new Error("Missing expense");
+      const form = expenseFormFromDetail(detail);
+      const saved = buildExpensePayload({ ...form, supplierCountry: "IE" });
+      expect(saved.errors).toEqual({});
+      expect(saved.payload.vat).toEqual(vat);
+      const changed = buildExpensePayload({
+        ...form,
+        vatRows: Arr.map(form.vatRows, (row) => ({ ...row, treatment: "standard" as const })),
+      });
+      expect(changed.payload.vat).toEqual([{ treatment: "standard", base: "100", vat: "0" }]);
+    }
+  });
+
   test("manual supplier country survives edits, normalizes, clears and rejects unknown codes", () => {
     const detail = decodeExpenseDetail({
       ...sampleExpenseView,
