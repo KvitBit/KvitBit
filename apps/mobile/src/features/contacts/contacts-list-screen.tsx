@@ -255,7 +255,7 @@ interface ContactPageSession {
   active: boolean;
   loadedPages: number;
   page: PagedState<ContactRecord, ContactQuery>;
-  suspendPublishing: boolean;
+  refresh: ReturnType<typeof loadedPageCount.beginRefresh> | null;
   readonly publish: (page: PagedState<ContactRecord, ContactQuery>) => void;
 }
 
@@ -314,21 +314,24 @@ const refreshContactPages = Effect.fn("Contacts.refreshPages")(function* (
   session: ContactPageSession,
 ): Effect.fn.Return<void> {
   const previous = session.page;
-  const pageCount = session.loadedPages;
+  const depth = loadedPageCount.beginRefresh(session);
+  const pageCount = depth.requested;
   const first = Paged.refresh(session.page);
   session.publish(first.paged);
-  session.suspendPublishing = true;
+  session.refresh = depth;
   yield* requestContactPage(scope, session, first);
+  if (session.refresh !== depth) return;
   let refreshedPages = session.page.status === "ready" ? 1 : 0;
   for (let index = 1; index < pageCount; index += 1) {
     if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
     yield* requestContactPage(scope, session, Paged.loadMore(session.page), false);
+    if (session.refresh !== depth) return;
     if (session.page.status === "ready") refreshedPages += 1;
   }
   if (session.page.status === "failed" && pageCount > 1) {
     session.loadedPages = loadedPageCount.update(session.loadedPages, {
       _tag: "Replay",
-      pages: pageCount,
+      pages: depth.completed,
     });
     session.page = { ...session.page, items: previous.items, nextCursor: previous.nextCursor };
   } else if (session.page.status === "ready") {
@@ -337,7 +340,7 @@ const refreshContactPages = Effect.fn("Contacts.refreshPages")(function* (
       pages: refreshedPages,
     });
   }
-  session.suspendPublishing = false;
+  session.refresh = null;
   session.publish(session.page);
 });
 
@@ -349,10 +352,10 @@ const makeContactPageSession = (
     active: false,
     loadedPages: 1,
     page,
-    suspendPublishing: false,
+    refresh: null,
     publish: (next) => {
       session.page = next;
-      if (!session.suspendPublishing) setPaged(next);
+      if (session.refresh === null) setPaged(next);
     },
   };
   return session;
@@ -364,6 +367,8 @@ const loadContactQuery = (
   query: ContactQuery,
 ) => {
   session.active = true;
+  session.refresh = null;
+  session.loadedPages = 1;
   const step = loadContactsQuery({ current: session.page, query });
   session.publish(step.paged);
   if (step.fetch !== null) forkFeatureEffect(requestContactPage(scope, session, step));

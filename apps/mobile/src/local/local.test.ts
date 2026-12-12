@@ -148,7 +148,8 @@ describe("mobile local adapters", () => {
         );
         yield* storage.commitCache(plan);
         const stored = yield* storage.readRecord("contacts", "c1");
-        expect(Option.isSome(stored) && stored.value.stale).toBe(true);
+        expect(Option.isNone(stored)).toBe(true);
+        yield* storage.commitCache({ ...plan, readAtCursor: Option.none() });
 
         // Multi-commit: update rev 1 -> 2, reject lower rev 1, mark stale, and delete.
         yield* storage.commitCache({

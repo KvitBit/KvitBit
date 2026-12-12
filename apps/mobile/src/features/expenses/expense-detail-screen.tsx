@@ -227,7 +227,7 @@ interface ExpenseEditorOptions {
 }
 
 function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorOptions) {
-  const { writable, workspace, detailRemote } = context;
+  const { writable, workspace } = context;
   const { isNew, initialMode, loadedDetail } = options;
   const runMutation = useRequestMutation(workspace.id);
   const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : (initialMode ?? "view"));
@@ -239,10 +239,9 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   formRef.current = form;
   const detailRef = useRef<ExpenseDetailData | null>(null);
   const createdRef = useRef<ExpenseDetailData | null>(null);
-  const forceSyncRef = useRef(false);
   const [pendingBack, setPendingBack] = useState<boolean>(false);
 
-  useSyncExpenseForm(loadedDetail, mode, forceSyncRef, setForm, detailRef);
+  useSyncExpenseForm(loadedDetail, mode, setForm, detailRef);
 
   const autosave = useExpenseAutosave({
     context,
@@ -267,10 +266,9 @@ function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorO
   const callbacks = useExpenseEditorCallbacks({
     writable,
     loadedDetail,
-    detailRemote,
+    context,
     formRef,
     detailRef,
-    forceSyncRef,
     autosave,
     setForm,
     setFieldErrors,
@@ -310,27 +308,76 @@ function usePendingBackOnSettle(
   }, [pendingBack, setBannerError, setMode, setPendingBack, tag]);
 }
 
-function useExpenseEditorCallbacks(params: {
+interface ExpenseEditorCallbacks {
   readonly writable: boolean;
   readonly loadedDetail: ExpenseDetailData | null;
-  readonly detailRemote: RemoteHandle<ExpenseView>;
+  readonly context: ExpenseActionContext;
   readonly formRef: { current: ExpenseFormState };
   readonly detailRef: { current: ExpenseDetailData | null };
-  readonly forceSyncRef: { current: boolean };
   readonly autosave: ReturnType<typeof useExpenseAutosave>;
   readonly setForm: (form: ExpenseFormState) => void;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
   readonly setBannerError: (error: string | null) => void;
   readonly setMode: (mode: "view" | "edit") => void;
   readonly setPendingBack: (pending: boolean) => void;
-}) {
+}
+
+function useExpenseReload(params: ExpenseEditorCallbacks) {
+  const { context, formRef, detailRef, setForm, setBannerError, setFieldErrors, autosave } = params;
+  const reloadGeneration = useRef(0);
+  const key = `${context.workspace.id}/${context.expenseId}`;
+  const scope = useRef(key);
+  useEffect(() => {
+    scope.current = key;
+    return () => {
+      reloadGeneration.current += 1;
+    };
+  }, [key]);
+  return useCallback(() => {
+    const { api, workspace, expenseId, detailRemote, i18n } = context;
+    if (expenseId === null || key !== scope.current) return;
+    const generation = ++reloadGeneration.current;
+    const original = formRef.current;
+    runFeatureEffect(
+      Effect.gen(function* () {
+        const result = yield* fromMobilePromise(() =>
+          api.store((store) =>
+            store
+              .get({
+                collection: "expenses",
+                workspaceId: workspace.id,
+                id: expenseId,
+                policy: "serverOnly",
+              })
+              .pipe(Effect.map((got) => got.value)),
+          ),
+        );
+        if (generation !== reloadGeneration.current || original !== formRef.current) return;
+        if (result._tag === "Err") {
+          setBannerError(i18n.text(describeError(result.error).text));
+          return;
+        }
+        const detail = decodeExpenseDetail(result.value);
+        if (detail === null) return;
+        const next = expenseFormFromDetail(detail);
+        formRef.current = next;
+        detailRef.current = detail;
+        setForm(next);
+        detailRemote.set(result.value);
+        setFieldErrors({});
+        setBannerError(null);
+        autosave.markReloaded();
+      }),
+    );
+  }, [autosave, context, detailRef, formRef, key, setBannerError, setFieldErrors, setForm]);
+}
+
+function useExpenseEditorCallbacks(params: ExpenseEditorCallbacks) {
   const {
     writable,
     loadedDetail,
-    detailRemote,
     formRef,
     detailRef,
-    forceSyncRef,
     autosave,
     setForm,
     setFieldErrors,
@@ -376,13 +423,7 @@ function useExpenseEditorCallbacks(params: {
     writable,
   ]);
 
-  const reloadFromServer = useCallback(() => {
-    forceSyncRef.current = true;
-    setFieldErrors({});
-    setBannerError(null);
-    detailRemote.reload();
-    autosave.markReloaded();
-  }, [autosave, detailRemote, forceSyncRef, setBannerError, setFieldErrors]);
+  const reloadFromServer = useExpenseReload(params);
 
   const backFromEdit = useCallback(() => {
     const tag = autosave.state.status._tag;
@@ -472,22 +513,17 @@ function hasExpenseContent(form: ExpenseFormState): boolean {
 function useSyncExpenseForm(
   loadedDetail: ExpenseDetailData | null,
   mode: "view" | "edit",
-  forceSyncRef: { current: boolean },
   setForm: (form: ExpenseFormState) => void,
   detailRef: { current: ExpenseDetailData | null },
 ) {
   const formInitialized = useRef(false);
   useEffect(() => {
-    if (
-      loadedDetail !== null &&
-      (mode === "view" || !formInitialized.current || forceSyncRef.current)
-    ) {
+    if (loadedDetail !== null && (mode === "view" || !formInitialized.current)) {
       detailRef.current = loadedDetail;
       setForm(expenseFormFromDetail(loadedDetail));
       formInitialized.current = true;
-      forceSyncRef.current = false;
     }
-  }, [loadedDetail, mode, forceSyncRef, setForm, detailRef]);
+  }, [loadedDetail, mode, setForm, detailRef]);
 }
 
 function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {

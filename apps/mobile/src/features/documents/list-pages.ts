@@ -30,7 +30,7 @@ interface PageSession {
   active: boolean;
   page: DocumentPage;
   loadedPages: number;
-  suspendPublishing: boolean;
+  refresh: ReturnType<typeof loadedPageCount.beginRefresh> | null;
   readonly publish: (page: DocumentPage) => void;
 }
 
@@ -110,21 +110,24 @@ const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
   session: PageSession,
 ): Effect.fn.Return<void> {
   const priorPage = session.page;
-  const pageCount = session.loadedPages;
+  const depth = loadedPageCount.beginRefresh(session);
+  const pageCount = depth.requested;
   const first = Paged.refresh(session.page);
   session.publish(first.paged);
-  session.suspendPublishing = true;
+  session.refresh = depth;
   yield* requestPage(scope, session, first);
+  if (session.refresh !== depth) return;
   let refreshedPages = session.page.status === "ready" ? 1 : 0;
   for (let index = 1; index < pageCount; index += 1) {
     if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
     yield* requestPage(scope, session, Paged.loadMore(session.page), undefined, false);
+    if (session.refresh !== depth) return;
     if (session.page.status === "ready") refreshedPages += 1;
   }
   if (session.page.status === "failed" && pageCount > 1) {
     session.loadedPages = loadedPageCount.update(session.loadedPages, {
       _tag: "Replay",
-      pages: pageCount,
+      pages: depth.completed,
     });
     session.page = { ...session.page, items: priorPage.items, nextCursor: priorPage.nextCursor };
   } else if (session.page.status === "ready") {
@@ -133,7 +136,7 @@ const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
       pages: refreshedPages,
     });
   }
-  session.suspendPublishing = false;
+  session.refresh = null;
   session.publish(session.page);
 });
 
@@ -161,10 +164,10 @@ export function useDocumentPages({
       active: true,
       page: scope.initial.paged,
       loadedPages: 1,
-      suspendPublishing: false,
+      refresh: null,
       publish: (next) => {
         session.page = next;
-        if (!session.suspendPublishing) setResult({ scope, page: next });
+        if (session.refresh === null) setResult({ scope, page: next });
       },
     };
 

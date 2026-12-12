@@ -5,6 +5,11 @@ import { useCallback } from "react";
 import { useTransfer } from "../../platform/transfer";
 import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 
+export function CaptureApi({ clients }: { readonly clients: { current?: ApiRunner } }) {
+  clients.current = useApi();
+  return null;
+}
+
 export function ExpensesProbe(props: {
   readonly workspaceId: WorkspaceId;
   readonly onReady: (

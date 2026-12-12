@@ -181,12 +181,7 @@ function useExpensePages(
     [api, statusFilter, workspaceId],
   );
   const pages = useExpensePageState(scope);
-  const handleRefresh = useExpensePageRefresh(
-    scope,
-    pages.remoteState,
-    pages.sessionRef,
-    pages.publishers,
-  );
+  const handleRefresh = useExpensePageRefresh(scope, pages.sessionRef, pages.publishers);
   const loadMore = useExpensePageLoadMore(scope, pages.sessionRef, pages.publishers);
   const handleStatusChange = useCallback((next: ExpenseStatusFilter) => setStatusFilter(next), []);
 
@@ -236,18 +231,17 @@ function useExpensePageState(scope: ExpensePageScope) {
     setNextCursor(null);
     setLoadedPages(1);
     setLoadingMore(false);
-    runFeatureEffect(loadExpenseFirstPage(session, setRemoteState, setNextCursor));
+    runFeatureEffect(refreshExpensePages(session, publishers));
     return () => {
       session.active = false;
     };
-  }, [scope]);
+  }, [scope, publishers]);
 
   return { remoteState, extraPages, nextCursor, loadedPages, loadingMore, sessionRef, publishers };
 }
 
 function useExpensePageRefresh(
   scope: ExpensePageScope,
-  remoteState: Remote<ExpensePageValue>,
   sessionRef: { readonly current: ExpensePageSession | null },
   publishers: ExpensePagePublishers,
 ) {
@@ -260,7 +254,6 @@ function useExpensePageRefresh(
   }, [publishers, scope.key, sessionRef]);
 
   useStoreChanges({
-    enabled: remoteState._tag === "Ready" && sessionRef.current?.key === scope.key,
     filter: { workspaceId: scope.workspaceId, collections: ["expenses"] },
     onChange: refresh,
   });
@@ -326,25 +319,6 @@ const readExpensePage = (session: ExpensePageSession, cursor: string | null) =>
       })
       .pipe(Effect.map((listed) => listed.value)),
   );
-
-const loadExpenseFirstPage = Effect.fn("ExpenseList.firstPage")(function* (
-  session: ExpensePageSession,
-  setRemoteState: ExpensePagePublishers["setRemoteState"],
-  setNextCursor: ExpensePagePublishers["setNextCursor"],
-): Effect.fn.Return<void> {
-  const result = yield* fromMobilePromise(() => readExpensePage(session, null)).pipe(
-    Effect.orElseSucceed(() => err(UiError.unexpected())),
-  );
-  if (!session.active) return;
-  if (result._tag === "Err") {
-    setRemoteState((current) => RemoteOps.fromResult(current, result));
-    return;
-  }
-  session.loadedPages = 1;
-  session.nextCursor = result.value.nextCursor;
-  setRemoteState(RemoteOps.ready(result.value));
-  setNextCursor(result.value.nextCursor);
-});
 
 const currentExpenseRead = (session: ExpensePageSession, generation: number) =>
   session.active && session.generation === generation;

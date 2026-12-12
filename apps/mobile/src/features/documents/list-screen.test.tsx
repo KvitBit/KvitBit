@@ -576,6 +576,23 @@ describe("DocumentsListScreen", () => {
     },
   );
 
+  test("a refresh during load more preserves the requested second page", async () => {
+    const request = holdRequests();
+    await renderScreen();
+    await (await request(0)).respond(listItems.slice(0, 1), "old");
+    await waitFor(() => row(FIRST_ROW_ID) !== null, "first document");
+    await click(button("Load more"));
+    const pending = await request(1);
+    await click(button("Refresh screen"));
+    await (await request(2)).respond(listItems.slice(0, 1), "new");
+    const replacement = await request(3);
+    expect(replacement.url.searchParams.get("cursor")).toBe("new");
+    await replacement.respond(listItems.slice(1));
+    await pending.respond([]);
+    await waitFor(() => row(SECOND_ROW_ID) !== null, "replacement second page");
+    expect(requests).toHaveLength(4);
+  });
+
   test("refresh replays the displayed pages without appending unseen pages", async () => {
     const request = holdRequests();
     await renderScreen();
