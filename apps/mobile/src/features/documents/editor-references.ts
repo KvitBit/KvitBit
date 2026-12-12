@@ -150,19 +150,35 @@ function useEditorSource(
   };
 }
 
-const getDocument =
-  (workspaceId: WorkspaceId, id: string, api: ApiRunner | null) => (store: LocalStoreShape) => {
-    if (api !== null) {
-      const next = replacements.get(api);
-      if (next?.workspaceId === workspaceId && next.document.id === id) {
-        replacements.delete(api);
-        return Effect.succeed(next.document);
-      }
+function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null) {
+  const pending = api === null ? undefined : replacements.get(api);
+  // A cache event can arrive before workspace settings let the editor build its draft.
+  // Keep the highest revision seen by this editor across successful refreshes.
+  let latest: DocumentView | null = null;
+  return Effect.fn("readEditorDocument")(function* (store: LocalStoreShape) {
+    if (
+      api !== null &&
+      pending?.workspaceId === workspaceId &&
+      pending.document.id === id &&
+      replacements.get(api) === pending
+    ) {
+      replacements.delete(api);
+      latest = pending.document;
+      return latest;
     }
-    return store
-      .get({ collection: "documents", workspaceId, id })
-      .pipe(Effect.map((got) => got.value));
-  };
+    return yield* store.get({ collection: "documents", workspaceId, id }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          latest = null;
+        }),
+      ),
+      Effect.map(({ value }) => {
+        if (latest === null || latest.revision <= value.revision) latest = value;
+        return latest;
+      }),
+    );
+  });
+}
 
 const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
   store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));

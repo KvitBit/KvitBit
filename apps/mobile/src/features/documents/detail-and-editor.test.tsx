@@ -227,6 +227,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let dropNext: string | null = null;
   let dropIssueBeforeCommit = false;
   let holdFxResponse: Promise<void> | null = null;
+  let documentChanged = false;
   let holdWorkspaceResponse: Promise<void> | null = null;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
@@ -251,8 +252,19 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           ifMatch: req.headers.get("If-Match"),
         });
 
-        if (conflictRead !== null && Str.endsWith("/changes")(url.pathname))
+        if (conflictRead !== null && Str.endsWith("/changes")(url.pathname)) {
+          if (documentChanged) {
+            return Response.json({
+              changes: [
+                { collection: "documents", id: FINAL_ID, op: "upsert", seq: 1, revision: 4 },
+              ],
+              nextCursor: "1",
+              hasMore: false,
+              tag: "feed-v2",
+            });
+          }
           return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
             user: {
@@ -543,6 +555,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     calls = [];
     committed = new Map();
     dropNext = null;
+    documentChanged = false;
     conflictRead = null;
     dropIssueBeforeCommit = false;
     holdFxResponse = null;
@@ -1143,7 +1156,32 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         "validated edit route",
       );
       mockParams = { id: FINAL_ID };
+      const settings = Promise.withResolvers<void>();
+      const refetch = Promise.withResolvers<void>();
+      holdWorkspaceResponse = settings.promise;
       await show(<DocumentEditRoute />);
+      await waitFor(() => holdWorkspaceResponse === null, "pending workspace settings");
+      documentChanged = true;
+      let refetching = false;
+      conflictRead = async () => {
+        refetching = true;
+        await refetch.promise;
+        return Response.json(wireDoc);
+      };
+      const sync = api.session((session) => session.sync(WS_ID));
+      try {
+        await waitFor(() => refetching, "document invalidation");
+        await act(async () => {
+          await Bun.sleep(100);
+        });
+        settings.resolve();
+        await waitFor(() => field() !== null, "draft before sync completes");
+        expect(field()?.value).toBe("server edit");
+      } finally {
+        settings.resolve();
+        refetch.resolve();
+        await sync;
+      }
     } finally {
       storage.mockRestore();
     }
