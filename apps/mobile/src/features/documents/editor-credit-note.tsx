@@ -18,7 +18,7 @@ import { useCallback, useMemo, useState } from "react";
 import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useStoreRemote } from "../../runtime/api-runtime";
+import { useScopedStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Banner,
@@ -43,8 +43,8 @@ function useCreditSourceQueries(
   workspaceId: WorkspaceSummary["id"],
   selectedDocId: DocumentId | null,
 ) {
-  const issuedRemote = useStoreRemote(
-    useCallback(
+  const issuedRemote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({
@@ -55,9 +55,11 @@ function useCreditSourceQueries(
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
-  );
-  const selectedDocRemote = useStoreRemote(
-    useMemo(
+    workspaceId,
+    collections: ["documents"],
+  });
+  const selectedDocRemote = useScopedStoreRemote({
+    call: useMemo(
       () =>
         selectedDocId === null
           ? null
@@ -67,7 +69,9 @@ function useCreditSourceQueries(
                 .pipe(Effect.map((got) => got.value)),
       [workspaceId, selectedDocId],
     ),
-  );
+    workspaceId,
+    collections: ["documents"],
+  });
   return { issuedRemote, selectedDocRemote };
 }
 

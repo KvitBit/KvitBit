@@ -25,7 +25,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { type LocalFile, useTransfer } from "../../platform/transfer";
 import type { RemoteHandle } from "../../runtime/api-runtime";
-import { type ApiRunner, useApi, useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { Banner, DetailCardSkeleton, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
@@ -186,8 +186,8 @@ function ExpenseDetailActions({
 }
 
 function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: ExpenseId | null) {
-  const detailRemote = useStoreRemote(
-    useMemo(
+  const detailRemote = useScopedStoreRemote({
+    call: useMemo(
       () =>
         expenseId === null
           ? null
@@ -197,7 +197,9 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
                 .pipe(Effect.map((got) => got.value)),
       [workspaceId, expenseId],
     ),
-  );
+    workspaceId,
+    collections: ["expenses"],
+  });
 
   const paymentsRemote = useRemote(
     useMemo(

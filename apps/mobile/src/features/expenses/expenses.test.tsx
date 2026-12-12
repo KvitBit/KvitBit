@@ -425,7 +425,8 @@ describe("expenses screens and API/transfer integration", () => {
     );
   };
 
-  const waitForScreen = (check: () => boolean) => waitForRender({ check, attempts: 100 });
+  const waitForScreen = (check: () => boolean, label = "condition") =>
+    waitForRender({ check, attempts: 100, label });
 
   const element = (id: string) =>
     root.container().querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -715,6 +716,9 @@ describe("expenses screens and API/transfer integration", () => {
           rev += 1;
           return Response.json({ ...sampleExpenseView, id: EXP_2, revision: rev });
         }
+        if (req.method === "GET" && Str.endsWith("/changes")(path)) {
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
         return Response.json({ _tag: "NotFound" }, { status: 404 });
       },
     });
@@ -739,13 +743,13 @@ describe("expenses screens and API/transfer integration", () => {
 
       const totalInput = () =>
         root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
-      await waitForScreen(() => totalInput() !== null);
+      await waitForScreen(() => totalInput() !== null, "expense total input");
 
       await act(() => {
         reactEventHandler(totalInput(), "onChange")({ target: { value: "100" } });
       });
       await Effect.runPromise(Effect.sleep(800));
-      await waitForScreen(() => releasePost !== null);
+      await waitForScreen(() => releasePost !== null, "expense POST start");
 
       // Trailing edit while POST is still in-flight.
       await act(() => {
@@ -754,14 +758,30 @@ describe("expenses screens and API/transfer integration", () => {
       await act(() => {
         releasePost?.();
       });
-      await waitForScreen(() => calls.length === 2);
+      const writes = () =>
+        Arr.filter(calls, (call) => call.method === "POST" || call.method === "PATCH");
+      await waitForScreen(() => writes().length === 2, "expense POST and trailing PATCH");
 
-      expect(calls[0]?.method).toBe("POST");
-      expect(calls[1]).toEqual({
+      expect(writes()[0]?.method).toBe("POST");
+      expect(writes()[1]).toEqual({
         method: "PATCH",
         path: `/api/v1/workspaces/${WS_ID}/expenses/${EXP_2}`,
         ifMatch: '"1"',
       });
+      const prefix = `/api/v1/workspaces/${WS_ID}/`;
+      await waitForScreen(
+        () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
+        "post-write delta read",
+      );
+      // The bootstrap may progress to any collection before the second write completes.
+      const reads = Arr.map(
+        ["changes", "contacts", "documents", "expenses", "price-list-items"],
+        (name) => prefix + name,
+      );
+      expect(Arr.every(calls, (call) => call.method !== "GET" || reads.includes(call.path))).toBe(
+        true,
+      );
+      expect(writes()).toHaveLength(2);
     } finally {
       localServer.stop(true);
     }

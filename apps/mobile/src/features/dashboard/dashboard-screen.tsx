@@ -10,7 +10,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Card,
   type Choice,
@@ -220,18 +220,24 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     ),
   );
 
-  const recentDocs = useStoreRemote(
-    useCallback(
+  const recentDocs = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) => loadRecentDocuments({ store, workspaceId: workspace.id }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["documents"],
+  });
 
   const loadActivity = useCallback(
     (store: LocalStoreShape) => loadWorkspaceActivity({ store, workspaceId: workspace.id }),
     [workspace.id],
   );
-  const activity = usePagedFeed(loadActivity);
+  const activity = usePagedFeed({
+    load: loadActivity,
+    workspaceId: workspace.id,
+    collections: ["documents"],
+  });
 
   const hasExpenses = useExpensePresence(workspace);
 
@@ -300,8 +306,8 @@ function dashboardScreenTitle(
 
 function useExpensePresence(workspace: WorkspaceSummary) {
   const canWrite = canWriteWorkspace(workspace);
-  return useStoreRemote(
-    useMemo(
+  return useScopedStoreRemote({
+    call: useMemo(
       () =>
         canWrite
           ? (store: LocalStoreShape) =>
@@ -316,5 +322,7 @@ function useExpensePresence(workspace: WorkspaceSummary) {
           : null,
       [workspace.id, canWrite],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["expenses"],
+  });
 }

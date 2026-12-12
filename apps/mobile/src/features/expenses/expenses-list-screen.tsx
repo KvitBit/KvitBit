@@ -10,7 +10,7 @@ import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi, useStoreRemote } from "../../runtime/api-runtime";
+import { useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Badge,
@@ -162,8 +162,8 @@ function useExpensePages(
   const [statusFilter, setStatusFilter] = useState<ExpenseStatusFilter>(
     initialIncomplete === true ? "incomplete" : "all",
   );
-  const remote = useStoreRemote(
-    useCallback(
+  const remote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({
@@ -174,7 +174,9 @@ function useExpensePages(
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId, statusFilter],
     ),
-  );
+    workspaceId,
+    collections: ["expenses"],
+  });
 
   const { resetPagination, ...pagination } = useExpensePagination(workspaceId, statusFilter);
   const handleRefresh = useCallback(() => {

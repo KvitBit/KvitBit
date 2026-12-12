@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -42,24 +42,28 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
       [workspaceId],
     ),
   );
-  const contactsRemote = useStoreRemote(
-    useCallback(
+  const contactsRemote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 100 } })
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
-  );
-  const priceListRemote = useStoreRemote(
-    useCallback(
+    workspaceId,
+    collections: ["contacts"],
+  });
+  const priceListRemote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({ collection: "priceListItems", workspaceId, query: {} })
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
-  );
+    workspaceId,
+    collections: ["priceListItems"],
+  });
   const bankAccountsRemote = useRemote(
     useCallback(
       (api: OnlineClient) => api.workspace.listBankAccounts({ params: { workspaceId } }),
@@ -85,12 +89,14 @@ const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreS
 function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
-  const sourceDocRemote = useStoreRemote(
-    useMemo(
+  const sourceDocRemote = useScopedStoreRemote({
+    call: useMemo(
       () => (sourceDocId === null ? null : getDocument(workspaceId, sourceDocId)),
       [workspaceId, sourceDocId],
     ),
-  );
+    workspaceId,
+    collections: ["documents"],
+  });
 
   const originalDoc: DocumentView | null =
     props.mode === "edit" && sourceDocRemote.state._tag === "Ready"
@@ -106,12 +112,14 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
     originalDoc.status === "draft"
       ? parseContactSnapshot(originalDoc.contact).contactId
       : null;
-  const templateContactRemote = useStoreRemote(
-    useMemo(
+  const templateContactRemote = useScopedStoreRemote({
+    call: useMemo(
       () => (templateContactId === null ? null : getContact(workspaceId, templateContactId)),
       [workspaceId, templateContactId],
     ),
-  );
+    workspaceId,
+    collections: ["contacts"],
+  });
   const templateContactArchived =
     templateContactId !== null &&
     templateContactRemote.state._tag === "Ready" &&

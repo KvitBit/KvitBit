@@ -23,7 +23,7 @@ export function TemplatesProbe(props: {
 }
 
 export function FeedProbe({ load }: { readonly load: () => Effect.Effect<string, UiError> }) {
-  const { state, reload } = usePagedFeed(load);
+  const { state, reload } = usePagedFeed({ load });
   return (
     <button type="button" onClick={reload}>
       {Option.getOrElse(Remote.value(state), () => "")}

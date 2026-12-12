@@ -4,7 +4,7 @@ import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo } from "react";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { parseDocumentSummaries, pragueToday } from "../dashboard/model";
 import { usePagedFeed } from "../dashboard/paged-feed";
 import { decodeReportView } from "../reports/model";
@@ -29,8 +29,8 @@ export function useContactDetailData({
 }
 
 function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | null) {
-  return useStoreRemote(
-    useMemo(
+  return useScopedStoreRemote({
+    call: useMemo(
       () =>
         contactId === null
           ? null
@@ -41,12 +41,14 @@ function useContactRecord(workspace: WorkspaceSummary, contactId: ContactId | nu
               ),
       [workspace.id, contactId],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["contacts"],
+  });
 }
 
 function useContactDocuments(workspace: WorkspaceSummary, contactId: ContactId | null) {
-  return useStoreRemote(
-    useMemo(
+  return useScopedStoreRemote({
+    call: useMemo(
       () =>
         contactId === null
           ? null
@@ -61,7 +63,9 @@ function useContactDocuments(workspace: WorkspaceSummary, contactId: ContactId |
               ),
       [workspace.id, contactId],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: ["documents"],
+  });
 }
 
 function useContactReceivables(workspace: WorkspaceSummary, contactId: ContactId | null) {
@@ -105,5 +109,9 @@ function useContactExpenses(
           }),
     [workspace.id, loadedContactId],
   );
-  return usePagedFeed(loadedContactId === null ? null : loadExpenses);
+  return usePagedFeed({
+    load: loadedContactId === null ? null : loadExpenses,
+    workspaceId: workspace.id,
+    collections: ["expenses"],
+  });
 }

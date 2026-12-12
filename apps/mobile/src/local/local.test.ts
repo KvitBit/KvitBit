@@ -101,6 +101,7 @@ describe("mobile local adapters", () => {
             deleteRecords: [],
             staleRecords: [],
             putLists: [],
+            staleLists: [],
             dropListsWith: [],
             checkpoint: Option.none(),
             readAtCursor: Option.none(),

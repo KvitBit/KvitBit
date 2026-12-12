@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type ApiRunner, useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
@@ -28,6 +28,8 @@ interface DocumentPageScope {
 interface PageSession {
   active: boolean;
   page: DocumentPage;
+  loadedPages: number;
+  suspendPublishing: boolean;
   readonly publish: (page: DocumentPage) => void;
 }
 
@@ -89,10 +91,34 @@ const requestPage = Effect.fn("request")(function* (
 
   const received = Paged.receive(session.page, fetch.seq, decodePageResponse(response));
   if (received.fetch !== null) {
+    if (received.paged.status === "loading") session.loadedPages = 1;
     yield* requestPage(scope, session, received);
   } else {
+    if (step.paged.status === "loading_more" && response._tag === "Ok") session.loadedPages += 1;
     publishPageResult(received.paged, session.publish, reportError);
   }
+});
+
+const refreshLoadedPages = Effect.fn("refreshLoadedPages")(function* (
+  scope: DocumentPageScope,
+  session: PageSession,
+): Effect.fn.Return<void> {
+  const priorPage = session.page;
+  const pageCount = session.loadedPages;
+  const first = Paged.refresh(session.page);
+  session.publish(first.paged);
+  session.suspendPublishing = true;
+  yield* requestPage(scope, session, first);
+  for (let index = 1; index < pageCount; index += 1) {
+    if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
+    yield* requestPage(scope, session, Paged.loadMore(session.page));
+  }
+  if (session.page.status === "failed" && pageCount > 1) {
+    session.loadedPages = pageCount;
+    session.page = { ...session.page, items: priorPage.items, nextCursor: priorPage.nextCursor };
+  }
+  session.suspendPublishing = false;
+  session.publish(session.page);
 });
 
 export function useDocumentPages({
@@ -118,15 +144,17 @@ export function useDocumentPages({
     const session: PageSession = {
       active: true,
       page: scope.initial.paged,
+      loadedPages: 1,
+      suspendPublishing: false,
       publish: (next) => {
         session.page = next;
-        setResult({ scope, page: next });
+        if (!session.suspendPublishing) setResult({ scope, page: next });
       },
     };
 
     actions.current = {
       reload: () => {
-        runFeatureEffect(requestPage(scope, session, Paged.refresh(session.page)));
+        runFeatureEffect(refreshLoadedPages(scope, session));
       },
       loadMore: (reportError) => {
         runFeatureEffect(requestPage(scope, session, Paged.loadMore(session.page), reportError));
@@ -138,6 +166,11 @@ export function useDocumentPages({
       actions.current = idlePageActions;
     };
   }, [scope]);
+
+  useStoreChanges({
+    filter: { workspaceId, collections: ["documents"] },
+    onChange: () => actions.current.reload(),
+  });
 
   // A query change immediately hides the previous rows, even before the new request starts.
   const page = result.scope === scope ? result.page : scope.initial.paged;
