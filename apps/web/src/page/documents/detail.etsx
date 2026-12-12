@@ -1044,6 +1044,7 @@ export const Model = Schema.Struct({
   dialogError: Schema.NullOr(Schema.String),
   pendingRequestKey: Schema.NullOr(Schema.String),
   pendingAction: Schema.NullOr(PendingWriteKind),
+  pendingIssueRevision: Schema.NullOr(Schema.Int),
   // Send dialog
   sendTo: Schema.String,
   sendLanguage: Locale,
@@ -1238,6 +1239,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     dialogError: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     sendTo: "",
     sendLanguage: ctx.locale,
     sendPurpose: "document",
@@ -1316,7 +1318,7 @@ const executeIdempotentWrite = (
     case "final":
       return writeFinal(base, ws, route, headers, locale);
     case "issue": {
-      return writeIssue(bundle, model, base, ws, route, headers, locale);
+      return writeIssue(model, base, ws, route, headers, locale);
     }
   }
 };
@@ -1620,7 +1622,6 @@ const writeFinal = (
 });
 
 const writeIssue = (
-  bundle: typeof DetailBundle.Type | undefined,
   model: Model,
   base: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -1628,7 +1629,8 @@ const writeIssue = (
   headers: ReturnType<typeof idempotencyHeaders>,
   locale: PageContext["locale"],
 ) => {
-  if (bundle === undefined) return { model: { ...model, busy: false } };
+  const revision = model.pendingIssueRevision;
+  if (revision === null) return { model: { ...model, busy: false } };
   return {
     model: base,
     commands: [
@@ -1638,7 +1640,7 @@ const writeIssue = (
         (c) =>
           c.documents.issueDraft({
             params: { workspaceId: ws.id, documentId: route.id },
-            headers: { ...headers, ...ifMatch(bundle.doc.revision) },
+            headers: { ...headers, ...ifMatch(revision) },
             payload: {},
           }),
         (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastIssued"), reload: true }),
@@ -1668,7 +1670,14 @@ const startIdempotentWrite = (
     );
   }
   return {
-    model: { ...model, busy: true, dialogError: null, pendingAction: action },
+    model: {
+      ...model,
+      busy: true,
+      dialogError: null,
+      pendingAction: action,
+      // Key generation and retries can outlive the revision the user confirmed.
+      pendingIssueRevision: action === "issue" ? (bundle?.doc.revision ?? null) : null,
+    },
     commands: [
       mintRequestKeyCommand(`MintKey_${action}`, (key) => Message.GotRequestKey({ action, key })),
     ],
@@ -1685,9 +1694,9 @@ const availableActions = (
     !model.busy &&
     actions?.[action] === true &&
     (model.pendingAction === null || model.pendingAction === action);
-  // Only share operations address the document by ID without submitting a cached revision.
+  // Sharing uses the ID alone. Issuing pins the displayed revision for server-side If-Match.
   const canStart = (action: Action) =>
-    canOpen(action) && (action === "share" || model.detail._tag === "Loaded");
+    canOpen(action) && (action === "share" || action === "issue" || model.detail._tag === "Loaded");
   return { canOpen, canStart };
 };
 
@@ -1867,6 +1876,7 @@ const onActionFailed = (
           dialogError: textOf(translator(ctx.locale), failure.text),
           pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
           pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
+          pendingIssueRevision: preserveRequestKey(failure) ? model.pendingIssueRevision : null,
         },
         outMessage:
           model.activeDialog === null
@@ -1978,7 +1988,7 @@ const onGotRequestKey = (
   if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
     return { model };
   if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
-    return { model: { ...model, busy: false, pendingAction: null } };
+    return { model: { ...model, busy: false, pendingAction: null, pendingIssueRevision: null } };
   }
   return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
 };
@@ -2184,6 +2194,7 @@ const onActionSucceeded = (
     removingPaymentId: null,
     pendingRequestKey: null,
     pendingAction: null,
+    pendingIssueRevision: null,
     dialogPreview: Remote.idle,
     dialogPreviewSeq: model.dialogPreviewSeq + 1,
   };
@@ -2714,7 +2725,6 @@ const renderDialogIssue = (
         testId="document-issue-submit"
         onClick={send(Message.SubmittedIssueDraft())}
         variant="primary"
-        disabled={model.detail._tag !== "Loaded"}
         busy={model.busy}
       />,
     ]}

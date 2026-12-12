@@ -28,6 +28,11 @@ import {
 
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 
+const issueDisabled = /<button(?=[^>]*data-testid="document-issue-submit")[^>]* disabled(?:=| |>)/;
+
+const paymentDisabled =
+  /<button(?=[^>]*data-testid="document-payment-submit")[^>]* disabled(?:=| |>)/;
+
 describe("DocumentDetail page (Screen 11)", () => {
   const route: Detail.Route = { _tag: "Document", ws: WS, id: DOC_ID, tab: "preview" };
 
@@ -420,33 +425,51 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(issuing.html).toContain('data-testid="document-issue-submit"');
   });
 
-  test.each(["issue", "payment"] as const)(
-    "opens %s during refresh but waits for detail before writing",
-    async (dialog) => {
-      const doc =
-        dialog === "issue" ? { ...sampleProforma, status: "draft" as const } : sampleProforma;
-      const { model, update, ctx } = loadedDetail(doc);
-      const refreshing = update(model, Detail.Message.CacheChanged()).model;
-      const opened = update(refreshing, Detail.Message.OpenedDialog({ dialog })).model;
-      expect(opened.activeDialog).toBe(dialog);
-      const disabledSubmit = new RegExp(
-        '<button(?=[^>]*data-testid="document-' + dialog + '-submit")[^>]* disabled(?:=| |>)',
-      );
-      expect((await renderDetail(opened, ctx)).html).toMatch(disabledSubmit);
-      const submit =
-        dialog === "issue"
-          ? Detail.Message.SubmittedIssueDraft()
-          : Detail.Message.SubmittedPayment();
-      expect(update(opened, submit).commands).toBeUndefined();
-      const ready = update(
-        opened,
-        Detail.Message.LoadedDetail({ seq: 2, data: { doc, pending: [] } }),
-      ).model;
-      expect(ready.activeDialog).toBe(dialog);
-      expect((await renderDetail(ready, ctx)).html).not.toMatch(disabledSubmit);
-      expect(update(ready, submit).commands).toHaveLength(1);
-    },
-  );
+  test("issue stays clickable during refresh and sends the confirmed revision even after a newer reply", async () => {
+    const doc = { ...sampleProforma, status: "draft" as const };
+    const { model, update, ctx } = loadedDetail(doc);
+    const opened = update(model, Detail.Message.OpenedDialog({ dialog: "issue" })).model;
+    const refreshing = update(opened, Detail.Message.CacheChanged()).model;
+    const html = (await renderDetail(refreshing, ctx)).html;
+    expect(html).toContain('data-testid="document-issue-submit"');
+    expect(html).not.toMatch(issueDisabled);
+    const mint = update(refreshing, Detail.Message.SubmittedIssueDraft());
+    const newer = update(
+      mint.model,
+      Detail.Message.LoadedDetail({
+        seq: 2,
+        data: { doc: { ...doc, revision: doc.revision + 1 }, pending: [] },
+      }),
+    ).model;
+    const issue = update(newer, await runCommand({ commands: mint.commands }));
+    const revisions: Array<string | null> = [];
+    const reply = await runCommand({
+      commands: issue.commands,
+      fetch: (request) => {
+        revisions.push(request.headers.get("if-match"));
+        return new Response(null, { status: 412 });
+      },
+    });
+    expect(revisions).toEqual([`"${doc.revision}"`]);
+    expect(reply._tag).toBe("ActionFailed");
+  });
+
+  test("opens payment during refresh but waits for detail before writing", async () => {
+    const { model, update, ctx } = loadedDetail(sampleProforma);
+    const refreshing = update(model, Detail.Message.CacheChanged()).model;
+    const opened = update(refreshing, Detail.Message.OpenedDialog({ dialog: "payment" })).model;
+    expect(opened.activeDialog).toBe("payment");
+    expect((await renderDetail(opened, ctx)).html).toMatch(paymentDisabled);
+    const submit = Detail.Message.SubmittedPayment();
+    expect(update(opened, submit).commands).toBeUndefined();
+    const ready = update(
+      opened,
+      Detail.Message.LoadedDetail({ seq: 2, data: { doc: sampleProforma, pending: [] } }),
+    ).model;
+    expect(ready.activeDialog).toBe("payment");
+    expect((await renderDetail(ready, ctx)).html).not.toMatch(paymentDisabled);
+    expect(update(ready, submit).commands).toHaveLength(1);
+  });
 
   test("a cache refresh does not swallow a share click and the write revalidates the document", async () => {
     const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
