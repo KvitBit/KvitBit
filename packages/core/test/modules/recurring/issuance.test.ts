@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { TemplateInput, TemplateSchedule } from "@kvitbit/domain/contract";
 import {
   Conflict,
+  DeliveryId,
   Documents,
   Forbidden,
   Invalid,
@@ -348,6 +349,32 @@ describe("RecurringIssuance: exactly once", () => {
     expect(r.sent).toHaveLength(1);
     expect(r.attempts).toEqual({ issue: 1, send: 1 });
     expect(r.runs.items[0]?.delivery).toEqual({ id: r.deliveryId, status: "sent" });
+  });
+
+  test("run history follows the delivery status for its own workspace and delivery", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const { templateId, scheduleId } = yield* setup({ ...MONTHLY, autoSend: true });
+        yield* runOccurrence(scheduleId, d("2026-11-23"));
+        const [delivery] = yield* deliveries;
+        if (delivery === undefined) return yield* Effect.die("Expected a queued delivery");
+        const fake = yield* FakeDeliveryStatuses;
+        yield* fake.set(WORKSPACE_A, delivery.id, "queued");
+        yield* fake.set(WORKSPACE_B, delivery.id, "sent");
+        yield* fake.set(
+          WORKSPACE_A,
+          DeliveryId.make("01900000-0000-7000-8000-0000000000ff"),
+          "skipped",
+        );
+        const queued = yield* runsOf(templateId);
+        yield* fake.set(WORKSPACE_A, delivery.id, "failed");
+        const failed = yield* runsOf(templateId);
+        return { id: delivery.id, queued, failed };
+      }),
+    );
+    const { id, queued, failed } = ok(exit);
+    expect(queued.items[0]?.delivery).toEqual({ id, status: "queued" });
+    expect(failed.items[0]?.delivery).toEqual({ id, status: "failed" });
   });
 
   test("a crash inside the send step rolls the delivery back; the rerun queues one", async () => {

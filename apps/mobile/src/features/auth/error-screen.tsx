@@ -1,27 +1,41 @@
 import { router } from "expo-router";
 import { useI18n } from "../../i18n/i18n-provider";
+import { useSession } from "../../session/session-provider";
 import { EmptyState, Screen, Text } from "../../ui";
 import type { ErrorKind } from "./auth-links";
 
 export function ErrorScreen(props: { readonly kind: ErrorKind; readonly requestId?: string }) {
-  const { t } = useI18n();
-  const titleKey = `public.error.${props.kind}.title` as const;
-  const bodyKey = `public.error.${props.kind}.body` as const;
-
-  const action =
-    props.kind === "offline" || props.kind === "server"
-      ? {
-          label: t("common.action.retry"),
-          onPress: () => router.replace("/"),
-        }
-      : {
-          label: t("common.action.goHome"),
-          onPress: () => router.replace("/"),
-        };
+  const { t, local } = useI18n();
+  const { state } = useSession();
+  const title =
+    props.kind === "invalid_link"
+      ? local({
+          cs: "Neplatný odkaz",
+          en: "Invalid link",
+          pl: "Nieprawidłowy link",
+          sk: "Neplatný odkaz",
+          uk: "Недійсне посилання",
+          vi: "Liên kết không hợp lệ",
+        })
+      : t(`public.error.${props.kind}.title`);
+  const body =
+    props.kind === "invalid_link"
+      ? t("auth.link.expired.body")
+      : t(`public.error.${props.kind}.body`);
+  const retry = props.kind === "offline" || props.kind === "server";
+  const signIn = !retry && state.status !== "signed-in";
+  const action = {
+    label: retry
+      ? t("common.action.retry")
+      : signIn
+        ? t("common.action.signIn")
+        : t("common.action.goHome"),
+    onPress: () => router.replace(signIn ? "/sign-in" : "/"),
+  };
 
   return (
-    <Screen title={t(titleKey)} maxWidth="narrow">
-      <EmptyState title={t(titleKey)} body={t(bodyKey)} action={action} />
+    <Screen title={title} maxWidth="narrow">
+      <EmptyState title={title} body={body} action={action} />
       {props.kind === "server" && props.requestId !== undefined && props.requestId.length > 0 && (
         <Text variant="meta" color="onSurfaceVariant" align="center">
           {t("public.error.server.requestId", { requestId: props.requestId })}

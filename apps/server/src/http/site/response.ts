@@ -25,6 +25,7 @@ export const restrictedPaths = [
   "/login",
   "/sign-in",
   "/register",
+  "/signup",
   "/sign-up",
   "/reset-password",
   "/forgot-password",

@@ -1,8 +1,8 @@
-import { brandColors } from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Appearance } from "react-native";
+import type { ReloadScreenOptions } from "expo-updates";
 import { fromMobilePromise } from "../runtime/request-intent";
+import { currentSplashReloadScreen } from "./splash-surface";
 
 /** The update information the foreground check uses. */
 export interface OtaUpdateSource {
@@ -28,19 +28,10 @@ export type ReadyUpdate =
   | { readonly kind: "update"; readonly updateId: string }
   | { readonly kind: "embedded" };
 
-/** Options passed to `expo-updates` to suppress its default white/blue-spinner reload screen. */
-export interface OtaReloadScreenOptions {
-  readonly backgroundColor?: string;
-  readonly fade?: boolean;
-  readonly spinner?: {
-    readonly enabled?: boolean;
-  };
-}
-
 /** The reload handle `expo-updates` exposes once an update is fetched. */
 export interface OtaUpdateReloadSource {
   readonly reloadAsync: (options?: {
-    readonly reloadScreenOptions?: OtaReloadScreenOptions;
+    readonly reloadScreenOptions?: ReloadScreenOptions;
   }) => Promise<void>;
 }
 
@@ -54,18 +45,11 @@ export const readyUpdateFromFetch = (fetched: OtaFetchResult): ReadyUpdate | und
   return fetched.isNew ? ({ kind: "update", updateId: fetched.manifest.id } as const) : undefined;
 };
 
-/** Brand-matched reload screen options with Expo's default spinner disabled. */
-export const otaReloadScreenOptions = (
-  scheme: "light" | "dark" = Appearance.getColorScheme() === "dark" ? "dark" : "light",
-): OtaReloadScreenOptions => ({
-  backgroundColor: scheme === "dark" ? brandColors.iconTile : brandColors.splashBackground,
-  spinner: { enabled: false },
-  fade: false,
-});
-
 /** Reloads the app into the fetched update without flashing Expo's default spinner screen. */
 export const reloadIntoUpdate = (updates: OtaUpdateReloadSource) =>
-  fromMobilePromise(() => updates.reloadAsync({ reloadScreenOptions: otaReloadScreenOptions() }));
+  fromMobilePromise(() =>
+    updates.reloadAsync({ reloadScreenOptions: currentSplashReloadScreen() }),
+  );
 
 /**
  * Asks the update server for a JS update and downloads it. Resolves what a

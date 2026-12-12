@@ -373,7 +373,13 @@ export function SendEmailModal(props: {
       onClose={props.onClose}
       actions={
         <>
-          <Button kind="text" label={t("common.action.cancel")} onPress={props.onClose} />
+          <Button
+            kind="text"
+            label={t("common.action.close")}
+            accessibilityLabel={t("common.action.close")}
+            testID="send-email-dismiss"
+            onPress={props.onClose}
+          />
           <Button
             kind="filled"
             label={t("documents.send.submit")}

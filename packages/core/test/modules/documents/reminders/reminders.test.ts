@@ -2,7 +2,14 @@ import { TestCaller } from "../../../helpers/callerContext";
 /** Rule D16 automatic reminders: selection-time resolution, enqueue, claim re-check. */
 
 import { describe, expect, test } from "bun:test";
-import { type DeliveryId, DocumentId, Documents, IsoDate } from "@kvitbit/domain/contract";
+import {
+  type DeliveryId,
+  DocumentId,
+  Documents,
+  IsoDate,
+  NotFound,
+  Unavailable,
+} from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -14,6 +21,7 @@ import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
   DeliveriesRepo,
+  DocumentContacts,
   DocumentFixtures,
   DocumentsRepo,
   dueStep,
@@ -31,6 +39,7 @@ import {
 import { ShareLinksRepo } from "../../../../src/modules/sharelinks";
 import { revoke as revokeShare } from "../../../../src/modules/sharelinks/members";
 import { resolveReminders } from "../../../../src/shared/overrides";
+import { StoreUnavailable } from "../../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A } from "../../../helpers";
 import {
@@ -41,7 +50,7 @@ import {
   setContactDefaults,
   setWorkspaceReminders,
 } from "../deliveries/helpers";
-import { as, CZ_NO_DIC, contact, invoiceInput, issuer, present } from "../fixtures";
+import { as, CZ_BUYER, CZ_NO_DIC, contact, invoiceInput, issuer, present } from "../fixtures";
 
 const reminderWithLink = /^Odkaz: https:\/\//;
 const reminderWithoutLink = /^Odkaz:$/;
@@ -93,6 +102,39 @@ const moveDue = (id: DocumentId, on: string) =>
 // 2026-11-23 with 14 days are due 2026-12-07 (steps 2026-12-10 and 2026-12-17).
 
 describe("selection (D16, no stored schedule)", () => {
+  test("contact lookup failures cannot turn a due reminder into an empty sweep", async () => {
+    const exit = await deliveryScenario(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const id = yield* issueInvoice();
+        yield* docs.send(owner, id);
+        const today = yield* at("2026-12-10");
+        const due = yield* select(today);
+        const reminder = present(due[0]);
+        const missing = NotFound.make({ entity: "Contact", id: CZ_BUYER });
+        for (const failure of [missing, StoreUnavailable.make({})]) {
+          const unavailableContact = Effect.provideService(DocumentContacts, {
+            forDocument: () => Effect.fail(failure),
+          });
+          const expected =
+            failure._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" });
+          const selection = yield* select(today).pipe(unavailableContact, Effect.flip);
+          expect(selection).toEqual(expected);
+          const job = reminderJob(id);
+          const enqueue = yield* enqueueReminder(job, WORKSPACE_A, reminder).pipe(
+            unavailableContact,
+            Effect.flip,
+          );
+          expect(enqueue).toEqual(expected);
+        }
+        const retry = yield* select(today);
+        expect(retry).toEqual(due);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
   test.each(["cs", "en"] as const)(
     "snapshots %s automatic reminder copy at enqueue",
     async (language) => {
@@ -506,6 +548,27 @@ describe("stored arm outcome and re-arm (D16, council terms)", () => {
         yield* setWorkspaceReminders({ enabled: true, proformas: false, offsetsDays: [5] });
         const result = yield* sweep("2026-12-20");
         expect(result).toEqual([]);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("restoring Contact reminders releases an unattempted step without another send", async () => {
+    const exit = await deliveryScenario(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const id = yield* issueInvoice();
+        yield* docs.send(owner, id);
+        const [first] = yield* sweep("2026-12-10");
+        const deliveryId = present(first?.deliveryId);
+        yield* setContactDefaults({ reminderPolicy: { mode: "disabled" } });
+        const status = yield* claim(worker, WORKSPACE_A, deliveryId);
+        expect(status).toBe("skipped");
+        yield* setContactDefaults({ reminderPolicy: { mode: "inherit" } });
+        const [retry] = yield* sweep("2026-12-11");
+        expect(retry).toMatchObject({ documentId: id, offset: 3 });
+        expect(present(retry?.deliveryId)).not.toBe(deliveryId);
       }),
     );
     expect(Exit.isSuccess(exit)).toBe(true);

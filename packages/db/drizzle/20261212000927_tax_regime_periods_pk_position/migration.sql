@@ -1,0 +1,3 @@
+-- kvitbit:contract-after=0c3d230dae8e0296185581451a90b276126a98bc reason=Replace (workspace_id, effective_from) primary key with (workspace_id, effective_from, position) so same-day tax regime periods are permitted
+ALTER TABLE "tax_regime_periods" DROP CONSTRAINT "tax_regime_periods_pkey";--> statement-breakpoint
+ALTER TABLE "tax_regime_periods" ADD PRIMARY KEY ("workspace_id","effective_from","position");

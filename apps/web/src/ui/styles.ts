@@ -198,6 +198,8 @@ export const selectableCardVariants = cva(
 
 /** Common layout & typography utility constants composed via `cn(...)`. */
 export const ui = {
+  stickyFormHeader:
+    "sticky top-[var(--kb-below-header)] z-10 -mx-4 -mt-4 border-b border-outline-variant bg-surface-container-lowest px-4 py-3",
   stack: "flex flex-col gap-[var(--kb-gap,12px)]",
   row: "flex flex-wrap items-center gap-[var(--kb-gap,8px)]",
   spread: "flex flex-wrap items-center justify-between gap-3",

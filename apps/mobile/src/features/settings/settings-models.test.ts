@@ -138,7 +138,10 @@ describe("workspace-data parsers", () => {
         web: null,
       },
       taxRegime: "vat_payer",
-      taxRegimeHistory: [{ regime: "vat_payer", effectiveFrom: "2026-01-01" }],
+      taxRegimeHistory: [
+        { regime: "vat_payer", effectiveFrom: "2026-01-01" },
+        { regime: "vat_payer", effectiveFrom: "2026-01-01" },
+      ],
       defaults: {
         currency: "EUR",
         language: "en",
@@ -164,7 +167,10 @@ describe("workspace-data parsers", () => {
     expect(parsed.issuingEntity.ico).toBe("12345678");
     expect(parsed.issuingEntity.address.city).toBe("Praha");
     expect(parsed.taxRegime).toBe("vat_payer");
-    expect(parsed.taxRegimeHistory).toHaveLength(1);
+    expect(parsed.taxRegimeHistory).toEqual([
+      { regime: "vat_payer", effectiveFrom: "2026-01-01", position: 0 },
+      { regime: "vat_payer", effectiveFrom: "2026-01-01", position: 1 },
+    ]);
     expect(parsed.defaults.dueDays).toBe(30);
     expect(String(parsed.defaults.currency)).toBe("EUR");
     expect(parsed.reminderPolicy.offsetsDays).toEqual([5, 15]);

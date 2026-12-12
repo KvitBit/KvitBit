@@ -13,6 +13,7 @@ import {
 } from "../helpers/bootstrap";
 import { decodeJson, IdNumberSchema, IdSchema } from "../helpers/decode";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
+import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
 const exportButtonPattern = /^(Export|Exportovat)$/i;
@@ -779,6 +780,19 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
         await expectKpi(page, "Output VAT", 5250);
         await expectKpi(page, "Input VAT", 210);
         await expectKpi(page, "VAT payable", 5040);
+      });
+
+      await test.step("9.8 open the EPO tax export from revenue and focus its missing office field", async () => {
+        await openReport(page, ws.slug, "revenue", c.year);
+        await waitForUiSdk(page);
+        await page.getByTestId("tax-export-entry").click();
+        const panel = page.getByTestId("tax-export-panel");
+        await expect(panel).toBeInViewport();
+        const office = page.locator("#tax-export-office button");
+        await expect(office).toBeVisible();
+        await panel.getByRole("button", { name: "Show preview" }).click();
+        await expect(panel).toContainText("Select a tax office to preview the export.");
+        await expect(office).toBeFocused();
       });
 
       await test.step("9.7 report CSV and PDF exports carry the exact figures", async () => {

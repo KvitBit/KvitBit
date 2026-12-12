@@ -94,7 +94,7 @@ const registryLookup = runner(
 );
 
 const cliTokenIn = (route: ViewModels.Route) =>
-  route._tag === "CliAuthorize" ? route.token : null;
+  route._tag === "CliAuthorize" ? (route.token ?? null) : null;
 
 /**
  * Checks the code, then opens the authorize page: approving picks a Workspace and the scopes to

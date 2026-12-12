@@ -41,7 +41,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | `/app/*` | GET | Static Expo web export (PWA) | None (the app signs in through the API) | `index.html` is `no-cache`; hashed assets are `public, max-age=31536000, immutable`. Unknown paths under `/app/` fall back to `/app/index.html`. |
 | `/api/mobile/updates/manifest` | GET | Expo Updates protocol v1 (section 5) | None | Code-signed manifest per platform, runtime version and channel. |
 | `/api/mobile/updates/assets/:hash` | GET | Expo update assets | None | Content-addressed, immutable. |
-| `/api/mobile/releases/latest` | GET | Android release JSON (section 5) | None | Feeds `/android` and Obtainium. |
+| `/api/mobile/releases/latest` | GET | Android release JSON (section 5), or `204 No Content` with `?allowMissing=1` when no release exists | None | Feeds `/android` and Obtainium. |
 | `/api/mobile/releases/:version/apk` | GET | Signed APK download | None | `Content-Disposition: attachment; filename="kvitbit-<version>.apk"`. |
 | `/healthz` | GET | Raw route | None | 200 `{ "status": "ok" }` when the process is up and `SELECT 1` answers within 1 s, else 503. No other detail. |
 | everything else | GET, HEAD (POST for SSR form actions) | Effect UI SSR (ADR 0006) | Session cookie when present | Public Web, App Web, `/android`, P10 invitation page at `/invite/:token`, P16 consent page at `/oauth/consent`. |
@@ -50,7 +50,7 @@ Cross-cutting edge behaviour:
 
 - TLS terminates at Cloud Run or the self-host reverse proxy. The server trusts `X-Forwarded-For` only from the configured proxy hops, for rate limits and `VisitorHash`.
 - Every response carries `X-Request-Id` (generated, or echoed when the client sent a valid UUID). Logs and traces carry it too.
-- CORS: `/api/v1/*` and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
+- CORS: `/api/v1/*`, the OpenAPI discovery aliases and `/mcp` allow no cross-origin browser calls by default. Self-hosters can list extra origins. `/mcp` validates `Origin` when present (MCP Streamable HTTP security rule) and rejects unknown origins with 403.
 - Request size limits: JSON bodies 1 MB, multipart uploads 20 MB plus 64 KB of overhead, theme JSON 64 KB, tax export bodies 8 MB (up to 12 earlier EPO files of 512 KiB). Larger bodies get 413 before the handler runs.
 
 ---
@@ -209,7 +209,7 @@ When both credential and endpoint limits are checked, the fields report the one 
 | Surface | Key | Limit |
 |---|---|---|
 | `/api/auth/*` sign-up, sign-in, magic link, password reset | IP and email | Better Auth `rateLimit`: 5 per minute per email, 20 per minute per IP |
-| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared across all three endpoints |
+| `GET /api/v1/{config,openapi.json,docs}` | IP | 120 per minute shared with the OpenAPI discovery aliases |
 | `GET /api/v1/bot-protection/challenges/{scope}` | IP | 30 per minute |
 | `GET /api/v1/registry/companies/{ico}`, `POST .../contacts/from-ico` | user | 20 per minute (protects ARES) |
 | `POST /api/v1/themes/resolve`, `POST .../branding/preview-pdf` | user | 60 and 30 per minute |
@@ -1260,7 +1260,7 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 
 ### 3.7 OpenAPI
 
-- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
+- `GET /api/v1/openapi.json` serves `OpenApi.fromApi(Api)`. The same document is available at `/openapi.json`, `/.well-known/openapi.json` and `/api/openapi.json`. `GET /api/v1/docs` serves Scalar (`HttpApiScalar.layer`). Both are public in hosted and self-hosted installs.
 - Security schemes: `session` (cookie `__Secure-kvitbit.session_token`) and `bearer` (session token or API Key). Each group's middleware annotation lists the schemes it accepts.
 - Each endpoint carries an `operationId` of `<group>.<endpoint>` (for example `documents.issueDraft`), a summary in English, and its error responses from the error schemas, so generated clients get typed errors.
 - `IssueCode` and `Action` are emitted as enums, so integrators can switch on them.
@@ -1322,7 +1322,7 @@ These are raw `HttpRouter` routes, not `HttpApi` endpoints, because the Expo Upd
 |---|---|---|
 | `GET /api/mobile/updates/manifest` | Headers `expo-protocol-version: 1`, `expo-platform: android | ios`, `expo-runtime-version`, `expo-channel-name` (default `production`), `expo-current-update-id`, `expo-expect-signature` | `multipart/mixed` with a `manifest` part (id, createdAt, runtimeVersion, launchAsset, assets, metadata, extra) or a `directive` part (`noUpdateAvailable`, `rollBackToEmbedded`). Each part signed: `expo-signature: sig="...", keyid="main", alg="rsa-v1_5-sha256"`. Response headers `expo-protocol-version: 1`, `expo-sfv-version: 0`, `cache-control: private, max-age=0`. Unknown runtime version: `noUpdateAvailable`. |
 | `GET /api/mobile/updates/assets/{sha256}` | | Asset bytes with the content type from the manifest, `Cache-Control: public, max-age=31536000, immutable`. 404 for unknown hashes. |
-| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON, `Cache-Control: public, max-age=300`. |
+| `GET /api/mobile/releases/latest` | | `ReleaseInfo` JSON with `Cache-Control: public, max-age=300`. When no release exists, the default response is `404 Not Found`; clients may request `?allowMissing=1` to receive `204 No Content` with `Cache-Control: no-store`. |
 | `GET /api/mobile/releases/{version}/apk` | | The signed APK, `application/vnd.android.package-archive`. |
 
 ```ts

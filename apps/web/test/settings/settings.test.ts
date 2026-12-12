@@ -468,6 +468,32 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(html).toContain(`/w/${WS}/templates`);
   });
 
+  test("keeps document defaults and reminder autosave controls below the shell header", async () => {
+    const renderSection = (section: "documentDefaults" | "reminders") => {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const { model } = Settings.init(route, ctx);
+      return renderText((send) => Settings.view(model, ctx, send));
+    };
+    const [defaultsHtml, remindersHtml] = await Promise.all([
+      renderSection("documentDefaults"),
+      renderSection("reminders"),
+    ]);
+
+    for (const html of [defaultsHtml, remindersHtml]) {
+      expect(html).toContain('class="sticky top-[var(--kb-below-header)]');
+      expect(html).toContain('data-testid="autosave-status"');
+    }
+  });
+
+  test("labels the issuing entity settings tab clearly", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "issuingEntity" };
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
+    const { model } = Settings.init(route, ctx);
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).toContain("Issuing entity");
+  });
+
   test("handles Issuing Entity edits and ARES lookup", () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "issuingEntity" };
     const ctx = ctxFor({ route, locale: "en" });
@@ -576,6 +602,23 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       readonlyCtx,
     );
     expect(after.model.entityForm.street).toBe("");
+  });
+
+  test("shows both periods after returning to the initial Tax Regime on creation day", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "taxRegime" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const period = { regime: "non_vat_payer", effectiveFrom: IsoDate.make("2026-11-23") } as const;
+    const { model } = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotWorkspace({
+        seq: 1,
+        data: { ...sampleWorkspace, taxRegime: period.regime, taxRegimeHistory: [period, period] },
+      }),
+      ctx,
+    );
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    const dates = Str.match(html, />2026-11-23</g).pipe(Option.getOrThrow);
+    expect(dates).toHaveLength(2);
   });
 
   test("handles Tax Regime history and scheduled change confirmation", async () => {

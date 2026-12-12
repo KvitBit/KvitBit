@@ -3,9 +3,10 @@ import { enumText } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
+import { router } from "expo-router";
 import { KeyRound, LogOut } from "lucide-react-native";
-import { useEffect } from "react";
-import { View } from "react-native";
+import { type ComponentRef, useEffect, useRef } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
@@ -13,6 +14,7 @@ import {
   Banner,
   Button,
   Card,
+  chipVariants,
   EmptyState,
   IconButton,
   ListRow,
@@ -34,7 +36,7 @@ import { AccountDanger } from "./account-danger";
 import { useAccountFeedback, useAccountForms } from "./account-forms";
 import { AccountMenuCard } from "./account-menu";
 import { AccountSessions } from "./account-sessions";
-import { type AccountTab, accountTabTitleKey } from "./account-tab";
+import { ACCOUNT_MENU_TABS, type AccountTab, accountTabTitleKey } from "./account-tab";
 
 export function AccountIndexScreen(props: {
   readonly ws: WorkspaceSlug;
@@ -61,6 +63,47 @@ export function AccountIndexScreen(props: {
     >
       <AccountMenuCard ws={props.ws} testIdPrefix="account-nav" />
     </Screen>
+  );
+}
+
+function AccountTabs({ active }: { readonly active: AccountTab }) {
+  const { t } = useI18n();
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
+  return (
+    <ScrollView
+      horizontal
+      ref={strip}
+      accessibilityLabel={t("account.title")}
+      contentContainerClassName="gap-2 py-1"
+      keyboardShouldPersistTaps="handled"
+    >
+      {Arr.map(ACCOUNT_MENU_TABS, (tab) => {
+        const selected = tab === active;
+        return (
+          <Pressable
+            key={tab}
+            testID={`account-tab-${tab}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onLayout={
+              selected
+                ? (event) =>
+                    strip.current?.scrollTo({ x: event.nativeEvent.layout.x, animated: false })
+                : undefined
+            }
+            onPress={() => router.setParams({ tab })}
+            className={chipVariants({ selected })}
+          >
+            <Text
+              variant="labelLarge"
+              color={selected ? "onSecondaryContainer" : "onSurfaceVariant"}
+            >
+              {t(accountTabTitleKey(tab))}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -123,6 +166,7 @@ export function AccountScreen(props: {
         />
       }
     >
+      <AccountTabs active={props.tab} />
       {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
 
       {tabs[props.tab]}

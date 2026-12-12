@@ -8,6 +8,7 @@ import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -164,6 +165,49 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     const replay = await harness.fetch(startPath);
     expect(replay.status).toBe(303);
     expect(replay.headers.get("location")).toBe("kvitbit://auth/google?error=google");
+  });
+
+  test("OpenAPI advertises the MCP authorization server and protected resource scopes", async () => {
+    harness = makeHarness({ withMcp: true });
+    const resource = await harness.fetch("/.well-known/oauth-protected-resource");
+    const issuer = await harness.fetch("/.well-known/oauth-authorization-server");
+    const spec = await harness.fetch("/openapi.json");
+    const endpoints = Schema.decodeUnknownEffect(
+      Schema.Struct({
+        registration_endpoint: Schema.String,
+        authorization_endpoint: Schema.String,
+        token_endpoint: Schema.String,
+      }),
+    )(await issuer.json()).pipe(Effect.runSync);
+    const { scopes_supported } = Schema.decodeUnknownEffect(
+      Schema.Struct({ scopes_supported: Schema.Array(Schema.String) }),
+    )(await resource.json()).pipe(Effect.runSync);
+    const authorizationCode = Schema.Struct({
+      authorizationUrl: Schema.String,
+      tokenUrl: Schema.String,
+      scopes: Schema.Record(Schema.String, Schema.String),
+    });
+    const mcpOAuth = Schema.Struct({
+      type: Schema.Literal("oauth2"),
+      "x-registration-url": Schema.String,
+      flows: Schema.Struct({ authorizationCode }),
+    });
+    const securitySchemes = Schema.Struct({ mcpOAuth });
+    const document = Schema.decodeUnknownEffect(
+      Schema.Struct({ components: Schema.Struct({ securitySchemes }) }),
+    )(await spec.json()).pipe(Effect.runSync);
+    const registration = document.components.securitySchemes.mcpOAuth["x-registration-url"];
+    expect(new URL(registration, ORIGIN).href).toBe(endpoints.registration_endpoint);
+    const probe = await harness.fetch(registration, {
+      method: "POST",
+      ...json({ token_endpoint_auth_method: "unsupported" }),
+    });
+    expect(probe.status).toBe(400);
+    expect(await probe.json()).toMatchObject({ error: "invalid_client_metadata" });
+    const flow = document.components.securitySchemes.mcpOAuth.flows.authorizationCode;
+    expect(new URL(flow.authorizationUrl, ORIGIN).href).toBe(endpoints.authorization_endpoint);
+    expect(new URL(flow.tokenUrl, ORIGIN).href).toBe(endpoints.token_endpoint);
+    expect(Rec.keys(flow.scopes)).toEqual([...scopes_supported]);
   });
 
   test("RFC 8414 metadata answers on both /.well-known/oauth-authorization-server paths with CIMD", async () => {
