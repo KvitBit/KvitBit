@@ -1,12 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import type { AccessEvent, Caller } from "@kvitbit/domain/contract";
+import { NotFound } from "@kvitbit/domain/contract";
+import {
+  EmailNotAccepted,
+  EmailOutcomeUnknown,
+  EmailRejected,
+  EmailSender,
+} from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import {
+  Alerts,
+  AlertsLive,
   Inbox,
   InboxLive,
   StartedAlertJobs,
@@ -14,11 +24,13 @@ import {
   WorkspaceAlertPreferences,
   WorkspaceAlertPreferencesLive,
 } from "../../../src/modules/notifications";
-import { runDigestWake, sendDigests } from "../../../src/modules/notifications/digests";
+import { armDigests, runDigestWake, sendDigests } from "../../../src/modules/notifications/digests";
 import type { NotificationDeliveryRecord } from "../../../src/modules/notifications/record";
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import { NotificationSettingsRepo } from "../../../src/modules/notifications/settings-repo";
 import * as steps from "../../../src/modules/notifications/steps";
+import { WorkspacesRepo } from "../../../src/modules/workspaces/repo";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../src/testing/ports";
 import type { Env } from "../workspaces/harness";
 import {
@@ -508,6 +520,211 @@ const thursdayDigest = Effect.gen(function* () {
   const sent = yield* sendDigests();
   const after = yield* sentEmails;
   return { sent, texts: EffectArray.map(after.slice(before.length), (m) => m.message.text) };
+});
+
+const dueWake = Effect.gen(function* () {
+  const { admin } = yield* waitingApiKey;
+  const slot = "2026-12-03T07:00:00.000Z";
+  yield* TestClock.setTime(Date.parse(slot));
+  return { userId: admin.userId, kind: "daily", slot } as const;
+});
+
+describe("digest failure handling", () => {
+  for (const error of [
+    EmailRejected.make({}),
+    EmailNotAccepted.make({}),
+    EmailOutcomeUnknown.make({}),
+  ]) {
+    test(`a digest wake propagates ${error._tag} and never resends its claimed rows`, () =>
+      run(
+        Effect.gen(function* () {
+          const wake = yield* dueWake;
+          const failed = yield* runDigestWake(wake).pipe(
+            Effect.provideService(EmailSender, { send: () => Effect.fail(error) }),
+            Effect.flip,
+          );
+          expect(failed).toEqual(error);
+          const replay = yield* runDigestWake(wake);
+          expect(replay).toBe("skipped");
+          const next = yield* Effect.andThen(TestClock.adjust("24 hours"), sendDigests());
+          expect(next).toBe(0);
+        }),
+      ));
+  }
+
+  for (const reason of ["NotFound", "StoreUnavailable"] as const) {
+    test(`a digest wake preserves ${reason} from workspace locale lookup`, () =>
+      run(
+        Effect.gen(function* () {
+          const wake = yield* dueWake;
+          const repo = yield* WorkspacesRepo;
+          const error =
+            reason === "NotFound"
+              ? NotFound.make({ entity: "Workspace", id: "missing" })
+              : StoreUnavailable.make({});
+          const failed = yield* runDigestWake(wake).pipe(
+            Effect.provideService(WorkspacesRepo, {
+              ...repo,
+              getWorkspace: () => Effect.fail(error),
+            }),
+            Effect.flip,
+          );
+          expect(failed).toEqual(error);
+        }),
+      ));
+  }
+
+  for (const operation of ["emailedAmong", "insertDelivery"] as const) {
+    test(`a digest wake fails before email when ${operation} is unavailable`, () =>
+      run(
+        Effect.gen(function* () {
+          const wake = yield* dueWake;
+          const before = yield* sentEmails;
+          const repo = yield* NotificationsRepo;
+          const error = yield* runDigestWake(wake).pipe(
+            Effect.provideService(NotificationsRepo, {
+              ...repo,
+              [operation]: () => Effect.fail(StoreUnavailable.make({})),
+            }),
+            Effect.flip,
+          );
+          expect(error).toEqual(StoreUnavailable.make({}));
+          const after = yield* sentEmails;
+          expect(after).toEqual(before);
+        }),
+      ));
+  }
+
+  test("a membership outage cannot silently omit a user's workspaces", () =>
+    run(
+      Effect.gen(function* () {
+        const wake = yield* dueWake;
+        const repo = yield* WorkspacesRepo;
+        const error = yield* runDigestWake(wake).pipe(
+          Effect.provideService(WorkspacesRepo, {
+            ...repo,
+            listMembershipsOfUser: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+        expect(error).toEqual(StoreUnavailable.make({}));
+      }),
+    ));
+
+  test("a transient preference outage fails the wake even if the next read succeeds", () =>
+    run(
+      Effect.gen(function* () {
+        const wake = yield* dueWake;
+        const repo = yield* NotificationsRepo;
+        let offline = true;
+        const error = yield* runDigestWake(wake).pipe(
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            preferencesOfUser: (id) => {
+              if (!offline) return repo.preferencesOfUser(id);
+              offline = false;
+              return Effect.fail(StoreUnavailable.make({}));
+            },
+          }),
+          Effect.flip,
+        );
+        expect(error).toEqual(StoreUnavailable.make({}));
+      }),
+    ));
+
+  test("a weekly membership override leaves daily API key alerts in the digest", () =>
+    run(
+      Effect.gen(function* () {
+        const s = yield* waitingApiKey;
+        yield* override(s.admin, "member.joined", "weekly");
+        const result = yield* thursdayDigest;
+        expect(result.sent).toBe(1);
+        expect(result.texts[0]).toContain("API");
+      }),
+    ));
+
+  test("a settings outage prevents arming and a discovery outage fails the sweep", () =>
+    run(
+      Effect.gen(function* () {
+        const wake = yield* dueWake;
+        const settings = yield* NotificationSettingsRepo;
+        const repo = yield* NotificationsRepo;
+        const store = yield* CoreStore;
+        const outage = StoreUnavailable.make({});
+        const arm = yield* store.transaction(armDigests(wake.userId, wake.slot)).pipe(
+          Effect.provideService(NotificationSettingsRepo, {
+            ...settings,
+            settingsOf: () => Effect.fail(outage),
+          }),
+          Effect.flip,
+        );
+        const sweep = yield* sendDigests().pipe(
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            digestUsers: () => Effect.fail(outage),
+          }),
+          Effect.flip,
+        );
+        expect(arm).toEqual(outage);
+        expect(sweep).toEqual(outage);
+      }),
+    ));
+
+  test("the sweep warns separately for a failed digest and failed re-arm without counting a send", () =>
+    run(
+      Effect.gen(function* () {
+        yield* dueWake;
+        const settings = yield* NotificationSettingsRepo;
+        const levels: Array<string> = [];
+        const logger = Logger.make((options) => {
+          levels.push(options.logLevel);
+        });
+        const sent = yield* sendDigests().pipe(
+          Effect.provideService(NotificationSettingsRepo, {
+            ...settings,
+            settingsOf: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.provide(Logger.layer([logger])),
+        );
+        expect(sent).toBe(0);
+        expect(levels).toEqual(["Warn", "Warn"]);
+      }),
+    ));
+
+  test("an alert insert outage fails the transaction without starting fanout", () =>
+    run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const repo = yield* NotificationsRepo;
+        const store = yield* CoreStore;
+        const alerts = yield* Effect.service(Alerts).pipe(
+          Effect.provide(AlertsLive.pipe(Layer.fresh)),
+          Effect.provideService(NotificationsRepo, {
+            ...repo,
+            insertEvent: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+        );
+        const error = yield* Effect.flip(
+          store.transaction(
+            alerts.emit({
+              workspaceId: s.workspaceId,
+              actorUserId: s.owner.userId,
+              resource: null,
+              dedupeKey: "api-key-failure",
+              params: {
+                topic: "workspace.api_key_created",
+                version: 1,
+                apiKeyId: "key-1",
+                name: "CI key",
+              },
+            }),
+          ),
+        );
+        expect(error).toEqual(StoreUnavailable.make({}));
+        const jobs = yield* started;
+        expect(jobs).toEqual([]);
+      }),
+    ));
 });
 
 describe("digest window across switches", () => {
