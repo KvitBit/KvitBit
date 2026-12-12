@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# The caller keeps the open file description, so the lock survives this helper.
+set -eu
+run=$1
+fd=$2
+requested=$3
+held=$4
+if flock -n "$fd"; then exit 0; fi
+if [[ $held == : ]]; then exec flock -x "$fd"; fi
+
+# A nested invocation may add a lock out of order. Under a short-lived gate,
+# check whether the requested lock already waits (transitively) on one we hold.
+shared=${run%/*}
+exec 8>"$shared/waits.lock"
+flock -x 8
+seen=:
+closes_cycle() {
+  local key=$1 edge owners target
+  [[ $held == *":$key:"* ]] && return 0
+  [[ $seen == *":$key:"* ]] && return 1
+  seen+="$key:"
+  for edge in "$shared"/run.*/wait.*; do
+    [[ -f $edge ]] || continue
+    kill -0 "${edge##*.}" 2>/dev/null || continue
+    read -r owners target 2>/dev/null < "$edge" || continue
+    if [[ $owners == *":$key:"* ]] && closes_cycle "$target"; then return 0; fi
+  done
+  return 1
+}
+if closes_cycle "$requested"; then exit 75; fi
+edge=$run/wait.$$
+trap 'rm -f -- "$edge"' EXIT
+printf '%s %s\n' "$held" "$requested" > "$edge"
+flock -u 8
+flock -x "$fd"

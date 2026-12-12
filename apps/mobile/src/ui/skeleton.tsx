@@ -276,18 +276,18 @@ function NavPaneSkeleton({ mode }: { readonly mode: "rail" | "drawer" }) {
           isDrawer ? "w-55 flex-1 gap-2 px-3 py-3" : "w-20 flex-1 items-center gap-2 px-1.5 py-3"
         }
       >
-        {isDrawer && <Skeleton className="mb-3 h-10 w-full rounded-sm" />}
+        {isDrawer && <Skeleton className="mb-3 h-12 w-full rounded-sm" />}
         {Arr.makeBy(4, (i) => (
           <Skeleton
             key={`nav-p-${i}`}
-            className={isDrawer ? "h-10 w-full rounded-sm" : "size-11 rounded-sm"}
+            className={isDrawer ? "h-12 w-full rounded-sm" : "size-12 rounded-sm"}
           />
         ))}
         <View className="my-2 w-full border-t border-outline-variant" />
         {Arr.makeBy(3, (i) => (
           <Skeleton
             key={`nav-s-${i}`}
-            className={isDrawer ? "h-10 w-full rounded-sm" : "size-11 rounded-sm"}
+            className={isDrawer ? "h-12 w-full rounded-sm" : "size-12 rounded-sm"}
           />
         ))}
       </View>

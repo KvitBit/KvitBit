@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { findReadyUpdate, type OtaUpdateSource, reloadRequiredUpdate } from "./ota-update";
+import { SPLASH_LOGO_DATA_URI } from "./splash-logo-data";
 
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
@@ -184,7 +185,13 @@ describe("reloadRequiredUpdate", () => {
       reloadScreenOptions: {
         backgroundColor: "#F4F4F5",
         spinner: { enabled: false },
-        fade: false,
+        fade: true,
+        image: {
+          url: SPLASH_LOGO_DATA_URI.light,
+          width: 160,
+          height: 160,
+          scale: 1,
+        },
       },
     });
   });

@@ -1,5 +1,5 @@
 import * as EffectArray from "effect/Array";
-import { Pressable, Switch as RNSwitch, View } from "react-native";
+import { Platform, Pressable, Switch as RNSwitch, type SwitchProps, View } from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { chipVariants } from "./styles";
 import { Text } from "./text";
@@ -66,7 +66,7 @@ export function SwitchRow(props: {
           </Text>
         )}
       </View>
-      <RNSwitch
+      <TouchSwitch
         accessibilityLabel={props.label}
         value={props.value}
         disabled={props.disabled}
@@ -76,4 +76,18 @@ export function SwitchRow(props: {
       />
     </View>
   );
+}
+
+// React Native Web renders a checkbox and ignores native hitSlop. Its enclosing
+// label extends activation to the padding without adding another focus stop.
+export function TouchSwitch(props: SwitchProps) {
+  if (Platform.OS === "web") {
+    return (
+      // biome-ignore lint/a11y/noLabelWithoutControl: RNSwitch renders the nested checkbox on web.
+      <label className="flex min-h-12 min-w-12 items-center justify-center">
+        <RNSwitch {...props} />
+      </label>
+    );
+  }
+  return <RNSwitch {...props} hitSlop={14} />;
 }

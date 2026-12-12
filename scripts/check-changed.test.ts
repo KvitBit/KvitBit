@@ -136,14 +136,12 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
     ["run", "knip:check"],
     ["run", "crapload", "--", "packages/domain/src/new.ts"],
     [
-      "run",
-      "turbo",
-      "run",
+      "scripts/turbo-run.ts",
       "typecheck",
       "--filter=...@kvitbit/core",
       "--filter=...@kvitbit/domain",
     ],
-    ["run", "typecheck:formal"],
+    ["scripts/turbo-run.ts", "//#typecheck:formal"],
     ["test", "./test/deleted.test.ts"],
     ["run", "verify:formal", "--check-digests"],
   ]);
@@ -165,9 +163,9 @@ test("shared compiler inputs and deleted workspace manifests typecheck the whole
     });
     expect(Arr.map(plan, (check) => check.args)).toEqual([
       ["run", "knip:check"],
-      ["run", "turbo", "run", "typecheck"],
-      ["run", "typecheck:scripts"],
-      ["run", "typecheck:formal"],
+      ["scripts/turbo-run.ts", "typecheck"],
+      ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+      ["scripts/turbo-run.ts", "//#typecheck:formal"],
     ]);
   }
 });
@@ -187,7 +185,7 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
   expect(Arr.filter(plan, (check) => Str.includes("typecheck")(check.name))).toEqual([
     {
       name: "Workspace typechecks",
-      args: ["run", "turbo", "run", "typecheck", "--filter=...@kvitbit/web"],
+      args: ["scripts/turbo-run.ts", "typecheck", "--filter=...@kvitbit/web"],
     },
   ]);
 });
@@ -200,7 +198,10 @@ test("Knip config and its local type dependencies schedule scripts typechecking"
   ]) {
     expect(
       planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
-    ).toContainEqual({ name: "Scripts typecheck", args: ["run", "typecheck:scripts"] });
+    ).toContainEqual({
+      name: "Scripts typecheck",
+      args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+    });
   }
 });
 
@@ -212,7 +213,10 @@ test("mobile release changes typecheck the scripts project and run tests from th
     tests: ["apps/mobile/release/storage-layout.test.ts", "scripts/check-changed.test.ts"],
     covered: new Set(),
   });
-  expect(plan).toContainEqual({ name: "Scripts typecheck", args: ["run", "typecheck:scripts"] });
+  expect(plan).toContainEqual({
+    name: "Scripts typecheck",
+    args: ["scripts/turbo-run.ts", "//#typecheck:scripts"],
+  });
   expect(plan).toContainEqual({
     name: "Nearby tests (apps/mobile)",
     args: ["test", "./release/storage-layout.test.ts"],
@@ -231,7 +235,7 @@ test("a changed formal manifest checks digests, while documentation does not sch
     Arr.map(planChecks({ ...input, files: ["formal/manifest.json"] }), (check) => check.args),
   ).toEqual([
     ["run", "knip:check"],
-    ["run", "typecheck:formal"],
+    ["scripts/turbo-run.ts", "//#typecheck:formal"],
     ["run", "verify:formal", "--check-digests"],
   ]);
   expect(planChecks({ ...input, files: ["docs/notes.md"] })).toEqual([]);

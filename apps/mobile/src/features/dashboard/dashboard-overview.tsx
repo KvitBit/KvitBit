@@ -221,18 +221,18 @@ function CashflowLegend({ maxMoney }: { readonly maxMoney: Money }) {
       <View className="flex-row gap-3">
         <View className="flex-row items-center gap-1">
           <View className="size-2.5 rounded-full bg-primary" />
-          <Text variant="labelSmall" color="onSurfaceVariant">
+          <Text variant="labelMedium" color="onSurfaceVariant">
             {t("dashboard.cashflow.income")}
           </Text>
         </View>
         <View className="flex-row items-center gap-1">
           <View className="size-2.5 rounded-full bg-tertiary" />
-          <Text variant="labelSmall" color="onSurfaceVariant">
+          <Text variant="labelMedium" color="onSurfaceVariant">
             {t("dashboard.cashflow.outgoing")}
           </Text>
         </View>
       </View>
-      <Text variant="labelSmall" color="onSurfaceVariant" numeric>
+      <Text variant="labelMedium" color="onSurfaceVariant" numeric>
         {t("dashboard.cashflow.max", { amount: formatCompactMoney(locale, maxMoney) })}
       </Text>
     </View>
@@ -319,7 +319,7 @@ function CashflowColumn({
       </View>
       <View className={cn("items-center justify-center", isWide ? "mt-1 h-4" : "mt-1 h-7")}>
         <Text
-          variant="labelSmall"
+          variant="labelMedium"
           color={selected ? "onSurface" : "onSurfaceVariant"}
           numberOfLines={1}
           {...(isWide

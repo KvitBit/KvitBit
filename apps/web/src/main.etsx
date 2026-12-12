@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { createPageviewTracker } from "./app/analytics";
-import { StartupConfig } from "./app/api";
+import { invalidateSessionCache, StartupConfig } from "./app/api";
 import { apiCommand, type RunApi } from "./app/commands";
 import type { Intent, PendingNavigation } from "./app/intent";
 import { persistLastWorkspace } from "./app/last-workspace";
@@ -118,11 +118,14 @@ interface UpdateReturn {
   readonly commands?: ReadonlyArray<ShellCommand>;
 }
 
-const loadSession = (seq: number) =>
+const loadSession = (seq: number, fresh = false) =>
   apiCommand(
     Message,
     "LoadSession",
-    Effect.map(fetchSession, (state) => Message.LoadedSession({ state, seq })),
+    Effect.map(
+      fresh ? Effect.andThen(invalidateSessionCache, fetchSession) : fetchSession,
+      (state) => Message.LoadedSession({ state, seq }),
+    ),
   );
 
 const contextOf = (model: Model): PageContext => ({
@@ -215,6 +218,7 @@ const signedOut = (model: Model): UpdateReturn => {
     {
       ...model,
       session: { _tag: "Anonymous" },
+      sessionNotice: null,
       notifications: initialNotifications,
       sync: initialSync,
       pendingNav: null,
@@ -229,16 +233,16 @@ const reloadSession = (model: Model, pendingNav: PendingNavigation | null): Upda
   const sessionSeq = model.sessionSeq + 1;
   return {
     model: { ...model, pendingNav, sessionSeq, waitingForSession: pendingNav !== null },
-    commands: [loadSession(sessionSeq)],
+    commands: [loadSession(sessionSeq, model.sync.status.needsSession)],
   };
 };
 
 const settleSessionRoute = (model: Model, session: Model["session"]): UpdateReturn => {
   const pendingNav = model.pendingNav;
   if (session._tag === "Unavailable" && pendingNav !== null) {
-    return { model: { ...model, session, waitingForSession: false } };
+    return { model: { ...model, session, sessionNotice: null, waitingForSession: false } };
   }
-  const next = { ...model, session, pendingNav: null };
+  const next = { ...model, session, sessionNotice: null, pendingNav: null };
   if (session._tag !== "SignedIn" || pendingNav === null) return mountRoute(next, model.path);
   const path =
     pendingNav._tag === "Path"
@@ -254,6 +258,15 @@ const settleSessionRoute = (model: Model, session: Model["session"]): UpdateRetu
 
 /** Settles the route for a session and activates the local store when the user changed. */
 const settleSession = (model: Model, session: Model["session"]): UpdateReturn => {
+  if (
+    session._tag === "Unavailable" &&
+    session.failure.tag === "RateLimited" &&
+    model.session._tag === "SignedIn"
+  ) {
+    return {
+      model: { ...model, waitingForSession: false, sessionNotice: session.failure },
+    };
+  }
   const settled = settleSessionRoute(model, session);
   const workspaceId = contextOf(settled.model).workspace?.id;
   const activation = { session, workspaceId };
@@ -298,6 +311,7 @@ const initRoute = (flags: Flags): UpdateReturn => {
       route: routeFromPath(flags.path),
       prefs: flags.prefs,
       session: flags.session,
+      sessionNotice: null,
       waitingForSession: false,
       sessionSeq: 1,
       pendingNav: null,
@@ -352,24 +366,21 @@ const fromNotifications = ({ model, commands = [], navigate: path }: Notificatio
   commands: path === undefined ? commands : [...commands, navigate(path)],
 });
 
+const changeRoute = (model: Model, path: string): UpdateReturn => {
+  if (path === model.path) return { model };
+  const mounted = mountRoute({ ...model, pendingNav: null, initialData: null }, path);
+  const workspaceId = contextOf(mounted.model).workspace?.id;
+  if (workspaceId === undefined || workspaceId === contextOf(model).workspace?.id) return mounted;
+  return {
+    ...mounted,
+    commands: [...(mounted.commands ?? []), syncWorkspaceCommand(workspaceId)],
+  };
+};
+
 const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
   switch (message._tag) {
     case "ChangedUrl":
-      if (message.path === model.path) return { model };
-      {
-        const mounted = mountRoute({ ...model, pendingNav: null, initialData: null }, message.path);
-        const oldWorkspaceId = contextOf(model).workspace?.id;
-        const nextWorkspaceId = contextOf(mounted.model).workspace?.id;
-        return {
-          ...mounted,
-          commands: [
-            ...(mounted.commands ?? []),
-            ...(oldWorkspaceId !== nextWorkspaceId && nextWorkspaceId !== undefined
-              ? [syncWorkspaceCommand(nextWorkspaceId)]
-              : []),
-          ],
-        };
-      }
+      return changeRoute(model, message.path);
     case "PageIntent":
       return !model.waitingForSession && message.path === model.path
         ? applyIntent(model, message.intent)
@@ -377,10 +388,9 @@ const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
     case "LoadedSession":
       return message.seq === model.sessionSeq ? settleSession(model, message.state) : { model };
     case "ClickedRetrySession":
-      return model.session._tag === "Unavailable" &&
-        model.pendingNav !== null &&
-        !model.waitingForSession
-        ? reloadSession(model, model.pendingNav)
+      return !model.waitingForSession &&
+        (model.session._tag === "Unavailable" || model.sessionNotice !== null)
+        ? reloadSession({ ...model, sessionNotice: null }, model.pendingNav)
         : { model };
     case "ChangedPrefs":
       return setPrefs(model, message.prefs);

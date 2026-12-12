@@ -9,9 +9,11 @@ import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import turbo from "../../turbo.json" with { type: "json" };
 import {
   checkFormalManifestCoverage,
   checkRootScriptTests,
+  checkScriptCachePolicy,
   checkTurboCacheGraph,
   checkWorkspaceTestCoverage,
   formatGuardReport,
@@ -186,6 +188,10 @@ afterEach(() =>
 );
 
 describe("repository turbo cache graph", () => {
+  test("scripts typechecking stays uncached while imports cross package boundaries", () => {
+    expect(turbo.tasks["//#typecheck:scripts"].cache).toBe(false);
+  });
+
   test("covers every workspace unit test, root script test, and active formal check without drift", async () => {
     const report = await checkTurboCacheGraph(REPO_ROOT).pipe(
       Effect.provide(BunServices.layer),
@@ -436,5 +442,76 @@ describe("drift detection on synthetic fixtures", () => {
       '//#formal:digests: required input "packages/untracked/src/file.ts" is not matched by its turbo.json inputs',
     );
     expect(Arr.some(messages, (message) => Str.includes("blocked.model")(message))).toBe(false);
+  });
+
+  test("enforces generic script-cache-policy without hardcoding script targets", async () => {
+    const files = baseFixture();
+    files["package.json"] = json({
+      name: "fixture",
+      private: true,
+      workspaces: ["packages/*"],
+      scripts: {
+        test: "bun scripts/turbo-run.ts test:suite //#test:scripts",
+        "test:scripts": "bun test scripts/demo",
+        "verify:custom": "bun scripts/custom-check.ts",
+        "verify:tail": "turbo run //#test:scripts && bun test ./other.test.ts",
+        "verify:alias": "bun run verify:custom:uncached",
+        "check:prefixed": "bun scripts/custom-check.ts && turbo run build",
+        "verify:custom:uncached": "bun scripts/custom-check.ts",
+        "verify:custom:cached": "turbo run //#test:scripts",
+        dev: "bun scripts/dev.ts",
+      },
+    });
+    files["packages/alpha/package.json"] = json({
+      name: "@fixture/alpha",
+      scripts: {
+        build: "vite build && bun run build:ssr",
+        "build:ssr": "vite build --ssr",
+        "check:real": "bun scripts/check.ts",
+        "check:unwired": "bun scripts/check.ts",
+        "test:suite": ":",
+        "test:a": "bun test test/a.test.ts",
+        "test:b": "bun test test/sub",
+      },
+    });
+    files["turbo.json"] = json({
+      tasks: {
+        "//#test:scripts": { outputs: [] },
+        "@fixture/alpha#check:real": { outputs: [] },
+      },
+    });
+    files["packages/alpha/turbo.json"] = json({
+      extends: ["//"],
+      tasks: {
+        build: { outputs: ["dist/**"] },
+        "test:suite": { dependsOn: ["test:a", "test:b"], cache: false },
+        "test:a": { inputs: ["package.json", "src/**", "test/a.test.ts"], outputs: [] },
+        "test:b": { inputs: ["package.json", "src/**", "test/sub/**"], outputs: [] },
+      },
+    });
+    const dir = await makeTempRepo(files);
+
+    const result = await checkScriptCachePolicy(dir).pipe(
+      Effect.provide(BunServices.layer),
+      Effect.runPromise,
+    );
+    const messages = Arr.map(result.issues, (issue) => issue.message);
+
+    expect(messages).toContain(
+      'root package.json script "verify:custom" bypasses Turbo; wire it into turbo.json, route it through Turbo, or suffix it with ":uncached"',
+    );
+    expect(messages).toContain(
+      'root package.json script "verify:custom:cached": ":cached" suffix is disallowed; make the default script Turbo-backed and use ":uncached" for explicit opt-out',
+    );
+    expect(messages).toContain(
+      'packages/alpha/package.json script "check:unwired" bypasses Turbo; wire it into turbo.json, route it through Turbo, or suffix it with ":uncached"',
+    );
+    expect(Arr.some(messages, (m) => Str.includes("verify:tail")(m))).toBe(true);
+    expect(Arr.some(messages, (m) => Str.includes("verify:alias")(m))).toBe(true);
+    expect(Arr.some(messages, (m) => Str.includes("check:real")(m))).toBe(false);
+    expect(Arr.some(messages, (m) => Str.includes("check:prefixed")(m))).toBe(true);
+    expect(Arr.some(messages, (m) => Str.includes("verify:custom:uncached")(m))).toBe(false);
+    expect(Arr.some(messages, (m) => Str.includes("build:ssr")(m))).toBe(false);
+    expect(Arr.some(messages, (m) => Str.includes('"dev"')(m))).toBe(false);
   });
 });

@@ -2264,38 +2264,28 @@ const viewAddressBooks = (
   ctx: PageContext,
   send: Send<Message>,
   writable: boolean,
-): Markup => {
+): Markup | null => {
   const state = model.addressBook;
+  if (!state.open) return null;
   const label = tLocal(ctx.locale, "browseBooks");
   const tr = translator(ctx.locale);
   return (
     <section aria-label={label} class={"grid gap-3"}>
-      <div>
-        <Button
-          label={label}
-          busy={state.busy && state.books === null}
-          onClick={send(Message.OpenedAddressBooks())}
-        />
-      </div>
-      {state.open && (
-        <Card>
-          {state.failure !== null && (
-            <Banner tone={"error"} text={textOf(tr, state.failure.text)} />
-          )}
-          {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
-          {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
-          <div class={ui.row}>
-            {Arr.map(state.books ?? [], (book) => (
-              <ToggleChip
-                label={book.name ?? tLocal(ctx.locale, "activeBook")}
-                pressed={state.bookId === book.id}
-                onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
-              />
-            ))}
-          </div>
-          {viewAddressBookCards(model, ctx, send, writable)}
-        </Card>
-      )}
+      <Card>
+        {state.failure !== null && <Banner tone={"error"} text={textOf(tr, state.failure.text)} />}
+        {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
+        {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
+        <div class={ui.row}>
+          {Arr.map(state.books ?? [], (book) => (
+            <ToggleChip
+              label={book.name ?? tLocal(ctx.locale, "activeBook")}
+              pressed={state.bookId === book.id}
+              onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
+            />
+          ))}
+        </div>
+        {viewAddressBookCards(model, ctx, send, writable)}
+      </Card>
     </section>
   );
 };
@@ -2352,6 +2342,14 @@ const viewContactList = (
     visibleContacts,
   );
 
+  const browseBooksButton = (
+    <Button
+      label={tLocal(ctx.locale, "browseBooks")}
+      busy={model.addressBook.busy && model.addressBook.books === null}
+      onClick={send(Message.OpenedAddressBooks())}
+    />
+  );
+
   return (
     <Page>
       <PageHeader
@@ -2360,13 +2358,14 @@ const viewContactList = (
         actions={
           writable
             ? [
+                browseBooksButton,
                 <LinkButton
                   label={tr.t("contacts.list.new")}
                   href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
                   variant={"primary"}
                 />,
               ]
-            : []
+            : [browseBooksButton]
         }
       />
       {viewAddressBooks(model, ctx, send, writable)}

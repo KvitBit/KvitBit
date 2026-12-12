@@ -558,7 +558,12 @@ const workspaceDetail = (
     case "reports":
       return { _tag: "Reports", ws, report: unkebab(id, REPORT_KINDS), ...pick(query, ["period"]) };
     case "settings":
-      return { _tag: "Settings", ws, section: unkebab(id, SETTINGS_SECTIONS) };
+      // Accept the reported camel-case deep link while generating canonical kebab-case URLs.
+      return {
+        _tag: "Settings",
+        ws,
+        section: id === "dangerZone" ? id : unkebab(id, SETTINGS_SECTIONS),
+      };
     default:
       return undefined;
   }

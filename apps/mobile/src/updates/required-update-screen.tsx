@@ -8,8 +8,8 @@ import { MarkLoader } from "../ui/brand-loader";
 import { Button } from "../ui/button";
 import { Text } from "../ui/text";
 import { space } from "../ui/tokens";
-import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./launch-update";
 import { SplashMarkAnchor } from "./launch-update-screen";
+import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./splash-surface";
 import { updateCopy, updateStatus } from "./update-copy";
 import { type UpdateActionProps, UpdateProgress } from "./update-status";
 
