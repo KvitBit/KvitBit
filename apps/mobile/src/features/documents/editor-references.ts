@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -82,17 +82,25 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   return { wsRemote, contactsRemote, priceListRemote, bankAccountsRemote, seriesRemote };
 }
 
+// The edit route must start from the validated revision even when storage is full.
+// Keep one pending replacement per signed-in API runner, outside route params.
+const replacements = new WeakMap<ApiRunner, { workspaceId: WorkspaceId; document: DocumentView }>();
+
 function useEditorSource(
   props: DocumentEditorProps,
   workspaceId: WorkspaceId,
   issueBase: DocumentView | null,
 ) {
+  const api = useApi();
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
   const sourceDocRemote = useScopedStoreRemote({
     call: useMemo(
-      () => (sourceDocId === null ? null : getDocument(workspaceId, sourceDocId)),
-      [workspaceId, sourceDocId],
+      () =>
+        sourceDocId === null
+          ? null
+          : getDocument(workspaceId, sourceDocId, props.mode === "edit" ? api : null),
+      [workspaceId, sourceDocId, props.mode, api],
     ),
     workspaceId,
     collections: ["documents"],
@@ -128,6 +136,9 @@ function useEditorSource(
     parseContactOption(templateContactRemote.state.value).archived;
 
   return {
+    stageValidatedEdit(document: DocumentView) {
+      replacements.set(api, { workspaceId, document });
+    },
     sourceDocId,
     sourceDocRemote,
     originalDoc,
@@ -139,8 +150,19 @@ function useEditorSource(
   };
 }
 
-const getDocument = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "documents", workspaceId, id }).pipe(Effect.map((got) => got.value));
+const getDocument =
+  (workspaceId: WorkspaceId, id: string, api: ApiRunner | null) => (store: LocalStoreShape) => {
+    if (api !== null) {
+      const next = replacements.get(api);
+      if (next?.workspaceId === workspaceId && next.document.id === id) {
+        replacements.delete(api);
+        return Effect.succeed(next.document);
+      }
+    }
+    return store
+      .get({ collection: "documents", workspaceId, id })
+      .pipe(Effect.map((got) => got.value));
+  };
 
 const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
   store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));

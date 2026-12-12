@@ -172,6 +172,7 @@ function useDocumentReload({
     validate(validatedDocument(workspace.id, id), (document) => {
       if (document.id !== id) return;
       if (props.mode === "new") {
+        references.stageValidatedEdit(document);
         navigate({ _tag: "DocumentEdit", ws: workspace.slug, id }, { replace: true });
         return;
       }

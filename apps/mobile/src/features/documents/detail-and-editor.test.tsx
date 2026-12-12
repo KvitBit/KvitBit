@@ -1096,6 +1096,15 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       "first autosave",
     );
     await api.session((session) => session.sync(WS_ID));
+    const read = () =>
+      api.store((store) =>
+        store.get({ collection: "documents", workspaceId: WS_ID, id: FINAL_ID }),
+      );
+    await read();
+    const warm = await read();
+    if (warm._tag !== "Ok") throw new Error("Missing warm document");
+    expect(warm.value.source).toBe("cache");
+    expect(warm.value.value.revision).toBe(3);
     wireDoc = {
       ...wireDoc,
       revision: 4,
@@ -1117,14 +1126,28 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(replaced).toEqual([]);
     expect(field()?.value).toBe("Unsaved edits");
     expect(reload()).not.toBeNull();
-    conflictRead = () => Promise.resolve(Response.json(wireDoc));
-    await click("autosave-reload");
-    await waitFor(
-      () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
-      "validated edit route",
-    );
-    mockParams = { id: FINAL_ID };
-    await show(<DocumentEditRoute />);
+    const setItem = AsyncStorage.setItem.bind(AsyncStorage);
+    let refused = false;
+    const storage = spyOn(AsyncStorage, "setItem").mockImplementation((key, value) => {
+      if (!refused && Str.endsWith(":cache")(key) && Str.includes("server edit")(value)) {
+        refused = true;
+        return Promise.reject(new Error("storage full"));
+      }
+      return setItem(key, value);
+    });
+    try {
+      conflictRead = () => Promise.resolve(Response.json(wireDoc));
+      await click("autosave-reload");
+      await waitFor(
+        () => Arr.some(replaced, (href) => Str.includes(FINAL_ID)(href)),
+        "validated edit route",
+      );
+      mockParams = { id: FINAL_ID };
+      await show(<DocumentEditRoute />);
+    } finally {
+      storage.mockRestore();
+    }
+    expect(refused).toBe(true);
     await waitFor(() => field()?.value === "server edit", "validated draft on destination");
     expect(reload()).toBeNull();
   }, 10000);
