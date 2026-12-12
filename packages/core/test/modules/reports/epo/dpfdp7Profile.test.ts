@@ -350,6 +350,7 @@ describe("DPFDP7 with a Tax Profile", () => {
         reason: "Doplnění daňového zvýhodnění na děti.",
       },
     });
+    expect(codes(result)).not.toContain("dpfo_profile_year_missing");
     expect(xsdErrors(result.xml, "DPFDP7")).toEqual([]);
     expect(record(result.xml, "VetaD")).toMatchObject({
       dap_typ: "D",
