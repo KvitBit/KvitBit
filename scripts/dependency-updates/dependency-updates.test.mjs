@@ -111,6 +111,19 @@ test("numbered betas skip experimental builds even when semver ranks them higher
   );
 });
 
+test("compound prerelease tracks advance only when all pins share the track", () => {
+  const preview = { pin: "~2.0.0-beta.preview.1" };
+  const metadata = {
+    versions: { "2.0.0-beta.preview.2": {}, "2.0.0-beta.test.3": {} },
+    time: { "2.0.0-beta.preview.2": "2026-01-01", "2.0.0-beta.test.3": "2026-01-01" },
+  };
+  const now = Date.parse("2026-01-10");
+  expect(selectUpdates([preview], metadata, now).compatible).toBe("2.0.0-beta.preview.2");
+  expect(
+    selectUpdates([preview, { pin: "2.0.0-beta.87" }], metadata, now).compatible,
+  ).toBeUndefined();
+});
+
 test("selects compatible and major upgrades after cooldown, and updates Effect together", () => {
   const workspaces = {
     "": { overrides: { effect: "4.2.0" }, dependencies: { effect: "4.2.0", crapload: "1.0.0" } },
