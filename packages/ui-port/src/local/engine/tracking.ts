@@ -71,11 +71,12 @@ const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
   });
 });
 
-const denied = Effect.fn("LocalEngine.denied")(function* (engine: Engine, scope: StorageScope) {
-  if (scope._tag !== "Workspace") return false;
-  if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return true;
+const access = Effect.fn("LocalEngine.access")(function* (engine: Engine, scope: StorageScope) {
+  if (scope._tag !== "Workspace") return "allowed" as const;
+  if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return "denied" as const;
   const marker = yield* cleanupMarker(engine, scope);
-  return !Option.contains(marker, false);
+  if (Option.isNone(marker)) return "unknown" as const;
+  return marker.value ? ("denied" as const) : ("allowed" as const);
 });
 
 const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));
@@ -114,7 +115,7 @@ export const Tracking = {
   markPending,
   clearPending,
   pending,
-  denied,
+  access,
   make: makeTracking,
   restart,
   resume,

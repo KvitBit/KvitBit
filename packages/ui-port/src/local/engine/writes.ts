@@ -163,7 +163,7 @@ const enqueueIntent = <K extends IntentKind>(
       Effect.gen(function* () {
         const stored = yield* EngineContext.storedUser(engine);
         if (!Option.contains(stored, scope.userId)) return { _tag: "SignedOut" } as const;
-        if (scope._tag === "Workspace" && (yield* Tracking.denied(engine, scope)))
+        if (scope._tag === "Workspace" && (yield* Tracking.access(engine, scope)) !== "allowed")
           return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;

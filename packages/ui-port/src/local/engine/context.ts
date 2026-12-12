@@ -83,16 +83,24 @@ const storedUser = (engine: Engine) =>
   );
 
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
-const workspaceScope = Effect.fn("LocalEngine.workspaceScope")(function* (
+const requestScope = Effect.fn("LocalEngine.requestScope")(function* (
   engine: Engine,
   workspaceId: string,
 ) {
   const user = yield* storedUser(engine);
   if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return Option.none<StorageScope>();
   const scope = { _tag: "Workspace", userId: user.value, workspaceId } as const;
-  return (yield* Tracking.denied(engine, scope))
-    ? Option.none<StorageScope>()
-    : Option.some<StorageScope>(scope);
+  return Option.some<StorageScope>(scope);
+});
+
+const workspaceScope = Effect.fn("LocalEngine.workspaceScope")(function* (
+  engine: Engine,
+  workspaceId: string,
+) {
+  const scope = yield* requestScope(engine, workspaceId);
+  if (Option.isSome(scope) && (yield* Tracking.access(engine, scope.value)) !== "allowed")
+    return Option.none<StorageScope>();
+  return scope;
 });
 
 /** Opens a scope's storage, recording a version change as read-only mode. */
@@ -111,13 +119,18 @@ const openStorage = (
       ),
     );
 
-/** Whether `scope`'s cache may take a commit: a session vouches for its user in this tab. */
-const mayCache = Effect.fn("LocalEngine.mayCache")(function* (engine: Engine, scope: StorageScope) {
-  if (yield* Ref.get(engine.paused)) return false;
+const cacheAccess = Effect.fn("LocalEngine.cacheAccess")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  if (yield* Ref.get(engine.paused)) return "denied" as const;
   const user = yield* storedUser(engine);
-  if (!Option.contains(user, scope.userId)) return false;
-  return !(yield* Tracking.denied(engine, scope));
+  if (!Option.contains(user, scope.userId)) return "denied" as const;
+  return yield* Tracking.access(engine, scope);
 });
+
+const mayCache = (engine: Engine, scope: StorageScope) =>
+  Effect.map(cacheAccess(engine, scope), (access) => access === "allowed");
 
 /**
  * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), or
@@ -134,7 +147,7 @@ const guardCache = (engine: Engine, scope: StorageScope, storage: ScopeStorage):
           Effect.andThen(
             Effect.when(
               storage.wipeCache,
-              Effect.map(mayCache(engine, scope), (still) => !still),
+              Effect.map(cacheAccess(engine, scope), (access) => access === "denied"),
             ),
           ),
         ),
@@ -288,6 +301,7 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
 export const EngineContext = {
   settled,
   storedUser,
+  requestScope,
   workspaceScope,
   cacheStorage,
   mayCache,

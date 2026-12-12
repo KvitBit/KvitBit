@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { NotFound } from "@kvitbit/domain/contract";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -516,3 +517,87 @@ for (const available of [true, false]) {
       }),
     ));
 }
+
+for (const method of ["get", "list"] as const) {
+  test(`a network-only ${method} still invalidates the workspace when the marker probe fails`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server } = yield* setup();
+        yield* Effect.yieldNow;
+        Fake.serverPut(server, "c-1", "Confidential");
+        yield* tab.session.sync(WS);
+        yield* Ref.set(origin.online, false);
+        yield* tab.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Pending" },
+        });
+        yield* Ref.set(origin.online, true);
+        const deny = () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS }));
+        const engine = {
+          ...tab.engine,
+          keyValue: { ...tab.engine.keyValue, localPresence: () => Effect.succeedNone },
+          remote: { ...tab.engine.remote, get: deny, list: deny },
+        };
+        const store = LocalEngine.makeStore(engine);
+        const result =
+          method === "get"
+            ? yield* Effect.result(
+                store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+              )
+            : yield* Effect.result(
+                store.list({ collection: "contacts", workspaceId: WS, query: {} }),
+              );
+        expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
+        const storage = yield* tab.engine.persistence.open(scope);
+        const checkpoint = yield* storage.readCheckpoint;
+        expect(checkpoint).toEqual(Option.none());
+        const rows = yield* storage.readOutbox;
+        expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
+        yield* LocalEngine.tick(tab.engine);
+        expect(server.sent).toHaveLength(0);
+      }),
+    ));
+}
+
+test("an unreadable marker after a commit does not erase the checkpoint", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, server } = yield* setup();
+      yield* Effect.yieldNow;
+      Fake.serverPut(server, "c-1", "Existing");
+      yield* tab.session.sync(WS);
+      const storage = yield* tab.engine.persistence.open(scope);
+      const before = yield* storage.readCheckpoint;
+      expect(Option.isSome(before)).toBe(true);
+      const committed = yield* Ref.make(false);
+      const engine = {
+        ...tab.engine,
+        keyValue: {
+          ...tab.engine.keyValue,
+          localPresence: (key: string) =>
+            Effect.flatMap(Ref.get(committed), (done) =>
+              done ? Effect.succeedNone : tab.engine.keyValue.localPresence(key),
+            ),
+        },
+        persistence: {
+          ...tab.engine.persistence,
+          open: () =>
+            Effect.succeed<ScopeStorage>({
+              ...storage,
+              commitCache: (plan) =>
+                storage.commitCache(plan).pipe(Effect.tap(() => Ref.set(committed, true))),
+            }),
+        },
+      };
+      yield* LocalEngine.makeStore(engine).get({
+        collection: "contacts",
+        workspaceId: WS,
+        id: "c-1",
+        policy: "networkFirst",
+      });
+      const written = yield* Ref.get(committed);
+      expect(written).toBe(true);
+      const after = yield* storage.readCheckpoint;
+      expect(after).toEqual(before);
+    }),
+  ));

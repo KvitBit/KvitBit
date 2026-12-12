@@ -309,9 +309,13 @@ describe("mobile web local adapters", () => {
       Effect.gen(function* () {
         const marker = "kvitbit.cleanup:kvitbit-web:u1:w1";
         local.setItem(marker, "web");
+        const absent = yield* kv.localPresence(marker);
+        expect(absent).toEqual(Option.some(false));
         const before = yield* kv.get("local", marker);
         expect(before).toEqual(Option.none());
         yield* kv.set("local", marker, "pending");
+        const present = yield* kv.localPresence(marker);
+        expect(present).toEqual(Option.some(true));
         const during = yield* kv.get("local", marker);
         expect(during).toEqual(Option.some("pending"));
         yield* kv.remove("local", marker);
@@ -339,6 +343,10 @@ describe("mobile web local adapters", () => {
       (kv) => kv.get("local", "k"),
     );
     expect(missing).toEqual(Option.none());
+    const unknown = await runKv({ local: () => undefined, session: () => undefined }, (kv) =>
+      kv.localPresence("k"),
+    );
+    expect(unknown).toEqual(Option.none());
   });
 
   test("coordination.web acquires exclusive locks, handles busy/abort, and fails closed without locks", async () => {

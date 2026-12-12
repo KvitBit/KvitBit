@@ -18,7 +18,7 @@ import type { CoordinationEnvironment } from "../../src/local/coordination";
 import * as Persistence from "../../src/local/idb/persistence";
 import { LocalLayers } from "../../src/local/layers";
 import { SiteOrigin, withIfNoneMatch } from "../../src/local/remote";
-import { FakeBrowser, fakeIndexedDb } from "./fixtures";
+import { FakeBrowser, fakeIndexedDb, MemoryStorage } from "./fixtures";
 import {
   BASE,
   CONTACT,
@@ -103,9 +103,13 @@ const setup = () => {
     acceptLanguage: () => "cs",
     transformClient: withIfNoneMatch,
   }).pipe(Layer.provideMerge(FetchHttpClient.layer));
-  const live = LocalLayers.live({ persistence: idb.environment, coordination }).pipe(
-    Layer.provide(transport),
-  );
+  const local = new MemoryStorage();
+  const session = new MemoryStorage();
+  const live = LocalLayers.live({
+    persistence: idb.environment,
+    coordination,
+    keyValue: { local: () => local, session: () => session },
+  }).pipe(Layer.provide(transport));
   const goOnline = Effect.sync(() => {
     server.state.up = true;
     connectivity.dispatchEvent(new Event("online"));

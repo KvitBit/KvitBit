@@ -102,6 +102,8 @@ describe("mobile local adapters", () => {
         yield* kv.set("local", "alpha", "123");
         yield* kv.set("local", "beta", "456");
         yield* kv.set("session", "alpha", "789");
+        const present = yield* kv.localPresence("alpha");
+        expect(present).toEqual(Option.some(true));
         const a1 = yield* kv.get("local", "alpha");
         const b1 = yield* kv.get("local", "beta");
         const s1 = yield* kv.get("session", "alpha");
@@ -109,6 +111,8 @@ describe("mobile local adapters", () => {
         expect(b1).toEqual(Option.some("456"));
         expect(s1).toEqual(Option.some("789"));
         yield* kv.remove("local", "alpha");
+        const absent = yield* kv.localPresence("alpha");
+        expect(absent).toEqual(Option.some(false));
         const a2 = yield* kv.get("local", "alpha");
         const s2 = yield* kv.get("session", "alpha");
         expect(a2).toEqual(Option.none());

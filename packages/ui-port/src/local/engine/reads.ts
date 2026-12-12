@@ -134,6 +134,22 @@ interface ListAnswer {
   readonly source: ReadSource;
 }
 
+// A network-only read can still disprove access. Capture its owner before sending.
+const readRemote = Effect.fn("LocalEngine.readRemote")(function* <A>(
+  engine: Engine,
+  workspaceId: string,
+  opened: Opened,
+  request: Effect.Effect<A, UiError>,
+) {
+  const scope = Option.isSome(opened)
+    ? Option.some(opened.value[0])
+    : yield* EngineContext.requestScope(engine, workspaceId);
+  if (Option.isNone(scope)) return yield* Effect.result(request);
+  return yield* Effect.result(
+    request.pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, scope.value, error))),
+  );
+});
+
 const fetchList = <C extends CachedCollection>(
   engine: Engine,
   request: ListRequest<C>,
@@ -176,7 +192,10 @@ const requestList = <C extends CachedCollection>(
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
     const readAt = yield* cursorBefore(opened);
-    const reply = yield* Effect.result(
+    const reply = yield* readRemote(
+      engine,
+      request.workspaceId,
+      opened,
       engine.remote.list(request.workspaceId, request.collection, request.query, tag),
     );
     if (reply._tag === "Failure") {
@@ -187,8 +206,6 @@ const requestList = <C extends CachedCollection>(
       ) {
         return { body: cached.value.body, source: "cache" };
       }
-      if (Option.isSome(opened))
-        yield* Sync.invalidateAccess(engine, opened.value[0], reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "NotModified") {
@@ -292,7 +309,10 @@ const fetchRecord = <C extends GettableCollection>(
       return { body: cached.value.body, source: "cache" };
     }
     const readAt = yield* cursorBefore(opened);
-    const reply = yield* Effect.result(
+    const reply = yield* readRemote(
+      engine,
+      request.workspaceId,
+      opened,
       engine.remote.get(request.workspaceId, request.collection, request.id),
     );
     if (reply._tag === "Failure") {
@@ -303,8 +323,6 @@ const fetchRecord = <C extends GettableCollection>(
       ) {
         return { body: cached.value.body, source: "cache" };
       }
-      if (Option.isSome(opened))
-        yield* Sync.invalidateAccess(engine, opened.value[0], reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "Gone") {
