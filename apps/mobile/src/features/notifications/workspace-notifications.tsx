@@ -1,9 +1,8 @@
-/** Workspace Settings → Notifications: own overrides, and webhooks for owners/admins (ADR-0011). */
+/** Workspace Settings → Notifications: own overrides (ADR-0011). */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace, type UiError } from "@kvitbit/ui-port/api";
 import type { OnlineClient } from "@kvitbit/ui-port/local";
 import {
-  canManageWebhooks,
   notificationChannels,
   type OverrideIntent,
   type OverrideRow,
@@ -18,7 +17,6 @@ import { useRemote } from "../../runtime/api-runtime";
 import { Banner, Button, RemoteView, Section, SwitchRow, Text, ToggleListSkeleton } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { useWorkspaceOverrides } from "./use-workspace-overrides";
-import { WebhooksPanel } from "./webhooks";
 
 export function WorkspaceOverridesView(props: {
   readonly rows: ReadonlyArray<OverrideRow>;
@@ -115,7 +113,6 @@ export function WorkspaceNotifications() {
           );
         }}
       </RemoteView>
-      {canManageWebhooks(workspace.role) && <WebhooksPanel workspaceId={workspace.id} />}
     </View>
   );
 }

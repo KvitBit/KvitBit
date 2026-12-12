@@ -301,19 +301,14 @@ export function MoreScreen() {
         <>
           <WorkspaceSwitcher />
           <HiddenTabsGrid items={hiddenTabs} />
+          <LanguageSection />
+          {signOutButton}
         </>
       )}
 
       <MoreSettings includeAccount={!isWide} />
 
-      {isWide ? (
-        <View className="items-end pt-1">{signOutButton}</View>
-      ) : (
-        <>
-          <LanguageSection />
-          <View className="pt-1">{signOutButton}</View>
-        </>
-      )}
+      {isWide && <View className="items-end pt-1">{signOutButton}</View>}
     </Screen>
   );
 }
