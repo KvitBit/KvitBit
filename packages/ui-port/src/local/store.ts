@@ -35,8 +35,8 @@ import type {
 /** Where a read was answered from. `cache` means answered from local storage. */
 export type ReadSource = "server" | "notModified" | "cache";
 
-/** Cache-first serves fresh/stale local data immediately; networkFirst asks the server first. */
-export type ReadPolicy = "cacheFirst" | "networkFirst";
+/** Cache-first serves fresh/stale local data immediately; serverOnly refuses cached fallback on failure. */
+export type ReadPolicy = "cacheFirst" | "networkFirst" | "serverOnly";
 
 export interface ListRequest<C extends CachedCollection> {
   readonly collection: C;

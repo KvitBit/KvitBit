@@ -43,8 +43,9 @@ const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
     if (error._tag === "Unauthorized") return yield* Revoke.sessionLost(engine);
     if (error._tag !== "NotFound" || error.entity !== "Workspace") return;
     const checkpoint = yield* storage.readCheckpoint;
-    if (Option.isNone(checkpoint)) return;
     yield* storage.wipeCache;
+    // Once empty, repeated 404s from mounted views must not trigger another reload.
+    if (Option.isNone(checkpoint)) return;
     yield* publish(engine, { _tag: "Cache", scope, collections: [] });
   },
   (effect) => Effect.ignore(effect),
@@ -77,6 +78,7 @@ const refetch = Effect.fn("LocalEngine.refetch")(
             readAt,
           );
     yield* storage.commitCache(plan);
+    yield* publish(engine, { _tag: "Cache", scope, collections: [collection] });
   },
   (effect) => Effect.ignore(effect),
 );
@@ -90,13 +92,13 @@ const applyPage = Effect.fn("LocalEngine.applyPage")(function* (
 ) {
   const now = yield* engine.clock.now;
   yield* storage.commitCache(CachePlanner.planChanges(page, after, now));
+  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
+  yield* publish(engine, { _tag: "Cache", scope, collections });
   const refs = CachePlanner.upsertedRefs(page);
   yield* Effect.forEach(refs, (ref) => refetch(engine, scope, storage, ref, false), {
     concurrency: 4,
     discard: true,
   });
-  const collections = Arr.dedupe(Arr.map(page.changes, (change) => change.collection));
-  yield* publish(engine, { _tag: "Cache", scope, collections });
 });
 
 const NextCursor = Schema.Struct({ nextCursor: Schema.NullOr(Schema.String) });

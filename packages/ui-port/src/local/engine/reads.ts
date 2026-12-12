@@ -1,4 +1,5 @@
 /** Warm reads use committed rows. Only misses and explicit validation wait for HTTP. */
+import { PAGE_LIMIT_DEFAULT } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -141,11 +142,18 @@ const fetchList = <C extends CachedCollection>(
   opened: Option.Option<readonly [StorageScope, ScopeStorage]>,
 ): Effect.Effect<ListAnswer, UiError> =>
   Effect.gen(function* () {
-    const key = CachePlanner.listKey(request.query);
+    const key =
+      request.collection === "priceListItems"
+        ? CachePlanner.listKey(request.query)
+        : CachePlanner.listKey({
+            ...request.query,
+            limit:
+              ("limit" in request.query ? request.query.limit : undefined) ?? PAGE_LIMIT_DEFAULT,
+          });
     const cached: Option.Option<CachedList> = yield* localList(request, opened, key);
     const now = yield* engine.clock.now;
     const fresh = Option.isSome(cached) && CachePlanner.isListFresh(cached.value, now);
-    if (Option.isSome(cached) && request.policy !== "networkFirst") {
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
       if (!fresh)
         yield* refresh(
           engine,
@@ -174,7 +182,11 @@ const requestList = <C extends CachedCollection>(
       engine.remote.list(request.workspaceId, request.collection, request.query, tag),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
       if (Option.isSome(opened))
@@ -271,7 +283,7 @@ const fetchRecord = <C extends GettableCollection>(
           Effect.orElseSucceed(() => Option.none()),
         ),
     });
-    if (Option.isSome(cached) && request.policy !== "networkFirst") {
+    if (Option.isSome(cached) && (request.policy ?? "cacheFirst") === "cacheFirst") {
       if (cached.value.stale)
         yield* refresh(
           engine,
@@ -286,7 +298,11 @@ const fetchRecord = <C extends GettableCollection>(
       engine.remote.get(request.workspaceId, request.collection, request.id),
     );
     if (reply._tag === "Failure") {
-      if (Option.isSome(cached) && isUnreachable(reply.failure)) {
+      if (
+        request.policy !== "serverOnly" &&
+        Option.isSome(cached) &&
+        isUnreachable(reply.failure)
+      ) {
         return { body: cached.value.body, source: "cache" };
       }
       if (Option.isSome(opened))
@@ -298,15 +314,18 @@ const fetchRecord = <C extends GettableCollection>(
         yield* commitRecord(engine, opened, request.collection, request.id, null, readAt, true);
       return yield* Effect.fail(reply.success.error);
     }
-    yield* commitRecord(
-      engine,
-      opened,
-      request.collection,
-      request.id,
-      reply.success,
-      readAt,
-      Option.isSome(cached),
-    );
+    // Without a checkpoint there is no way to distinguish a late reply from a new
+    // session after a wipe. Only anchored foreground reads may populate storage.
+    if (readAt !== null)
+      yield* commitRecord(
+        engine,
+        opened,
+        request.collection,
+        request.id,
+        reply.success,
+        readAt,
+        Option.isSome(cached),
+      );
     return { body: reply.success.body, source: "server" };
   });
 
