@@ -120,7 +120,7 @@
     "effect": "4.2.0",
     "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher#9e7f3378e6993ec1069c494ab2692ba4ff1e4ea8",
     "jsqr": "1.4.0",
-    "knip": "6.48.0",
+    "knip": "6.50.0",
     "mutant-cafe": "github:totalolage/mutant-cafe#9ba3b01",
     "pg": "8.23.1",
     "turbo": "2.11.13",
