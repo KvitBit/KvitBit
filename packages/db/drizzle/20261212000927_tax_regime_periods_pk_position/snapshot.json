@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "40c3312a-b3cf-47e8-8531-a5d686be182c",
+  "id": "b82a8467-0f85-4965-bb68-a404b8ea8506",
   "prevIds": [
-    "36172259-a11f-46b9-8d36-27b0c3be73de"
+    "60a73af3-6651-44ca-b366-a450198e5ff9"
   ],
   "ddl": [
     {
@@ -285,7 +285,11 @@
     {
       "values": [
         "cs",
-        "en"
+        "en",
+        "pl",
+        "sk",
+        "uk",
+        "vi"
       ],
       "name": "locale",
       "entityType": "enums",
@@ -723,6 +727,18 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "sync_changes",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "sync_watermarks",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "altcha_replays",
       "entityType": "tables",
       "schema": "public"
@@ -820,6 +836,12 @@
     {
       "isRlsEnabled": false,
       "name": "workspace_slug_aliases",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
+      "name": "workspace_tax_profiles",
       "entityType": "tables",
       "schema": "public"
     },
@@ -3014,6 +3036,19 @@
       "table": "session"
     },
     {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "shared_device",
+      "entityType": "columns",
+      "schema": "auth",
+      "table": "session"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -3516,6 +3551,19 @@
       "generated": null,
       "identity": null,
       "name": "default_note",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "contacts"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "default_email_texts",
       "entityType": "columns",
       "schema": "public",
       "table": "contacts"
@@ -8201,6 +8249,110 @@
       "table": "schedule_runs"
     },
     {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "seq",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "collection",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "entity_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "op",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "revision",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_watermarks"
+    },
+    {
+      "type": "bigint",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "seq",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "sync_watermarks"
+    },
+    {
       "type": "text",
       "typeSchema": null,
       "notNull": true,
@@ -8534,6 +8686,19 @@
       "generated": null,
       "identity": null,
       "name": "size_bytes",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "exports"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "includes_tax_profile",
       "entityType": "columns",
       "schema": "public",
       "table": "exports"
@@ -10201,6 +10366,58 @@
       "entityType": "columns",
       "schema": "public",
       "table": "workspace_slug_aliases"
+    },
+    {
+      "type": "uuid",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_tax_profiles"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "profile",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_tax_profiles"
+    },
+    {
+      "type": "integer",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "1",
+      "generated": null,
+      "identity": null,
+      "name": "revision",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_tax_profiles"
+    },
+    {
+      "type": "timestamp with time zone",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "workspace_tax_profiles"
     },
     {
       "type": "uuid",
@@ -12258,6 +12475,41 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "workspace_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "collection",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "seq",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "sync_changes_collection_seq_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "expires_at",
           "isExpression": false,
           "asc": true,
@@ -14043,6 +14295,40 @@
       "table": "schedule_runs"
     },
     {
+      "nameExplicit": true,
+      "columns": [
+        "workspace_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "sync_watermarks",
+      "columnsTo": [
+        "workspace_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "sync_changes_watermark_fk",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "workspace_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "workspaces",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "sync_watermarks_workspace_id_workspaces_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "sync_watermarks"
+    },
+    {
       "nameExplicit": false,
       "columns": [
         "workspace_id"
@@ -14402,6 +14688,23 @@
       "table": "workspace_slug_aliases"
     },
     {
+      "nameExplicit": false,
+      "columns": [
+        "workspace_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "workspaces",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "workspace_tax_profiles_workspace_id_workspaces_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "workspace_tax_profiles"
+    },
+    {
       "nameExplicit": true,
       "columns": [
         "id",
@@ -14491,6 +14794,17 @@
       "entityType": "pks",
       "schema": "public",
       "table": "workspace_notification_preferences"
+    },
+    {
+      "columns": [
+        "workspace_id",
+        "seq"
+      ],
+      "nameExplicit": false,
+      "name": "sync_changes_pkey",
+      "entityType": "pks",
+      "schema": "public",
+      "table": "sync_changes"
     },
     {
       "columns": [
@@ -14878,6 +15192,16 @@
     },
     {
       "columns": [
+        "workspace_id"
+      ],
+      "nameExplicit": false,
+      "name": "sync_watermarks_pkey",
+      "schema": "public",
+      "table": "sync_watermarks",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
         "challenge_digest"
       ],
       "nameExplicit": false,
@@ -15004,6 +15328,16 @@
       "name": "workspace_slug_aliases_pkey",
       "schema": "public",
       "table": "workspace_slug_aliases",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "workspace_id"
+      ],
+      "nameExplicit": false,
+      "name": "workspace_tax_profiles_pkey",
+      "schema": "public",
+      "table": "workspace_tax_profiles",
       "entityType": "pks"
     },
     {
@@ -15665,6 +15999,20 @@
       "entityType": "checks",
       "schema": "public",
       "table": "schedule_runs"
+    },
+    {
+      "value": "\"op\" in ('upsert', 'delete')",
+      "name": "sync_changes_op",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "sync_changes"
+    },
+    {
+      "value": "\"collection\" in ('contacts', 'priceListItems', 'expenses', 'documents')",
+      "name": "sync_changes_collection",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "sync_changes"
     },
     {
       "value": "(\"actor_user_id\" is not null and \"actor_channel\" is not null and \"actor_system_job\" is null) or (\"actor_user_id\" is null and \"actor_channel\" is null and \"actor_system_job\" is not null)",
