@@ -10,6 +10,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
+import { openDocumentMenu } from "../helpers/document-menu";
 import { MailpitClient } from "../helpers/mailpit";
 import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
@@ -123,7 +124,8 @@ const saveDraft = async (page: Page, ws: BootstrappedWorkspace): Promise<string>
   expect(res.ok(), await res.text()).toBe(true);
   const id = (await decodeJson(res, ItemsListSchema)).items?.[0]?.id ?? "";
   expect(id, "autosaved draft id").not.toBe("");
-  await openDocument(page, ws.slug, id);
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  expect(await currentDocumentId(page, ws.slug)).toBe(id);
   await expect(heading(page)).toHaveText("Draft document");
   return id;
 };
@@ -218,9 +220,11 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
       });
 
       await test.step("3.10 the issued PDF link serves a PDF with number, VAT buckets and no watermark", async () => {
-        const link = page.getByRole("link", { name: "Download PDF" });
+        await openDocumentMenu(page);
+        const link = page.getByRole("menuitem", { name: "Download PDF" });
         await expect(link).toHaveAttribute("href", pdfUrl(ws, invoiceId));
         await expect(link).toHaveAttribute("target", "_blank");
+        await page.keyboard.press("Escape");
         const text = await fetchPdfText(page, pdfUrl(ws, invoiceId));
         expect(text).toContain(invoiceNumber);
         for (const part of ["21%", "5,000.00 CZK", "1,050.00 CZK", "6,050.00 CZK"]) {
@@ -272,6 +276,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
       await test.step("3.4 edit note and line in W05 and save changes", async () => {
         await openDocument(page, ws.slug, invoice.id);
         await expect(heading(page)).toHaveText(invoice.number);
+        await openDocumentMenu(page);
         await page.getByTestId("document-action-edit").click();
         // W05 edit mode does not prefill the stored note (DocumentView has no note field);
         // wait for the hydrated line so a late hydration cannot overwrite the edits below.
@@ -301,20 +306,28 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
     await withSession(browser, "lock", async (session) => {
       const { ws, page } = session;
       const invoice = await issueInvoiceViaApi(session, { description: "Audit retainer" });
-      const lock = page.getByRole("button", { name: "Lock", exact: true });
-      const unlock = page.getByRole("button", { name: "Unlock", exact: true });
+      const lock = page.getByRole("menuitem", { name: "Lock", exact: true });
+      const unlock = page.getByRole("menuitem", { name: "Unlock", exact: true });
       const edit = page.getByTestId("document-action-edit");
 
       await test.step("3.5 lock the invoice", async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
         await openDocument(page, ws.slug, invoice.id);
+        const more = page.getByTestId("document-more");
+        await expect(more).toBeInViewport();
+        await expect(page.getByTestId("document-action-payment")).toBeInViewport();
+        await expect(page.getByTestId("document-action-send")).toBeInViewport();
+        await expect(lock).toBeHidden();
+        await openDocumentMenu(page);
         await expect(edit).toBeVisible();
         await lock.click();
         await expectToast(page, "Document locked.");
+        await openDocumentMenu(page);
         await expect(unlock).toBeVisible();
         await expect(edit).toHaveCount(0);
         await expect(lock).toHaveCount(0);
         // Issued documents cannot be deleted in the UI ("Discard draft" is draft-only); locking additionally blocks editing.
-        await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
+        await expect(page.getByRole("menuitem", { name: "Discard draft" })).toHaveCount(0);
       });
 
       await test.step("3.5 the editor refuses a locked document", async () => {
@@ -328,6 +341,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
 
       await test.step("3.5 unlock with a reason", async () => {
         await openDocument(page, ws.slug, invoice.id);
+        await openDocumentMenu(page);
         await unlock.click();
         const dialog = page.locator("#dlg-unlock");
         await expect(dialog).toBeVisible();
@@ -335,6 +349,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         await dialog.getByRole("button", { name: "Unlock", exact: true }).click();
         await expect(dialog).toBeHidden();
         await expectToast(page, "Document unlocked.");
+        await openDocumentMenu(page);
         await expect(edit).toBeVisible();
         await expect(lock).toBeVisible();
       });
@@ -360,7 +375,8 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
       });
 
       await test.step("3.7 discard the draft and verify it is gone", async () => {
-        await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+        await openDocumentMenu(page);
+        await page.getByRole("menuitem", { name: "Discard draft", exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/documents(\\?|$)`));
         await expect(page.locator("#main")).toContainText(source.number);
         await expect.poll(() => listedDocumentIds(page, ws)).not.toContain(draftId);
@@ -400,7 +416,8 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         await expect(heading(page)).toHaveText(invoiceNumberPattern);
         const number = await trimmedText(heading(page));
 
-        const link = page.getByRole("link", { name: "Download PDF" });
+        await openDocumentMenu(page);
+        const link = page.getByRole("menuitem", { name: "Download PDF" });
         await expect(link).toHaveAttribute("href", pdfUrl(ws, id));
         const text = await fetchPdfText(page, pdfUrl(ws, id));
         expect(text).toContain(number);

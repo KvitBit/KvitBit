@@ -768,7 +768,13 @@ const shareTotals = (
         </div>
       )}
       <div class="flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-lg">
-        <span>{t.t("documents.editor.totals.totalDue")}</span>
+        <span>
+          {t.t(
+            doc.settlement === "unpaid" && awaitingPayment(doc)
+              ? "documents.editor.totals.totalDue"
+              : "common.field.total",
+          )}
+        </span>
         <Amount value={grossDisplay.text} />
       </div>
     </div>

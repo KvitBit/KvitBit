@@ -298,7 +298,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(accountantHtml).not.toContain("Record payment");
     expect(accountantHtml).not.toContain("Issue final invoice");
     expect(accountantHtml).not.toContain("/edit");
-    expect(accountantHtml).not.toContain("document-create-menu");
+    expect(accountantHtml).not.toContain("document-more");
     expect(
       accountant.update(accountant.model, Detail.Message.OpenedDialog({ dialog: "payment" })).model
         .activeDialog,
@@ -332,7 +332,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect((await renderDetail(member.model, member.ctx)).html).not.toContain(">Unlock<");
     expect((await renderDetail(admin.model, admin.ctx)).html).toContain(">Unlock<");
     const adminHtml = (await renderDetail(admin.model, admin.ctx)).html;
-    expect(adminHtml).toContain("document-create-menu");
+    expect(adminHtml).toContain("document-more");
     expect(adminHtml).toContain(`/templates/new?tab=schedule&amp;from=${DOC_ID}`);
     const unlock = {
       ...member.model,
@@ -364,6 +364,9 @@ describe("DocumentDetail page (Screen 11)", () => {
     const { html } = await renderDetail(model, ctx);
     expect(html).toContain("November settlement");
     expect(html).toContain(">Remove<");
+    const removal = await renderDetail({ ...model, activeDialog: "removePayment" }, ctx);
+    expect(removal.html).toContain("<dialog");
+    expect(removal.html).toContain('aria-labelledby="dlg-remove-pay-title"');
     expect(html).toContain("Tax document");
     // Header action and Payments-card button share one accessible name; hooks tell them apart.
     expect(html).toContain('data-testid="document-action-payment"');

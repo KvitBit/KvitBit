@@ -1090,16 +1090,36 @@ const DIALOG_CONTENT_CLASS =
 const DIALOG_TITLE_CLASS =
   "mb-3 block font-display text-sm leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 
-/** A modal dialog powered by `@ui-sdk/web/dialog` (or `alert-dialog` when `alert` is true). */
-export const Dialog = (o: {
+interface DialogOptions {
   readonly id: string;
   readonly title: string;
   readonly body: ReadonlyArray<Child>;
   readonly actions: ReadonlyArray<Markup>;
   readonly onClose: Action;
-  readonly alert?: boolean;
   readonly contentClass?: string;
-}): Markup => {
+}
+
+export const NativeDialog = (o: DialogOptions): Markup => (
+  <dialog
+    id={o.id}
+    modal={true}
+    onCancel={o.onClose}
+    aria-labelledby={`${o.id}-title`}
+    class={cn(
+      DIALOG_CONTENT_CLASS,
+      "overscroll-contain backdrop:bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)]",
+      o.contentClass,
+    )}
+  >
+    <h2 class={DIALOG_TITLE_CLASS} id={`${o.id}-title`}>
+      {o.title}
+    </h2>
+    <div class={ui.stack}>{o.body}</div>
+    <div class="mt-4 flex justify-end gap-2">{o.actions}</div>
+  </dialog>
+);
+
+export const Dialog = (o: DialogOptions & { readonly alert?: boolean }): Markup => {
   if (o.alert === true) {
     return (
       <UiAlertDialog
@@ -1231,6 +1251,8 @@ export type ActionButtonLook =
   | "iconGhost"
   | "menuTrigger"
   | "menuButton"
+  | "menuItem"
+  | "dangerMenuItem"
   | "nav"
   | "step"
   | "choiceCard"
@@ -1253,6 +1275,10 @@ const actionButtonClass = (o: {
       return cn(buttonVariants({ variant: "ghost", size: "icon" }), "relative");
     case "menuTrigger":
       return "flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left";
+    case "menuItem":
+      return ui.menuItem;
+    case "dangerMenuItem":
+      return cn(ui.menuItem, "text-error");
     case "menuButton":
       return cn(buttonVariants({ variant: "secondary" }), "gap-1.5");
     case "nav":
