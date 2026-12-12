@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { makeI18n } from "../../i18n/i18n-context";
 import { makeAuthFetch } from "../../session/auth-http";
-import { SessionContext } from "../../session/session-context";
+import { SessionContext, type SessionState } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
@@ -399,25 +399,29 @@ describe("auth screens", () => {
     expect(allText(confirmTree)).toContain("Set new password");
   });
 
-  test("signed-in users can skip passkey setup and recover to the dashboard", () => {
+  const withSessionState = (state: SessionState) => {
     const origin = "https://kvitbit.test";
     const session = {
-      state: {
-        status: "signed-in",
-        token: null,
-        user: { id: "test", name: "Test", email: "test@example.test", emailVerified: true },
-      } as const,
+      state,
       origin,
       auth: makeAuthFetch(origin, () => null),
       signedIn: async () => true,
       refresh: async () => undefined,
       clear: async () => undefined,
     };
-    const within = (node: ReactElement) => (
+    return (node: ReactElement) => (
       <TestProviders>
         <SessionContext.Provider value={session}>{node}</SessionContext.Provider>
       </TestProviders>
     );
+  };
+
+  test("signed-in users can skip passkey setup and recover to the dashboard", () => {
+    const within = withSessionState({
+      status: "signed-in",
+      token: null,
+      user: { id: "test", name: "Test", email: "test@example.test", emailVerified: true },
+    });
     const setup = hostTree(<PasskeySetupRoute />, within);
     expect(allText(setup)).toContain("Skip for now");
     const buttons = findAll<{ onPress?: () => void }>(setup, "Pressable");
@@ -430,7 +434,10 @@ describe("auth screens", () => {
 
   test("invalid and missing links offer sign-in to visitors", () => {
     for (const kind of ["invalid_link", "not_found"]) {
-      const tree = hostTree(<ErrorScreen kind={parseErrorKind(kind)} />, withProviders());
+      const tree = hostTree(
+        <ErrorScreen kind={parseErrorKind(kind)} />,
+        withSessionState({ status: "signed-out" }),
+      );
       expect(allText(tree)).toContain(kind === "invalid_link" ? "Invalid link" : "Page not found");
       expect(allText(tree)).toContain("Sign in");
       findAll<{ onPress?: () => void }>(tree, "Pressable")[0]?.props.onPress?.();
