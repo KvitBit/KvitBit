@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- In sync at `eebaae9a8`. The combined contract includes both tax profile defaults and sync subscriptions. Neither changes the role matrix or MCP scopes. The standard and wide permission checks passed on Bun 1.4.2.
+
 - In sync at `9d2811628`. Rule S5 and HTTP 3.5.5 add the direct listener and authenticated wakeups. The core role table and MCP tool scopes are unchanged. The ordinary and wide permission checks passed on Bun 1.4.2.
 
 - In sync at `0eec3023d`. Since `8dd9f5db9`, the filing defaults documentation in `b3bf40afd` reuses `taxProfile.export`. The role matrix and MCP scope table are unchanged. Standard and wide enumeration passed on Bun 1.4.4. Granting ordinary members `taxProfile.export` in an isolated copy failed the normalized grant check. The projection of filing fields is covered by example tests in the Tax Profile module.
