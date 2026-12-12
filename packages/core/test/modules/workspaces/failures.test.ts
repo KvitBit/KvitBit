@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  BankAccountInput,
   Conflict,
   Forbidden,
   Invalid,
@@ -9,17 +10,26 @@ import {
   Unavailable,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { makeWorkspaces, UserDirectory, WorkspacesRepo } from "../../../src/modules/workspaces";
+import {
+  BankAccountReferencesFake,
+  makeWorkspaces,
+  UserDirectory,
+  WorkspacesRepo,
+} from "../../../src/modules/workspaces";
 import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
+import { MemoryTables } from "../../../src/store/tables";
 import { invitationHolder } from "../../helpers";
 import {
   ADMIN,
   accountOf,
   as,
+  bankAccountView,
   failure,
   historyOf,
   ICO,
@@ -395,6 +405,155 @@ describe("workspace settings failures", () => {
         const current = yield* ws.current(owner).pipe(as(owner), Effect.flatMap(workspaceView));
         expect(current.revision).toBe(1);
         expect(current.slug).not.toBe(slug);
+      }),
+    ));
+});
+
+const primary = { iban: "CZ6508000000192000145399", currency: "CZK" } as const;
+const alternate = { iban: "CZ6907101781240000004159", currency: "CZK" } as const;
+
+const bankSetup = Effect.gen(function* () {
+  const { owner, workspaceId } = yield* seed();
+  const ws = yield* W;
+  const save = (input: typeof primary | typeof alternate) =>
+    ws
+      .saveBankAccount(owner, BankAccountInput.make(input))
+      .pipe(as(owner), Effect.flatMap(bankAccountView));
+  const first = yield* save(primary);
+  return { owner, workspaceId, ws, first, save };
+});
+
+describe("workspace bank account failures", () => {
+  test("a closed workspace rejects saves under lock and forbids removal", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner, first } = yield* bankSetup;
+        const repo = yield* WorkspacesRepo;
+        const closed = yield* withRepo({
+          lockWorkspace: (id) =>
+            repo.lockWorkspace(id).pipe(Effect.map((row) => ({ ...row, closed: true }))),
+        });
+        const save = yield* closed
+          .saveBankAccount(owner, BankAccountInput.make(alternate))
+          .pipe(as(owner), failure);
+        const remove = yield* closed
+          .removeBankAccount(owner, first.id, undefined, first.revision)
+          .pipe(as(owner), failure);
+        expect(save).toEqual(Forbidden.make({ action: "workspace.settings" }));
+        expect(remove).toEqual(Forbidden.make({ action: "workspace.settings" }));
+      }),
+    ));
+
+  test("failed locking, insertion or default updates leave no new account", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner } = yield* seed();
+        const ws = yield* W;
+        const before = yield* ws.current(owner).pipe(as(owner));
+        for (const overrides of [
+          { lockWorkspace: down },
+          { insertBankAccount: down },
+          { updateWorkspace: down },
+        ]) {
+          const broken = yield* withRepo(overrides);
+          const error = yield* broken
+            .saveBankAccount(owner, BankAccountInput.make(primary))
+            .pipe(as(owner), failure);
+          expect(error).toEqual(database);
+          const current = yield* ws.current(owner).pipe(as(owner));
+          expect(current).toEqual(before);
+        }
+      }),
+    ));
+
+  test("a failed currency change restores the original currency and default", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner, ws, first } = yield* bankSetup;
+        const repo = yield* WorkspacesRepo;
+        const before = yield* ws.current(owner).pipe(as(owner));
+        const change = BankAccountInput.make({
+          ...primary,
+          id: first.id,
+          expectedRevision: first.revision,
+          currency: "EUR",
+        });
+        // The currency check reads the old row and default selection reads the saved row.
+        const failWhileCurrencyIs = (currency: "CZK" | "EUR") =>
+          withRepo({
+            listBankAccounts: (id) =>
+              repo
+                .listBankAccounts(id)
+                .pipe(
+                  Effect.filterOrElse(
+                    (rows) => !EffectArray.some(rows, (row) => row.currency === currency),
+                    down,
+                  ),
+                ),
+          });
+        const lock = yield* withRepo({ lockBankAccount: down });
+        const beforeWrite = yield* failWhileCurrencyIs("CZK");
+        const afterWrite = yield* failWhileCurrencyIs("EUR");
+        for (const broken of [lock, beforeWrite, afterWrite]) {
+          const error = yield* broken.saveBankAccount(owner, change).pipe(as(owner), failure);
+          expect(error).toEqual(database);
+          const current = yield* ws.current(owner).pipe(as(owner));
+          expect(current).toEqual(before);
+        }
+        const updated = yield* ws
+          .saveBankAccount(owner, change)
+          .pipe(as(owner), Effect.flatMap(bankAccountView));
+        expect(updated).toMatchObject({ currency: "EUR", isDefault: true });
+      }),
+    ));
+
+  test("failed replacement lookup or reference reassignment preserves both accounts and usage counts", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { owner, workspaceId, ws, first, save } = yield* bankSetup;
+        const second = yield* save(alternate);
+        const refs = yield* BankAccountReferencesFake;
+        yield* refs.set(workspaceId, first.id, 2);
+        const before = yield* ws.current(owner).pipe(as(owner));
+        const lookup = yield* withRepo({ getBankAccount: down });
+        const tables = yield* MemoryTables;
+        // Reassignment writes the destination before clearing the existing source.
+        const failing = Layer.succeed(MemoryTables, {
+          collection: (def) => ({ ...tables.collection(def), update: down }),
+        });
+        const reassign = yield* makeWorkspaces.pipe(
+          Effect.provide(BankAccountReferencesFake.layer.pipe(Layer.provide(failing), Layer.fresh)),
+        );
+        for (const broken of [lookup, reassign]) {
+          const error = yield* broken
+            .removeBankAccount(owner, first.id, second.id, first.revision)
+            .pipe(as(owner), failure);
+          expect(error).toEqual(database);
+          const current = yield* ws.current(owner).pipe(as(owner));
+          const source = yield* refs.get(workspaceId, first.id);
+          const destination = yield* refs.get(workspaceId, second.id);
+          expect(current).toEqual(before);
+          expect(source).toBe(2);
+          expect(destination).toBe(0);
+        }
+      }),
+    ));
+
+  test("reference table outages cannot look like zero uses or successful writes", () =>
+    scenario(
+      Effect.gen(function* () {
+        const { workspaceId, first } = yield* bankSetup;
+        const tables = yield* MemoryTables;
+        const failing = Layer.succeed(MemoryTables, {
+          collection: (def) => ({ ...tables.collection(def), find: down }),
+        });
+        const refs = yield* BankAccountReferencesFake.pipe(
+          Effect.provide(BankAccountReferencesFake.layer.pipe(Layer.provide(failing), Layer.fresh)),
+        );
+        const read = yield* failure(refs.get(workspaceId, first.id));
+        const write = yield* failure(refs.set(workspaceId, first.id, 2));
+        expect(read).toEqual(StoreUnavailable.make({}));
+        expect(write).toEqual(StoreUnavailable.make({}));
       }),
     ));
 });
