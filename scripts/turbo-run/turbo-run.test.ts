@@ -214,7 +214,7 @@ const fixture = async (exitCode = 7) => {
           bad: "bash probe.sh",
           good: "echo good-task",
           build: "bash build.sh",
-          other: "echo other > other.txt",
+          other: "bash other.sh",
           nestBuild: `bash barrier.sh build && bun "${runner}" //#build`,
           nestOther: `bash barrier.sh other && bun "${runner}" //#other`,
           nested: `bun "${runner}" //#build && echo nested-done`,
@@ -228,7 +228,7 @@ const fixture = async (exitCode = 7) => {
         tasks: {
           "//#bad": task,
           "//#good": task,
-          "//#other": { inputs: ["probe.sh"], outputs: ["other.txt"] },
+          "//#other": { inputs: ["other.sh"], outputs: ["other.txt"] },
           "//#nestBuild": {
             cache: false,
             passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
@@ -251,6 +251,13 @@ const fixture = async (exitCode = 7) => {
       `touch "../ready-$1"
 for i in {1..1500}; do [[ -f ../go ]] && exit 0; sleep .02; done
 exit 1
+`,
+    );
+    await Bun.write(
+      `${base}/other.sh`,
+      `echo other >> ../others
+for i in {1..1500}; do [[ ! -f ../pause || -f ../finish ]] && break; sleep .02; done
+echo other > other.txt
 `,
     );
     await Bun.write(
@@ -380,20 +387,37 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
     }, 75000);
 
-    test("reciprocal nested output requests restore both artifacts without deadlock", async () => {
-      const { dir, spawn } = await fixture();
-      expect(await spawn("one", "//#build", "//#other").exited).toBe(0);
-      const left = spawn("one", "//#build", "//#nestOther");
-      const right = spawn("two", "//#other", "//#nestBuild");
-      await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
-      await Bun.write(`${dir}/go`, "");
-      expect(await Promise.all([left.exited, right.exited])).toEqual([0, 0]);
-      for (const clone of ["one", "two"]) {
-        expect(await readFileText(`${dir}/${clone}/output.txt`)).toBe("artifact\n");
-        expect(await readFileText(`${dir}/${clone}/other.txt`)).toBe("other\n");
-      }
-      expect(await readFileText(`${dir}/builds`)).toBe("built\n");
-    }, 75000);
+    test.each([false, true])(
+      "reciprocal nested requests restore both artifacts, cold %p",
+      async (cold) => {
+        const { dir, shared, spawn } = await fixture();
+        if (cold) await Bun.write(`${dir}/pause`, "");
+        else await spawn("one", "//#build", "//#other").exited;
+        const left = spawn("one", "//#build", "//#nestOther");
+        const right = spawn("two", "//#other", "//#nestBuild");
+        await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
+        await Promise.all([waitForFile(`${dir}/builds`), waitForFile(`${dir}/others`)]);
+        await Bun.write(`${dir}/go`, "");
+        if (cold) {
+          const waits = new Bun.Glob("run.*/wait.*");
+          for (let i = 0; i < 1000; i += 1) {
+            if ([...waits.scanSync({ cwd: shared })].length >= 2) break;
+            await Bun.sleep(20);
+          }
+          if ([...waits.scanSync({ cwd: shared })].length < 2)
+            throw new Error("Nested requests did not contend");
+          await Bun.write(`${dir}/finish`, "");
+        }
+        expect(await Promise.all([left.exited, right.exited])).toEqual([0, 0]);
+        for (const clone of ["one", "two"]) {
+          expect(await readFileText(`${dir}/${clone}/output.txt`)).toBe("artifact\n");
+          expect(await readFileText(`${dir}/${clone}/other.txt`)).toBe("other\n");
+        }
+        expect(await readFileText(`${dir}/builds`)).toBe("built\n");
+        expect(await readFileText(`${dir}/others`)).toBe("other\n");
+      },
+      75000,
+    );
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
       const first = spawn("one", "//#mutate");
