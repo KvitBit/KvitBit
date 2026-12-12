@@ -57,6 +57,9 @@ export const make = Effect.fn("CnbDailyTxt.make")(function* (options: Options = 
             message: `fixing ${result.fixingDate} is after ${date}`,
           }),
       ),
+      Effect.tapError((error) =>
+        Effect.logWarning("CNB text failed", { date, reason: error._tag }),
+      ),
       Effect.mapError((cause) => RatesUnavailable.make({ cause })),
       Effect.withSpan("CnbDailyTxt.fixing", { attributes: { date } }),
     );
