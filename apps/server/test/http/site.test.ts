@@ -525,18 +525,18 @@ const expectedOrganization = {
 test("homepage has a descriptive title and WebApplication JSON-LD for a free app", () =>
   withSite("production", async (request) => {
     const body = await (await request("/")).text();
-    expect(body).toContain("<title>Invoicing for Czech IT professionals · Kvitbit</title>");
+    expect(body).toContain("<title>Czech invoicing and expense management · Kvitbit</title>");
     expect(body).toContain(
-      '<meta property="og:title" content="Invoicing for Czech IT professionals · Kvitbit">',
+      '<meta property="og:title" content="Czech invoicing and expense management · Kvitbit">',
     );
     expect(await (await request("/index.md")).text()).toStartWith("# Kvitbit\n");
     expect(await jsonLd(body)).toEqual({
       "@context": "https://schema.org",
       "@graph": [
         {
-          "@type": "WebApplication",
+          "@type": ["SoftwareApplication", "WebApplication"],
           name: "Kvitbit",
-          description: expect.stringContaining("invoicing"),
+          description: expect.stringContaining("Czech invoicing and expense management"),
           url: `${origin}/`,
           image: `${origin}/assets/brand/web/og-image.png`,
           keywords: expect.stringContaining("QR Platba"),
@@ -550,6 +550,30 @@ test("homepage has a descriptive title and WebApplication JSON-LD for a free app
     });
     const docs = await jsonLd(await (await request("/docs/mcp")).text());
     expect(graphNode(docs, "TechArticle")).not.toHaveProperty("offers");
+  }));
+
+test("the developer portal and REST reference describe the same API", () =>
+  withSite("production", async (request) => {
+    for (const [path, title] of [
+      ["/developers", "Kvitbit API documentation and developer guides"],
+      ["/docs/api", "Kvitbit REST API reference"],
+    ] as const) {
+      const body = await (await request(path)).text();
+      expect(body).toContain(`<title>${title}</title>`);
+      expect(body).toContain(`<meta property="og:title" content="${title}">`);
+      expect(body).toContain(`<meta property="og:url" content="${origin}${path}">`);
+      expect(graphNode(await jsonLd(body), "TechArticle")).toMatchObject({
+        headline: title,
+        url: origin + path,
+        inLanguage: "en",
+        about: {
+          "@type": "WebAPI",
+          name: "Kvitbit REST API",
+          url: `${origin}/api/v1`,
+          documentation: `${origin}/docs/api`,
+        },
+      });
+    }
   }));
 
 test("every public page publishes the project Organization without a legal entity", () =>
@@ -635,7 +659,7 @@ test("homepage social metadata survives the SSR title splice", () =>
       expect(body).toContain('<html lang="en"');
       expect(Str.match(/<title\b/g)(body).pipe(Option.getOrUndefined)).toHaveLength(1);
       expect(body).toContain(
-        "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+        "<title data-eui>Czech invoicing and expense management · Kvitbit</title>",
       );
       expect(body).toContain(`<link rel="canonical" href="${origin}/">`);
       expect(body).toContain(`<meta property="og:image" content="${origin}${siteImage.path}">`);
@@ -644,7 +668,7 @@ test("homepage social metadata survives the SSR title splice", () =>
     origin,
     `export const renderSsr = async () => ({
       html: "<main>landing</main>",
-      head: "<title data-eui>Invoicing for Czech IT professionals · Kvitbit</title>",
+      head: "<title data-eui>Czech invoicing and expense management · Kvitbit</title>",
       hydration: "{}",
       locale: "en",
       style: "elegant",

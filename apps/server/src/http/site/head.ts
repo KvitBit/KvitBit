@@ -1,3 +1,4 @@
+import { API_PREFIX, DOC_PAGES } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -58,6 +59,15 @@ const metadata = Effect.fn("encodePageMetadata")(function* (page: PublicPage, or
           keywords,
           publisher: { "@id": publisher["@id"] },
           ...page.structuredData,
+          ...(page.schemaType === "TechArticle" && { headline: page.title, inLanguage: "en" }),
+          ...((page.path === DOC_PAGES.developers.path || page.path === DOC_PAGES.api.path) && {
+            about: {
+              "@type": "WebAPI",
+              name: "Kvitbit REST API",
+              url: origin + API_PREFIX,
+              documentation: origin + DOC_PAGES.api.path,
+            },
+          }),
         },
         publisher,
       ],

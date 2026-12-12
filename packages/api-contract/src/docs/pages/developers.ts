@@ -41,9 +41,9 @@ export const developersDoc = (guides: ReadonlyArray<DocPage>): DocPage => ({
   path: "/developers",
   mirror: "/developers.md",
   navTitle: "Overview",
-  title: "Kvitbit developer documentation",
+  title: "Kvitbit API documentation and developer guides",
   description:
-    "Free sign-up, quickstarts, and guides for the Kvitbit REST API, OAuth, Remote MCP, webhooks, CLI, CardDAV, and WebMCP, plus a local sandbox.",
+    "Automate Czech invoicing and expense management with Kvitbit. Get an API key, try the REST API in a local sandbox, or connect via MCP, webhooks or the CLI.",
   blocks: [
     p(FREE_PROJECT_TEXT),
     section("Get started", [

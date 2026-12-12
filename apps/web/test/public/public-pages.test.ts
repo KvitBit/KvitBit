@@ -134,8 +134,8 @@ describe("Landing page (Screen 01)", () => {
 
   test("SSR document title names the product and the footer links to GitHub", async () => {
     for (const [locale, title] of [
-      ["cs", "Fakturace pro české IT profesionály · Kvitbit"],
-      ["en", "Invoicing for Czech IT professionals · Kvitbit"],
+      ["cs", "Fakturace a evidence výdajů pro české podnikatele · Kvitbit"],
+      ["en", "Czech invoicing and expense management · Kvitbit"],
     ] as const) {
       const rendered = await renderPath("/", { locale, session: anonymous });
       expect(rendered.title).toBe(title);
@@ -360,7 +360,8 @@ describe("Developer docs", () => {
         ["vi", anonymous],
       ] as const) {
         const { html, title } = await renderPath(page.path, { locale, session });
-        expect(title).toBe(`${page.title} · Kvitbit`);
+        expect(title).toContain(page.title);
+        expect(Str.split("Kvitbit")(title)).toHaveLength(2);
         expect(Str.split(html, "<h1")).toHaveLength(2);
         expect(html).toContain('<nav aria-label="Developer docs"');
         expect(html).toMatch(englishWrapper);
