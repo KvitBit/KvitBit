@@ -613,7 +613,7 @@ describe("DocumentsListScreen", () => {
       root.container().querySelector('[data-testid="documents-quick-create-invoice"]'),
     ).toBeNull();
     expect(root.container().querySelector('[data-testid="documents-create-invoice"]')).toBeNull();
-    expect(byTestId(`document-quick-actions-${FIRST_ROW_ID}`)).toBeUndefined();
+    expect(byTestId(`document-quick-actions-${FIRST_ROW_ID}`)).toBeDefined();
     expect(root.container().textContent ?? "").toContain("not change it");
   });
 });

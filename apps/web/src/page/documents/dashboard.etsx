@@ -495,7 +495,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   const slug = ws.slug;
   const canCreateDraft = canRole(ws.role, "document.draft");
   const canPayment = !ws.closed && canRole(ws.role, "payment.write");
-  const canShare = !ws.closed && canRole(ws.role, "share.write");
+  const canShare = !ws.closed && canRole(ws.role, "document.read");
   const quickActionSend = (message: QuickActionMessage) => send(Message.QuickAction({ message }));
   const dashData = Remote.dataOf(model.dashboard);
   const recentData = Remote.dataOf(model.recent);

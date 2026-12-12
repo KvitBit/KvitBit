@@ -274,7 +274,7 @@ function DocumentRow({
     canWrite &&
     isIssuedInvoice &&
     (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
-  const canCopyShareLink = canWrite && isIssuedInvoice;
+  const canCopyShareLink = !workspace.closed && isIssuedInvoice;
   return (
     <View className="flex-row items-center">
       <View className="min-w-0 flex-1">
