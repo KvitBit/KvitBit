@@ -19,6 +19,7 @@ import type { ActivateOptions, UnsyncedIntents } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
+import { Sync } from "./sync";
 import { Tracking } from "./tracking";
 
 const { allIntents, refreshStatus, storageFailure, userScopes, withAdmission } = EngineContext;
@@ -61,16 +62,19 @@ const drainAll = Effect.fn("LocalEngine.drainAll")(
  * intents a 401 paused resume. Under the admission lock, so a sweep never drops it midway.
  */
 const resume = (engine: Engine, scope: StorageScope) =>
-  withListed(engine, scope, (storage) =>
-    storage
-      .updateLostAt(() => Option.none())
-      .pipe(
-        Effect.andThen(
-          storage.updateOutbox(
-            (rows) => [OutboxReducer.resumeAfterSignIn(rows), undefined] as const,
+  Effect.andThen(
+    Sync.retryCleanup(engine, scope),
+    withListed(engine, scope, (storage) =>
+      storage
+        .updateLostAt(() => Option.none())
+        .pipe(
+          Effect.andThen(
+            storage.updateOutbox(
+              (rows) => [OutboxReducer.resumeAfterSignIn(rows), undefined] as const,
+            ),
           ),
         ),
-      ),
+    ),
   );
 
 /**
@@ -156,7 +160,12 @@ const cleanUp = Effect.fn("LocalEngine.cleanUp")(function* (
   const scopes = yield* originScopes(engine);
   const own = Arr.filter(scopes, (scope) => scope.userId === userId);
   const others = Arr.filter(scopes, (scope) => scope.userId !== userId);
-  yield* noticeSession(engine, userId, ephemeral ? "activatedEphemeral" : "activated");
+  const epoch = yield* noticeSession(
+    engine,
+    userId,
+    ephemeral ? "activatedEphemeral" : "activated",
+  );
+  yield* Ref.set(engine.push.activationEpoch, epoch);
   yield* Effect.forEach(others, (scope) => retire(engine, scope), {
     concurrency: 1,
     discard: true,

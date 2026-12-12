@@ -1,17 +1,77 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 
+import { databaseName, type StorageScope } from "../schema";
 import type { Engine } from "./context";
 
 export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foreground: boolean) {
   return {
     foreground: yield* Ref.make(foreground),
+    pendingCleanup: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    activationEpoch: yield* Ref.make(0),
     revision: yield* Ref.make(0),
     revoked: yield* Ref.make<ReadonlySet<string>>(new Set()),
     health: yield* Ref.make<ReadonlyMap<string, number>>(new Map()),
     wake: yield* Queue.sliding<void>(1),
   };
+});
+
+// The poster crosses its session boundary before cleanup. Push peers share the later
+// activation notice epoch, without advancing sessionAt past intervening session notices.
+const epoch = (engine: Engine) =>
+  Effect.map(
+    Effect.all([Ref.get(engine.sessionAt), Ref.get(engine.push.activationEpoch)], {
+      concurrency: 1,
+    }),
+    ([boundary, activation]) => Math.max(boundary, activation),
+  );
+
+// IndexedDB may itself be unavailable when access is denied.
+const cleanupKey = (scope: StorageScope) => `kvitbit.cleanup:${databaseName(scope)}`;
+
+const pending = Effect.fn("LocalEngine.pendingCleanup")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  if ((yield* Ref.get(engine.push.pendingCleanup)).has(key)) return true;
+  const stored = yield* engine.keyValue.get("local", key);
+  return Option.isSome(stored);
+});
+
+// KeyValue can silently drop writes at quota. Keep a tab-local fallback across activations
+// only when the marker did not stick, so a peer can otherwise complete cleanup for us.
+const markPending = Effect.fn("LocalEngine.markPending")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  yield* engine.keyValue.set("local", key, "pending");
+  const saved = yield* engine.keyValue.get("local", key);
+  if (Option.isNone(saved)) {
+    yield* Ref.update(engine.push.pendingCleanup, (keys) => new Set([...keys, key]));
+  }
+});
+
+const clearPending = Effect.fn("LocalEngine.clearPending")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  const key = cleanupKey(scope);
+  yield* engine.keyValue.remove("local", key);
+  yield* Ref.update(engine.push.pendingCleanup, (keys) => {
+    const next = new Set(keys);
+    next.delete(key);
+    return next;
+  });
+});
+
+const denied = Effect.fn("LocalEngine.denied")(function* (engine: Engine, scope: StorageScope) {
+  if (scope._tag !== "Workspace") return false;
+  if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return true;
+  return yield* pending(engine, scope);
 });
 
 const wake = (engine: Engine) => Effect.asVoid(Queue.offer(engine.push.wake, undefined));
@@ -45,4 +105,15 @@ const revoke = Effect.fn("LocalEngine.revokeWorkspace")(function* (engine: Engin
   yield* wake(engine);
 });
 
-export const Tracking = { make: makeTracking, restart, resume, track, revoke } as const;
+export const Tracking = {
+  epoch,
+  markPending,
+  clearPending,
+  pending,
+  denied,
+  make: makeTracking,
+  restart,
+  resume,
+  track,
+  revoke,
+} as const;

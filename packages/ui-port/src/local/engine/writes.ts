@@ -23,6 +23,7 @@ import type { Drained } from "./drain";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
 import { Sync } from "./sync";
+import { Tracking } from "./tracking";
 
 const { openStorage, publish } = EngineContext;
 
@@ -162,10 +163,7 @@ const enqueueIntent = <K extends IntentKind>(
       Effect.gen(function* () {
         const stored = yield* EngineContext.storedUser(engine);
         if (!Option.contains(stored, scope.userId)) return { _tag: "SignedOut" } as const;
-        if (
-          scope._tag === "Workspace" &&
-          (yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)
-        )
+        if (scope._tag === "Workspace" && (yield* Tracking.denied(engine, scope)))
           return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;

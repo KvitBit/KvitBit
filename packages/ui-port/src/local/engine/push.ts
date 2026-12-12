@@ -31,7 +31,7 @@ const advertise = Effect.fn("LocalEngine.advertise")(function* (
     database: databaseName(scope),
     store: "sseHealth",
     generation: at,
-    epoch: yield* Ref.get(engine.sessionAt),
+    epoch: yield* Tracking.epoch(engine),
   });
 });
 
@@ -42,7 +42,7 @@ const hear = Effect.fn("LocalEngine.hearPush")(function* (
 ) {
   const user = yield* EngineContext.storedUser(engine);
   if (!Option.contains(user, scope.userId)) return;
-  if (notice.epoch !== undefined && notice.epoch < (yield* Ref.get(engine.sessionAt))) return;
+  if (notice.epoch !== undefined && notice.epoch < (yield* Tracking.epoch(engine))) return;
   if (notice.store === "accessLost") return yield* Tracking.revoke(engine, scope.workspaceId);
   if (!(engine.remote.subscribeChanges !== undefined && engine.coordination.locksAvailable)) return;
   if (!(yield* Ref.get(engine.push.foreground)) || (yield* Ref.get(engine.paused))) return;

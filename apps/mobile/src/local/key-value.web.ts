@@ -9,6 +9,11 @@ import { KeyValue, type KeyValueShape } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
+
+// The two apps share session epochs but clean up different IndexedDB databases.
+const keyForPwa = (key: string) =>
+  Str.startsWith("kvitbit.cleanup:")(key) ? `kvitbit-pwa:${key}` : key;
 
 type Area = "local" | "session";
 
@@ -34,11 +39,13 @@ const make = (environment: KeyValueEnvironment): KeyValueShape => {
     }).pipe(Effect.orElseSucceed(Option.none<A>));
   return {
     get: (area, key) =>
-      using(area, (storage) => storage.getItem(key)).pipe(
+      using(area, (storage) => storage.getItem(keyForPwa(key))).pipe(
         Effect.map(Option.flatMap(Option.fromNullishOr)),
       ),
-    set: (area, key, value) => Effect.asVoid(using(area, (storage) => storage.setItem(key, value))),
-    remove: (area, key) => Effect.asVoid(using(area, (storage) => storage.removeItem(key))),
+    set: (area, key, value) =>
+      Effect.asVoid(using(area, (storage) => storage.setItem(keyForPwa(key), value))),
+    remove: (area, key) =>
+      Effect.asVoid(using(area, (storage) => storage.removeItem(keyForPwa(key)))),
   };
 };
 

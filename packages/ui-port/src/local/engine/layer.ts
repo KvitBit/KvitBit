@@ -151,6 +151,7 @@ const onPersistence = (engine: Engine, event: PersistenceEvent) => {
  * paused or signed-out tab only drops the outboxes whose lost-session retention ended.
  */
 const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
+  yield* Sync.retryPending(engine);
   const paused = yield* Ref.get(engine.paused);
   const user = yield* Ref.get(engine.user);
   if (paused || Option.isNone(user)) return yield* Revoke.sweepExpired(engine);

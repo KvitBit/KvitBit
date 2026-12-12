@@ -8,7 +8,15 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { databaseName, LocalEngine, type RemotePushEvent } from "../../src/local";
+import {
+  databaseName,
+  LocalEngine,
+  type RemotePushEvent,
+  type ScopeStorage,
+  type StorageScope,
+  StorageUnavailable,
+  type StoreNotice,
+} from "../../src/local";
 import { Push } from "../../src/local/engine/push";
 import { Fake, run, setup, type Tab, USER, WS, WS2 } from "./support";
 
@@ -303,3 +311,187 @@ test("revocation wipes immediately and blocks a failed in-flight write after it 
       });
     }),
   ));
+
+test("the newest tab leads and the older follower accepts only current health and denial", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const other = yield* Fake.openTab(origin, server, clock);
+      const follower = yield* wire(tab);
+      const leader = yield* wire(other);
+      const notices = yield* Queue.unbounded<StoreNotice>();
+      yield* Effect.forkChild(
+        Stream.runForEach(follower.engine.coordination.notices, (notice) =>
+          Effect.andThen(
+            LocalEngine.onNotice(follower.engine, notice),
+            Queue.offer(notices, notice),
+          ),
+        ),
+        { startImmediately: true },
+      );
+      const observe = Effect.fn("test.observe")(function* (store: StoreNotice["store"]) {
+        while (true) {
+          const notice = yield* Queue.take(notices);
+          if (notice.store === store) return notice;
+        }
+      });
+      const stale = {
+        database: databaseName(scope),
+        generation: yield* clock.now,
+        epoch: yield* Ref.get(tab.engine.sessionAt),
+      };
+      yield* other.session.activate(USER);
+      yield* observe("activated");
+      yield* tab.session.sync(WS);
+      yield* other.session.sync(WS);
+      yield* Effect.forkChild(Push.run(leader.engine));
+      yield* Queue.take(leader.opened);
+      yield* observe("sseHealth");
+      yield* Effect.forkChild(Push.run(follower.engine));
+      yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "sseHealth" });
+      yield* LocalEngine.onNotice(follower.engine, { ...stale, store: "accessLost" });
+      const staleLive = yield* Push.live(follower.engine, WS);
+      expect(staleLive).toBe(false);
+      yield* Queue.offer(leader.events, { _tag: "Heartbeat" });
+      yield* observe("sseHealth");
+      const live = yield* Push.live(follower.engine, WS);
+      expect(live).toBe(true);
+      yield* Ref.set(origin.online, false);
+      yield* Queue.offer(leader.events, { _tag: "AccessLost" });
+      yield* observe("accessLost");
+      const write = yield* Effect.result(
+        tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Denied" } }),
+      );
+      expect(write).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "NotFound", entity: "Workspace" },
+      });
+    }),
+  ));
+
+const withFailure = (tab: Tab, failure: "wipe" | "outbox"): Tab => {
+  const unavailable = Effect.fail(StorageUnavailable.make({ reason: failure }));
+  const persistence = tab.engine.persistence;
+  const open = (target: StorageScope) =>
+    Effect.map(
+      persistence.open(target),
+      (storage): ScopeStorage => ({
+        ...storage,
+        wipeCache: failure === "wipe" ? unavailable : storage.wipeCache,
+        updateOutbox: failure === "outbox" ? () => unavailable : storage.updateOutbox,
+      }),
+    );
+  const engine = { ...tab.engine, persistence: { ...persistence, open } };
+  return { engine, store: LocalEngine.makeStore(engine), session: LocalEngine.makeSession(engine) };
+};
+
+for (const failure of ["wipe", "outbox"] as const) {
+  test(`AccessLost survives a failed ${failure} across activation and a new tab until offline cleanup`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* Effect.yieldNow;
+        Fake.serverPut(server, "c-1", "Confidential");
+        yield* tab.session.sync(WS);
+        yield* Ref.set(origin.online, false);
+        const input = { workspaceId: WS, payload: { name: "Pending" } };
+        yield* tab.store.write("contacts.create", input);
+        yield* Ref.set(origin.online, true);
+        const leader = yield* wire(withFailure(tab, failure));
+        yield* Effect.forkChild(Push.run(leader.engine));
+        yield* Queue.take(leader.opened);
+        yield* Queue.offer(leader.events, { _tag: "AccessLost" });
+        yield* Queue.take(leader.closed);
+        server.up = false;
+        const second = yield* Fake.openTab(origin, server, clock);
+        const broken = withFailure(second, failure);
+        yield* broken.session.activate(USER);
+        yield* LocalEngine.tick(broken.engine);
+        const storage = yield* tab.engine.persistence.open(scope);
+        const before = yield* storage.readCheckpoint;
+        const pending = yield* storage.readOutbox;
+        expect(Option.isSome(before)).toBe(failure === "wipe");
+        expect(pending[0]?.state._tag).toBe("Queued");
+        const read = yield* Effect.result(
+          second.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
+        );
+        expect(read).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+        yield* Ref.set(origin.online, false);
+        const denied = yield* Effect.result(second.store.write("contacts.create", input));
+        expect(denied).toMatchObject({ _tag: "Failure", failure: { _tag: "NotFound" } });
+        yield* LocalEngine.tick(second.engine);
+        const head = yield* storage.readCheckpoint;
+        const rows = yield* storage.readOutbox;
+        expect(Option.isNone(head)).toBe(true);
+        expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
+        expect(server.sent).toHaveLength(0);
+      }),
+    ));
+}
+
+test("activation retries AccessLost after a listing outage before another tab can drain", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      yield* Effect.yieldNow;
+      Fake.serverPut(server, "c-1", "Confidential");
+      yield* tab.session.sync(WS);
+      yield* Ref.set(origin.online, false);
+      yield* tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Pending" } });
+      yield* Ref.set(origin.online, true);
+      const leader = yield* wire(tab);
+      yield* Effect.forkChild(Push.run(leader.engine));
+      yield* Queue.take(leader.opened);
+      yield* Ref.set(origin.available, false);
+      yield* Queue.offer(leader.events, { _tag: "AccessLost" });
+      yield* Queue.take(leader.closed);
+      yield* Ref.set(origin.available, true);
+      const other = yield* Fake.openTab(origin, server, clock);
+      yield* other.session.activate(USER);
+      yield* LocalEngine.tick(other.engine);
+      const storage = yield* other.engine.persistence.open(scope);
+      const head = yield* storage.readCheckpoint;
+      const rows = yield* storage.readOutbox;
+      expect(Option.isNone(head)).toBe(true);
+      expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
+      expect(server.sent).toHaveLength(0);
+    }),
+  ));
+
+for (const available of [true, false]) {
+  test(`a dropped cleanup marker still blocks intents ${available ? "immediately" : "after reactivation and storage recovery"}`, () =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server } = yield* setup();
+        yield* Effect.yieldNow;
+        yield* tab.session.sync(WS);
+        yield* Ref.set(origin.online, false);
+        yield* tab.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Pending" },
+        });
+        yield* Ref.set(origin.online, true);
+        const leader = yield* wire(tab);
+        const engine = {
+          ...leader.engine,
+          keyValue: { ...leader.engine.keyValue, set: () => Effect.void },
+        };
+        yield* Effect.forkChild(Push.run(engine));
+        yield* Queue.take(leader.opened);
+        yield* Ref.set(origin.available, available);
+        yield* Queue.offer(leader.events, { _tag: "AccessLost" });
+        yield* Queue.take(leader.closed);
+        if (!available) {
+          yield* LocalEngine.makeSession(engine).activate(USER);
+          yield* Ref.set(origin.available, true);
+          yield* LocalEngine.tick(engine);
+        }
+        const storage = yield* engine.persistence.open(scope);
+        const head = yield* storage.readCheckpoint;
+        const rows = yield* storage.readOutbox;
+        expect(Option.isNone(head)).toBe(true);
+        expect(rows[0]?.state).toMatchObject({ _tag: "Blocked", reason: "lostAccess" });
+        expect(server.sent).toHaveLength(0);
+      }),
+    ));
+}

@@ -33,7 +33,7 @@ import type {
 import { databaseName, type StorageScope } from "../schema";
 import type { LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
-import type { makeTracking } from "./tracking";
+import { type makeTracking, Tracking } from "./tracking";
 
 export interface Engine {
   readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
@@ -83,17 +83,17 @@ const storedUser = (engine: Engine) =>
   );
 
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
-const workspaceScope = (engine: Engine, workspaceId: string) =>
-  Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused), Ref.get(engine.push.revoked)], {
-      concurrency: 1,
-    }),
-    ([user, paused, revoked]) =>
-      Option.map(
-        Option.filter(user, () => !(paused || revoked.has(workspaceId))),
-        (userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId }),
-      ),
-  );
+const workspaceScope = Effect.fn("LocalEngine.workspaceScope")(function* (
+  engine: Engine,
+  workspaceId: string,
+) {
+  const user = yield* storedUser(engine);
+  if (Option.isNone(user) || (yield* Ref.get(engine.paused))) return Option.none<StorageScope>();
+  const scope = { _tag: "Workspace", userId: user.value, workspaceId } as const;
+  return (yield* Tracking.denied(engine, scope))
+    ? Option.none<StorageScope>()
+    : Option.some<StorageScope>(scope);
+});
 
 /** Opens a scope's storage, recording a version change as read-only mode. */
 const openStorage = (
@@ -112,16 +112,12 @@ const openStorage = (
     );
 
 /** Whether `scope`'s cache may take a commit: a session vouches for its user in this tab. */
-const mayCache = (engine: Engine, scope: StorageScope) =>
-  Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused), Ref.get(engine.push.revoked)], {
-      concurrency: 1,
-    }),
-    ([user, paused, revoked]) =>
-      !paused &&
-      Option.contains(user, scope.userId) &&
-      (scope._tag !== "Workspace" || !revoked.has(scope.workspaceId)),
-  );
+const mayCache = Effect.fn("LocalEngine.mayCache")(function* (engine: Engine, scope: StorageScope) {
+  if (yield* Ref.get(engine.paused)) return false;
+  const user = yield* storedUser(engine);
+  if (!Option.contains(user, scope.userId)) return false;
+  return !(yield* Tracking.denied(engine, scope));
+});
 
 /**
  * `storage` whose cache commits drop once the tab paused (a lost, ended or switched session), or

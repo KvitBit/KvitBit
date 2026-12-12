@@ -35,42 +35,73 @@ type FeedPage = Extract<ChangesReply, { _tag: "Page" }>;
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
 
 /** A denial can arrive inside a send. Preserve its row until the drainer has settled it. */
-const blockWorkspace = (engine: Engine, scope: Workspace, epoch: number, preserve?: "InFlight") =>
-  Revoke.withListed(
-    engine,
-    scope,
-    Effect.fn("LocalEngine.blockWorkspace")(function* (storage: ScopeStorage) {
-      if ((yield* Ref.get(engine.sessionAt)) !== epoch) return false;
-      yield* storage.wipeCache;
-      yield* publish(engine, { _tag: "Cache", scope, collections: [] });
-      const inFlight = yield* storage.updateOutbox(
-        (rows) =>
-          [
-            OutboxReducer.blockScope(rows, scope, preserve),
-            Arr.some(rows, (row) => row.state._tag === "InFlight"),
-          ] as const,
-      );
-      yield* publish(engine, { _tag: "Outbox", scope });
-      return inFlight;
-    }),
-  );
+const blockWorkspace = Effect.fn("LocalEngine.blockWorkspace")(function* (
+  engine: Engine,
+  scope: Workspace,
+  preserve?: "InFlight",
+) {
+  if (!(yield* Tracking.pending(engine, scope))) return false;
+  const opened = yield* EngineContext.openListed(engine, scope);
+  if (Option.isSome(opened)) {
+    const storage = opened.value;
+    yield* storage.wipeCache;
+    yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+    const inFlight = yield* storage.updateOutbox(
+      (rows) =>
+        [
+          OutboxReducer.blockScope(rows, scope, preserve),
+          Arr.some(rows, (row) => row.state._tag === "InFlight"),
+        ] as const,
+    );
+    yield* publish(engine, { _tag: "Outbox", scope });
+    if (preserve !== undefined && inFlight) return true;
+  }
+  // Only a successful cleanup or a confirmed absent database releases the quarantine.
+  yield* Tracking.clearPending(engine, scope);
+  return false;
+});
+
+const finishCleanup = (engine: Engine, scope: Workspace, wait: boolean) => {
+  const clean = EngineContext.withAdmission(engine, [scope], blockWorkspace(engine, scope));
+  return (
+    engine.coordination.locksAvailable
+      ? engine.coordination.withLock(databaseName(scope), { wait }, clean)
+      : Effect.asVoid(clean)
+  ).pipe(Effect.ignore);
+};
+
+const retryCleanup = Effect.fn("LocalEngine.retryCleanup")(function* (
+  engine: Engine,
+  scope: StorageScope,
+) {
+  if (scope._tag === "Workspace" && (yield* Tracking.pending(engine, scope))) {
+    yield* finishCleanup(engine, scope, false);
+  }
+});
+
+const retryPending = Effect.fn("LocalEngine.retryPending")(function* (engine: Engine) {
+  const scopes = yield* Revoke.originScopes(engine);
+  for (const scope of scopes) yield* retryCleanup(engine, scope);
+});
 
 const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
   function* (engine: Engine, scope: StorageScope) {
     if (scope._tag !== "Workspace") return;
     const user = yield* EngineContext.storedUser(engine);
     if (!Option.contains(user, scope.userId)) return;
-    if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return;
+    if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId))
+      return yield* retryCleanup(engine, scope);
+    const epoch = yield* Tracking.epoch(engine);
     yield* Tracking.revoke(engine, scope.workspaceId);
     const database = databaseName(scope);
-    const epoch = yield* Ref.get(engine.sessionAt);
-    const pending = yield* blockWorkspace(engine, scope, epoch, "InFlight");
-    if (Option.contains(pending, true)) {
-      const finish = engine.coordination.withLock(
-        database,
-        { wait: true },
-        blockWorkspace(engine, scope, epoch),
-      );
+    yield* Tracking.markPending(engine, scope);
+    const pending = yield* EngineContext.withAdmission(
+      engine,
+      [scope],
+      blockWorkspace(engine, scope, "InFlight"),
+    ).pipe(Effect.orElseSucceed(() => false));
+    if (pending) {
+      const finish = finishCleanup(engine, scope, true);
       yield* Effect.forkIn(Effect.interruptible(finish), engine.fibers, { startImmediately: true });
     }
     yield* engine.coordination.notify({
@@ -297,10 +328,8 @@ const persistOnce = (engine: Engine) =>
 /** Only a completed pull with a committed cursor can anchor a push subscription. */
 const pull = Effect.fn("LocalEngine.pull")(
   function* (engine: Engine, workspaceId: string, maintenance?: "poll" | "repair") {
-    const found = yield* workspaceScope(engine, workspaceId);
-    if (Option.isNone(found) || found.value._tag !== "Workspace") return null;
-    yield* Tracking.track(engine, workspaceId);
-    const scope = found.value;
+    const scope = yield* scopeForPull(engine, workspaceId);
+    if (scope === null) return null;
     const storage = yield* cacheStorage(engine, scope);
     const anchored = maintenance === "repair" ? yield* storage.readCheckpoint : Option.none();
     if (Option.isNone(anchored)) {
@@ -321,7 +350,27 @@ const pull = Effect.fn("LocalEngine.pull")(
     ),
 );
 
+const scopeForPull = Effect.fn("LocalEngine.scopeForPull")(function* (
+  engine: Engine,
+  workspaceId: string,
+) {
+  const user = yield* EngineContext.storedUser(engine);
+  if (Option.isNone(user)) return null;
+  yield* retryCleanup(engine, { _tag: "Workspace", workspaceId, userId: user.value });
+  const found = yield* workspaceScope(engine, workspaceId);
+  if (Option.isNone(found) || found.value._tag !== "Workspace") return null;
+  yield* Tracking.track(engine, workspaceId);
+  return found.value;
+});
+
 const syncWorkspace = (engine: Engine, workspaceId: string, maintenance?: "poll" | "repair") =>
   Effect.asVoid(pull(engine, workspaceId, maintenance));
 
-export const Sync = { pull, syncWorkspace, invalidateAccess, invalidateWorkspace } as const;
+export const Sync = {
+  retryCleanup,
+  retryPending,
+  pull,
+  syncWorkspace,
+  invalidateAccess,
+  invalidateWorkspace,
+} as const;

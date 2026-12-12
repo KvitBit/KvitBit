@@ -307,6 +307,15 @@ describe("mobile web local adapters", () => {
 
     const out = await runKv({ local: () => local, session: () => session }, (kv) =>
       Effect.gen(function* () {
+        const marker = "kvitbit.cleanup:kvitbit-web:u1:w1";
+        local.setItem(marker, "web");
+        const before = yield* kv.get("local", marker);
+        expect(before).toEqual(Option.none());
+        yield* kv.set("local", marker, "pending");
+        const during = yield* kv.get("local", marker);
+        expect(during).toEqual(Option.some("pending"));
+        yield* kv.remove("local", marker);
+        expect(local.getItem(marker)).toBe("web");
         yield* kv.set("local", "k", "v1");
         yield* kv.set("session", "k", "v2");
         const a = yield* kv.get("local", "k");

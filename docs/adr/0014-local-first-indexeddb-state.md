@@ -55,6 +55,8 @@ The server shares one direct Postgres listener across subscribers. The trigger s
 
 Followers receive timestamped health notices separately from post-commit cache notices. A held lock and a heartbeat less than 45 seconds old suppress the periodic feed request. Without either, the foreground client falls back to the 30-second pass. Draining writes and repairing stale snapshots remain independent of push health. Hiding a page or backgrounding native releases leadership. Losing membership stops that workspace and preserves blocked intents. Losing the session ends all subscriptions.
 
+A workspace denial can arrive while IndexedDB is unavailable. Record pending cleanup outside that database before attempting the wipe. A pending marker prevents reuse of the old cache and draining the queue on activation. Clear it only after confirming the database is absent or wiping the cache and blocking the outbox. The PWA and web app share session epochs but must use distinct cleanup markers because their databases are separate.
+
 ### Outbox intents
 
 An intent records its kind, the workspace (or, for account preferences, the user) pinned at creation, the target id, a UUIDv7 `requestKey` minted once and reused on every retry, the `expectedRevision` for updates, the payload, attempts, `firstSentAt`, state, and creation time. `firstSentAt` is persisted before the first send.
