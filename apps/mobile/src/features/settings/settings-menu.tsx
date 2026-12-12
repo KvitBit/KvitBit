@@ -1,5 +1,6 @@
-import type { SettingsSection } from "@kvitbit/ui-port/view-models";
+import { canManageWebhooks, type SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import { router } from "expo-router";
 import {
   AlertTriangle,
   Bell,
@@ -121,6 +122,19 @@ function SettingsGroupCard({
             }
           />
         ))}
+        {group.id === "team" && canManageWebhooks(workspace.role) && (
+          <ListRow
+            testID={`${testIdPrefix}-webhooks`}
+            leading={Plug}
+            title={t("workspace.webhooks.title")}
+            onPress={() =>
+              router.push({
+                pathname: "/w/[ws]/settings/[section]",
+                params: { ws: workspace.slug, section: "webhooks" },
+              })
+            }
+          />
+        )}
       </Card>
     </View>
   );
