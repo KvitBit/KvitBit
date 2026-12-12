@@ -35,6 +35,9 @@ mock.module("expo-router", () => {
     useLocalSearchParams: () => localSearchParams,
     router: {
       ...standIn.router,
+      setParams: (params: { tab: string }) => {
+        localSearchParams = params;
+      },
       navigate: (href: Href) => {
         navigated.push(href);
       },
@@ -219,19 +222,43 @@ describe("AccountScreen", () => {
     }
   });
 
+  test("switches sections in place and preserves a single matching heading", () => {
+    const tree = hostTree(<AccountScreen tab="profile" authClient={fakeAuth} />, within);
+    const tabs = findAll<{
+      testID?: string;
+      accessibilityState?: { selected?: boolean };
+      onPress: () => void;
+    }>(tree, "Pressable");
+    for (const tab of ACCOUNT_MENU_TABS) {
+      const button = Option.getOrUndefined(
+        Arr.findFirst(tabs, (node) => node.props.testID === `account-tab-${tab}`),
+      );
+      expect(button?.props.accessibilityState?.selected).toBe(tab === "profile");
+      button?.props.onPress();
+      expect(localSearchParams).toEqual({ tab });
+    }
+    localSearchParams = {};
+    expect(
+      Arr.filter(
+        findAll<{ accessibilityRole?: string }>(tree, "Text"),
+        (node) => node.props.accessibilityRole === "header" && allText(node) === "Profile",
+      ),
+    ).toHaveLength(1);
+  });
+
   test("parseAccountTab falls back to profile", () => {
     expect(parseAccountTab("security")).toBe("security");
     expect(parseAccountTab("notifications")).toBe("notifications");
     expect(parseAccountTab("unknown")).toBe("profile");
   });
 
-  test("renders profile, appearance, security, sessions, and danger screens without a tab switcher", () => {
+  test("renders profile, appearance, security, sessions, and danger screens with a tab switcher", () => {
     const profileText = allText(
       hostTree(<AccountScreen tab="profile" authClient={fakeAuth} />, within),
     );
     expect(profileText).toContain("Your name");
     expect(profileText).toContain("Change email");
-    expect(profileText).not.toContain("Active sessions");
+    expect(profileText).toContain("Active sessions");
     expect(profileText).not.toContain("Delete account");
 
     const appearanceText = allText(
@@ -240,7 +267,7 @@ describe("AccountScreen", () => {
     expect(appearanceText).toContain("Mode");
     expect(appearanceText).toContain("Style");
     expect(appearanceText).toContain("Contrast");
-    expect(appearanceText).not.toContain("Active sessions");
+    expect(appearanceText).toContain("Active sessions");
     expect(appearanceText).not.toContain("Delete account");
 
     const securityText = allText(

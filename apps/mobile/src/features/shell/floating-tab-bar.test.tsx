@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -6,7 +6,7 @@ import * as Str from "effect/String";
 import type { Href } from "expo-router";
 import { FileText, House, Menu, Receipt } from "lucide-react-native";
 import { act, type ReactElement, useEffect } from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, Platform } from "react-native";
 import { hrefOf } from "../../navigation/routes";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
@@ -349,6 +349,22 @@ describe("FloatingTabBar", () => {
     await press("create-menu-snapReceipt");
     expect(pushed).toEqual(["/w/acme/expenses/capture"]);
     expect(query("create-menu")).toBeNull();
+  });
+
+  test("opening Create on web never subscribes to hardware back", async () => {
+    const os = Platform.OS;
+    const add = spyOn(BackHandler, "addEventListener");
+    try {
+      Object.assign(Platform, { OS: "web" });
+      await root.render(harness().element(0));
+      await press("create-menu-toggle");
+      expect(query("create-menu")).not.toBeNull();
+      expect(add).not.toHaveBeenCalled();
+      await press("create-menu-toggle");
+    } finally {
+      Object.assign(Platform, { OS: os });
+      add.mockRestore();
+    }
   });
 
   test("the scrim, Android back and a tab switch close the menu", async () => {

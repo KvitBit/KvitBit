@@ -167,6 +167,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Text e-mailu dokladu",
     emailRemSubjectLabel: "Předmět e-mailu upomínky",
     emailRemBodyLabel: "Text e-mailu upomínky",
+    advancedOverrides: "Pokročilé fakturační a e-mailové předvolby",
   },
   en: {
     subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
@@ -221,6 +222,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Document email text",
     emailRemSubjectLabel: "Reminder email subject",
     emailRemBodyLabel: "Reminder email text",
+    advancedOverrides: "Advanced billing and email overrides",
   },
   pl: {
     pendingBlocksEdit:
@@ -277,6 +279,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Treść e-maila z dokumentem",
     emailRemSubjectLabel: "Temat e-maila z przypomnieniem",
     emailRemBodyLabel: "Treść e-maila z przypomnieniem",
+    advancedOverrides: "Zaawansowane ustawienia faktur i wiadomości e-mail",
     pendingNew: "Nowe kontakty oczekujące na synchronizację: {count}",
   },
   sk: {
@@ -334,6 +337,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Text e-mailu s dokladom",
     emailRemSubjectLabel: "Predmet e-mailu s upomienkou",
     emailRemBodyLabel: "Text e-mailu s upomienkou",
+    advancedOverrides: "Rozšírené fakturačné a e-mailové nastavenia",
     pendingNew: "Nové kontakty čakajúce na synchronizáciu: {count}",
   },
   uk: {
@@ -392,6 +396,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Текст листа з документом",
     emailRemSubjectLabel: "Тема листа-нагадування",
     emailRemBodyLabel: "Текст листа-нагадування",
+    advancedOverrides: "Розширені налаштування рахунків і листів",
     pendingNew: "Нові контакти, що очікують на синхронізацію: {count}",
   },
   vi: {
@@ -448,6 +453,7 @@ const tLocal = copy({
     emailDocBodyLabel: "Nội dung email gửi chứng từ",
     emailRemSubjectLabel: "Tiêu đề email nhắc thanh toán",
     emailRemBodyLabel: "Nội dung email nhắc thanh toán",
+    advancedOverrides: "Tùy chỉnh nâng cao cho hóa đơn và email",
     pendingNew: "Liên hệ mới đang chờ đồng bộ: {count}",
   },
 });
@@ -2179,38 +2185,28 @@ const viewAddressBooks = (
   ctx: PageContext,
   send: Send<Message>,
   writable: boolean,
-): Markup => {
+): Markup | null => {
   const state = model.addressBook;
+  if (!state.open) return null;
   const label = tLocal(ctx.locale, "browseBooks");
   const tr = translator(ctx.locale);
   return (
     <section aria-label={label} class={"grid gap-3"}>
-      <div>
-        <Button
-          label={label}
-          busy={state.busy && state.books === null}
-          onClick={send(Message.OpenedAddressBooks())}
-        />
-      </div>
-      {state.open && (
-        <Card>
-          {state.failure !== null && (
-            <Banner tone={"error"} text={textOf(tr, state.failure.text)} />
-          )}
-          {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
-          {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
-          <div class={ui.row}>
-            {Arr.map(state.books ?? [], (book) => (
-              <ToggleChip
-                label={book.name ?? tLocal(ctx.locale, "activeBook")}
-                pressed={state.bookId === book.id}
-                onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
-              />
-            ))}
-          </div>
-          {viewAddressBookCards(model, ctx, send, writable)}
-        </Card>
-      )}
+      <Card>
+        {state.failure !== null && <Banner tone={"error"} text={textOf(tr, state.failure.text)} />}
+        {state.books === null && state.busy && <SkeletonTable headers={[label]} rows={2} />}
+        {state.books?.length === 0 && <EmptyState title={tLocal(ctx.locale, "noBooks")} />}
+        <div class={ui.row}>
+          {Arr.map(state.books ?? [], (book) => (
+            <ToggleChip
+              label={book.name ?? tLocal(ctx.locale, "activeBook")}
+              pressed={state.bookId === book.id}
+              onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
+            />
+          ))}
+        </div>
+        {viewAddressBookCards(model, ctx, send, writable)}
+      </Card>
     </section>
   );
 };
@@ -2267,6 +2263,14 @@ const viewContactList = (
     visibleContacts,
   );
 
+  const browseBooksButton = (
+    <Button
+      label={tLocal(ctx.locale, "browseBooks")}
+      busy={model.addressBook.busy && model.addressBook.books === null}
+      onClick={send(Message.OpenedAddressBooks())}
+    />
+  );
+
   return (
     <Page>
       <PageHeader
@@ -2275,13 +2279,14 @@ const viewContactList = (
         actions={
           writable
             ? [
+                browseBooksButton,
                 <LinkButton
                   label={tr.t("contacts.list.new")}
                   href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
                   variant={"primary"}
                 />,
               ]
-            : []
+            : [browseBooksButton]
         }
       />
       {viewAddressBooks(model, ctx, send, writable)}
@@ -2472,9 +2477,7 @@ const viewContactEditBilling = (
   tr: ReturnType<typeof translator>,
   ed: ContactEditor,
 ): Markup => (
-  <Card>
-    <CardTitle title={tr.t("contacts.editor.defaults.title")} />
-    <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.defaults.intro")}</p>
+  <div class="mt-4 flex flex-col gap-3">
     <div
       class={
         "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
@@ -2708,7 +2711,7 @@ const viewContactEditBilling = (
       value={ed.emailRemBody}
       onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemBody", value }))}
     />
-  </Card>
+  </div>
 );
 
 const viewContactEditor = (
@@ -2828,7 +2831,17 @@ const viewContactEditor = (
       >
         {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
         {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
-        {viewContactEditBilling(ctx, send, tr, ed)}
+        <Card>
+          <details data-testid="contact-advanced-overrides">
+            <summary class="cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+              <span class="font-semibold">{tLocal(ctx.locale, "advancedOverrides")}</span>
+              <span class={cn(ui.small, ui.muted, "block")}>
+                {tr.t("contacts.editor.defaults.intro")}
+              </span>
+            </summary>
+            {viewContactEditBilling(ctx, send, tr, ed)}
+          </details>
+        </Card>
       </form>
     </Page>
   );

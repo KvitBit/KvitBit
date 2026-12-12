@@ -434,6 +434,29 @@ describe("Proformas: Payment Tax Documents (P2) and the Final Invoice (D8)", () 
     expect(particularsOf("payment.remove")?.before).toMatchObject({ taxDocument: docId(ptd) });
   });
 
+  test("the payment sender rejects a payments-only token before queuing a delivery", async () => {
+    const { error, sent } = ok(
+      await run({
+        body: Effect.gen(function* () {
+          const sender = yield* DocumentSender;
+          const store = yield* CoreStore;
+          const fixtures = yield* PaymentFixtures;
+          const proforma = yield* issueProforma();
+          const payment = yield* pay(proforma.id, "100");
+          const taxDocument = docId(EffectArray.getUnsafe(payment.issued, 0));
+          const caller = member("member", { scopes: ["payments:write"] });
+          // Handle the refusal inside the transaction so rollback cannot hide a queued delivery.
+          const refusal = yield* sender
+            .send(caller, taxDocument)
+            .pipe(Effect.flip, store.transaction);
+          return { error: refusal, sent: yield* fixtures.sent(WS) };
+        }),
+      }),
+    );
+    expect(error).toEqual(Forbidden.make({ action: "document.send" }));
+    expect(sent).toEqual([]);
+  });
+
   test("auto-send: on, the PTD is sent in the transaction; a caller who may not send still records", async () => {
     const [own, token, sent] = ok(
       await run({

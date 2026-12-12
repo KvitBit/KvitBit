@@ -349,7 +349,11 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
   const editable = canEditSettings(ctx);
   const ws = Remote.dataOf(model.workspace);
   const currentRegime = ws?.taxRegime ?? ctx.workspace?.taxRegime ?? "vat_payer";
-  const history = ws?.taxRegimeHistory ?? [];
+  // A creation-day reversal can repeat both the date and regime of the initial period.
+  const history = Arr.map(ws?.taxRegimeHistory ?? [], (period, position) => ({
+    ...period,
+    position,
+  }));
   const regimeOptions = Arr.map(
     TAX_REGIMES,
     (r) =>
@@ -436,7 +440,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
               <Table<(typeof history)[number]>
                 caption={sCopy(ctx.locale, "tax.history")}
                 rows={history}
-                rowKey={(row) => `${row.effectiveFrom}-${row.regime}`}
+                rowKey={(row) => `${row.effectiveFrom}-${row.position}`}
                 columns={[
                   {
                     header: sCopy(ctx.locale, "tax.effective"),
@@ -1323,22 +1327,26 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
         class={ui.stack}
         use={(el) => el.on("focusout", send(Message.BlurredSettingsForm({ form: "defaultsForm" })))}
       >
-        <CardTitle
-          title={t.t("settings.documentDefaults.title")}
-          actions={[
-            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-            ...(editable
-              ? [
-                  <AutosaveStatus
-                    locale={ctx.locale}
-                    state={f.autosave}
-                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "defaultsForm" }))}
-                    onReload={send(Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }))}
-                  />,
-                ]
-              : []),
-          ]}
-        />
+        <div class={ui.stickyFormHeader}>
+          <CardTitle
+            title={t.t("settings.documentDefaults.title")}
+            actions={[
+              ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+              ...(editable
+                ? [
+                    <AutosaveStatus
+                      locale={ctx.locale}
+                      state={f.autosave}
+                      onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "defaultsForm" }))}
+                      onReload={send(
+                        Message.ClickedReloadSettingsAutosave({ form: "defaultsForm" }),
+                      )}
+                    />,
+                  ]
+                : []),
+            ]}
+          />
+        </div>
         {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
         <p class={ui.muted}>{t.t("settings.documentDefaults.intro")}</p>
         <div data-slot="form-grid" class={ui.formGridAuto}>
@@ -1450,24 +1458,28 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
           el.on("focusout", send(Message.BlurredSettingsForm({ form: "remindersForm" })))
         }
       >
-        <CardTitle
-          title={t.t("settings.reminders.title")}
-          actions={[
-            ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
-            ...(editable
-              ? [
-                  <AutosaveStatus
-                    locale={ctx.locale}
-                    state={f.autosave}
-                    onRetry={send(Message.ClickedRetrySettingsAutosave({ form: "remindersForm" }))}
-                    onReload={send(
-                      Message.ClickedReloadSettingsAutosave({ form: "remindersForm" }),
-                    )}
-                  />,
-                ]
-              : []),
-          ]}
-        />
+        <div class={ui.stickyFormHeader}>
+          <CardTitle
+            title={t.t("settings.reminders.title")}
+            actions={[
+              ...pendingBadge(ctx, model.pending, "workspace.updateSettings"),
+              ...(editable
+                ? [
+                    <AutosaveStatus
+                      locale={ctx.locale}
+                      state={f.autosave}
+                      onRetry={send(
+                        Message.ClickedRetrySettingsAutosave({ form: "remindersForm" }),
+                      )}
+                      onReload={send(
+                        Message.ClickedReloadSettingsAutosave({ form: "remindersForm" }),
+                      )}
+                    />,
+                  ]
+                : []),
+            ]}
+          />
+        </div>
         {saveBlockedNote(ctx, model.pending, "workspace.updateSettings")}
         <div class="flex flex-col gap-2">
           <Checkbox

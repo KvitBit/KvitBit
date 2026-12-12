@@ -252,6 +252,8 @@ describe("Reports Suite page TEA", () => {
     for (const res of reports) {
       expect(res.title).toContain("Přehledy");
       expect(res.html).toContain('data-slot="tabs"');
+      expect(res.html).toContain('data-testid="tax-export-shortcut"');
+      expect(res.html).toContain('href="#tax-export-panel"');
     }
 
     const nonVatWs = DEMO_WORKSPACES[1]?.slug ?? WS;

@@ -4,9 +4,9 @@ import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { useI18n } from "../i18n/i18n-provider";
 import { useAppTheme } from "../theme/theme-context";
 import { MarkLoader } from "../ui/brand-loader";
-import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./launch-update";
 import { LaunchStatusCaption, SplashMarkAnchor } from "./launch-update-screen";
 import { RequiredUpdateBody } from "./required-update-screen";
+import { launchUpdateSurface, SPLASH_MARK_HEIGHT } from "./splash-surface";
 import type { UpdateActivity } from "./update-activity";
 
 export type LaunchSplashMode = "splash" | "loader" | "settling" | "required";
