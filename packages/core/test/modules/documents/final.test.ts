@@ -41,7 +41,7 @@ import {
 } from "../../../src/modules/documents";
 import { NumberingSeries } from "../../../src/modules/numbering";
 import { ReportCompute } from "../../../src/modules/reports";
-import { CoreStore } from "../../../src/store/CoreStore";
+import { CoreStore, StoreUnavailable } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_B, WORKSPACE_A as WS } from "../../helpers";
 import type { Services } from "./fixtures";
 import {
@@ -1392,6 +1392,53 @@ describe("diff council follow-ups", () => {
     expect(removal).toBe("tax_document_open");
   });
 
+  test("a fully credited payment tax document leaves only the cash deduction", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const p = yield* issueProforma();
+        const ptd = present((yield* pay(p.id, "1000")).ptd);
+        yield* docs.correct(caller, ptd.id, { reason: "reverse advance tax", lines: "full" });
+        return yield* docs.issueFinalInvoice(caller, p.id);
+      }),
+    );
+    const invoice = ok(exit);
+    const deductions = EffectArray.filter(lines(invoice), (line) => line.deducts !== null);
+    expect(EffectArray.map(deductions, (line) => [line.treatment, str(line.unitPrice)])).toEqual([
+      ["outside_scope", "1000"],
+    ]);
+  });
+
+  test("a missing or unreadable payment tax document blocks the final invoice until retry", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const caller = yield* TestCaller;
+        const docs = yield* Documents;
+        const repo = yield* DocumentsRepo;
+        const p = yield* issueProforma();
+        const ptd = present((yield* pay(p.id, "1000")).ptd);
+        const missing = NotFound.make({ entity: "Document", id: ptd.id });
+        for (const error of [missing, StoreUnavailable.make({})]) {
+          const failed = yield* docs.issueFinalInvoice(caller, p.id).pipe(
+            Effect.provideService(DocumentsRepo, {
+              ...repo,
+              lock: (ws, id) => (id === ptd.id ? Effect.fail(error) : repo.lock(ws, id)),
+            }),
+            Effect.flip,
+          );
+          expect(failed).toEqual(
+            error._tag === "NotFound" ? missing : Unavailable.make({ dependency: "database" }),
+          );
+        }
+        const invoice = yield* docs.issueFinalInvoice(caller, p.id);
+        return { invoice, ptd };
+      }),
+    );
+    const { invoice, ptd } = ok(exit);
+    expect(EffectArray.map(lines(invoice), (line) => line.deducts)).toContain(ptd.id);
+  });
+
   test("a PTD a live Final Invoice deducts cannot be corrected or cancelled; no PTD after the Final Invoice", async () => {
     const results = ok(
       await run(
@@ -1819,6 +1866,24 @@ describe("authorization and scoping", () => {
 });
 
 describe("delivery read seam", () => {
+  test("load propagates a document store outage", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const reads = yield* DocumentDeliveryReads;
+        const repo = yield* DocumentsRepo;
+        const invoice = yield* issueInvoice();
+        return yield* reads.load(WS, invoice.id).pipe(
+          Effect.provideService(DocumentsRepo, {
+            ...repo,
+            get: () => Effect.fail(StoreUnavailable.make({})),
+          }),
+          Effect.flip,
+        );
+      }),
+    );
+    expect(exit.pipe(ok)).toEqual(StoreUnavailable.make({}));
+  });
+
   test("load returns the record, view, reminder choice, due date and contact; render passes through", async () => {
     const [loaded, bytes, missing] = ok(
       await run(
