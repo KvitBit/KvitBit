@@ -381,7 +381,7 @@ function CashflowSection({
           <ScrollView
             horizontal
             testID="cashflow-months"
-            contentContainerClassName="grow items-end gap-1"
+            contentContainerClassName="grow items-end gap-2"
           >
             {Arr.map(points, (point) => (
               <CashflowColumn

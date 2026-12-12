@@ -82,6 +82,7 @@ export function TemplateDetailScreen(props: {
             {tab === "template" && hasActiveSchedule && (
               <IconButton
                 icon={Check}
+                className="mr-2"
                 label={local({
                   cs: "Použít změny",
                   en: "Apply changes",
