@@ -1,3 +1,6 @@
+import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
 import { router } from "expo-router";
 import { Save, Send } from "lucide-react-native";
 import { useEffect, useRef } from "react";
@@ -17,6 +20,7 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useAutosave } from "../shared/use-autosave";
+import { useConflictReload } from "../shared/use-conflict-reload";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
 import { EditorLinesSection } from "./editor-lines";
 import type { EditorDraft } from "./editor-model";
@@ -42,6 +46,11 @@ import { useRequestMutation, useRequestOwner } from "./request-mutation";
 export { CreditNoteCreatorScreen } from "./editor-credit-note";
 export { DocumentFromTemplateScreen } from "./editor-from-template";
 export type { DocumentEditorProps } from "./editor-state";
+
+const validatedDocument = (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreShape) =>
+  store
+    .get({ collection: "documents", workspaceId, id, policy: "serverOnly" })
+    .pipe(Effect.map((got) => got.value));
 
 function useDocumentEditor(props: DocumentEditorProps) {
   const { workspace } = useWorkspace();
@@ -113,6 +122,10 @@ function useDocumentEditor(props: DocumentEditorProps) {
     isLocked,
   });
 
+  const validate = useConflictReload({
+    scope: props.mode === "edit" ? `${workspace.id}/${props.documentId}` : workspace.id,
+    draft: form.draft,
+  });
   const handleReload = () => {
     if (props.mode === "new" && controls.savedDoc.current !== null) {
       navigate(
@@ -121,16 +134,17 @@ function useDocumentEditor(props: DocumentEditorProps) {
       );
       return;
     }
-    controls.reloadingFrom.current =
-      references.sourceDocRemote.state._tag === "Ready"
-        ? references.sourceDocRemote.state.value
-        : null;
-    references.sourceDocRemote.reload();
-    controls.savedDraft.current = null;
-    controls.savedDoc.current = null;
-    controls.setIssueBase(null);
-    form.setRawDraft(null);
-    autosave.markReloaded();
+    if (props.mode !== "edit") return;
+    validate(validatedDocument(workspace.id, props.documentId), (document) => {
+      references.sourceDocRemote.set(document);
+      controls.savedDraft.current = null;
+      controls.savedDoc.current = document;
+      controls.setIssueBase(null);
+      controls.setBannerError(null);
+      controls.setServerIssues([]);
+      form.setRawDraft(null);
+      autosave.markReloaded();
+    });
   };
 
   return {

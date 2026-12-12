@@ -209,7 +209,6 @@ export function useEditorControls() {
   } | null>(null);
   const savedDoc = useRef<DocumentView | null>(null);
   const [issueBase, setIssueBase] = useState<DocumentView | null>(null);
-  const reloadingFrom = useRef<DocumentView | null>(null);
   const submitting = useRef(false);
   const [cnbFx, setCnbFx] = useState<FxRateView | null>(null);
   const [fxLoading, setFxLoading] = useState(false);
@@ -230,7 +229,6 @@ export function useEditorControls() {
     savedDoc,
     issueBase,
     setIssueBase,
-    reloadingFrom,
     submitting,
     cnbFx,
     setCnbFx,
@@ -265,7 +263,7 @@ export function useInitializeEditor({
   draft,
   setDraft,
   touchedFields,
-  controls: { savedDraft, reloadingFrom, setContactPickerOpen },
+  controls: { savedDraft, setContactPickerOpen },
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
@@ -299,7 +297,6 @@ export function useInitializeEditor({
       props,
       references,
       savedDraft,
-      reloadingFrom,
       setDraft,
       setContactPickerOpen,
     });
@@ -309,7 +306,6 @@ export function useInitializeEditor({
     props,
     references,
     savedDraft,
-    reloadingFrom,
     setDraft,
     touchedFields,
     setContactPickerOpen,
@@ -355,14 +351,12 @@ function initializeExistingDraft({
   props,
   references,
   savedDraft,
-  reloadingFrom,
   setDraft,
   setContactPickerOpen,
 }: {
   readonly props: DocumentEditorProps;
   readonly references: EditorReferences;
   readonly savedDraft: EditorControls["savedDraft"];
-  readonly reloadingFrom: EditorControls["reloadingFrom"];
   readonly setDraft: SetEditorDraft;
   readonly setContactPickerOpen: EditorControls["setContactPickerOpen"];
 }) {
@@ -375,15 +369,6 @@ function initializeExistingDraft({
     templateContactArchived,
     sourceDocRemote,
   } = references;
-  const reloadingFromDoc = reloadingFrom.current;
-  if (
-    reloadingFromDoc !== null &&
-    sourceDocRemote.state._tag === "Ready" &&
-    sourceDocRemote.state.value === reloadingFromDoc
-  ) {
-    return;
-  }
-  reloadingFrom.current = null;
   if (originalDoc !== null) {
     const initial = draftFromDocument(originalDoc, {
       workspaceDefaults,

@@ -33,6 +33,7 @@ import {
   useFakeTransfer as registerFakeTransfer,
 } from "../../platform/transfer/testing";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import type { ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -44,6 +45,10 @@ import { parseLineView } from "./codecs";
 import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
 import { uiShim } from "./test-ui-shim";
+
+interface MountedApi {
+  current?: ApiRunner;
+}
 
 const pushed: string[] = [];
 const replaced: string[] = [];
@@ -211,6 +216,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
+  let conflictRead: (() => Promise<Response>) | null = null;
   let calls: Array<{
     method: string;
     path: string;
@@ -245,9 +251,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           ifMatch: req.headers.get("If-Match"),
         });
 
+        if (conflictRead !== null && Str.endsWith("/changes")(url.pathname))
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
-            user: { id: "documents-test-user", email: "documents@example.test" },
+            user: {
+              id: conflictRead === null ? "documents-test-user" : "conflict-test-user",
+              email: "documents@example.test",
+            },
           });
         }
 
@@ -269,11 +280,15 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
         }
         if (req.method === "GET" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
+          if (conflictRead !== null) return conflictRead();
           return Response.json(wireDoc);
         }
         if (req.method === "PATCH" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
           if (req.headers.get("If-Match") !== `"${wireDoc.revision}"`) {
-            return new Response(null, { status: 412 });
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: wireDoc.revision },
+              { status: 412 },
+            );
           }
           if (templateTerms !== null) {
             templateTerms = {
@@ -528,6 +543,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     calls = [];
     committed = new Map();
     dropNext = null;
+    conflictRead = null;
     dropIssueBeforeCommit = false;
     holdFxResponse = null;
     holdWorkspaceResponse = null;
@@ -982,6 +998,68 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path))).toBe(
       false,
     );
+  });
+
+  test("document conflict reload validates the revision and ignores superseded edits", async () => {
+    wireDoc = makeWireDoc({ kind: "invoice", status: "draft", number: null, settlement: "unpaid" });
+    const clients: MountedApi = {};
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <DocumentEditorScreen mode="edit" documentId={DOC_ID} />
+      </>,
+    );
+    const field = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
+    const reload = () => root.container().querySelector('[data-testid="autosave-reload"]');
+    await waitFor(() => field() !== null, "document ready");
+    const api = clients.current;
+    if (api === undefined) throw new Error("Missing mounted API");
+    await api.session((session) => session.sync(WS_ID));
+    await api.store((store) =>
+      store.get({ collection: "documents", id: DOC_ID, workspaceId: WS_ID, policy: "serverOnly" }),
+    );
+    await change("editor-line-desc-0", "Unsaved edits");
+    wireDoc = {
+      ...wireDoc,
+      revision: 4,
+      lines: Arr.map(wireDoc.lines, (line) => ({ ...line, description: "server edit" })),
+    };
+    let failed = 0;
+    conflictRead = () => {
+      failed += 1;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    };
+    await act(async () => {
+      await Bun.sleep(1100);
+    });
+    await waitFor(() => reload() !== null, "stale draft");
+    const before = failed;
+    await click("autosave-reload");
+    await waitFor(() => failed > before, "failed server reload");
+    expect(field()?.value).toBe("Unsaved edits");
+    expect(reload()).not.toBeNull();
+    const held = Promise.withResolvers<Response>();
+    let pending = false;
+    conflictRead = () => {
+      pending = true;
+      return held.promise;
+    };
+    await click("autosave-reload");
+    await waitFor(() => pending, "reload started");
+    await change("editor-line-desc-0", "Typed while reloading");
+    await act(async () => {
+      held.resolve(Response.json(wireDoc));
+      await Bun.sleep(100);
+    });
+    expect(field()?.value).toBe("Typed while reloading");
+    expect(reload()).not.toBeNull();
+    conflictRead = () => Promise.resolve(Response.json(wireDoc));
+    await click("autosave-reload");
+    await waitFor(() => field()?.value === "server edit", "validated draft");
+    expect(reload()).toBeNull();
   });
 
   test("issue retry keeps the successful PATCH revision and skips the already applied edit", async () => {

@@ -1,5 +1,6 @@
 import { ContactId, type WorkspaceSummary } from "@kvitbit/domain/contract";
 import { normalizeIco } from "@kvitbit/ui-port/format";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useLocalSearchParams } from "expo-router";
@@ -10,6 +11,7 @@ import { navigate, param } from "../../navigation/routes";
 import { DetailCardSkeleton, EmptyState, IconButton, RemoteView, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ErrorScreen } from "../auth/error-screen";
+import { useConflictReload } from "../shared/use-conflict-reload";
 import { useContactDetailData } from "./contact-detail-data";
 import {
   useContactRequestGuards,
@@ -19,7 +21,7 @@ import {
 import { ContactDetailView as DetailView } from "./contact-detail-view";
 import { useContactDraft } from "./contact-draft";
 import { ContactEditorView as EditorView } from "./contact-editor-view";
-import type { ContactRecord } from "./model";
+import { type ContactRecord, parseContactView } from "./model";
 import { RefreshSourceContact } from "./refresh-source-contact";
 
 export type ContactDetailViewProps = Parameters<typeof DetailView>[0];
@@ -87,7 +89,28 @@ function WorkspaceContactDetail({
       markDirty("discrete");
     }
   }, [contactId, draft.restoredRegistryDraft, markDirty]);
-  const editor = contactEditorProps(data, draft, lookup, requests, contactId !== null);
+  const validate = useConflictReload({ scope: workspace.id, draft: draft.form });
+  const reload = () => {
+    if (contactId === null || guards.savingRef.current) return;
+    validate(
+      (store) =>
+        store
+          .get({
+            collection: "contacts",
+            workspaceId: workspace.id,
+            id: contactId,
+            policy: "serverOnly",
+          })
+          .pipe(Effect.map((got) => parseContactView(got.value))),
+      (record) => {
+        if (record === null) return;
+        data.contactRemote.set(record);
+        draft.reloadLatest(record);
+        requests.autosave.markReloaded();
+      },
+    );
+  };
+  const editor = contactEditorProps(reload, draft, lookup, requests, contactId !== null);
 
   if (contactId === null) {
     return (
@@ -115,16 +138,12 @@ type ContactRequests = ReturnType<typeof useContactRequests>;
 type EditorProps = Omit<ContactEditorViewProps, "isNew">;
 
 function contactEditorProps(
-  { contactRemote }: ContactData,
+  reload: () => void,
   draft: ContactDraft,
   lookup: RegistryLookup,
   requests: ContactRequests,
   isExisting: boolean,
 ): EditorProps {
-  const reload = () => {
-    draft.reloadLatest(contactRemote.reload);
-    requests.autosave.markReloaded();
-  };
   return {
     form: draft.form,
     onChangeForm: (updater, input) => {
