@@ -5,6 +5,7 @@
  * read-only mode, nothing is persisted: the write goes straight to the server (fail closed).
  */
 
+import { NotFound } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
@@ -57,10 +58,7 @@ const invalidateDirect = Effect.fn("LocalEngine.invalidateDirect")(function* (
     return;
   const user = yield* EngineContext.storedUser(engine);
   if (!Option.contains(user, scope.userId)) return;
-  yield* openStorage(engine, scope).pipe(
-    Effect.flatMap((storage) => Sync.invalidateWorkspace(engine, scope, storage)),
-    Effect.ignore,
-  );
+  yield* Sync.invalidateWorkspace(engine, scope);
 });
 
 /** One send with no outbox row: Web Locks missing, a shared device, or storage unusable. */
@@ -164,6 +162,11 @@ const enqueueIntent = <K extends IntentKind>(
       Effect.gen(function* () {
         const stored = yield* EngineContext.storedUser(engine);
         if (!Option.contains(stored, scope.userId)) return { _tag: "SignedOut" } as const;
+        if (
+          scope._tag === "Workspace" &&
+          (yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)
+        )
+          return yield* NotFound.make({ entity: "Workspace", id: scope.workspaceId });
         const storage = yield* Effect.option(openStorage(engine, scope));
         if (Option.isNone(storage)) return { _tag: "Direct" } as const;
         const admission = yield* admit(storage.value);

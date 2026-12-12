@@ -19,6 +19,7 @@ import type { ActivateOptions, UnsyncedIntents } from "../store";
 import { type Engine, EngineContext } from "./context";
 import { Drainer } from "./drain";
 import { Revoke } from "./revoke";
+import { Tracking } from "./tracking";
 
 const { allIntents, refreshStatus, storageFailure, userScopes, withAdmission } = EngineContext;
 const {
@@ -133,6 +134,7 @@ const adopt = Effect.fn("LocalEngine.adopt")(function* (
   ephemeral: boolean,
 ) {
   yield* Ref.set(engine.paused, true);
+  yield* Tracking.restart(engine);
   const epoch = yield* markBoundary(engine);
   yield* ephemeral ? clearResumed(engine) : markResumed(engine, userId, epoch);
   const previous = yield* Ref.get(engine.user);
@@ -163,6 +165,16 @@ const cleanUp = Effect.fn("LocalEngine.cleanUp")(function* (
   yield* Effect.forEach(own, (scope) => prepare(engine, scope), { concurrency: 1, discard: true });
 });
 
+const resumeSession = Effect.fn("LocalEngine.resumeSession")(function* (
+  engine: Engine,
+  ephemeral: boolean,
+) {
+  yield* Ref.set(engine.paused, false);
+  yield* Tracking.resume(engine);
+  yield* refreshStatus(engine);
+  if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
+});
+
 /**
  * Takes the signed-in user. The tab stays paused through the cleanup, so nothing sends or caches
  * under the new cookie for a database about to go.
@@ -175,9 +187,7 @@ const activate = Effect.fn("LocalEngine.activate")(function* (
   const ephemeral = options?.ephemeral === true;
   yield* adopt(engine, userId, ephemeral);
   yield* cleanUp(engine, userId, ephemeral);
-  yield* Ref.set(engine.paused, false);
-  yield* refreshStatus(engine);
-  if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
+  yield* resumeSession(engine, ephemeral);
 });
 
 /**
@@ -195,18 +205,9 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
   noticeEpoch?: number,
 ) {
   const user = yield* Ref.get(engine.user);
-  if (Option.isNone(user)) {
-    if (ephemeral) {
-      if (yield* isCurrentForUser(engine, userId, noticeEpoch)) {
-        yield* wipeUserCaches(engine, userId);
-      }
-    } else if (yield* isLiveForUser(engine, userId, noticeEpoch)) {
-      yield* resumeUser(engine, userId);
-    }
-    return;
-  }
-  if (user.value !== userId) {
+  if (Option.isSome(user) && user.value !== userId) {
     yield* Ref.set(engine.paused, true);
+    yield* Tracking.restart(engine);
     yield* forgetUser(engine);
     if (yield* isCurrentForUser(engine, user.value, noticeEpoch)) {
       yield* stampUser(engine, user.value);
@@ -217,13 +218,16 @@ const onActivated = Effect.fn("LocalEngine.onActivated")(function* (
     ? yield* isCurrentForUser(engine, userId, noticeEpoch)
     : yield* isLiveForUser(engine, userId, noticeEpoch);
   if (!ok) return;
-  yield* Ref.set(engine.ephemeral, ephemeral);
+  if (Option.isSome(user)) {
+    yield* Ref.set(engine.paused, true);
+    yield* Tracking.restart(engine);
+    yield* Ref.set(engine.ephemeral, ephemeral);
+  }
   // a shared-device session keeps no cache, including one this tab wrote before it heard; a
   // stored one is live again, so a stamp this tab set while paused must not outlive it
   yield* ephemeral ? wipeUserCaches(engine, userId) : resumeUser(engine, userId);
-  yield* Ref.set(engine.paused, false);
-  yield* refreshStatus(engine);
-  if (!ephemeral) yield* Effect.forkIn(drainAll(engine), engine.fibers);
+  if (Option.isNone(user)) return;
+  yield* resumeSession(engine, ephemeral);
 });
 
 /** Fails when any outbox is unreadable: sign-out must not take that for "nothing unsynced". */
@@ -248,11 +252,12 @@ const dropHeld = Effect.fn("LocalEngine.signOutHeld")(function* (
   }
   // a failed drop leaves the user signed in: give back the pause it took, not a 401's
   const before = yield* Ref.getAndSet(engine.paused, true);
+  yield* Tracking.restart(engine);
   yield* Effect.forEach(scopes, (scope) => engine.persistence.drop(scope), {
     concurrency: 1,
     discard: true,
   }).pipe(
-    Effect.tapError(() => Ref.set(engine.paused, before)),
+    Effect.tapError(() => Effect.andThen(Ref.set(engine.paused, before), Tracking.restart(engine))),
     Effect.mapError(storageFailure),
   );
 });
@@ -280,6 +285,7 @@ const signOut = Effect.fn("LocalEngine.signOut")(function* (
 const pause = Effect.fn("LocalEngine.pause")(
   function* (engine: Engine, noticeEpoch?: number) {
     yield* Ref.set(engine.paused, true);
+    yield* Tracking.restart(engine);
     const user = yield* Ref.get(engine.user);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
       yield* wipeCaches(engine);
@@ -299,6 +305,7 @@ const pause = Effect.fn("LocalEngine.pause")(
 const onSignedOut = Effect.fn("LocalEngine.onSignedOut")(
   function* (engine: Engine, noticeEpoch?: number) {
     yield* Ref.set(engine.paused, true);
+    yield* Tracking.restart(engine);
     const user = yield* Ref.get(engine.user);
     yield* forgetUser(engine);
     if (Option.isNone(user) || (yield* isCurrentForUser(engine, user.value, noticeEpoch))) {
@@ -315,7 +322,10 @@ type SessionNotice = StoreNotice & {
 };
 
 const isSessionNotice = (notice: StoreNotice): notice is SessionNotice =>
-  notice.store !== "cache" && notice.store !== "outbox";
+  notice.store === "session" ||
+  notice.store === "signedOut" ||
+  notice.store === "activated" ||
+  notice.store === "activatedEphemeral";
 
 /**
  * Whether a session notice is newer than the session boundary this tab last applied, recording

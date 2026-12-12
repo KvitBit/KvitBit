@@ -33,8 +33,10 @@ import type {
 import { databaseName, type StorageScope } from "../schema";
 import type { LocalChange, SyncStatus } from "../store";
 import type { Drained } from "./drain";
+import type { makeTracking } from "./tracking";
 
 export interface Engine {
+  readonly push: Effect.Success<ReturnType<typeof makeTracking>>;
   readonly persistence: LocalPersistenceShape;
   readonly coordination: LocalCoordinationShape;
   readonly remote: LocalRemoteShape;
@@ -83,10 +85,12 @@ const storedUser = (engine: Engine) =>
 /** The Workspace's cache scope; none when signed out or paused (no session vouches for it). */
 const workspaceScope = (engine: Engine, workspaceId: string) =>
   Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) =>
+    Effect.all([storedUser(engine), Ref.get(engine.paused), Ref.get(engine.push.revoked)], {
+      concurrency: 1,
+    }),
+    ([user, paused, revoked]) =>
       Option.map(
-        Option.filter(user, () => !paused),
+        Option.filter(user, () => !(paused || revoked.has(workspaceId))),
         (userId): StorageScope => ({ _tag: "Workspace", userId, workspaceId }),
       ),
   );
@@ -110,8 +114,13 @@ const openStorage = (
 /** Whether `scope`'s cache may take a commit: a session vouches for its user in this tab. */
 const mayCache = (engine: Engine, scope: StorageScope) =>
   Effect.map(
-    Effect.all([storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) => !paused && Option.contains(user, scope.userId),
+    Effect.all([storedUser(engine), Ref.get(engine.paused), Ref.get(engine.push.revoked)], {
+      concurrency: 1,
+    }),
+    ([user, paused, revoked]) =>
+      !paused &&
+      Option.contains(user, scope.userId) &&
+      (scope._tag !== "Workspace" || !revoked.has(scope.workspaceId)),
   );
 
 /**
@@ -285,6 +294,7 @@ export const EngineContext = {
   storedUser,
   workspaceScope,
   cacheStorage,
+  mayCache,
   guardCache,
   openListed,
   cursorBefore,

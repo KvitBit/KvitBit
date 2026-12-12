@@ -149,6 +149,13 @@ jobs:
           DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url }}
         run: docker run --rm -e DATABASE_URL -e DATABASE_URL_UNPOOLED kvitbit-candidate migrate
 
+      - name: Provision a DML login on the disposable branch
+        id: runtime-db
+        env:
+          DATABASE_URL: ${{ steps.neon.outputs.database_url }}
+          DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url }}
+        run: bun scripts/e2e-preview/neon-branch.ts runtime
+
       - name: Generate ephemeral per-run preview secrets
         id: secrets
         run: |
@@ -175,8 +182,8 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
           GOOGLE_PROJECT_ID: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
           KVITBIT_PREVIEW_IMAGE_REF: ${{ steps.image.outputs.ref }}
-          DATABASE_URL: ${{ steps.neon.outputs.database_url }}
-          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url }}
+          DATABASE_URL: ${{ steps.runtime-db.outputs.database_url }}
+          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.runtime-db.outputs.database_direct_url }}
           BETTER_AUTH_SECRET: ${{ steps.secrets.outputs.better_auth_secret }}
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys }}
@@ -313,8 +320,8 @@ jobs:
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
           GOOGLE_PROJECT_ID: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
           KVITBIT_PREVIEW_IMAGE_REF: ${{ steps.image.outputs.ref || 'unused' }}
-          DATABASE_URL: ${{ steps.neon.outputs.database_url || 'unused' }}
-          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url || 'unused' }}
+          DATABASE_URL: ${{ steps.runtime-db.outputs.database_url || 'unused' }}
+          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.runtime-db.outputs.database_direct_url || 'unused' }}
           BETTER_AUTH_SECRET: ${{ steps.secrets.outputs.better_auth_secret || 'unused' }}
           ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key || 'unused' }}
           KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys || 'unused' }}

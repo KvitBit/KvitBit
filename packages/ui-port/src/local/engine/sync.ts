@@ -13,12 +13,14 @@ import * as Schema from "effect/Schema";
 
 import type { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
+import { OutboxReducer } from "../outbox";
 import type { ChangesReply, ListReply, ScopeStorage, StorageError } from "../ports";
-import { CachedCollection, type StorageScope } from "../schema";
+import { CachedCollection, databaseName, type StorageScope } from "../schema";
 import type { ListQuery } from "../specs";
 import { isGettable } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Revoke } from "./revoke";
+import { Tracking } from "./tracking";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
@@ -32,32 +34,63 @@ type FeedPage = Extract<ChangesReply, { _tag: "Page" }>;
 
 type Workspace = StorageScope & { readonly _tag: "Workspace" };
 
+/** A denial can arrive inside a send. Preserve its row until the drainer has settled it. */
+const blockWorkspace = (engine: Engine, scope: Workspace, epoch: number, preserve?: "InFlight") =>
+  Revoke.withListed(
+    engine,
+    scope,
+    Effect.fn("LocalEngine.blockWorkspace")(function* (storage: ScopeStorage) {
+      if ((yield* Ref.get(engine.sessionAt)) !== epoch) return false;
+      yield* storage.wipeCache;
+      yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+      const inFlight = yield* storage.updateOutbox(
+        (rows) =>
+          [
+            OutboxReducer.blockScope(rows, scope, preserve),
+            Arr.some(rows, (row) => row.state._tag === "InFlight"),
+          ] as const,
+      );
+      yield* publish(engine, { _tag: "Outbox", scope });
+      return inFlight;
+    }),
+  );
+
 const invalidateWorkspace = Effect.fn("LocalEngine.invalidateWorkspace")(
-  function* (engine: Engine, scope: StorageScope, storage: ScopeStorage) {
-    const checkpoint = yield* storage.readCheckpoint.pipe(
-      Effect.orElseSucceed(() => Option.none()),
-    );
-    yield* storage.wipeCache;
-    // Once empty, repeated 404s from mounted views must not trigger another reload.
-    if (Option.isNone(checkpoint)) return;
-    yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+  function* (engine: Engine, scope: StorageScope) {
+    if (scope._tag !== "Workspace") return;
+    const user = yield* EngineContext.storedUser(engine);
+    if (!Option.contains(user, scope.userId)) return;
+    if ((yield* Ref.get(engine.push.revoked)).has(scope.workspaceId)) return;
+    yield* Tracking.revoke(engine, scope.workspaceId);
+    const database = databaseName(scope);
+    const epoch = yield* Ref.get(engine.sessionAt);
+    const pending = yield* blockWorkspace(engine, scope, epoch, "InFlight");
+    if (Option.contains(pending, true)) {
+      const finish = engine.coordination.withLock(
+        database,
+        { wait: true },
+        blockWorkspace(engine, scope, epoch),
+      );
+      yield* Effect.forkIn(Effect.interruptible(finish), engine.fibers, { startImmediately: true });
+    }
+    yield* engine.coordination.notify({
+      database,
+      store: "accessLost",
+      generation: yield* engine.clock.now,
+      epoch,
+    });
   },
-  (effect) => Effect.ignore(effect),
+  (effect) => Effect.uninterruptible(effect),
 );
 
 /** A failed access check invalidates the previously confirmed snapshot, even during polling. */
 const invalidateAccess = Effect.fn("LocalEngine.invalidateAccess")(
-  function* (
-    engine: Engine,
-    scope: StorageScope,
-    storage: ScopeStorage,
-    error: UiError | StorageError,
-  ) {
+  function* (engine: Engine, scope: StorageScope, error: UiError | StorageError) {
     if (error._tag === "Unauthorized") return yield* Revoke.sessionLost(engine);
     if (error._tag !== "NotFound" || error.entity !== "Workspace") return;
-    yield* invalidateWorkspace(engine, scope, storage);
+    yield* invalidateWorkspace(engine, scope);
   },
-  (effect) => Effect.ignore(effect),
+  (effect) => Effect.uninterruptible(effect),
 );
 
 const refetch = Effect.fn("LocalEngine.refetch")(
@@ -77,7 +110,7 @@ const refetch = Effect.fn("LocalEngine.refetch")(
     const readAt = Option.getOrNull(Option.map(checkpoint, (c) => c.cursor));
     const reply = yield* engine.remote
       .get(scope.workspaceId, collection, ref.id)
-      .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)));
+      .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, error)));
     const now = yield* engine.clock.now;
     const plan =
       reply._tag === "Gone"
@@ -129,7 +162,7 @@ const warmFirstPage = Effect.fn("LocalEngine.warmFirstPage")(
       const query = { limit };
       const reply = yield* engine.remote
         .list(scope.workspaceId, collection, query, null)
-        .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)));
+        .pipe(Effect.tapError((error) => invalidateAccess(engine, scope, error)));
       if (reply._tag !== "Fresh") continue;
       const now = yield* engine.clock.now;
       const plan = CachePlanner.planList(collection, CachePlanner.listKey(query), reply, now);
@@ -186,9 +219,9 @@ const rehydrateCollection = Effect.fn("LocalEngine.rehydrateCollection")(
       cursor = next.value;
     }
   },
-  (effect, engine, scope, storage) =>
+  (effect, engine, scope) =>
     effect.pipe(
-      Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)),
+      Effect.tapError((error) => invalidateAccess(engine, scope, error)),
       Effect.ignore,
     ),
 );
@@ -230,6 +263,8 @@ const followFeed = Effect.fn("LocalEngine.followFeed")(function* (
     yield* applyPage(engine, scope, storage, reply, cursor);
     if (!reply.hasMore) return;
   }
+  // More pages remain. Push must retry even if no further nudge arrives.
+  return false as const;
 });
 
 /**
@@ -259,21 +294,34 @@ const persistOnce = (engine: Engine) =>
     done ? Effect.void : engine.persistence.persist,
   );
 
-/** One sync of a Workspace's cache; failures leave the cache as it was, to retry later. */
-const syncWorkspace = Effect.fn("LocalEngine.syncWorkspace")(
-  function* (engine: Engine, workspaceId: string, maintain?: boolean) {
+/** Only a completed pull with a committed cursor can anchor a push subscription. */
+const pull = Effect.fn("LocalEngine.pull")(
+  function* (engine: Engine, workspaceId: string, maintenance?: "poll" | "repair") {
     const found = yield* workspaceScope(engine, workspaceId);
-    if (Option.isNone(found) || found.value._tag !== "Workspace") return;
-    yield* Ref.update(engine.active, (active) => new Set([...active, workspaceId]));
+    if (Option.isNone(found) || found.value._tag !== "Workspace") return null;
+    yield* Tracking.track(engine, workspaceId);
     const scope = found.value;
     const storage = yield* cacheStorage(engine, scope);
-    yield* followFeed(engine, scope, storage).pipe(
-      Effect.tapError((error) => invalidateAccess(engine, scope, storage, error)),
-    );
-    if (maintain === true) yield* repair(engine, scope, storage);
+    const anchored = maintenance === "repair" ? yield* storage.readCheckpoint : Option.none();
+    if (Option.isNone(anchored)) {
+      const completed = yield* followFeed(engine, scope, storage).pipe(
+        Effect.tapError((error) => invalidateAccess(engine, scope, error)),
+      );
+      if (completed === false) return null;
+    }
+    if (maintenance !== undefined) yield* repair(engine, scope, storage);
     yield* persistOnce(engine);
+    const checkpoint = yield* storage.readCheckpoint;
+    return Option.getOrNull(Option.map(checkpoint, (value) => value.cursor));
   },
-  (effect, engine) => effect.pipe(engine.syncGate.withPermits(1), Effect.ignore),
+  (effect, engine) =>
+    effect.pipe(
+      engine.syncGate.withPermits(1),
+      Effect.orElseSucceed(() => null),
+    ),
 );
 
-export const Sync = { syncWorkspace, invalidateAccess, invalidateWorkspace } as const;
+const syncWorkspace = (engine: Engine, workspaceId: string, maintenance?: "poll" | "repair") =>
+  Effect.asVoid(pull(engine, workspaceId, maintenance));
+
+export const Sync = { pull, syncWorkspace, invalidateAccess, invalidateWorkspace } as const;

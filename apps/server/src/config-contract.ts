@@ -1079,6 +1079,16 @@ const findForbiddenOptOutFlag = (
 
 type RuntimeValues = Readonly<Record<string, string | undefined>>;
 
+const isDirectPostgres = (value: string | undefined) => {
+  const direct = URL.parse(trimOptional(value) ?? "");
+  return (
+    direct !== null &&
+    direct.hostname !== "" &&
+    ["postgres:", "postgresql:"].includes(direct.protocol) &&
+    !Str.includes("-pooler.")(direct.hostname)
+  );
+};
+
 const validateBootPrerequisites = (
   env: KvitbitEnv,
   envMap: RuntimeValues,
@@ -1099,6 +1109,15 @@ const validateBootPrerequisites = (
   if (workload === "server") {
     if (databaseUrl === undefined) {
       return fail("DATABASE_URL", "DATABASE_URL must be non-empty");
+    }
+    if (
+      envMap["KVITBIT_RUNNER_MODE"] === "cluster" &&
+      !isDirectPostgres(envMap["SERVER_DATABASE_URL_DIRECT"])
+    ) {
+      return fail(
+        "SERVER_DATABASE_URL_DIRECT",
+        "Cluster HTTP servers require a direct Postgres URL for LISTEN",
+      );
     }
   } else if (databaseUrl === undefined && unpooledDatabaseUrl === undefined) {
     return fail("DATABASE_URL", "DATABASE_URL or DATABASE_URL_UNPOOLED must be non-empty");
@@ -1571,6 +1590,8 @@ export const loadBootRuntimeConfig = (
       KVITBIT_ENV: yield* optionalEnvString("KVITBIT_ENV"),
       NODE_ENV: yield* optionalEnvString("NODE_ENV"),
       DATABASE_URL: yield* optionalEnvString("DATABASE_URL"),
+      SERVER_DATABASE_URL_DIRECT: yield* optionalEnvString("SERVER_DATABASE_URL_DIRECT"),
+      KVITBIT_RUNNER_MODE: yield* optionalEnvString("KVITBIT_RUNNER_MODE"),
       DATABASE_URL_UNPOOLED: yield* optionalEnvString("DATABASE_URL_UNPOOLED"),
       BETTER_AUTH_SECRET: yield* optionalEnvString("BETTER_AUTH_SECRET"),
       APP_ORIGIN: yield* optionalEnvString("APP_ORIGIN"),

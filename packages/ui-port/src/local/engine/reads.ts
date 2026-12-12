@@ -23,6 +23,7 @@ import type { GetRequest, Got, Listed, ListRequest, ReadSource } from "../store"
 import { decodeList, decodeRecord } from "./codecs";
 import { type Engine, EngineContext } from "./context";
 import { Sync } from "./sync";
+import { Tracking } from "./tracking";
 
 const { cacheStorage, publish, workspaceScope } = EngineContext;
 
@@ -57,9 +58,6 @@ const pendingOf = (storage: Option.Option<ScopeStorage>, matches: (intent: Inten
 const inCollection = (collection: CachedCollection) => (intent: Intent) =>
   INTENT_SPECS[intent.kind].collection === collection;
 
-const markActive = (engine: Engine, workspaceId: string) =>
-  Ref.update(engine.active, (active) => new Set([...active, workspaceId]));
-
 /** The scope's storage, or none when signed out or storage is unusable (reads go network-only). */
 const scopeStorage = Effect.fn("LocalEngine.scopeStorage")(function* (
   engine: Engine,
@@ -67,7 +65,7 @@ const scopeStorage = Effect.fn("LocalEngine.scopeStorage")(function* (
 ) {
   const scope = yield* workspaceScope(engine, workspaceId);
   if (Option.isNone(scope)) return Option.none<readonly [StorageScope, ScopeStorage]>();
-  yield* markActive(engine, workspaceId);
+  yield* Tracking.track(engine, workspaceId);
   const storage = yield* Effect.option(cacheStorage(engine, scope.value));
   return Option.map(storage, (open) => [scope.value, open] as const);
 });
@@ -190,7 +188,7 @@ const requestList = <C extends CachedCollection>(
         return { body: cached.value.body, source: "cache" };
       }
       if (Option.isSome(opened))
-        yield* Sync.invalidateAccess(engine, ...opened.value, reply.failure);
+        yield* Sync.invalidateAccess(engine, opened.value[0], reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "NotModified") {
@@ -306,7 +304,7 @@ const fetchRecord = <C extends GettableCollection>(
         return { body: cached.value.body, source: "cache" };
       }
       if (Option.isSome(opened))
-        yield* Sync.invalidateAccess(engine, ...opened.value, reply.failure);
+        yield* Sync.invalidateAccess(engine, opened.value[0], reply.failure);
       return yield* Effect.fail(reply.failure);
     }
     if (reply.success._tag === "Gone") {

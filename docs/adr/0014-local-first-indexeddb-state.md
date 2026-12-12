@@ -43,9 +43,17 @@ Activation starts a background sync. Navigation reads the committed list or reco
 
 The bootstrap, palette and first-page projections use the same default query. A local projection must have the complete input, every field used by the filter, and a result that fits in one page. Only the server can mint a continuation cursor. For larger sets the bootstrap also fetches the shorter first pages used by the apps. An omitted limit shares the 50-row key. Dashboards take their recent rows from the 100-row bootstrap page and discard its cursor. Documents and expenses list summaries, so the first five detail records per collection are warmed separately with bounded concurrency. Other details load on demand.
 
-The feed covers contacts, documents, expenses and price list items. Templates, reports, workspace settings, bank accounts and numbering series still require online reads. Persisting them without corresponding change and access-revocation signals would let an old snapshot survive a role change. The push transport is tracked separately in [#534](https://github.com/KvitBit/KvitBit/issues/534).
+The feed covers contacts, documents, expenses and price list items. Templates, reports, workspace settings, bank accounts and numbering series still require online reads. Persisting them without corresponding change and access-revocation signals would let an old snapshot survive a role change.
 
 A feed page invalidates collection lists atomically with its checkpoint, including lists that did not previously contain an inserted or edited row. A tombstone removes lists that contain the deleted item. A partial page must never store the watermark tag for the whole feed. Otherwise the server can answer 304 while later pages remain unread. Reconnect drains pending writes and follows the feed. A periodic pass repairs missing or stale default pages even after a 304. Document lists also expire at Prague midnight because overdue status can change without a write.
+
+### Feed wakeups
+
+A foreground tab holds the exclusive `sse:` lock for its user and workspace while it follows the stream. Native uses the same protocol with an in-process lock. The leader catches up from the committed cursor on every acquisition. The server registers the subscription before checking that cursor so a write during connection setup either appears in the probe or queues a wakeup. Concurrent nudges collapse into one pending pull. Only a committed feed page advances the checkpoint.
+
+The server shares one direct Postgres listener across subscribers. The trigger sends only the workspace id at commit. A listener reconnect wakes all subscribed workspaces to repair any gap. Clients receive contentless SSE events over the authenticated HTTP client. A 20-second heartbeat makes liveness observable even when intermediaries discard SSE comments. The server rechecks identity and membership every minute and ends the stream after four minutes, before the Cloud Run timeout.
+
+Followers receive timestamped health notices separately from post-commit cache notices. A held lock and a heartbeat less than 45 seconds old suppress the periodic feed request. Without either, the foreground client falls back to the 30-second pass. Draining writes and repairing stale snapshots remain independent of push health. Hiding a page or backgrounding native releases leadership. Losing membership stops that workspace and preserves blocked intents. Losing the session ends all subscriptions.
 
 ### Outbox intents
 

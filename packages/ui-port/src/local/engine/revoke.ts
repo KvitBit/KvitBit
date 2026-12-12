@@ -9,11 +9,11 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
-
 import { OutboxReducer } from "../outbox";
 import type { ScopeStorage, StorageError } from "../ports";
 import { databaseName, type StorageScope } from "../schema";
 import { type Engine, EngineContext } from "./context";
+import { Tracking } from "./tracking";
 
 const { announce, openListed, refreshStatus, withAdmission } = EngineContext;
 
@@ -232,6 +232,7 @@ const deviceUnsynced = Effect.fn("LocalEngine.deviceUnsynced")(function* (engine
 
 const sessionLost = Effect.fn("LocalEngine.sessionLost")(function* (engine: Engine) {
   yield* Ref.set(engine.paused, true);
+  yield* Tracking.restart(engine);
   yield* clearResumed(engine);
   yield* wipeCaches(engine);
   const scopes = yield* originScopes(engine);

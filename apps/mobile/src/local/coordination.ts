@@ -17,6 +17,21 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as Network from "expo-network";
+import { AppState } from "react-native";
+
+const foreground = Stream.callback<boolean>((queue) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const changed = (state: string | null | undefined) => {
+        Queue.offerUnsafe(queue, state === "active");
+      };
+      const subscription = AppState.addEventListener("change", changed);
+      changed(AppState.currentState);
+      return subscription;
+    }),
+    (subscription) => Effect.sync(() => subscription.remove()),
+  ),
+).pipe(Stream.changes);
 
 interface Connectivity {
   readonly getNetworkStateAsync: typeof Network.getNetworkStateAsync;
@@ -103,6 +118,7 @@ const make = Effect.fn("LocalCoordination.native")(function* (network: Connectiv
     notify: () => Effect.void,
     notices: Stream.empty,
     online: current(network),
+    foreground,
     reconnects: reconnects(network),
   };
   return coordination;

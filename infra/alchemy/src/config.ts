@@ -288,7 +288,7 @@ const defaultSecretBindingsImpl = (
       secretId: `${prefix}-runner-database-url-unpooled`,
       version: "latest",
       required: true,
-      consumers: ["runner"],
+      consumers: ["runner", "server"],
     },
     {
       environmentVariable: "BETTER_AUTH_SECRET",
@@ -930,6 +930,9 @@ const validateCloudflareEdge = (config: KvitbitStackConfig): StackConfigFailure 
 };
 
 const validateWorkloadSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (!hasSecret(config, "DATABASE_URL_UNPOOLED", ["server"])) {
+    return failStack("secrets", "server workload requires a direct runtime secret for LISTEN");
+  }
   if (!hasSecret(config, "DATABASE_URL", ["server"])) {
     return failStack("secrets", "server workload requires DATABASE_URL secret binding");
   }

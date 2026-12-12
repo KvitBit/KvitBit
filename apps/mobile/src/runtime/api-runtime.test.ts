@@ -5,6 +5,7 @@ import type { LocalChange } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { NativeModules } from "react-native";
+import { streamFetch } from "../local/remote/stream-fetch";
 import { JS_API_VERSION } from "../updates/app-version";
 import { credentialsFor, makeApiRunner, makeSessionApiRunner } from "./api-client-runtime";
 
@@ -126,5 +127,36 @@ test("LocalStore sends If-None-Match for 304 list caching after sync and wipes c
     expect(afterLoss._tag === "Ok" ? afterLoss.value.priceListItems.length : -1).toBe(0);
   } finally {
     await runner.dispose();
+  }
+});
+
+test("the native streaming transport preserves version and bearer headers and a readable body", async () => {
+  using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      return new Response("event: heartbeat\ndata: {}\n\n", {
+        headers: {
+          "content-type": "text/event-stream",
+          "x-version": request.headers.get("x-kvitbit-app-version") ?? "",
+          "x-auth": request.headers.get("authorization") ?? "",
+        },
+      });
+    },
+  });
+  const appInfoModule = "KvitbitAppInfo";
+  const initial = NativeModules[appInfoModule];
+  NativeModules[appInfoModule] = { versionCode: "15" };
+  try {
+    const send = Effect.runSync(streamFetch);
+    const response = await send(new URL("/api/v1/workspaces/ws/changes/stream", server.url), {
+      headers: { authorization: "Bearer token" },
+    });
+    expect(response.headers.get("x-version")).toBe(`15/${JS_API_VERSION}`);
+    expect(response.headers.get("x-auth")).toBe("Bearer token");
+    expect(await response.clone().text()).toContain("event: heartbeat");
+    expect((await response.textStream().getReader().read()).value).toContain("data: {}");
+  } finally {
+    NativeModules[appInfoModule] = initial;
   }
 });

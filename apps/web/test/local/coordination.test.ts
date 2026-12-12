@@ -196,6 +196,8 @@ describe("browser coordination: notices and connectivity", () => {
   });
 
   const STORES: ReadonlyArray<StoreNotice["store"]> = [
+    "sseHealth",
+    "accessLost",
     "cache",
     "outbox",
     "session",

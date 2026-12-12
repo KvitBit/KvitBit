@@ -598,7 +598,7 @@
                       "effect/socket",
                       "effect/socket/**"
                     ],
-                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                    "message": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014)."
                   }
                 ]
               }
@@ -626,7 +626,7 @@
                       "effect/socket",
                       "effect/socket/**"
                     ],
-                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                    "message": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014)."
                   }
                 ]
               }
@@ -679,7 +679,7 @@
                       "effect/socket",
                       "effect/socket/**"
                     ],
-                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                    "message": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014)."
                   },
                   {
                     "group": ["**/api/transport", "**/api/transport/**"],
@@ -707,8 +707,8 @@
                 "deniedGlobals": {
                   "fetch": "Network calls go through LocalStore, LocalStore.site or the shell transport (ADR-0014).",
                   "XMLHttpRequest": "Network calls go through LocalStore (ADR-0014).",
-                  "WebSocket": "The client syncs over the HTTP changes feed only (ADR-0014).",
-                  "EventSource": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "WebSocket": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014).",
+                  "EventSource": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014).",
                   "indexedDB": "IndexedDB belongs to apps/web/src/local (ADR-0014).",
                   "caches": "The Cache API belongs to apps/web/src/local (ADR-0014).",
                   "BroadcastChannel": "Cross-tab coordination belongs to apps/web/src/local (ADR-0014).",
@@ -759,7 +759,7 @@
                       "effect/socket",
                       "effect/socket/**"
                     ],
-                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                    "message": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014)."
                   },
                   {
                     "group": ["**/api/transport", "**/api/transport/**"],
@@ -814,7 +814,7 @@
                       "effect/socket",
                       "effect/socket/**"
                     ],
-                    "message": "The client syncs over the HTTP changes feed only (ADR-0014)."
+                    "message": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014)."
                   },
                   {
                     "group": ["**/api/transport", "**/api/transport/**"],
@@ -833,8 +833,8 @@
                 "deniedGlobals": {
                   "fetch": "Network calls go through LocalStore, LocalStore.site or the shell transport (ADR-0014).",
                   "XMLHttpRequest": "Network calls go through LocalStore (ADR-0014).",
-                  "WebSocket": "The client syncs over the HTTP changes feed only (ADR-0014).",
-                  "EventSource": "The client syncs over the HTTP changes feed only (ADR-0014).",
+                  "WebSocket": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014).",
+                  "EventSource": "Use LocalStore for the changes feed and its SSE wakeups (ADR-0014).",
                   "indexedDB": "IndexedDB belongs to apps/web/src/local (ADR-0014).",
                   "caches": "The Cache API belongs to apps/web/src/local (ADR-0014).",
                   "BroadcastChannel": "Cross-tab coordination belongs to apps/web/src/local (ADR-0014).",

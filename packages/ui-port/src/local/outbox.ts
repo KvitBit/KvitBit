@@ -282,9 +282,9 @@ const withState = (outbox: Outbox, intent: Intent, state: IntentState): Outbox =
   replace(outbox, { ...intent, state });
 
 /** Every intent of the scope is blocked: the member can no longer reach the Workspace. */
-const blockScope = (outbox: Outbox, scope: StorageScope): Outbox =>
+const blockScope = (outbox: Outbox, scope: StorageScope, preserve?: "InFlight"): Outbox =>
   Arr.map(outbox, (intent) =>
-    sameScope(intent.scope, scope)
+    intent.state._tag !== preserve && sameScope(intent.scope, scope)
       ? { ...intent, state: { _tag: "Blocked", reason: "lostAccess", status: 404, code: null } }
       : intent,
   );
@@ -462,6 +462,7 @@ const clampCreated = (outbox: Outbox, now: number): Outbox =>
     : outbox;
 
 export const OutboxReducer = {
+  blockScope,
   hasUndrained,
   admit,
   enqueue,

@@ -3,7 +3,7 @@
  * store sees it. Transport types stay inside `apps/web/src/local`.
  */
 
-import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
+import { KvitbitApi, subscribeChangesWith } from "@kvitbit/ui-port/api/transport";
 import { LocalRemote } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -28,6 +28,7 @@ export const LocalRemoteLive: Layer.Layer<LocalRemote, never, KvitbitApi | HttpC
         list: listWith(api),
         get: getWith(api),
         changes: changesWith(api),
+        subscribeChanges: subscribeChangesWith(api),
         online: (guard) => onlineClient(guard)(api),
         site: makeSite({ http, origin }),
       });

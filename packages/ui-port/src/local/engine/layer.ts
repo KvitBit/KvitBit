@@ -42,11 +42,13 @@ import {
 import { type Engine, EngineContext } from "./context";
 import type { Drained } from "./drain";
 import { Intents } from "./intents";
+import { Push } from "./push";
 import { Reads } from "./reads";
 import { Revoke } from "./revoke";
 import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
+import { Tracking } from "./tracking";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -120,6 +122,10 @@ const onNotice = Effect.fn("LocalEngine.onNotice")(
     if (Session.isSessionNotice(notice)) return yield* Session.onSessionNotice(engine, notice);
     const scope = scopeFromDatabase(notice.database);
     if (scope === null) return;
+    if (notice.store === "sseHealth" || notice.store === "accessLost") {
+      if (scope._tag === "Workspace") yield* Push.hear(engine, scope, notice);
+      return;
+    }
     const change: LocalChange =
       notice.store === "outbox"
         ? { _tag: "Outbox", scope }
@@ -150,18 +156,32 @@ const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
   if (paused || Option.isNone(user)) return yield* Revoke.sweepExpired(engine);
   if (!(yield* engine.coordination.online)) return;
   yield* Session.drainAll(engine);
+  if (!(yield* Ref.get(engine.push.foreground))) return;
   const active = yield* Ref.get(engine.active);
-  yield* Effect.forEach(active, (workspaceId) => Sync.syncWorkspace(engine, workspaceId, true), {
-    concurrency: 1,
-    discard: true,
-  });
+  yield* Effect.forEach(
+    active,
+    (workspaceId) =>
+      Effect.flatMap(Push.live(engine, workspaceId), (live) =>
+        Sync.syncWorkspace(engine, workspaceId, live ? "repair" : "poll"),
+      ),
+    {
+      concurrency: 1,
+      discard: true,
+    },
+  );
 });
 
 const background = (engine: Engine) =>
   Effect.all(
     [
       Stream.runForEach(engine.coordination.notices, (notice) => onNotice(engine, notice)),
-      Stream.runForEach(engine.coordination.reconnects, () => tick(engine)),
+      Push.run(engine),
+      Stream.runForEach(engine.coordination.foreground ?? Stream.empty, (visible) =>
+        Effect.andThen(Ref.set(engine.push.foreground, visible), Tracking.restart(engine)),
+      ),
+      Stream.runForEach(engine.coordination.reconnects, () =>
+        Effect.andThen(Tracking.restart(engine), tick(engine)),
+      ),
       Stream.runForEach(engine.persistence.events, (event) =>
         onPersistence(engine, event).pipe(
           Effect.andThen(EngineContext.refreshStatus(engine)),
@@ -180,6 +200,7 @@ const makeEngine = Effect.gen(function* () {
   const engine: Engine = {
     persistence: yield* LocalPersistence,
     coordination,
+    push: yield* Tracking.make(coordination.foreground === undefined),
     remote: yield* LocalRemote,
     keyValue: yield* KeyValue,
     clock: yield* LocalClock,
@@ -229,5 +250,6 @@ export const LocalEngine = {
   drainAll: Session.drainAll,
   guard: Intents.guard,
   onNotice,
+  background,
   tick,
 } as const;

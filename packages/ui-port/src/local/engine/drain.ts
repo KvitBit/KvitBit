@@ -46,7 +46,7 @@ const fetchCurrent = Effect.fn("LocalEngine.fetchCurrent")(
     const readAt = yield* cursorBefore(scope, storage);
     const reply = yield* engine.remote
       .get(workspaceId, collection, intent.target.id)
-      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, scope, storage, error)));
+      .pipe(Effect.tapError((error) => Sync.invalidateAccess(engine, scope, error)));
     if (reply._tag === "Gone") return;
     const now = yield* engine.clock.now;
     const plan = CachePlanner.planRecord(
@@ -94,8 +94,7 @@ const runEffect = Effect.fn("LocalEngine.runEffect")(
         yield* storage.commitCache(CachePlanner.planRemove(effect.collection, effect.id));
         return yield* publish(engine, { _tag: "Cache", scope, collections: [effect.collection] });
       case "WipeCache":
-        yield* storage.wipeCache;
-        return yield* publish(engine, { _tag: "Cache", scope, collections: [] });
+        return yield* Sync.invalidateWorkspace(engine, scope);
       case "FetchCurrent":
         return yield* fetchCurrent(engine, scope, storage, intent);
       case "NeedsSignIn":
@@ -169,15 +168,7 @@ const step = Effect.fn("LocalEngine.step")(function* (
   };
 });
 
-/**
- * Only the signed-in user's scopes send, and only while no 401 paused the drainer. A tab that
- * forgot its user (another sign-in or a sign-out) or runs a shared-device session drains nothing.
- */
-const mayDrain = (engine: Engine, scope: StorageScope) =>
-  Effect.map(
-    Effect.all([EngineContext.storedUser(engine), Ref.get(engine.paused)], { concurrency: 1 }),
-    ([user, paused]) => !paused && Option.contains(user, scope.userId),
-  );
+const mayDrain = EngineContext.mayCache;
 
 /** Drains a scope while this tab holds its lock. In-flight rows left by a dead holder resend. */
 const drainHeld = Effect.fn("LocalEngine.drainHeld")(function* (
