@@ -49,12 +49,17 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     }).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
   });
 
-  test("GET /healthz and GET /readyz return 200 ok", async () => {
+  test("GET /healthz, GET /livez, and GET /readyz return 200 ok", async () => {
     harness = makeHarness();
 
     const health = await harness.fetch("/healthz");
     expect(health.status).toBe(200);
     expect(await health.json()).toEqual({ status: "ok" });
+
+    const live = await harness.fetch("/livez");
+    expect(live.status).toBe(200);
+    expect(live.headers.get("cache-control")).toBe("no-store");
+    expect(await live.json()).toEqual({ status: "ok" });
 
     const ready = await harness.fetch("/readyz");
     expect(ready.status).toBe(200);
