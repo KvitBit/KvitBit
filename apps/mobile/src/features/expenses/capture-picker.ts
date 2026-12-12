@@ -180,6 +180,10 @@ export const defaultReceiptPicker: ReceiptPicker = {
         copyToCacheDirectory: true,
       }),
     );
-    return yield* readAssets(result, (index) => `document-${index + 1}.pdf`, "application/pdf");
+    return yield* readAssets(
+      result,
+      (index) => `document-${index + 1}`,
+      "application/octet-stream",
+    );
   }, runPicker("Document picker unavailable")),
 };

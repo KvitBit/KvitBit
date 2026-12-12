@@ -129,7 +129,6 @@ export const ALLOWED_ATTACHMENT_TYPES: ReadonlyArray<string> = [
   "image/jpeg",
   "image/png",
   "image/heic",
-  "image/heif",
 ];
 
 export const COMMON_CURRENCIES: ReadonlyArray<CurrencyCode> = [
