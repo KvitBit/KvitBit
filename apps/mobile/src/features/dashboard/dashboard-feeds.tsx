@@ -1,10 +1,11 @@
-import type { WorkspaceSlug } from "@kvitbit/domain/contract";
+import type { WorkspaceSlug, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
 import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import { FileText } from "lucide-react-native";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
@@ -17,8 +18,14 @@ import {
   RemoteView,
   Section,
 } from "../../ui";
+import { DocumentQuickActions } from "../documents/quick-actions";
 import type { ReceivableDocumentRow } from "../reports/model";
-import type { DashboardActivity, DashboardDocument, RecentDashboardDocuments } from "./model";
+import {
+  canWriteWorkspace,
+  type DashboardActivity,
+  type DashboardDocument,
+  type RecentDashboardDocuments,
+} from "./model";
 
 const badgeForDocument = (
   doc: DashboardDocument,
@@ -37,16 +44,22 @@ const badgeForDocument = (
 
 export function OverdueDocuments({
   ws,
+  workspace,
+  canWrite,
   onNavigate,
   state,
   onRetry,
   openReceivables,
+  onActionComplete,
 }: {
   readonly ws: WorkspaceSlug;
+  readonly workspace: WorkspaceSummary;
+  readonly canWrite: boolean;
   readonly onNavigate: (route: Route) => void;
   readonly state: Remote<ReadonlyArray<ReceivableDocumentRow>>;
   readonly onRetry: () => void;
   readonly openReceivables: () => void;
+  readonly onActionComplete: () => void;
 }) {
   const { t, locale } = useI18n();
   return (
@@ -74,16 +87,35 @@ export function OverdueDocuments({
                   date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
                   fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
                 });
+                const eligible = canWrite && doc.kind === "invoice";
                 return (
-                  <ListRow
-                    key={doc.id}
-                    leading={FileText}
-                    title={row.title}
-                    subtitle={row.meta}
-                    trailing={formatMoney(locale, doc.outstanding)}
-                    badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
-                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
-                  />
+                  <View key={doc.id} className="flex-row items-center">
+                    <View className="min-w-0 flex-1">
+                      <ListRow
+                        layout="stacked"
+                        {...(!eligible ? { leading: FileText } : {})}
+                        title={row.title}
+                        subtitle={row.meta}
+                        trailing={formatMoney(locale, doc.outstanding)}
+                        badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
+                        {...(eligible ? { chevron: false } : {})}
+                        onPress={() =>
+                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
+                        }
+                      />
+                    </View>
+                    {eligible && (
+                      <DocumentQuickActions
+                        documentId={doc.id}
+                        workspace={workspace}
+                        invoiceNumber={doc.number}
+                        canRecordPayment
+                        canCopyShareLink
+                        onActionComplete={onActionComplete}
+                        testID={`dashboard-quick-actions-${doc.id}`}
+                      />
+                    )}
+                  </View>
                 );
               })}
             </Card>
@@ -167,14 +199,18 @@ export function RecentActivity({
 
 export function RecentDocuments({
   ws,
+  workspace,
   onNavigate,
   state,
   onRetry,
+  onActionComplete,
 }: {
   readonly ws: WorkspaceSlug;
+  readonly workspace: WorkspaceSummary;
   readonly onNavigate: (route: Route) => void;
   readonly state: Remote<RecentDashboardDocuments>;
   readonly onRetry: () => void;
+  readonly onActionComplete: () => void;
 }) {
   const { t, locale, local } = useI18n();
   return (
@@ -219,6 +255,8 @@ export function RecentDocuments({
             <Card density="list" className="flex-1">
               {Arr.map(docs, (doc) => {
                 const badge = badgeForDocument(doc);
+                const issuedInvoice = doc.kind === "invoice" && doc.status === "issued";
+                const hasQuickActions = canWriteWorkspace(workspace) && issuedInvoice;
                 const row = documentRowTitle({
                   contactName: doc.contactName,
                   number: doc.number,
@@ -226,15 +264,35 @@ export function RecentDocuments({
                   fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
                 });
                 return (
-                  <ListRow
-                    key={doc.id}
-                    leading={FileText}
-                    title={row.title}
-                    subtitle={row.meta}
-                    trailing={formatMoney(locale, doc.total)}
-                    badge={<Badge tone={badge.tone} label={t(badge.key)} />}
-                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
-                  />
+                  <View key={doc.id} className="flex-row items-center">
+                    <View className="min-w-0 flex-1">
+                      <ListRow
+                        layout="stacked"
+                        {...(!hasQuickActions ? { leading: FileText } : {})}
+                        title={row.title}
+                        subtitle={row.meta}
+                        trailing={formatMoney(locale, doc.total)}
+                        badge={<Badge tone={badge.tone} label={t(badge.key)} />}
+                        {...(hasQuickActions ? { chevron: false } : {})}
+                        onPress={() =>
+                          onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
+                        }
+                      />
+                    </View>
+                    {hasQuickActions && (
+                      <DocumentQuickActions
+                        documentId={doc.id}
+                        workspace={workspace}
+                        invoiceNumber={doc.number}
+                        canRecordPayment={
+                          doc.settlement === "unpaid" || doc.settlement === "partially_paid"
+                        }
+                        canCopyShareLink
+                        onActionComplete={onActionComplete}
+                        testID={`recent-document-quick-actions-${doc.id}`}
+                      />
+                    )}
+                  </View>
                 );
               })}
             </Card>
