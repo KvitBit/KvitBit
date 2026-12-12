@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "c254072b8",
+      "syncCommit": "90af2b10d",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2472,7 +2472,7 @@
             "kind": "invariant",
             "name": "CachesStayEmpty"
           },
-          "description": "A write reply's cache commit bypasses the paused guard"
+          "description": "A write reply bypasses both the paused guard and the missing-checkpoint guard"
         },
         {
           "name": "notice-only-pauses",
@@ -2560,7 +2560,7 @@
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/cache.ts",
-          "sha256": "b662b874a437a362dab3dd955b98e60485054c065f6a7195ec9d1119b824766e"
+          "sha256": "f6781ab171838323a2574a212e6d68c4139917df9eeaf701b881e855cfe4c35b"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -2592,7 +2592,7 @@
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
-          "sha256": "5b5bd0c9789b4854b4af017ac5bd150eb88329c9282e5b148e5fa9c76c7008ea"
+          "sha256": "1140490a251c30d00a8b203aa6fb825da85cd21e70f24548439552da77f771a7"
         },
         {
           "path": "formal/local-outbox/LocalCache.cfg",
@@ -2620,7 +2620,7 @@
         },
         {
           "path": "formal/local-outbox/LocalCache_mutant_drain_unguarded.cfg",
-          "sha256": "778b829f99fa51b4c608fc0a577986f37ce9dd7c19d8a877df58820d3169fa9e"
+          "sha256": "843291cdc0fb5d2addc1bd188c1834f4fda2f865229f3dfc1bfff17239861d9f"
         },
         {
           "path": "formal/local-outbox/LocalCache_mutant_notice_only_pauses.cfg",
@@ -2686,7 +2686,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "c254072b8",
+      "syncCommit": "90af2b10d",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
@@ -2700,7 +2700,7 @@
         },
         {
           "path": "packages/ui-port/src/local/cache.ts",
-          "sha256": "b662b874a437a362dab3dd955b98e60485054c065f6a7195ec9d1119b824766e"
+          "sha256": "f6781ab171838323a2574a212e6d68c4139917df9eeaf701b881e855cfe4c35b"
         },
         {
           "path": "packages/ui-port/src/local/engine/context.ts",
@@ -2736,7 +2736,7 @@
         },
         {
           "path": "formal/local-outbox/LocalCache.tla",
-          "sha256": "5b5bd0c9789b4854b4af017ac5bd150eb88329c9282e5b148e5fa9c76c7008ea"
+          "sha256": "1140490a251c30d00a8b203aa6fb825da85cd21e70f24548439552da77f771a7"
         },
         {
           "path": "formal/local-outbox/LocalCache_witness.cfg",
@@ -2744,7 +2744,7 @@
         },
         {
           "path": "formal/local-outbox/localCache.replay.test.ts",
-          "sha256": "71a20eb149635e67d435a46cd25837ce4d72f9ad458d092a2a4078a5754f3e14"
+          "sha256": "ffee73ea398ee716272039bd543a12c94cbde5cdb3f7d757ba829a7b82e08016"
         },
         {
           "path": "formal/local-outbox/tlcTrace.testkit.ts",

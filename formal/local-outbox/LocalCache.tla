@@ -166,7 +166,7 @@ Moved(c, rd) == (rd = -1 /\ Bug # "unanchored_fresh") \/ c.cp # rd
 GetMoved(c, rd) == Bug # "refetch_no_readat" /\ Moved(c, rd)
 GetApply(c, r, rd) ==
   IF r = 0 THEN [c EXCEPT !.rec = 0, !.stale = FALSE, !.list = 0]
-  ELSE IF c.cp = -1 /\ rd # -1 THEN c ELSE Merge(c, r, GetMoved(c, rd))
+  ELSE IF c.cp = -1 THEN c ELSE Merge(c, r, GetMoved(c, rd))
 
 (* planCheckpoint: the head cursor commits only onto an empty checkpoint. *)
 HeadApply(c, h) == IF Bug = "no_cas" \/ c.cp = -1 THEN [c EXCEPT !.cp = h] ELSE c
@@ -186,7 +186,7 @@ Guarded(t, new) == IF paused[t] THEN cache ELSE new
 DrainMoved(c, rd) == Bug # "drain_no_readat" /\ Moved(c, rd)
 DrainCache(t, r, rd) ==
   IF paused[t] /\ Bug # "drain_unguarded" THEN cache
-  ELSE IF cache.cp = -1 /\ rd # -1 THEN cache
+  ELSE IF cache.cp = -1 /\ Bug \notin {"unanchored_fresh", "drain_no_readat", "drain_unguarded"} THEN cache
   ELSE Merge(Invalidate(cache), r, DrainMoved(cache, rd))
 
 Pickable(q) == q # <<>> /\ Head(q) \notin blocked
@@ -353,6 +353,7 @@ DrainLand ==
                  ELSE /\ dr' = NoDrain /\ UNCHANGED <<clock, feed>>
             /\ act' = <<"DrainLand", t,
                         CASE paused[t] /\ Bug # "drain_unguarded" -> "dropped"
+                          [] cache.cp = -1 /\ dr.rd = -1 -> "unanchored"
                           [] DrainMoved(cache, dr.rd) -> "stale"
                           [] OTHER -> "fresh", clock>>
             /\ UNCHANGED <<blocked, user, paused, inbox>>
@@ -477,7 +478,8 @@ TypeOK ==
 (* below it unless stale (a read that raced the tombstone; refetched on   *)
 (* read).                                                                  *)
 CacheCovered ==
-  cache.cp > 0 =>
+  /\ (cache.cp = -1 => cache.rec = 0)
+  /\ cache.cp > 0 =>
     LET ch == feed[cache.cp] IN
     /\ cache.rec > 0 /\ ~cache.stale =>
          ch.op = "upsert" /\ cache.rec >= ch.rev
@@ -514,7 +516,7 @@ W_ListRaced == act[1] = "ListLand" /\ act[3] = "stale/boot" /\ cache.cp > 0 /\ A
 W_HearWipes == act[1] = "Hear" /\ act[3] = "wiped" /\ lostAt > 0
 W_DrainDropped == act[1] = "DrainLand" /\ act[3] = "dropped" /\ lostAt > 0
 W_DrainStale == act[1] = "DrainLand" /\ act[3] = "stale" /\ cache.cp > 0
-W_DrainUnanchored == act[1] = "DrainLand" /\ act[3] = "stale" /\ cache.cp = -1 /\ cache.rec > 0
+W_DrainUnanchored == act[1] = "DrainLand" /\ act[3] = "unanchored" /\ cache.cp = -1 /\ cache.rec = 0
 W_ListAfterSignOut == act[1] = "ListLand" /\ act[3] = "dropped/boot" /\ \E u \in Tabs : ~user[u]
 W_Drain401 == act[1] = "DrainLand" /\ act[3] = "401" /\ outbox # <<>>
 W_SignOutDiscard == act[1] = "SignOutDrop" /\ dropped # {}

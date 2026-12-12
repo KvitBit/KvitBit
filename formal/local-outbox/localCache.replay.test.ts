@@ -717,7 +717,7 @@ const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["HearWipes", "the session notice wipes what this tab committed after the other tab's wipe"],
   ["DrainDropped", "a write reply that lands after the session was lost writes no cache"],
   ["DrainStale", "a write reply sent before the head cursor was set lands stale"],
-  ["DrainUnanchored", "a write reply sent and landed before any checkpoint lands stale"],
+  ["DrainUnanchored", "a write reply before the first checkpoint leaves the cache empty"],
   ["ListAfterSignOut", "a rehydrate list reply that lands after sign-out recreates no cache"],
   ["Drain401", "a 401 on a send pauses, wipes the caches and keeps the intent"],
   ["SignOutDiscard", "a discarding sign-out drops the outbox it counted"],
@@ -833,6 +833,67 @@ for (const kind of ["list", "get"] as const) {
         const late = yield* storage.readRecord("contacts", X);
         const offline = yield* Effect.option(tab.store.get({ ...request, id: X }));
         expect(Option.isNone(old)).toBe(true);
+        expect(Option.isNone(late)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
+}
+
+for (const kind of ["create", "conflict"] as const) {
+  test(`outbox ${kind}: workspace denial during an unanchored reply`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        // Let activation finish its initial drain before opening the workspace.
+        yield* Effect.sleep(0);
+        const remote = tab.engine.remote;
+        const denied = LocalEngine.makeSession({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+          },
+        });
+        let wiped = false;
+        const revoke = () =>
+          denied.sync(WS).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                wiped = true;
+              }),
+            ),
+          );
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            send: (intent, id) =>
+              remote
+                .send(intent, id)
+                .pipe(Effect.tap(() => (kind === "create" ? revoke() : Effect.void))),
+            get: (ws, collection, id) => remote.get(ws, collection, id).pipe(Effect.tap(revoke)),
+          },
+        });
+        if (kind === "create") {
+          yield* store.write("contacts.create", { workspaceId: WS, payload: { name: "private" } });
+        } else {
+          Fake.serverPut(server, X, "old");
+          Fake.serverPut(server, X, "private");
+          yield* store.write("contacts.update", {
+            workspaceId: WS,
+            contactId: X,
+            expectedRevision: 1,
+            payload: { name: "mine" },
+          });
+        }
+        expect(wiped).toBe(true);
+        server.up = false;
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        const late = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(
+          tab.store.get({ collection: "contacts", workspaceId: WS, id: X }),
+        );
         expect(Option.isNone(late)).toBe(true);
         expect(Option.isNone(offline)).toBe(true);
       }),

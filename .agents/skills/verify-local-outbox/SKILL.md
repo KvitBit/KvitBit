@@ -149,9 +149,9 @@ Two tabs share one Workspace database. One record `x` exists at revision 1 befor
 | Step | Code |
 |---|---|
 | `SyncStart(t)` / `FeedLand(t, e)` | `followFeed`: a feed page from the checkpoint. Its commit stores the new cursor only if it is past the stored one (`checkpointAfter` CAS). An upsert marks the list stale. A `cursor_mismatch` wipes the cache and rehydrates. A 401 on a feed, head, list or detail read runs `sessionLost`. |
-| `HeadLand` / `ListLand` / `GetLand` | `rehydrate` and `refetch`. Each read is tagged with the cursor read before it (`readAt`). A moved cursor drops the list and marks its records stale. A wipe drops replies anchored to the earlier checkpoint. |
+| `HeadLand` / `ListLand` / `GetLand` | `rehydrate` and `refetch`. Each read is tagged with the cursor read before it (`readAt`). A moved cursor drops the list and marks its records stale. With no checkpoint, the cache drops tagged replies even if the request began before bootstrap. |
 | `Enqueue(t)` | `enqueueIntent` under the admission lock `${databaseName(scope)}:admit`. |
-| `DrainSend(t)` / `DrainLand` | The drain's pick, cursor read and send, then the reply's CacheWrite through `guardCache`, tagged with that cursor. |
+| `DrainSend(t)` / `DrainLand` | The drain's pick, cursor read and send, then the reply's CacheWrite through `guardCache`, tagged with that cursor. Without a checkpoint the reply cannot restore a record. The same guard covers conflict recovery GETs. |
 | `SessionLost(t)` / `Hear(t)` | A 401: pause, wipe every cache, notify `session`. The other tab's notice handler pauses and wipes; on `signedOut` (`onSignedOut`) it also forgets its user. |
 | `SignOutCount(t, mode)` / `SignOutDrop` | `signOut`: pause, count unsynced intents under the admission lock, then drop the databases (keeping a non-empty outbox in `keepUnsynced` mode) and notify `signedOut`. |
 | `OtherWrite` / `Compact` / `LoseCookie` | Server events. |
@@ -388,6 +388,10 @@ When a change to the covered files is intended, work in this order:
 Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
+
+### Outbox replies after workspace denial at `90af2b10d`
+
+The cache model and replay are **updated**. With two tabs, one external edit, one queued edit, one compaction and one session end, `CacheCovered` now also requires an absent record while the checkpoint is absent. `DrainUnanchored` witnesses a dropped reply. The checkpoint guard alone protected the cache when the paused guard was disabled, so the `drain-unguarded` mutant now bypasses both guards. It violates `CachesStayEmpty`. The real engine replay separately denies workspace access during a successful create and a conflict recovery GET before bootstrap. Both tests failed with the old guard and passed after restoring the fix. The outbox and session checks are **in sync** with unchanged covered inputs.
 
 ### Pre-bootstrap revocation at `c254072b8`
 
