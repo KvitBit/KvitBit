@@ -591,7 +591,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     );
     const html = await renderText((send) => Settings.view(model, ctx, send));
-    expect(Option.getOrThrow(Str.match(html, />2026-11-23</g))).toHaveLength(2);
+    const dates = Str.match(html, />2026-11-23</g).pipe(Option.getOrThrow);
+    expect(dates).toHaveLength(2);
   });
 
   test("handles Tax Regime history and scheduled change confirmation", async () => {
