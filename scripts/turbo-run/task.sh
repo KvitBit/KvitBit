@@ -26,8 +26,18 @@ KVITBIT_TURBO_HELD_LOCKS+="task-$hash:"
 # artifact. Restore that local entry after contention, leaving this process's
 # active Turbo log alone. An absent or unreadable archive requires a rebuild.
 restore_outputs() {
-  local root cache archive i
-  { IFS= read -r -d '' root && IFS= read -r -d '' cache; } < "$run/paths" || return 1
+  local root cache archive i directory
+  # Turbo starts the package manager in the task directory, even with --cwd
+  # or workspace inference. Its dry-run directory is relative to the repo.
+  IFS= read -r -d '' directory < "$run/$hash.outputs" || return 1
+  root=$(pwd -P) || return 1
+  if [[ -n $directory && $directory != . ]]; then
+    [[ $root == */"$directory" ]] || return 1
+    root=${root%/"$directory"}
+  fi
+  [[ -f $root/package.json && "$root/$directory" -ef . ]] || return 1
+  IFS= read -r -d '' cache < "$run/cache" || return 1
+  if [[ $cache != /* ]]; then cache=$root/$cache; fi
   archive=$cache/$hash.tar.zst
   for ((i=0; i<500; i++)); do
     if [[ -s $cache/$hash-meta.json && -s $archive ]]; then

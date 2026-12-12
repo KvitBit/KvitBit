@@ -75,7 +75,7 @@ const runScoped = Effect.fn("TurboRun.runTurbo")(function* (params: {
   const shared = path.resolve(cwd, config.singleflightDir);
   const tasks = Arr.map(
     plan.hashes,
-    (hash) => `${hash}:${plan.outputs.has(hash) ? "outputs" : "logs"}`,
+    (hash) => `${hash}:${plan.outputs.has(hash) ? `outputs:${plan.outputs.get(hash)}` : "logs"}`,
   );
   return yield* execute(
     ["bash", "-c", source, supervisor, shared, start, ...tasks, "--", ...direct],

@@ -53,13 +53,17 @@ find_cache_dir() {
   done
 }
 find_cache_dir "$@"
-if [[ $cache != /* ]]; then cache=$PWD/$cache; fi
-printf '%s\0%s\0' "$PWD" "$cache" > "$run/paths"
+printf '%s\0' "$cache" > "$run/cache"
 
 while [[ $1 != -- ]]; do
-  hash=${1%:*}
+  hash=${1%%:*}
   kind=${1#*:}
-  touch "$run/$hash.$kind"
+  if [[ $kind == outputs:* ]]; then
+    printf '%s\0' "${kind#outputs:}" > "$run/$hash.outputs"
+    kind=outputs
+  else
+    touch "$run/$hash.logs"
+  fi
   # Wait for Turbo to publish declared outputs before another cache lookup.
   # The caller supplies hashes in canonical order to avoid lock cycles.
   if [[ $kind == outputs && $held != *":output-$hash:"* ]]; then

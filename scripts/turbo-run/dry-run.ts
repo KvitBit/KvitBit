@@ -14,6 +14,7 @@ const ResolvedTaskDefinitionSchema = Schema.Struct({
 
 const DryRunTaskSchema = Schema.Struct({
   taskId: Schema.String,
+  directory: Schema.optionalKey(Schema.String),
   hash: Schema.String,
   command: Schema.optionalKey(Schema.String),
   resolvedTaskDefinition: ResolvedTaskDefinitionSchema,
@@ -32,21 +33,21 @@ export type SingleflightPlan =
   | {
       readonly eligible: true;
       readonly hashes: ReadonlyArray<string>;
-      readonly outputs: ReadonlySet<string>;
+      readonly outputs: ReadonlyMap<string, string>;
     };
 
 const safeHash = /^[a-zA-Z0-9_-]+$/;
 
 export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   const cacheableHashes = new Set<string>();
-  const outputs = new Set<string>();
+  const outputs = new Map<string, string>();
 
   for (const task of dryRun.tasks) {
     if (!task.resolvedTaskDefinition.cache || task.command === "<NONEXISTENT>") continue;
     if (!safeHash.test(task.hash)) return { eligible: false, reason: "invalid hash" };
     cacheableHashes.add(task.hash);
     if (task.resolvedTaskDefinition.outputs.length > 0) {
-      outputs.add(task.hash);
+      outputs.set(task.hash, task.directory ?? "");
     }
   }
 

@@ -155,7 +155,7 @@ describe("turbo-run dry-run analysis", () => {
     expect(plan).toEqual({
       eligible: true,
       hashes: ["aaa", "bbb"],
-      outputs: new Set<string>(),
+      outputs: new Map<string, string>(),
     });
   });
 
@@ -408,16 +408,29 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
     }, 75000);
 
-    test.each(["warm", "cold", "queued"])(
+    test.each(["warm", "cold", "queued", "cwd", "workspace"])(
       "reciprocal nested requests restore both artifacts, %s",
       async (mode) => {
         const cold = mode !== "warm";
-        const queued = mode === "queued";
+        const queued = mode !== "warm" && mode !== "cold";
         const { dir, shared, spawn } = await fixture(7, queued);
         if (cold) await Bun.write(`${dir}/pause`, "");
         else await spawn("one", "//#build", "//#other").exited;
-        const left = spawn("one", "//#build", "//#nestOther");
-        const right = spawn("two", "//#other", "//#nestBuild");
+        const launch = async (clone: string, ...tasks: string[]) => {
+          const caller = mode === "workspace" ? `${clone}/packages/sub` : ".";
+          if (mode === "workspace") {
+            await Bun.write(`${dir}/${caller}/package.json`, encodeJson({ name: "sub" }));
+          }
+          for (const file of ["output.txt", "other.txt"]) {
+            await Bun.write(`${dir}/${caller}/${file}`, "caller data");
+          }
+          if (mode !== "cwd" && mode !== "workspace") return spawn(clone, ...tasks);
+          return mode === "cwd"
+            ? spawn(caller, `--cwd=${dir}/${clone}`, ...tasks)
+            : spawn(caller, ...tasks);
+        };
+        const left = await launch("one", "//#build", "//#nestOther");
+        const right = await launch("two", "//#other", "//#nestBuild");
         await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
         const builds = [waitForFile(`${dir}/builds`), waitForFile(`${dir}/others`)];
         if (queued) {
@@ -442,6 +455,10 @@ exec turbo "$@"
         }
         expect(await Promise.all([left.exited, right.exited])).toEqual([0, 0]);
         for (const clone of ["one", "two"]) {
+          const caller = mode === "workspace" ? `${clone}/packages/sub` : ".";
+          for (const file of ["output.txt", "other.txt"]) {
+            expect(await readFileText(`${dir}/${caller}/${file}`)).toBe("caller data");
+          }
           expect(await readFileText(`${dir}/${clone}/output.txt`)).toBe("artifact\n");
           expect(await readFileText(`${dir}/${clone}/other.txt`)).toBe("other\n");
         }
