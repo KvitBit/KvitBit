@@ -28,6 +28,7 @@ import { mockWire, run } from "./wire";
 
 const downloadLinkPattern = /<a[^>]*\bdownload(?:="")?[^>]*>/;
 const qrViewBoxPattern = /viewBox="0 0 (\d+) \d+"/;
+const termsCheckboxPattern = /<input[^>]*id="auth-signup-terms"[^>]*type="checkbox"/;
 const pdfLanguageSelectPattern = /<ui-select[^>]*id="share-pdf-language"[^>]*value="en"/;
 const LOADER_LIGHT_SRC = /src="[^"]*\/kvitbit-loader-light[^"/]*\.svg"/;
 const LOADER_DARK_SRC = /src="[^"]*\/kvitbit-loader-dark[^"/]*\.svg"/;
@@ -305,25 +306,25 @@ describe("Auth page (Screen 02)", () => {
     expect(html).toContain('aria-label="Apple"');
   });
 
-  test("SignUp renders unified auth shell and scales OAuth + passkey toggle on overflow", async () => {
-    const renderSignUp = async (model: Auth.Model, ctx: ReturnType<typeof ctxFor>) => {
-      const component = Html.component({
-        name: "SignUpViewHarness",
-        props: Schema.Null,
-        model: Schema.Null,
-        message: Schema.Null,
-      }).make({
-        init: ($) => $.set(null),
-        update: ($) => $.set(null),
-        view: (h) => renderActions(h, Auth.view(model, ctx, createSend(Symbol("test")))),
-      });
-      return (await Effect.runPromise(HtmlServer.renderToHtml(component, null))).html;
-    };
+  const renderAuth = async (model: Auth.Model, ctx: ReturnType<typeof ctxFor>) => {
+    const component = Html.component({
+      name: "AuthViewHarness",
+      props: Schema.Null,
+      model: Schema.Null,
+      message: Schema.Null,
+    }).make({
+      init: ($) => $.set(null),
+      update: ($) => $.set(null),
+      view: (h) => renderActions(h, Auth.view(model, ctx, createSend(Symbol("test")))),
+    });
+    return (await Effect.runPromise(HtmlServer.renderToHtml(component, null))).html;
+  };
 
+  test("SignUp renders unified auth shell and scales OAuth + passkey toggle on overflow", async () => {
     const openRoute = { _tag: "SignUp" } as const;
     const openCtx = ctxFor({ route: openRoute, locale: "en", session: anonymous });
     const baseOpen = initAuth(openRoute, openCtx).model;
-    const openOverflowHtml = await renderSignUp(
+    const openOverflowHtml = await renderAuth(
       { ...baseOpen, oauthProviders: ["github", "google", "gitlab"] },
       openCtx,
     );
@@ -331,7 +332,7 @@ describe("Auth page (Screen 02)", () => {
     expect(openOverflowHtml).toContain('data-testid="auth-method-passkey"');
     expect(openOverflowHtml).toContain('data-slot="auth-methods-compact"');
 
-    const passkeyHtml = await renderSignUp(
+    const passkeyHtml = await renderAuth(
       { ...baseOpen, signUpMethod: "passkey", oauthProviders: ["google"] },
       openCtx,
     );
@@ -340,7 +341,7 @@ describe("Auth page (Screen 02)", () => {
     const invitedRoute = { _tag: "SignUp", invitation: "inv-1" } as const;
     const invitedCtx = ctxFor({ route: invitedRoute, locale: "en", session: anonymous });
     const baseInvited = initAuth(invitedRoute, invitedCtx).model;
-    const invitedOverflowHtml = await renderSignUp(
+    const invitedOverflowHtml = await renderAuth(
       {
         ...baseInvited,
         oauthProviders: ["github", "google", "gitlab", "chatgpt"],
@@ -460,6 +461,90 @@ describe("Auth page (Screen 02)", () => {
     expect(signInEn.html).toContain(">Passkey<");
     expect(signInEn.html).not.toContain("Sign in with a password");
     expect(signInEn.html).not.toContain("Email me a sign-in link");
+  });
+
+  test("SSR renders semantic <form>, type=submit, single <h1>, and native Terms checkbox on /sign-in and /sign-up", async () => {
+    const signIn = await renderPath("/sign-in", { locale: "en", session: anonymous });
+    expect(signIn.html).toContain('method="post"');
+    expect(signIn.html).toContain("<form");
+    expect(signIn.html).toContain('type="submit"');
+    expect(Str.split("<h1")(signIn.html).length - 1).toBe(1);
+
+    const signUp = await renderPath("/sign-up", { locale: "en", session: anonymous });
+    expect(signUp.html).toContain('method="post"');
+    expect(signUp.html).toContain("<form");
+    expect(signUp.html).toContain('type="submit"');
+    expect(Str.split("<h1")(signUp.html).length - 1).toBe(1);
+    expect(signUp.html).toMatch(termsCheckboxPattern);
+  });
+
+  test("403 EMAIL_NOT_VERIFIED on /sign-in shows unverified-email message and resend CTA", async () => {
+    const route: Auth.Route = { _tag: "SignIn" };
+    const ctx = ctxFor({ route, locale: "en", session: anonymous });
+    let model: Auth.Model = initAuth(route, ctx).model;
+    model = Auth.update(
+      model,
+      Auth.Message.ChangedEmail({ value: " unverified@example.test " }),
+      ctx,
+    ).model;
+    model = Auth.update(
+      model,
+      Auth.Message.ChangedPassword({ value: "correct-password-123" }),
+      ctx,
+    ).model;
+    model = Auth.update(
+      model,
+      Auth.Message.GotBotProof({
+        seq: model.botSeq,
+        status: "not_required",
+        header: null,
+        reason: null,
+      }),
+      ctx,
+    ).model;
+
+    const paths: Array<string> = [];
+    const fetch = mockWire(async (request) => {
+      const path = new URL(request.url, "https://kvitbit.test").pathname;
+      paths.push(path);
+      expect((await request.json()).email).toBe("unverified@example.test");
+      if (path === "/api/auth/sign-in/email") {
+        return new Response('{"code":"EMAIL_NOT_VERIFIED","message":"Email not verified"}', {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response('{"status":true}', {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    try {
+      const submit = Auth.update(model, Auth.Message.SubmittedSignIn(), ctx);
+      const reply = await run(submit.commands?.[0]);
+      expect(reply?._tag).toBe("FailedSubmit");
+      if (reply?._tag !== "FailedSubmit") return;
+
+      const failed = Auth.update(submit.model, reply, ctx);
+      expect(failed.model.submitFailure?.issues[0]?.text.key).toBe("issue.auth.email_not_verified");
+
+      const html = await renderAuth(failed.model, ctx);
+      expect(html).toContain("Confirm your email address first.");
+      expect(html).toContain('data-testid="auth-signin-resend"');
+
+      const resend = Auth.update(failed.model, Auth.Message.ClickedResendEmail(), ctx);
+      const resendReply = await run(resend.commands?.[0]);
+      expect(resendReply).toMatchObject({ _tag: "CompletedSubmit", action: "resend" });
+      if (resendReply?._tag !== "CompletedSubmit") return;
+
+      const resent = Auth.update(resend.model, resendReply, ctx);
+      expect(resent.model.infoNotice).toBeTruthy();
+      expect(await renderAuth(resent.model, ctx)).toContain(resent.model.infoNotice ?? "");
+    } finally {
+      fetch.mockRestore();
+    }
+    expect(paths).toEqual(["/api/auth/sign-in/email", "/api/auth/send-verification-email"]);
   });
 
   test("invited signup uses the peeked address and invitation proof, then hands over to the invitation page", async () => {

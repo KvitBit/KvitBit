@@ -154,6 +154,7 @@ export interface FieldOptions {
   readonly onPaste?: (text: string) => Action | undefined;
   readonly type?: string;
   readonly placeholder?: string;
+  readonly ariaLabel?: string | undefined;
   readonly hint?: string | undefined;
   readonly nativeLabel?: boolean;
   readonly error?: string | undefined;
@@ -244,52 +245,47 @@ const FieldShell = ({
   );
 };
 
-export const TextField = (o: FieldOptions): Markup => (
-  <FieldShell
-    options={o}
-    control={
-      <UiInput
-        value={o.value}
-        onValuechange={({ value }: { readonly value: string }) =>
-          value === o.value ? undefined : o.onInput(value)
-        }
-      >
-        <input
-          use={(builder) =>
-            withAttributes(builder.class(), [
-              (element) =>
-                element.class(cn(controlVariants({ kind: "input" }), o.mono === true && ui.mono)),
-              (element) => element.id(o.id),
-              (element) => element.attr("name", o.id),
-              (element) => element.attr("type", o.type ?? "text"),
-              (element) => element.value(o.value),
-              (element) =>
-                element.on("input", ({ value }) =>
-                  value === o.value ? undefined : o.onInput(value),
-                ),
-              (node) =>
-                o.onPaste === undefined
-                  ? node
-                  : node.on("paste", ({ text }) => o.onPaste?.(text), { preventDefault: true }),
-              (node) =>
-                o.placeholder === undefined ? node : node.attr("placeholder", o.placeholder),
-              (node) => (o.required === true ? node.attr("required", "") : node),
-              (node) => (o.disabled === true ? node.disabled(true) : node),
-              (node) =>
-                o.autocomplete === undefined ? node : node.attr("autocomplete", o.autocomplete),
-              (node) => (o.inputMode === undefined ? node : node.attr("inputmode", o.inputMode)),
-              (node) =>
-                o.error === undefined
-                  ? node
-                  : node
-                      .attr("aria-invalid", String(true))
-                      .attr("aria-describedby", `${o.id}-error`),
-            ])
-          }
-        />
-      </UiInput>
+const textFieldInput = (o: FieldOptions): Markup => (
+  <UiInput
+    value={o.value}
+    onValuechange={({ value }: { readonly value: string }) =>
+      value === o.value ? undefined : o.onInput(value)
     }
-  />
+  >
+    <input
+      use={(builder) =>
+        withAttributes(builder.class(), [
+          (element) =>
+            element.class(cn(controlVariants({ kind: "input" }), o.mono === true && ui.mono)),
+          (element) => element.id(o.id),
+          (element) => element.attr("name", o.id),
+          (element) => element.attr("type", o.type ?? "text"),
+          (element) => element.value(o.value),
+          (element) =>
+            element.on("input", ({ value }) => (value === o.value ? undefined : o.onInput(value))),
+          (node) =>
+            o.onPaste === undefined
+              ? node
+              : node.on("paste", ({ text }) => o.onPaste?.(text), { preventDefault: true }),
+          (node) => (o.placeholder === undefined ? node : node.attr("placeholder", o.placeholder)),
+          (node) => (o.ariaLabel === undefined ? node : node.attr("aria-label", o.ariaLabel)),
+          (node) => (o.required === true ? node.attr("required", "") : node),
+          (node) => (o.disabled === true ? node.disabled(true) : node),
+          (node) =>
+            o.autocomplete === undefined ? node : node.attr("autocomplete", o.autocomplete),
+          (node) => (o.inputMode === undefined ? node : node.attr("inputmode", o.inputMode)),
+          (node) =>
+            o.error === undefined
+              ? node
+              : node.attr("aria-invalid", String(true)).attr("aria-describedby", `${o.id}-error`),
+        ])
+      }
+    />
+  </UiInput>
+);
+
+export const TextField = (o: FieldOptions): Markup => (
+  <FieldShell options={o} control={textFieldInput(o)} />
 );
 
 export const TextArea = (o: FieldOptions): Markup => (
@@ -458,34 +454,51 @@ export const Checkbox = (o: {
   readonly checked: boolean;
   readonly onToggle: (checked: boolean) => Action;
   readonly disabled?: boolean;
+  /** Render a native `<input type="checkbox">` associated with `<label for={id}>`. */
+  readonly native?: boolean;
   /** Persistent helper text under the label, announced as the box's description. */
   readonly hint?: string | undefined;
 }): Markup => {
   const hintId = o.hint === undefined ? undefined : `${o.id}-hint`;
-  const box = (
-    // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
-    <label class="inline-flex w-fit cursor-pointer items-center gap-2">
-      <UiCheckbox
-        class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
-        id={o.id}
-        checked={o.checked}
-        role="checkbox"
-        aria-checked={o.checked}
-        aria-labelledby={`${o.id}-label`}
-        aria-describedby={hintId}
-        disabled={o.disabled === true}
-        onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
-          const next = value === true;
-          return next === o.checked ? undefined : o.onToggle(next);
-        }}
-      >
-        <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
-          <Icon name="check" size={12} />
-        </UiCheckboxIndicator>
-      </UiCheckbox>
-      <span id={`${o.id}-label`}>{o.label}</span>
-    </label>
-  );
+  const box =
+    o.native === true ? (
+      <label class="inline-flex w-fit cursor-pointer items-center gap-2" for={o.id}>
+        <input
+          class="size-4.5 flex-none cursor-pointer rounded-sm accent-primary disabled:cursor-not-allowed disabled:opacity-45"
+          id={o.id}
+          name={o.id}
+          type="checkbox"
+          checked={o.checked}
+          disabled={o.disabled === true}
+          aria-describedby={hintId}
+          onChange={() => o.onToggle(!o.checked)}
+        />
+        <span id={`${o.id}-label`}>{o.label}</span>
+      </label>
+    ) : (
+      // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
+      <label class="inline-flex w-fit cursor-pointer items-center gap-2">
+        <UiCheckbox
+          class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+          id={o.id}
+          checked={o.checked}
+          role="checkbox"
+          aria-checked={o.checked}
+          aria-labelledby={`${o.id}-label`}
+          aria-describedby={hintId}
+          disabled={o.disabled === true}
+          onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
+            const next = value === true;
+            return next === o.checked ? undefined : o.onToggle(next);
+          }}
+        >
+          <UiCheckboxIndicator class="hidden items-center justify-center group-aria-[checked=true]:inline-flex group-data-[checked]:inline-flex">
+            <Icon name="check" size={12} />
+          </UiCheckboxIndicator>
+        </UiCheckbox>
+        <span id={`${o.id}-label`}>{o.label}</span>
+      </label>
+    );
   return o.hint === undefined ? (
     box
   ) : (

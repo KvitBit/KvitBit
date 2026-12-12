@@ -93,7 +93,7 @@ const submitPasswordSignIn = async (page: Page, email: string, password: string)
   await page.locator("#auth-signin-password").fill(password);
   const submit = page.getByTestId("auth-signin-submit");
   await expect(submit).toBeEnabled({ timeout: 30_000 });
-  await submit.click();
+  await page.locator("#auth-signin-password").press("Enter");
 };
 
 /** Requests an E02 magic link through the open sign-in form and returns its emailed URL. */
@@ -200,9 +200,9 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
       await page.locator("#auth-signup-email").fill(email);
       await page.locator("#auth-signup-password").fill(password);
       const terms = page.locator("#auth-signup-terms");
-      await terms.click();
-      await expect(terms).toHaveAttribute("aria-checked", "true");
-      await submit.click();
+      await terms.press("Space");
+      await expect(terms).toBeChecked();
+      await page.locator("#auth-signup-password").press("Enter");
       await expect(page).toHaveURL(checkEmailUrlPattern);
       await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
     };

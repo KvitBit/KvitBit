@@ -3692,6 +3692,7 @@ const renderEditorLine = (
     <TextField
       id={`line-desc-${line.key}`}
       label={txt(locale, "lineDesc")}
+      ariaLabel={txt(locale, "lineDesc")}
       value={line.description}
       onInput={(value) =>
         send(Message.UpdatedLineField({ key: line.key, field: "description", value }))
@@ -3700,6 +3701,7 @@ const renderEditorLine = (
     <TextField
       id={`line-qty-${line.key}`}
       label={txt(locale, "lineQty")}
+      ariaLabel={txt(locale, "lineQty")}
       value={line.quantity}
       onInput={(value) =>
         send(Message.UpdatedLineField({ key: line.key, field: "quantity", value }))
@@ -3709,12 +3711,14 @@ const renderEditorLine = (
     <TextField
       id={`line-unit-${line.key}`}
       label={txt(locale, "lineUnit")}
+      ariaLabel={txt(locale, "lineUnit")}
       value={line.unit}
       onInput={(value) => send(Message.UpdatedLineField({ key: line.key, field: "unit", value }))}
     />
     <TextField
       id={`line-price-${line.key}`}
       label={txt(locale, "linePrice")}
+      ariaLabel={txt(locale, "linePrice")}
       value={line.unitPrice}
       onInput={(value) =>
         send(Message.UpdatedLineField({ key: line.key, field: "unitPrice", value }))

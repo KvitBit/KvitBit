@@ -612,7 +612,15 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     ChangedEmail: ({ value }) =>
       invitationPath(model) !== undefined || model.submitting
         ? { model }
-        : { model: { ...model, email: value, localError: null, submitFailure: null } },
+        : {
+            model: {
+              ...model,
+              email: value,
+              infoNotice: null,
+              localError: null,
+              submitFailure: null,
+            },
+          },
     ChangedName: ({ value }) => ({
       model: { ...model, name: value, localError: null, submitFailure: null },
     }),
@@ -656,7 +664,7 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
             seq,
             action: "resend",
             path: "/send-verification-email",
-            body: { email: model.email },
+            body: { email: Str.trim(model.email) },
             altchaHeader: null,
           }),
         ],
@@ -733,6 +741,7 @@ const selectSignInMethod = (
       model: {
         ...model,
         signInMethod: method,
+        infoNotice: null,
         botSeq: model.botSeq + 1,
         botProof: { _tag: "Idle" },
         localError: null,
@@ -746,6 +755,7 @@ const selectSignInMethod = (
     model: {
       ...model,
       signInMethod: method,
+      infoNotice: null,
       botSeq,
       botProof: { _tag: "Solving", seq: botSeq },
       localError: null,
@@ -834,6 +844,7 @@ const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message
         ...model,
         submitSeq: seq,
         submitting: true,
+        infoNotice: null,
         localError: null,
         submitFailure: null,
       },
@@ -857,6 +868,7 @@ const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message
       ...model,
       submitSeq: seq,
       submitting: true,
+      infoNotice: null,
       localError: null,
       submitFailure: null,
     },
@@ -1309,7 +1321,16 @@ const signUpForm = (
   const emailLocked = invite !== undefined;
   const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
   return (
-    <div class={authFormClass} data-slot="auth-form">
+    <form
+      class={authFormClass}
+      data-slot="auth-form"
+      use={(element) =>
+        element
+          .attr("method", "post")
+          .attr("novalidate", "")
+          .on("submit", send(Message.SubmittedSignUp()), { preventDefault: true })
+      }
+    >
       {deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale })}
       {invited !== undefined && <Banner text={t.t("auth.signUp.invitationNote")} tone="info" />}
       {model.invitation._tag === "Failed" && [
@@ -1358,12 +1379,13 @@ const signUpForm = (
         id="auth-signup-terms"
         label={t.t("auth.signUp.acceptTerms")}
         checked={model.acceptedTerms}
+        native={true}
         onToggle={(checked) => send(Message.ToggledTerms({ checked }))}
       />
       {sharedDeviceField(model, ctx, send, "auth-signup-shared-device")}
       <Button
         label={t.t("auth.signUp.submit")}
-        onClick={send(Message.SubmittedSignUp())}
+        type="submit"
         variant="primary"
         busy={model.submitting}
         disabled={
@@ -1376,7 +1398,7 @@ const signUpForm = (
         dividerLabel={t.t("auth.signIn.or")}
       />
       <BotProofBar model={model} ctx={ctx} send={send} />
-    </div>
+    </form>
   );
 };
 
@@ -1470,81 +1492,126 @@ const oauthMethodItems = (
 ): ReadonlyArray<AuthMethodItem> =>
   Arr.map(model.oauthProviders, (provider) => oauthMethodItem(model, ctx, send, provider, size));
 
+const isEmailNotVerified = (failure: Failure | null): boolean =>
+  failure !== null &&
+  Arr.some(failure.issues, (issue) => issue.text.key === "issue.auth.email_not_verified");
+
+const signInSubmitButton = (model: Model, t: ReturnType<typeof translator>) =>
+  model.signInMethod === "passkey" ? (
+    <Button
+      label={t.t("auth.signIn.withPasskey")}
+      type="submit"
+      variant="primary"
+      icon={<Icon name="key" size={16} />}
+      busy={model.submitting}
+      disabled={startHeld(model)}
+      testId="auth-passkey-btn"
+    />
+  ) : (
+    <Button
+      label={
+        model.signInMethod === "magic_link"
+          ? t.t("auth.signIn.sendLink")
+          : t.t("auth.signIn.submit")
+      }
+      type="submit"
+      variant="primary"
+      busy={model.submitting}
+      disabled={startHeld(model) || !isBotProofReady(model.botProof)}
+      testId="auth-signin-submit"
+    />
+  );
+
+const signInFields = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+) =>
+  model.signInMethod === "passkey" ? (
+    <p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>
+  ) : (
+    <>
+      <TextField
+        id="auth-signin-email"
+        label={t.t("common.field.email")}
+        type="email"
+        value={model.email}
+        onInput={(value) => send(Message.ChangedEmail({ value }))}
+        autocomplete="email"
+        required={true}
+        error={fieldIssue(t, model.submitFailure, "email")}
+      />
+      {model.signInMethod === "password" && (
+        <TextField
+          id="auth-signin-password"
+          label={t.t("common.field.password")}
+          type="password"
+          value={model.password}
+          onInput={(value) => send(Message.ChangedPassword({ value }))}
+          autocomplete="current-password"
+          required={true}
+          error={fieldIssue(t, model.submitFailure, "password")}
+          labelAction={
+            <a
+              class="text-xs text-on-surface-variant no-underline hover:underline"
+              href={href({ _tag: "ResetPassword" })}
+            >
+              {local(ctx.locale, "forgotLink")}
+            </a>
+          }
+        />
+      )}
+    </>
+  );
+
 const signInForm = (
   model: Model,
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
   errorText: string | null,
-) => (
-  <div class={authFormClass} data-slot="auth-form">
-    {deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale })}
-    {errorText !== null && <Banner text={errorText} tone="error" />}
-    {model.signInMethod === "passkey" ? (
-      <p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>
-    ) : (
-      <>
-        <TextField
-          id="auth-signin-email"
-          label={t.t("common.field.email")}
-          type="email"
-          value={model.email}
-          onInput={(value) => send(Message.ChangedEmail({ value }))}
-          autocomplete="email"
-          required={true}
-          error={fieldIssue(t, model.submitFailure, "email")}
+) => {
+  const emailNotVerified = isEmailNotVerified(model.submitFailure);
+  const onSubmit =
+    model.signInMethod === "passkey"
+      ? send(Message.ClickedPasskeySignIn())
+      : send(Message.SubmittedSignIn());
+  return (
+    <form
+      class={authFormClass}
+      data-slot="auth-form"
+      use={(element) =>
+        element
+          .attr("method", "post")
+          .attr("novalidate", "")
+          .on("submit", onSubmit, { preventDefault: true })
+      }
+    >
+      {deviceUnsyncedBanner({ show: model.deviceUnsynced, locale: ctx.locale })}
+      {model.infoNotice !== null && <Banner text={model.infoNotice} tone="info" />}
+      {!emailNotVerified && errorText !== null && <Banner text={errorText} tone="error" />}
+      {emailNotVerified && (
+        <Button
+          label={t.t("auth.checkEmail.resend")}
+          onClick={send(Message.ClickedResendEmail())}
+          variant="secondary"
+          busy={model.submitting}
+          disabled={model.submitting || Str.trim(model.email) === ""}
+          testId="auth-signin-resend"
         />
-        {model.signInMethod === "password" && (
-          <TextField
-            id="auth-signin-password"
-            label={t.t("common.field.password")}
-            type="password"
-            value={model.password}
-            onInput={(value) => send(Message.ChangedPassword({ value }))}
-            autocomplete="current-password"
-            required={true}
-            error={fieldIssue(t, model.submitFailure, "password")}
-            labelAction={
-              <a
-                class="text-xs text-on-surface-variant no-underline hover:underline"
-                href={href({ _tag: "ResetPassword" })}
-              >
-                {local(ctx.locale, "forgotLink")}
-              </a>
-            }
-          />
-        )}
-      </>
-    )}
-    {sharedDeviceField(model, ctx, send, "auth-signin-shared-device")}
-    {model.signInMethod === "passkey" ? (
-      <Button
-        label={t.t("auth.signIn.withPasskey")}
-        onClick={send(Message.ClickedPasskeySignIn())}
-        variant="primary"
-        icon={<Icon name="key" size={16} />}
-        busy={model.submitting}
-        disabled={startHeld(model)}
-        testId="auth-passkey-btn"
+      )}
+      {signInFields(model, ctx, send, t)}
+      {sharedDeviceField(model, ctx, send, "auth-signin-shared-device")}
+      {signInSubmitButton(model, t)}
+      <AuthMethods
+        items={signInMethods(model, ctx, send, t)}
+        dividerLabel={t.t("auth.signIn.or")}
       />
-    ) : (
-      <Button
-        label={
-          model.signInMethod === "magic_link"
-            ? t.t("auth.signIn.sendLink")
-            : t.t("auth.signIn.submit")
-        }
-        onClick={send(Message.SubmittedSignIn())}
-        variant="primary"
-        busy={model.submitting}
-        disabled={startHeld(model) || !isBotProofReady(model.botProof)}
-        testId="auth-signin-submit"
-      />
-    )}
-    <AuthMethods items={signInMethods(model, ctx, send, t)} dividerLabel={t.t("auth.signIn.or")} />
-    <BotProofBar model={model} ctx={ctx} send={send} />
-  </div>
-);
+      <BotProofBar model={model} ctx={ctx} send={send} />
+    </form>
+  );
+};
 
 const authShell = ({
   slot,
@@ -1569,32 +1636,31 @@ const authShell = ({
   >
     <div
       data-slot="auth-brand-rail"
-      class="relative isolate hidden flex-col justify-between gap-6 border-r border-outline-variant bg-surface-container-low p-7 @[640px]:flex"
+      class="relative isolate flex flex-col justify-between gap-6 px-6 pt-6 pb-0 @[640px]:border-r @[640px]:border-outline-variant @[640px]:bg-surface-container-low @[640px]:p-7"
     >
-      <div aria-hidden="true" class="kb-pattern pointer-events-none absolute inset-0 opacity-35" />
-      <div class="relative z-10 flex flex-col gap-5">
+      <div
+        aria-hidden="true"
+        class="kb-pattern pointer-events-none absolute inset-0 hidden opacity-35 @[640px]:block"
+      />
+      <div class="relative z-10 flex flex-col gap-3 @[640px]:gap-5">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>
         <div class="flex flex-col gap-1.5">
-          <h1 class="text-xl leading-7">{heading}</h1>
-          <p class="text-xs leading-4.5 text-on-surface-variant">{subtitle}</p>
+          <h1 class="@[640px]:text-xl @[640px]:leading-7">{heading}</h1>
+          <p class="hidden text-xs leading-4.5 text-on-surface-variant @[640px]:block">
+            {subtitle}
+          </p>
         </div>
       </div>
-      <div class="relative z-10 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
+      <div class="relative z-10 hidden flex-wrap items-center gap-1.5 text-xs text-on-surface-variant @[640px]:flex">
         <span>{footerPrompt}</span>
         <a class="font-medium text-on-surface" href={footerHref}>
           {footerLabel}
         </a>
       </div>
     </div>
-    <div class="flex flex-col gap-4.5 px-6 pt-6 pb-3.5 @[640px]:px-7 @[640px]:pt-7 @[640px]:pb-3.5">
-      <div class="flex flex-col gap-3 @[640px]:hidden">
-        <div class={ui.row}>
-          <Lockup layout="horizontal" height={22} />
-        </div>
-        <h1>{heading}</h1>
-      </div>
+    <div class="flex flex-col gap-4.5 px-6 pt-4.5 pb-3.5 @[640px]:px-7 @[640px]:pt-7 @[640px]:pb-3.5">
       {body}
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 text-xs text-on-surface-variant @[640px]:hidden">
         <span>
