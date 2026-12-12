@@ -254,19 +254,28 @@ Refused(s, u, cur) ==
   [s EXCEPT !.wr = [i \in Ids |-> IF i \in Q THEN [s.wr[i] EXCEPT !.st = "blocked"] ELSE s.wr[i]],
             !.flags = IF cur THEN @ \cup {"xwire"} ELSE @]
 
-DrainCode(u) == CASE cookie = u -> "ok" [] cookie = None -> "401" [] OTHER -> "403"
+(* Shared-device sign-in clears res. Without a visible stored account,   *)
+(* the server still refuses a stale tab under another user's cookie.     *)
+PeerStored(u) == \E w \in Users \ {u} : res[w] # NoEpoch
+DrainCode(u) == CASE PeerStored(u) -> "held"
+                  [] OTHER -> CASE cookie = u -> "ok" [] cookie = None -> "401" [] OTHER -> "403"
 
 (* Tab t drains its stored user u's database; ib is its inbox and sa its *)
 (* sessionAt before the drain. A 401 runs sessionLost, whose notice takes *)
 (* the step's j-th epoch (lost_marks_boundary also makes it the tab's     *)
 (* sessionAt, as before the fix).                                          *)
 DrainOn(s, t, u, ib, sa, j) ==
-  CASE cookie = u ->
+  CASE PeerStored(u) ->
+         /\ SetStore(s)
+         /\ paused' = [paused EXCEPT ![t] = FALSE]
+         /\ inbox' = ib
+         /\ sat' = [sat EXCEPT ![t] = sa]
+    [] ~PeerStored(u) /\ cookie = u ->
          /\ SetStore(Drained(s, u))
          /\ paused' = [paused EXCEPT ![t] = FALSE]
          /\ inbox' = ib
          /\ sat' = [sat EXCEPT ![t] = sa]
-    [] cookie = None ->
+    [] ~PeerStored(u) /\ cookie = None ->
          /\ SetStore(LostStore(Unauth(s, u)))
          /\ paused' = [paused EXCEPT ![t] = TRUE]
          /\ inbox' = [x \in Tabs |-> IF x = t THEN ib[x]
@@ -881,6 +890,7 @@ W_EphemeralKeepsStamp ==
   /\ db[act[3]].out # {}
 W_EphemeralSignOut == act[1] = "SignOut" /\ act[4] = "ephemeral-stamped" /\ \E u \in Users : Stamped(St, u) /\ db[u].out # {}
 W_ResumedDrain == act[1] = "Hear" /\ act[3] = "resumed-ok"
+W_StaleHeld == act[1] = "DrainSend" /\ act[3] = "held"
 W_StaleRefused == act[1] = "DrainSend" /\ act[3] = "403"
 W_LostSweeps == act[1] = "SessionLost" /\ \E i \in Ids : wr[i].fate = "expired"
 W_PausedDirectRefused == act[1] = "Write" /\ act[3] = "unauthorized" /\ user[act[2]] # None
@@ -919,6 +929,7 @@ NotW_EphemeralDirect == ~W_EphemeralDirect
 NotW_EphemeralKeepsStamp == ~W_EphemeralKeepsStamp
 NotW_EphemeralSignOut == ~W_EphemeralSignOut
 NotW_ResumedDrain == ~W_ResumedDrain
+NotW_StaleHeld == ~W_StaleHeld
 NotW_StaleRefused == ~W_StaleRefused
 NotW_LostSweeps == ~W_LostSweeps
 NotW_PausedDirectRefused == ~W_PausedDirectRefused

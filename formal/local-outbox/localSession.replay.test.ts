@@ -666,6 +666,7 @@ const WITNESSES: ReadonlyArray<readonly [string, string, string, ReadonlyArray<s
   ],
   ["EphemeralSignOut", "a shared-device sign-out stamps the user's earlier outbox", SESSIONS, BOTH],
   ["ResumedDrain", "the same user's activation notice resumes the tab and drains", SESSIONS, BOTH],
+  ["StaleHeld", "a visible peer account change keeps the old edit queued", SESSIONS, BOTH],
   [
     "StaleRefused",
     "a tab that has not heard another sign-in sends under that cookie: 403",
