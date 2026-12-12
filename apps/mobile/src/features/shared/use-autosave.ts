@@ -27,7 +27,32 @@ export type AutosaveAdapterResult<TResult = void> =
  * HTTP to `LocalStore` only swaps the adapter, not the screen.
  */
 export interface WriteAdapter<TPayload, TResult = void> {
-  readonly write: (payload: TPayload) => Effect.Effect<AutosaveAdapterResult<TResult>>;
+  /** Check ownership when publishing editor feedback, including after asynchronous work. */
+  readonly write: (
+    payload: TPayload,
+    isCurrent: () => boolean,
+  ) => Effect.Effect<AutosaveAdapterResult<TResult>>;
+}
+
+export const whileCurrent =
+  (isCurrent: () => boolean) =>
+  <A>(publish: (value: A) => void) =>
+  (value: A) => {
+    if (isCurrent()) publish(value);
+  };
+
+/** A list can outlive its editor, but a detached save must not reload an unmounted list. */
+export function useAutosaveRefresh(reload: () => void) {
+  const mounted = useRef<boolean>(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return () => {
+    if (mounted.current) reload();
+  };
 }
 
 export interface AutosaveValidation {
@@ -39,7 +64,7 @@ export interface UseAutosaveOptions<TPayload, TResult = void> {
   readonly mode?: AutosaveMode | undefined;
   readonly adapter: WriteAdapter<TPayload, TResult>;
   readonly getPayload: () => TPayload;
-  readonly validate?: (() => AutosaveValidation) | undefined;
+  readonly validate?: ((mounted: boolean) => AutosaveValidation) | undefined;
   readonly pending?: ReadonlyArray<AutosavePendingRow> | undefined;
   /** Advance write metadata (refs only), even after unmount, before reading a trailing payload. */
   readonly onAcknowledged?: ((value: TResult) => void) | undefined;
@@ -138,7 +163,7 @@ const buildActions = <TPayload, TResult>(
 
 const unmountFlush = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>) => {
   clearTimer(ctrl);
-  ctrl.unmountGate = readGate(ctrl);
+  ctrl.unmountGate = readGate(ctrl, false);
   applyStep(ctrl, Autosave.flush(ctrl.state, ctrl.unmountGate));
 };
 
@@ -184,7 +209,10 @@ const scheduleDue = <TPayload, TResult>(
 const runWrite = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>, seq: number) => {
   const payload = ctrl.options.getPayload();
   runFeatureCallback({
-    effect: ctrl.options.adapter.write(payload),
+    effect: ctrl.options.adapter.write(payload, () => {
+      const { status } = ctrl.state;
+      return ctrl.unmountGate === null && status._tag === "Saving" && status.seq === seq;
+    }),
     onExit: (exit) => {
       const { status } = ctrl.state;
       if (status._tag !== "Saving" || status.seq !== seq) return;
@@ -214,8 +242,11 @@ const clearTimer = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>) => {
   ctrl.cancelTimer = null;
 };
 
-const readGate = <TPayload, TResult>(ctrl: Controller<TPayload, TResult>): AutosaveGate => {
-  const validation = ctrl.options.validate !== undefined ? ctrl.options.validate() : VALID;
+const readGate = <TPayload, TResult>(
+  ctrl: Controller<TPayload, TResult>,
+  mounted = true,
+): AutosaveGate => {
+  const validation = ctrl.options.validate !== undefined ? ctrl.options.validate(mounted) : VALID;
   return {
     valid: validation.valid,
     hint: validation.hint,

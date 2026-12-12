@@ -260,7 +260,7 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
           const ifMatch = req.headers.get("if-match");
           const body = await req.json();
           accountUpdates.push({ ifMatch, body });
-          await accountResponse;
+          if (accountUpdates.length === 1) await accountResponse;
           if (nextAccountStatus !== null) {
             const status = nextAccountStatus;
             nextAccountStatus = null;
@@ -613,6 +613,8 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
     const input = findInputByValue(root.container(), "Main CZK");
     const held = Promise.withResolvers<void>();
     accountResponse = held.promise;
+    const banner = () => root.container().querySelector('[role="alert"]')?.textContent;
+    let actionError: string | null | undefined;
     try {
       await act(() => {
         setInputValue(input, "First");
@@ -630,13 +632,21 @@ describe("Tax regime, Numbering series, and Bank accounts autosave", () => {
       });
       expect(root.container().querySelector('[data-testid="bank-account-save"]')).not.toBeNull();
       expect(accountUpdates).toHaveLength(1);
+      nextAccountStatus = 500;
+      await act(() => {
+        findButtonByText(root.container(), "Make default for CZK").click();
+      });
+      await waitForRender({ check: () => Boolean(banner()), attempts: 200 });
+      actionError = banner();
     } finally {
       accountResponse = undefined;
       held.resolve();
     }
     await Effect.runPromise(eventually(() => Str.includes("Latest")(text()), text));
+    expect(banner()).toBe(actionError);
     expect(accountUpdates).toEqual([
       { ifMatch: '"5"', body: expect.objectContaining({ name: "First" }) },
+      { ifMatch: '"5"', body: expect.objectContaining({ isDefault: true }) },
       { ifMatch: '"6"', body: expect.objectContaining({ name: "Latest" }) },
     ]);
   });

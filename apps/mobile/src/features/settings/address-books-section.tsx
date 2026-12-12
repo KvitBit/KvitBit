@@ -30,6 +30,7 @@ import {
   type AutosaveAdapterResult,
   autosaveOutcomeFromError,
   useAutosave,
+  useAutosaveRefresh,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import type { addressBookPayload } from "./address-book-draft";
@@ -132,6 +133,7 @@ function AddressBookManager({
       [workspace.id],
     ),
   );
+  const refreshList = useAutosaveRefresh(books.reload);
   const { dismiss, discardThen, setDirty, setSaving } = useAddressBookBack(
     selection !== null,
     () => {
@@ -173,7 +175,7 @@ function AddressBookManager({
         discardThen={discardThen}
         onCancel={dismiss}
         onComplete={complete}
-        onUpdated={books.reload}
+        onUpdated={refreshList}
       />
     );
   }

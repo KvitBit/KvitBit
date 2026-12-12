@@ -55,7 +55,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { AutosaveStatus } from "../shared/autosave-status";
-import { autosaveOutcomeFromError, useAutosave } from "../shared/use-autosave";
+import { autosaveOutcomeFromError, useAutosave, whileCurrent } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
@@ -468,9 +468,13 @@ function useBrandingAutosave({
   const i18n = useI18n();
   return useAutosave<typeof stateRef.current, BrandingView>({
     adapter: {
-      write: Effect.fnUntraced(function* () {
+      write: Effect.fnUntraced(function* (
+        _payload: typeof stateRef.current,
+        isCurrent: () => boolean,
+      ) {
         if (!editable) return { _tag: "Confirmed" as const };
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const cur = stateRef.current;
         const payload: BrandingPatch = {
           pdfTemplate: cur.pdfTemplate,
@@ -480,7 +484,7 @@ function useBrandingAutosave({
         };
         const result = yield* updateBranding(api, workspaceId, cur.revision, payload);
         if (result._tag === "Ok") return { _tag: "Confirmed" as const, value: result.value };
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },

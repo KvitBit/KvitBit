@@ -297,7 +297,9 @@ function useContactAutosave(
   services: RequestServices,
 ) {
   return useAutosave<ContactFormState, ContactRecord>({
-    adapter: { write: (form) => writeExistingContact(context, draft, form, services) },
+    adapter: {
+      write: (form, isCurrent) => writeExistingContact(context, draft, form, services, isCurrent),
+    },
     getPayload: () => formRef.current,
     validate: () => {
       const errors = validateContactForm(formRef.current);
@@ -319,6 +321,7 @@ function writeExistingContact(
   draft: ContactDraft,
   form: ContactFormState,
   { api, i18n }: RequestServices,
+  isCurrent: () => boolean,
 ): Effect.Effect<AutosaveAdapterResult<ContactRecord>> {
   if (contactId === null || !editable || form.editingRevision === null) {
     return Effect.succeed({ _tag: "Confirmed" });
@@ -335,7 +338,7 @@ function writeExistingContact(
         const saved = parseContactView(result.value);
         return { _tag: "Confirmed", value: saved ?? undefined };
       }
-      contactSaveFailed(draft, i18n, result.error);
+      if (isCurrent()) contactSaveFailed(draft, i18n, result.error);
       return autosaveOutcomeFromError(result.error);
     }),
   );

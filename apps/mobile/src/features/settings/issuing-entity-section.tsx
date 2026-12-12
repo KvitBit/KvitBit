@@ -32,6 +32,7 @@ import {
   autosaveOutcomeFromError,
   type UseAutosaveResult,
   useAutosave,
+  whileCurrent,
 } from "../shared/use-autosave";
 import { forkFeatureEffect } from "../ui-effect";
 import {
@@ -197,13 +198,17 @@ function useIssuingEntityAutosave({
   return useAutosave<IssuingEntityData | null, WorkspaceView>({
     mode: "blurOnly",
     adapter: {
-      write: Effect.fnUntraced(function* () {
+      write: Effect.fnUntraced(function* (
+        _payload: IssuingEntityData | null,
+        isCurrent: () => boolean,
+      ) {
         const current = draftRef.current;
         if (!editable || current === null) return { _tag: "Confirmed" as const };
-        setErrorState(noFormError);
+        const publishError = whileCurrent(isCurrent)(setErrorState);
+        publishError(noFormError);
         const result = yield* saveIssuingEntity(api, workspaceId, revisionRef.current, current);
         if (result._tag === "Ok") return { _tag: "Confirmed" as const, value: result.value };
-        setErrorState(formErrorFrom(result.error, i18n));
+        publishError(formErrorFrom(result.error, i18n));
         return autosaveOutcomeFromError(result.error);
       }),
     },

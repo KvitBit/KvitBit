@@ -510,7 +510,7 @@ function usePriceListAutosave(ctx: PriceListMutationContext & { readonly writabl
 
   const adapter = useMemo<WriteAdapter<PriceListFormState | null>>(
     () => ({
-      write: (submitted) => writePriceListUpdate(ctx, submitted),
+      write: (submitted, isCurrent) => writePriceListUpdate(ctx, submitted, isCurrent),
     }),
     [ctx],
   );
@@ -535,6 +535,7 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
     draft,
   }: PriceListMutationContext & { readonly writable: boolean },
   submitted: PriceListFormState | null,
+  isCurrent: () => boolean,
 ): Effect.fn.Return<AutosaveAdapterResult> {
   const itemId = submitted?.editingId ?? null;
   if (!writable || submitted === null || itemId === null) {
@@ -554,10 +555,10 @@ const writePriceListUpdate = Effect.fn("PriceList.autosave")(function* (
   );
   if (result._tag === "Err") {
     const view = describeError(result.error);
-    if (view.issues.length > 0) draft.setServerIssues(view.issues);
+    if (isCurrent() && view.issues.length > 0) draft.setServerIssues(view.issues);
     return autosaveOutcomeFromError(result.error);
   }
-  applySavedPriceListItem(result.value, rows, draft);
+  applySavedPriceListItem(result.value, rows, draft, isCurrent());
   return { _tag: "Confirmed" };
 });
 
@@ -565,12 +566,14 @@ function applySavedPriceListItem(
   value: Parameters<typeof parsePriceListItem>[0],
   { itemsRemote, optimisticRef, setOptimistic }: PriceListMutationContext["rows"],
   { formRef, setForm }: Pick<PriceListMutationContext["draft"], "formRef" | "setForm">,
+  mounted: boolean,
 ) {
   const saved = parsePriceListItem(value);
   if (saved !== null) {
     if (formRef.current !== null && formRef.current.editingId === saved.id) {
       formRef.current = { ...formRef.current, editingRevision: saved.revision };
     }
+    if (!mounted) return;
     setForm((prev) =>
       prev !== null && prev.editingId === saved.id
         ? { ...prev, editingRevision: saved.revision }
@@ -583,7 +586,7 @@ function applySavedPriceListItem(
     setOptimistic(next);
     optimisticRef.current = next;
   }
-  itemsRemote.reload();
+  if (mounted) itemsRemote.reload();
 }
 
 function usePriceListClose(

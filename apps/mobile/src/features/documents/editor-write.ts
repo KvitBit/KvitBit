@@ -113,8 +113,8 @@ export function editorWrites({
     );
   }, runFeatureEffect);
 
-  const autosaveWrite = (currentDraft: EditorDraft | null) =>
-    autosaveDraftWrite(context, currentDraft);
+  const autosaveWrite = (currentDraft: EditorDraft | null, isCurrent: () => boolean) =>
+    autosaveDraftWrite(context, currentDraft, isCurrent);
 
   return { submit, retryCheckpoint, busyMode, autosaveWrite };
 }
@@ -122,23 +122,26 @@ export function editorWrites({
 function autosaveDraftWrite(
   context: EditorWriteContext,
   currentDraft: EditorDraft | null,
+  isCurrent: () => boolean,
 ): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
   const { pendingCheckpoint, setBannerError, setServerIssues, submitting } = context.controls;
   return Effect.gen(function* () {
     if (currentDraft === null || submitting.current || pendingCheckpoint !== null) {
       return { _tag: "Confirmed" as const };
     }
-    setBannerError(null);
-    setServerIssues([]);
+    if (isCurrent()) {
+      setBannerError(null);
+      setServerIssues([]);
+    }
     if (context.mode === "new" && context.controls.savedDraft.current === null) {
       const input = buildDocumentInput(currentDraft);
       const result = yield* fromMobilePromise(() => writeNewDocument(context, input, "save"));
       if (result._tag === "Err") {
-        applyWriteError(context, result.error, true);
+        if (isCurrent()) applyWriteError(context, result.error, true);
         return autosaveOutcomeFromError(result.error);
       }
       const created = result.value;
-      context.references.sourceDocRemote.set(created);
+      if (isCurrent()) context.references.sourceDocRemote.set(created);
       context.controls.savedDoc.current = created;
       context.controls.savedDraft.current = {
         draft: currentDraft,
@@ -147,7 +150,7 @@ function autosaveDraftWrite(
       };
       return { _tag: "Confirmed" as const, value: created };
     }
-    return yield* autosaveEditDraft(context, currentDraft);
+    return yield* autosaveEditDraft(context, currentDraft, isCurrent);
   }).pipe(
     Effect.orElseSucceed(
       (): AutosaveAdapterResult<DocumentView> => ({
@@ -323,6 +326,7 @@ function writeDraftPatch(
 const autosaveEditDraft = Effect.fnUntraced(function* (
   context: EditorWriteContext,
   draft: EditorDraft,
+  isCurrent: () => boolean,
 ) {
   const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
@@ -340,10 +344,10 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   const { id, revision } = originalDoc;
   const result = yield* fromMobilePromise(() => writeDraftPatch(context, id, revision, patch));
   if (result._tag === "Err") {
-    applyWriteError(context, result.error, false);
+    if (isCurrent()) applyWriteError(context, result.error, false);
     return autosaveOutcomeFromError(result.error);
   }
-  const ack = yield* acknowledgeWrite(context, draft, result.value, id, revision, patch);
+  const ack = yield* acknowledgeWrite(context, draft, result.value, id, revision, patch, isCurrent);
   return ack === null
     ? ({ _tag: "Failed", error: { _tag: "Offline" } } as const)
     : ({ _tag: "Confirmed", value: ack } as const);
@@ -406,12 +410,15 @@ const acknowledgeWrite = Effect.fnUntraced(function* (
   originalId: DocumentId,
   baseRevision: number,
   patch: DocumentPatch | null,
+  isCurrent: () => boolean = () => true,
 ) {
   const { id, revision } = updated;
-  context.references.sourceDocRemote.set(updated);
+  if (isCurrent()) context.references.sourceDocRemote.set(updated);
   context.controls.savedDoc.current = updated;
   context.controls.savedDraft.current = { draft, id, revision };
-  return (yield* recordWrite(context, originalId, patch, baseRevision, revision)) ? updated : null;
+  return (yield* recordWrite(context, originalId, patch, baseRevision, revision, isCurrent))
+    ? updated
+    : null;
 });
 
 const recordWrite = Effect.fn("recordWrite")(function* (
@@ -420,6 +427,7 @@ const recordWrite = Effect.fn("recordWrite")(function* (
   patch: DocumentPatch | null,
   baseRevision: number,
   revision: number,
+  isCurrent: () => boolean,
 ) {
   const {
     requestOwner,
@@ -438,7 +446,7 @@ const recordWrite = Effect.fn("recordWrite")(function* (
     Effect.match({
       onSuccess: () => true,
       onFailure: () => {
-        setPendingCheckpoint(checkpoint);
+        if (isCurrent()) setPendingCheckpoint(checkpoint);
         return false;
       },
     }),
