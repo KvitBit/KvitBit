@@ -281,7 +281,7 @@ export function MoreScreen() {
       title={t("shell.nav.more")}
       onRefresh={reload}
       actions={
-        <>
+        <View className="flex-row items-center gap-2">
           <IconButton
             icon={LogOut}
             label={t("common.action.signOut")}
@@ -290,7 +290,7 @@ export function MoreScreen() {
             testID="more-sign-out"
           />
           <NotificationBell />
-        </>
+        </View>
       }
     >
       {isWide ? (

@@ -16,6 +16,7 @@ import { TestProviders } from "../../testing/providers";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
+import { NotificationsContext } from "../notifications/notifications-context";
 import type { DockNavigator } from "./floating-tab-bar";
 import {
   filterWorkspaces,
@@ -175,13 +176,22 @@ describe("MoreScreen", () => {
     );
   });
 
-  test("shows a single labeled Sign out icon before the workspace switcher on both layouts", () => {
+  test("shows the Sign out icon immediately before the bell on both layouts", () => {
+    const notifications = {
+      signedIn: true,
+      unread: 0,
+      refreshUnread: () => undefined,
+      dismissed: new Set<string>(),
+      dismiss: () => undefined,
+    };
     for (const width of [390, 1024]) {
       const tree = renderMore(
         ws(),
         [ws()],
         <TestWindowDimensions.Provider value={{ width, height: 844, scale: 2, fontScale: 1 }}>
-          <MoreScreen />
+          <NotificationsContext.Provider value={notifications}>
+            <MoreScreen />
+          </NotificationsContext.Provider>
         </TestWindowDimensions.Provider>,
       );
       const buttons = findAll<{ testID?: string; accessibilityLabel?: string }>(tree, "Pressable");
@@ -189,6 +199,7 @@ describe("MoreScreen", () => {
       expect(signOut).toHaveLength(1);
       expect(signOut[0]).toBe(buttons[0]);
       expect(signOut[0]?.props.accessibilityLabel).toBe("Sign out");
+      expect(buttons[1]?.props.accessibilityLabel).toBe("Notifications");
       expect(allText(tree)).not.toContain("Sign out");
     }
   });
