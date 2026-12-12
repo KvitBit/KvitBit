@@ -218,7 +218,7 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(info.description).toContain('"api-key";q=600;w=60');
     for (const onboarding of [
       "Kvitbit is a free personal project",
-      "sign up at `/sign-up`",
+      "[sign up](/sign-up)",
       "`/w/<workspace-slug>/settings/api-keys`",
       "`Authorization: Bearer <key>`",
       "There is no hosted write sandbox API",

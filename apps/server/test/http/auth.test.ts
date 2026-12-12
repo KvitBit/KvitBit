@@ -174,6 +174,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     const spec = await harness.fetch("/openapi.json");
     const endpoints = Schema.decodeUnknownEffect(
       Schema.Struct({
+        registration_endpoint: Schema.String,
         authorization_endpoint: Schema.String,
         token_endpoint: Schema.String,
       }),
@@ -188,12 +189,21 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     });
     const mcpOAuth = Schema.Struct({
       type: Schema.Literal("oauth2"),
+      "x-registration-url": Schema.String,
       flows: Schema.Struct({ authorizationCode }),
     });
     const securitySchemes = Schema.Struct({ mcpOAuth });
     const document = Schema.decodeUnknownEffect(
       Schema.Struct({ components: Schema.Struct({ securitySchemes }) }),
     )(await spec.json()).pipe(Effect.runSync);
+    const registration = document.components.securitySchemes.mcpOAuth["x-registration-url"];
+    expect(new URL(registration, ORIGIN).href).toBe(endpoints.registration_endpoint);
+    const probe = await harness.fetch(registration, {
+      method: "POST",
+      ...json({ token_endpoint_auth_method: "unsupported" }),
+    });
+    expect(probe.status).toBe(400);
+    expect(await probe.json()).toMatchObject({ error: "invalid_client_metadata" });
     const flow = document.components.securitySchemes.mcpOAuth.flows.authorizationCode;
     expect(new URL(flow.authorizationUrl, ORIGIN).href).toBe(endpoints.authorization_endpoint);
     expect(new URL(flow.tokenUrl, ORIGIN).href).toBe(endpoints.token_endpoint);
