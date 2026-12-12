@@ -213,6 +213,8 @@ const fixture = async (exitCode = 7) => {
         scripts: {
           bad: "bash probe.sh",
           good: "echo good-task",
+          build: "echo built >> ../builds && echo artifact > output.txt",
+          nested: `bun "${runner}" //#build && echo nested-done`,
           mutate: "echo ran >> ../mutations",
         },
       }),
@@ -223,6 +225,11 @@ const fixture = async (exitCode = 7) => {
         tasks: {
           "//#bad": task,
           "//#good": task,
+          "//#build": { inputs: ["probe.sh"], outputs: ["output.txt"] },
+          "//#nested": {
+            cache: false,
+            passThroughEnv: ["KVITBIT_TURBO_CACHE_DIR", "KVITBIT_TURBO_SINGLEFLIGHT_DIR"],
+          },
           "//#mutate": { cache: false },
         },
       }),
@@ -240,6 +247,7 @@ exit ${exitCode}
   const spawn = (clone: string, ...args: string[]) =>
     Bun.spawn(["bun", runner, ...args], {
       cwd: `${dir}/${clone}`,
+      timeout: 45000,
       env,
       stdout: "pipe",
       stderr: "pipe",
@@ -321,6 +329,17 @@ exec turbo "$@"
       expect(await readFileText(`${dir}/runs`)).toBe("start\nend\n");
       expect(await readFileText(`${dir}/mutations`)).toBe("ran\nran\n");
     }, 75000);
+    test("nested wrappers can restore an output locked by the parent", async () => {
+      const { dir, spawn } = await fixture();
+      expect(await spawn("one", "//#build").exited).toBe(0);
+      const mixed = spawn("two", "//#build", "//#nested", "--concurrency=1");
+      const status = await mixed.exited;
+      expect(status).toBe(0);
+      expect(await new Response(mixed.stdout).text()).toContain("nested-done");
+      expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
+      expect(await readFileText(`${dir}/builds`)).toBe("built\n");
+    }, 60000);
+
     test("mutations run for both callers", async () => {
       const { dir, spawn } = await fixture();
       const first = spawn("one", "//#mutate");

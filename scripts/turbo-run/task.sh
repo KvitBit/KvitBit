@@ -4,6 +4,9 @@
 set -eu
 run=${0%/*}
 export PATH=${PATH#"$run":}
+# Even an uncached task may invoke this runner for a hash locked by its
+# ancestor. Nested Turbo still uses its cache, without taking more locks.
+export KVITBIT_TURBO_SINGLEFLIGHT=0
 hash=${TURBO_HASH:-}
 if [[ ${1:-} != run || ! $hash =~ ^[a-zA-Z0-9_-]+$ ]] ||
    [[ ! -f $run/$hash.logs && ! -f $run/$hash.outputs ]]; then
