@@ -1,6 +1,7 @@
 /**
  * Operational probes (board agreement #871/#878/#913, http-mcp-contracts section 1):
- * - `GET /healthz`: liveness (200 `{ status: "ok" }` whenever the process can answer).
+ * - `GET /healthz`, `GET /health`: liveness (200 `{ status: "ok" }` whenever the process can answer).
+ *   Google Frontend on `*.a.run.app` reserves `/healthz`, so external uptime checks probe `/health`.
  * - `GET /readyz`: readiness (`SELECT 1` within 1s -> 200 `{ status: "ok" }`, else 503).
  */
 import * as Duration from "effect/Duration";
@@ -11,20 +12,19 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 const READY_TIMEOUT = Duration.seconds(1);
 
+const livenessResponse = Effect.succeed(
+  HttpServerResponse.jsonUnsafe(
+    { status: "ok" },
+    { status: 200, headers: { "cache-control": "no-store" } },
+  ),
+);
+
 export const HealthRoutesLive = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const sql = yield* SqlClient.SqlClient;
 
-    yield* router.add(
-      "GET",
-      "/healthz",
-      Effect.succeed(
-        HttpServerResponse.jsonUnsafe(
-          { status: "ok" },
-          { status: 200, headers: { "cache-control": "no-store" } },
-        ),
-      ),
-    );
+    yield* router.add("GET", "/healthz", livenessResponse);
+    yield* router.add("GET", "/health", livenessResponse);
 
     yield* router.add(
       "GET",
