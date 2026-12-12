@@ -15,11 +15,9 @@ import * as Schema from "effect/Schema";
 import { CachePlanner } from "../cache";
 import type { ScopeStorage } from "../ports";
 import type { CachedCollection, Intent } from "../schema";
-import type { ListQuery } from "../specs";
 import { EMPTY_SNAPSHOT, type LocalSnapshot, type PendingCreate } from "../store";
 import { decodeList } from "./codecs";
 import { type Engine, EngineContext } from "./context";
-import { FEED_PAGE_LIMIT } from "./sync";
 
 /** Pages followed per collection; the bootstrap stores ten, read-through may add later ones. */
 const MAX_SNAPSHOT_PAGES = 50;
@@ -33,12 +31,8 @@ const CACHED: ReadonlyArray<CachedCollection> = [
   "priceListItems",
 ];
 
-/** The key the bootstrap (sync.ts `defaultQuery`) stored a page under. */
-const pageKey = (collection: CachedCollection, cursor: string | null): string => {
-  const paging = cursor === null ? { limit: FEED_PAGE_LIMIT } : { limit: FEED_PAGE_LIMIT, cursor };
-  const query: ListQuery<CachedCollection> = collection === "priceListItems" ? {} : paging;
-  return CachePlanner.listKey(query);
-};
+const pageKey = (collection: CachedCollection, cursor: string | null) =>
+  CachePlanner.listKey(CachePlanner.defaultQuery(collection, cursor));
 
 const readBody = (
   storage: ScopeStorage,

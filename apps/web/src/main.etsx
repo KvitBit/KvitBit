@@ -55,6 +55,7 @@ import {
   sessionLossFor,
   startSignOut,
   syncSubscription,
+  syncWorkspaceCommand,
   updateSync,
 } from "./app/sync";
 import { browserDates } from "./app/utc-date";
@@ -267,11 +268,18 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
     };
   }
   const settled = settleSessionRoute(model, session);
+  const workspaceId = contextOf(settled.model).workspace?.id;
+  const activation = { session, workspaceId };
+  const activated = activationOnSettle(model, activation);
+  const workspaceChanged = workspaceId !== contextOf(model).workspace?.id;
   return {
     model: settled.model,
     commands: [
       ...(settled.commands ?? []),
-      ...activationOnSettle(model, session),
+      ...activated,
+      ...(activated.length === 0 && workspaceChanged && workspaceId !== undefined
+        ? [syncWorkspaceCommand(workspaceId)]
+        : []),
       ...sessionLossFor(model.session, session),
     ],
   };
@@ -340,7 +348,13 @@ export const init = (flags: Flags): UpdateReturn => {
     model: initial.model,
     commands: [
       ...(initial.commands ?? []),
-      ...activationFor({ _tag: "Unknown" }, flags.session),
+      ...activationFor(
+        { _tag: "Unknown" },
+        {
+          session: flags.session,
+          workspaceId: contextOf(initial.model).workspace?.id,
+        },
+      ),
       // An anonymous boot (server-rendered flags) also wipes caches a previous session left.
       ...sessionLossFor({ _tag: "Unknown" }, flags.session),
     ],
@@ -352,12 +366,21 @@ const fromNotifications = ({ model, commands = [], navigate: path }: Notificatio
   commands: path === undefined ? commands : [...commands, navigate(path)],
 });
 
+const changeRoute = (model: Model, path: string): UpdateReturn => {
+  if (path === model.path) return { model };
+  const mounted = mountRoute({ ...model, pendingNav: null, initialData: null }, path);
+  const workspaceId = contextOf(mounted.model).workspace?.id;
+  if (workspaceId === undefined || workspaceId === contextOf(model).workspace?.id) return mounted;
+  return {
+    ...mounted,
+    commands: [...(mounted.commands ?? []), syncWorkspaceCommand(workspaceId)],
+  };
+};
+
 const updateShell = (model: Model, message: ShellMessage): UpdateReturn => {
   switch (message._tag) {
     case "ChangedUrl":
-      return message.path === model.path
-        ? { model }
-        : mountRoute({ ...model, pendingNav: null, initialData: null }, message.path);
+      return changeRoute(model, message.path);
     case "PageIntent":
       return !model.waitingForSession && message.path === model.path
         ? applyIntent(model, message.intent)

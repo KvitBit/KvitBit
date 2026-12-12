@@ -7,6 +7,7 @@ import { Command, Subscription, UiSchema } from "@effect/ui";
 import { DocumentSettlement, DocumentStatus, type WorkspaceId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
+import { LocalStore } from "@kvitbit/ui-port/local";
 import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -14,17 +15,24 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import { cachedList, Failure } from "../../app/api";
+import { cachedList, Failure, settle } from "../../app/api";
 import { type PageCommand, RunApi, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
   type PageReturn,
   RouteCases,
 } from "../../app/page";
-import { PendingEdit, pendingCreates, pendingFor, pendingLabels } from "../../app/pending";
+import {
+  PendingEdit,
+  pendingCreates,
+  pendingEdits,
+  pendingFor,
+  pendingLabels,
+} from "../../app/pending";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
@@ -275,6 +283,7 @@ export const Model = Schema.Struct({
   route: Route,
   searchInput: Schema.String,
   list: Remote.remoteSchema(DocumentsPageData),
+  cacheDirty: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
@@ -290,6 +299,7 @@ export const Message = UiSchema.TaggedEnum({
   ToggledOverdue: { checked: Schema.Boolean },
   ClickedClearFilters: {},
   ClickedLoadMore: {},
+  CacheChanged: {},
   ClickedRetry: {},
 });
 export type Message = typeof Message.Type;
@@ -311,6 +321,7 @@ const loadDocumentsCommand = (
   seq: Remote.Seq,
   cursor: string | undefined,
   append: boolean,
+  policy?: "cacheFirst" | "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
@@ -319,6 +330,7 @@ const loadDocumentsCommand = (
       {
         collection: "documents",
         workspaceId,
+        policy: policy ?? "cacheFirst",
         query: cursor === undefined ? { ...query, limit: 25 } : { ...query, cursor, limit: 25 },
       },
       (pageRes, meta): Message =>
@@ -335,15 +347,58 @@ const loadDocumentsCommand = (
     ),
   );
 
+const refreshDisplayedDocumentsCommand = (
+  workspaceId: WorkspaceId,
+  query: Route["query"],
+  seq: Remote.Seq,
+  itemCount: number,
+): PageCommand<Message> =>
+  storeCommand(
+    Message,
+    "RefreshDisplayedDocuments",
+    settle(
+      Effect.gen(function* () {
+        const store = yield* LocalStore;
+        const first = yield* store.list({
+          collection: "documents",
+          workspaceId,
+          query: { ...query, limit: 25 },
+        });
+        const items = [...first.value.items];
+        let cursor = first.value.nextCursor;
+        let pending = first.pending;
+        while (items.length < itemCount && cursor !== null) {
+          const next = yield* store.list({
+            collection: "documents",
+            workspaceId,
+            query: { ...query, cursor, limit: 25 },
+          });
+          items.push(...next.value.items);
+          cursor = next.value.nextCursor;
+          pending = next.pending;
+        }
+        return {
+          items: readSummaries(items),
+          nextCursor: cursor,
+          pending: pendingEdits(pending),
+        };
+      }),
+      (data): Message => Message.Loaded({ seq, data, append: false }),
+      (failure): Message => Message.Failed({ seq, failure }),
+    ),
+  );
+
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const ws = ctx.workspace;
   const initialSearch = route.query.text ?? "";
   if (ws === null) {
-    return { model: { route, searchInput: initialSearch, list: Remote.idle } };
+    return {
+      model: { route, searchInput: initialSearch, list: Remote.idle, cacheDirty: false },
+    };
   }
   const list = Remote.load(Remote.idle);
   return {
-    model: { route, searchInput: initialSearch, list },
+    model: { route, searchInput: initialSearch, list, cacheDirty: false },
     commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
   };
 };
@@ -374,7 +429,20 @@ export const subscriptions = ({ route }: PageContext) =>
       ]
     : [];
 
-const reloadInPlace = (next: Model, ctx: PageContext): PageReturn<Model, Message> => {
+export const cacheSubscriptions = ({ route, workspace }: PageContext) =>
+  route._tag === "Documents" && workspace !== null
+    ? [
+        Subscription.make("documents-cache", workspace.id, (workspaceId) =>
+          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+        ),
+      ]
+    : [];
+
+const reloadInPlace = (
+  next: Model,
+  ctx: PageContext,
+  policy?: "cacheFirst" | "networkFirst",
+): PageReturn<Model, Message> => {
   const ws = ctx.workspace;
   if (ws === null) return { model: next };
   const list = Remote.load(next.list);
@@ -382,7 +450,7 @@ const reloadInPlace = (next: Model, ctx: PageContext): PageReturn<Model, Message
     model: { ...next, list },
     commands: [
       cancelLoads(),
-      loadDocumentsCommand(ws.id, next.route.query, Remote.seqOf(list), undefined, false),
+      loadDocumentsCommand(ws.id, next.route.query, Remote.seqOf(list), undefined, false, policy),
     ],
   };
 };
@@ -452,27 +520,64 @@ const loadMore = (model: Model, ctx: PageContext): PageReturn<Model, Message> =>
   };
 };
 
-const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
-  Message.match(message, {
-    Loaded: ({ seq, data, append }) => {
-      if (append) {
-        const existing = Remote.dataOf(model.list);
-        const merged: DocumentsPageData = {
-          items: [...(existing?.items ?? []), ...data.items],
+const startDocumentsRefresh = (
+  model: Model,
+  ctx: PageContext,
+  displayedCount?: number,
+): PageReturn<Model, Message> => {
+  const ws = ctx.workspace;
+  if (ws === null) return { model: { ...model, cacheDirty: false } };
+  const list = Remote.load(model.list);
+  const command =
+    displayedCount === undefined
+      ? loadDocumentsCommand(ws.id, model.route.query, Remote.seqOf(list), undefined, false)
+      : refreshDisplayedDocumentsCommand(
+          ws.id,
+          model.route.query,
+          Remote.seqOf(list),
+          displayedCount,
+        );
+  return { model: { ...model, list, cacheDirty: false }, commands: [command] };
+};
+
+const onCacheChanged = (model: Model, ctx: PageContext): PageReturn<Model, Message> =>
+  Remote.isPending(model.list)
+    ? { model: { ...model, cacheDirty: true } }
+    : startDocumentsRefresh(model, ctx, Remote.dataOf(model.list)?.items.length);
+
+const onLoadedDocuments = (
+  model: Model,
+  ctx: PageContext,
+  seq: Remote.Seq,
+  data: DocumentsPageData,
+  append: boolean,
+): PageReturn<Model, Message> => {
+  const existing = append ? Remote.dataOf(model.list) : undefined;
+  const merged: DocumentsPageData =
+    existing === undefined
+      ? data
+      : {
+          items: [...existing.items, ...data.items],
           nextCursor: data.nextCursor,
           pending: data.pending,
         };
-        return {
-          model: { ...model, list: Remote.succeed(model.list, seq, merged) },
-        };
-      }
-      return {
-        model: { ...model, list: Remote.succeed(model.list, seq, data) },
-      };
-    },
-    Failed: ({ seq, failure }) => ({
-      model: { ...model, list: Remote.fail(model.list, seq, failure) },
-    }),
+  const list = Remote.succeed(model.list, seq, merged);
+  if (list === model.list) return { model };
+  if (!model.cacheDirty) return { model: { ...model, list } };
+  return startDocumentsRefresh({ ...model, list }, ctx, merged.items.length);
+};
+
+const onFailedDocuments = (
+  model: Model,
+  seq: Remote.Seq,
+  failure: Failure,
+): PageReturn<Model, Message> => {
+  const list = Remote.fail(model.list, seq, failure);
+  return list === model.list ? { model } : { model: { ...model, list, cacheDirty: false } };
+};
+
+const filterHandlers = (model: Model, ctx: PageContext) =>
+  ({
     ChangedSearch: ({ value }) => ({
       model: { ...model, searchInput: value },
       commands: [DebounceSearch.make()],
@@ -496,9 +601,17 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
       model,
       outMessage: navigateWithQuery(model, { overdue: checked ? true : undefined }),
     }),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
+  Message.match(message, {
+    CacheChanged: () => onCacheChanged(model, ctx),
+    Loaded: ({ seq, data, append }) => onLoadedDocuments(model, ctx, seq, data, append),
+    Failed: ({ seq, failure }) => onFailedDocuments(model, seq, failure),
+    ...filterHandlers(model, ctx),
     ClickedClearFilters: () => clearFilters(model, ctx),
     ClickedLoadMore: () => loadMore(model, ctx),
-    ClickedRetry: () => reloadInPlace(model, ctx),
+    ClickedRetry: () => reloadInPlace(model, ctx, "networkFirst"),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 
 export const update: {

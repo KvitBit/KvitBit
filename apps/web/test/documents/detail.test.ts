@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import {
   CurrencyCode,
-  type DocumentView,
+  DocumentView,
   IsoDate,
   IssuerSnapshot,
   LineView,
@@ -12,6 +12,7 @@ import {
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as Detail from "../../src/page/documents/detail.etsx";
 import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
@@ -27,6 +28,11 @@ import {
 
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 
+const issueDisabled = /<button(?=[^>]*data-testid="document-issue-submit")[^>]* disabled(?:=| |>)/;
+
+const paymentDisabled =
+  /<button(?=[^>]*data-testid="document-payment-submit")[^>]* disabled(?:=| |>)/;
+
 describe("DocumentDetail page (Screen 11)", () => {
   const route: Detail.Route = { _tag: "Document", ws: WS, id: DOC_ID, tab: "preview" };
 
@@ -39,11 +45,18 @@ describe("DocumentDetail page (Screen 11)", () => {
     const update = (current: Detail.Model, message: Detail.Message) =>
       Detail.update(current, message, ctx);
     const initial = Detail.init(ctx.route._tag === "Document" ? ctx.route : route, ctx).model;
-    const { model } = update(
+    const loaded = update(
       initial,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc, payments, history: [], shareViews, pending: [] },
+        data: { doc, pending: [] },
+      }),
+    );
+    const { model } = update(
+      loaded.model,
+      Detail.Message.LoadedActivity({
+        seq: 1,
+        data: { payments, history: [], shareViews },
       }),
     );
     return { model, update, ctx };
@@ -74,6 +87,24 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(withDlg.model.activeDialog).toBe("payment");
   });
 
+  test("document preview renders while online activity is stalled", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const initial = Detail.init(route, ctx);
+    const encoded = Effect.runSync(
+      Schema.encodeEffect(Schema.toCodecJson(DocumentView))(sampleProforma),
+    );
+    const reply = await runCommand({
+      commands: initial.commands,
+      fetch: () => Response.json(encoded),
+      store: { online: () => Effect.never },
+    });
+    const loaded = Detail.update(initial.model, reply, ctx);
+    expect(loaded.model.detail._tag).toBe("Loaded");
+    expect(loaded.model.activity._tag).toBe("Loading");
+    expect(loaded.commands).toHaveLength(1);
+    expect((await renderDetail(loaded.model, ctx)).html).toContain("ZF-2026-0011");
+  });
+
   test("stale-seq safety and prefill of send/payment dialogs on load", () => {
     const ctx = ctxFor({ route });
     const { model } = Detail.init(route, ctx);
@@ -81,7 +112,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 7,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -91,7 +122,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       stale.model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -108,7 +139,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       model,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc: sampleProforma, payments: [], history: [], shareViews: [], pending: [] },
+        data: { doc: sampleProforma, pending: [] },
       }),
       ctx,
     );
@@ -392,6 +423,76 @@ describe("DocumentDetail page (Screen 11)", () => {
     const issuing = await renderDetail({ ...draft.model, activeDialog: "issue" }, ctx);
     expect(issuing.html).toContain('data-testid="document-action-issue"');
     expect(issuing.html).toContain('data-testid="document-issue-submit"');
+  });
+
+  test("issue stays clickable during refresh and sends the confirmed revision even after a newer reply", async () => {
+    const doc = { ...sampleProforma, status: "draft" as const };
+    const { model, update, ctx } = loadedDetail(doc);
+    const opened = update(model, Detail.Message.OpenedDialog({ dialog: "issue" })).model;
+    const refreshing = update(opened, Detail.Message.CacheChanged()).model;
+    const html = (await renderDetail(refreshing, ctx)).html;
+    expect(html).toContain('data-testid="document-issue-submit"');
+    expect(html).not.toMatch(issueDisabled);
+    const mint = update(refreshing, Detail.Message.SubmittedIssueDraft());
+    const newer = update(
+      mint.model,
+      Detail.Message.LoadedDetail({
+        seq: 2,
+        data: { doc: { ...doc, revision: doc.revision + 1 }, pending: [] },
+      }),
+    ).model;
+    const issue = update(newer, await runCommand({ commands: mint.commands }));
+    const revisions: Array<string | null> = [];
+    const reply = await runCommand({
+      commands: issue.commands,
+      fetch: (request) => {
+        revisions.push(request.headers.get("if-match"));
+        return new Response(null, { status: 412 });
+      },
+    });
+    expect(revisions).toEqual([`"${doc.revision}"`]);
+    expect(reply._tag).toBe("ActionFailed");
+  });
+
+  test("opens payment during refresh but waits for detail before writing", async () => {
+    const { model, update, ctx } = loadedDetail(sampleProforma);
+    const refreshing = update(model, Detail.Message.CacheChanged()).model;
+    const opened = update(refreshing, Detail.Message.OpenedDialog({ dialog: "payment" })).model;
+    expect(opened.activeDialog).toBe("payment");
+    expect((await renderDetail(opened, ctx)).html).toMatch(paymentDisabled);
+    const submit = Detail.Message.SubmittedPayment();
+    expect(update(opened, submit).commands).toBeUndefined();
+    const ready = update(
+      opened,
+      Detail.Message.LoadedDetail({ seq: 2, data: { doc: sampleProforma, pending: [] } }),
+    ).model;
+    expect(ready.activeDialog).toBe("payment");
+    expect((await renderDetail(ready, ctx)).html).not.toMatch(paymentDisabled);
+    expect(update(ready, submit).commands).toHaveLength(1);
+  });
+
+  test("a cache refresh does not swallow a share click and the write revalidates the document", async () => {
+    const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
+    const { model, update } = loadedDetail(sampleProforma, ctx);
+    const refreshing = update(model, Detail.Message.CacheChanged());
+    expect(refreshing.model.detail._tag).toBe("Refreshing");
+    const creating = update(refreshing.model, Detail.Message.ClickedCreateShare());
+    expect(creating.model.busy).toBe(true);
+    const done = update(
+      creating.model,
+      Detail.Message.ActionSucceeded({ toast: "Created", reload: true }),
+    );
+    const policies: Array<string | undefined> = [];
+    await runCommand({
+      commands: done.commands,
+      store: {
+        get: (request) => {
+          policies.push(request.policy);
+          return Effect.fail({ _tag: "Offline" });
+        },
+      },
+    });
+    expect(policies).toEqual(["networkFirst"]);
   });
 
   test("renders the sharing controls for an active link", async () => {
@@ -678,9 +779,6 @@ describe("DocumentDetail page (Screen 11)", () => {
         seq: 1,
         data: {
           doc: sampleProforma,
-          payments: [],
-          history: [],
-          shareViews: [],
           pending: [
             {
               intentId: "intent-1",

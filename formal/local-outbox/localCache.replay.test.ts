@@ -26,9 +26,11 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { NotFound } from "../../packages/domain/src/contract";
 
 import { UiError } from "../../packages/ui-port/src/api/errors";
 import {
+  type CachedList,
   CachePlanner,
   type ChangesReply,
   databaseName,
@@ -51,6 +53,7 @@ import {
 import {
   Fake,
   remoteOf,
+  setup,
   makeServer as supportServer,
   USER,
   WS,
@@ -157,7 +160,7 @@ const srvAt = (s: Server, e: number) => {
 const cookieAt = (s: Server, e: number) => s.lostAt === 0 || e < s.lostAt;
 const forgotAt = (s: Server, e: number) =>
   s.forgot.at > 0 && e >= s.forgot.at ? s.forgot.below : 0;
-const unauthorized = UiError.unexpected(401);
+const unauthorized = UiError.signedOut;
 
 const body = (revision: number) => Fake.contactBody(X, revision, `x${revision}`);
 
@@ -524,7 +527,7 @@ interface Observed {
   readonly cache: {
     readonly rec: number;
     readonly stale: boolean;
-    readonly list: boolean;
+    readonly list: number;
     readonly cp: number;
   };
   readonly outbox: ReadonlyArray<string>;
@@ -555,6 +558,17 @@ const observeTab = (tab: Tab) =>
     };
   });
 
+const listRevision = (lists: ReadonlyArray<CachedList>) => {
+  const match = Arr.findFirst(lists, (row) => row.ids.includes(X));
+  if (Option.isNone(match)) return 0;
+  const list = match.value;
+  if (list.stale === true) return -1;
+  const parsed = Schema.decodeUnknownOption(
+    Schema.Struct({ items: Schema.Array(Schema.Struct({ revision: Schema.Finite })) }),
+  )(list.body);
+  return Option.isSome(parsed) ? (parsed.value.items[0]?.revision ?? -9) : -9;
+};
+
 const observe = (world: World) =>
   Effect.gen(function* () {
     const db = (yield* Ref.get(world.origin.databases)).get(databaseName(SCOPE));
@@ -572,7 +586,7 @@ const observe = (world: World) =>
       cache: {
         rec: record?.revision ?? 0,
         stale: record?.stale ?? false,
-        list: Arr.some(lists, (l) => l.ids.includes(X)),
+        list: listRevision(lists),
         cp: Option.match(cache.checkpoint, { onNone: () => -1, onSome: (c) => Number(c.cursor) }),
       },
       outbox: Arr.map(outbox, (i) => name(i.id)),
@@ -619,7 +633,7 @@ const expected = (vars: ReadonlyMap<string, TlaValue>): Observed => {
     cache: {
       rec: int(field(cache, "rec")) ?? -9,
       stale: bool(field(cache, "stale")) ?? false,
-      list: bool(field(cache, "list")) ?? false,
+      list: int(field(cache, "list")) ?? -9,
       cp: int(field(cache, "cp")) ?? -9,
     },
     outbox,
@@ -694,6 +708,8 @@ const witness = (name: string) =>
   );
 
 const WITNESSES: ReadonlyArray<readonly [string, string]> = [
+  ["ExpiredFeed", "an expired session at reconnect wipes the cache and pauses the tab"],
+  ["Invalidated", "a feed page invalidates the previously confirmed list and record together"],
   ["RefetchFresh", "a feed upsert marks x stale and the refetch, still anchored, lands it fresh"],
   ["CasRaced", "a feed page whose base cursor another tab moved keeps the newer checkpoint"],
   ["MismatchResync", "a cursor_mismatch wipes, takes the head and rehydrates the list fresh"],
@@ -701,7 +717,7 @@ const WITNESSES: ReadonlyArray<readonly [string, string]> = [
   ["HearWipes", "the session notice wipes what this tab committed after the other tab's wipe"],
   ["DrainDropped", "a write reply that lands after the session was lost writes no cache"],
   ["DrainStale", "a write reply sent before the head cursor was set lands stale"],
-  ["DrainUnanchored", "a write reply sent and landed before any checkpoint lands stale"],
+  ["DrainUnanchored", "a write reply before the first checkpoint leaves the cache empty"],
   ["ListAfterSignOut", "a rehydrate list reply that lands after sign-out recreates no cache"],
   ["Drain401", "a 401 on a send pauses, wipes the caches and keeps the intent"],
   ["SignOutDiscard", "a discarding sign-out drops the outbox it counted"],
@@ -715,4 +731,220 @@ for (const [name, what] of WITNESSES) {
     expect(result).toEqual({ steps: expect.any(Array), divergence: null });
     expect(result.steps.length).toBeGreaterThan(0);
   }, 120_000);
+}
+
+// Exhaust every placement of one external change relative to one foreground HTTP read.
+// The later offline read must not expose a tombstone or a row from a lost session.
+for (const event of ["edit", "delete", "expire"] as const) {
+  for (const kind of ["list", "get"] as const) {
+    for (const phase of ["before", "during", "after"] as const) {
+      test(`foreground ${kind}: ${event} ${phase} the read`, async () => {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const { tab, server, origin } = yield* setup();
+            Fake.serverPut(server, X, "old");
+            yield* tab.session.sync(WS);
+            const change = Effect.suspend(() => {
+              if (event === "expire") return tab.session.onSessionLost;
+              if (event === "delete") Fake.serverDelete(server, X);
+              else Fake.serverPut(server, X, "new");
+              return tab.session.sync(WS);
+            });
+            const remote = tab.engine.remote;
+            const during = phase === "during" ? change : Effect.void;
+            const store = LocalEngine.makeStore({
+              ...tab.engine,
+              remote: {
+                ...remote,
+                list: (ws, collection, query) =>
+                  remote.list(ws, collection, query, null).pipe(Effect.tap(() => during)),
+                get: (ws, collection, id) =>
+                  remote.get(ws, collection, id).pipe(Effect.tap(() => during)),
+              },
+            });
+            if (phase === "before") yield* change;
+            const request = {
+              collection: "contacts",
+              workspaceId: WS,
+              policy: "networkFirst",
+            } as const;
+            if (kind === "list")
+              yield* Effect.ignore(store.list({ ...request, query: { limit: 100 } }));
+            else yield* Effect.ignore(store.get({ ...request, id: X }));
+            if (phase === "after") yield* change;
+            server.up = false;
+            yield* Ref.set(origin.online, false);
+            const database = (yield* Ref.get(origin.databases)).get(databaseName(SCOPE));
+            const cache = database?.cache ?? emptyCache;
+            expect(Option.isNone(cache.checkpoint)).toBe(event === "expire");
+            expect(cache.records.size === 0 || event !== "expire").toBe(true);
+            const lists = Arr.filter(
+              [...cache.lists.values()],
+              (row) => row.collection === "contacts",
+            );
+            const revision = listRevision(lists);
+            expect(event === "edit" ? [-1, 2] : [0]).toContain(revision);
+            const detail = yield* Effect.option(
+              tab.store.get({ collection: "contacts", workspaceId: WS, id: X }),
+            );
+            expect(Option.map(detail, (value) => value.value.revision)).toEqual(
+              event === "edit" ? Option.some(2) : Option.none(),
+            );
+          }),
+        );
+      });
+    }
+  }
+}
+
+// A first read can race a denial before a head exists. A pre-existing unanchored
+// row (for example a confirmed write) must disappear along with the late reply.
+for (const kind of ["list", "get"] as const) {
+  test(`foreground ${kind}: workspace access revoked before the initial checkpoint`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        Fake.serverPut(server, X, "old");
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        yield* storage.commitCache(CachePlanner.planRecord("contacts", "other", 1, {}, 0));
+        const remote = tab.engine.remote;
+        const denied = LocalEngine.makeSession({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+          },
+        });
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            list: (ws, collection, query) =>
+              remote.list(ws, collection, query, null).pipe(Effect.tap(() => denied.sync(WS))),
+            get: (ws, collection, id) =>
+              remote.get(ws, collection, id).pipe(Effect.tap(() => denied.sync(WS))),
+          },
+        });
+        const request = { collection: "contacts", workspaceId: WS } as const;
+        if (kind === "list") yield* Effect.ignore(store.list({ ...request, query: {} }));
+        else yield* Effect.ignore(store.get({ ...request, id: X }));
+        server.up = false;
+        const old = yield* storage.readRecord("contacts", "other");
+        const late = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(tab.store.get({ ...request, id: X }));
+        expect(Option.isNone(old)).toBe(true);
+        expect(Option.isNone(late)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
+}
+
+for (const kind of ["create", "conflict"] as const) {
+  test(`outbox ${kind}: workspace denial during an unanchored reply`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup();
+        // Let activation finish its initial drain before opening the workspace.
+        yield* quiesce;
+        const remote = tab.engine.remote;
+        const denied = LocalEngine.makeSession({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+          },
+        });
+        let wiped = false;
+        const revoke = () =>
+          denied.sync(WS).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                wiped = true;
+              }),
+            ),
+          );
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            send: (intent, id) =>
+              remote
+                .send(intent, id)
+                .pipe(Effect.tap(() => (kind === "create" ? revoke() : Effect.void))),
+            get: (ws, collection, id) => remote.get(ws, collection, id).pipe(Effect.tap(revoke)),
+          },
+        });
+        if (kind === "create") {
+          yield* store.write("contacts.create", { workspaceId: WS, payload: { name: "private" } });
+        } else {
+          Fake.serverPut(server, X, "old");
+          Fake.serverPut(server, X, "private");
+          yield* store.write("contacts.update", {
+            workspaceId: WS,
+            contactId: X,
+            expectedRevision: 1,
+            payload: { name: "mine" },
+          });
+        }
+        expect(wiped).toBe(true);
+        server.up = false;
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        const late = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(
+          tab.store.get({ collection: "contacts", workspaceId: WS, id: X }),
+        );
+        expect(Option.isNone(late)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
+}
+
+for (const path of ["recovery401", "recovery404", "direct404"] as const) {
+  test(`${path}: a write-side denial clears the warm workspace`, async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { tab, server } = yield* setup({ locksAvailable: path !== "direct404" });
+        yield* quiesce;
+        Fake.serverPut(server, X, "private");
+        yield* tab.session.sync(WS);
+        const request = { collection: "contacts", workspaceId: WS, id: X } as const;
+        const warm = yield* tab.store.get(request);
+        expect(warm.source).toBe("cache");
+        Fake.serverPut(server, X, "newer");
+        const denied = NotFound.make({ entity: "Workspace", id: WS });
+        const remote = tab.engine.remote;
+        const store = LocalEngine.makeStore({
+          ...tab.engine,
+          remote: {
+            ...remote,
+            send:
+              path === "direct404"
+                ? () =>
+                    Effect.succeed({
+                      reply: { _tag: "Http", status: 404, lostWorkspace: true, code: null },
+                      error: denied,
+                    })
+                : remote.send,
+            get: () => Effect.fail(path === "recovery401" ? unauthorized : denied),
+          },
+        });
+        yield* store.write("contacts.update", {
+          workspaceId: WS,
+          contactId: X,
+          expectedRevision: 1,
+          payload: { name: "mine" },
+        });
+        server.up = false;
+        const storage = yield* tab.engine.persistence.open(SCOPE);
+        const checkpoint = yield* storage.readCheckpoint;
+        const record = yield* storage.readRecord("contacts", X);
+        const offline = yield* Effect.option(tab.store.get(request));
+        expect(Option.isNone(checkpoint)).toBe(true);
+        expect(Option.isNone(record)).toBe(true);
+        expect(Option.isNone(offline)).toBe(true);
+      }),
+    );
+  });
 }

@@ -100,14 +100,15 @@ export function useContactDraft({
     setMode("view");
   };
 
-  const reloadLatest = (reload: () => void) => {
-    if (savingRef.current) return;
+  const reloadLatest = (record: ContactRecord) => {
     invalidateLookup();
     clearLookupNotice();
-    setForm((current) => ({ ...current, editingRevision: null }));
+    setForm(contactFormFromRecord(record));
+    setClientErrors({});
+    setServerIssues([]);
+    setDuplicateIco(false);
     setStaleRevision(false);
     setBannerError(null);
-    reload();
   };
 
   return {

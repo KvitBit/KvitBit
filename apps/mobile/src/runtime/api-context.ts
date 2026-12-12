@@ -12,7 +12,9 @@ import {
   UiError,
 } from "@kvitbit/ui-port/api";
 import type {
+  CachedCollection,
   IntentKind,
+  LocalChange,
   LocalSessionShape,
   LocalStoreShape,
   OnlineClient,
@@ -20,6 +22,7 @@ import type {
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
@@ -41,6 +44,8 @@ export interface ApiRunner {
   readonly store: <A, E>(call: StoreCall<A, E>) => Promise<ApiResult<A>>;
   /** Runs one `LocalSession` operation (`activate`, `signOut`, `onSessionLost`, ...). */
   readonly session: <A, E>(call: SessionCall<A, E>) => Promise<ApiResult<A>>;
+  /** Subscribes to commits in this runner's local store. */
+  readonly subscribe: (listener: (change: LocalChange) => void) => () => void;
   /** Creates a short-lived runner with a different bearer/cookie token (e.g. post-signup invite accept). */
   readonly withToken?: (
     token: string | null,
@@ -138,11 +143,57 @@ export function useRemote<A, E>(call: ApiCall<A, E> | null): RemoteHandle<A> {
  * changes, keeping the stale value while reloading. Pass `null` to stay idle.
  */
 export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle<A> {
+  return useStoreRemoteInternal(call);
+}
+
+export interface StoreChangeFilter {
+  readonly workspaceId: string | undefined;
+  readonly collections: ReadonlyArray<CachedCollection> | undefined;
+}
+
+export interface ScopedStoreRemoteRequest<A, E> extends StoreChangeFilter {
+  readonly workspaceId: string;
+  readonly collections: ReadonlyArray<CachedCollection>;
+  readonly call: StoreCall<A, E> | null;
+}
+
+export interface StoreChangeWatchRequest {
+  readonly enabled?: boolean;
+  readonly filter: StoreChangeFilter | undefined;
+  readonly onChange: () => void;
+}
+
+export function useStoreChanges(request: StoreChangeWatchRequest): void {
+  const { subscribe } = useApi();
+  const filterRef = useRef(request.filter);
+  filterRef.current = request.filter;
+  const onChangeRef = useRef(request.onChange);
+  onChangeRef.current = request.onChange;
+  const enabled = request.enabled ?? true;
+  useEffect(() => {
+    if (!enabled) return;
+    return subscribe((change) => {
+      if (matchesStoreChange(change, filterRef.current)) onChangeRef.current();
+    });
+  }, [enabled, subscribe]);
+}
+
+export function useScopedStoreRemote<A, E>(
+  request: ScopedStoreRemoteRequest<A, E>,
+): RemoteHandle<A> {
+  return useStoreRemoteInternal(request.call, request);
+}
+
+function useStoreRemoteInternal<A, E>(
+  call: StoreCall<A, E> | null,
+  filter?: Pick<ScopedStoreRemoteRequest<A, E>, "workspaceId" | "collections">,
+): RemoteHandle<A> {
   const { store } = useApi();
   const [state, setState] = useState<Remote<A>>(() =>
     call === null ? RemoteOps.idle : RemoteOps.load(RemoteOps.idle),
   );
   const [signal, reload] = useReloadSignal();
+  useStoreChanges({ enabled: call !== null, filter, onChange: reload });
   useEffect(() => {
     if (call === null || signal.aborted) return;
     let live = true;
@@ -164,3 +215,23 @@ export function useStoreRemote<A, E>(call: StoreCall<A, E> | null): RemoteHandle
   const set = useCallback((value: A) => setState(RemoteOps.ready(value)), []);
   return { state, reload, set };
 }
+
+const matchesStoreChange = (change: LocalChange, filter?: StoreChangeFilter): boolean => {
+  const collections = filter?.collections;
+  const workspaceId = filter?.workspaceId;
+  if (
+    workspaceId !== undefined &&
+    (change.scope._tag !== "Workspace" || change.scope.workspaceId !== workspaceId)
+  ) {
+    return false;
+  }
+  if (
+    change._tag === "Cache" &&
+    collections !== undefined &&
+    change.collections.length > 0 &&
+    !Arr.some(change.collections, (collection) => Arr.contains(collections, collection))
+  ) {
+    return false;
+  }
+  return true;
+};

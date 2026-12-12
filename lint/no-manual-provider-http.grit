@@ -1,0 +1,50 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Check the module source so renaming HttpClient or constructing the URL elsewhere
+// cannot silently introduce another provider transport.
+or {
+  or {
+    JsModuleSource() as $source,
+    JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[
+      JsStringLiteralExpression() as $source
+    ])),
+    JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
+  } where {
+    $source <: r"^[\x22'](?:effect/(?:unstable/)?http(?:/HttpClient(?:Request)?)?|axios|undici|node-fetch)[\x22']$"
+  },
+  or {
+    JsImportCallExpression(arguments=JsCallArguments(args=[$transport])),
+    JsCallExpression(callee=r"^require$", arguments=JsCallArguments(args=[$transport]))
+  } where { $transport <: r"^[\x22'\x60](?:node:)?https?[\x22'\x60]$" },
+  JsImport() as $nodeImport where {
+    $nodeImport <: contains JsModuleSource() as $module where {
+      $module <: r"^[\x22'](?:node:)?https?[\x22']$"
+    },
+    $nodeImport <: contains or {
+      JsNamedImportSpecifier(name=r"^(?:get|request)$"),
+      JsShorthandNamedImportSpecifier(local_name=r"^(?:get|request)$"),
+      JsNamespaceImportSpecifier(),
+      JsDefaultImportSpecifier()
+    }
+  },
+  // Allow the FetchHttpClient layer, but not its raw Fetch reference.
+  JsStaticMemberExpression(member=r"^Fetch$"),
+  JsComputedMemberExpression(member=r"^[\x22'\x60]Fetch[\x22'\x60]$"),
+  JsNamedImportSpecifier(name=r"^Fetch$"),
+  JsShorthandNamedImportSpecifier(local_name=r"^Fetch$"),
+  or {
+    JsObjectBindingPatternShorthandProperty(identifier=$key),
+    JsObjectAssignmentPatternShorthandProperty(identifier=$key),
+    JsObjectBindingPatternProperty(member=$key),
+    JsObjectAssignmentPatternProperty(member=$key)
+  } where { $key <: r"^\[?[\x22'\x60]?[fF]etch[\x22'\x60]?\]?$" },
+  JsIdentifierExpression() as $id where { $id <: r"^fetch$" },
+  JsStaticMemberExpression(object=r"^(?:globalThis|window|self|Bun)$", member=r"^fetch$"),
+  JsComputedMemberExpression(object=r"^(?:globalThis|window|self|Bun)$", member=r"^[\x22'\x60]fetch[\x22'\x60]$"),
+  JsCallExpression(callee=JsStaticMemberExpression(member=r"^(?:get|post|put|patch|del|delete|head|request)$"), arguments=JsCallArguments(args=[
+    $url, ...
+  ])) where { $url <: r"^[\x22'\x60]https?://.*" }
+} as $use where {
+  register_diagnostic(span=$use, message="[no-manual-provider-http] Generate the provider client from its published API specification. See bun run generate:cnb.", severity="error")
+}

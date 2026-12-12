@@ -344,6 +344,9 @@ const makeWorld = (locksAvailable: boolean) =>
       ids: new Map(),
       keys: new Map(),
     };
+    // LocalOutbox starts with a confirmed contact. LocalCache separately covers
+    // replies before bootstrap and after a workspace wipe.
+    yield* storage.commitCache(CachePlanner.planCheckpoint("1", null, T0));
     yield* storage.commitCache(CachePlanner.planRecord("contacts", "e", 1, body("e", 1), T0));
     yield* openTab(world, "a", locksAvailable);
     yield* openTab(world, "b", locksAvailable);

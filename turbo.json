@@ -170,6 +170,17 @@
       "inputs": ["scripts/system-notice*.ts", "packages/db/drizzle/**"],
       "outputs": []
     },
+    "//#check:cnb": {
+      "inputs": [
+        "scripts/generate-cnb.mjs",
+        "packages/adapters/openapi/cnb.swagger.json",
+        "packages/adapters/src/fx/generated/client.ts",
+        "biome.jsonc",
+        "lint/**",
+        "bun.lock"
+      ],
+      "outputs": []
+    },
     "//#check:bun-nix": {
       "inputs": [
         "bun.lock",
@@ -219,6 +230,7 @@
         "packages/cli/src/commands/config.ts",
         "packages/cli/src/commands/login.ts",
         "packages/ui-port/src/local/**",
+        "packages/ui-port/test/local/support.ts",
         "packages/db/drizzle/20261123175822_init/migration.sql",
         "apps/mobile/release/mobile-production-source.test.ts",
         "apps/mobile/release/ota-backend-closure.verify.test.ts",

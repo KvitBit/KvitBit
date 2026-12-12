@@ -1,5 +1,5 @@
-import type { ContactRole, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { describeError, Paged, type Paged as PagedState } from "@kvitbit/ui-port/api";
+import type { ContactRole, WorkspaceId, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { describeError, err, Paged, type Paged as PagedState, UiError } from "@kvitbit/ui-port/api";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -7,11 +7,20 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { Plus, User, X } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useStoreChanges } from "../../runtime/api-runtime";
+import { fromMobilePromise } from "../../runtime/request-intent";
 import {
   Badge,
   Banner,
@@ -29,6 +38,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
+import { loadedPageCount } from "../loaded-page-count";
 import { forkFeatureEffect } from "../ui-effect";
 import { AddressBookBrowser } from "./address-book-browser";
 import {
@@ -236,78 +246,186 @@ export function ContactsListScreen() {
 
 type ContactPageStep = ReturnType<typeof Paged.init<ContactRecord, ContactQuery>>;
 
+interface ContactPageScope {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceId;
+}
+
+interface ContactPageSession {
+  active: boolean;
+  loadedPages: number;
+  page: PagedState<ContactRecord, ContactQuery>;
+  refresh: ReturnType<typeof loadedPageCount.beginRefresh> | null;
+  readonly publish: (page: PagedState<ContactRecord, ContactQuery>) => void;
+}
+
+const requestContactPage = Effect.fn("Contacts.requestPage")(function* (
+  scope: ContactPageScope,
+  session: ContactPageSession,
+  step: ContactPageStep,
+  countLoadedPage?: boolean,
+): Effect.fn.Return<void> {
+  const { fetch } = step;
+  if (fetch === null) return;
+  if (step.paged !== session.page) session.publish(step.paged);
+  const result = yield* fromMobilePromise(() =>
+    scope.api.store((store) =>
+      store
+        .list({
+          collection: "contacts",
+          workspaceId: scope.workspaceId,
+          query: {
+            text: fetch.query.text,
+            role: fetch.query.role,
+            cursor: fetch.query.cursor,
+            limit: fetch.query.limit,
+          },
+        })
+        .pipe(Effect.map((listed) => listed.value)),
+    ),
+  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+  if (!session.active || fetch.seq !== session.page.seq) return;
+  const mapped =
+    result._tag === "Ok"
+      ? {
+          ...result,
+          value: {
+            items: parseContactViews(result.value.items),
+            nextCursor: result.value.nextCursor,
+          },
+        }
+      : result;
+  const next = Paged.receive(session.page, fetch.seq, mapped);
+  if (next.fetch !== null) {
+    if (next.paged.status === "loading") {
+      session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "FirstPage" });
+    }
+    yield* requestContactPage(scope, session, next, countLoadedPage);
+    return;
+  }
+  if (countLoadedPage !== false && step.paged.status === "loading_more" && result._tag === "Ok") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, { _tag: "AppendPage" });
+  }
+  session.publish(next.paged);
+});
+
+const refreshContactPages = Effect.fn("Contacts.refreshPages")(function* (
+  scope: ContactPageScope,
+  session: ContactPageSession,
+): Effect.fn.Return<void> {
+  const previous = session.page;
+  const depth = loadedPageCount.beginRefresh(session);
+  const pageCount = depth.requested;
+  const first = Paged.refresh(session.page);
+  session.publish(first.paged);
+  session.refresh = depth;
+  yield* requestContactPage(scope, session, first);
+  if (session.refresh !== depth) return;
+  let refreshedPages = session.page.status === "ready" ? 1 : 0;
+  for (let index = 1; index < pageCount; index += 1) {
+    if (session.page.status !== "ready" || !Paged.hasMore(session.page)) break;
+    yield* requestContactPage(scope, session, Paged.loadMore(session.page), false);
+    if (session.refresh !== depth) return;
+    if (session.page.status === "ready") refreshedPages += 1;
+  }
+  if (session.page.status === "failed" && pageCount > 1) {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: depth.completed,
+    });
+    session.page = { ...session.page, items: previous.items, nextCursor: previous.nextCursor };
+  } else if (session.page.status === "ready") {
+    session.loadedPages = loadedPageCount.update(session.loadedPages, {
+      _tag: "Replay",
+      pages: refreshedPages,
+    });
+  }
+  session.refresh = null;
+  session.publish(session.page);
+});
+
+const makeContactPageSession = (
+  page: PagedState<ContactRecord, ContactQuery>,
+  setPaged: Dispatch<SetStateAction<PagedState<ContactRecord, ContactQuery>>>,
+): ContactPageSession => {
+  const session: ContactPageSession = {
+    active: false,
+    loadedPages: 1,
+    page,
+    refresh: null,
+    publish: (next) => {
+      session.page = next;
+      if (session.refresh === null) setPaged(next);
+    },
+  };
+  return session;
+};
+
+const loadContactQuery = (
+  scope: ContactPageScope,
+  session: ContactPageSession,
+  query: ContactQuery,
+) => {
+  session.active = true;
+  session.refresh = null;
+  session.loadedPages = 1;
+  const step = loadContactsQuery({ current: session.page, query });
+  session.publish(step.paged);
+  if (step.fetch !== null) forkFeatureEffect(requestContactPage(scope, session, step));
+  return () => {
+    session.active = false;
+  };
+};
+
+const refreshContactPageSession = (scope: ContactPageScope, session: ContactPageSession | null) => {
+  if (session?.active === true) forkFeatureEffect(refreshContactPages(scope, session));
+};
+
+const loadMoreContactPageSession = (
+  scope: ContactPageScope,
+  session: ContactPageSession | null,
+) => {
+  if (session === null || !session.active) return;
+  const step = Paged.loadMore(session.page);
+  session.publish(step.paged);
+  if (step.fetch !== null) forkFeatureEffect(requestContactPage(scope, session, step));
+};
+
 function useContactPages(
   workspaceId: WorkspaceSummary["id"],
   searchText: string,
   roleFilter: RoleFilter,
 ) {
   const api = useApi();
+  const scope = useMemo(() => ({ api, workspaceId }), [api, workspaceId]);
   const [paged, setPaged] = useState<PagedState<ContactRecord, ContactQuery>>(
     () => Paged.init<ContactRecord, ContactQuery>({}).paged,
   );
-  const pagedRef = useRef(paged);
+  const sessionRef = useRef<ContactPageSession | null>(null);
+  if (sessionRef.current === null) {
+    sessionRef.current = makeContactPageSession(paged, setPaged);
+  }
 
-  const runFetch = useCallback(
-    (step: ContactPageStep) =>
-      forkFeatureEffect(
-        Effect.gen(function* () {
-          setPaged(step.paged);
-          pagedRef.current = step.paged;
-          if (step.fetch === null) return;
-          const { seq, query } = step.fetch;
-          const result = yield* Effect.promise(() =>
-            api.store((store) =>
-              store
-                .list({
-                  collection: "contacts",
-                  workspaceId,
-                  query: {
-                    text: query.text,
-                    role: query.role,
-                    cursor: query.cursor,
-                    limit: query.limit,
-                  },
-                })
-                .pipe(Effect.map((listed) => listed.value)),
-            ),
-          );
-          const mapped =
-            result._tag === "Ok"
-              ? ({
-                  ...result,
-                  value: {
-                    items: parseContactViews(result.value.items),
-                    nextCursor: result.value.nextCursor,
-                  },
-                } as const)
-              : result;
-          const nextStep = Paged.receive(pagedRef.current, seq, mapped);
-          if (nextStep.fetch !== null) {
-            runFetch(nextStep);
-          } else {
-            setPaged(nextStep.paged);
-            pagedRef.current = nextStep.paged;
-          }
-        }),
-      ),
-    [api, workspaceId],
-  );
+  const refresh = useCallback(() => {
+    refreshContactPageSession(scope, sessionRef.current);
+  }, [scope]);
+
+  useStoreChanges({
+    filter: { workspaceId, collections: ["contacts"] },
+    onChange: refresh,
+  });
 
   useEffect(() => {
-    runFetch(
-      loadContactsQuery({ current: pagedRef.current, query: buildQuery(searchText, roleFilter) }),
-    );
-  }, [runFetch, searchText, roleFilter]);
-
-  const onRefresh = useCallback(() => {
-    runFetch(Paged.refresh(pagedRef.current));
-  }, [runFetch]);
+    const session = sessionRef.current;
+    if (session === null) return;
+    return loadContactQuery(scope, session, buildQuery(searchText, roleFilter));
+  }, [scope, searchText, roleFilter]);
 
   const onLoadMore = useCallback(() => {
-    runFetch(Paged.loadMore(pagedRef.current));
-  }, [runFetch]);
+    loadMoreContactPageSession(scope, sessionRef.current);
+  }, [scope]);
 
-  return { paged, onRefresh, onLoadMore };
+  return { paged, onRefresh: refresh, onLoadMore };
 }
 
 function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSummary }) {

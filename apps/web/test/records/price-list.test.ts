@@ -231,6 +231,16 @@ describe("PriceList page TEA", () => {
       ctx,
     ).model;
     expect(stale.editor?.autosave.status._tag).toBe("Stale");
+    const reload = PriceList.update(stale, PriceList.Message.ClickedReloadAutosave(), ctx);
+    expect(reload.model.editor).toEqual(stale.editor);
+    const notified = PriceList.update(reload.model, PriceList.Message.CacheChanged(), ctx);
+    expect(notified.model).toEqual(reload.model);
+    const validated = PriceList.update(
+      notified.model,
+      PriceList.Message.ValidatedItems({ seq: 2, items: [SAMPLE_ITEM] }),
+      ctx,
+    );
+    expect(validated.model.editor).toBeNull();
     const closedStale = PriceList.update(stale, PriceList.Message.ClickedCloseEditor(), ctx);
     expect(closedStale.model.editor).toBeNull();
   });

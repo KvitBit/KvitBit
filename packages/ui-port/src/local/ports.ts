@@ -74,6 +74,8 @@ export interface CachePlan {
     readonly id: string;
   }>;
   readonly putLists: ReadonlyArray<CachedList>;
+  /** Marks cached lists of these collections stale (a feed upsert changed the collection). */
+  readonly staleLists: ReadonlyArray<CachedCollection>;
   /** Drops cached lists of a collection that contain any of these ids (tombstones). */
   readonly dropListsWith: ReadonlyArray<{
     readonly collection: CachedCollection;

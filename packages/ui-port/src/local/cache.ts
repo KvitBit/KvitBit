@@ -4,11 +4,13 @@
  * applies inside its transaction. A cached record is never replaced by a lower revision.
  */
 
+import { PAGE_LIMIT_MAX } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
 import { stringifyJson } from "../json";
 import type { CachePlan, ChangesReply, ListReply } from "./ports";
@@ -20,6 +22,7 @@ export const emptyPlan: CachePlan = {
   deleteRecords: [],
   staleRecords: [],
   putLists: [],
+  staleLists: [],
   dropListsWith: [],
   checkpoint: Option.none(),
   readAtCursor: Option.none(),
@@ -43,8 +46,42 @@ const mergeRecord = (
 /** A cached record the feed reported newer: served offline, refetched online. */
 const markStale = (record: CachedRecord): CachedRecord => ({ ...record, stale: true });
 
+/** A cached list whose collection had a feed upsert: served immediately, revalidated in background. */
+const markListStale = (list: CachedList): CachedList => ({ ...list, stale: true });
+
+const pragueDateFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Prague",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** YYYYMMDD in Europe/Prague (matches server documents tag `${watermark}.${pragueDay}`). */
+const pragueDay = (now: number): string => Str.replaceAll("-", "")(pragueDateFormat.format(now));
+
+const PRAGUE_DAY_TAG = /\.(\d{8})"?$/;
+
+/** Whether a cached list is fresh: not marked stale, and not past Prague midnight for documents. */
+const isListFresh = (list: CachedList, now: number): boolean => {
+  if (list.stale !== false) return false;
+  if (list.collection === "documents" && list.tag !== null) {
+    const match = PRAGUE_DAY_TAG.exec(list.tag);
+    if (match !== null && match[1] !== pragueDay(now)) return false;
+  }
+  return true;
+};
+
 /** Whether a cached list still matches after a tombstone of `id`. */
 const listHolds = (list: CachedList, id: string): boolean => list.ids.includes(id);
+
+/** Bootstrap, projections and snapshots must agree on the same sequence of pages. */
+const defaultQuery = (
+  collection: CachedCollection,
+  cursor: string | null = null,
+): ListQuery<CachedCollection> => {
+  if (collection === "priceListItems") return {};
+  return cursor === null ? { limit: PAGE_LIMIT_MAX } : { limit: PAGE_LIMIT_MAX, cursor };
+};
 
 /** A stable key for a list query: defined fields, sorted by name. */
 const listKey = <C extends CachedCollection>(query: ListQuery<C>): string =>
@@ -84,6 +121,7 @@ const planList = (
     tag: reply.tag,
     body: reply.body,
     ids: reply.ids,
+    stale: false,
     storedAt: now,
   };
   const items = itemsOf(reply.body);
@@ -126,6 +164,7 @@ const planRecord = (
 const planRemove = (collection: CachedCollection, id: string): CachePlan => ({
   ...emptyPlan,
   deleteRecords: [{ collection, id }],
+  staleLists: [collection],
   dropListsWith: [{ collection, id }],
 });
 
@@ -141,12 +180,17 @@ const planChanges = (page: ChangesPage, after: string, now: number): CachePlan =
   const upserts = Arr.filter(page.changes, (change) => change.op === "upsert");
   const refs = (changes: typeof page.changes) =>
     Arr.map(changes, (change) => ({ collection: change.collection, id: change.id }));
-  const checkpoint: Checkpoint = { cursor: page.nextCursor, tag: page.tag, syncedAt: now };
+  const checkpoint: Checkpoint = {
+    cursor: page.nextCursor,
+    tag: page.hasMore ? null : page.tag,
+    syncedAt: now,
+  };
   return {
     ...emptyPlan,
     deleteRecords: refs(deletes),
     dropListsWith: refs(deletes),
     staleRecords: refs(upserts),
+    staleLists: Arr.dedupe(Arr.map(page.changes, (change) => change.collection)),
     checkpoint: Option.some(checkpoint),
     checkpointAfter: Option.some(after),
   };
@@ -213,6 +257,9 @@ const applyLists = (
   const next = new Map(lists);
   for (const list of plan.putLists) next.set(recordKey(list.collection, list.key), list);
   for (const [key, list] of next) {
+    if (plan.staleLists.includes(list.collection)) next.set(key, markListStale(list));
+  }
+  for (const [key, list] of next) {
     const dropped = Arr.some(
       plan.dropListsWith,
       (ref) => ref.collection === list.collection && listHolds(list, ref.id),
@@ -247,8 +294,20 @@ const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): b
  * checkpoint whose base cursor changed (a wipe or another tab's page) is not stored.
  */
 const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
+  // Without a checkpoint we cannot distinguish first bootstrap from a workspace
+  // wipe. Even a stale outbox reply would be visible to an offline reader.
+  if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
+    return emptyPlan;
+  }
   const read = movedSinceRead(current, plan)
-    ? { ...plan, putRecords: Arr.map(plan.putRecords, markStale), putLists: [] }
+    ? {
+        ...plan,
+        putRecords: Arr.map(plan.putRecords, (record) => ({
+          ...markStale(record),
+          raced: Option.isSome(current),
+        })),
+        putLists: [],
+      }
     : plan;
   return checkpointRaced(current, read) ? { ...read, checkpoint: Option.none() } : read;
 };
@@ -271,7 +330,9 @@ const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
 export const CachePlanner = {
   mergeRecord,
   markStale,
+  isListFresh,
   listHolds,
+  defaultQuery,
   listKey,
   planList,
   planRecord,

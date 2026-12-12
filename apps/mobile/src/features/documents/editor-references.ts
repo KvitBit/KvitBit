@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { useRemote, useStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -20,16 +20,18 @@ import type { DocumentEditorProps } from "./editor-state";
 import type { TemplateSeed } from "./template-import";
 
 export function useEditorReferences({
+  issueBase,
   props,
   workspaceId,
   taxRegime,
 }: {
+  readonly issueBase: DocumentView | null;
   readonly props: DocumentEditorProps;
   readonly workspaceId: WorkspaceId;
   readonly taxRegime: WorkspaceDefaultsView["taxRegime"];
 }) {
   const workspace = useWorkspaceEditorQueries(workspaceId);
-  const source = useEditorSource(props, workspaceId);
+  const source = useEditorSource(props, workspaceId, issueBase);
   const options = useEditorOptions(workspace, taxRegime);
   const { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote } = workspace;
   return { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote, ...source, ...options };
@@ -42,24 +44,28 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
       [workspaceId],
     ),
   );
-  const contactsRemote = useStoreRemote(
-    useCallback(
+  const contactsRemote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({ collection: "contacts", workspaceId, query: { limit: 100 } })
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
-  );
-  const priceListRemote = useStoreRemote(
-    useCallback(
+    workspaceId,
+    collections: ["contacts"],
+  });
+  const priceListRemote = useScopedStoreRemote({
+    call: useCallback(
       (store: LocalStoreShape) =>
         store
           .list({ collection: "priceListItems", workspaceId, query: {} })
           .pipe(Effect.map((listed) => listed.value)),
       [workspaceId],
     ),
-  );
+    workspaceId,
+    collections: ["priceListItems"],
+  });
   const bankAccountsRemote = useRemote(
     useCallback(
       (api: OnlineClient) => api.workspace.listBankAccounts({ params: { workspaceId } }),
@@ -76,25 +82,35 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
   return { wsRemote, contactsRemote, priceListRemote, bankAccountsRemote, seriesRemote };
 }
 
-const getDocument = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "documents", workspaceId, id }).pipe(Effect.map((got) => got.value));
+// The edit route must start from the validated revision even when storage is full.
+// Keep one pending replacement per signed-in API runner, outside route params.
+const replacements = new WeakMap<ApiRunner, { workspaceId: WorkspaceId; document: DocumentView }>();
 
-const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
-  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
-
-function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
+function useEditorSource(
+  props: DocumentEditorProps,
+  workspaceId: WorkspaceId,
+  issueBase: DocumentView | null,
+) {
+  const api = useApi();
   const sourceDocId = props.mode === "edit" ? props.documentId : (props.duplicateId ?? null);
 
-  const sourceDocRemote = useStoreRemote(
-    useMemo(
-      () => (sourceDocId === null ? null : getDocument(workspaceId, sourceDocId)),
-      [workspaceId, sourceDocId],
+  const sourceDocRemote = useScopedStoreRemote({
+    call: useMemo(
+      () =>
+        sourceDocId === null
+          ? null
+          : getDocument(workspaceId, sourceDocId, props.mode === "edit" ? api : null),
+      [workspaceId, sourceDocId, props.mode, api],
     ),
-  );
+    workspaceId,
+    collections: ["documents"],
+  });
 
   const originalDoc: DocumentView | null =
     props.mode === "edit" && sourceDocRemote.state._tag === "Ready"
-      ? sourceDocRemote.state.value
+      ? issueBase?.id === sourceDocId
+        ? issueBase
+        : sourceDocRemote.state.value
       : null;
   const [cachedTemplate, setCachedTemplate] = useState<{
     readonly revision: number;
@@ -106,18 +122,23 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
     originalDoc.status === "draft"
       ? parseContactSnapshot(originalDoc.contact).contactId
       : null;
-  const templateContactRemote = useStoreRemote(
-    useMemo(
+  const templateContactRemote = useScopedStoreRemote({
+    call: useMemo(
       () => (templateContactId === null ? null : getContact(workspaceId, templateContactId)),
       [workspaceId, templateContactId],
     ),
-  );
+    workspaceId,
+    collections: ["contacts"],
+  });
   const templateContactArchived =
     templateContactId !== null &&
     templateContactRemote.state._tag === "Ready" &&
     parseContactOption(templateContactRemote.state.value).archived;
 
   return {
+    stageValidatedEdit(document: DocumentView) {
+      replacements.set(api, { workspaceId, document });
+    },
     sourceDocId,
     sourceDocRemote,
     originalDoc,
@@ -128,6 +149,39 @@ function useEditorSource(props: DocumentEditorProps, workspaceId: WorkspaceId) {
     templateContactArchived,
   };
 }
+
+function getDocument(workspaceId: WorkspaceId, id: string, api: ApiRunner | null) {
+  const pending = api === null ? undefined : replacements.get(api);
+  // A cache event can arrive before workspace settings let the editor build its draft.
+  // Keep the highest revision seen by this editor across successful refreshes.
+  let latest: DocumentView | null = null;
+  return Effect.fn("readEditorDocument")(function* (store: LocalStoreShape) {
+    if (
+      api !== null &&
+      pending?.workspaceId === workspaceId &&
+      pending.document.id === id &&
+      replacements.get(api) === pending
+    ) {
+      replacements.delete(api);
+      latest = pending.document;
+      return latest;
+    }
+    return yield* store.get({ collection: "documents", workspaceId, id }).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          latest = null;
+        }),
+      ),
+      Effect.map(({ value }) => {
+        if (latest === null || latest.revision <= value.revision) latest = value;
+        return latest;
+      }),
+    );
+  });
+}
+
+const getContact = (workspaceId: WorkspaceId, id: string) => (store: LocalStoreShape) =>
+  store.get({ collection: "contacts", workspaceId, id }).pipe(Effect.map((got) => got.value));
 
 function useEditorOptions(
   {
