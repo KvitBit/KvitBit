@@ -16,7 +16,7 @@ The workspace tests run on PRs. Nightly runs the mobile tasks independently of t
 
 ## What to expect
 
-- On the web, a pending contact survives loss of a successful POST response. Reload reuses its key and the server has one matching contact. A competing edit makes the offline revision stale until discarded. The follower's periodic sync recovers a missed change even while the stream leader retains its lock.
+- On the web, a pending contact survives loss of a successful POST response. Reload reuses its key and the server has one matching contact. A competing edit opens inline review. Deferring it keeps the reminder after navigation. Reopening shows both edits, and discarding leaves the confirmed version intact. The follower's periodic sync recovers a missed change even while the stream leader retains its lock.
 - Editing a warmed draft uses the cached contact. Issuing waits for confirmation. Reconnect saves the edit to the original draft without issuing it. Payments, numbering and lifecycle changes still require the server.
 - The PWA can open a warmed contact while showing an offline error for unavailable data. The service worker can restart the shell. Restoring a signed-in session needs connectivity. Desktop web needs the server for a full page load.
 - Mobile receipt capture has its own queue. The PWA test compares the downloaded attachment with the picked file after reconnect. Web uploads require a connection. Price and expense edits show pending state offline and replay automatically on reconnect.
