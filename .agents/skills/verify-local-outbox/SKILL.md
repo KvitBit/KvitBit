@@ -409,6 +409,13 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- In sync at `ba16a7ae2` for the cache and session models and replays,
+  retention, resume and sign-ins. Eviction notices carry only a failure
+  category and cannot authorize reads. Rechecking the checkpoint during
+  status publication does not change durable cache or session transitions.
+  The models do not check the displayed warning. Lookup tests interleave
+  maintenance before and after the wipe and deliver the notice to a peer.
+
 - In sync at `0b404657f` for `local-cache.model` and `local-cache.replay`.
   Lookup quota recovery uses the same generation and session guards for
   an empty snapshot. It advances no feed cursor and changes no outbox rows.
