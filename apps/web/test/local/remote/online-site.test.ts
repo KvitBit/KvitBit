@@ -1,24 +1,36 @@
 import { describe, expect, test } from "bun:test";
-import { WorkspaceId } from "@kvitbit/domain/contract";
-import { UiError } from "@kvitbit/ui-port/api";
+import { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import { ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
 import { KvitbitApi } from "@kvitbit/ui-port/api/transport";
-import { type OnlineCall, STORE_ENDPOINTS } from "@kvitbit/ui-port/local";
+import { LOCAL_POLICY, type OnlineCall, onlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 
 import { IfNoneMatch } from "../../../src/local/remote";
 import { ShellTransportLive } from "../../../src/local/transport";
-import { BASE, CONTACT, contactJson, json, mockFetch, WS, withRemote } from "./harness";
+import {
+  BASE,
+  CONTACT,
+  contactJson,
+  DOC,
+  documentJson,
+  json,
+  mockFetch,
+  WS,
+  withRemote,
+} from "./harness";
 
 describe("LocalRemote.online", () => {
   test("drops every store endpoint and keeps the rest", async () => {
     const remote = withRemote(() => json(200)({}));
     const online = await remote.run((r) => Effect.succeed(r.online(() => Effect.void)));
-    for (const [group, endpoints] of Rec.toEntries(STORE_ENDPOINTS)) {
+    for (const [group, endpoints] of Rec.toEntries(LOCAL_POLICY)) {
       const members = Reflect.get(online, group);
-      for (const endpoint of endpoints) {
+      for (const [endpoint, decision] of Rec.toEntries<string, object>(endpoints)) {
+        if ("authority" in decision) continue;
         expect(Reflect.get(members, endpoint)).toBeUndefined();
         expect(endpoint in members).toBe(false);
         expect(Reflect.ownKeys(members)).not.toContain(endpoint);
@@ -28,6 +40,56 @@ describe("LocalRemote.online", () => {
     expect("archive" in online.contacts).toBe(true);
   });
 
+  test("unknown groups and operations are absent even on a newer transport", async () => {
+    const api = await Effect.runPromise(
+      KvitbitApi.pipe(Effect.service, Effect.provide(ShellTransportLive)),
+    );
+    const newer = {
+      ...api,
+      other: { read: () => Effect.void },
+      contacts: { ...api.contacts, newOperation: () => Effect.void },
+    };
+    const client = onlineClient(() => Effect.void)(newer);
+    expect("other" in client).toBe(false);
+    expect(Reflect.get(client.contacts, "newOperation")).toBeUndefined();
+    expect(Reflect.getOwnPropertyDescriptor(client.contacts, "newOperation")).toBeUndefined();
+  });
+  const edit = {
+    status: "issued",
+    params: { workspaceId: WorkspaceId.make(WS), documentId: DocumentId.make(DOC) },
+    headers: ifMatchHeaders(6),
+    payload: { note: "change" },
+  } as const;
+  test("draft edits cannot enter the issued path even with an issued marker", async () => {
+    const remote = withRemote(() => json(200)(documentJson));
+    const failure = await remote.run((r) =>
+      Effect.flip(r.online(() => Effect.void).documents.edit(edit)),
+    );
+    expect<unknown>(failure._tag).toBe("Unexpected");
+    expect(Arr.map(remote.calls, (c) => c.method)).toEqual(["GET"]);
+  });
+  test("issued edits recheck the guard after reading and preserve If-Match", async () => {
+    const issued = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+      documentJson,
+    );
+    const response = { ...issued, status: "issued", number: "2026-001" };
+    const remote = withRemote(() => json(200)(response));
+    await remote.run((r) => r.online(() => Effect.void).documents.edit(edit));
+    expect(Arr.map(remote.calls, (c) => c.method)).toEqual(["GET", "PATCH"]);
+    expect(remote.calls[1]?.headers.get("if-match")).toBe('"6"');
+    const blocked = withRemote(() => json(200)(response));
+    const failure = await blocked.run((r) =>
+      Effect.flip(
+        r
+          .online(() =>
+            blocked.calls.length === 0 ? Effect.void : Effect.fail(UiError.pendingSync),
+          )
+          .documents.edit(edit),
+      ),
+    );
+    expect<unknown>(failure).toEqual(UiError.pendingSync);
+    expect(Arr.map(blocked.calls, (c) => c.method)).toEqual(["GET"]);
+  });
   test("runs the guard with the call before the request", async () => {
     const seen: Array<OnlineCall> = [];
     const remote = withRemote(() => json(200)(contactJson));
@@ -142,13 +204,27 @@ describe("LocalRemote.site", () => {
       "Unexpected",
     ]);
     await remote.run((r) => r.site({ method: "POST", path: "/api/v10-manifest" }));
-    await remote.run((r) => r.site({ method: "GET", path: "/api/v1/exports/e1/file" }));
+    await remote.run((r) =>
+      r.site({ method: "GET", path: "/api/v1/workspaces/w/exports/e1/file" }),
+    );
     expect(Arr.map(remote.calls, (call) => call.url.pathname)).toEqual([
       "/api/v10-manifest",
-      "/api/v1/exports/e1/file",
+      "/api/v1/workspaces/w/exports/e1/file",
     ]);
   });
 
+  test("site refuses store reads, unknown files and encoded aliases before dispatch", async () => {
+    const remote = withRemote(() => json(200)({}));
+    for (const path of [
+      "/api/v1/workspaces/w/contacts",
+      "/api/v1/x/file",
+      "/api/%76%31/me",
+      "/api/v1/workspaces/w/documents/a%2Fb/pdf",
+    ] as const) {
+      await remote.run((r) => Effect.flip(r.site({ method: "GET", path })));
+    }
+    expect(remote.calls).toHaveLength(0);
+  });
   test("paths that leave the origin or hide a contract write are refused", async () => {
     const remote = withRemote(() => json(200)({}));
     const refused = await remote.run((r) =>

@@ -1,55 +1,25 @@
-/**
- * The online-only pass-through (ADR-0014 guarding layer 1). Pages reach every endpoint that is
- * not cached or queued through `LocalStore.online`, which hands them the typed client without
- * the endpoints the store owns, and refuses a write that touches an aggregate with queued edits.
- */
-
+/** ADR-0014. Only operations with an explicit online decision reach a page. */
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
-import * as Str from "effect/String";
-
+import type { LOCAL_POLICY } from "./policy";
+import { policyFor } from "./policy";
 import type { CachedCollection } from "./schema";
 import { aggregateKey, type ContractClient } from "./specs";
 
-/**
- * Endpoints only the store calls: cached reads (served through `list` and `get`), queued writes
- * (through `write`) and the change feed. The runtime facade drops exactly these.
- */
-export const STORE_ENDPOINTS = {
-  contacts: ["search", "get", "create", "update"],
-  priceList: ["list"],
-  expenses: ["list", "get"],
-  documents: ["list", "get", "createDraft", "discardDraft"],
-  workspace: ["updateSettings"],
-  branding: ["updateBranding"],
-  me: ["updatePreferences"],
-  sync: ["changes", "subscribeChanges"],
-} as const satisfies {
-  readonly [G in keyof ContractClient]?: ReadonlyArray<keyof ContractClient[G]>;
+type Policy = typeof LOCAL_POLICY;
+declare const edit: ContractClient["documents"]["edit"];
+export type IssuedEdit = Parameters<typeof edit<"decoded-only">>[0] & { readonly status: "issued" };
+type Approved<Group, Operations> = {
+  readonly [K in keyof Operations & keyof Group as Operations[K] extends { authority: string }
+    ? K
+    : never]: Operations[K] extends { kind: "issued" }
+    ? (request: IssuedEdit) => ReturnType<typeof edit<"decoded-only">>
+    : Group[K];
 };
-
-type StoreEndpoints = typeof STORE_ENDPOINTS;
-
-/** The typed client a page may use: every group, minus the endpoints the store owns. */
 export type OnlineClient = {
-  readonly [G in keyof ContractClient]: G extends keyof StoreEndpoints
-    ? Omit<ContractClient[G], StoreEndpoints[G][number]>
-    : ContractClient[G];
+  readonly [G in keyof Policy]: Approved<ContractClient[G], Policy[G]>;
 };
-
-const OWNED: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
-  Rec.toEntries<string, ReadonlyArray<string>>(STORE_ENDPOINTS),
-);
-
-export const isStoreEndpoint: {
-  (endpoint: string): (group: string) => boolean;
-  (group: string, endpoint: string): boolean;
-} = Fn.dual(
-  2,
-  (group: string, endpoint: string): boolean => OWNED.get(group)?.includes(endpoint) ?? false,
-);
 
 export interface OnlineCall {
   readonly group: string;
@@ -116,25 +86,10 @@ const scanNode = (scan: Scan, node: Node, depth: number): void => {
 const requestNode = (request: OnlineCall["request"]): Node =>
   Predicate.isReadonlyObject(request) ? request : {};
 
-/**
- * POSTs that write nothing but carry their input as a body: the tax export sends the earlier EPO
- * files. Listed by name so any other write stays fail closed.
- */
-const READ_ONLY_POSTS = {
-  reports: ["taxExportPreview", "taxExport"],
-} as const satisfies {
-  readonly [G in keyof ContractClient]?: ReadonlyArray<keyof ContractClient[G]>;
+export const isReadOnly = (call: OnlineCall): boolean => {
+  const kind = policyFor(call)?.kind;
+  return call.method === "GET" || call.method === "HEAD" || kind === "read" || kind === "download";
 };
-const READ_ONLY_POST_NAMES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
-  Rec.toEntries<string, ReadonlyArray<string>>(READ_ONLY_POSTS),
-);
-
-/** Reads, previews (they render without writing) and the read-only POSTs listed above. */
-export const isReadOnly = (call: OnlineCall): boolean =>
-  call.method === "GET" ||
-  call.method === "HEAD" ||
-  Str.startsWith("preview")(call.endpoint) ||
-  (READ_ONLY_POST_NAMES.get(call.group)?.includes(call.endpoint) ?? false);
 
 /**
  * The aggregates an online-only write touches (ADR-0014: "The client refuses an online-only

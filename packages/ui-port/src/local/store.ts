@@ -121,7 +121,7 @@ export const EMPTY_SNAPSHOT: LocalSnapshot = {
 };
 
 export interface LocalStoreShape {
-  /** The typed client minus store-owned endpoints; fails `PendingSync` on a queued aggregate. */
+  /** Only explicitly approved online operations; fails `PendingSync` on a queued aggregate. */
   readonly online: <A, E>(
     call: (client: OnlineClient) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | UiError>;
@@ -154,7 +154,7 @@ export interface LocalStoreShape {
   ) => Effect.Effect<void, UiError>;
   /**
    * A same-origin request outside the typed contract (Better Auth, release manifest, feedback);
-   * online only. Refuses non-GET `/api/v1/*`: contract writes, multipart included, go through
+   * online only. Refuses all but approved GET downloads under `/api/v1/*`: contract writes, multipart included, go through
    * `online` behind its guard; GET downloads (attachments, exports) may use `site`.
    */
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;

@@ -1,0 +1,77 @@
+import { Api } from "@kvitbit/api-contract";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
+import { UiError } from "../api/errors";
+import type { IssuedEdit, OnlineCall, OnlineClient } from "./online";
+import { policyFor } from "./policy";
+import type { ContractClient } from "./specs";
+
+type MemberOf<T> = T extends object ? T[keyof T] : never;
+type EndpointCall = ReturnType<MemberOf<MemberOf<ContractClient>>>;
+type Guard = (call: OnlineCall) => Effect.Effect<void, UiError>;
+
+// The patch shapes overlap. A caller's assertion alone cannot distinguish a draft.
+// Check again after the read so a session change or new queued edit stops the PATCH.
+const issuedEdit = (client: ContractClient, guard: Guard) =>
+  Effect.fn("LocalRemote.issuedEdit")(function* (request: IssuedEdit) {
+    if (request.status !== "issued") return yield* Effect.fail(UiError.unexpected());
+    const { params, headers, payload } = request;
+    const call = { group: "documents", endpoint: "edit", method: "PATCH", request };
+    yield* guard(call);
+    const current = yield* client.documents.get({ params });
+    if (current.status !== "issued") return yield* Effect.fail(UiError.unexpected());
+    yield* guard(call);
+    return yield* client.documents.edit({ params, headers, payload });
+  });
+
+// Project onto fresh objects so enumeration and property descriptors never reveal raw methods.
+const project = <T extends object>(
+  source: T,
+  pick: (key: string, value: T[keyof T]) => unknown,
+): T => {
+  const copy = { ...source };
+  for (const key of Reflect.ownKeys(copy)) {
+    const value = Predicate.isString(key) ? pick(key, Reflect.get(source, key)) : undefined;
+    if (value === undefined) Reflect.deleteProperty(copy, key);
+    else Reflect.set(copy, key, value);
+  }
+  return copy;
+};
+
+const methods = new Map<string, string>();
+for (const [group, definition] of Rec.toEntries(Api.groups)) {
+  for (const [key, endpoint] of Rec.toEntries<string, { method: string; path: string }>(
+    definition.endpoints,
+  ))
+    methods.set(`${group}.${key}`, endpoint.method);
+}
+
+export const onlineClient =
+  (guard: Guard) =>
+  (client: ContractClient): OnlineClient =>
+    project(client, (group, members) => {
+      if (!(methodsByGroup.has(group) && Predicate.isObject(members))) return;
+      return project(members, (endpoint, member) => {
+        const decision = policyFor({ group, endpoint });
+        const method = methods.get(`${group}.${endpoint}`);
+        if (
+          decision === undefined ||
+          !("authority" in decision) ||
+          method === undefined ||
+          !Predicate.isFunction(member)
+        )
+          return;
+        if (decision.kind === "issued") return issuedEdit(client, guard);
+        return (...args: ReadonlyArray<unknown>) =>
+          Effect.andThen(guard({ group, endpoint, method, request: args[0] }), () => {
+            const action: Effect.Effect<unknown, Effect.Error<EndpointCall>> = Reflect.apply(
+              member,
+              members,
+              args,
+            );
+            return action;
+          });
+      });
+    });
+const methodsByGroup = new Set<string>(Rec.keys(Api.groups));

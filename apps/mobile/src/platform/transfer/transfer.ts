@@ -1,3 +1,5 @@
+import { allowsFile } from "@kvitbit/ui-port/local";
+import { allowsDownload } from "./port";
 /**
  * Android Transfer (ui-port-contracts 5.3): `expo-file-system` multipart upload task with field
  * `file` and the bearer header, `downloadAsync` into the cache directory, `expo-sharing` for the
@@ -56,6 +58,8 @@ const upload = Effect.fn("NativeTransfer.upload")(function* (
   target: TransferTarget,
   req: UploadRequest,
 ) {
+  if (!allowsFile({ kind: "upload", method: "POST", path: `/api/v1${req.path}` }))
+    return failed(UiError.unexpected());
   const task = yield* tryPlatform(() =>
     createUploadTask(
       apiUrl(target.origin, req.path),
@@ -135,6 +139,7 @@ const download = Effect.fn("NativeTransfer.download")(function* (
   target: TransferTarget,
   req: DownloadRequest,
 ) {
+  if (!allowsDownload(req)) return failed(UiError.unexpected());
   const now = yield* Clock.currentTimeMillis;
   const uri = `${cacheDirectory ?? ""}${now}-${safeFileName(req.filename)}`;
   if (req.json !== undefined) return yield* postDownload(target, req, req.json, uri);

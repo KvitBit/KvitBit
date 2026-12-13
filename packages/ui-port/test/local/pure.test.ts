@@ -253,9 +253,9 @@ describe("touchedAggregates (fail closed)", () => {
   test("reads and previews touch nothing; account writes touch the account", () => {
     const base = { group: "documents", request: {} };
     expect(touchedAggregates({ ...base, endpoint: "get", method: "GET" }).aggregates).toEqual([]);
-    expect(
-      touchedAggregates({ ...base, endpoint: "previewPdf", method: "POST" }).aggregates,
-    ).toEqual([]);
+    expect(touchedAggregates({ ...base, endpoint: "preview", method: "POST" }).aggregates).toEqual(
+      [],
+    );
     expect(
       touchedAggregates({ group: "me", endpoint: "update", method: "PATCH", request: {} }),
     ).toEqual({ workspaceId: null, aggregates: ["account"] });

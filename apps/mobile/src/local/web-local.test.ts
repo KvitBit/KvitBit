@@ -520,3 +520,31 @@ describe("mobile web local adapters", () => {
     expect(rejectedContractWrite._tag).toBe("Unexpected");
   });
 });
+
+test("mobile LocalRemote exposes exactly the approved operations", async () => {
+  const { LocalRemoteLive } = await import("./remote");
+  const { LocalRemote, LOCAL_POLICY } = await import("@kvitbit/ui-port/local");
+  const { layer, sessionCookie } = await import("@kvitbit/ui-port/api/transport");
+  const FetchHttpClient = await import("effect/http/FetchHttpClient");
+  const Layer = await import("effect/Layer");
+  const Rec = await import("effect/Record");
+  const transport = layer({
+    baseUrl: "https://site.invalid",
+    credentials: sessionCookie,
+    acceptLanguage: () => "en",
+  }).pipe(Layer.provideMerge(FetchHttpClient.layer));
+  const client = await Effect.runPromise(
+    LocalRemote.useSync((r) => r.online(() => Effect.void)).pipe(
+      Effect.provide(LocalRemoteLive.pipe(Layer.provide(transport))),
+    ),
+  );
+  for (const [group, ops] of Rec.toEntries(LOCAL_POLICY)) {
+    const approved = Arr.filter(
+      Rec.toEntries<string, object>(ops),
+      ([, decision]) => "authority" in decision,
+    );
+    expect(new Set(Reflect.ownKeys(client[group]))).toEqual(
+      new Set(Arr.map(approved, ([key]) => key)),
+    );
+  }
+});
