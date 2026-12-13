@@ -52,6 +52,7 @@ import {
   type StoreNotice,
   type TestClock,
 } from "../../packages/ui-port/src/local";
+import { Backfill } from "../../packages/ui-port/src/local/engine/backfill";
 import {
   Fake,
   remoteOf,
@@ -1122,4 +1123,75 @@ for (const name of ["Handoff", "Reconnect", "PushMismatch", "AccessLost"]) {
       ),
     );
   }, 60_000);
+}
+
+// Exhaust the placements of one event around a resumed summary-to-detail batch.
+// A raced batch must publish neither the old detail nor a completed marker.
+for (const event of ["delete", "edit", "expire"] as const) {
+  for (const phase of ["before", "during", "after"] as const) {
+    test(`backfill detail: ${event} ${phase} the read`, async () => {
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { tab, server } = yield* setup();
+          const storage = yield* tab.engine.persistence.open(SCOPE);
+          yield* Ref.set(tab.engine.push.foreground, false);
+          Fake.serverPut(server, X, "old");
+          const engine = {
+            ...tab.engine,
+            remote: {
+              ...tab.engine.remote,
+              list: (
+                ws: string,
+                collection: "contacts" | "documents" | "expenses" | "priceListItems",
+              ) =>
+                collection === "expenses"
+                  ? tab.engine.remote.list(ws, collection, {}, null)
+                  : Effect.succeed(emptyList),
+            },
+          };
+          yield* LocalEngine.makeSession(engine).sync(WS);
+          const change = Effect.suspend(() => {
+            if (event === "expire") return tab.session.onSessionLost;
+            return storage.commitCache(
+              CachePlanner.planChanges(
+                {
+                  _tag: "Page",
+                  changes: [
+                    {
+                      seq: 2,
+                      collection: "expenses",
+                      op: event === "delete" ? "delete" : "upsert",
+                      id: X,
+                      revision: 2,
+                    },
+                  ],
+                  nextCursor: "2",
+                  hasMore: false,
+                  tag: "new",
+                },
+                "1",
+                2,
+              ),
+            );
+          });
+          const job = {
+            engine,
+            storage,
+            scope: SCOPE,
+            generation: yield* Ref.get(tab.engine.push.sessionGeneration),
+            request: <A>(remote: Effect.Effect<A, UiError>) =>
+              phase === "during" ? remote.pipe(Effect.tap(() => Effect.orDie(change))) : remote,
+          };
+          if (phase === "before") yield* change;
+          yield* Backfill.batch(job, "1");
+          if (phase === "after") yield* change;
+          const row = yield* storage.readRecord("expenses", X);
+          const marker = yield* storage.readList("expenses", "backfill:v1");
+          expect(Option.exists(row, (record) => !record.stale)).toBe(false);
+          expect(Option.isNone(row) || event === "edit").toBe(true);
+          expect(Option.exists(marker, (record) => record.stale === false)).toBe(false);
+        }),
+      );
+    });
+  }
 }
