@@ -71,6 +71,7 @@ describe("SplashRevealOverlay", () => {
     const themeSpy = spyOn(ThemeContext, "useAppTheme");
     const events: string[] = [];
     const appScale = new Animated.Value(1);
+    const scaleWrites = spyOn(appScale, "setValue");
 
     try {
       await root.render(
@@ -107,6 +108,9 @@ describe("SplashRevealOverlay", () => {
       const holdFrames = framesTo(0.65);
       frames.step(3 + holdFrames, 16);
       expect(themeSpy.mock.calls.length).toBe(renders);
+      expect(scaleWrites).toHaveBeenCalledTimes(1);
+      // A translucent SVG group costs a full-screen Android bitmap on every redraw.
+      expect(tags("g[opacity]")).toHaveLength(0);
 
       const layout = planSplashReveal({
         master: "light",
@@ -126,6 +130,13 @@ describe("SplashRevealOverlay", () => {
 
       const slashFrames = framesTo(0.15);
       frames.step(slashFrames, 16);
+      const seams = tags("path[opacity]");
+      expect(seams).toHaveLength(2);
+      for (const seam of seams) {
+        const writes = recorded.get(seam) ?? [];
+        expect(Arr.some(writes, (write) => (write.opacity ?? 0) > 0)).toBe(true);
+        expect(writes.at(-1)?.opacity).toBe(0);
+      }
       expect(appScale.valueOf()).toBeCloseTo(
         sampleSplashReveal({ layout, progress: elapsedU(holdFrames + slashFrames) }).appScale,
         9,
@@ -137,6 +148,7 @@ describe("SplashRevealOverlay", () => {
     } finally {
       reducedSpy.mockRestore();
       frames.restore();
+      scaleWrites.mockRestore();
       themeSpy.mockRestore();
       await root.render(null);
     }

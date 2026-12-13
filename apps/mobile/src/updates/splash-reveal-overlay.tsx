@@ -4,6 +4,7 @@ import {
   markMasters,
   planSplashReveal,
   SPLASH_REVEAL_DURATION_MS,
+  SPLASH_REVEAL_U,
   type SplashRevealLayout,
   sampleSplashReveal,
 } from "@kvitbit/brand";
@@ -29,7 +30,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import Svg, { ClipPath, Defs, G, Line, Path, Rect } from "react-native-svg";
+import Svg, { ClipPath, Defs, G, Path, Rect } from "react-native-svg";
 import { useI18n } from "../i18n/i18n-provider";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useAppTheme } from "../theme/theme-context";
@@ -66,7 +67,7 @@ type RevealMode =
 /**
  * R2·03 v4 splash-to-app reveal over the live app. Its first frame is the native splash (or the
  * settled "Updating…" loader), so the hand-off never jumps. Transforms are driven with
- * `setNativeProps` from one Animated clock, without React re-renders per frame.
+ * `setNativeProps` from one frame clock, without React re-renders per frame.
  */
 export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
   const { t } = useI18n();
@@ -225,22 +226,20 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
     if (layout === undefined || laidOut === false) return;
     callbacks.current.onFirstFrame?.();
     staticOpacity.setValue(0);
-    // The scene mounted with the progress-0 paint, so frame 0 sends nothing native.
-    let previous: RevealPaint = revealPaint({
-      layout,
-      frame: sampleSplashReveal({ layout, progress: 0 }),
-      tinted,
-    });
-    const apply = (u: number) => {
-      const frame = sampleSplashReveal({ layout, progress: u });
+    let last = sampleSplashReveal({ layout, progress: 0 });
+    let previous = revealPaint({ layout, frame: last, tinted });
+    callbacks.current.appScale?.setValue(last.appScale);
+    const apply = (progress: number) => {
+      const frame = sampleSplashReveal({ layout, progress });
       const paint = revealPaint({ layout, frame, tinted });
       applyRevealPaint({ nodes: nodesRef.current, updates: paintUpdates({ previous, paint }) });
+      if (tinted && frame.captionOpacity !== last.captionOpacity)
+        caption.opacity.setValue(frame.captionOpacity);
+      if (tinted && frame.captionDy !== last.captionDy) caption.dy.setValue(frame.captionDy);
+      if (frame.appScale !== last.appScale) callbacks.current.appScale?.setValue(frame.appScale);
+      last = frame;
       previous = paint;
-      caption.opacity.setValue(frame.captionOpacity);
-      caption.dy.setValue(frame.captionDy);
-      callbacks.current.appScale?.setValue(frame.appScale);
     };
-    apply(0);
     // Frame 0 matches the splash, so waiting for the app underneath to finish mounting is invisible.
     const stop = startFrameClock({
       durationMs: SPLASH_REVEAL_DURATION_MS,
@@ -373,6 +372,8 @@ const SceneSlash = (props: SceneProps & { readonly paint: RevealPaint }) => {
   const [stemD, chevronD] = markMasters[props.layout.master].paths;
   const { nodes, paint, layout } = props;
   const half = layout.sMax / 2;
+  // The K finishes deforming before the split. Only its parent strips move after that.
+  const split = sampleSplashReveal({ layout, progress: SPLASH_REVEAL_U.slash });
   return (
     <>
       <Rect
@@ -417,25 +418,9 @@ const SceneSlash = (props: SceneProps & { readonly paint: RevealPaint }) => {
             height={layout.sMax}
             fill={props.ink}
           />
-          {k === -1 && (
-            <Path
-              ref={(n) => {
-                nodes.stripStem = n;
-              }}
-              d={stemD}
-              fill={props.bg}
-              transform={paint.stripStem}
-            />
-          )}
+          {k === -1 && <Path d={stemD} fill={props.bg} transform={toMatrix(split.stripStem)} />}
           {k === 0 && (
-            <Path
-              ref={(n) => {
-                nodes.stripChevron = n;
-              }}
-              d={chevronD}
-              fill={props.bg}
-              transform={paint.stripChevron}
-            />
+            <Path d={chevronD} fill={props.bg} transform={toMatrix(split.stripChevron)} />
           )}
         </G>
       ))}
@@ -451,29 +436,27 @@ const SceneSeams = (props: SceneProps & { readonly paint: RevealPaint }) => {
     Arr.filter(layout.strips, (k) => k > layout.kMin && k !== 0),
     (k) => layout.stemRightX + k * layout.stripWidth,
   );
-  const matrix = toMatrix(layout.frame);
+  const seam = (x: number) => `M${x} ${-half} V${half}`;
+  // Android RNSVG allocates a full-screen bitmap per translucent G, even at opacity 0.
+  // Each set of parallel strokes can fade as a single path without a compositing layer.
   return (
-    <G<Record<never, never>> transform={matrix} stroke={props.bg}>
-      <G<Record<never, never>>
+    <G<Record<never, never>> transform={toMatrix(layout.frame)} stroke={props.bg} fill="none">
+      <Path
         ref={(n) => {
           nodes.seamCut = n;
         }}
         opacity={0}
         transform={HIDDEN_MATRIX}
-      >
-        <Line x1={layout.stemRightX} x2={layout.stemRightX} y1={-half} y2={half} />
-      </G>
-      <G<Record<never, never>>
+        d={seam(layout.stemRightX)}
+      />
+      <Path
         ref={(n) => {
           nodes.seams = n;
         }}
         opacity={0}
         transform={HIDDEN_MATRIX}
-      >
-        {Arr.map(seamXs, (x) => (
-          <Line key={x} x1={x} x2={x} y1={-half} y2={half} />
-        ))}
-      </G>
+        d={Arr.join(Arr.map(seamXs, seam), " ")}
+      />
     </G>
   );
 };
