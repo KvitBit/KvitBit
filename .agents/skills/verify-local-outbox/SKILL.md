@@ -408,6 +408,13 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `4c2baf97c`. In sync with `local-cache.model`, `local-cache.replay`,
+  `local-session.model` and `local-session.replay` at the PR bounds. Reads prefer
+  a fresh complete projection to a stale exact page. An accepted peer denial now
+  also changes the follower's displayed coverage. The epoch and user guards,
+  checkpoint comparisons and durable session transitions are unchanged. The push
+  test checks the displayed status before and after the current denial, outside TLC.
+
 - Sync commit `8c0811f55` (issue #710, compared with `1a2e5d672`). Updated
   `local-cache.replay` to enumerate an edit, deletion and session expiry before,
   during and after a resumed expense detail read. Removing the guard that drops

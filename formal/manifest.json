@@ -2419,7 +2419,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "8c0811f55",
+      "syncCommit": "4c2baf97c",
       "spec": "formal/local-outbox/LocalCache.tla",
       "config": "formal/local-outbox/LocalCache.cfg",
       "wideConfig": "formal/local-outbox/LocalCache_wide.cfg",
@@ -2716,11 +2716,11 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
-          "sha256": "aedc74358f8b54379fcf3a381a30369e3b969a94e072576c49f55088d2054340"
+          "sha256": "12676bbf8a5a2b4e99c2553578011c38fe2853fbefc035ea3c5baa169d0a2dfe"
         },
         {
           "path": "packages/ui-port/src/local/engine/push.ts",
-          "sha256": "72259d55dbf23abcc64d2a4adae8e2bc8040bc0578ec659634c648087df4347b"
+          "sha256": "d173cb32bd8dcc3941ad2444dc7de490ed37d4fb7cf190081679289f2345a881"
         },
         {
           "path": "packages/ui-port/src/local/engine/tracking.ts",
@@ -2768,13 +2768,13 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "8c0811f55",
+      "syncCommit": "4c2baf97c",
       "replay": ["formal/local-outbox/localCache.replay.test.ts"],
       "timeoutSeconds": 300,
       "coveredFiles": [
         {
           "path": "packages/ui-port/src/local/engine/reads.ts",
-          "sha256": "aedc74358f8b54379fcf3a381a30369e3b969a94e072576c49f55088d2054340"
+          "sha256": "12676bbf8a5a2b4e99c2553578011c38fe2853fbefc035ea3c5baa169d0a2dfe"
         },
         {
           "path": "packages/ui-port/test/local/support.ts",
@@ -2838,7 +2838,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/push.ts",
-          "sha256": "72259d55dbf23abcc64d2a4adae8e2bc8040bc0578ec659634c648087df4347b"
+          "sha256": "d173cb32bd8dcc3941ad2444dc7de490ed37d4fb7cf190081679289f2345a881"
         },
         {
           "path": "packages/ui-port/src/local/engine/tracking.ts",
@@ -2883,7 +2883,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "8c0811f55",
+      "syncCommit": "4c2baf97c",
       "spec": "formal/local-outbox/LocalSession.tla",
       "config": "formal/local-outbox/LocalSession.cfg",
       "wideConfig": "formal/local-outbox/LocalSession_wide.cfg",
@@ -3194,7 +3194,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/push.ts",
-          "sha256": "72259d55dbf23abcc64d2a4adae8e2bc8040bc0578ec659634c648087df4347b"
+          "sha256": "d173cb32bd8dcc3941ad2444dc7de490ed37d4fb7cf190081679289f2345a881"
         },
         {
           "path": "packages/ui-port/src/local/engine/tracking.ts",
@@ -3626,7 +3626,7 @@
       "skill": "verify-local-outbox",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "8c0811f55",
+      "syncCommit": "4c2baf97c",
       "replay": ["formal/local-outbox/localSession.replay.test.ts"],
       "timeoutSeconds": 900,
       "coveredFiles": [
@@ -3688,7 +3688,7 @@
         },
         {
           "path": "packages/ui-port/src/local/engine/push.ts",
-          "sha256": "72259d55dbf23abcc64d2a4adae8e2bc8040bc0578ec659634c648087df4347b"
+          "sha256": "d173cb32bd8dcc3941ad2444dc7de490ed37d4fb7cf190081679289f2345a881"
         },
         {
           "path": "packages/ui-port/src/local/engine/tracking.ts",
