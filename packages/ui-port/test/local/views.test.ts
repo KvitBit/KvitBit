@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Api } from "@kvitbit/api-contract";
-import { IsoDate, NotFound, UserId } from "@kvitbit/domain/contract";
+import { DocumentId, IsoDate, NotFound, UserId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
@@ -97,7 +97,11 @@ const withViews = (
             query: { from: IsoDate.make(from), to: IsoDate.make("2026-02-28") },
           }),
         ),
-      templates: store.online((api) => api.templates.list({ params: { workspaceId: WS } })),
+      payments: store.online((api) =>
+        api.payments.listForDocument({
+          params: { workspaceId: WS, documentId: DocumentId.make(WS) },
+        }),
+      ),
     };
   });
 
@@ -109,7 +113,7 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       const live = yield* withViews(tab, state);
       const roster = yield* live.roster();
       expect(snapshotTime(roster)).toBeUndefined();
-      yield* live.templates;
+      yield* live.payments;
       yield* live.invitations;
       yield* live.session.sync(WS);
       state.online = false;
@@ -120,8 +124,8 @@ test("confirmed workspace replies survive restart and retain the original fetch 
       expect(saved).toEqual(members);
       expect(snapshotTime(saved)).toBe(1_700_000_000_000);
       expect(snapshotTime(saved[0])).toBe(snapshotTime(saved));
-      const templates = yield* offline.templates;
-      expect(snapshotTime(templates)).toBeDefined();
+      const payments = yield* offline.payments;
+      expect(snapshotTime(payments)).toBeDefined();
       const missedInvitation = yield* Effect.isFailure(offline.invitations);
       expect(missedInvitation).toBe(true);
       const missedWorkspace = yield* Effect.isFailure(offline.roster(WS2));

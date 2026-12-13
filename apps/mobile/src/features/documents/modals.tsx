@@ -328,9 +328,8 @@ export function SendEmailModal(props: {
   readonly onSubmit: (values: SendEmailFormValues) => void;
 }) {
   const { t } = useI18n();
-  const [recipientsText, setRecipientsText] = useState(() =>
-    Arr.join(props.defaultRecipients, ", "),
-  );
+  const defaultRecipients = Arr.join(props.defaultRecipients, ", ");
+  const [recipientsText, setRecipientsText] = useState(defaultRecipients);
   const [language, setLanguage] = useState<Locale>(props.defaultLanguage);
   const [purpose, setPurpose] = useState<DeliveryPurpose>("document");
   const [reminders, setReminders] = useState(true);
@@ -338,13 +337,13 @@ export function SendEmailModal(props: {
 
   useEffect(() => {
     if (props.visible) {
-      setRecipientsText(Arr.join(props.defaultRecipients, ", "));
+      setRecipientsText(defaultRecipients);
       setLanguage(props.defaultLanguage);
       setPurpose("document");
       setReminders(true);
       setError(null);
     }
-  }, [props.visible, props.defaultRecipients, props.defaultLanguage]);
+  }, [props.visible, defaultRecipients, props.defaultLanguage]);
 
   const values = useMemo(() => {
     const to = parseRecipients(recipientsText);

@@ -20,6 +20,7 @@ import type * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
+import type { LookupKind, LookupRequest, LookupValue } from "./lookups";
 import type { OnlineClient } from "./online";
 import type { KeyValueShape, SiteRequest, SiteResponse } from "./ports";
 import type { CachedCollection, Intent, IntentKind, StorageScope } from "./schema";
@@ -125,6 +126,9 @@ export interface LocalStoreShape {
   readonly online: <A, E>(
     call: (client: OnlineClient) => Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | UiError>;
+  readonly lookup: <K extends LookupKind>(
+    request: LookupRequest<K>,
+  ) => Effect.Effect<LookupValue<K>, UiError>;
   readonly list: <C extends CachedCollection>(
     request: ListRequest<C>,
   ) => Effect.Effect<Listed<C>, UiError>;

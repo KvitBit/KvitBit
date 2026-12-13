@@ -8,13 +8,18 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, ifMatchHeaders, uuidV7 } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import type { ApiRunner } from "../../runtime/api-runtime";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { type Session, SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
@@ -23,6 +28,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -282,6 +288,15 @@ describe("templates & recurring model", () => {
   });
 });
 
+const nativeHandler = (host: Element | null, event: "onChangeText" | "onBlur" | "onPress") => {
+  if (host === null) throw new Error("Missing native control");
+  const key = Option.getOrUndefined(Arr.findFirst(Rec.keys(host), Str.startsWith("__reactProps$")));
+  const props: unknown = key === undefined ? undefined : Reflect.get(host, key);
+  const handler: unknown = Predicate.isObject(props) ? Reflect.get(props, event) : undefined;
+  if (!Predicate.isFunction(handler)) throw new Error(`Missing ${event}`);
+  return handler;
+};
+
 describe("templates screens and API integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
@@ -292,14 +307,8 @@ describe("templates screens and API integration", () => {
       fetch: (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH_RE, "")(url.pathname);
-        if (Str.endsWith("/templates")(path) && req.method === "GET") {
-          return Response.json([activeTemplateWire, pausedTemplateWire]);
-        }
-        if (Str.endsWith(`/templates/${TPL_1}`)(path) && req.method === "GET") {
-          return Response.json(activeTemplateWire);
-        }
-        if (Str.endsWith(`/templates/${TPL_2}`)(path) && req.method === "GET") {
-          return Response.json(pausedTemplateWire);
+        if (path === `/api/v1/workspaces/${WS_ID}/lookups` && req.method === "GET") {
+          return lookupResponse({ templates: [activeTemplateWire, pausedTemplateWire] });
         }
         if (Str.endsWith(`/templates/${TPL_2}/schedule`)(path) && req.method === "PUT") {
           return Response.json({ ...pausedTemplateWire, revision: 3 });
@@ -444,6 +453,124 @@ describe("templates screens and API integration", () => {
     });
     expect(controls()[0]?.getAttribute("testid")).toBe("template-apply");
   });
+
+  for (const [tab, testId, original, edit, latest] of [
+    ["template", "template-name", pausedTemplateWire.name, "Local edit", "Remote change"],
+    ["schedule", "schedule-count", "3", "5", "6"],
+  ] as const) {
+    test(`${tab} keeps its draft revision through sync and clears conflicts only after server validation`, async () => {
+      let current = pausedTemplateWire;
+      let offline = false;
+      const writes: Array<string | null> = [];
+      const overlay = recordedOverlay();
+      const conflictServer = Bun.serve({
+        port: 0,
+        fetch: (req) => {
+          const path = new URL(req.url).pathname;
+          if (req.method === "PUT") {
+            writes.push(req.headers.get("if-match"));
+            return Response.json(
+              { _tag: "PreconditionFailed", currentRevision: current.revision },
+              { status: 412 },
+            );
+          }
+          if (Str.endsWith("/changes")(path))
+            return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "v1" });
+          if (Str.endsWith("/lookups")(path))
+            return offline
+              ? new Response(null, { status: 503 })
+              : lookupResponse({ templates: [current] });
+          return Response.json({ items: [], nextCursor: null });
+        },
+      });
+      const api = makeSessionApiRunner({
+        origin: conflictServer.url.origin,
+        credentials: sessionCookie,
+        acceptLanguage: () => "en",
+        userId: `template-${tab}`,
+      });
+      const field = () => root.container().querySelector(`[testid="${testId}"]`);
+      const value = () => field()?.getAttribute("value");
+      const reload = () => root.container().querySelector('[testid="autosave-reload"]');
+      const pressReload = () =>
+        act(() => {
+          nativeHandler(reload(), "onPress")();
+        });
+      const sync = () => api.session((session) => session.sync(WS_ID));
+      try {
+        await api.store((store) => store.lookup({ kind: "templates", workspaceId: WS_ID }));
+        await sync();
+        await root.render(
+          within(
+            <ApiContext.Provider value={api}>
+              <TestProviders overlay={overlay}>
+                <TemplateDetailScreen id={TPL_2} initialTab={tab} />
+              </TestProviders>
+            </ApiContext.Provider>,
+          ),
+        );
+        await waitForRender({
+          check: () => value() === original,
+          attempts: 150,
+          label: "initial draft",
+        });
+        await act(() => {
+          nativeHandler(field(), "onChangeText")(edit);
+        });
+        current = {
+          ...pausedTemplateWire,
+          revision: 3,
+          name: "Remote change",
+          input: { ...pausedTemplateWire.input, name: "Remote change", note: "Remote note" },
+          schedule: { ...pausedTemplateWire.schedule, every: { months: 6 } },
+        };
+        await act(async () => {
+          await sync();
+        });
+        await waitForRender({
+          check: () => Str.includes("Someone else changed")(root.container().textContent ?? ""),
+          attempts: 150,
+          label: "concurrent update",
+        });
+        expect(value()).toBe(edit);
+        await act(() => {
+          nativeHandler(field(), "onBlur")();
+        });
+        await waitForRender({ check: () => reload() !== null, attempts: 150, label: "conflict" });
+        expect(writes).toEqual(['"2"']);
+
+        offline = true;
+        await pressReload();
+        await waitForRender({
+          check: () => overlay.toasts.length > 0,
+          attempts: 150,
+          label: "failed reload",
+        });
+        expect(value()).toBe(edit);
+        expect(reload()).not.toBeNull();
+
+        offline = false;
+        await pressReload();
+        await waitForRender({
+          check: () => value() === latest && reload() === null,
+          attempts: 150,
+          label: "validated reload",
+        });
+        await act(() => {
+          nativeHandler(field(), "onChangeText")(edit);
+        });
+        await act(() => {
+          nativeHandler(field(), "onBlur")();
+        });
+        await waitForRender({ check: () => writes.length === 2, attempts: 150 });
+        expect(writes).toEqual(['"2"', '"3"']);
+      } finally {
+        await root.render(null);
+        await api.dispose();
+        conflictServer.stop(true);
+      }
+    });
+  }
 
   test("loads a saved template into the editor", async () => {
     await root.render(within(<TemplateDetailScreen id={TPL_2} />));

@@ -160,7 +160,7 @@ There is no phone line, chat, or office to visit. Kvitbit does not give tax or a
       origin,
     ) => `Kvitbit processes account details, workspace business records, and the documents, expenses, and contacts you store to operate the service. It uses essential session cookies and stores interface preferences. It does not use advertising or tracking cookies.
 
-The website and mobile web app measure page visits, time on page and page performance with PostHog EU. Analytics receive generalized page addresses without parameters or access tokens. Invoice contents and customer personal data stay out of analytics.
+The website and mobile web app measure page visits, time on page and page performance with PostHog EU. Analytics receive generalized page addresses without parameters or access tokens. Signed-in feature usage includes internal user and, where applicable, workspace IDs. Invoice contents and customer personal data stay out of analytics.
 
 Public document share links are excluded from search engines and can be revoked at any time.
 

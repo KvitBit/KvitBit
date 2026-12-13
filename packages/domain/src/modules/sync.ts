@@ -14,6 +14,19 @@ export const SYNC_COLLECTIONS = ["contacts", "priceListItems", "expenses", "docu
 export const SyncCollection = Schema.Literals(SYNC_COLLECTIONS);
 export type SyncCollection = typeof SyncCollection.Type;
 
+/** Workspace editor and settings data synchronized through LocalStore. Append-only wire names. */
+export const WORKSPACE_LOOKUPS = [
+  "workspace",
+  "series",
+  "bankAccounts",
+  "templates",
+  "branding",
+  "taxDefaults",
+  "taxProfile",
+] as const;
+export const WorkspaceLookup = Schema.Literals(WORKSPACE_LOOKUPS);
+export type WorkspaceLookup = typeof WorkspaceLookup.Type;
+
 /** `delete` is a tombstone: the entity was removed (hard delete or soft delete). */
 export const ChangeOp = Schema.Literals(["upsert", "delete"]);
 export type ChangeOp = typeof ChangeOp.Type;

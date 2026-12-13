@@ -7,10 +7,10 @@ import {
   PaymentView,
   RecurringRunView,
   ReportView,
-  TemplateView,
 } from "@kvitbit/domain/contract";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import type { LookupKind } from "./lookups";
 import type { CachedCollection, IntentKind } from "./schema";
 import type { ContractClient, GettableCollection } from "./specs";
 
@@ -32,7 +32,8 @@ type Operation =
   | { readonly kind: "list"; readonly collection: CachedCollection }
   | { readonly kind: "get"; readonly collection: GettableCollection }
   | { readonly kind: "queue"; readonly intent: IntentKind }
-  | { readonly kind: "feed" | "stream" }
+  | { readonly kind: "lookup"; readonly lookup: LookupKind }
+  | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" }
   | ({ readonly kind: "read" | "write" | "download" | "upload" } & Exception)
   | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
 
@@ -77,10 +78,7 @@ export const LOCAL_POLICY = {
     whoami: { kind: "read", ...server("Device approval requires a live authorization session") },
   },
   me: {
-    getPreferences: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
+    getPreferences: { kind: "lookup", lookup: "preferences" },
     updatePreferences: { kind: "queue", intent: "account.updatePreferences" },
   },
   myWorkspaces: {
@@ -175,19 +173,13 @@ export const LOCAL_POLICY = {
     },
   },
   workspace: {
-    current: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
+    current: { kind: "lookup", lookup: "workspace" },
     updateIssuingEntity: {
       kind: "write",
       ...server("Issuing identity, numbering and banking affect financial output"),
     },
     updateSettings: { kind: "queue", intent: "workspace.updateSettings" },
-    listBankAccounts: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
+    listBankAccounts: { kind: "lookup", lookup: "bankAccounts" },
     createBankAccount: {
       kind: "write",
       ...server("Issuing identity, numbering and banking affect financial output"),
@@ -200,10 +192,7 @@ export const LOCAL_POLICY = {
       kind: "write",
       ...server("Issuing identity, numbering and banking affect financial output"),
     },
-    listSeries: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
+    listSeries: { kind: "lookup", lookup: "series" },
     createSeries: {
       kind: "write",
       ...server("Issuing identity, numbering and banking affect financial output"),
@@ -229,10 +218,7 @@ export const LOCAL_POLICY = {
     transferOwnership: { kind: "write", ...server("Membership and role policy must be current") },
   },
   branding: {
-    getBranding: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
+    getBranding: { kind: "lookup", lookup: "branding" },
     updateBranding: { kind: "queue", intent: "branding.updateBranding" },
     previewPdf: {
       kind: "download",
@@ -378,8 +364,8 @@ export const LOCAL_POLICY = {
     },
   },
   templates: {
-    list: TemplateView.pipe(Schema.Array, snapshot),
-    get: snapshot(TemplateView),
+    list: { kind: "lookup", lookup: "templates" },
+    get: { kind: "templateDetail" },
     create: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     update: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
     archive: { kind: "write", ...migration(714, "This edit has no replay and conflict handler") },
@@ -478,15 +464,13 @@ export const LOCAL_POLICY = {
     },
   },
   sync: {
+    lookups: { kind: "lookupSync" },
     changes: { kind: "feed" },
     subscribeChanges: { kind: "stream" },
   },
   taxProfile: {
-    defaults: {
-      kind: "read",
-      ...migration(711, "Editor configuration is absent from the change feed"),
-    },
-    get: { kind: "read", ...migration(711, "Editor configuration is absent from the change feed") },
+    defaults: { kind: "lookup", lookup: "taxDefaults" },
+    get: { kind: "lookup", lookup: "taxProfile" },
     save: { kind: "write", ...server("Tax rules affect statutory output") },
   },
 } as const satisfies LocalPolicy<ContractClient>;

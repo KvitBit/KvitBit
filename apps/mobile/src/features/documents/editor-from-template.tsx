@@ -1,7 +1,7 @@
-import type { TemplateId } from "@kvitbit/domain/contract";
+import type { TemplateId, TemplateInput } from "@kvitbit/domain/contract";
 import { UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useApi, useReloadSignal } from "../../runtime/api-runtime";
@@ -25,49 +25,20 @@ import { runFeatureEffect } from "../ui-effect";
 import { requestErrorText, useRequestOwner } from "./request-mutation";
 import { discardExpiredTemplateImport, importTemplate } from "./template-import";
 
-export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
+export function TemplateImportScreen({
+  templateId,
+  renderDraft,
+}: {
+  readonly templateId: TemplateId;
+  readonly renderDraft: (input: TemplateInput) => ReactNode;
+}) {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const { t, local, text } = i18n;
-  const api = useApi();
-  const overlay = useOverlay();
-  const requestOwner = useRequestOwner(workspace.id);
-  const writable = canWriteWorkspace(workspace);
-  const [failure, setFailure] = useState<UiError | null>(null);
-  const [importSignal, reloadImport] = useReloadSignal();
-  const retry = () => {
-    setFailure(null);
-    reloadImport();
-  };
-  const { restarting, startNewImport } = useTemplateImportRestart({
-    requestOwner,
-    templateId,
-    i18n,
-    overlay,
-    retry,
-    setFailure,
-  });
+  const { writable, prefill, failure, restarting, startNewImport, retry } =
+    useTemplateImport(templateId);
   const expired = failure !== null && isRequestIntentExpired(failure);
-
-  useEffect(() => {
-    if (!writable || requestOwner === null || importSignal.aborted) return;
-    let active = true;
-    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, api)).then((result) => {
-      if (!active || importSignal.aborted) return;
-      if (result._tag === "Err") {
-        setFailure(result.error);
-      } else {
-        navigate(
-          { _tag: "DocumentEdit", ws: workspace.slug, id: result.value.id },
-          { replace: true },
-        );
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [api, importSignal, requestOwner, templateId, workspace, writable]);
-
+  if (writable && prefill !== null) return renderDraft(prefill);
   return (
     <Screen
       title={t("documents.editor.titleDraft")}
@@ -124,6 +95,53 @@ export function DocumentFromTemplateScreen({ templateId }: { readonly templateId
       )}
     </Screen>
   );
+}
+
+function useTemplateImport(templateId: TemplateId) {
+  const { workspace } = useWorkspace();
+  const i18n = useI18n();
+  const api = useApi();
+  const overlay = useOverlay();
+  const requestOwner = useRequestOwner(workspace.id);
+  const writable = canWriteWorkspace(workspace);
+  const [prefill, setPrefill] = useState<TemplateInput | null>(null);
+  const [failure, setFailure] = useState<UiError | null>(null);
+  const [importSignal, reloadImport] = useReloadSignal();
+  const retry = () => {
+    setFailure(null);
+    reloadImport();
+  };
+  const { restarting, startNewImport } = useTemplateImportRestart({
+    requestOwner,
+    templateId,
+    i18n,
+    overlay,
+    retry,
+    setFailure,
+  });
+
+  useEffect(() => {
+    if (prefill !== null || !writable || requestOwner === null || importSignal.aborted) return;
+    let active = true;
+    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, api)).then((result) => {
+      if (!active || importSignal.aborted) return;
+      if (result._tag === "Err") {
+        setFailure(result.error);
+      } else if ("prefill" in result.value) {
+        setPrefill(result.value.prefill);
+      } else {
+        navigate(
+          { _tag: "DocumentEdit", ws: workspace.slug, id: result.value.id },
+          { replace: true },
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [api, importSignal, prefill, requestOwner, templateId, workspace, writable]);
+
+  return { writable, prefill, failure, restarting, startNewImport, retry };
 }
 
 function useTemplateImportRestart({

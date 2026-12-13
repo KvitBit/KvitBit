@@ -91,6 +91,7 @@ const fakePush = (permission: PushPermission, token: string): FakePush => {
 // boundary, so the rest of the test never handles raw JSON.
 interface Hit {
   readonly method: string;
+  readonly intent: string | null;
   readonly path: string;
   readonly body: unknown;
   readonly token: string | null;
@@ -130,7 +131,13 @@ describe("push enrollment against a stub API", () => {
           Option.map((decoded) => decoded.token),
           Option.getOrNull,
         );
-        hits.push({ method: req.method, path, body, token });
+        hits.push({
+          method: req.method,
+          path,
+          body,
+          token,
+          intent: req.headers.get("x-kvitbit-push-intent"),
+        });
         if (req.method === "GET" && path === VAPID_PATH) {
           return Response.json({
             enabled: true,
@@ -285,6 +292,8 @@ describe("push enrollment against a stub API", () => {
     });
     expect(current().registered[0]).toEqual(androidView(ROTATED_ID));
     expect([...deviceIds]).toEqual([ROTATED_ID]);
+    expect(Arr.map(registrations(), (hit) => hit.intent)).toEqual(["user", null]);
+    expect(Arr.some(hits, (hit) => hit.method === "DELETE" && hit.intent !== null)).toBe(false);
   });
 
   test("rotation removes the old device from an already loaded settings list", async () => {
@@ -307,6 +316,8 @@ describe("push enrollment against a stub API", () => {
       label: "rotated row after remount",
     });
     expect([...deviceIds]).toEqual([ROTATED_ID]);
+    expect(Arr.map(registrations(), (hit) => hit.intent)).toEqual(["user", null]);
+    expect(Arr.some(hits, (hit) => hit.method === "DELETE" && hit.intent !== null)).toBe(false);
     expect(Arr.map(current().devices, (device) => device.id)).toEqual([ROTATED_ID]);
   });
 
@@ -329,6 +340,8 @@ describe("push enrollment against a stub API", () => {
     expect(restarted.calls.token).toBe(1);
     expect(restarted.calls.prompted).toBe(0);
     expect([...deviceIds]).toEqual([ROTATED_ID]);
+    expect(Arr.map(registrations(), (hit) => hit.intent)).toEqual(["user", null]);
+    expect(Arr.some(hits, (hit) => hit.method === "DELETE" && hit.intent !== null)).toBe(false);
   });
 
   test("a remotely revoked enrollment cannot refresh its token", async () => {
@@ -346,6 +359,7 @@ describe("push enrollment against a stub API", () => {
       attempts: 50,
       label: "remove other device",
     });
+    expect(Arr.some(hits, (hit) => hit.method === "DELETE" && hit.intent === "user")).toBe(true);
     expect(current().devices).toEqual([]);
     fake.emit(TOKEN_2);
     await waitForRender({ check: () => !fake.watched(), attempts: 50 });

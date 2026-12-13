@@ -25,7 +25,7 @@ const decodeList = Schema.decodeUnknownOption(CachedList);
 const decodeCheckpoint = Schema.decodeUnknownOption(Checkpoint);
 
 interface Ref {
-  readonly collection: CachedCollection;
+  readonly collection: CachedRecord["collection"];
   readonly id: string;
 }
 

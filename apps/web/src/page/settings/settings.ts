@@ -41,6 +41,7 @@ import {
   type Client,
   type Failure,
   failureFromUnknown,
+  lookupStrict,
   type PageServices,
   queuedWrite,
   request,
@@ -283,13 +284,16 @@ const req = <A, E>(
 ): Effect.Effect<Message, never, PageServices> =>
   request<A, E, Message>(call, onSuccess, onFailure);
 
-const cmdLoadWorkspace = (workspaceId: WorkspaceId, seq: number) =>
+const cmdLoadWorkspace = (
+  workspaceId: WorkspaceId,
+  seq: number,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
+) =>
   cmd(
     Message,
     "Settings.LoadWorkspace",
-    req(
-      (c) => c.workspace.current({ params: { workspaceId } }),
-      (raw) =>
+    lookupStrict({ kind: "workspace", workspaceId, policy }).pipe(
+      Effect.map((raw) =>
         Option.match(parseWorkspaceDetail(raw), {
           onSome: (data) => Message.GotWorkspace({ seq, data }),
           onNone: () =>
@@ -298,40 +302,50 @@ const cmdLoadWorkspace = (workspaceId: WorkspaceId, seq: number) =>
               failure: failureFromUnknown(new Error("Invalid workspace payload")),
             }),
         }),
-      (failure) => Message.FailedWorkspace({ seq, failure }),
+      ),
+      Effect.catch((failure) => Effect.succeed(Message.FailedWorkspace({ seq, failure }))),
     ),
   );
 
-const cmdLoadBankAccounts = (workspaceId: WorkspaceId, seq: number) =>
+const cmdLoadBankAccounts = (
+  workspaceId: WorkspaceId,
+  seq: number,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
+) =>
   cmd(
     Message,
     "Settings.LoadBankAccounts",
-    req(
-      (c) => c.workspace.listBankAccounts({ params: { workspaceId } }),
-      (raw) => Message.GotBankAccounts({ seq, items: parseBankAccounts(raw) }),
-      (failure) => Message.FailedBankAccounts({ seq, failure }),
+    lookupStrict({ kind: "bankAccounts", workspaceId, policy }).pipe(
+      Effect.map((raw) => Message.GotBankAccounts({ seq, items: parseBankAccounts(raw) })),
+      Effect.catch((failure) => Effect.succeed(Message.FailedBankAccounts({ seq, failure }))),
     ),
   );
 
-const cmdLoadBranding = (workspaceId: WorkspaceId, seq: number) =>
+const cmdLoadBranding = (
+  workspaceId: WorkspaceId,
+  seq: number,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
+) =>
   cmd(
     Message,
     "Settings.LoadBranding",
-    req(
-      (c) => c.branding.getBranding({ params: { workspaceId } }),
-      (data) => Message.GotBranding({ seq, data }),
-      (failure) => Message.FailedBranding({ seq, failure }),
+    lookupStrict({ kind: "branding", workspaceId, policy }).pipe(
+      Effect.map((data) => Message.GotBranding({ seq, data })),
+      Effect.catch((failure) => Effect.succeed(Message.FailedBranding({ seq, failure }))),
     ),
   );
 
-const cmdLoadSeries = (workspaceId: WorkspaceId, seq: number) =>
+const cmdLoadSeries = (
+  workspaceId: WorkspaceId,
+  seq: number,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
+) =>
   cmd(
     Message,
     "Settings.LoadSeries",
-    req(
-      (c) => c.workspace.listSeries({ params: { workspaceId } }),
-      (items) => Message.GotSeries({ seq, items }),
-      (failure) => Message.FailedSeries({ seq, failure }),
+    lookupStrict({ kind: "series", workspaceId, policy }).pipe(
+      Effect.map((items) => Message.GotSeries({ seq, items })),
+      Effect.catch((failure) => Effect.succeed(Message.FailedSeries({ seq, failure }))),
     ),
   );
 
@@ -3329,27 +3343,27 @@ const reloadSettingsAutosave = (
     const branding = Remote.load(next.branding);
     return {
       model: { ...next, branding },
-      commands: [cmdLoadBranding(wsId, Remote.seqOf(branding))],
+      commands: [cmdLoadBranding(wsId, Remote.seqOf(branding), "serverOnly")],
     };
   }
   if (form === "bankForm") {
     const bankAccounts = Remote.load(next.bankAccounts);
     return {
       model: { ...next, bankAccounts },
-      commands: [cmdLoadBankAccounts(wsId, Remote.seqOf(bankAccounts))],
+      commands: [cmdLoadBankAccounts(wsId, Remote.seqOf(bankAccounts), "serverOnly")],
     };
   }
   if (form === "numberingForm") {
     const series = Remote.load(next.series);
     return {
       model: { ...next, series },
-      commands: [cmdLoadSeries(wsId, Remote.seqOf(series))],
+      commands: [cmdLoadSeries(wsId, Remote.seqOf(series), "serverOnly")],
     };
   }
   const workspace = Remote.load(next.workspace);
   return {
     model: { ...next, workspace },
-    commands: [cmdLoadWorkspace(wsId, Remote.seqOf(workspace))],
+    commands: [cmdLoadWorkspace(wsId, Remote.seqOf(workspace), "serverOnly")],
   };
 };
 

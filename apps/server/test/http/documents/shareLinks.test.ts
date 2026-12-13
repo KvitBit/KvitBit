@@ -208,6 +208,11 @@ describe("shareLinks and publicShare groups", () => {
     expect(desktopPdf.headers.get("cache-control")).toBe("private, no-store");
     expect((await desktopPdf.arrayBuffer()).byteLength).toBeGreaterThan(0);
 
+    expect(analytics.capture).toHaveBeenLastCalledWith({
+      event: "shared_pdf_requested",
+      distinctId: expect.stringMatching(distinctIdPattern),
+      options: { process_person_profile: false },
+    });
     const renders = await h.run(Effect.flatMap(DocumentFixtures, (f) => Ref.get(f.renders)));
     expect(renders.at(-1)?.options.language).toBe("en");
 
@@ -224,6 +229,8 @@ describe("shareLinks and publicShare groups", () => {
         await issuerOpen.json(),
       ).pipe(Effect.runSync).viewerIsIssuer,
     ).toBe(true);
+
+    expect(analytics.capture).toHaveBeenCalledTimes(4);
 
     // Member lists share views with paging
     const viewsRes = await h.fetch(`${docsBase}/${doc.id}/share-link/views?limit=10`, {

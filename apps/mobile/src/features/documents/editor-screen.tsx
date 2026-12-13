@@ -1,6 +1,9 @@
-import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import type { DocumentId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
+import { describeError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { router } from "expo-router";
 import { Save, Send } from "lucide-react-native";
 import { useEffect, useRef } from "react";
@@ -22,6 +25,7 @@ import { AutosaveStatus } from "../shared/autosave-status";
 import { useAutosave } from "../shared/use-autosave";
 import { useConflictReload } from "../shared/use-conflict-reload";
 import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
+import { TemplateImportScreen } from "./editor-from-template";
 import { EditorLinesSection } from "./editor-lines";
 import type { EditorDraft } from "./editor-model";
 import {
@@ -44,7 +48,21 @@ import { editorWrites } from "./editor-write";
 import { useRequestMutation, useRequestOwner } from "./request-mutation";
 
 export { CreditNoteCreatorScreen } from "./editor-credit-note";
-export { DocumentFromTemplateScreen } from "./editor-from-template";
+export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
+  return (
+    <TemplateImportScreen
+      templateId={templateId}
+      renderDraft={(input) => (
+        <DocumentEditorScreen
+          mode="new"
+          kind={input.kind}
+          contactId={input.contact}
+          prefill={input}
+        />
+      )}
+    />
+  );
+}
 export type { DocumentEditorProps } from "./editor-state";
 
 const validatedDocument = (workspaceId: WorkspaceId, id: DocumentId) => (store: LocalStoreShape) =>
@@ -95,6 +113,7 @@ function useDocumentEditor(props: DocumentEditorProps) {
   const writes = editorWrites({
     context: {
       mode: props.mode,
+      pendingDraftBaseline: form.pendingDraftBaseline,
       workspace,
       i18n,
       overlay,
@@ -265,6 +284,7 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const isLoading =
     editor.form.draft === null &&
     editor.form.templateLoadFailure === null &&
+    editor.form.pendingDraftMissing === false &&
     editor.controls.pendingCheckpoint === null &&
     editor.references.sourceDocRemote.state._tag !== "Failed" &&
     !(
@@ -357,9 +377,9 @@ interface EditorContentProps {
 }
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
-  const { t } = useI18n();
+  const { t, local, text } = useI18n();
   const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
-  const { draft, templateLoadFailure } = editor.form;
+  const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
       <RemoteView
@@ -382,23 +402,93 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       </RemoteView>
     );
   }
+  const lookupFailure = lookupFailureBanner(editor.references, { t, local, text });
+  if (draft === null && lookupFailure !== null) return lookupFailure;
+  if (draft === null && pendingDraftMissing) {
+    return (
+      <Banner
+        tone="warning"
+        text={local({
+          cs: "Tento návrh už nečeká v zařízení. Otevřete seznam dokladů a ověřte, zda se synchronizoval.",
+          en: "This draft is no longer waiting on this device. Open Documents to check whether it synced.",
+          pl: "Ten szkic nie czeka już na tym urządzeniu. Otwórz listę dokumentów i sprawdź, czy został zsynchronizowany.",
+          sk: "Tento návrh už nečaká v zariadení. Otvorte zoznam dokladov a overte, či sa synchronizoval.",
+          uk: "Ця чернетка більше не очікує на пристрої. Перевірте список документів, чи вона синхронізувалася.",
+          vi: "Bản nháp này không còn chờ trên thiết bị. Hãy mở Danh sách chứng từ để kiểm tra trạng thái đồng bộ.",
+        })}
+        action={{
+          label: local({
+            cs: "Doklady",
+            en: "Documents",
+            pl: "Dokumenty",
+            sk: "Doklady",
+            uk: "Документи",
+            vi: "Chứng từ",
+          }),
+          onPress: () =>
+            navigate(
+              { _tag: "Documents", ws: editor.workspace.slug, query: {} },
+              { replace: true },
+            ),
+        }}
+      />
+    );
+  }
   if (editor.controls.pendingCheckpoint !== null)
     return <CheckpointRecovery writes={editor.writes} />;
   if (draft !== null) {
     return (
-      <EditorForm
-        editor={editor}
-        draft={draft}
-        isLocked={isLocked}
-        isIssued={isIssued}
-        hasSavedTerms={hasSavedTerms}
-      />
+      <>
+        {lookupFailure}
+        <EditorForm
+          editor={editor}
+          draft={draft}
+          isLocked={isLocked}
+          isIssued={isIssued}
+          hasSavedTerms={hasSavedTerms}
+        />
+      </>
     );
   }
   if (templateLoadFailure !== null) {
     return <TemplateLoadError editor={editor} failure={templateLoadFailure} />;
   }
   return <DocumentEditorSkeleton label={t("common.state.loading")} />;
+}
+
+function lookupFailureBanner(
+  { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote }: DocumentEditor["references"],
+  { t, local, text }: Pick<ReturnType<typeof useI18n>, "t" | "local" | "text">,
+) {
+  const lookups = [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote];
+  const failedLookup = Arr.findFirst(lookups, (remote) => remote.state._tag === "Failed");
+  if (Option.isSome(failedLookup) && failedLookup.value.state._tag === "Failed") {
+    const error = describeError(failedLookup.value.state.error);
+    return (
+      <Banner
+        text={`${local({
+          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
+          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
+          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
+          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
+          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
+          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
+        })} ${text(error.text)}`}
+        tone="error"
+        {...(error.retryable
+          ? {
+              action: {
+                label: t("common.action.retry"),
+                onPress: () => {
+                  for (const remote of lookups) if (remote.state._tag === "Failed") remote.reload();
+                },
+              },
+            }
+          : {})}
+      />
+    );
+  }
+  return null;
 }
 
 function CheckpointRecovery({ writes }: { readonly writes: DocumentEditor["writes"] }) {

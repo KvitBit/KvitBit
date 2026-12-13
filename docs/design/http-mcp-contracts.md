@@ -490,7 +490,7 @@ Downloads:
 
 ### 3.5 Groups
 
-29 groups, 152 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+29 groups, 153 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -1243,10 +1243,13 @@ const ContactDefaults = Schema.Struct({
 
 | Group | Endpoint | Method and path | Core method | Headers | Success | Errors |
 |---|---|---|---|---|---|---|
+| `sync` | `lookups` | `GET {ws}/lookups` | Workspace, templates and tax profile reads | Per-field permission checks | `WorkspaceLookups` | `Unavailable` |
 | `sync` | `subscribeChanges` | `GET {ws}/changes/stream?cursor` | `Sync.changes` probe | authenticated SSE | Contentless wakeups, heartbeat and terminal events. Resume through the durable feed. | `Forbidden` |
 | `sync` | `changes` | `GET {ws}/changes?cursor&collection*&limit` | `Sync.changes` (core-ports 4.11) | If-None-Match | `ChangeFeedPage` (ETag = `"<tag>"`) or 304 | `Invalid{page.cursor_mismatch}`, `Forbidden` |
 
 `subscribeChanges` takes the last committed cursor in the query or `Last-Event-ID`. A lagging or unusable cursor triggers an immediate `change`. The client follows the regular feed to check permissions and recover invalid cursors. Each event carries `{}`. A `heartbeat` renews liveness, `reconnect` requests a new subscription, `unauthorized` ends the session and `access_lost` invalidates only this workspace.
+
+`sync.lookups` accepts an optional opaque tag for each requested value. The server checks access before comparing tags. A `Current` result retains the local copy. A `Fresh` result replaces the complete value, including any removed list items. A `Denied` result clears the local copy and its tag. Omitting `taxProfile` skips the full taxpayer profile entirely. Send an empty tag for its first explicit read. No lookup tag is a change-feed cursor or an edit precondition.
 
 `collection` repeats (`?collection=contacts&collection=documents`); absent means every collection the credential can read. `limit` is 0 to 100 (default 50); `limit=0` without a cursor returns only the head cursor, so a client bootstraps by reading it, fetching full lists, then following the feed from it (replaying a change it already has is harmless); with a cursor it sets `hasMore` when entries follow it or the workspace view version has advanced. A complete page includes an opaque `viewTag` for saved workspace responses. A change to that tag invalidates those responses even when `changes` is empty. A missing tag disables view persistence. Entries are references; clients fetch each upserted entity with the module's `get` (price list items have none: refetch `priceList.list` with its tag), and a 404 there means a later tombstone is coming. `nextCursor` is bound to the page's collection set: changing the set, or a cursor the log does not know (malformed, or ahead of the log), is `422 Invalid{page.cursor_mismatch}`, and the client rehydrates. A point-in-time restore moves the log back without such a signal once it regrows (core-ports S8): clients must resync after one. The cursor is validated before any 304. MCP has no tool for the feed (channel policy in `mcpDiscovery.ts`).
 

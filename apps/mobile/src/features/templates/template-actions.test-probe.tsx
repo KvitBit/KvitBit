@@ -37,7 +37,7 @@ export function TemplateActionsProbe({
           const decoded = decodeTemplate(next);
           if (decoded !== null) setCurrentLoaded(decoded);
         },
-        reload: () => undefined,
+        conflict: () => undefined,
       },
       form: formRef.current,
       formRef,
@@ -62,7 +62,7 @@ export function TemplateFormActionsProbe({
     loaded: forms.baseLoaded ?? loaded,
     loadedRef: forms.baseRef,
     settleTemplate: forms.settleTemplate,
-    remote: { set: () => undefined, reload: () => undefined },
+    remote: { set: () => undefined, conflict: () => undefined },
     form: forms.form,
     formRef: forms.formRef,
     scheduleFormRef: forms.scheduleFormRef,

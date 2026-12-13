@@ -8,7 +8,15 @@ import {
   TemplateInput,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { type ApiResult, err, idempotencyHeaders, ok, UiError, uuidV7 } from "@kvitbit/ui-port/api";
+import {
+  type ApiResult,
+  err,
+  idempotencyHeaders,
+  isRetryable,
+  ok,
+  UiError,
+  uuidV7,
+} from "@kvitbit/ui-port/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -110,48 +118,79 @@ const readPending = Effect.fn("TemplateImport.readPending")(function* (slot: str
   return text === null ? null : yield* decodePending(text);
 });
 
+const readTemplate = Effect.fn("TemplateImport.readTemplate")(function* (
+  api: ApiRunner,
+  workspace: WorkspaceSummary,
+  templateId: TemplateId,
+) {
+  const template = yield* fromMobilePromise(() =>
+    api.store((store) => store.lookup({ kind: "templates", workspaceId: workspace.id })),
+  );
+  if (template._tag === "Err") return template;
+  const savedTemplate = Option.getOrNull(
+    Arr.findFirst(template.value, (row) => row["id"] === templateId),
+  );
+  if (savedTemplate === null) return err(UiError.unexpected());
+  const input = savedTemplate["input"];
+  const decoded = Schema.decodeUnknownOption(Source)(input);
+  if (Option.isNone(decoded)) return err(UiError.unexpected());
+  const prefill = Schema.decodeUnknownOption(Schema.toCodecJson(TemplateInput))(input);
+  return ok({ value: { source: decoded.value, prefill } });
+});
+
+const offlinePrefill = (decoded: Option.Option<TemplateInput>) =>
+  Option.isSome(decoded) ? ok({ value: { prefill: decoded.value } }) : err(UiError.unexpected());
+
 const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
   api: ApiRunner,
   workspace: WorkspaceSummary,
   templateId: TemplateId,
-): Effect.fn.Return<ApiResult<TemplateSeed>, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
-  const scope = { workspaceId: workspace.id };
-  const template = yield* fromMobilePromise(() =>
-    api.run((client) => client.templates.get({ params: { ...scope, templateId } })),
-  );
+): Effect.fn.Return<
+  ApiResult<TemplateSeed | { readonly prefill: TemplateInput }>,
+  Effect.Error<ReturnType<typeof fromMobilePromise>>
+> {
+  const template = yield* readTemplate(api, workspace, templateId);
   if (template._tag === "Err") return template;
-  const decoded = Schema.decodeUnknownOption(Source)(template.value["input"]);
-  if (Option.isNone(decoded)) return err(UiError.unexpected());
-  const source = decoded.value;
+  const { source, prefill } = template.value;
   const [contact, workspaceView, series] = yield* Effect.all(
     [
       fromMobilePromise(() =>
         api.store((store) =>
-          store
-            .get({ collection: "contacts", workspaceId: workspace.id, id: source.contact })
-            .pipe(Effect.map((got) => got.value)),
+          store.get({
+            collection: "contacts",
+            workspaceId: workspace.id,
+            id: source.contact,
+            policy: "networkFirst",
+          }),
         ),
       ),
-      fromMobilePromise(() => api.run((client) => client.workspace.current({ params: scope }))),
-      fromMobilePromise(() => api.run((client) => client.workspace.listSeries({ params: scope }))),
+      fromMobilePromise(() =>
+        api.store((store) => store.lookup({ kind: "workspace", workspaceId: workspace.id })),
+      ),
+      fromMobilePromise(() =>
+        api.store((store) => store.lookup({ kind: "series", workspaceId: workspace.id })),
+      ),
     ],
     { concurrency: "unbounded" },
   );
-  if (contact._tag === "Err") return contact;
+  // Fall back only before a write starts. A failed templates.use may already have created a draft.
+  if (contact._tag === "Err") return isRetryable(contact.error) ? offlinePrefill(prefill) : contact;
+  if (contact.value.source === "cache") return offlinePrefill(prefill);
   if (workspaceView._tag === "Err") return workspaceView;
   if (series._tag === "Err") return series;
+  const contactDefaults = contact.value.value.defaults;
   const defaults = parseWorkspaceDefaults(workspaceView.value, workspace.taxRegime);
   const resolvedSeries =
     source.series ??
-    contact.value.defaults.preferredSeriesByKind?.[source.kind] ??
+    contactDefaults.preferredSeriesByKind?.[source.kind] ??
     Option.getOrUndefined(
       Arr.findFirst(series.value, (row) => row.kind === source.kind && row.isDefault),
     )?.id;
   const seed: Types.Mutable<TemplateSeed> = {
     contact: source.contact,
-    language: source.language ?? contact.value.defaults.language ?? defaults.language,
+    language: source.language ?? contactDefaults.language ?? defaults.language,
     pricesIncludeVat: source.pricesIncludeVat ?? false,
-    note: source.note ?? contact.value.defaults.defaultNote ?? defaults.note ?? "",
+    note: source.note ?? contactDefaults.defaultNote ?? defaults.note ?? "",
   };
   if (resolvedSeries !== undefined) seed.series = resolvedSeries;
   if (source.bankAccount !== undefined) seed.bankAccount = source.bankAccount;
@@ -179,12 +218,12 @@ const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
 
   const resolved = yield* resolveSeed(api, workspace, templateId);
   if (resolved._tag === "Err") return resolved;
+  if ("prefill" in resolved.value) return ok({ value: resolved.value });
+  const seed = resolved.value;
   const requestId = yield* uuidV7;
   const operation = `templates.use:${templateId}:${requestId}`;
-  const key = yield* fromMobilePromise(() =>
-    acquireRequestKey(owner, operation, payloadFor(resolved.value)),
-  );
-  const created = { seed: resolved.value, key, operation, document: null };
+  const key = yield* fromMobilePromise(() => acquireRequestKey(owner, operation, payloadFor(seed)));
+  const created = { seed, key, operation, document: null };
   const serialized = yield* encodePending(created);
   yield* fromMobilePromise(() => AsyncStorage.setItem(slot, serialized));
   return ok({ value: created });
@@ -208,6 +247,7 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
         );
         if (prepared._tag === "Err") return prepared;
 
+        if ("prefill" in prepared.value) return ok({ value: prepared.value });
         const { seed, key, operation } = prepared.value;
         const result = yield* fromMobilePromise(() =>
           api.run((client) =>

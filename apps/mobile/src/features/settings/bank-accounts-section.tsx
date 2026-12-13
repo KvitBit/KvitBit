@@ -1,7 +1,7 @@
 import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { formatBankAccount } from "@kvitbit/ui-port/format";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -11,7 +11,7 @@ import { Plus, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import { runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import {
@@ -71,15 +71,26 @@ export function BankAccountsSection() {
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) =>
-        client.workspace.listBankAccounts({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "bankAccounts", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
 
   const refreshList = useAutosaveRefresh(remote.reload);
+  const reloadAfterConflict = useAutosaveRefresh(
+    useCallback(
+      () =>
+        remote.reloadWith((store) =>
+          store.lookup({ kind: "bankAccounts", workspaceId: workspace.id, policy: "serverOnly" }),
+        ),
+      [remote.reloadWith, workspace.id],
+    ),
+  );
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
   const readyAccounts = remote.state._tag === "Ready" ? remote.state.value : null;
   const parsedAccounts = useMemo(
@@ -111,6 +122,7 @@ export function BankAccountsSection() {
           errorState={errorState}
           setErrorState={setErrorState}
           onReload={refreshList}
+          onConflictReload={reloadAfterConflict}
         />
       )}
     </RemoteView>
@@ -127,6 +139,7 @@ function BankAccountsBody({
   errorState,
   setErrorState,
   onReload,
+  onConflictReload,
 }: {
   api: ApiRunner;
   workspaceId: WorkspaceId;
@@ -137,6 +150,7 @@ function BankAccountsBody({
   errorState: FormErrorState;
   setErrorState: (error: FormErrorState) => void;
   onReload: () => void;
+  onConflictReload: () => void;
 }) {
   const { t } = useI18n();
   const { replacementTarget } = removal;
@@ -165,7 +179,7 @@ function BankAccountsBody({
           errorState={errorState}
           setErrorState={setErrorState}
           onSaved={onReload}
-          onReload={onReload}
+          onReload={onConflictReload}
         />
       )}
       {editable && draft !== null && editing === undefined && (

@@ -45,6 +45,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AuthServer } from "../../auth/AuthServer";
 import { bindAuthLogging } from "../../auth/logging";
 import { processWorkspaceConsent, verifyWorkspaceConsent } from "../../auth/oauthWorkspace";
+import { Analytics } from "../../runtime/analytics";
 import { HttpConfig, type HttpConfigShape } from "../config";
 
 const isOAuthScopeToken = Schema.is(OAuthScopeToken);
@@ -374,6 +375,7 @@ const replyToConsent = Effect.fnUntraced(function* (
 });
 
 const decideConsent = (
+  analytics: Analytics["Service"],
   sql: SqlClient.SqlClient,
   workspaces: Workspaces["Service"],
   auth: AuthServer["Service"],
@@ -389,7 +391,7 @@ const decideConsent = (
       const consent = yield* loadConsent(config.visitorSecret, params.consentId);
       yield* loadClient(sql, consent.parsed, params.consentId);
 
-      return yield* transactionWithRetry(
+      const result = yield* transactionWithRetry(
         Effect.gen(function* () {
           const { decision, notFound } = consent;
           const claimed = yield* sql`
@@ -408,6 +410,15 @@ const decideConsent = (
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.catchTag("SqlError", () => Unavailable.make({ dependency: "database" })),
       );
+      const principal = yield* CurrentPrincipal;
+      yield* analytics.capture({
+        event: "product_action",
+        action: payload._tag === "Approve" ? "oauth_consent_approved" : "oauth_consent_denied",
+        userId: principal.userId,
+        channel: principal.channel,
+        workspaceId: payload._tag === "Approve" ? payload.workspace : undefined,
+      });
+      return result;
     }),
   );
 
@@ -415,6 +426,7 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
   Api,
   "oauthConsent",
   Effect.fnUntraced(function* (handlers) {
+    const analytics = yield* Analytics;
     const auth = yield* AuthServer;
     const sql = yield* SqlClient.SqlClient;
     const workspaces = yield* Workspaces;
@@ -464,6 +476,6 @@ export const OauthConsentGroupLive = HttpApiBuilder.group(
           };
         }),
       )
-      .handle("decide", decideConsent(sql, workspaces, auth, config));
+      .handle("decide", decideConsent(analytics, sql, workspaces, auth, config));
   }),
 );

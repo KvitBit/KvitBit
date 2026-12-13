@@ -16,7 +16,6 @@ import {
   type TaxRegime,
   TemplateId,
   type TemplateInput,
-  type TemplateView,
   type VatTreatment,
   type WorkspaceId,
 } from "@kvitbit/domain";
@@ -32,7 +31,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { type Client, Failure } from "../../app/api";
+import { Failure, lookupStrict } from "../../app/api";
 import {
   AutosaveModel,
   AutosaveOutcome,
@@ -101,7 +100,6 @@ import {
   readLines,
   readTemplate,
   readTemplates,
-  requestStrict,
   type ScheduleViewData,
   sharedCopy,
   TemplateViewData,
@@ -641,10 +639,8 @@ type RunsPage = typeof RunsPage.Type;
 
 const TemplatesData = Schema.Struct({
   templates: Schema.Array(TemplateViewData),
-  templatesConfirmedAt: Schema.NullOr(Schema.Int),
   contacts: Schema.Array(ContactOptionData),
   activeTemplate: Schema.NullOr(TemplateViewData),
-  activeTemplateConfirmedAt: Schema.NullOr(Schema.Int),
   sourceDoc: Schema.NullOr(DocumentView),
 });
 
@@ -679,6 +675,7 @@ export const Model = Schema.Struct({
   cacheRefresh: Schema.Boolean,
   templateAutosave: AutosaveModel,
   scheduleAutosave: AutosaveModel,
+  pendingDestination: Schema.NullOr(Schema.String),
   pendingUse: Schema.NullOr(
     Schema.Struct({ templateId: TemplateId, key: Schema.NullOr(Schema.String) }),
   ),
@@ -772,56 +769,18 @@ const sourceDocumentId = (route: Route) =>
 const tabAfterCreate = (route: Route) =>
   route._tag === "Template" && route.tab === "schedule" ? "schedule" : "template";
 
-const templateIdOf = (route: Route): TemplateId | null =>
-  route._tag === "Template" && route.id !== "new" ? route.id : null;
-
-const loadActiveTemplate = (
-  client: Client,
-  workspaceId: WorkspaceId,
-  templateId: TemplateId | null,
-  templates: ReadonlyArray<TemplateView>,
-) => {
-  if (templateId === null) return Effect.succeed(null);
-  const cached = Arr.findFirst(templates, (template) => template["id"] === templateId);
-  if (Option.isSome(cached)) return Effect.succeed(cached.value);
-  return client.templates.get({ params: { workspaceId, templateId } });
-};
-
-const templatesDataFromReads = (reads: {
-  readonly online: {
-    readonly templates: ReadonlyArray<TemplateView>;
-    readonly activeTemplate: TemplateView | null;
-  };
-  readonly contacts: { readonly value: { readonly items: ReadonlyArray<unknown> } };
-  readonly sourceDoc: DocumentView | null;
-}): typeof TemplatesData.Type => ({
-  templates: readTemplates(reads.online.templates),
-  templatesConfirmedAt: snapshotTime(reads.online.templates) ?? null,
-  contacts: readContacts(reads.contacts.value.items),
-  activeTemplate:
-    reads.online.activeTemplate === null
-      ? null
-      : (readTemplate(reads.online.activeTemplate) ?? null),
-  activeTemplateConfirmedAt: snapshotTime(reads.online.activeTemplate) ?? null,
-  sourceDoc: reads.sourceDoc,
-});
-
 const loadCommand = (
   workspaceId: WorkspaceId,
   route: Route,
   seq: Remote.Seq,
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
     "LoadTemplates",
     Effect.all(
       {
-        online: requestStrict((c: Client) =>
-          Effect.flatMap(c.templates.list({ params: { workspaceId } }), (templates) => {
-            const active = loadActiveTemplate(c, workspaceId, templateIdOf(route), templates);
-            return Effect.map(active, (activeTemplate) => ({ templates, activeTemplate }));
-          }),
-        ),
+        templates: lookupStrict({ kind: "templates", workspaceId, policy }),
         contacts: listStrict({ collection: "contacts", workspaceId, query: { limit: 100 } }),
         sourceDoc: Fn.pipe(
           sourceDocumentId(route),
@@ -838,7 +797,23 @@ const loadCommand = (
       { concurrency: 1 },
     ).pipe(
       Effect.match({
-        onSuccess: (reads): Message => Message.Loaded({ seq, data: templatesDataFromReads(reads) }),
+        onSuccess: ({ templates: rawTemplates, contacts, sourceDoc }): Message => {
+          const templates = readTemplates(rawTemplates);
+          return Message.Loaded({
+            seq,
+            data: {
+              templates,
+              contacts: readContacts(contacts.value.items),
+              activeTemplate:
+                route._tag === "Template" && route.id !== "new"
+                  ? (Arr.findFirst(templates, (template) => template.id === route.id).pipe(
+                      Option.getOrNull,
+                    ) ?? null)
+                  : null,
+              sourceDoc,
+            },
+          });
+        },
         onFailure: (failure): Message => Message.Failed({ seq, failure }),
       }),
     ),
@@ -984,6 +959,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     cacheRefresh: false,
     templateAutosave: Autosave.init(),
     scheduleAutosave: Autosave.init(),
+    pendingDestination: null,
     pendingUse: null,
     formError: null,
   };
@@ -1081,7 +1057,6 @@ const replaceTemplateInData = (data: Model["data"], saved: TemplateViewData): Mo
       ...data.data,
       activeTemplate: saved,
       templates: Arr.map(data.data.templates, (tpl) => (tpl.id === saved.id ? saved : tpl)),
-      activeTemplateConfirmedAt: null,
     },
   };
 };
@@ -1477,6 +1452,9 @@ const scheduleFieldHandlers = (
       scheduleScheduleEdit({ ...model, autoSend: checked }, ws, loaded, "discrete"),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
+const formEdit =
+  /^(Changed|Toggled|Added|Updated|Removed|Submitted|Blurred|ClickedRemoveSchedule|ClickedResumeSchedule)/;
+
 const updateImpl = (
   model: Model,
   message: Message,
@@ -1485,6 +1463,7 @@ const updateImpl = (
   const ws = ctx.workspace;
   const route = model.route;
   const loaded = Remote.dataOf(model.data);
+  if (awaitingFormData(model) && formEdit.test(message._tag)) return { model };
 
   return Message.match(message, {
     Loaded: (reply) => onLoaded(model, ws, reply),
@@ -1544,9 +1523,9 @@ const hasPendingEdits = (model: Model) =>
 
 const refreshTemplate = (model: Model, ws: PageContext["workspace"]) => {
   const { route } = model;
-  if (ws === null || hasPendingEdits(model)) return { model };
+  if (ws === null || Remote.isPending(model.data) || hasPendingEdits(model)) return { model };
   if (route._tag === "Template" && route.id === "new") return { model };
-  return onClickedRetry(ws, model, route, true);
+  return onClickedRetry(ws, model, route, true, "networkFirst");
 };
 
 const onLoadFailed = (
@@ -1559,6 +1538,7 @@ const onLoadFailed = (
   if (
     data !== model.data &&
     model.data._tag === "Refreshing" &&
+    model.pendingDestination === null &&
     failure.retryable &&
     hasPendingEdits(model)
   ) {
@@ -1580,6 +1560,12 @@ const onLoaded = (
 ) => {
   const nextData = Remote.succeed(model.data, seq, data);
   if (nextData === model.data) return { model };
+  if (model.pendingDestination !== null) {
+    return {
+      model: { ...model, data: nextData, pendingDestination: null, busy: false },
+      outMessage: Intent_.navigate(model.pendingDestination),
+    };
+  }
   // An offline refresh may return the snapshot from before the last confirmed write.
   if (
     model.data._tag === "Refreshing" &&
@@ -1597,18 +1583,52 @@ const onLoaded = (
   return { model: next };
 };
 
+// A confirmed mutation must not send the destination to a pre-mutation offline snapshot.
+// A retry after disconnection repeats only the read, never the acknowledged write.
+const validateDestination = (
+  model: Model,
+  workspaceId: WorkspaceId,
+  pendingDestination: string,
+) => {
+  const data = Remote.load(model.data);
+  const seq = Remote.seqOf(data);
+  const command = storeCommand(
+    Message,
+    "ValidateTemplateDestination",
+    lookupStrict({ kind: "templates", workspaceId, policy: "serverOnly" }).pipe(
+      Effect.match({
+        onSuccess: (rows): Message =>
+          Message.Loaded({
+            seq,
+            data: {
+              templates: readTemplates(rows),
+              activeTemplate: null,
+              contacts: [],
+              sourceDoc: null,
+            },
+          }),
+        onFailure: (failure): Message => Message.Failed({ seq, failure }),
+      }),
+    ),
+  );
+  return { model: { ...model, busy: true, data, pendingDestination }, commands: [command] };
+};
+
 const onClickedRetry = (
   ws: PageContext["workspace"],
   model: Model,
   route: Route,
   cacheRefresh = false,
+  policy: "networkFirst" | "serverOnly" = "serverOnly",
 ) => {
   if (ws === null) return { model };
+  if (model.pendingDestination !== null)
+    return validateDestination(model, ws.id, model.pendingDestination);
   const data = Remote.load(model.data);
   const withRuns = reloadRuns({ ...model, data, cacheRefresh }, ws);
   return {
     model: withRuns.model,
-    commands: [loadCommand(ws.id, route, Remote.seqOf(data)), ...withRuns.commands],
+    commands: [loadCommand(ws.id, route, Remote.seqOf(data), policy), ...withRuns.commands],
   };
 };
 
@@ -1861,8 +1881,8 @@ const onMutationSucceeded = (
     manualTemplate: savedTemplate === model.manualTemplate ? 0 : model.manualTemplate,
     manualSchedule: savedSchedule === model.manualSchedule ? 0 : model.manualSchedule,
   };
-  if (navigateTo !== undefined) {
-    return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
+  if (navigateTo !== undefined && ws !== null) {
+    return validateDestination(nextBase, ws.id, navigateTo);
   }
   if (reload && ws !== null) {
     const pending = continueScheduleEdit(nextBase, ws, savedSchedule);
@@ -1871,7 +1891,7 @@ const onMutationSucceeded = (
     return {
       model: withRuns.model,
       commands: [
-        loadCommand(ws.id, route, Remote.seqOf(nextData)),
+        loadCommand(ws.id, route, Remote.seqOf(nextData), "serverOnly"),
         ...withRuns.commands,
         ...(pending.commands ?? []),
       ],
@@ -2052,12 +2072,11 @@ const renderTemplateDetailPage = (
           />,
         ]}
       />
-      {!isNew && existing !== null && (
-        <CachedReadNotice locale={locale} confirmedAt={loaded?.activeTemplateConfirmedAt ?? null} />
-      )}
       {model.formError !== null && <Banner text={model.formError} tone="error" />}
       {tabBar}
-      {activeTab}
+      <fieldset class="m-0 min-w-0 border-0 p-0" disabled={awaitingFormData(model)}>
+        {activeTab}
+      </fieldset>
       {renderArchiveDialog(model, send, locale)}
     </Page>
   );
@@ -2076,11 +2095,23 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     return renderTemplatesFailure(send, ctx.locale, model.data.failure);
   }
   const loaded = Remote.dataOf(model.data);
+  if (model.pendingDestination !== null) {
+    return (
+      <Page>
+        <SkeletonTemplateCards cards={3} />
+      </Page>
+    );
+  }
   if (model.route._tag === "Templates") {
     return renderTemplateList(send, ctx.locale, model, workspace, loaded);
   }
   return renderTemplateDetailPage(model, ctx, send, workspace, loaded);
 };
+const awaitingFormData = ({ data, route, cacheRefresh }: Model) =>
+  (data._tag === "Refreshing" && !cacheRefresh) ||
+  (data._tag === "Loading" &&
+    route._tag === "Template" &&
+    (route.id !== "new" || route.from !== undefined));
 
 export const view: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
@@ -2175,7 +2206,6 @@ const renderTemplateList = (
           tone="error"
         />
       )}
-      <CachedReadNotice locale={locale} confirmedAt={loaded?.templatesConfirmedAt ?? null} />
       {loaded === undefined ? (
         <SkeletonTemplateCards cards={3} />
       ) : templates.length === 0 ? (

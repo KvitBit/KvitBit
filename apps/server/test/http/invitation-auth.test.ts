@@ -267,6 +267,11 @@ test("ordinary signup still verifies by email and an existing user can sign in t
   const url = new URL(verificationLink ?? ORIGIN);
   expect((await app.fetch(`${url.pathname}${url.search}`)).status).toBe(302);
 
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "email_verified",
+    distinctId: signup.user.id,
+    properties: {},
+  });
   const { token } = await invite(email);
   const duplicate = await signUp(email, "invitation_accept:existing", {
     invitation: token,
@@ -281,9 +286,24 @@ test("ordinary signup still verifies by email and an existing user can sign in t
     headers: { "content-type": "application/json", origin: ORIGIN, "x-altcha": "sign_in:existing" },
   });
   expect(signedIn.status).toBe(200);
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "signed_in_with_password",
+    distinctId: signup.user.id,
+    properties: {},
+  });
   const cookie = sessionCookie(signedIn);
   expect(cookie).toBeDefined();
   expect((await accept(token, cookie)).status).toBe(200);
+  const signOut = await app.fetch("/api/auth/sign-out", {
+    method: "POST",
+    headers: { origin: ORIGIN, cookie: cookie ?? "" },
+  });
+  expect(signOut.status).toBe(200);
+  expect(analytics.capture).toHaveBeenLastCalledWith({
+    event: "signed_out",
+    distinctId: signup.user.id,
+    properties: {},
+  });
 });
 
 test("invited signup rolls back failed inserts without logging SQL and can retry", async () => {
@@ -353,3 +373,97 @@ test("Google sign-in accepts only the email on a pending invitation", async () =
   expect(await matches(token, "other@example.cz")).toBe(false);
   expect(await matches("invalid-token", "google-invite@example.cz")).toBe(false);
 });
+
+const authPost = (
+  app: Harness,
+  path: string,
+  body: Schema.Json,
+  headers: Record<string, string> = {},
+) =>
+  app.fetch(`/api/auth/${path}`, {
+    ...json(body),
+    method: "POST",
+    headers: { origin: ORIGIN, "content-type": "application/json", ...headers },
+  });
+
+const verifySignup = async ({ app, verificationEmails }: ReturnType<typeof setup>) => {
+  const [message] = await verificationEmails();
+  const url = new URL(emailLink.exec(message?.message.text ?? "")?.[0] ?? ORIGIN);
+  return (await app.fetch(url.pathname + url.search)).status;
+};
+
+test("account updates, explicit session revocation and passkey removal each count once", async () => {
+  const fixture = setup();
+  const { app, signUp, analytics } = fixture;
+  const email = "account@example.test";
+  expect((await signUp(email, "sign_up:account")).status).toBe(200);
+  expect(await verifySignup(fixture)).toBe(302);
+  const login = (proof: string) =>
+    authPost(app, "sign-in/email", { email, password }, { "x-altcha": proof });
+  const cookie = sessionCookie(await login("sign_in:current")) ?? "";
+  expect((await login("sign_in:second")).status).toBe(200);
+  expect((await login("sign_in:third")).status).toBe(200);
+  analytics.capture.mockClear();
+  expect((await authPost(app, "update-user", { name: "Private Name" }, { cookie })).status).toBe(
+    200,
+  );
+  expect((await authPost(app, "revoke-other-sessions", {}, { cookie })).status).toBe(200);
+  await app.run(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`insert into auth.passkey (id, public_key, user_id, credential_id, counter, device_type, backed_up)
+      select 'test-passkey','key',id,'test-credential',0,'singleDevice',false from auth.user where email = ${email}`;
+    }),
+  );
+  expect(
+    (await authPost(app, "passkey/delete-passkey", { id: "test-passkey" }, { cookie })).status,
+  ).toBe(200);
+  expect(
+    (await authPost(app, "passkey/delete-passkey", { id: "test-passkey" }, { cookie })).ok,
+  ).toBe(false);
+  expect(EffectArray.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+    "account_updated",
+    "other_sessions_revoked",
+    "passkey_removed",
+  ]);
+});
+
+test.each([true, false])(
+  "a committed password reset counts once with verified=%p",
+  async (verified) => {
+    const fixture = setup();
+    const { app, signUp, analytics } = fixture;
+    const email = "reset@example.test";
+    expect((await signUp(email, "sign_up:reset")).status).toBe(200);
+    const verification = verified ? await verifySignup(fixture) : undefined;
+    expect(verification).toBe(verified ? 302 : undefined);
+    analytics.capture.mockClear();
+    const request = await authPost(
+      app,
+      "request-password-reset",
+      { email, redirectTo: `${ORIGIN}/reset-password` },
+      { "x-altcha": "password_reset:request" },
+    );
+    expect(request.status).toBe(200);
+    const sent = await app.run(
+      Effect.gen(function* () {
+        const capture = yield* CaptureEmailSender;
+        return yield* Ref.get(capture.sent);
+      }),
+    );
+    const reset = EffectArray.findFirst(
+      sent,
+      ({ message }) => message.tags?.["template"] === "E03",
+    ).pipe(Option.getOrThrow);
+    const url = new URL(emailLink.exec(reset.message.text)?.[0] ?? ORIGIN);
+    const token = EffectString.split(url.pathname, "/").at(-1) ?? "";
+    const result = await authPost(app, "reset-password", {
+      token,
+      newPassword: "A new test password for Better Auth",
+    });
+    expect(result.status).toBe(200);
+    expect(EffectArray.map(analytics.capture.mock.calls, ([message]) => message.event)).toEqual([
+      "password_reset",
+    ]);
+  },
+);

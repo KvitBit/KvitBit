@@ -206,6 +206,20 @@ describe("reports group", () => {
     expect(analytics.capture.mock.calls).toEqual([
       [
         {
+          event: "report_generated",
+          distinctId: owner.id,
+          properties: { workspaceId: member.workspaceId, channel: "mobile" },
+        },
+      ],
+      [
+        {
+          event: "report_generated",
+          distinctId: owner.id,
+          properties: { workspaceId: member.workspaceId, channel: "mobile" },
+        },
+      ],
+      [
+        {
           event: "report_exported",
           distinctId: owner.id,
           properties: { workspaceId: member.workspaceId, report: "revenue", format: "csv" },
@@ -428,6 +442,13 @@ describe("reports group", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(await res.text()).toStartWith("<?xml");
       expect(analytics.capture.mock.calls).toEqual([
+        [
+          {
+            event: "issuing_entity_updated",
+            distinctId: owner.id,
+            properties: { workspaceId: member.workspaceId, channel: "mobile" },
+          },
+        ],
         [
           {
             event: "tax_export_downloaded",

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { IsoDate, TemplateId } from "@kvitbit/domain";
+import { Forbidden, IsoDate, TemplateId, Unavailable } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import { Api } from "@kvitbit/ui-port";
+import type { LookupKind, LookupRequest, LookupValue } from "@kvitbit/ui-port/local";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -59,6 +61,15 @@ const sampleTemplate = Effect.runSync(
   }),
 );
 
+function offlineWithCachedTemplate<K extends LookupKind>(
+  request: LookupRequest<K>,
+): Effect.Effect<LookupValue<K>, Api.UiError>;
+function offlineWithCachedTemplate(request: LookupRequest): Effect.Effect<unknown, Api.UiError> {
+  if (request.kind !== "templates" || request.policy === "serverOnly")
+    return Effect.fail(Api.UiError.offline);
+  return Effect.succeed([sampleTemplate]);
+}
+
 const renderTemplates = (model: Templates.Model, ctx: ReturnType<typeof ctxFor>) => {
   const send = createSend<Templates.Message>(Symbol("TemplatesTest"));
   const component = Html.component({
@@ -77,6 +88,105 @@ describe("Templates & Recurring page (Screen 12)", () => {
   const listRoute: Templates.Route = { _tag: "Templates", ws: WS };
   const editRoute: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "schedule" };
 
+  test("template and schedule reloads require server validation, including a failed reload retry", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const { model } = Templates.init(editRoute, ctx);
+    for (const message of [
+      Templates.Message.ClickedReloadTemplateAutosave(),
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      Templates.Message.ClickedRetry(),
+      Templates.Message.MutationSucceeded({ toast: "Schedule removed", reload: true }),
+    ]) {
+      const reload = Templates.update(model, message, ctx);
+      const load = reload.commands?.[0];
+      if (load === undefined) throw new Error("Missing reload command");
+      const policies: string[] = [];
+      const reply = await runCommand({
+        commands: [load],
+        store: {
+          lookup: (request) => {
+            policies.push(request.policy ?? "cacheFirst");
+            return Effect.fail(Api.UiError.offline);
+          },
+        },
+      });
+      expect(policies).toEqual(["serverOnly"]);
+      expect(reply._tag).toBe("Failed");
+    }
+  });
+
+  test("create and archive destinations revalidate the template list before displaying it", async () => {
+    for (const route of [editRoute, listRoute]) {
+      const open = Templates.init(route, ctxFor({ route, locale: "en" }));
+      const load = open.commands?.[0];
+      if (load === undefined) throw new Error("Missing destination lookup");
+      const policies: string[] = [];
+      await runCommand({
+        commands: [load],
+        store: {
+          lookup: (request) => {
+            policies.push(request.policy ?? "cacheFirst");
+            return Effect.fail(Api.UiError.offline);
+          },
+        },
+      });
+      expect(policies).toEqual(["networkFirst"]);
+    }
+  });
+
+  test("a conflict reload locks both forms until the server response arrives", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const reply = (seq: number, activeTemplate: TemplateViewData) =>
+      Templates.Message.Loaded({
+        seq,
+        data: { activeTemplate, templates: [activeTemplate], contacts: [], sourceDoc: null },
+      });
+    const original = Templates.update(
+      Templates.init(editRoute, ctx).model,
+      reply(1, sampleTemplate),
+      ctx,
+    ).model;
+    const waiting = Templates.update(
+      original,
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      ctx,
+    ).model;
+    expect((await renderTemplates(waiting, ctx)).html).toContain("disabled");
+    for (const edit of [
+      Templates.Message.ChangedName({ value: "After reload" }),
+      Templates.Message.ChangedCadenceCount({ value: "12" }),
+    ]) {
+      expect(Templates.update(waiting, edit, ctx).model).toBe(waiting);
+    }
+    const failed = Templates.update(
+      waiting,
+      Templates.Message.Failed({
+        seq: 2,
+        failure: failureFromUnknown(new Error("Offline")),
+      }),
+      ctx,
+    ).model;
+    const retry = Templates.update(failed, Templates.Message.ClickedRetry(), ctx).model;
+    expect(retry.data._tag).toBe("Loading");
+    expect((await renderTemplates(retry, ctx)).html).toContain("disabled");
+    expect(
+      Templates.update(retry, Templates.Message.ChangedName({ value: "During retry" }), ctx).model,
+    ).toBe(retry);
+    const current = Templates.update(
+      retry,
+      reply(3, { ...sampleTemplate, name: "Remote", schedule: null, revision: 3 }),
+      ctx,
+    ).model;
+    expect(current.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { revision: 3, schedule: null } },
+    });
+    expect(
+      Templates.update(current, Templates.Message.ChangedName({ value: "Updated" }), ctx).model
+        .name,
+    ).toBe("Updated");
+  });
+
   test("init loads templates list and localizes titles", () => {
     const ctxCs = ctxFor({ route: listRoute, locale: "cs" });
     const ctxEn = ctxFor({ route: listRoute, locale: "en" });
@@ -87,25 +197,25 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(Templates.title(res.model, ctxEn)).toBe("Templates & Recurring");
   });
 
-  test("shows when a cached template list was last confirmed", async () => {
-    const ctx = ctxFor({ route: listRoute, locale: "en" });
-    const loaded = Templates.update(
-      Templates.init(listRoute, ctx).model,
-      Templates.Message.Loaded({
-        seq: 1,
-        data: {
-          templates: [],
-          templatesConfirmedAt: 1_800_000_000_000,
-          contacts: [],
-          activeTemplate: null,
-          activeTemplateConfirmedAt: null,
-          sourceDoc: null,
-        },
-      }),
-      ctx,
-    );
-
-    expect((await renderTemplates(loaded.model, ctx)).html).toContain("Last confirmed");
+  test("a warmed template lookup supplies the editor and its schedule without a detail request", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const open = Templates.init(editRoute, ctx);
+    const paths: string[] = [];
+    const reply = await runCommand({
+      commands: open.commands?.slice(0, 1),
+      store: { lookup: offlineWithCachedTemplate },
+      fetch: (req) => {
+        paths.push(new URL(req.url).pathname);
+        return Response.json({ items: [], nextCursor: null });
+      },
+    });
+    const loaded = Templates.update(open.model, reply, ctx);
+    expect(loaded.model.name).toBe(sampleTemplate.name);
+    expect(loaded.model.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { id: TPL_ID, schedule: sampleTemplate.schedule } },
+    });
+    expect(paths).toEqual([`/api/v1/workspaces/${DEMO_WORKSPACE.id}/contacts`]);
   });
 
   test("a new template from a document prefills the form and opens the chosen tab", () => {
@@ -124,10 +234,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: null,
-          activeTemplateConfirmedAt: null,
           sourceDoc: sampleProforma,
         },
       }),
@@ -150,10 +258,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 5,
         data: {
           templates: [sampleTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -168,10 +274,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -344,6 +448,10 @@ describe("Templates & Recurring page (Screen 12)", () => {
     };
     const ctx = ctxFor({ route, locale: "en" });
     const paths: Array<string> = [];
+    const templateWire = Effect.runSync(
+      Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(sampleTemplate),
+    );
+    let created = false;
     const fetch = (request: Request) => {
       const path = new URL(request.url).pathname;
       paths.push(`${request.method} ${path}`);
@@ -351,15 +459,11 @@ describe("Templates & Recurring page (Screen 12)", () => {
         return jsonDocument(sampleProforma);
       }
       if (request.method === "POST") {
-        return Response.json(
-          Effect.runSync(Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(sampleTemplate)),
-          {
-            status: 201,
-          },
-        );
+        created = true;
+        return Response.json(templateWire, { status: 201 });
       }
       return Fn.pipe(path, Str.endsWith("/templates"))
-        ? Response.json([])
+        ? Response.json(created ? [templateWire] : [])
         : Response.json({ items: [], nextCursor: null });
     };
     const open = Templates.init(route, ctx);
@@ -387,10 +491,92 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(paths).toContain(
       `GET /api/v1/workspaces/${DEMO_WORKSPACE.id}/documents/${sampleProforma.id}`,
     );
-    expect(saved.outMessage).toMatchObject({ _tag: "Navigate" });
-    expect(saved.outMessage).toMatchObject({
+    expect(saved.outMessage).toBeUndefined();
+    const validated = Templates.update(
+      saved.model,
+      await runCommand({ commands: saved.commands, fetch }),
+      ctx,
+    );
+    expect(validated.outMessage).toMatchObject({
+      _tag: "Navigate",
       path: expect.stringContaining(`/templates/${TPL_ID}?tab=schedule`),
     });
+    const destination = ctxFor({ route: editRoute, locale: "en" });
+    const editor = Templates.init(editRoute, destination);
+    const opened = Templates.update(
+      editor.model,
+      await runCommand({ commands: editor.commands?.slice(0, 1), fetch }),
+      destination,
+    );
+    expect(opened.model.name).toBe(sampleTemplate.name);
+    expect((await renderTemplates(opened.model, destination)).html).toContain("Remove schedule");
+  });
+
+  test("an acknowledged archive cannot navigate to stale cached data when validation goes offline", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const open = Templates.init(editRoute, ctx);
+    const loaded = Templates.update(
+      open.model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [sampleTemplate],
+          contacts: [],
+          activeTemplate: sampleTemplate,
+          sourceDoc: null,
+        },
+      }),
+      ctx,
+    );
+    const archive = Templates.update(loaded.model, Templates.Message.ConfirmedArchive(), ctx);
+    const writes: string[] = [];
+    const fetch = (request: Request) => {
+      if (request.method === "POST") {
+        writes.push(request.method);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(
+        Str.endsWith("/templates")(new URL(request.url).pathname)
+          ? []
+          : { items: [], nextCursor: null },
+      );
+    };
+    const accepted = Templates.update(
+      archive.model,
+      await runCommand({ commands: archive.commands, fetch }),
+      ctx,
+    );
+    expect(accepted.outMessage).toBeUndefined();
+    const offline = Templates.update(
+      accepted.model,
+      await runCommand({
+        commands: accepted.commands,
+        store: { lookup: offlineWithCachedTemplate },
+        fetch,
+      }),
+      ctx,
+    );
+    expect(offline.outMessage).toBeUndefined();
+    expect(offline.model.data._tag).toBe("Failed");
+    const html = (await renderTemplates(offline.model, ctx)).html;
+    expect(html).toContain("Retry");
+    expect(html).not.toContain(sampleTemplate.name);
+    const retry = Templates.update(offline.model, Templates.Message.ClickedRetry(), ctx);
+    const validated = Templates.update(
+      retry.model,
+      await runCommand({ commands: retry.commands, fetch }),
+      ctx,
+    );
+    const listCtx = ctxFor({ route: listRoute, locale: "en" });
+    expect(validated.outMessage).toMatchObject({ _tag: "Navigate", path: listCtx.path });
+    const list = Templates.init(listRoute, listCtx);
+    const current = Templates.update(
+      list.model,
+      await runCommand({ commands: list.commands, fetch }),
+      listCtx,
+    );
+    expect((await renderTemplates(current.model, listCtx)).html).not.toContain(sampleTemplate.name);
+    expect(writes).toEqual(["POST"]);
   });
 
   test("renders cs and en via SSR", async () => {
@@ -419,10 +605,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [pausedTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: pausedTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -508,10 +692,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [activeTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -554,10 +736,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -703,10 +883,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq: 1,
         data: {
           templates: [sampleTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate: sampleTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       }),
@@ -767,10 +945,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
     const ctx = ctxFor({ route, locale: "en" });
     const data = (template: TemplateViewData) => ({
       templates: [template],
-      templatesConfirmedAt: null,
       contacts: [],
       activeTemplate: template,
-      activeTemplateConfirmedAt: null,
       sourceDoc: null,
     });
     const opened = Templates.update(
@@ -809,7 +985,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
       clean,
       Templates.Message.Loaded({
         seq: clean.data.seq,
-        data: { ...data(active), activeTemplateConfirmedAt: 1800000000000 },
+        data: data(active),
       }),
       ctx,
     ).model;
@@ -854,10 +1030,8 @@ describe("Templates & Recurring page (Screen 12)", () => {
         seq,
         data: {
           templates: [activeTemplate],
-          templatesConfirmedAt: null,
           contacts: [],
           activeTemplate,
-          activeTemplateConfirmedAt: null,
           sourceDoc: null,
         },
       });
@@ -883,24 +1057,20 @@ describe("Templates & Recurring page (Screen 12)", () => {
     const final = update(refresh.model, reply(refresh.model.data.seq, saved));
     expect(final.model.cadenceCount).toBe("3");
     expect(final.model.scheduleAutosave.status._tag).toBe("Dirty");
-    const load = (
-      status: 403 | 503,
-      error: { _tag: "Forbidden"; action: string } | { _tag: "Unavailable"; dependency: string },
-    ) =>
+    const load = (error: Api.UiError) =>
       runCommand({
         commands: refresh.commands?.slice(0, 1),
-        fetch: () => Response.json(error, { status }),
+        store: {
+          lookup: () => Effect.fail(error),
+        },
       });
-    const denied = update(
-      refresh.model,
-      await load(403, { _tag: "Forbidden", action: "document.read" }),
-    );
+    const denied = update(refresh.model, await load(Forbidden.make({ action: "document.read" })));
     expect(denied.model.data).toMatchObject({ _tag: "Failed", failure: { tag: "Forbidden" } });
     expect(
       update(denied.model, Templates.Message.BlurredScheduleForm()).commands ?? [],
     ).toHaveLength(0);
 
-    const unavailable = await load(503, { _tag: "Unavailable", dependency: "database" });
+    const unavailable = await load(Unavailable.make({ dependency: "database" }));
     expect(unavailable).toMatchObject({ _tag: "Failed", failure: { tag: "Unavailable" } });
     const interrupted = update(refresh.model, unavailable);
     const due = await runCommand({ commands: refresh.commands?.slice(2, 3) });

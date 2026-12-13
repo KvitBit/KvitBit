@@ -42,16 +42,15 @@ export interface TemplateFormSession {
   ) => void;
   readonly markBodyDirty: () => void;
   readonly markScheduleDirty: () => void;
-  readonly requestSync: () => void;
+  readonly conflict: boolean;
+  readonly setConflict: (value: boolean) => void;
+  readonly hydrate: (template: TemplateViewData) => void;
 }
 
 const isDirty = (dirty: TemplateFormDirty) => dirty.body || dirty.schedule;
 
 const olderRevision = (base: TemplateViewData | null, incoming: TemplateViewData) =>
   base?.id === incoming.id && base.revision > incoming.revision;
-
-const shouldSync = (initialized: boolean, forceSync: boolean, dirty: TemplateFormDirty) =>
-  !initialized || forceSync || !isDirty(dirty);
 
 const updateFromRemote = (
   template: TemplateViewData,
@@ -100,29 +99,34 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
   const scheduleFormRef = useRef(scheduleForm);
   scheduleFormRef.current = scheduleForm;
   const baseRef = useRef<TemplateViewData | null>(null);
-  const initializedRef = useRef(false);
-  const forceSyncRef = useRef(false);
+  const [conflict, setConflict] = useState(false);
   const dirtyRef = useRef<TemplateFormDirty>({ body: false, schedule: false });
   const setBase = useCallback((next: TemplateViewData) => {
     baseRef.current = next;
     setBaseLoaded(next);
   }, []);
 
+  const hydrate = useCallback(
+    (template: TemplateViewData) => {
+      updateFromRemote(
+        template,
+        { form: formRef, schedule: scheduleFormRef, dirty: dirtyRef },
+        { setForm, setSchedule: setScheduleForm, setBase },
+      );
+      setConflict(false);
+    },
+    [setBase],
+  );
+
   useEffect(() => {
-    if (
-      loaded === null ||
-      olderRevision(baseRef.current, loaded) ||
-      !shouldSync(initializedRef.current, forceSyncRef.current, dirtyRef.current)
-    )
+    const base = baseRef.current;
+    if (loaded === null || olderRevision(base, loaded)) return;
+    if (base !== null && isDirty(dirtyRef.current)) {
+      if (loaded.revision > base.revision) setConflict(true);
       return;
-    updateFromRemote(
-      loaded,
-      { form: formRef, schedule: scheduleFormRef, dirty: dirtyRef },
-      { setForm, setSchedule: setScheduleForm, setBase },
-    );
-    initializedRef.current = true;
-    forceSyncRef.current = false;
-  }, [loaded, setBase]);
+    }
+    hydrate(loaded);
+  }, [loaded, hydrate]);
 
   const settleTemplate = useCallback(
     (template: TemplateViewData, settled: { readonly body: boolean; readonly schedule: boolean }) =>
@@ -140,10 +144,6 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
   const markScheduleDirty = useCallback(() => {
     dirtyRef.current.schedule = true;
   }, []);
-  const requestSync = useCallback(() => {
-    forceSyncRef.current = true;
-  }, []);
-
   return {
     form,
     formRef,
@@ -156,6 +156,8 @@ export function useTemplateFormSession(loaded: TemplateViewData | null): Templat
     settleTemplate,
     markBodyDirty,
     markScheduleDirty,
-    requestSync,
+    conflict,
+    setConflict,
+    hydrate,
   };
 }
