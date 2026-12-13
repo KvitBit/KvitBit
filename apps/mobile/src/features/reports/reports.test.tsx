@@ -31,7 +31,6 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
-import { loadOverdueDocuments } from "../dashboard/data";
 import { uiShim } from "../documents/test-ui-shim";
 import { DataExportCard } from "./data-export";
 import {
@@ -75,6 +74,8 @@ const WORKSPACE: WorkspaceSummary = {
   taxRegime: "vat_payer",
   closed: false,
 };
+
+const withinReports = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
 describe("reports model", () => {
   test("keeps four-digit years and stops between the first and last supported periods", () => {
@@ -189,7 +190,47 @@ describe("reports model", () => {
     );
     if (vat.report !== "vat_summary") throw new Error("Expected a VAT summary");
     expect(vat.totals.payable.amount).toBe("1600.00");
+    expect(vat.incomplete).toBeNull();
     expect(vat.output).toHaveLength(1);
+  });
+
+  test("labels known and legacy unknown incomplete inputs on profit and VAT summaries", async () => {
+    const { ReportBody } = await import("./report-body");
+    const period = { from: "2026-11-01", to: "2026-11-30" };
+    const money = { amount: "100.00", currency: "CZK" };
+    const profit = decodeReportView(
+      ReportView.make({
+        report: "profit",
+        period,
+        rows: [],
+        totals: { revenue: money, expenses: money, profit: money },
+        incomplete: 3,
+      }),
+      "profit",
+    );
+    const profitText = allText(
+      hostTree(<ReportBody data={profit} workspaceSlug={WORKSPACE.slug} />, withinReports),
+    );
+    expect(profitText).toContain("3 incomplete expenses");
+    expect(profitText).toContain("excluded from this report");
+
+    const legacyVat = decodeReportView(
+      ReportView.make({
+        report: "vat_summary",
+        period,
+        output: [],
+        input: [],
+        totals: { output: money, input: money, payable: money },
+      }),
+      "vat_summary",
+    );
+    if (legacyVat.report !== "vat_summary") throw new Error("Expected a VAT summary");
+    const legacyVatText = allText(
+      hostTree(<ReportBody data={legacyVat} workspaceSlug={WORKSPACE.slug} />, withinReports),
+    );
+    expect(legacyVat.incomplete).toBeNull();
+    expect(legacyVatText).toContain("no incomplete expense count");
+    expect(legacyVatText).toContain("Totals may exclude incomplete expenses");
   });
 });
 
@@ -222,6 +263,9 @@ describe("ReportsScreen back navigation", () => {
 describe("reports screen and API/export integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
+  let profitOfflineFrom: string | null = null;
+  let profitAmount = "38000.00";
+  let profitCalls = 0;
   const exportCalls = { starts: Arr.empty<string | null>(), polls: 0, readyAfter: 2 };
   const exportJob = (status: "running" | "ready") => ({
     id: EXPORT_ID,
@@ -271,21 +315,26 @@ describe("reports screen and API/export integration", () => {
           });
         }
         if (Str.endsWith("/reports/profit")(url.pathname)) {
+          profitCalls += 1;
+          if (url.searchParams.get("from") === profitOfflineFrom) {
+            return new Response(null, { status: 503 });
+          }
+          const profit = { amount: profitAmount, currency: "CZK" };
           return Response.json({
             report: "profit",
             period: { from: "2026-11-01", to: "2026-11-30" },
             rows: [
               {
                 month: "2026-11",
-                revenue: { amount: "50000.00", currency: "CZK" },
+                revenue: profit,
                 expenses: { amount: "12000.00", currency: "CZK" },
-                profit: { amount: "38000.00", currency: "CZK" },
+                profit,
               },
             ],
             totals: {
-              revenue: { amount: "50000.00", currency: "CZK" },
+              revenue: profit,
               expenses: { amount: "12000.00", currency: "CZK" },
-              profit: { amount: "38000.00", currency: "CZK" },
+              profit,
             },
           });
         }
@@ -346,13 +395,13 @@ describe("reports screen and API/export integration", () => {
     clear: () => Promise.resolve(),
   });
 
-  const within = (node: ReactElement) => (
+  const within = (node: ReactElement, workspace = WORKSPACE) => (
     <TestProviders overlay={recordedOverlay()}>
       <SessionContext.Provider value={session(server.url.origin)}>
         <ApiProvider token="tok" origin={server.url.origin}>
           <WorkspaceProvider
-            workspace={WORKSPACE}
-            workspaces={[WORKSPACE]}
+            workspace={workspace}
+            workspaces={[workspace]}
             reload={() => undefined}
           >
             {node}
@@ -474,21 +523,6 @@ describe("reports screen and API/export integration", () => {
     expect(receivables.buckets[0]?.documents[0]?.number).toBe("2026-0077");
     expect(receivables.buckets[0]?.documents[0]?.outstanding.amount).toBe("9500.00");
 
-    const overdue = await api.run((c) =>
-      loadOverdueDocuments({
-        api: c,
-        workspaceId: WS_ID,
-        query: {
-          from: IsoDate.make("2026-11-30"),
-          to: IsoDate.make("2026-11-30"),
-        },
-      }),
-    );
-    if (overdue._tag !== "Ok") throw new Error("Expected overdue documents");
-    expect(Arr.map(overdue.value, ({ id, outstanding }) => [id, outstanding.amount])).toEqual([
-      [DOC_1, "9500.00"],
-    ]);
-
     // Export CSV & PDF via Transfer
     const csvReq = buildReportExportRequest({
       workspaceId: WS_ID,
@@ -529,6 +563,59 @@ describe("reports screen and API/export integration", () => {
     expect(text()).toContain("Export report");
     expect(text()).toContain("Export CSV");
     expect(text()).toContain("Export PDF");
+  });
+
+  test("drops previous report totals when a new period fails offline", async () => {
+    profitAmount = "777.00";
+    profitOfflineFrom = "2026-12-01";
+    profitCalls = 0;
+    const text = () => root.container().textContent ?? "";
+
+    try {
+      await root.render(
+        within(<ReportsScreen report="profit" initialPeriod={Period.make("2026-11")} />),
+      );
+      await waitForRender({
+        check: () => profitCalls === 1 && Str.includes("777")(text()),
+        attempts: 100,
+        label: "November profit report",
+      });
+
+      const next = root.container().querySelector<HTMLButtonElement>('button[aria-label="Next"]');
+      expect(next).not.toBeNull();
+      await act(() => next?.click());
+      await waitForRender({
+        check: () => profitCalls === 2 && Str.includes("2026-12")(text()),
+        attempts: 100,
+        label: "offline December profit report",
+      });
+
+      expect(Str.includes("777")(text())).toBe(false);
+    } finally {
+      profitOfflineFrom = null;
+      profitAmount = "38000.00";
+      await root.render(null);
+    }
+  });
+
+  test("switching workspaces clears the previous profit on an offline miss", async () => {
+    const other = { ...WORKSPACE, id: WorkspaceId.make("0193a0b0-0000-7000-8000-0000000000d3") };
+    const screen = <ReportsScreen report="profit" initialPeriod={Period.make("2026-11")} />;
+    const text = () => root.container().textContent ?? "";
+    profitCalls = 0;
+    profitAmount = "777.00";
+    try {
+      await root.render(within(screen));
+      await waitForRender({ check: () => Str.includes("777")(text()), attempts: 100 });
+      profitOfflineFrom = "2026-11-01";
+      await root.render(within(screen, other));
+      await waitForRender({ check: () => profitCalls === 2, attempts: 100 });
+      expect(Str.includes("777")(text())).toBe(false);
+    } finally {
+      profitOfflineFrom = null;
+      profitAmount = "38000.00";
+      await root.render(null);
+    }
   });
 
   test("starts a workspace export, polls it until ready and shares the ZIP", async () => {

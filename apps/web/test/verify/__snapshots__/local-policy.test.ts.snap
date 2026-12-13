@@ -21,11 +21,11 @@ oauthConsent.getConsent | GET | read | server — Consent applies to a pending a
 oauthConsent.decide | POST | write | server — Consent applies to a pending authorization
 registry.lookupCompany | GET | read | server — Company data comes from the live registry
 themes.resolve | POST | read | server — Theme resolution uses the server’s current theme catalog
-notifications.list | GET | read | migration #712 — This view has no synchronized projection
-notifications.unreadCount | GET | read | migration #712 — This view has no synchronized projection
+notifications.list | GET | read | server — Account notification state spans workspaces and has no account change feed
+notifications.unreadCount | GET | read | server — Account notification state spans workspaces and has no account change feed
 notifications.markRead | POST | write | migration #714 — This edit has no replay and conflict handler
 notifications.markAllRead | POST | write | migration #714 — This edit has no replay and conflict handler
-notifications.getPreferences | GET | read | migration #712 — This view has no synchronized projection
+notifications.getPreferences | GET | read | server — Account notification state spans workspaces and has no account change feed
 notifications.updatePreferences | PATCH | write | server — Delivery and device subscriptions belong to the notification service
 notifications.systemNotices | GET | read | server — Delivery and device subscriptions belong to the notification service
 notifications.listPushDevices | GET | read | server — Delivery and device subscriptions belong to the notification service
@@ -33,7 +33,7 @@ notifications.registerPushDevice | POST | write | server — Delivery and device
 notifications.revokePushDevice | DELETE | write | server — Delivery and device subscriptions belong to the notification service
 notifications.testPushDevice | POST | write | server — Delivery and device subscriptions belong to the notification service
 notifications.vapidPublicKey | GET | read | server — Delivery and device subscriptions belong to the notification service
-workspaceNotifications.getPreferences | GET | read | migration #712 — This view has no synchronized projection
+workspaceNotifications.getPreferences | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 workspaceNotifications.updatePreferences | PATCH | write | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.listWebhooks | GET | read | server — Webhook delivery and notification routing run on the server
 workspaceNotifications.createWebhook | POST | write | server — Webhook delivery and notification routing run on the server
@@ -51,7 +51,7 @@ workspace.listSeries | GET | lookup series | store
 workspace.createSeries | POST | write | server — Issuing identity, numbering and banking affect financial output
 workspace.updateSeries | PUT | write | server — Issuing identity, numbering and banking affect financial output
 workspace.close | POST | write | server — Issuing identity, numbering and banking affect financial output
-team.listMembers | GET | read | migration #712 — This view has no synchronized projection
+team.listMembers | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 team.setRole | PUT | write | server — Membership and role policy must be current
 team.removeMember | DELETE | write | server — Membership and role policy must be current
 team.leave | POST | write | server — Membership and role policy must be current
@@ -99,14 +99,14 @@ documents.previewFinalInvoice | POST | read | server — Numbering, lifecycle an
 documents.previewCorrection | POST | read | server — Numbering, lifecycle and delivery require current document state
 documents.send | POST | write | server — Numbering, lifecycle and delivery require current document state
 documents.pdf | GET | download | server — The server renders the canonical PDF
-documents.history | GET | read | migration #712 — This view has no synchronized projection
+documents.history | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 shareLinks.create | PUT | write | server — Sharing requires current access and revocation state
 shareLinks.revoke | DELETE | write | server — Sharing requires current access and revocation state
 shareLinks.views | GET | read | server — Sharing requires current access and revocation state
 payments.record | POST | write | server — Settlement depends on current balances and locks
 payments.remove | POST | write | server — Settlement depends on current balances and locks
-payments.listForDocument | GET | read | migration #712 — This view has no synchronized projection
-payments.listForExpense | GET | read | migration #712 — This view has no synchronized projection
+payments.listForDocument | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+payments.listForExpense | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 expenses.list | GET | list expenses | store
 expenses.record | POST | write | migration #713 — The shared outbox lacks replay and reconciliation for this change
 expenses.get | GET | get expenses | store
@@ -123,10 +123,10 @@ templates.archive | POST | write | migration #714 — This edit has no replay an
 templates.setSchedule | PUT | write | migration #714 — This edit has no replay and conflict handler
 templates.removeSchedule | DELETE | write | migration #714 — This edit has no replay and conflict handler
 templates.resume | POST | write | migration #714 — This edit has no replay and conflict handler
-templates.runs | GET | read | migration #712 — This view has no synchronized projection
+templates.runs | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 templates.use | POST | write | server — Instantiation resolves current template and document defaults
-reports.dashboard | GET | read | migration #712 — This view has no synchronized projection
-reports.run | GET | read | migration #712 — This view has no synchronized projection
+reports.dashboard | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
+reports.run | GET | read | server — Exact workspace snapshot on connection loss, invalidated by the change feed
 reports.export | GET | download | server — Exports and exchange rates use authoritative financial data
 reports.taxExportPreview | POST | read | server — Exports and exchange rates use authoritative financial data
 reports.taxExport | POST | download | server — Exports and exchange rates use authoritative financial data
@@ -138,12 +138,12 @@ reports.getExport | GET | read | server — Exports and exchange rates use autho
 reports.exportFile | GET | download | server — Exports and exchange rates use authoritative financial data
 imports.inspect | POST | read | server — The server previews the uploaded bundle against existing records without committing it
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
-addressBooks.list | GET | read | migration #712 — This view has no synchronized projection
-addressBooks.get | GET | read | migration #712 — This view has no synchronized projection
+addressBooks.list | GET | read | server — External address book configuration requires live backend and credential checks
+addressBooks.get | GET | read | server — External address book configuration requires live backend and credential checks
 addressBooks.create | POST | write | migration #714 — This edit has no replay and conflict handler
 addressBooks.update | PUT | write | migration #714 — This edit has no replay and conflict handler
 addressBooks.remove | DELETE | write | migration #714 — This edit has no replay and conflict handler
-addressBooks.getBackend | GET | read | migration #712 — This view has no synchronized projection
+addressBooks.getBackend | GET | read | server — External address book configuration requires live backend and credential checks
 addressBooks.setBackend | PUT | write | server — External address book access requires server credentials
 addressBooks.browse | GET | read | server — External address book access requires server credentials
 addressBooks.adopt | POST | write | server — External address book access requires server credentials

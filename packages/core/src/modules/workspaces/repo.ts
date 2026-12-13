@@ -161,6 +161,7 @@ export const Memberships = defineCollection<MembershipRow>({
   name: "memberships",
   entity: "Member",
   schema: MembershipRow,
+  view: true,
   unique: [{ name: MEMBERSHIP_USER_UNIQUE, scope: "workspace", key: (m) => [m.userId] }],
 });
 
@@ -168,6 +169,7 @@ export const Invitations = defineCollection<InvitationRow>({
   name: "invitations",
   entity: "Invitation",
   schema: InvitationRow,
+  view: true,
   unique: [
     { name: INVITATION_TOKEN_UNIQUE, scope: "global", key: (i) => [i.tokenHash] },
     {

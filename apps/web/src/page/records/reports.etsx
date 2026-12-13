@@ -1,4 +1,4 @@
-import { Command, UiSchema, View } from "@effect/ui";
+import { Command, Subscription, UiSchema, View } from "@effect/ui";
 /**
  * Reports Suite screen (Screen 17, route `Reports`).
  * Tabs: Revenue, Expenses, Cashflow, Receivables, VAT Summary (+ non-VAT payer turnover threshold
@@ -16,16 +16,20 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
+import { snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
 import { Failure, request, settle } from "../../app/api";
+import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { localCacheChanges } from "../../app/local-cache-subscription";
 import {
   type MessageHandlers,
   type PageContext,
@@ -136,6 +140,9 @@ const tLocal = copy({
     vatTaxCol: "DPH (CZK)",
     vatSourcesCol: "Doklady",
     incompleteNotice: "Neúplné náklady ({count}) nejsou zahrnuty ve výpočtu.",
+    incompleteInputsUnknown:
+      "Odpověď neobsahuje počet neúplných nákladů. Součty je mohou vynechávat.",
+    noIncompleteExpenses: "Při vytvoření přehledu nebyly v pracovním prostoru neúplné náklady.",
     thresholdTitle: "Sledování obratu pro registraci k DPH",
     thresholdNote:
       "Prostor je v režimu neplátce DPH. Zákonný limit obratu za kalendářní rok je 2 000 000 Kč.",
@@ -184,6 +191,10 @@ const tLocal = copy({
     vatTaxCol: "VAT (CZK)",
     vatSourcesCol: "Sources",
     incompleteNotice: "{count} incomplete expenses are excluded from totals.",
+    incompleteInputsUnknown:
+      "This response has no incomplete expense count. Totals may exclude incomplete expenses.",
+    noIncompleteExpenses:
+      "No incomplete expenses were present in this workspace when the report was generated.",
     thresholdTitle: "VAT registration turnover threshold",
     thresholdNote:
       "Workspace is a non-VAT payer. The statutory Czech annual turnover limit is CZK 2,000,000.",
@@ -233,6 +244,10 @@ const tLocal = copy({
     vatTaxCol: "VAT (CZK)",
     vatSourcesCol: "Dokumenty",
     incompleteNotice: "Niekompletne wydatki ({count}) nie są uwzględnione w sumach.",
+    incompleteInputsUnknown:
+      "Odpowiedź nie zawiera liczby niekompletnych wydatków. Sumy mogą je pomijać.",
+    noIncompleteExpenses:
+      "W chwili tworzenia raportu w obszarze roboczym nie było niekompletnych wydatków.",
     thresholdTitle: "Próg obrotu dla rejestracji do VAT",
     thresholdNote:
       "Przestrzeń robocza nie jest czynnym podatnikiem VAT. Ustawowy roczny limit obrotu w Czechach wynosi 2 000 000 CZK.",
@@ -281,6 +296,9 @@ const tLocal = copy({
     vatTaxCol: "DPH (CZK)",
     vatSourcesCol: "Doklady",
     incompleteNotice: "Neúplné náklady ({count}) nie sú zahrnuté vo výpočte.",
+    incompleteInputsUnknown:
+      "Odpoveď neobsahuje počet neúplných nákladov. Súhrny ich môžu vynechávať.",
+    noIncompleteExpenses: "Pri vytvorení prehľadu neboli v pracovnom priestore neúplné náklady.",
     thresholdTitle: "Sledovanie obratu na registráciu pre DPH",
     thresholdNote:
       "Pracovný priestor je v režime neplatiteľa DPH. Zákonný ročný limit obratu v Česku je 2 000 000 Kč.",
@@ -329,6 +347,9 @@ const tLocal = copy({
     vatTaxCol: "ПДВ (CZK)",
     vatSourcesCol: "Документи",
     incompleteNotice: "Неповні витрати ({count}) не враховано в підсумках.",
+    incompleteInputsUnknown:
+      "У відповіді немає кількості неповних витрат. Підсумки можуть їх не враховувати.",
+    noIncompleteExpenses: "На момент створення звіту в робочому просторі не було неповних витрат.",
     thresholdTitle: "Поріг обороту для реєстрації платником ПДВ",
     thresholdNote:
       "Робочий простір не є платником ПДВ. Законодавчий річний поріг обороту в Чехії — 2 000 000 CZK.",
@@ -377,6 +398,10 @@ const tLocal = copy({
     vatTaxCol: "Thuế GTGT (CZK)",
     vatSourcesCol: "Chứng từ",
     incompleteNotice: "{count} chi phí chưa đầy đủ không được tính vào tổng.",
+    incompleteInputsUnknown:
+      "Phản hồi không có số lượng chi phí chưa đầy đủ. Tổng có thể chưa tính các chi phí đó.",
+    noIncompleteExpenses:
+      "Khi tạo báo cáo, không có chi phí chưa đầy đủ trong không gian làm việc này.",
     thresholdTitle: "Ngưỡng doanh thu đăng ký thuế GTGT",
     thresholdNote:
       "Không gian làm việc không phải đối tượng nộp thuế GTGT. Ngưỡng doanh thu hằng năm theo luật Séc là 2.000.000 CZK.",
@@ -407,6 +432,7 @@ export const Model = Schema.Struct({
   route: Route,
   groupBy: GroupByLiteral,
   data: Remote.remoteSchema(ReportDataRecord),
+  reportSnapshotAt: Schema.NullOr(Schema.Finite),
   exportOpen: Schema.Boolean,
   archiveJob: Schema.NullOr(ExportJobView),
   archiveBusy: Schema.Boolean,
@@ -418,8 +444,20 @@ export const Model = Schema.Struct({
 });
 export type Model = typeof Model.Type;
 
+const loadFreshReport = (
+  remote: Remote.Remote<ReportDataRecord>,
+): Remote.Remote<ReportDataRecord> => ({
+  _tag: "Loading",
+  seq: Remote.seqOf(remote) + 1,
+});
+
 export const Message = UiSchema.TaggedEnum({
-  LoadedReport: { seq: Schema.Int, report: ReportDataRecord },
+  LoadedReport: {
+    seq: Schema.Int,
+    report: ReportDataRecord,
+    snapshotAt: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
+  },
+  CacheChanged: {},
   FailedReport: { seq: Schema.Int, failure: Failure },
   ChangedPeriod: { period: Schema.String },
   ChangedGroupBy: { groupBy: GroupByLiteral },
@@ -470,7 +508,12 @@ const loadReportCommand = (
             groupBy: needsGroup ? effectiveGroup : undefined,
           },
         }),
-      (raw): Message => Message.LoadedReport({ seq, report: normalizeReport(raw, report) }),
+      (raw): Message =>
+        Message.LoadedReport({
+          seq,
+          report: normalizeReport(raw, report),
+          snapshotAt: snapshotTime(raw) ?? null,
+        }),
       (failure): Message => Message.FailedReport({ seq, failure }),
     ),
   );
@@ -534,6 +577,7 @@ export const init: {
       route,
       groupBy: "month",
       data,
+      reportSnapshotAt: null,
       exportOpen: false,
       archiveJob: null,
       archiveBusy: false,
@@ -551,6 +595,18 @@ export const init: {
     ],
   };
 });
+
+export const subscriptions = ({ workspace }: PageContext) =>
+  workspace === null
+    ? []
+    : [
+        Subscription.make("reports-workspace-cache", workspace.id, (workspaceId) =>
+          Stream.map(
+            localCacheChanges(workspaceId, ["contacts", "documents", "expenses", "priceListItems"]),
+            () => Message.CacheChanged(),
+          ),
+        ),
+      ];
 
 const downloadArchive = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
   const wsId = ctx.workspace?.id;
@@ -640,6 +696,19 @@ const archiveHandlers = (model: Model, ctx: PageContext) => {
   } satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 };
 
+const reloadReport = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const wsId = ctx.workspace?.id;
+  const { route, groupBy } = model;
+  const data = loadFreshReport(model.data);
+  return {
+    model: { ...model, data, reportSnapshotAt: null },
+    commands:
+      wsId === undefined
+        ? []
+        : [loadReportCommand(wsId, route.report, route.period, groupBy, Remote.seqOf(data))],
+  };
+};
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -649,13 +718,28 @@ export const update: {
   const wsId = ctx.workspace?.id;
 
   return Message.match(message, {
-    LoadedReport: ({ seq, report }) => ({
-      model: { ...model, data: Remote.succeed(model.data, seq, report) },
-    }),
+    CacheChanged: () => (wsId === undefined ? { model } : reloadReport(model, ctx)),
+    LoadedReport: ({ seq, report, snapshotAt }) => {
+      const data = Remote.succeed(model.data, seq, report);
+      return {
+        model: {
+          ...model,
+          data,
+          reportSnapshotAt: data === model.data ? model.reportSnapshotAt : (snapshotAt ?? null),
+        },
+      };
+    },
 
-    FailedReport: ({ seq, failure }) => ({
-      model: { ...model, data: Remote.fail(model.data, seq, failure) },
-    }),
+    FailedReport: ({ seq, failure }) => {
+      const data = Remote.fail(model.data, seq, failure);
+      return {
+        model: {
+          ...model,
+          data,
+          reportSnapshotAt: data === model.data ? model.reportSnapshotAt : null,
+        },
+      };
+    },
 
     ChangedPeriod: ({ period }) => {
       const nextRoute: Route = {
@@ -670,43 +754,8 @@ export const update: {
       };
     },
 
-    ChangedGroupBy: ({ groupBy }) => {
-      const nextData = Remote.load(model.data);
-      return {
-        model: { ...model, groupBy, data: nextData },
-        commands:
-          wsId === undefined
-            ? []
-            : [
-                loadReportCommand(
-                  wsId,
-                  route.report,
-                  route.period,
-                  groupBy,
-                  Remote.seqOf(nextData),
-                ),
-              ],
-      };
-    },
-
-    ClickedRetry: () => {
-      const nextData = Remote.load(model.data);
-      return {
-        model: { ...model, data: nextData },
-        commands:
-          wsId === undefined
-            ? []
-            : [
-                loadReportCommand(
-                  wsId,
-                  route.report,
-                  route.period,
-                  model.groupBy,
-                  Remote.seqOf(nextData),
-                ),
-              ],
-      };
-    },
+    ChangedGroupBy: ({ groupBy }) => reloadReport({ ...model, groupBy }, ctx),
+    ClickedRetry: () => reloadReport(model, ctx),
 
     ...archiveHandlers(model, ctx),
     ClosedExport: () => ({
@@ -890,6 +939,15 @@ const viewAmountReportTable = (
     />
   );
 
+const incompleteExpenseNotice = (ctx: PageContext, count: number | null): Markup =>
+  count === null ? (
+    <Banner text={tLocal(ctx.locale, "incompleteInputsUnknown")} tone="warning" />
+  ) : count === 0 ? (
+    <Banner text={tLocal(ctx.locale, "noIncompleteExpenses")} tone="info" />
+  ) : (
+    <Banner text={tLocal(ctx.locale, "incompleteNotice", { count })} tone="warning" />
+  );
+
 const renderAmountReport = (
   ctx: PageContext,
   data: RevenueReportRecord | ExpensesReportRecord,
@@ -932,12 +990,7 @@ const renderAmountReport = (
 
   return (
     <div class={ui.stack}>
-      {isExpenses && data.incomplete > 0 && (
-        <Banner
-          text={tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete })}
-          tone={"info"}
-        />
-      )}
+      {data.report === "expenses" && incompleteExpenseNotice(ctx, data.incomplete)}
       {kpis}
       {chart}
       {tableEl}
@@ -1226,6 +1279,7 @@ const renderVatSummaryReport = (ctx: PageContext, data: VatSummaryReportRecord):
 
   return (
     <div class={ui.stack}>
+      {incompleteExpenseNotice(ctx, data.incomplete)}
       {thresholdCard}
       <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
@@ -1263,6 +1317,7 @@ const renderProfitReport = (ctx: PageContext, data: ProfitReportRecord): Markup 
   const tr = translator(ctx.locale);
   return (
     <div class={ui.stack}>
+      {incompleteExpenseNotice(ctx, data.incomplete)}
       <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
           label={tr.t("reports.suite.profit.revenue")}
@@ -1687,6 +1742,7 @@ export const view: {
       </Card>
       <Tabs label={tr.t("reports.suite.title")} items={tabItems} selected={route.report} />
       {controls}
+      <CachedReadNotice locale={ctx.locale} confirmedAt={model.reportSnapshotAt} />
       {body}
       {TaxExport.view(model.tax, ctx, (message) => send(Message.Tax({ message })))}
       {exportModal}

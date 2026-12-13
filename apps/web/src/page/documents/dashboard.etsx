@@ -7,6 +7,7 @@ import { DashboardView, type WorkspaceId } from "@kvitbit/domain";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { documentSingleLineTitle } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
+import { snapshotTime } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -14,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { cachedList, Failure } from "../../app/api";
+import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
 import { type PageCommand, apiCommand as storeCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { localCacheChanges } from "../../app/local-cache-subscription";
@@ -313,6 +315,7 @@ const txt = copy(CopyTable);
 export const Model = Schema.Struct({
   route: Route,
   dashboard: Remote.remoteSchema(DashboardView),
+  dashboardSnapshotAt: Schema.NullOr(Schema.Finite),
   recent: DocumentSummaryData.pipe(Schema.Array, Remote.remoteSchema),
   checklistHidden: Schema.Boolean,
   quickAction: QuickActionModel,
@@ -320,7 +323,11 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
-  LoadedDashboard: { seq: Remote.Seq, data: DashboardView },
+  LoadedDashboard: {
+    seq: Remote.Seq,
+    data: DashboardView,
+    snapshotAt: Schema.Finite.pipe(Schema.NullOr, Schema.optionalKey),
+  },
   FailedDashboard: { seq: Remote.Seq, failure: Failure },
   LoadedRecent: { seq: Remote.Seq, data: Schema.Array(DocumentSummaryData) },
   FailedRecent: { seq: Remote.Seq, failure: Failure },
@@ -341,7 +348,8 @@ const loadDashboardCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCo
         params: { workspaceId },
         query: { from: period.from, to: period.to },
       }),
-    (data): Message => Message.LoadedDashboard({ seq, data }),
+    (data): Message =>
+      Message.LoadedDashboard({ seq, data, snapshotAt: snapshotTime(data) ?? null }),
     (failure): Message => Message.FailedDashboard({ seq, failure }),
   );
 };
@@ -374,6 +382,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
       model: {
         route,
         dashboard: Remote.idle,
+        dashboardSnapshotAt: null,
         recent: Remote.idle,
         checklistHidden: false,
         quickAction: emptyQuickActionModel,
@@ -386,6 +395,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     model: {
       route,
       dashboard,
+      dashboardSnapshotAt: null,
       recent,
       checklistHidden: false,
       quickAction: emptyQuickActionModel,
@@ -406,18 +416,37 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
   Message.match(message, {
     CacheChanged: () => {
       if (ctx.workspace === null) return { model };
+      const dashboard = Remote.load(model.dashboard);
       const recent = Remote.load(model.recent);
       return {
-        model: { ...model, recent },
-        commands: [loadRecentCommand(ctx.workspace.id, Remote.seqOf(recent))],
+        model: { ...model, dashboard, recent },
+        commands: [
+          loadDashboardCommand(ctx.workspace.id, Remote.seqOf(dashboard)),
+          loadRecentCommand(ctx.workspace.id, Remote.seqOf(recent)),
+        ],
       };
     },
-    LoadedDashboard: ({ seq, data }) => ({
-      model: { ...model, dashboard: Remote.succeed(model.dashboard, seq, data) },
-    }),
-    FailedDashboard: ({ seq, failure }) => ({
-      model: { ...model, dashboard: Remote.fail(model.dashboard, seq, failure) },
-    }),
+    LoadedDashboard: ({ seq, data, snapshotAt }) => {
+      const dashboard = Remote.succeed(model.dashboard, seq, data);
+      return {
+        model: {
+          ...model,
+          dashboard,
+          dashboardSnapshotAt:
+            dashboard === model.dashboard ? model.dashboardSnapshotAt : (snapshotAt ?? null),
+        },
+      };
+    },
+    FailedDashboard: ({ seq, failure }) => {
+      const dashboard = Remote.fail(model.dashboard, seq, failure);
+      return {
+        model: {
+          ...model,
+          dashboard,
+          dashboardSnapshotAt: dashboard === model.dashboard ? model.dashboardSnapshotAt : null,
+        },
+      };
+    },
     LoadedRecent: ({ seq, data }) => ({
       model: { ...model, recent: Remote.succeed(model.recent, seq, data) },
     }),
@@ -464,7 +493,10 @@ export const subscriptions = ({ workspace }: PageContext) =>
     ? []
     : [
         Subscription.make("dashboard-documents-cache", workspace.id, (workspaceId) =>
-          Stream.map(localCacheChanges(workspaceId, ["documents"]), () => Message.CacheChanged()),
+          Stream.map(
+            localCacheChanges(workspaceId, ["contacts", "documents", "expenses", "priceListItems"]),
+            () => Message.CacheChanged(),
+          ),
         ),
       ];
 
@@ -552,6 +584,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
               : []
           }
         />,
+        <CachedReadNotice locale={locale} confirmedAt={model.dashboardSnapshotAt} />,
         ...renderDashboardError(send, locale, model.dashboard),
         renderKpis(locale, dashData),
         <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">

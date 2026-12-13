@@ -1,5 +1,5 @@
 import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import { useCallback, useMemo } from "react";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
@@ -30,8 +30,8 @@ export function useDetailRemotes({
     collections: ["documents"],
   });
 
-  const paymentsRemote = useRemote(
-    useMemo(
+  const paymentsRemote = useRemote({
+    call: useMemo(
       () =>
         documentId === null
           ? null
@@ -41,10 +41,12 @@ export function useDetailRemotes({
               }),
       [workspaceId, documentId],
     ),
-  );
+    workspaceId,
+    collections: CachedCollection.literals,
+  });
 
-  const historyRemote = useRemote(
-    useMemo(
+  const historyRemote = useRemote({
+    call: useMemo(
       () =>
         documentId === null || tab !== "history"
           ? null
@@ -54,10 +56,12 @@ export function useDetailRemotes({
               }),
       [workspaceId, documentId, tab],
     ),
-  );
+    workspaceId,
+    collections: CachedCollection.literals,
+  });
 
-  const shareViewsRemote = useRemote(
-    useMemo(
+  const shareViewsRemote = useRemote({
+    call: useMemo(
       () =>
         documentId === null || tab !== "share"
           ? null
@@ -68,7 +72,9 @@ export function useDetailRemotes({
               }),
       [workspaceId, documentId, tab],
     ),
-  );
+    workspaceId,
+    collections: CachedCollection.literals,
+  });
 
   const reloadAll = useCallback(() => {
     docRemote.reload();

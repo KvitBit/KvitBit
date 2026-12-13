@@ -48,6 +48,7 @@ export function DashboardOverview({
     <RemoteView
       state={state}
       onRetry={onRetry}
+      cachedNotice={true}
       loading={<DashboardOverviewSkeleton label={t("common.state.loading")} />}
     >
       {(data) => {

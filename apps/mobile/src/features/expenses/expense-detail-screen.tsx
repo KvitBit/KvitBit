@@ -201,8 +201,10 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
     collections: ["expenses"],
   });
 
-  const paymentsRemote = useRemote(
-    useMemo(
+  const paymentsRemote = useRemote({
+    workspaceId,
+    collections: ["expenses"],
+    call: useMemo(
       () =>
         expenseId === null
           ? null
@@ -210,7 +212,7 @@ function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: Expen
               client.payments.listForExpense({ params: { workspaceId, expenseId } }),
       [workspaceId, expenseId],
     ),
-  );
+  });
 
   const loadedDetail = useMemo(
     () =>

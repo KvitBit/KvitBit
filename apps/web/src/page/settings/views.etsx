@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 import { AutosaveStatus } from "../../app/autosave-view.etsx";
+import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
 import { textOf, translator } from "../../app/i18n";
 import { localeOptions } from "../../app/locales";
 import type { PageContext } from "../../app/page";
@@ -1592,6 +1593,7 @@ const viewTeamMembers = (
       ]}
     />
     {isOwner && <p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>}
+    <CachedReadNotice locale={ctx.locale} value={members} />
     {isInitialRead(model.members)
       ? [
           <SkeletonTable
@@ -1730,6 +1732,7 @@ const viewTeamInvite = (
     : [];
 
 const viewTeamInvitations = (
+  model: Model,
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
@@ -1738,62 +1741,74 @@ const viewTeamInvitations = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("settings.team.invitations")} />
-    {invitations.length === 0
-      ? [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
-      : [
-          <Table<InvitationView>
-            caption={t.t("settings.team.invitations")}
-            rows={invitations}
-            rowKey={(i) => i.id}
-            columns={[
-              { header: t.t("common.field.email"), cell: (i) => i.email },
-              {
-                header: t.t("common.field.role"),
-                cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
-              },
-              {
-                header: t.t("common.field.status"),
-                cell: (i) => (
-                  <Badge
-                    label={t.translate(
-                      I18n.enumText({ name: "invitationStatus", value: i.status }),
-                    )}
-                    tone={"proforma"}
-                  />
+    {model.invitations._tag === "Failed" ? (
+      <Banner
+        text={textOf(t, model.invitations.failure.text)}
+        tone="error"
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            onClick={send(Message.ClickedRetry())}
+            small={true}
+          />
+        }
+      />
+    ) : invitations.length === 0 ? (
+      [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
+    ) : (
+      [
+        <Table<InvitationView>
+          caption={t.t("settings.team.invitations")}
+          rows={invitations}
+          rowKey={(i) => i.id}
+          columns={[
+            { header: t.t("common.field.email"), cell: (i) => i.email },
+            {
+              header: t.t("common.field.role"),
+              cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
+            },
+            {
+              header: t.t("common.field.status"),
+              cell: (i) => (
+                <Badge
+                  label={t.translate(I18n.enumText({ name: "invitationStatus", value: i.status }))}
+                  tone={"proforma"}
+                />
+              ),
+            },
+            {
+              header: t.t("common.field.expires"),
+              cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
+            },
+            {
+              header: "",
+              align: "end",
+              cell: (i) =>
+                editable ? (
+                  <div class={ui.row}>
+                    <Button
+                      label={t.t("common.action.resend")}
+                      small={true}
+                      variant={"ghost"}
+                      testId={`team-invitation-resend-${i.id}`}
+                      onClick={send(Message.ClickedResendInvite({ id: i.id }))}
+                    />
+                    <Button
+                      label={t.t("common.action.revoke")}
+                      small={true}
+                      variant={"danger"}
+                      testId={`team-invitation-revoke-${i.id}`}
+                      onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
+                    />
+                  </div>
+                ) : (
+                  ""
                 ),
-              },
-              {
-                header: t.t("common.field.expires"),
-                cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
-              },
-              {
-                header: "",
-                align: "end",
-                cell: (i) =>
-                  editable ? (
-                    <div class={ui.row}>
-                      <Button
-                        label={t.t("common.action.resend")}
-                        small={true}
-                        variant={"ghost"}
-                        testId={`team-invitation-resend-${i.id}`}
-                        onClick={send(Message.ClickedResendInvite({ id: i.id }))}
-                      />
-                      <Button
-                        label={t.t("common.action.revoke")}
-                        small={true}
-                        variant={"danger"}
-                        testId={`team-invitation-revoke-${i.id}`}
-                        onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
-                      />
-                    </div>
-                  ) : (
-                    ""
-                  ),
-              },
-            ]}
-          />,
-        ]}
+            },
+          ]}
+        />,
+      ]
+    )}
   </Card>
 );
 
@@ -1888,7 +1903,7 @@ const viewTeam = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     <div class={ui.stack}>
       {viewTeamMembers(model, ctx, send, t, editable, members, currentUserId, isOwner, roleOptions)}
       {viewTeamInvite(model, send, t, editable, inviteRoleOptions)}
-      {viewTeamInvitations(ctx, send, t, editable, invitations)}
+      {viewTeamInvitations(model, ctx, send, t, editable, invitations)}
       {viewRemoveMember(send, t, removing)}
       {viewLeaveWorkspace(model, ctx, send, t)}
     </div>

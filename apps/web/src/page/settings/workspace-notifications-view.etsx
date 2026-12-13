@@ -7,6 +7,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import { CachedReadNotice } from "../../app/cached-read-notice.etsx";
 import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
@@ -86,12 +87,27 @@ const viewOverrideTable = (
     ],
   });
 
-const viewOverrides = (model: Model, send: Send<Message>, t: T): Markup => {
+const viewOverrides = (
+  model: Model,
+  send: Send<Message>,
+  t: T,
+  locale: PageContext["locale"],
+): Markup => {
   const prefs = model.overrides;
   const rows: ReadonlyArray<ViewModels.OverrideRow> = overrideRowsOf(model);
   const body =
     prefs._tag === "Failed" ? (
-      []
+      <Banner
+        text={textOf(t, prefs.failure.text)}
+        tone="error"
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            onClick={send(Message.ClickedRetry())}
+            small={true}
+          />
+        }
+      />
     ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
       viewOverrideTable(rows, send, t)
     ) : (
@@ -101,6 +117,7 @@ const viewOverrides = (model: Model, send: Send<Message>, t: T): Markup => {
     <Card>
       <CardTitle title={t.t("workspace.notifications.title")} />
       <p class={ui.muted}>{t.t("workspace.notifications.intro")}</p>
+      <CachedReadNotice locale={locale} value={Remote.dataOf(prefs)} />
       {body}
     </Card>
   );
@@ -301,6 +318,19 @@ const viewWebhooks = (model: Model, send: Send<Message>, t: T): Markup => {
         ]}
       />
       <p class={ui.muted}>{t.t("workspace.webhooks.intro")}</p>
+      {model.webhooks._tag === "Failed" && (
+        <Banner
+          text={textOf(t, model.webhooks.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={t.t("common.action.retry")}
+              onClick={send(Message.ClickedRetry())}
+              small={true}
+            />
+          }
+        />
+      )}
       {form.draft !== null && viewDraft(form, form.draft, send, t)}
       {viewWebhookList(model, send, t)}
       {form.secret !== null && viewSecretDialog(form.secret, send, t)}
@@ -320,7 +350,7 @@ export const viewNotificationsSection: {
   const manage = ViewModels.canManageWebhooks(ctx.workspace?.role ?? "member");
   return (
     <div class={ui.stack}>
-      {viewOverrides(model, send, t)}
+      {viewOverrides(model, send, t, ctx.locale)}
       {manage && viewWebhooks(model, send, t)}
     </div>
   );

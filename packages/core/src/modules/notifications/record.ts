@@ -89,6 +89,7 @@ export const NotificationsTable = defineCollection<NotificationRecord>({
   name: "notifications",
   entity: "Workspace",
   schema: NotificationRecord,
+  view: true,
   unique: [
     {
       name: NOTIFICATIONS_USER_EVENT,

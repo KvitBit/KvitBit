@@ -74,6 +74,7 @@ interface ProfitReportRow {
 interface ProfitReportData {
   readonly report: "profit";
   readonly period: ReportPeriod;
+  readonly incomplete: number | null;
   readonly rows: ReadonlyArray<ProfitReportRow>;
   readonly totals: {
     readonly revenue: ReportMoney;
@@ -144,6 +145,7 @@ interface VatLineData {
 interface VatSummaryReportData {
   readonly report: "vat_summary";
   readonly period: ReportPeriod;
+  readonly incomplete: number | null;
   readonly output: ReadonlyArray<VatLineData>;
   readonly input: ReadonlyArray<VatLineData>;
   readonly totals: {
@@ -310,6 +312,7 @@ const asNumber = Fn.flow(
   Schema.decodeUnknownOption(Schema.Finite),
   Option.getOrElse(() => 0),
 );
+const asOptionalInt = Fn.flow(Schema.decodeUnknownOption(Schema.Int), Option.getOrNull);
 const asDate = Fn.flow(Schema.decodeUnknownOption(IsoDate), Option.getOrNull);
 const asCurrency = Fn.flow(
   Schema.decodeUnknownOption(CurrencyCode),
@@ -434,6 +437,7 @@ const decodeProfitReport = (
   return {
     report: "profit",
     period,
+    incomplete: asOptionalInt(r["incomplete"]),
     rows: Arr.map(rows, (entry) => {
       const row = asRecord(entry);
       return {
@@ -535,6 +539,7 @@ const decodeVatSummaryReport = (
   return {
     report: "vat_summary",
     period,
+    incomplete: asOptionalInt(r["incomplete"]),
     output: Arr.isArray(r["output"]) ? Arr.map(r["output"], (row) => decodeVatLine(row)) : [],
     input: Arr.isArray(r["input"]) ? Arr.map(r["input"], (row) => decodeVatLine(row)) : [],
     totals: {

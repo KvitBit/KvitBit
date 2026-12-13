@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   CachePlanner,
+  emptyPlan,
   KeyValue,
   LocalCoordination,
   LocalPersistence,
@@ -118,6 +119,43 @@ describe("mobile local adapters", () => {
         expect(a2).toEqual(Option.none());
         expect(s2).toEqual(Option.some("789"));
       }).pipe(Effect.provide(nativeKeyValueLayer)),
+    );
+  });
+
+  test("native storage reopens confirmed views and drops them with a view-only advance", async () => {
+    const scope = { _tag: "Workspace", workspaceId: "ws-views", userId: "user-views" } as const;
+    const value = { key: "roster", savedAt: 1, body: [] };
+    const open = LocalPersistence.pipe(Effect.flatMap((persistence) => persistence.open(scope)));
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const storage = yield* open;
+        yield* storage.commitCache(CachePlanner.planCheckpoint("a", null, 0, "1"));
+        yield* storage.commitCache({ ...emptyPlan, view: { cursor: "a", tag: "1", value } });
+      }).pipe(Effect.provide(nativePersistenceLayer)),
+    );
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const storage = yield* open;
+        const before = yield* storage.readCheckpoint;
+        expect(Option.getOrThrow(before).views).toEqual([value]);
+        yield* storage.commitCache(
+          CachePlanner.planChanges(
+            {
+              _tag: "Page",
+              changes: [],
+              nextCursor: "b",
+              tag: "b",
+              viewTag: "2",
+              hasMore: false,
+            },
+            "a",
+            2,
+          ),
+        );
+        const after = yield* storage.readCheckpoint;
+        expect(Option.getOrThrow(after).views).toBeUndefined();
+        yield* storage.wipeCache;
+      }).pipe(Effect.provide(nativePersistenceLayer)),
     );
   });
 

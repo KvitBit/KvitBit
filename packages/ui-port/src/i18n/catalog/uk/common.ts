@@ -71,6 +71,7 @@ export const common = {
   "common.state.saving": "Збереження…",
   "common.state.saved": "Збережено",
   "common.state.savedAt": "Збережено о {time}",
+  "common.state.lastConfirmedAt": "Востаннє підтверджено {time}",
   "common.state.unsaved": "Незбережені зміни",
   "common.state.saveFailed": "Не вдалося зберегти",
   "common.state.waitingToSync": "Очікує на синхронізацію",

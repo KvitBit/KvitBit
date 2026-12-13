@@ -49,6 +49,7 @@ import { Session } from "./session";
 import { snapshot } from "./snapshot";
 import { Sync } from "./sync";
 import { Tracking } from "./tracking";
+import { readView } from "./views";
 import { Writes } from "./writes";
 
 /** How often a tab retries its drains and follows the feed of the Workspaces it read. */
@@ -68,13 +69,15 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   call: (client: OnlineClient) => Effect.Effect<A, E>,
 ) {
   const changed = new Set<string>();
-  const client = engine.remote.online((request) =>
-    Effect.tap(Intents.guard(engine, request), () =>
-      Effect.sync(() => {
-        const { workspaceId } = touchedAggregates(request);
-        if (workspaceId !== null) changed.add(workspaceId);
-      }),
-    ),
+  const client = engine.remote.online(
+    (request) =>
+      Effect.tap(Intents.guard(engine, request), () =>
+        Effect.sync(() => {
+          const { workspaceId } = touchedAggregates(request);
+          if (workspaceId !== null) changed.add(workspaceId);
+        }),
+      ),
+    readView(engine),
   );
   const result = yield* call(client);
   for (const id of changed) yield* Effect.forkIn(Lookups.syncWorkspace(engine, id), engine.fibers);
@@ -170,6 +173,19 @@ const tick = Effect.fn("LocalEngine.tick")(function* (engine: Engine) {
   );
 });
 
+// A 304 validates the stored response, but mounted screens may still show an offline
+// notice or lack a live-only secondary read. Wake this client once per reconnect.
+const reconnect = Effect.fn("LocalEngine.reconnect")(function* (engine: Engine) {
+  yield* Tracking.restart(engine);
+  yield* tick(engine);
+  const active = yield* Ref.get(engine.active);
+  for (const id of active) {
+    const scope = yield* EngineContext.workspaceScope(engine, id);
+    if (Option.isSome(scope))
+      yield* EngineContext.announce(engine, { _tag: "Cache", scope: scope.value, collections: [] });
+  }
+});
+
 const background = (engine: Engine) =>
   Effect.all(
     [
@@ -178,9 +194,7 @@ const background = (engine: Engine) =>
       Stream.runForEach(engine.coordination.foreground ?? Stream.empty, (visible) =>
         engine.push.foreground.pipe(Ref.set(visible), Effect.andThen(Tracking.restart(engine))),
       ),
-      Stream.runForEach(engine.coordination.reconnects, () =>
-        Effect.andThen(Tracking.restart(engine), tick(engine)),
-      ),
+      Stream.runForEach(engine.coordination.reconnects, () => reconnect(engine)),
       Stream.runForEach(engine.persistence.events, (event) =>
         onPersistence(engine, event).pipe(
           Effect.andThen(EngineContext.refreshStatus(engine)),

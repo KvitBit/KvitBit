@@ -143,8 +143,8 @@ const DocumentDetailPage: RoutePageComponent = Component.lazy("DocumentDetail", 
 );
 const TemplatesPage: RoutePageComponent = Component.lazy("Templates", () =>
   import("../page/documents/templates.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Templates", { Route, Model, Message, init, update, view, title }),
+    ({ Route, Model, Message, init, update, subscriptions, view, title }) =>
+      definePage("Templates", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
 const ContactsPage: RoutePageComponent = Component.lazy("Contacts", () =>
@@ -165,12 +165,9 @@ const ExpensesPage: RoutePageComponent = Component.lazy("Expenses", () =>
       definePage("Expenses", { Route, Model, Message, init, update, subscriptions, view, title }),
   ),
 );
-const ReportsPage: RoutePageComponent = Component.lazy("Reports", () =>
-  import("../page/records/reports.etsx").then(
-    ({ Route, Model, Message, init, update, view, title }) =>
-      definePage("Reports", { Route, Model, Message, init, update, view, title }),
-  ),
-);
+export const loadReportsPage = () =>
+  import("../page/records/reports.etsx").then((reports) => definePage("Reports", reports));
+const ReportsPage: RoutePageComponent = Component.lazy("Reports", loadReportsPage);
 const SettingsPage: RoutePageComponent = Component.lazy("Settings", () =>
   import("../page/settings/settings").then(
     ({ Route, Model, Message, init, update, view, title, subscriptions }) =>

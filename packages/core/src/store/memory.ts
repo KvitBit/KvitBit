@@ -91,6 +91,8 @@ interface Frame {
   readonly lockedCounters: Set<string>;
   /** Synced entities written in this frame (rule S8), promoted like `lockedCounters`. */
   readonly touched: TouchBuffer;
+  /** Workspace projections changed in this frame, including writes outside the feed. */
+  readonly viewTouched: Set<WorkspaceId>;
 }
 
 interface FrameResult<A> {
@@ -140,6 +142,10 @@ const makeMemoryAccess = (): MemoryAccess => {
         return Effect.void;
       }),
     changes: {
+      snapshot: (workspaceId, collections) =>
+        readState(transactions, () =>
+          Effect.succeed(transactions.changeLog.snapshot(workspaceId, collections)),
+        ),
       watermark: (workspaceId, collections) =>
         readState(transactions, () =>
           Effect.succeed(transactions.changeLog.watermark(workspaceId, collections)),
@@ -235,6 +241,7 @@ const openFrame = (parent: Frame | null): Frame => {
     afterCommit: [],
     lockedCounters: new Set(),
     touched: new Map(),
+    viewTouched: new Set(),
   };
   if (parent !== null) parent.children += 1;
   return frame;
@@ -279,6 +286,7 @@ const commitFrame = (
     parent.afterCommit.push(...frame.afterCommit);
     for (const key of frame.lockedCounters) parent.lockedCounters.add(key);
     transactions.changeLog.promote(frame.touched, parent.touched);
+    for (const workspaceId of frame.viewTouched) parent.viewTouched.add(workspaceId);
     return;
   }
   const { state } = transactions;
@@ -287,6 +295,7 @@ const commitFrame = (
     if (isPending(entry)) state.requestLog.delete(key);
   }
   transactions.changeLog.flush(frame.touched, (name) => state.tables.get(name));
+  for (const workspaceId of frame.viewTouched) transactions.changeLog.bumpView(workspaceId);
 };
 
 const drainAfterCommit = (frame: Frame) =>
@@ -329,8 +338,12 @@ const makeMemoryCollection = <A extends Row>(
   const collection: MemoryCollection<A> = {
     definition,
     checkedRow: checkRows(definition),
-    touch: (frame, row, deletedRevision) =>
-      changeLog.touch(frame.touched, definition, row, deletedRevision),
+    touch: (frame, row, deletedRevision) => {
+      if (definition.view === true || (definition.sync?.length ?? 0) > 0) {
+        frame.viewTouched.add(row.workspaceId);
+      }
+      changeLog.touch(frame.touched, definition, row, deletedRevision);
+    },
   };
   changeLog.register(definition, collection.checkedRow);
   const rows = (state: MemoryState) => memoryTable(state, definition.name);
@@ -619,7 +632,10 @@ const makeMemoryRequestLog = ({ write }: MemoryAccess): CoreStoreShape["requestL
 
 const makeMemoryAudit = ({ read, write }: MemoryAccess): CoreStoreShape["audit"] => ({
   append: (workspaceId, entry) =>
-    write("audit.append", (state) => appendAudit(state, workspaceId, entry)),
+    write("audit.append", (state, frame) => {
+      frame.viewTouched.add(workspaceId);
+      return appendAudit(state, workspaceId, entry);
+    }),
   history: (workspaceId, subject) => read((state) => auditHistory(state, workspaceId, subject)),
 });
 
