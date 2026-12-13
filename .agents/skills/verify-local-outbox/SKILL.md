@@ -408,6 +408,12 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `ba7d620e6`. Cache and session models and replays remain in sync
+  at PR bounds. Resume rebuilds denied coverage from the existing revocation
+  epoch comparison. The peer activation regression caught the disappearing
+  warning and checks its release after a newer activation. This observation
+  is outside the models and changes no durable transition.
+
 - Sync commit `e7ffa4945`. The cache and session models and replays, retention,
   resume and sign-in checks remain in sync at their PR bounds. A delayed feed
   response after peer revocation used to replace denied with incomplete. The
