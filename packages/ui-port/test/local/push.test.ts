@@ -1099,3 +1099,44 @@ test("unsent create drains when the session resumes after 23h", () =>
       expect(after).toHaveLength(0);
     }),
   ));
+
+test("a delayed feed page cannot replace a peer denial with incomplete coverage", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const peer = yield* Fake.openTab(origin, server, clock);
+      const denied = yield* Deferred.make<void>();
+      yield* Effect.forkChild(
+        Stream.runForEach(tab.engine.coordination.notices, (notice) =>
+          LocalEngine.onNotice(tab.engine, notice).pipe(
+            Effect.andThen(
+              notice.store === "accessLost" ? Deferred.succeed(denied, undefined) : Effect.void,
+            ),
+          ),
+        ),
+        { startImmediately: true },
+      );
+      yield* peer.session.activate(USER);
+      yield* tab.session.sync(WS);
+      const leader = LocalEngine.makeSession({
+        ...peer.engine,
+        remote: {
+          ...peer.engine.remote,
+          changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+        },
+      });
+      Fake.serverPut(server, "c", "Acme");
+      const remote: typeof tab.engine.remote = {
+        ...tab.engine.remote,
+        changes: (...args) =>
+          tab.engine.remote.changes(...args).pipe(
+            Effect.tap(() => leader.sync(WS)),
+            Effect.tap(() => Deferred.await(denied)),
+          ),
+      };
+      yield* LocalEngine.tick({ ...tab.engine, remote });
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+      yield* LocalEngine.tick(tab.engine);
+      expect((yield* SubscriptionRef.get(tab.engine.status)).backfill).toBe("denied");
+    }),
+  ));

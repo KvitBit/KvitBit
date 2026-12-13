@@ -297,8 +297,18 @@ const report = Effect.fn("LocalEngine.report")(function* (
   id: string,
   state: BackfillStatus,
 ) {
-  const values = yield* Ref.updateAndGet(engine.coverage, (old) => new Map(old).set(id, state));
-  yield* SubscriptionRef.update(engine.status, (status) => ({ ...status, ...aggregate(values) }));
+  // Serialize coverage and shell updates. A delayed pull cannot undo a revocation
+  // even when its cache commit was already discarded by the storage guard.
+  yield* SubscriptionRef.updateEffect(
+    engine.status,
+    Effect.fn("LocalEngine.reportCoverage")(function* (status: SyncStatus) {
+      const revoked = yield* Ref.get(engine.push.revoked);
+      const values = yield* Ref.updateAndGet(engine.coverage, (old) =>
+        new Map(old).set(id, revoked.has(id) ? "denied" : state),
+      );
+      return { ...status, ...aggregate(values) };
+    }),
+  );
 });
 
 /** Recomputes the shell status; an unreadable outbox keeps the last counts. */
@@ -306,16 +316,19 @@ const refreshStatus = Effect.fn("LocalEngine.refreshStatus")(function* (engine: 
   const read = yield* Effect.option(allIntents(engine));
   if (Option.isNone(read)) return;
   const intents = read.value;
-  const coverage = yield* Ref.get(engine.coverage);
   const status: SyncStatus = {
-    ...aggregate(coverage),
     mode: yield* syncMode(engine),
     unsynced: intents.length,
     attention: Arr.filter(intents, OutboxReducer.needsAttention).length,
     updatePending: yield* Ref.get(engine.updatePending),
     needsSession: yield* Ref.get(engine.paused),
   };
-  yield* SubscriptionRef.set(engine.status, status);
+  yield* SubscriptionRef.updateEffect(engine.status, () =>
+    engine.coverage.pipe(
+      Ref.get,
+      Effect.map((coverage) => ({ ...status, ...aggregate(coverage) })),
+    ),
+  );
 });
 
 export const EngineContext = {
