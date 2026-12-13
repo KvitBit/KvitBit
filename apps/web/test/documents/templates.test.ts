@@ -105,6 +105,25 @@ describe("Templates & Recurring page (Screen 12)", () => {
     }
   });
 
+  test("create and archive destinations revalidate the template list before displaying it", async () => {
+    for (const route of [editRoute, listRoute]) {
+      const open = Templates.init(route, ctxFor({ route, locale: "en" }));
+      const load = open.commands?.[0];
+      if (load === undefined) throw new Error("Missing destination lookup");
+      const policies: string[] = [];
+      await runCommand({
+        commands: [load],
+        store: {
+          lookup: (request) => {
+            policies.push(request.policy ?? "cacheFirst");
+            return Effect.fail(Api.UiError.offline);
+          },
+        },
+      });
+      expect(policies).toEqual(["networkFirst"]);
+    }
+  });
+
   test("a conflict reload locks both forms until the server response arrives", async () => {
     const ctx = ctxFor({ route: editRoute, locale: "en" });
     const reply = (seq: number, activeTemplate: TemplateViewData) =>
@@ -129,9 +148,23 @@ describe("Templates & Recurring page (Screen 12)", () => {
     ]) {
       expect(Templates.update(waiting, edit, ctx).model).toBe(waiting);
     }
-    const current = Templates.update(
+    const failed = Templates.update(
       waiting,
-      reply(2, { ...sampleTemplate, name: "Remote", schedule: null, revision: 3 }),
+      Templates.Message.Failed({
+        seq: 2,
+        failure: failureFromUnknown(new Error("Offline")),
+      }),
+      ctx,
+    ).model;
+    const retry = Templates.update(failed, Templates.Message.ClickedRetry(), ctx).model;
+    expect(retry.data._tag).toBe("Loading");
+    expect((await renderTemplates(retry, ctx)).html).toContain("disabled");
+    expect(
+      Templates.update(retry, Templates.Message.ChangedName({ value: "During retry" }), ctx).model,
+    ).toBe(retry);
+    const current = Templates.update(
+      retry,
+      reply(3, { ...sampleTemplate, name: "Remote", schedule: null, revision: 3 }),
       ctx,
     ).model;
     expect(current.data).toMatchObject({

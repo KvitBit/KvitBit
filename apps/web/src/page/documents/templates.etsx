@@ -760,7 +760,8 @@ const loadCommand = (
   workspaceId: WorkspaceId,
   route: Route,
   seq: Remote.Seq,
-  policy: "cacheFirst" | "serverOnly" = "cacheFirst",
+  // A create or archive can navigate here before the background refresh finishes.
+  policy: "networkFirst" | "serverOnly" = "networkFirst",
 ): PageCommand<Message> =>
   storeCommand(
     Message,
@@ -1437,7 +1438,7 @@ const updateImpl = (
   const ws = ctx.workspace;
   const route = model.route;
   const loaded = Remote.dataOf(model.data);
-  if (model.data._tag === "Refreshing" && formEdit.test(message._tag)) return { model };
+  if (awaitingFormData(model) && formEdit.test(message._tag)) return { model };
 
   return Message.match(message, {
     Loaded: (reply) => onLoaded(model, ws, reply),
@@ -1896,13 +1897,19 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       />
       {model.formError !== null && <Banner text={model.formError} tone="error" />}
       {tabBar}
-      <fieldset class="m-0 min-w-0 border-0 p-0" disabled={model.data._tag === "Refreshing"}>
+      <fieldset class="m-0 min-w-0 border-0 p-0" disabled={awaitingFormData(model)}>
         {activeTab}
       </fieldset>
       {renderArchiveDialog(model, send, locale)}
     </Page>
   );
 };
+
+const awaitingFormData = ({ data, route }: Model) =>
+  data._tag === "Refreshing" ||
+  (data._tag === "Loading" &&
+    route._tag === "Template" &&
+    (route.id !== "new" || route.from !== undefined));
 
 export const view: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;

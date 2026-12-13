@@ -1194,13 +1194,33 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await show(<DocumentNewRoute />);
     const description = () =>
       root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]')?.value;
-    await waitFor(() => description() === "Audit", "cached template lines");
+    await waitFor(
+      () =>
+        description() === "Audit" &&
+        root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+      "cached template and editor references",
+    );
     expect(noteValue()).toBe("Newer template note");
     await change("editor-line-desc-0", "Edited audit");
     expect(description()).toBe("Edited audit");
-    expect(Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path))).toBe(
-      false,
+    const queued = () => Arr.findLast(replaced, (path) => Str.includes("pending=")(path));
+    await waitFor(() => Option.isSome(queued()), "queued template draft");
+    const pending = new URL(Option.getOrThrow(queued()), "https://mobile.example").searchParams.get(
+      "pending",
     );
+    if (pending === null) throw new Error("Missing queued template draft");
+    expect(
+      Arr.some(
+        calls,
+        (call) =>
+          call.method === "POST" && Str.endsWith(`/templates/${TEMPLATE_ID}/documents`)(call.path),
+      ),
+    ).toBe(false);
+    await show(<CaptureApi clients={clients} />);
+    mockParams = { kind: "invoice", pending };
+    await show(<DocumentNewRoute />);
+    await waitFor(() => description() === "Edited audit", "edited template draft reopened");
+    expect(noteValue()).toBe("Newer template note");
   });
 
   test.each([false, true])(
