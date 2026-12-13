@@ -1,5 +1,6 @@
 import {
   DEVELOPER_DOCS,
+  DOC_PAGES,
   docBodyMarkdown,
   FREE_PROJECT_TEXT,
   GITHUB_ORG_URL,
@@ -215,6 +216,8 @@ export const llmsText = (origin: string) => `# Kvitbit
 Base URL: ${origin}/
 
 ${overview}
+
+Start with the [developer guides](${origin}${DOC_PAGES.developers.path}) or go directly to the [Kvitbit REST API reference](${origin}${DOC_PAGES.api.path}), [Kvitbit MCP server setup](${origin}${DOC_PAGES.mcp.path}), or [Kvitbit CLI guide](${origin}${DOC_PAGES.cli.path}).
 
 ## When to use Kvitbit
 
