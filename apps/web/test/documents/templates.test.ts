@@ -85,6 +85,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
       Templates.Message.ClickedReloadTemplateAutosave(),
       Templates.Message.ClickedReloadScheduleAutosave(),
       Templates.Message.ClickedRetry(),
+      Templates.Message.MutationSucceeded({ toast: "Schedule removed", reload: true }),
     ]) {
       const reload = Templates.update(model, message, ctx);
       const load = reload.commands?.[0];
@@ -102,6 +103,45 @@ describe("Templates & Recurring page (Screen 12)", () => {
       expect(policies).toEqual(["serverOnly"]);
       expect(reply._tag).toBe("Failed");
     }
+  });
+
+  test("a conflict reload locks both forms until the server response arrives", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const reply = (seq: number, activeTemplate: TemplateViewData) =>
+      Templates.Message.Loaded({
+        seq,
+        data: { activeTemplate, templates: [activeTemplate], contacts: [], sourceDoc: null },
+      });
+    const original = Templates.update(
+      Templates.init(editRoute, ctx).model,
+      reply(1, sampleTemplate),
+      ctx,
+    ).model;
+    const waiting = Templates.update(
+      original,
+      Templates.Message.ClickedReloadScheduleAutosave(),
+      ctx,
+    ).model;
+    expect((await renderTemplates(waiting, ctx)).html).toContain("disabled");
+    for (const edit of [
+      Templates.Message.ChangedName({ value: "After reload" }),
+      Templates.Message.ChangedCadenceCount({ value: "12" }),
+    ]) {
+      expect(Templates.update(waiting, edit, ctx).model).toBe(waiting);
+    }
+    const current = Templates.update(
+      waiting,
+      reply(2, { ...sampleTemplate, name: "Remote", schedule: null, revision: 3 }),
+      ctx,
+    ).model;
+    expect(current.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { revision: 3, schedule: null } },
+    });
+    expect(
+      Templates.update(current, Templates.Message.ChangedName({ value: "Updated" }), ctx).model
+        .name,
+    ).toBe("Updated");
   });
 
   test("init loads templates list and localizes titles", () => {

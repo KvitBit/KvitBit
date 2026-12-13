@@ -425,8 +425,12 @@ const demoSeriesNumber = (pattern: string, counter: number) =>
     Arr.join(""),
   );
 
+// Demo handlers mutate their fixtures in place. Hash the serialized snapshot on every read.
+const encodeLookup = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown));
 const demoLookup = <A>(previous: string | null, value: A) => {
-  const tag = String(Hash.hash(value));
+  const encoded = encodeLookup(value);
+  if (Option.isNone(encoded)) return { _tag: "Denied" };
+  const tag = String(Hash.string(encoded.value));
   return previous === tag ? { _tag: "Current" } : { _tag: "Fresh", tag, value };
 };
 

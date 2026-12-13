@@ -136,15 +136,14 @@ const updateTemplate = Effect.fn("MobileTemplates.update")(function* (
   finishUpdate(ctx, result);
 });
 
-const createDocumentFromTemplate = Effect.fn("MobileTemplates.use")(function* (
+const issueFromTemplate = Effect.fn("MobileTemplates.use")(function* (
   ctx: TemplateActionContext,
   owner: string,
   templateId: TemplateId,
-  as: "draft" | "issued",
 ) {
   ctx.setError(null);
   ctx.setActionBusy(true);
-  const payload = { as };
+  const payload = { as: "issued" as const };
   const result = yield* Effect.promise(() =>
     runRequestIntent(owner, `templates/use/${templateId}`, payload, (key) =>
       ctx.api.run((client) =>
@@ -162,23 +161,14 @@ const createDocumentFromTemplate = Effect.fn("MobileTemplates.use")(function* (
     return;
   }
   ctx.overlay.toast(
-    as === "issued"
-      ? ctx.i18n.local({
-          cs: "Doklad vystaven",
-          en: "Document issued",
-          pl: "Wystawiono dokument",
-          sk: "Doklad vystavený",
-          uk: "Документ виставлено",
-          vi: "Đã phát hành chứng từ",
-        })
-      : ctx.i18n.local({
-          cs: "Koncept vytvořen",
-          en: "Draft created",
-          pl: "Utworzono wersję roboczą",
-          sk: "Koncept vytvorený",
-          uk: "Чернетку створено",
-          vi: "Đã tạo bản nháp",
-        }),
+    ctx.i18n.local({
+      cs: "Doklad vystaven",
+      en: "Document issued",
+      pl: "Wystawiono dokument",
+      sk: "Doklad vystavený",
+      uk: "Документ виставлено",
+      vi: "Đã phát hành chứng từ",
+    }),
   );
   navigate({ _tag: "Document", ws: ctx.workspace.slug, id: result.value.id, tab: "preview" });
 });
@@ -349,7 +339,17 @@ const dispatchTemplateEdits = (
   },
   use: (as: "draft" | "issued") => {
     if (details.templateId === null || details.owner === null || actionBusy) return;
-    runFeatureEffect(createDocumentFromTemplate(ctx, details.owner, details.templateId, as));
+    if (as === "draft") {
+      if (details.existing === null) return;
+      navigate({
+        _tag: "DocumentNew",
+        ws: ctx.workspace.slug,
+        kind: details.existing.loaded.kind,
+        from: { _tag: "Template", id: details.templateId },
+      });
+      return;
+    }
+    runFeatureEffect(issueFromTemplate(ctx, details.owner, details.templateId));
   },
   archive: () => {
     if (details.existing === null) return;

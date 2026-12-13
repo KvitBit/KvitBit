@@ -1426,6 +1426,9 @@ const scheduleFieldHandlers = (
       scheduleScheduleEdit({ ...model, autoSend: checked }, ws, loaded, "discrete"),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
+const formEdit =
+  /^(Changed|Toggled|Added|Updated|Removed|Submitted|Blurred|ClickedRemoveSchedule|ClickedResumeSchedule)/;
+
 const updateImpl = (
   model: Model,
   message: Message,
@@ -1434,6 +1437,7 @@ const updateImpl = (
   const ws = ctx.workspace;
   const route = model.route;
   const loaded = Remote.dataOf(model.data);
+  if (model.data._tag === "Refreshing" && formEdit.test(message._tag)) return { model };
 
   return Message.match(message, {
     Loaded: (reply) => onLoaded(model, ws, reply),
@@ -1729,7 +1733,10 @@ const onMutationSucceeded = (
     const withRuns = reloadRuns({ ...nextBase, data: nextData }, ws);
     return {
       model: withRuns.model,
-      commands: [loadCommand(ws.id, route, Remote.seqOf(nextData)), ...withRuns.commands],
+      commands: [
+        loadCommand(ws.id, route, Remote.seqOf(nextData), "serverOnly"),
+        ...withRuns.commands,
+      ],
       outMessage: Intent_.toast(toast),
     };
   }
@@ -1889,7 +1896,9 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       />
       {model.formError !== null && <Banner text={model.formError} tone="error" />}
       {tabBar}
-      {activeTab}
+      <fieldset class="m-0 min-w-0 border-0 p-0" disabled={model.data._tag === "Refreshing"}>
+        {activeTab}
+      </fieldset>
       {renderArchiveDialog(model, send, locale)}
     </Page>
   );

@@ -16,6 +16,7 @@ import {
   DocumentId,
   DocumentView,
   LineId,
+  TemplateId,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
@@ -26,6 +27,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
@@ -101,7 +103,7 @@ const WS_SLUG = WorkspaceSlug.make("acme");
 const DOC_ID = DocumentId.make("01930000-0000-7000-8000-000000000101");
 const FINAL_ID = DocumentId.make("01930000-0000-7000-8000-000000000199");
 const CON_ID = ContactId.make("01930000-0000-7000-8000-000000000201");
-const TEMPLATE_ID = "01930000-0000-7000-8000-000000000901";
+const TEMPLATE_ID = TemplateId.make("01930000-0000-7000-8000-000000000901");
 const CONTACT_SERIES = "01930000-0000-7000-8000-000000000602";
 
 const WORKSPACE: WorkspaceSummary = {
@@ -1163,16 +1165,31 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
 
   test("a synchronized template prefills an editable draft offline without instantiating it", async () => {
     const { CaptureApi } = await import("../expenses/expenses-probe");
+    const { TemplateDetailScreen } = await import("../templates/template-detail-screen");
     const clients: MountedApi = {};
-    await show(<CaptureApi clients={clients} />);
-    await waitFor(() => clients.current !== undefined);
+    await show(
+      <>
+        <CaptureApi clients={clients} />
+        <TemplateDetailScreen id={TEMPLATE_ID} />
+      </>,
+    );
+    const button = () =>
+      root
+        .container()
+        .querySelector('[data-testid="template-create-draft"], [testid="template-create-draft"]');
+    await waitFor(() => button() !== null, "saved template visible");
     const api = clients.current;
     if (api === undefined) throw new Error("Missing API");
     await act(async () => {
-      await api.store((store) => store.lookup({ kind: "templates", workspaceId: WS_ID }));
       await api.session((session) => session.sync(WS_ID));
     });
     offline = true;
+    await act(() => reactEventHandler(button(), "onClick")());
+    const href = Arr.findFirst(pushed, Str.includes("template="));
+    if (Option.isNone(href)) throw new Error("Missing template editor navigation");
+    const url = new URL(href.value, "https://mobile.example");
+    expect(url.pathname).toContain("/documents/new/invoice");
+    expect(url.searchParams.get("template")).toBe(TEMPLATE_ID);
     mockParams = { kind: "invoice", template: TEMPLATE_ID };
     await show(<DocumentNewRoute />);
     const description = () =>
@@ -1186,49 +1203,64 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
   });
 
-  test("an edit during a delayed queued create targets the same pending draft", async () => {
-    queueDraftCreate = true;
-    const wait = Promise.withResolvers<void>();
-    holdCreate = wait.promise;
-    const { CaptureApi } = await import("../expenses/expenses-probe");
-    const clients: MountedApi = {};
-    await show(
-      <>
-        <CaptureApi clients={clients} />
-        <DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />
-      </>,
-    );
-    await waitFor(
-      () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
-    );
-    await change("editor-line-desc-0", "Before");
-    await change("editor-line-price-0", "1000");
-    await waitFor(() =>
-      Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
-    );
-    await change("editor-line-desc-0", "After");
-    wait.resolve();
-    await waitFor(() => Arr.some(replaced, (h) => Str.includes("pending=")(h)));
-    await waitFor(() =>
-      Str.includes("Waiting to sync")(
-        root.container().querySelector('[testid="autosave-status"]')?.textContent ?? "",
-      ),
-    );
-    const api = clients.current;
-    if (api === undefined) throw new Error("Missing API");
-    const outbox = await api.store((store) =>
-      store.outbox({ _tag: "Workspace", workspaceId: WS_ID }),
-    );
-    if (outbox._tag !== "Ok") throw new Error("Missing pending outbox");
-    expect(Arr.map(outbox.value, (r) => r.kind)).toEqual([
-      "documents.createDraft",
-      "documents.editDraft",
-    ]);
-    expect(outbox.value[1]).toMatchObject({
-      target: { _tag: "Pending", intentId: outbox.value[0]?.id },
-      payload: { lines: [{ description: "After" }] },
-    });
-  });
+  test.each([false, true])(
+    "a trailing edit survives a delayed create (leave before reply: %p)",
+    async (leave) => {
+      queueDraftCreate = true;
+      const wait = Promise.withResolvers<void>();
+      holdCreate = wait.promise;
+      const { CaptureApi } = await import("../expenses/expenses-probe");
+      const clients: MountedApi = {};
+      await show(
+        <>
+          <CaptureApi clients={clients} />
+          <DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />
+        </>,
+      );
+      await waitFor(
+        () => root.container().querySelector('[data-testid="editor-issue-button"]') !== null,
+      );
+      await change("editor-line-desc-0", "Before");
+      await change("editor-line-price-0", "1000");
+      await waitFor(() =>
+        Arr.some(calls, (c) => c.method === "POST" && Str.endsWith("/documents")(c.path)),
+      );
+      await change("editor-line-desc-0", "After");
+      if (leave) await show(<CaptureApi clients={clients} />);
+      wait.resolve();
+      if (!leave) await waitFor(() => Arr.some(replaced, (h) => Str.includes("pending=")(h)));
+      const api = clients.current;
+      if (api === undefined) throw new Error("Missing API");
+      const outbox = await api.store((store) =>
+        store.outbox({ _tag: "Workspace", workspaceId: WS_ID }).pipe(
+          Effect.repeat({
+            until: (rows) => rows.length >= 2,
+            schedule: Schedule.spaced("10 millis"),
+            times: 150,
+          }),
+        ),
+      );
+      if (outbox._tag !== "Ok") throw new Error("Missing pending outbox");
+      expect(Arr.map(outbox.value, (r) => r.kind)).toEqual([
+        "documents.createDraft",
+        "documents.editDraft",
+      ]);
+      expect(outbox.value[1]).toMatchObject({
+        target: { _tag: "Pending", intentId: outbox.value[0]?.id },
+        payload: { lines: [{ description: "After" }] },
+      });
+      const create = outbox.value[0];
+      if (create === undefined) throw new Error("Missing create");
+      mockParams = { kind: "invoice", pending: create.id };
+      await show(<DocumentNewRoute />);
+      await waitFor(
+        () =>
+          root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]')
+            ?.value === "After",
+        "trailing edit reopened",
+      );
+    },
+  );
 
   test("failed lookups can be retried alongside a new draft without losing edits", async () => {
     denyLookups = true;
