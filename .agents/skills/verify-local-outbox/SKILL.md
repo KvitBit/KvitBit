@@ -409,6 +409,14 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Sync commit `9d81450cb` integrates #723. The cache replay is updated to
+  exercise both lookup revocation and resumed detail batches. The cache,
+  session, retention, resume and sign-ins models and the session replay
+  remain in sync. Lookup snapshot generations apply only to lookup records.
+  Backfill progress compares the previous collection marker in the same
+  transaction as the page or detail batch. Neither guard changes session
+  epochs or the outbox protocol.
+
 - Sync commit `df49c2433`. Cache and session models and replays, retention,
   resume and sign-ins remain in sync after integrating the operation policy
   from #709. The site request guard in the shared layer is independent of
