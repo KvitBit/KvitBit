@@ -179,7 +179,16 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
     const app = makeHarness({ config: { corsOrigins: [origin] } });
     harness = app;
 
+    const anonymous = await app.fetch("/api/v1/workspaces");
+    expect(anonymous.status).toBe(401);
+    for (const header of ["ratelimit", "ratelimit-policy", "retry-after"]) {
+      expect(anonymous.headers.get(header)).toBeNull();
+    }
+
     const config = await app.fetch("/api/v1/config");
+    expect(config.status).toBe(200);
+    expect(config.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
+    expect(config.headers.get("retry-after")).toBeNull();
     expect(config.headers.get("ratelimit")).toBe('"public-metadata";a=119;w=60');
     const openapi = await app.fetch("/api/v1/openapi.json");
     expect(openapi.headers.get("ratelimit")).toBe('"public-metadata";a=118;w=60');

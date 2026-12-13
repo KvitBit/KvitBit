@@ -177,17 +177,52 @@ const transportErrors = () => ({
 });
 type TransportErrors = ReturnType<typeof transportErrors>;
 
+const quotaHeaders = {
+  RateLimit: { $ref: "#/components/headers/RateLimit" },
+  "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
+};
+
+const responseHeaders = {
+  RateLimit: {
+    description:
+      "Available requests (a) and seconds until the next capacity returns (w), when metered.",
+    schema: { type: "string" },
+  },
+  "RateLimit-Policy": {
+    description: "Request limit (q) and trailing window in seconds (w), when metered.",
+    schema: { type: "string" },
+  },
+  "Retry-After": {
+    description: "Seconds to wait before retrying.",
+    required: true,
+    schema: { type: "integer", minimum: 1 },
+  },
+};
+
 const operationErrors = (
   responses: JsonObject,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
 ) => {
   const result = { ...responses };
   for (const [status, response] of Rec.toEntries(responses)) {
-    if (Number(status) < 400 || Number(status) >= 600) continue;
     const metadata = object(response);
+    if (responses[429] !== undefined && Number(status) >= 200 && Number(status) < 400) {
+      result[status] = {
+        ...metadata,
+        headers: { ...object(metadata["headers"]), ...quotaHeaders },
+      };
+    }
+    if (Number(status) < 400 || Number(status) >= 600) continue;
     const media = object(object(metadata["content"])["application/json"]);
     result[status] = {
       ...metadata,
+      ...(status === "429" && {
+        headers: {
+          ...object(metadata["headers"]),
+          ...quotaHeaders,
+          "Retry-After": { $ref: "#/components/headers/Retry-After" },
+        },
+      }),
       content: { "application/json": { schema: envelope(media["schema"]) } },
     };
   }
@@ -229,6 +264,10 @@ export const describeApiErrors: Context.Service.Shape<typeof OpenApi.Transform> 
   return {
     ...spec,
     paths,
-    components: { ...components, schemas: { ...schemas, ...errorComponents } },
+    components: {
+      ...components,
+      headers: { ...object(components["headers"]), ...responseHeaders },
+      schemas: { ...schemas, ...errorComponents },
+    },
   };
 };

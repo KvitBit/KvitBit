@@ -216,6 +216,27 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     );
     expect(info.description).toContain("Kvitbit gives at least 90 days of public notice");
     expect(info.description).toContain('"api-key";q=600;w=60');
+    const headers = {
+      RateLimit: { $ref: "#/components/headers/RateLimit" },
+      "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
+    };
+    const responses = {
+      200: { headers },
+      429: { headers: { ...headers, "Retry-After": { $ref: "#/components/headers/Retry-After" } } },
+    };
+    expect(document).toMatchObject({
+      components: {
+        headers: {
+          RateLimit: { schema: { type: "string" } },
+          "RateLimit-Policy": { schema: { type: "string" } },
+          "Retry-After": { schema: { type: "integer", minimum: 1 } },
+        },
+      },
+      paths: {
+        "/api/v1/config": { get: { responses } },
+        "/api/v1/workspaces": { get: { responses } },
+      },
+    });
     for (const onboarding of [
       "Kvitbit is a free personal project",
       "[sign up](/sign-up)",
