@@ -57,6 +57,8 @@ export const ChangeFeedPage = Schema.Struct({
   hasMore: Schema.Boolean,
   /** Opaque strong-tag value (unquoted); for one URL, equal tags mean equal responses. */
   tag: Schema.String,
+  /** Workspace projection version. Omitted while a feed page is incomplete. */
+  viewTag: Schema.optional(Schema.String),
 });
 export type ChangeFeedPage = typeof ChangeFeedPage.Type;
 

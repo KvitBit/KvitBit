@@ -82,6 +82,8 @@ export interface CollectionDef<A extends Row> {
   readonly unique?: ReadonlyArray<UniqueConstraint<A>>;
   /** Synced entities this table belongs to (rule S8). */
   readonly sync?: ReadonlyArray<SyncSpec<A>>;
+  /** Writes also invalidate Workspace projections that are outside the entity feed. */
+  readonly view?: boolean;
 }
 
 export const defineCollection = <A extends Row>(def: CollectionDef<A>): CollectionDef<A> => def;

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Unauthorized } from "@kvitbit/api-contract";
-import { ChangeFeedPage } from "@kvitbit/domain/contract";
+import { CoreStore } from "@kvitbit/core/ports";
+import { AuditEntryId, ChangeFeedPage, WorkspaceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -165,6 +166,44 @@ describe("GET /workspaces/:workspaceId/changes", () => {
     expect((await get("/changes?limit=0", { "if-none-match": etag })).status).toBe(200);
   });
 
+  test("a view-only audit write advances the ETag and cursor without adding a feed row", async () => {
+    const headResponse = await get("/changes?limit=0");
+    const head = decodePage(await headResponse.json());
+    const oldTag = headResponse.headers.get("etag") ?? "";
+    expect(head.viewTag).toBeDefined();
+
+    await h.run(
+      Effect.gen(function* () {
+        const store = yield* CoreStore;
+        yield* store.transaction(
+          store.audit.append(WorkspaceId.make(workspaceId), {
+            id: AuditEntryId.make("01900000-0000-7000-8000-0000000000cc"),
+            at: "2026-12-13T00:00:00.000Z",
+            actor: { _tag: "Member", userId: owner.id, channel: "web", client: null },
+            subject: { entity: "Workspace", id: workspaceId },
+            action: "workspace.audit.test",
+            revision: null,
+            changes: [],
+            reason: null,
+          }),
+        );
+      }),
+    );
+
+    const profileProbeResponse = await get(`/changes?limit=0&cursor=${head.nextCursor}`, {
+      "if-none-match": oldTag,
+    });
+    expect(profileProbeResponse.status).toBe(200);
+    const probe = decodePage(await profileProbeResponse.json());
+    expect(probe.hasMore).toBe(true);
+    expect(probe.viewTag).toBeUndefined();
+
+    const page = decodePage(await (await get(`/changes?cursor=${head.nextCursor}`)).json());
+    expect(page.changes).toEqual([]);
+    expect(page.viewTag).not.toBe(head.viewTag);
+    expect(page.tag).not.toBe(head.tag);
+  });
+
   test("a malformed, foreign or future cursor is 422 page.cursor_mismatch, even with a matching tag", async () => {
     const head = await get("/changes?limit=0");
     const page = decodePage(await head.json());
@@ -291,6 +330,28 @@ const streamReader = (response: Response) => {
 };
 
 describe("Workspace SSE", () => {
+  test("a view-only database change wakes subscribers with no row content", async () => {
+    const head = decodePage(await (await get("/changes?limit=0")).json());
+    const reader = streamReader(await get(`/changes/stream?cursor=${head.nextCursor}`));
+    try {
+      expect((await reader.read()).value).toBe("event: heartbeat\ndata: {}\n\n");
+      await h.run(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`insert into workspaces (id, slug, name)
+            values (${workspaceId}, 'view-signal', 'View signal')`;
+          yield* sql`insert into audit_entries
+            (id, workspace_id, actor_system_job, actor_job, subject_entity, subject_id, action)
+            values (gen_random_uuid(), ${workspaceId}, 'RecurringIssuance', '{}'::jsonb,
+              'Document', 'document-id', 'document.issue')`;
+        }),
+      );
+      expect((await reader.read()).value).toBe("event: change\ndata: {}\n\n");
+    } finally {
+      await reader.cancel();
+    }
+  });
+
   test("an acknowledged listener wakes on a multi-row commit with no entity data", async () => {
     const response = await get("/changes/stream");
     expect(response.status).toBe(200);

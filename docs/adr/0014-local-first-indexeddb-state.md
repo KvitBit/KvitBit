@@ -51,7 +51,20 @@ Activation starts a background sync. Navigation reads the committed list or reco
 
 The bootstrap, palette and first-page projections use the same default query. A local projection must have the complete input, every field used by the filter, and a result that fits in one page. Only the server can mint a continuation cursor. For larger sets the bootstrap also fetches the shorter first pages used by the apps. An omitted limit shares the 50-row key. Dashboards take their recent rows from the 100-row bootstrap page and discard its cursor. Documents and expenses list summaries, so the first five detail records per collection are warmed separately with bounded concurrency. Other details load on demand.
 
-The feed covers contacts, documents, expenses and price list items. Templates, reports, workspace settings, bank accounts and numbering series still require online reads. Persisting them without corresponding change and access-revocation signals would let an old snapshot survive a role change.
+The feed lists changed contacts, documents, expenses and price list items. It also carries a workspace version for views that depend on several tables. A version change can arrive with no entity references. A complete feed page grants the cache a new version. A partial page, an older server without a version, or a denial leaves it unable to save views. Losing membership wipes the workspace. A change to the set of readable collections also requires a fresh bootstrap.
+
+The shared facade asks the server first for reads marked with a view codec in `LOCAL_POLICY`. Only a transport failure or timeout allows a previous response for the same user, workspace, operation, path parameters and query. The original receipt time travels with the decoded reply. Save the response only if the session, cursor and view version still match. Keep the most recent replies with the checkpoint so a single transaction invalidates them on all clients. Limit that set to 32 entries and 512 Ki UTF-16 code units of serialized entries because every checkpoint read pays for them. An oversized reply cannot be saved in part.
+
+| Screen | Offline source and limits |
+|---|---|
+| Recurring schedules | Template list or detail includes the schedule. Run history needs its own warmed page. Contact choices use the contacts collection. |
+| Payments and history | Use the exact payment list for a document or expense and the document's own audit response. Recording and removing payments, delivery, share links and downloads need live authorization. |
+| Team | Save only the member roster. Invitation status, acceptance, resend and revocation require current membership and expiry checks. Never store an invitation token. |
+| Notifications | Workspace preference overrides can be read from a saved response. The inbox, unread count and account defaults span workspaces and lack an account feed. Device enrollment, webhook routing and tests need the live delivery service. |
+| Reports and dashboard | Save the server result for the exact period, grouping and report. Use embedded dashboard activity and overdue rows. A truncated collection cannot supply a total. A missing result stays unavailable. Show when the server answered and flag incomplete inputs. Exports and tax previews remain server operations. |
+| Address books | Connection settings, backend selection and external browsing require live backend access. Local contacts can still be read independently. |
+
+Workspace settings, bank accounts and numbering series remain part of the editor configuration work. A saved view never grants permission to mutate a workspace or to bypass a live authorization check.
 
 A feed page invalidates collection lists atomically with its checkpoint, including lists that did not previously contain an inserted or edited row. A tombstone removes lists that contain the deleted item. A partial page must never store the watermark tag for the whole feed. Otherwise the server can answer 304 while later pages remain unread. Reconnect drains pending writes and follows the feed. A periodic pass repairs missing or stale default pages even after a 304. Document lists also expire at Prague midnight because overdue status can change without a write.
 

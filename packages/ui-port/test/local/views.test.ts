@@ -222,6 +222,6 @@ test("an oversized replacement evicts its stale reply and preserves other warmed
   const rows = Option.getOrThrow(cache.checkpoint).views;
   expect(rows?.length).toBe(32);
   expect(rows?.at(-1)?.key).toBe("1");
-  const replaced = apply(cache, save("32", "x".repeat(512 * 1024)));
+  const replaced = apply(cache, save("32", Str.repeat("x", 512 * 1024)));
   expect(Option.getOrThrow(replaced.checkpoint).views).toEqual(rows?.slice(1));
 });
