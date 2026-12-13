@@ -871,6 +871,18 @@ HEIC photos are uploaded as captured; the server accepts HEIC (AG-UI-1). The And
 
 `Clock` uses Effect's own `Clock` service; adapters do not replace it. `today` in `ScreenContext` is derived from it in Europe/Prague by the Shell.
 
+### 5.5 Native record storage
+
+AsyncStorage remains the active Android adapter. No startup or session path opens the new database or copies existing records. Web and PWA continue to use IndexedDB. Only the native persistence adapter may acquire the scoped Effect SQL client. Public sessions, tests and features must never load the native module. The SQLite tests use two Bun connections to a temporary file.
+
+OP-SQLite opens `kvitbit-local.sqlite` in the Android app's private databases directory. Its contents are plaintext inside the sandbox. Never put secrets there. Expo SecureStore allows only shared preferences in legacy backup, cloud backup and device transfer, excluding its own preferences. This omits the entire databases directory, including journal, WAL and SHM files. This does not cover privileged copies or vendor tools that ignore Android's backup rules. Closing the scope releases the connection, leaving data intact. Clear app storage or uninstall to remove the files. A future cutover must implement ADR-0014 retention and cleanup by scope before writing user data.
+
+The scope key encodes a tagged JSON tuple so account and workspace identifiers cannot alias each other. Generation and migration state belong to that scope. Database schema changes use `user_version` as the sole migration history. Keep DDL, version update and exact schema validation together inside one immediate transaction. SqliteMigrator would maintain its own history table and its latest migration alone cannot establish that the installed schema matches the expected one. Never reset an unknown schema. A failed upgrade rolls back and the next open retries.
+
+Use the same writer for configuration and transactions. Verify WAL, FULL synchronization, foreign keys and the 250 ms busy timeout on every open. An in-process semaphore serializes writers across opens, and `BEGIN IMMEDIATE` obtains the SQLite write lock before reading. Keep network work outside the transaction. Apply `withAsyncQuery` to the whole transaction including control statements. Await each native statement uninterruptibly so cancellation can roll back between statements without racing a pending promise. OP-SQLite finalizes non-prepared queries internally. Bind values and page large reads and writes because the driver cannot stream results.
+
+An APK with the new native fingerprint must precede any OTA bundle that uses the driver. Keep the Expo fingerprint policy and match updates to the installed runtime.
+
 ---
 
 ## 6. Offline Expense capture queue (Android and PWA)
