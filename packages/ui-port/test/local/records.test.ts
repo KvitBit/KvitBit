@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { IdempotencyKey } from "@kvitbit/api-contract";
 import { PriceListItemInput } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import type * as Schema from "effect/Schema";
-import { LocalEngine, type Reply, touchedAggregates } from "../../src/local";
+import { LocalEngine, type Reply, type ScopeStorage, touchedAggregates } from "../../src/local";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const scope = { _tag: "Workspace", workspaceId: WS } as const;
@@ -325,3 +326,88 @@ test("offline activation leaves unsent creates eligible after a day without conn
     }),
   );
 });
+
+test.each(["expenses.record", "priceList.create"] as const)(
+  "%s keeps its original key when connectivity drops during activation's pick",
+  (kind) =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        yield* Ref.set(origin.online, false);
+        if (kind === "expenses.record") {
+          yield* tab.store.write(kind, { workspaceId: WS, payload: receipt });
+        } else {
+          yield* tab.store.write(kind, { workspaceId: WS, payload: item("offline") });
+        }
+        const restored = yield* Fake.openTab(origin, server, clock);
+        const storage = yield* restored.engine.persistence.open({ ...scope, userId: USER });
+        const queued = yield* storage.readOutbox;
+        const online = yield* Ref.make(false);
+        const picked = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const delayed: ScopeStorage = {
+          ...storage,
+          updateOutbox: (update) =>
+            storage.updateOutbox(update).pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  const rows = yield* storage.readOutbox;
+                  if (rows[0]?.state._tag !== "InFlight") return;
+                  yield* Deferred.succeed(picked, undefined);
+                  yield* Deferred.await(release);
+                }),
+              ),
+            ),
+        };
+        const engine = {
+          ...restored.engine,
+          coordination: { ...restored.engine.coordination, online: Ref.get(online) },
+          persistence: { ...restored.engine.persistence, open: () => Effect.succeed(delayed) },
+        };
+        yield* Ref.set(online, true);
+        yield* LocalEngine.makeSession(engine).activate(USER);
+        yield* Deferred.await(picked);
+        server.up = false;
+        yield* Ref.set(online, false);
+        yield* Deferred.succeed(release, undefined);
+        yield* engine.drainGate.withPermits(1)(Effect.void);
+        const [row] = yield* storage.readOutbox;
+        expect(row).toMatchObject({ attempts: 0, firstSentAt: null, state: { _tag: "Queued" } });
+        expect(server.sent).toHaveLength(0);
+        yield* clock.advance(24 * 60 * 60 * 1000);
+        server.up = true;
+        server.next.push(ok("record", 1));
+        yield* Ref.set(online, true);
+        yield* LocalEngine.drainAll(engine);
+        expect(Arr.map(server.sent, (sent) => sent.requestKey)).toEqual(
+          Arr.map(queued, (entry) => entry.requestKey),
+        );
+        const remaining = yield* storage.readOutbox;
+        expect(remaining).toEqual([]);
+      }),
+    ),
+);
+
+test("cancelling an offline retry preserves the replay cutoff of a lost reply", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, server, clock } = yield* setup();
+      server.next.push({ _tag: "Network" });
+      yield* tab.store.write("expenses.record", { workspaceId: WS, payload: receipt });
+      const [original] = yield* tab.store.outbox(scope);
+      expect(original?.attempts).toBe(1);
+      yield* clock.advance(60000);
+      const connected = yield* Ref.make(true);
+      yield* LocalEngine.drainAll({
+        ...tab.engine,
+        coordination: { ...tab.engine.coordination, online: Ref.getAndSet(connected, false) },
+      });
+      const [cancelled] = yield* tab.store.outbox(scope);
+      expect(cancelled).toEqual(original);
+      yield* clock.advance(24 * 60 * 60 * 1000);
+      yield* LocalEngine.drainAll(tab.engine);
+      const [expired] = yield* tab.store.outbox(scope);
+      expect(expired?.state._tag).toBe("Unconfirmed");
+      expect(server.sent).toHaveLength(1);
+    }),
+  ));

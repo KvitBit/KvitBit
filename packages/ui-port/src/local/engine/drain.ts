@@ -186,7 +186,9 @@ const prepareSend = Effect.fn("LocalEngine.prepareSend")(
     const dispatch = yield* Sync.dispatch(engine, scope);
     if (
       (yield* Sync.stillCurrent(engine, dispatch)) &&
-      (yield* EngineContext.mayCache(engine, scope))
+      (yield* EngineContext.mayCache(engine, scope)) &&
+      // A pick can wait on storage long enough to lose connectivity before HTTP.
+      (yield* engine.coordination.online)
     )
       return dispatch;
     yield* storage.updateOutbox(

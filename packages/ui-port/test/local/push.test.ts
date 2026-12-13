@@ -1034,8 +1034,9 @@ for (const status of [401, 404]) {
         yield* Effect.yieldNow;
         yield* Deferred.succeed(resumed, undefined);
         yield* Fiber.join(applying);
-        yield* Ref.set(origin.online, false);
+        // Deliver the denial before disconnecting to inspect the invalidated cache.
         yield* Fiber.join(req);
+        yield* Ref.set(origin.online, false);
         server.up = false;
         const answer = yield* Effect.result(
           tab.store.get({ collection: "contacts", workspaceId: WS, id: "c-1" }),
