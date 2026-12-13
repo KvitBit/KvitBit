@@ -88,6 +88,8 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- In sync at `31f06a998` for `auth-policy.can`. The contract edits cover the workspace feed cursor and cache invalidation. The role table, tool scopes and membership rules are unchanged.
+
 - In sync at `8e61f2b1f`. The uptime and sync documentation moves the MCP scope table without changing it. The standard and wide policy checks passed on Bun 1.4.2.
 
 - In sync at `eebaae9a8`. The combined contract includes both tax profile defaults and sync subscriptions. Neither changes the role matrix or MCP scopes. The standard and wide permission checks passed on Bun 1.4.2.

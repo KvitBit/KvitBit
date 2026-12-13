@@ -139,6 +139,8 @@ After an intended change:
 
 ## Coverage record
 
+- In sync at `31f06a998` for the allocator and replay. The memory transaction promotes a separate set of workspace identifiers. Counter locks, reservations and rollback rules are unchanged.
+
 - Sync commit: `c603068c`. Refreshed the allocator and override source references.
 - Sync commit: `7aa4236d` (in sync: `store/memory.ts` only gained `Collection.overwrite`, which no counter, reservation or issue path calls; replay rerun green). Before: `fcb0f29` (integration: in sync, `documents/service.ts` only lost its boundary cast and `store/memory.ts` only gained the F3/F4 delivery query; model, mutants and replay rerun green). Before: `0d117d3` (F2: model, replay and this skill re-confirmed against it on 2026-11-24; the manifest's `syncCommit` and digests are updated separately with `--update-digests`). Before: `77a5bb7`.
 - Tools: tla2tools 1.7.4, Java 17, Bun 1.4.2 (pins in `formal/toolchain/toolchain.json`).

@@ -407,6 +407,8 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- Updated `local-cache.replay` at `31f06a998`. It exhausts the two orders of one saved reply and one feed advance, partial page, wipe or denial. Removing the cursor and version guard let late replies survive an advance, partial page or denial. The cache model remains in sync because these replies use the existing checkpoint transition. Codec selection, receipt times and capacity are covered by client tests. The session, retention, resume, sign-ins and queue checks remain in sync. Reconnect wakes subscribers without changing the state machine.
+
 - In sync at `ba408c69a` for the outbox, cache, session, retention, resume and sign-ins models and all three replays. The only change in the covered engine layer restricts site requests before dispatch. It changes no modeled transition or bound. The bounded suites passed with their seeded mutants. The operation policy and file route matching are covered by adapter and engine tests outside TLC.
 
 - Updated at `67840f367`. A pick cancelled before dispatch restores the previous attempt count and first-send time. The push suite checks an unsent create after 23 hours. `HeldAgain` replays two drains after cookie expiry. A held drain receives no 401 and leaves the peer marker intact.

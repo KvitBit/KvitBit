@@ -36,6 +36,7 @@ import {
   type ChangesReply,
   databaseName,
   emptyCache,
+  emptyPlan,
   type GetReply,
   type ListReply,
   LocalClock,
@@ -1122,4 +1123,45 @@ for (const name of ["Handoff", "Reconnect", "PushMismatch", "AccessLost"]) {
       ),
     );
   }, 60_000);
+}
+
+// Exhaust both orders of one anchored view reply and a single invalidation.
+// The feed can advance without an entity reference, including on a role change.
+for (const invalidation of ["advance", "partial", "wipe", "deny"] as const) {
+  for (const order of ["before", "after"] as const) {
+    test(`view reply ${order} ${invalidation} cannot survive it`, () => {
+      const commitPlan = CachePlanner.applyCachePlan;
+      const start = commitPlan(emptyCache, CachePlanner.planCheckpoint("a", null, 0, "1"));
+      const view = { cursor: "a", tag: "1", value: { key: "roster", savedAt: 1, body: [] } };
+      const save = { ...emptyPlan, view };
+      const before = order === "before" ? commitPlan(start, save) : start;
+      expect(Option.getOrThrow(before.checkpoint).views).toEqual(
+        order === "before" ? [view.value] : undefined,
+      );
+      const advance = CachePlanner.planChanges(
+        {
+          _tag: "Page",
+          changes: [],
+          nextCursor: "b",
+          tag: "next",
+          viewTag: "2",
+          hasMore: invalidation === "partial",
+        },
+        "a",
+        2,
+      );
+      const deny = { ...emptyPlan, view: { ...view, value: null } };
+      const after =
+        invalidation === "wipe"
+          ? emptyCache
+          : commitPlan(before, invalidation === "deny" ? deny : advance);
+      const result = order === "before" ? after : commitPlan(after, save);
+      const cp = Option.getOrNull(result.checkpoint);
+      expect(cp?.views).toBeUndefined();
+      expect(cp?.viewTag).toBe(invalidation === "advance" ? "2" : undefined);
+      expect(cp?.cursor).toBe(
+        invalidation === "wipe" ? undefined : invalidation === "deny" ? "a" : "b",
+      );
+    });
+  }
 }
