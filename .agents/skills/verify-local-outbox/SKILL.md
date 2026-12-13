@@ -409,6 +409,12 @@ Commit verification and digest updates separately from product fixes.
 
 ## Coverage record
 
+- At `3520dd370` the outbox, cache and session models and replays, retention,
+  resume and sign-ins remain in sync after merging `15ed5d702`. Both parents'
+  covered files remain tracked. The template overlay rechecks availability
+  after reading pending edits. A delayed outbox read test covers this timing
+  outside the models. The queue, checkpoint and session rules are unchanged.
+
 - At `b1aced835` the cache and session models and replays, retention, resume,
   sign-ins and outbox checks remain in sync. Snapshot removals can finish
   across same-user activations without admitting stale positive replies.
