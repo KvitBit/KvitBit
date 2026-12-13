@@ -11,18 +11,20 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
   emptyCache,
   LocalEngine,
+  LocalMemory,
   type LocalPersistenceShape,
   type LocalRemoteShape,
   pendingDraftInput,
   StorageQuota,
 } from "../../src/local";
-import { run, setup, USER, WS, WS2 } from "./support";
+import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const preferences = (revision: number): AccountPreferences => ({
   locale: revision === 1 ? "en" : "cs",
@@ -98,6 +100,121 @@ const fixture = Effect.gen(function* () {
   };
 });
 
+const rejectLookupWrites = (
+  persistence: LocalPersistenceShape,
+  beforeWipe = Effect.void,
+): LocalPersistenceShape => ({
+  ...persistence,
+  open: (scope) =>
+    persistence.open(scope).pipe(
+      Effect.map((db) => ({
+        ...db,
+        commitCache: (plan) =>
+          plan.putRecords[0]?.collection === "lookups"
+            ? Effect.fail(StorageQuota.make({}))
+            : db.commitCache(plan),
+        wipeCache: Effect.andThen(beforeWipe, db.wipeCache),
+      })),
+    ),
+});
+
+test("a completed repair during a pending quota wipe cannot leave either tab ready", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, origin, server, state, session } = yield* fixture;
+      yield* session.sync(WS);
+      const clock = yield* LocalMemory.clock(1_700_000_000_000);
+      const peer = yield* Fake.openTab(origin, server, clock);
+      yield* peer.session.activate(USER);
+      yield* peer.session.sync(WS);
+      yield* LocalEngine.tick(peer.engine);
+      expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("complete");
+
+      const peerNotice = yield* peer.engine.coordination.notices.pipe(
+        Stream.filter((notice) => notice.store === "cache"),
+        Stream.take(1),
+        Stream.runForEach((notice) => LocalEngine.onNotice(peer.engine, notice)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const persistence = rejectLookupWrites(
+        engine.persistence,
+        Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      );
+      state.denied = true;
+      const renewal = yield* LocalEngine.makeStore({ ...engine, persistence })
+        .lookup({ ...request, policy: "serverOnly" })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* Deferred.await(started).pipe(Effect.timeout("5 seconds"));
+      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+      const repair = yield* LocalEngine.tick(engine).pipe(Effect.forkScoped);
+      yield* session.status.pipe(
+        Stream.filter((status) => status.backfill === "complete"),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+      );
+      server.up = false;
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(renewal))._tag).toBe("Forbidden");
+      yield* Fiber.join(repair);
+      yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
+      const db = yield* engine.persistence.open({
+        _tag: "Workspace",
+        workspaceId: WS,
+        userId: USER,
+      });
+      const checkpoint = yield* db.readCheckpoint;
+      expect(Option.isNone(checkpoint)).toBe(true);
+      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+      expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("quota");
+    }).pipe(Effect.scoped),
+  ));
+
+test("repair cannot publish completed markers read before the quota wipe", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, server, state, session } = yield* fixture;
+      yield* session.sync(WS);
+      const read = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const persistence: LocalPersistenceShape = {
+        ...engine.persistence,
+        open: (scope) =>
+          engine.persistence.open(scope).pipe(
+            Effect.map((db) => ({
+              ...db,
+              readList: (collection, key) =>
+                db
+                  .readList(collection, key)
+                  .pipe(
+                    Effect.tap(() =>
+                      collection === "documents" && key === "backfill:v1"
+                        ? Deferred.succeed(read, undefined).pipe(
+                            Effect.andThen(Deferred.await(resume)),
+                          )
+                        : Effect.void,
+                    ),
+                  ),
+            })),
+          ),
+      };
+      const repair = yield* LocalEngine.tick({ ...engine, persistence }).pipe(Effect.forkScoped);
+      yield* Deferred.await(read).pipe(Effect.timeout("5 seconds"));
+      state.denied = true;
+      const store = LocalEngine.makeStore({
+        ...engine,
+        persistence: rejectLookupWrites(engine.persistence),
+      });
+      const denial = yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
+      expect(denial._tag).toBe("Forbidden");
+      server.up = false;
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(repair);
+      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+    }).pipe(Effect.scoped),
+  ));
+
 test("maintenance reports quota if even an empty replacement for revoked lookups fails", () =>
   run(
     Effect.gen(function* () {
@@ -106,19 +223,7 @@ test("maintenance reports quota if even an empty replacement for revoked lookups
       const saved = yield* store.lookup(request);
       expect(saved).toEqual([template]);
       state.denied = true;
-      const persistence: LocalPersistenceShape = {
-        ...engine.persistence,
-        open: (scope) =>
-          engine.persistence.open(scope).pipe(
-            Effect.map((db) => ({
-              ...db,
-              commitCache: (plan) =>
-                plan.putRecords[0]?.collection === "lookups"
-                  ? Effect.fail(StorageQuota.make({}))
-                  : db.commitCache(plan),
-            })),
-          ),
-      };
+      const persistence = rejectLookupWrites(engine.persistence);
       yield* LocalEngine.tick({ ...engine, persistence });
       expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
       server.up = false;

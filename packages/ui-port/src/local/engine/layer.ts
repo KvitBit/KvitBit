@@ -29,7 +29,7 @@ import {
   type PersistenceEvent,
   type StoreNotice,
 } from "../ports";
-import { scopeFromDatabase } from "../schema";
+import { type StorageScope, scopeFromDatabase } from "../schema";
 import {
   type BackfillStatus,
   type LocalChange,
@@ -114,6 +114,32 @@ const makeSession = (engine: Engine): LocalSessionShape => ({
   export: Session.exportIntents(engine),
 });
 
+const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  reason: NonNullable<StoreNotice["eviction"]>,
+) {
+  if (scope._tag !== "Workspace" || !(yield* Ref.get(engine.coverage)).has(scope.workspaceId))
+    return;
+  if (!(yield* EngineContext.mayCache(engine, scope))) return;
+  // A delayed notice must not undo a successful rehydrate or reopen a dropped database.
+  const listed = yield* EngineContext.withAdmission(
+    engine,
+    [scope],
+    EngineContext.openListed(engine, scope),
+  );
+  if (Option.isNone(listed)) return;
+  yield* EngineContext.report(
+    engine,
+    scope.workspaceId,
+    reason,
+    listed.value.readCheckpoint.pipe(
+      Effect.map(Option.isNone),
+      Effect.orElseSucceed(() => true),
+    ),
+  );
+});
+
 /** Another tab committed: refresh this tab's subscribers (the notice carries no data). */
 const onNotice = Effect.fn("LocalEngine.onNotice")(
   function* (engine: Engine, notice: StoreNotice) {
@@ -128,6 +154,8 @@ const onNotice = Effect.fn("LocalEngine.onNotice")(
       notice.store === "outbox"
         ? { _tag: "Outbox", scope }
         : { _tag: "Cache", scope, collections: [] };
+    if (notice.store === "cache" && notice.eviction !== undefined)
+      yield* onEviction(engine, scope, notice.eviction).pipe(Effect.ignore);
     yield* EngineContext.announce(engine, change);
   },
   (effect) => Effect.ignore(effect),

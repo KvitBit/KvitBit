@@ -260,6 +260,10 @@ const batch = Effect.fn("Backfill.batch")(function* (job: Backfill, head: string
     job.engine,
     job.scope.workspaceId,
     error ?? (more ? "incomplete" : "complete"),
+    job.storage.readCheckpoint.pipe(
+      Effect.map((stored) => Option.exists(stored, (checkpoint) => checkpoint.cursor === head)),
+      Effect.orElseSucceed(() => error !== undefined),
+    ),
   );
   return more && error === undefined;
 });

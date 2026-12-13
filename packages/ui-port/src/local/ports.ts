@@ -185,6 +185,8 @@ export interface StoreNotice {
     | "signedOut"
     | "activated"
     | "activatedEphemeral";
+  /** A committed cache wipe. Receivers recheck their checkpoint before warning. */
+  readonly eviction?: "quota" | "interrupted";
   /** For sseHealth, the leader's heartbeat time in ms, or zero on close. */
   readonly generation: number;
   /**

@@ -168,7 +168,12 @@ describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
 
 describe("browser coordination: notices and connectivity", () => {
   test("notices reach other tabs only, and malformed messages are ignored", async () => {
-    const notice: StoreNotice = { database: "kvitbit-web:u1:w1", store: "outbox", generation: 3 };
+    const notice: StoreNotice = {
+      database: "kvitbit-web:u1:w1",
+      store: "cache",
+      generation: 3,
+      eviction: "quota",
+    };
     const received = await Effect.runPromise(
       Effect.gen(function* () {
         const other = yield* LocalCoordination;

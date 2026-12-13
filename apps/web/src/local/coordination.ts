@@ -88,6 +88,7 @@ const StoreNoticeSchema = Schema.Struct({
   ]),
   generation: Schema.Int,
   epoch: Schema.optionalKey(Schema.Int),
+  eviction: Schema.optionalKey(Schema.Literals(["quota", "interrupted"])),
 });
 const decodeNotice = Schema.decodeUnknownOption(StoreNoticeSchema);
 

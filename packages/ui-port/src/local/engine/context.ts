@@ -245,15 +245,16 @@ const announce = Effect.fn("LocalEngine.announce")(function* (engine: Engine, ch
   if (change._tag === "Outbox") yield* refreshStatus(engine);
 });
 
-/** `announce`, then a notice to other tabs (store name and generation, never data). */
-const publish = Effect.fn("LocalEngine.publish")(function* (engine: Engine, change: LocalChange) {
+/** `announce`, then a notice to other tabs (store name, generation and optional eviction reason). */
+const publish = Effect.fn("LocalEngine.publish")(function* (
+  engine: Engine,
+  change: LocalChange,
+  eviction?: StoreNotice["eviction"],
+) {
   yield* announce(engine, change);
   const generation = yield* Ref.updateAndGet(engine.generation, (n) => n + 1);
-  yield* engine.coordination.notify({
-    database: databaseName(change.scope),
-    store: storeOf(change),
-    generation,
-  });
+  const notice = { database: databaseName(change.scope), store: storeOf(change), generation };
+  yield* engine.coordination.notify(eviction === undefined ? notice : { ...notice, eviction });
 });
 
 const userScopes = Effect.fn("LocalEngine.userScopes")(function* (engine: Engine) {
@@ -296,12 +297,16 @@ const report = Effect.fn("LocalEngine.report")(function* (
   engine: Engine,
   id: string,
   state: BackfillStatus,
+  valid: Effect.Effect<boolean> = Effect.succeed(true),
 ) {
   // Serialize coverage and shell updates. A delayed pull cannot undo a revocation
   // even when its cache commit was already discarded by the storage guard.
   yield* SubscriptionRef.updateEffect(
     engine.status,
     Effect.fn("LocalEngine.reportCoverage")(function* (status: SyncStatus) {
+      // Validate inside the status lock so a committed eviction always wins
+      // over a batch that read its markers before the wipe.
+      if (!(yield* valid)) return status;
       const revoked = yield* Ref.get(engine.push.revoked);
       const values = yield* Ref.updateAndGet(engine.coverage, (old) =>
         new Map(old).set(id, revoked.has(id) ? "denied" : state),
