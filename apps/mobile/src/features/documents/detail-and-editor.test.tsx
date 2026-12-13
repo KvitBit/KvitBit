@@ -39,6 +39,7 @@ import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { lookupResponse } from "../../testing/lookups";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
@@ -85,6 +86,7 @@ registerFakeTransfer(transferFake);
 const { DocumentQuickActions } = await import("./quick-actions");
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
+const { DocumentsListScreen } = await import("./list-screen");
 const { CreditNoteModal, RecordPaymentModal, SendEmailModal } = await import("./modals");
 const { correctionPayload } = await import("./detail-actions");
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
@@ -233,8 +235,10 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   let holdFxResponse: Promise<void> | null = null;
   let documentChanged = false;
   let holdWorkspaceResponse: Promise<void> | null = null;
+  let queueDraftCreate = false;
   let committed: Map<string, ReturnType<typeof makeWireDoc>>;
   let templateTerms: { language: string; series: string; pricesIncludeVat: boolean } | null = null;
+  let testSessionId = 0;
 
   beforeAll(() => {
     mock.module("../../ui", () => uiShim);
@@ -269,10 +273,16 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           }
           return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
         }
+        if (req.method === "GET" && Str.endsWith("/changes")(url.pathname)) {
+          return Response.json({ changes: [], nextCursor: "0", hasMore: false, tag: "feed-v1" });
+        }
         if (Str.endsWith("/get-session")(url.pathname)) {
           return Response.json({
             user: {
-              id: conflictRead === null ? "documents-test-user" : `conflict-${wireDoc.id}`,
+              id:
+                conflictRead === null
+                  ? `documents-test-user-${testSessionId}`
+                  : `conflict-${testSessionId}-${wireDoc.id}`,
               email: "documents@example.test",
             },
           });
@@ -460,6 +470,83 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         ) {
           return Response.json({ items: [], nextCursor: null });
         }
+        if (req.method === "GET" && Str.endsWith(`/workspaces/${WS_ID}/lookups`)(url.pathname)) {
+          if (holdWorkspaceResponse !== null) {
+            const held = holdWorkspaceResponse;
+            holdWorkspaceResponse = null;
+            await held;
+          }
+          return lookupResponse({
+            workspace: {
+              slug: WS_SLUG,
+              revision: 1,
+              taxRegime: "vat_payer",
+              defaults: {
+                currency: "CZK",
+                language: "cs",
+                dueDays: 14,
+                paymentMethod: "bank_transfer",
+                paymentRounding: "none",
+                note: null,
+                preferredSeriesByKind: {},
+              },
+              branding: {
+                pdfTemplate: "classic",
+                accentColor: "#1B4332",
+                footerText: null,
+                theme: null,
+                logo: null,
+                stamp: null,
+              },
+            },
+            series: [
+              {
+                id: "01930000-0000-7000-8000-000000000601",
+                kind: "invoice",
+                name: "Invoices",
+                pattern: "YYYY-NNNN",
+                isDefault: true,
+                periodKey: "2026",
+                nextCounter: 1,
+                nextNumber: "2026-0001",
+              },
+            ],
+            bankAccounts: [
+              {
+                id: "01930000-0000-7000-8000-000000000302",
+                name: "CZK",
+                iban: "CZ6508000000192000145399",
+                bic: "GIBACZPX",
+                currency: "CZK",
+                isDefault: true,
+                revision: 1,
+              },
+            ],
+            templates: [
+              {
+                id: TEMPLATE_ID,
+                revision: 9,
+                schedule: null,
+                input: {
+                  contact: CON_ID,
+                  kind: "invoice",
+                  pricesIncludeVat: true,
+                  note: dropNext === null ? "Newer template note" : "Imported template note",
+                },
+              },
+            ],
+            branding: {
+              pdfTemplate: "classic",
+              accentColor: "#1B4332",
+              footerText: null,
+              theme: null,
+              resolvedTheme: null,
+              logo: null,
+              stamp: null,
+              revision: 1,
+            },
+          });
+        }
         if (req.method === "GET" && Str.endsWith(`/workspaces/${WS_ID}`)(url.pathname)) {
           if (holdWorkspaceResponse !== null) {
             const held = holdWorkspaceResponse;
@@ -546,6 +633,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           await held;
         }
         if (req.method === "POST" && Str.endsWith("/documents")(url.pathname)) {
+          if (queueDraftCreate) return new Response(null, { status: 503 });
           return Response.json(
             makeWireDoc({ id: FINAL_ID, kind: "invoice", number: null, status: "draft" }),
             { status: 201 },
@@ -557,6 +645,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
   });
 
   beforeEach(async () => {
+    testSessionId += 1;
     await tokenStore.write("docs-test-session");
     pushed.length = 0;
     replaced.length = 0;
@@ -575,6 +664,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     dropIssueBeforeCommit = false;
     holdFxResponse = null;
     holdWorkspaceResponse = null;
+    queueDraftCreate = false;
     templateTerms = null;
     wireDoc = makeWireDoc();
     mockParams = { id: DOC_ID };
@@ -1058,6 +1148,90 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     );
   });
 
+  test("a queued draft reopens from Documents and chains edits to its pending create", async () => {
+    queueDraftCreate = true;
+    const { CaptureApi } = await import("../expenses/expenses-probe");
+    await show(<DocumentEditorScreen mode="new" kind="invoice" contactId={CON_ID} />);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-line-desc-0"]') !== null,
+      "new document editor",
+    );
+    await change("editor-line-desc-0", "Offline audit work");
+    await change("editor-line-price-0", "1000");
+    await waitFor(
+      () => Arr.some(replaced, (href) => Str.includes("pending=")(href)),
+      "queued create",
+    );
+
+    const pendingRoute = Option.getOrThrow(
+      Arr.findLast(replaced, (href) => Str.includes("pending=")(href)),
+    );
+    const pendingIntentId = new URL(pendingRoute, "https://mobile.example").searchParams.get(
+      "pending",
+    );
+    if (pendingIntentId === null) throw new Error("Missing pending intent id");
+
+    await root.render(null);
+    mockParams = { kind: "invoice", pending: pendingIntentId };
+    const pendingClients: MountedApi = {};
+    await show(
+      <>
+        <CaptureApi clients={pendingClients} />
+        <DocumentNewRoute />
+      </>,
+    );
+    const description = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
+    await waitFor(() => description()?.value === "Offline audit work", "pending draft reopened");
+    await change("editor-line-desc-0", "Offline audit revision");
+    await waitFor(
+      () =>
+        Str.includes("Waiting to sync")(
+          root.container().querySelector('[testid="autosave-status"]')?.textContent ?? "",
+        ),
+      "pending edit autosaved",
+    );
+
+    const api = pendingClients.current;
+    if (api === undefined) throw new Error("Missing re-opened API");
+    const outbox = await api.store((store) =>
+      store.outbox({ _tag: "Workspace", workspaceId: WS_ID }),
+    );
+    if (outbox._tag !== "Ok") throw new Error("Missing pending outbox");
+    const edit = Arr.findFirst(outbox.value, (intent) => intent.kind === "documents.editDraft");
+    expect(Option.getOrThrow(edit).target).toMatchObject({
+      _tag: "Pending",
+      intentId: pendingIntentId,
+    });
+
+    await root.render(null);
+    mockParams = {};
+    await show(<DocumentsListScreen />);
+    await waitFor(
+      () =>
+        root.container().querySelector(`[data-testid="pending-document-${pendingIntentId}"]`) !==
+        null,
+      "pending draft in Documents",
+    );
+    const pendingRow = root
+      .container()
+      .querySelector(`[data-testid="pending-document-${pendingIntentId}"] button`);
+    await act(() => reactEventHandler(pendingRow, "onClick")());
+    expect(
+      Arr.some(pushed, (href) =>
+        Str.includes(`/documents/new/invoice?pending=${pendingIntentId}`)(href),
+      ),
+    ).toBe(true);
+
+    await root.render(null);
+    mockParams = { kind: "invoice", pending: pendingIntentId };
+    await show(<DocumentNewRoute />);
+    await waitFor(
+      () => description()?.value === "Offline audit revision",
+      "edited pending draft reopened",
+    );
+  });
+
   test("retries a committed issue-from-input with the same key after the response is lost", async () => {
     const path = `/api/v1/workspaces/${WS_ID}/documents/issue`;
     dropNext = path;
@@ -1314,6 +1488,9 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       const settings = Promise.withResolvers<void>();
       const refetch = Promise.withResolvers<void>();
       holdWorkspaceResponse = settings.promise;
+      const heldWorkspaceLookup = api.store((store) =>
+        store.lookup({ kind: "workspace", workspaceId: WS_ID, policy: "networkFirst" }),
+      );
       await show(<DocumentEditRoute />);
       await waitFor(() => holdWorkspaceResponse === null, "pending workspace settings");
       documentChanged = true;
@@ -1334,6 +1511,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         expect(field()?.value).toBe("server edit");
       } finally {
         settings.resolve();
+        await heldWorkspaceLookup;
         refetch.resolve();
         await sync;
       }
@@ -1571,11 +1749,11 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       .querySelector<HTMLInputElement>('[data-testid="editor-line-desc-0"]');
     expect(line?.value).toBe("Development sprint");
     expect(
-      Arr.filter(
+      Arr.some(
         calls,
-        (call) => call.method === "GET" && Str.endsWith(`/templates/${TEMPLATE_ID}`)(call.path),
+        (call) => call.method === "GET" && call.path === `/api/v1/workspaces/${WS_ID}/lookups`,
       ),
-    ).toHaveLength(1);
+    ).toBe(true);
     await change("editor-line-desc-0", "Edited development sprint");
     await waitFor(() => Arr.some(calls, (call) => call.method === "PATCH"), "template draft saved");
     expect(

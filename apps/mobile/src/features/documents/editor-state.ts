@@ -7,8 +7,10 @@ import {
 } from "@kvitbit/domain/contract";
 import type { describeError } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
+import { pendingDraftInput } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import {
   type Dispatch,
@@ -27,6 +29,7 @@ import {
   defaultTreatmentForRegime,
   draftForNew,
   draftFromDocument,
+  draftFromPendingInput,
   type EditableDocumentKind,
   type EditorDraft,
   type EditorLineDraft,
@@ -46,6 +49,7 @@ export type DocumentEditorProps =
       readonly kind: EditableDocumentKind;
       readonly contactId?: ContactId;
       readonly duplicateId?: DocumentId;
+      readonly pendingIntentId?: string;
     }
   | {
       readonly mode: "edit";
@@ -65,6 +69,7 @@ function initialNewDraft(
   references: EditorReferences,
 ): EditorDraft | null {
   if (props.mode !== "new" || props.duplicateId !== undefined) return null;
+  if (props.pendingIntentId !== undefined) return null;
   const preselected = findEditorContact({ contacts: references.contacts, id: props.contactId });
   const base = draftForNew({
     kind: props.kind,
@@ -126,7 +131,90 @@ export function useEditorDraft({
   const [templateLoadSignal, reloadTemplate] = useReloadSignal();
   const importDocId = originalDoc?.id ?? null;
   const importRevision = originalDoc?.revision ?? null;
+  const { pendingDraftBaseline, pendingDraftMissing } = usePendingDraft(
+    props,
+    draft,
+    references,
+    setRawDraft,
+  );
+  useImportedDraft({
+    draft,
+    requestOwner,
+    importDocId,
+    importRevision,
+    templateLoadSignal,
+    setCachedTemplate,
+    setTemplateLoadFailure,
+  });
 
+  return {
+    draft,
+    setDraft,
+    setRawDraft,
+    touchedFields,
+    userEditVersion,
+    templateLoadFailure,
+    setTemplateLoadFailure,
+    pendingDraftBaseline,
+    pendingDraftMissing,
+    reloadTemplate,
+  };
+}
+
+function usePendingDraft(
+  props: DocumentEditorProps,
+  draft: EditorDraft | null,
+  references: EditorReferences,
+  setRawDraft: Dispatch<SetStateAction<EditorDraft | null>>,
+) {
+  const pendingIntentId = props.mode === "new" ? props.pendingIntentId : undefined;
+  const pendingDraftBaseline = useRef<EditorDraft | null>(null);
+  const [pendingDraftMissing, setPendingDraftMissing] = useState(false);
+
+  useEffect(() => {
+    if (pendingIntentId === undefined || draft !== null) return;
+    const outbox = references.pendingOutboxRemote.state;
+    if (outbox._tag === "Failed") {
+      setPendingDraftMissing(true);
+      return;
+    }
+    if (outbox._tag !== "Ready") return;
+    const input = Option.getOrNull(pendingDraftInput(outbox.value, pendingIntentId));
+    if (input === null) {
+      setPendingDraftMissing(true);
+      return;
+    }
+    const loaded = draftFromPendingInput(input, {
+      workspaceDefaults: references.workspaceDefaults,
+      contact: findEditorContact({ contacts: references.contacts, id: input.contact }),
+      bankAccounts: references.bankAccounts,
+      seriesList: references.seriesList,
+    });
+    pendingDraftBaseline.current = loaded;
+    setPendingDraftMissing(false);
+    setRawDraft(loaded);
+  }, [draft, pendingIntentId, references, setRawDraft]);
+
+  return { pendingDraftBaseline, pendingDraftMissing };
+}
+
+function useImportedDraft({
+  draft,
+  requestOwner,
+  importDocId,
+  importRevision,
+  templateLoadSignal,
+  setCachedTemplate,
+  setTemplateLoadFailure,
+}: {
+  readonly draft: EditorDraft | null;
+  readonly requestOwner: ReturnType<typeof useRequestOwner>;
+  readonly importDocId: DocumentId | null;
+  readonly importRevision: number | null;
+  readonly templateLoadSignal: ReturnType<typeof useReloadSignal>[0];
+  readonly setCachedTemplate: EditorReferences["setCachedTemplate"];
+  readonly setTemplateLoadFailure: Dispatch<SetStateAction<"storage" | "revision" | null>>;
+}) {
   useEffect(() => {
     if (
       draft !== null ||
@@ -156,18 +244,15 @@ export function useEditorDraft({
     return () => {
       live = false;
     };
-  }, [draft, importDocId, importRevision, requestOwner, templateLoadSignal, setCachedTemplate]);
-
-  return {
+  }, [
     draft,
-    setDraft,
-    setRawDraft,
-    touchedFields,
-    userEditVersion,
-    templateLoadFailure,
+    importDocId,
+    importRevision,
+    requestOwner,
+    templateLoadSignal,
+    setCachedTemplate,
     setTemplateLoadFailure,
-    reloadTemplate,
-  };
+  ]);
 }
 
 export function recordNewDraftTouchedFields({
@@ -273,13 +358,18 @@ export function useInitializeEditor({
   readonly controls: EditorControls;
 }): boolean {
   const readyToInit = editorReferencesReady(references);
-  const isFreshNew = props.mode === "new" && props.duplicateId === undefined;
+  const isFreshNew =
+    props.mode === "new" && props.duplicateId === undefined && props.pendingIntentId === undefined;
   const initialBaseline = useRef<EditorDraft | null>(isFreshNew ? draft : null);
   const newDefaultsApplied = useRef(isFreshNew && readyToInit);
   const [newDraftHydrated, setNewDraftHydrated] = useState(isFreshNew && readyToInit);
   useEffect(() => {
     if (!readyToInit) return;
-    if (props.mode === "new" && props.duplicateId === undefined) {
+    if (
+      props.mode === "new" &&
+      props.duplicateId === undefined &&
+      props.pendingIntentId === undefined
+    ) {
       if (newDefaultsApplied.current) return;
       newDefaultsApplied.current = true;
       hydrateNewDraftDefaults({

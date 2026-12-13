@@ -198,7 +198,7 @@ const updateIssuer = Effect.fn("Onboarding.updateIssuer")(function* (
   // The PATCH may have committed before its response was lost. Continue only
   // if the current entity already contains every edit from this attempt.
   const current = yield* Effect.promise(() =>
-    api.run((client) => client.workspace.current({ params: { workspaceId } })),
+    api.store((store) => store.lookup({ kind: "workspace", workspaceId, policy: "serverOnly" })),
   );
   return current._tag === "Ok" && containsIssuingEntityPatch(current.value, patch)
     ? current

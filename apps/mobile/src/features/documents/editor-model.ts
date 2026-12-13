@@ -225,6 +225,93 @@ export const draftForNew = (params: {
   };
 };
 
+/** Reconstructs an unnumbered local draft from its queued create payload. */
+export const draftFromPendingInput: {
+  (
+    input: DocumentInput,
+    params: {
+      readonly workspaceDefaults: WorkspaceDefaultsView;
+      readonly contact: ContactOption | null;
+      readonly bankAccounts: ReadonlyArray<BankAccountOption>;
+      readonly seriesList: ReadonlyArray<NumberingSeriesView>;
+    },
+  ): EditorDraft;
+  (params: {
+    readonly workspaceDefaults: WorkspaceDefaultsView;
+    readonly contact: ContactOption | null;
+    readonly bankAccounts: ReadonlyArray<BankAccountOption>;
+    readonly seriesList: ReadonlyArray<NumberingSeriesView>;
+  }): (input: DocumentInput) => EditorDraft;
+} = Fn.dual(2, (input: DocumentInput, params) => {
+  const base = draftForNew({
+    kind: input.kind,
+    workspaceDefaults: params.workspaceDefaults,
+    contact: params.contact,
+    bankAccounts: params.bankAccounts,
+    seriesList: params.seriesList,
+  });
+  const issuedOn = input.issuedOn ?? base.issuedOn;
+  const dueOn =
+    input.due === undefined
+      ? base.dueOn
+      : "on" in input.due
+        ? input.due.on
+        : addDaysIso(issuedOn, input.due.inDays);
+  return {
+    ...base,
+    contactId: input.contact,
+    currency: input.currency ?? base.currency,
+    issuedOn,
+    taxableSupplyOn: input.taxableSupplyOn ?? issuedOn,
+    dueOn,
+    language: input.language ?? base.language,
+    seriesId: input.series ?? base.seriesId,
+    bankAccountId: input.bankAccount ?? base.bankAccountId,
+    paymentMethod: input.paymentMethod ?? base.paymentMethod,
+    pricesIncludeVat: input.pricesIncludeVat ?? base.pricesIncludeVat,
+    variableSymbol: input.variableSymbol ?? "",
+    orderNumber: input.orderNumber ?? "",
+    note: input.note ?? "",
+    fxMode: input.fx === undefined ? "cnb" : "manual",
+    manualFxRate: input.fx === undefined ? "" : decimalToInputString(input.fx.manual.rate),
+    manualFxQuantity: input.fx === undefined ? "1" : String(input.fx.manual.quantity),
+    refreshParties: false,
+    overrideNumber: "",
+    lines: Arr.map(input.lines, (line) => {
+      const empty = createEmptyLine(
+        line.vat ?? defaultTreatmentForRegime(params.workspaceDefaults.taxRegime),
+      );
+      const quantity = line.quantity ?? BigDecimal.fromBigInt(1n);
+      const unitPrice = line.unitPrice ?? BigDecimal.fromBigInt(0n);
+      return {
+        ...empty,
+        itemId: line.item ?? null,
+        description: line.description ?? "",
+        quantity: decimalToInputString(quantity),
+        unit: line.unit ?? "",
+        unitPrice: decimalToInputString(unitPrice),
+      };
+    }),
+  };
+});
+
+/** The queued draft patch excludes number and party refresh fields until server confirmation. */
+export const buildPendingDocumentPatch: {
+  (draft: EditorDraft, baseline: EditorDraft): DocumentPatch;
+  (baseline: EditorDraft): (draft: EditorDraft) => DocumentPatch;
+} = Fn.dual(2, (draft: EditorDraft, baseline: EditorDraft): DocumentPatch => {
+  const changed: ChangedEditorField = (field) => draft[field] !== baseline[field];
+  const patch: Types.Mutable<DocumentPatch> = {
+    ...patchDocumentContent(draft, changed),
+    ...patchDocumentSettings(draft, changed, true),
+    ...documentMetadata(draft, baseline),
+  };
+  if (changed("paymentMethod")) patch.paymentMethod = draft.paymentMethod;
+  const fxChange = fxChangeForPatch(draft, changed, buildFxOverride(draft));
+  if (fxChange !== undefined) patch.fx = fxChange;
+  return patch;
+});
+
 export const draftFromDocument: {
   (
     doc: DocumentView,

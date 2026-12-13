@@ -1,6 +1,9 @@
 import type { DocumentId, WorkspaceId } from "@kvitbit/domain/contract";
+import { describeError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape } from "@kvitbit/ui-port/local";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { router } from "expo-router";
 import { Save, Send } from "lucide-react-native";
 import { useEffect, useRef } from "react";
@@ -95,6 +98,8 @@ function useDocumentEditor(props: DocumentEditorProps) {
   const writes = editorWrites({
     context: {
       mode: props.mode,
+      pendingIntentId: props.mode === "new" ? props.pendingIntentId : undefined,
+      pendingDraftBaseline: form.pendingDraftBaseline,
       workspace,
       i18n,
       overlay,
@@ -265,6 +270,7 @@ export function DocumentEditorScreen(props: DocumentEditorProps) {
   const isLoading =
     editor.form.draft === null &&
     editor.form.templateLoadFailure === null &&
+    editor.form.pendingDraftMissing === false &&
     editor.controls.pendingCheckpoint === null &&
     editor.references.sourceDocRemote.state._tag !== "Failed" &&
     !(
@@ -357,9 +363,17 @@ interface EditorContentProps {
 }
 
 function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorContentProps) {
-  const { t } = useI18n();
-  const { sourceDocRemote, templateContactId, templateContactRemote } = editor.references;
-  const { draft, templateLoadFailure } = editor.form;
+  const { t, local, text } = useI18n();
+  const {
+    wsRemote,
+    contactsRemote,
+    bankAccountsRemote,
+    seriesRemote,
+    sourceDocRemote,
+    templateContactId,
+    templateContactRemote,
+  } = editor.references;
+  const { draft, templateLoadFailure, pendingDraftMissing } = editor.form;
   if (sourceDocRemote.state._tag === "Failed") {
     return (
       <RemoteView
@@ -380,6 +394,59 @@ function EditorContent({ editor, isLocked, isIssued, hasSavedTerms }: EditorCont
       >
         {() => null}
       </RemoteView>
+    );
+  }
+  const failedLookup = Arr.findFirst(
+    [wsRemote, contactsRemote, bankAccountsRemote, seriesRemote],
+    (remote) => remote.state._tag === "Failed",
+  );
+  if (draft === null && Option.isSome(failedLookup) && failedLookup.value.state._tag === "Failed") {
+    const error = describeError(failedLookup.value.state.error);
+    return (
+      <Banner
+        text={`${local({
+          cs: "Některá uložená nastavení faktury nejsou dostupná. Po obnovení připojení zkuste načtení znovu.",
+          en: "Some saved invoice settings are unavailable. Reconnect and retry before continuing.",
+          pl: "Niektóre zapisane ustawienia faktury są niedostępne. Po ponownym połączeniu spróbuj ponownie.",
+          sk: "Niektoré uložené nastavenia faktúry nie sú dostupné. Po obnovení pripojenia skúste načítanie znova.",
+          uk: "Деякі збережені налаштування рахунку недоступні. Відновіть з’єднання та повторіть спробу.",
+          vi: "Một số cài đặt hóa đơn đã lưu hiện không khả dụng. Hãy kết nối lại rồi thử lại.",
+        })} ${text(error.text)}`}
+        tone="error"
+        {...(error.retryable
+          ? { action: { label: t("common.action.retry"), onPress: failedLookup.value.reload } }
+          : {})}
+      />
+    );
+  }
+  if (draft === null && pendingDraftMissing) {
+    return (
+      <Banner
+        tone="warning"
+        text={local({
+          cs: "Tento návrh už nečeká v zařízení. Otevřete seznam dokladů a ověřte, zda se synchronizoval.",
+          en: "This draft is no longer waiting on this device. Open Documents to check whether it synced.",
+          pl: "Ten szkic nie czeka już na tym urządzeniu. Otwórz listę dokumentów i sprawdź, czy został zsynchronizowany.",
+          sk: "Tento návrh už nečaká v zariadení. Otvorte zoznam dokladov a overte, či sa synchronizoval.",
+          uk: "Ця чернетка більше не очікує на пристрої. Перевірте список документів, чи вона синхронізувалася.",
+          vi: "Bản nháp này không còn chờ trên thiết bị. Hãy mở Danh sách chứng từ để kiểm tra trạng thái đồng bộ.",
+        })}
+        action={{
+          label: local({
+            cs: "Doklady",
+            en: "Documents",
+            pl: "Dokumenty",
+            sk: "Doklady",
+            uk: "Документи",
+            vi: "Chứng từ",
+          }),
+          onPress: () =>
+            navigate(
+              { _tag: "Documents", ws: editor.workspace.slug, query: {} },
+              { replace: true },
+            ),
+        }}
+      />
     );
   }
   if (editor.controls.pendingCheckpoint !== null)

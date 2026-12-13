@@ -1,10 +1,10 @@
 import type { ContactId, DocumentView, WorkspaceId } from "@kvitbit/domain/contract";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useCallback, useMemo, useState } from "react";
-import { type ApiRunner, useApi, useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   type BankAccountOption,
   type ContactOption,
@@ -34,16 +34,26 @@ export function useEditorReferences({
   const source = useEditorSource(props, workspaceId, issueBase);
   const options = useEditorOptions(workspace, taxRegime);
   const { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote } = workspace;
-  return { wsRemote, contactsRemote, bankAccountsRemote, seriesRemote, ...source, ...options };
+  return {
+    wsRemote,
+    contactsRemote,
+    bankAccountsRemote,
+    seriesRemote,
+    pendingOutboxRemote: workspace.pendingOutboxRemote,
+    ...source,
+    ...options,
+  };
 }
 
 function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
-  const wsRemote = useRemote(
-    useCallback(
-      (api: OnlineClient) => api.workspace.current({ params: { workspaceId } }),
+  const wsRemote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) => store.lookup({ kind: "workspace", workspaceId }),
       [workspaceId],
     ),
-  );
+    workspaceId,
+    collections: [],
+  });
   const contactsRemote = useScopedStoreRemote({
     call: useCallback(
       (store: LocalStoreShape) =>
@@ -66,20 +76,39 @@ function useWorkspaceEditorQueries(workspaceId: WorkspaceId) {
     workspaceId,
     collections: ["priceListItems"],
   });
-  const bankAccountsRemote = useRemote(
-    useCallback(
-      (api: OnlineClient) => api.workspace.listBankAccounts({ params: { workspaceId } }),
+  const bankAccountsRemote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) => store.lookup({ kind: "bankAccounts", workspaceId }),
       [workspaceId],
     ),
-  );
-  const seriesRemote = useRemote(
-    useCallback(
-      (api: OnlineClient) => api.workspace.listSeries({ params: { workspaceId } }),
+    workspaceId,
+    collections: [],
+  });
+  const seriesRemote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) => store.lookup({ kind: "series", workspaceId }),
       [workspaceId],
     ),
-  );
+    workspaceId,
+    collections: [],
+  });
+  const pendingOutboxRemote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) => store.outbox({ _tag: "Workspace", workspaceId }),
+      [workspaceId],
+    ),
+    workspaceId,
+    collections: [],
+  });
 
-  return { wsRemote, contactsRemote, priceListRemote, bankAccountsRemote, seriesRemote };
+  return {
+    wsRemote,
+    contactsRemote,
+    priceListRemote,
+    bankAccountsRemote,
+    seriesRemote,
+    pendingOutboxRemote,
+  };
 }
 
 // The edit route must start from the validated revision even when storage is full.

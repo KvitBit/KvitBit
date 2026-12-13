@@ -4,19 +4,28 @@ import { canImportData } from "@kvitbit/ui-port/view-models";
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
  */
 
-import type { Locale, WorkspaceSummary } from "@kvitbit/domain/contract";
-import { cleanFilters, describeError, filterHash } from "@kvitbit/ui-port/api";
+import type { DocumentInput, Locale, WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  cleanFilters,
+  describeError,
+  filterHash,
+  type Remote,
+  type UiError,
+} from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import type { Translator } from "@kvitbit/ui-port/i18n";
+import type { LocalSnapshot, LocalStoreShape, PendingCreate } from "@kvitbit/ui-port/local";
 import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { router, useLocalSearchParams } from "expo-router";
 import { Lock, Plus } from "lucide-react-native";
 import type { ReactNode } from "react";
+import { useCallback } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
+import { useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Badge,
   Banner,
@@ -27,6 +36,7 @@ import {
   ListSkeleton,
   RemoteView,
   Screen,
+  Section,
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
@@ -80,6 +90,11 @@ function DocumentsList({
   const filters = useDocumentFilters(initialQuery);
   const { query, hasFilters, clearFilters } = filters;
   const list = useDocumentPages({ workspaceId: workspace.id, query });
+  const localSnapshot = useScopedStoreRemote<LocalSnapshot, UiError>({
+    call: useCallback((store: LocalStoreShape) => store.snapshot(workspace.id), [workspace.id]),
+    workspaceId: workspace.id,
+    collections: [],
+  });
   const canWrite = workspace.role !== "accountant";
 
   const resultCount =
@@ -114,6 +129,8 @@ function DocumentsList({
 
       <DocumentFilterBar filters={filters} t={t} resultCount={resultCount} />
 
+      <PendingDraftsIfAny canWrite={canWrite} workspace={workspace} state={localSnapshot.state} />
+
       <RemoteView
         state={list.state}
         onRetry={list.reload}
@@ -128,9 +145,7 @@ function DocumentsList({
             canWrite={canWrite && !workspace.closed}
             onActionComplete={list.reload}
             list={list}
-            loadMore={() =>
-              list.loadMore((error) => overlay.toast(resolveText(describeError(error).text)))
-            }
+            loadMore={() => loadMoreWithToast(list, overlay, resolveText)}
             empty={
               <DocumentListEmpty
                 t={t}
@@ -144,6 +159,119 @@ function DocumentsList({
         )}
       </RemoteView>
     </Screen>
+  );
+}
+
+function loadMoreWithToast(
+  list: ReturnType<typeof useDocumentPages>,
+  overlay: ReturnType<typeof useOverlay>,
+  resolveText: ReturnType<typeof useI18n>["text"],
+) {
+  list.loadMore((error) => overlay.toast(resolveText(describeError(error).text)));
+}
+
+function PendingDraftsIfAny({
+  canWrite,
+  workspace,
+  state,
+}: {
+  readonly canWrite: boolean;
+  readonly workspace: WorkspaceSummary;
+  readonly state: Remote<LocalSnapshot, UiError>;
+}) {
+  if (!canWrite || state._tag !== "Ready" || state.value.pendingCreates.length === 0) return null;
+  return <PendingDrafts workspace={workspace} snapshot={state.value} />;
+}
+
+function PendingDrafts({
+  workspace,
+  snapshot,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly snapshot: LocalSnapshot;
+}) {
+  const { local } = useI18n();
+  const pendingDocuments = Arr.filter(snapshot.pendingCreates, isEditablePendingDocument);
+  if (pendingDocuments.length === 0) return null;
+  return (
+    <Section
+      title={local({
+        cs: "Návrhy čekající na synchronizaci",
+        en: "Drafts waiting to sync",
+        pl: "Szkice oczekujące na synchronizację",
+        sk: "Návrhy čakajúce na synchronizáciu",
+        uk: "Чернетки очікують на синхронізацію",
+        vi: "Bản nháp đang chờ đồng bộ",
+      })}
+    >
+      <Card density="list">
+        {Arr.map(pendingDocuments, (pending) => (
+          <ListRow
+            key={pending.intentId}
+            testID={`pending-document-${pending.intentId}`}
+            title={
+              pending.input.kind === "invoice"
+                ? local({
+                    cs: "Návrh faktury",
+                    en: "Invoice draft",
+                    pl: "Szkic faktury",
+                    sk: "Návrh faktúry",
+                    uk: "Чернетка рахунку",
+                    vi: "Bản nháp hóa đơn",
+                  })
+                : local({
+                    cs: "Návrh zálohové faktury",
+                    en: "Proforma draft",
+                    pl: "Szkic faktury pro forma",
+                    sk: "Návrh zálohovej faktúry",
+                    uk: "Чернетка проформи",
+                    vi: "Bản nháp hóa đơn tạm tính",
+                  })
+            }
+            subtitle={local({
+              cs: "Uloženo v zařízení. Odešle se po připojení.",
+              en: "Saved on this device. It will sync when you reconnect.",
+              pl: "Zapisano na tym urządzeniu. Synchronizacja nastąpi po połączeniu.",
+              sk: "Uložené v zariadení. Synchronizuje sa po pripojení.",
+              uk: "Збережено на цьому пристрої. Синхронізується після відновлення з’єднання.",
+              vi: "Đã lưu trên thiết bị này. Bản nháp sẽ đồng bộ khi có kết nối.",
+            })}
+            badge={
+              <Badge
+                label={local({
+                  cs: "Čeká",
+                  en: "Waiting",
+                  pl: "Oczekuje",
+                  sk: "Čaká",
+                  uk: "Очікує",
+                  vi: "Đang chờ",
+                })}
+                tone="draft"
+              />
+            }
+            onPress={() =>
+              navigate({
+                _tag: "DocumentNew",
+                ws: workspace.slug,
+                kind: pending.input.kind,
+                from: { _tag: "Pending", id: pending.intentId },
+              })
+            }
+          />
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
+type EditablePendingDocument = Extract<PendingCreate, { readonly _tag: "Document" }> & {
+  readonly input: DocumentInput & { readonly kind: "invoice" | "proforma" };
+};
+
+function isEditablePendingDocument(pending: PendingCreate): pending is EditablePendingDocument {
+  return (
+    pending._tag === "Document" &&
+    (pending.input.kind === "invoice" || pending.input.kind === "proforma")
   );
 }
 

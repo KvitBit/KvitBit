@@ -10,6 +10,7 @@ import {
   ifMatchHeaders,
   type UiError,
 } from "@kvitbit/ui-port/api";
+import type { Written } from "@kvitbit/ui-port/local";
 import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
 import * as Struct from "effect/Struct";
@@ -28,6 +29,7 @@ import { runFeatureEffect } from "../ui-effect";
 import {
   buildDocumentInput,
   buildDocumentPatch,
+  buildPendingDocumentPatch,
   type EditorDraft,
   type EditorValidation,
 } from "./editor-model";
@@ -43,6 +45,8 @@ import { recordImportedDraftWrite } from "./template-import";
 type WriteIntent = "save" | "issue";
 
 interface EditorWriteContext {
+  pendingIntentId: string | undefined;
+  pendingDraftBaseline: { current: EditorDraft | null };
   mode: DocumentEditorProps["mode"];
   workspace: ReturnType<typeof useWorkspace>["workspace"];
   i18n: ReturnType<typeof useI18n>;
@@ -91,6 +95,19 @@ export function editorWrites({
       pendingCheckpoint !== null
     )
       return;
+    if (intent === "issue" && context.pendingIntentId !== undefined) {
+      setBannerError(
+        context.i18n.local({
+          cs: "Nejdřív se musí návrh synchronizovat. Potom jej otevřete ze seznamu dokladů a vystavte.",
+          en: "This draft must sync first. Reopen it from Documents before issuing it.",
+          pl: "Ten szkic musi się najpierw zsynchronizować. Następnie otwórz go z listy dokumentów i wystaw.",
+          sk: "Tento návrh sa musí najskôr synchronizovať. Potom ho otvorte v zozname dokladov a vystavte.",
+          uk: "Спочатку чернетка має синхронізуватися. Потім відкрийте її зі списку документів, щоб виставити.",
+          vi: "Bản nháp cần đồng bộ trước. Sau đó hãy mở lại từ Danh sách chứng từ để phát hành.",
+        }),
+      );
+      return;
+    }
     setValidationShown(true);
     setBannerError(null);
     setServerIssues([]);
@@ -133,23 +150,10 @@ function autosaveDraftWrite(
       setBannerError(null);
       setServerIssues([]);
     }
-    if (context.mode === "new" && context.controls.savedDraft.current === null) {
-      const input = buildDocumentInput(currentDraft);
-      const result = yield* fromMobilePromise(() => writeNewDocument(context, input, "save"));
-      if (result._tag === "Err") {
-        if (isCurrent()) applyWriteError(context, result.error, true);
-        return autosaveOutcomeFromError(result.error);
-      }
-      const created = result.value;
-      if (isCurrent()) context.references.sourceDocRemote.set(created);
-      context.controls.savedDoc.current = created;
-      context.controls.savedDraft.current = {
-        draft: currentDraft,
-        id: created.id,
-        revision: created.revision,
-      };
-      return { _tag: "Confirmed" as const, value: created };
+    if (context.pendingIntentId !== undefined) {
+      return yield* autosavePendingDraft(context, currentDraft, isCurrent);
     }
+    if (isNewDocument(context)) return yield* autosaveNewDocument(context, currentDraft, isCurrent);
     return yield* autosaveEditDraft(context, currentDraft, isCurrent);
   }).pipe(
     Effect.orElseSucceed(
@@ -159,6 +163,84 @@ function autosaveDraftWrite(
       }),
     ),
   );
+}
+
+function isNewDocument(context: EditorWriteContext): boolean {
+  return context.mode === "new" && context.controls.savedDraft.current === null;
+}
+
+function autosaveNewDocument(
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  isCurrent: () => boolean,
+): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
+  return Effect.gen(function* () {
+    const input = buildDocumentInput(draft);
+    const result = yield* fromMobilePromise(() => writeQueueableDocument(context, input));
+    if (result._tag === "Err") {
+      if (isCurrent()) applyWriteError(context, result.error, true);
+      return autosaveOutcomeFromError(result.error);
+    }
+    return autosaveNewDocumentResult(context, draft, result.value, isCurrent);
+  }).pipe(
+    Effect.orElseSucceed(
+      (): AutosaveAdapterResult<DocumentView> => ({
+        _tag: "Failed",
+        error: { _tag: "Offline" },
+      }),
+    ),
+  );
+}
+
+function autosaveNewDocumentResult(
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  written: Written<"documents.createDraft">,
+  isCurrent: () => boolean,
+): AutosaveAdapterResult<DocumentView> {
+  if (written._tag === "Queued")
+    return queueNewDocument(context, draft, written.intent.id, isCurrent);
+  if (written._tag === "Stale" || written._tag === "Rejected") {
+    if (isCurrent()) applyWriteError(context, written.error, false);
+    return autosaveOutcomeFromError(written.error);
+  }
+  return confirmNewDocument(context, draft, written.value, isCurrent);
+}
+
+function queueNewDocument(
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  intentId: string,
+  isCurrent: () => boolean,
+): AutosaveAdapterResult<DocumentView> {
+  context.pendingDraftBaseline.current = draft;
+  if (isCurrent())
+    navigate(
+      {
+        _tag: "DocumentNew",
+        ws: context.workspace.slug,
+        kind: draft.kind,
+        from: { _tag: "Pending", id: intentId },
+      },
+      { replace: true },
+    );
+  return { _tag: "Queued", intentId };
+}
+
+function confirmNewDocument(
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  created: DocumentView,
+  isCurrent: () => boolean,
+): AutosaveAdapterResult<DocumentView> {
+  if (isCurrent()) context.references.sourceDocRemote.set(created);
+  context.controls.savedDoc.current = created;
+  context.controls.savedDraft.current = {
+    draft,
+    id: created.id,
+    revision: created.revision,
+  };
+  return { _tag: "Confirmed", value: created };
 }
 
 const saveOrIssue = Effect.fn("saveOrIssue")(function* (
@@ -237,6 +319,83 @@ function writeNewDocument(context: EditorWriteContext, input: DocumentInput, int
             unwrapWritten({ store: s, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
           ),
         ),
+    ),
+  );
+}
+
+function writeQueueableDocument(context: EditorWriteContext, input: DocumentInput) {
+  const { requestOwner, workspace } = context;
+  const draft = { workspaceId: workspace.id, payload: input };
+  const write = (requestKey?: string) =>
+    context.store((store) =>
+      store.write(
+        "documents.createDraft",
+        requestKey === undefined ? draft : { ...draft, requestKey },
+      ),
+    );
+  return requestOwner === null
+    ? write()
+    : runRequestIntent(requestOwner, "documents.createDraft", input, (key) => write(key));
+}
+
+function autosavePendingDraft(
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  isCurrent: () => boolean,
+): Effect.Effect<AutosaveAdapterResult<DocumentView>> {
+  const pendingIntentId = context.pendingIntentId;
+  const baseline = context.pendingDraftBaseline.current;
+  if (baseline === null || pendingIntentId === undefined)
+    return Effect.succeed({ _tag: "Failed" as const, error: { _tag: "Offline" as const } });
+  const patch = buildPendingDocumentPatch(draft, baseline);
+  if (EffectRecord.keys<string, DocumentPatch[keyof DocumentPatch]>(patch).length === 0)
+    return Effect.succeed({ _tag: "Confirmed" as const });
+  return Effect.gen(function* () {
+    const result = yield* fromMobilePromise(() =>
+      context.store((store) =>
+        store.write("documents.editDraft", {
+          workspaceId: context.workspace.id,
+          documentId: { pendingIntentId },
+          expectedRevision: null,
+          payload: Struct.omit(patch, ["number", "refreshParties"]),
+        }),
+      ),
+    );
+    if (result._tag === "Err") {
+      if (isCurrent()) applyWriteError(context, result.error, false);
+      return autosaveOutcomeFromError(result.error);
+    }
+    const written = result.value;
+    if (written._tag === "Queued") {
+      context.pendingDraftBaseline.current = draft;
+      return { _tag: "Queued" as const, intentId: written.intent.id };
+    }
+    if (written._tag === "Stale" || written._tag === "Rejected") {
+      if (isCurrent()) applyWriteError(context, written.error, false);
+      return autosaveOutcomeFromError(written.error);
+    }
+    const confirmed = written.value;
+    context.references.stageValidatedEdit(confirmed);
+    context.references.sourceDocRemote.set(confirmed);
+    context.controls.savedDoc.current = confirmed;
+    context.controls.savedDraft.current = {
+      draft,
+      id: confirmed.id,
+      revision: confirmed.revision,
+    };
+    context.pendingDraftBaseline.current = null;
+    if (isCurrent())
+      navigate(
+        { _tag: "DocumentEdit", ws: context.workspace.slug, id: confirmed.id },
+        { replace: true },
+      );
+    return { _tag: "Confirmed" as const, value: confirmed };
+  }).pipe(
+    Effect.orElseSucceed(
+      (): AutosaveAdapterResult<DocumentView> => ({
+        _tag: "Failed",
+        error: { _tag: "Offline" },
+      }),
     ),
   );
 }

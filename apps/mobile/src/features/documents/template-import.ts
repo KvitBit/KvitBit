@@ -115,12 +115,15 @@ const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
   workspace: WorkspaceSummary,
   templateId: TemplateId,
 ): Effect.fn.Return<ApiResult<TemplateSeed>, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
-  const scope = { workspaceId: workspace.id };
   const template = yield* fromMobilePromise(() =>
-    api.run((client) => client.templates.get({ params: { ...scope, templateId } })),
+    api.store((store) => store.lookup({ kind: "templates", workspaceId: workspace.id })),
   );
   if (template._tag === "Err") return template;
-  const decoded = Schema.decodeUnknownOption(Source)(template.value["input"]);
+  const savedTemplate = Option.getOrNull(
+    Arr.findFirst(template.value, (row) => row["id"] === templateId),
+  );
+  if (savedTemplate === null) return err(UiError.unexpected());
+  const decoded = Schema.decodeUnknownOption(Source)(savedTemplate["input"]);
   if (Option.isNone(decoded)) return err(UiError.unexpected());
   const source = decoded.value;
   const [contact, workspaceView, series] = yield* Effect.all(
@@ -132,8 +135,12 @@ const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
             .pipe(Effect.map((got) => got.value)),
         ),
       ),
-      fromMobilePromise(() => api.run((client) => client.workspace.current({ params: scope }))),
-      fromMobilePromise(() => api.run((client) => client.workspace.listSeries({ params: scope }))),
+      fromMobilePromise(() =>
+        api.store((store) => store.lookup({ kind: "workspace", workspaceId: workspace.id })),
+      ),
+      fromMobilePromise(() =>
+        api.store((store) => store.lookup({ kind: "series", workspaceId: workspace.id })),
+      ),
     ],
     { concurrency: "unbounded" },
   );

@@ -5,7 +5,7 @@ import {
   type TemplateView,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
-import type { Remote } from "@kvitbit/ui-port/api";
+import { type Remote, UiError } from "@kvitbit/ui-port/api";
 import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -216,9 +216,22 @@ function useTemplateScreenHandlers({
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
-    return (client: OnlineClient) => client.templates.get({ params: { workspaceId, templateId } });
+    return (store: LocalStoreShape) =>
+      store
+        .lookup({ kind: "templates", workspaceId })
+        .pipe(
+          Effect.flatMap((templates) =>
+            Effect.fromOption(
+              Arr.findFirst(templates, (template) => template["id"] === templateId),
+            ).pipe(Effect.mapError(() => UiError.unexpected())),
+          ),
+        );
   }, [workspaceId, templateId]);
-  const remote = useRemote(query);
+  const remote = useScopedStoreRemote({
+    call: query,
+    workspaceId,
+    collections: [],
+  });
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
   // Keep the form sync tied to the server response across local edits.
   const loaded = useMemo(() => (ready === null ? null : decodeTemplate(ready)), [ready]);
