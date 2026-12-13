@@ -27,6 +27,7 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { NotificationBell } from "../notifications/notification-bell";
 import { canManageInvitations } from "../settings/permissions";
+import { EditReminders } from "../shared/edit-reminders";
 import { OverdueDocuments, RecentActivity, RecentDocuments } from "./dashboard-feeds";
 import { DashboardOverview } from "./dashboard-overview";
 import { loadRecentDocuments } from "./data";
@@ -306,6 +307,7 @@ function WorkspaceDashboardQuery({
         </>
       }
     >
+      <EditReminders workspace={workspace} />
       <DashboardContent
         workspace={workspace}
         preset={preset}

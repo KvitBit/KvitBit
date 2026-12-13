@@ -116,6 +116,9 @@ export const INTENT_KINDS = [
 export const IntentKind = Schema.Literals(INTENT_KINDS);
 export type IntentKind = typeof IntentKind.Type;
 
+export const isReviewKind = (kind: IntentKind) =>
+  kind === "contacts.update" || kind === "documents.editDraft";
+
 /** Kinds that create a record and replay by `Idempotency-Key`. */
 export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
   "templates.create",
@@ -177,6 +180,8 @@ export const Intent = Schema.Struct({
   requestKey: Schema.String,
   /** For updates: the revision to send in `If-Match`; `null` until the intent before it confirms. */
   expectedRevision: Schema.NullOr(NonNegativeInt),
+  /** Confirmed edit evidence, only when its revision matches the editor. */
+  base: Schema.optionalKey(Schema.Json),
   payload: Schema.Json,
   attempts: NonNegativeInt,
   firstSentAt: Schema.NullOr(EpochMillis),

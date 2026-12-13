@@ -30,7 +30,7 @@ Without the cache properties, a page could show a deleted or outdated record as 
 There are nine checks:
 
 - **`local-outbox.model`** is a bounded TLC model of the outbox reducer and drainer: one step per outbox transaction or network event.
-- **`local-outbox.replay`** asks TLC for the shortest trace to each of 11 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
+- **`local-outbox.replay`** asks TLC for the shortest trace to each of 12 witness predicates. It plays each trace on the real `LocalEngine` with two in-memory tabs and compares the real state with the model's after every step.
 - **`local-cache.model`** is a bounded TLC model of the cache, its feed checkpoint and the session end: one step per engine fiber between two remote calls.
 - **`local-cache.replay`** checks 15 cache traces at each step and four push traces at the boundaries of complete pulls. It also enumerates an edit, deletion or expiry before, during and after a resumed expense detail batch.
 - **`local-session.model`** is a bounded TLC model of the session boundary (`LocalSession.tla`) with two users and several sign-ins: one step per engine entry point.
@@ -107,7 +107,7 @@ The server applies request keys (rule C3, 24 h retention) and If-Match (rule C2)
 | `LoseReply(t)` | The 30 s timeout. The intent goes to Backoff and the drain halts. The request may still reach the server. |
 | `DropOrphan(m)` | An orphaned request never arrives. |
 | `Crash(t)` | The tab dies. Its lock is released, and its requests stay on the wire. |
-| `Discard(i)` / `Resolve(i, rev)` | `LocalStore.discard` / `resolve`. Followers turn Stale with `headResolved`. Resolving an edit of a discarded create is refused (`orphaned`). |
+| `Discard(i)` / `Resolve(i, rev)` | `LocalStore.discard` / `resolve`. A reviewed stale server edit must be a head and use a nonzero revision. Its key generation advances and attempts reset. Accepting the current version is a discard. Followers turn Stale with `headResolved`. Resolving an edit of a discarded create is refused (`orphaned`). |
 | `OnlineOp(a)` | `guard`. PendingSync while the aggregate has any undrained intent. Otherwise the server applies the call and the page re-reads the record. |
 | `Foreign` / `Tick` / `ClockBack` | Another device edits `e`. 11 h pass, or the device clock is set back by 11 h, only with nothing on the wire and no tab holding the lock: a drain only waits on a send. |
 
@@ -119,7 +119,7 @@ Invariants:
 | `FifoPerAggregate` | Nothing is sent while an older intent on its aggregate is undrained. |
 | `CreateBeforeEdit` | No edit leaves with a pending target. |
 | `OrphanEditsNeedUser` | An edit whose create was discarded stays out of the queue. |
-| `NoInventedRevision` | Every If-Match the client sends is a revision the server returned. |
+| `NoInventedRevision` | Every If-Match the client sends is a revision the server returned. A queued follower also holds no predicted revision. |
 | `CreateAtMostOnce` | One record per create, per user decision. |
 | `UpdateAtMostOnce` | Each edit applies at most once per user decision. |
 | `NoResendPastWindow` | No create is resent 22 h after its first send. |
@@ -280,15 +280,18 @@ The first eighteen run under `local-session.model`, except `notice-without-permi
 - At most 1 crash.
 - At most 1 user step (discard, resolve or an online-only call).
 
-Result: 346,508 distinct states, complete search.
+Result: 344,737 distinct states, complete search.
 
-**Wide (`LocalOutbox_wide.cfg`, nightly).** The same, plus ticks 0..3 (past the 24 h key retention) and 2 user steps. Result: 3,794,641 distinct states, depth 42, complete search. It takes about 8 min on one worker (timeout 900 s).
+**Wide (`LocalOutbox_wide.cfg`, nightly).** The same, plus ticks 0..3 (past the 24 h key retention) and 2 user steps. Previous result before reviewed edits: 3,794,641 distinct states, depth 42, complete search. It takes about 8 min on one worker (timeout 900 s).
+
+The model abstracts the user-selected payload as a new key generation. The replay checks the replacement body at the transaction boundary. Membership, field comparison, tab-local starting evidence and rejecting a superseded decision are covered by engine and comparison tests outside TLC. A prediction can be corrected by review before it reaches the wire, so `NoInventedRevision` also checks the queued follower itself.
 
 **Mutants.** Each mutant config states its own bounds. `heads-ignore-aggregate`, `invent-chained-revision` and `resolve-requeues-orphans` need 2 user steps. `no-replay-cutoff-duplicates` needs ticks 0..3, past the key retention.
 
-**Replay.** `LocalOutbox_witness.cfg` has the base bounds without VIEW or SYMMETRY, so states that differ only in `act` stay apart and traces name real tabs. The 11 shortest witness traces (`W_*` in the spec):
+**Replay.** `LocalOutbox_witness.cfg` has the base bounds without VIEW or SYMMETRY, so states that differ only in `act` stay apart and traces name real tabs. The 12 shortest witness traces (`W_*` in the spec):
 
 - `ChainedCreate`
+- `Reviewed` checks the new request key, replacement payload, reset attempts and reviewed revision after a 412.
 - `LostUpdateStale`
 - `CrashResend`
 - `Unconfirmed`
@@ -416,6 +419,12 @@ Commit verification and digest updates separately from product fixes.
 - At `aaaabc5af` the models, mutants and replays remain in sync at the [base bounds](#bounds) after integrating queued expense edits. Payment removals verify the parent on the server and use the same aggregate guard as payment recording. Regression tests cover the dependency checks and draft retention outside TLC.
 
 - In sync at `8d48ac12a` for the base outbox, cache and session models, variants and replays. A feed reset still deletes all server rows and the checkpoint. Unsubmitted payment fields live outside the modeled server records and outbox. Session wipes still remove them. In a disposable copy skipping the reset failed `W_MismatchResync`. Using a full wipe instead failed the draft reconnect test. Removing the activation wait failed the concurrent open test. Draft retention and online preflight have regression tests, outside the TLC bounds.
+
+- At `1492066e3`, the outbox, cache, session, retention, resume and sign-in models and all three replays remain in sync after merging offline backfill. Revocation clears both query indexes and edit bases. The PR bounds, mutants and replays passed. Reusing the previous key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
+
+- At `fcb8a8541`, the shared review-kind predicate leaves all nine checks in sync. The outbox still requires review for stale server contact and draft edits. A synchronous settings refusal now releases its row so the next edit can drain after reload. The signed-in settings test covers this client behavior. The bounded models, mutants and replays passed. Reusing the previous request key in a disposable copy made `W_Reviewed` diverge at Resolve. The restored replay passed.
+
+- At `d862a495f`, the outbox model and replay were updated for explicit contact and draft review. The cache, session, retention, resume and sign-in models and the cache and session replays remain in sync. The bounded checks, mutants and replays passed. The model now checks invented follower revisions at admission because a later review can replace one before dispatch. In a disposable copy, retaining the old payload in `replaceReviewed` made `W_Reviewed` fail with “review lost payload”. Removing the previous-key check also failed the superseded-decision transaction test. The tests cover the field choices and scope checks outside the model.
 
 - At `e02ad1659` all nine PR checks remain in sync with queued expense
   and price list edits. The cache replay retains both the online switch

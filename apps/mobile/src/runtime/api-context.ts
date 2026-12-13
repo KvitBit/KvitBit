@@ -23,6 +23,7 @@ import type {
   WriteValue,
   Written,
 } from "@kvitbit/ui-port/local";
+import { isReviewKind } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -66,31 +67,48 @@ export interface ApiRunner {
   readonly credentials: ApiCredentials;
 }
 
-export const unwrapWritten =
-  ({
-    store,
-    scope,
-  }: {
-    readonly store: Pick<LocalStoreShape, "discard">;
-    readonly scope: OutboxScope;
-  }) =>
-  <K extends IntentKind>(written: Written<K>): Effect.Effect<WriteValue<K>, UiError> => {
-    if (written._tag === "Confirmed") return Effect.succeed(written.value);
-    const fallbackError =
-      written._tag === "Queued"
-        ? written.intent.state._tag === "NeedsSignIn"
-          ? UiError.signedOut
-          : UiError.offline
-        : written.error;
-    if (written.intent === null) return Effect.fail(fallbackError);
-    return store.discard(scope, written.intent.id).pipe(
+interface EditorWriteScope {
+  readonly store: Pick<LocalStoreShape, "discard">;
+  readonly scope: OutboxScope;
+}
+
+// A queued request may already have reached the server. Keep stale rows with dedicated
+// recovery. Other editors reload after a synchronous refusal and need an unblocked queue.
+export const editorWrite =
+  ({ store, scope }: EditorWriteScope) =>
+  <K extends IntentKind>(
+    written: Written<K>,
+  ): Effect.Effect<Extract<Written<K>, { readonly _tag: "Confirmed" | "Queued" }>, UiError> => {
+    if (written._tag === "Confirmed" || written._tag === "Queued") return Effect.succeed(written);
+    if (written.intent === null) return Effect.fail(written.error);
+    const { kind, target } = written.intent;
+    if (
+      written._tag === "Stale" &&
+      (kind === "priceList.update" ||
+        kind === "expenses.edit" ||
+        (target?._tag === "Server" && isReviewKind(kind)))
+    )
+      return Effect.fail(written.error);
+    return store.discard(scope, written.intent.id, written.intent.requestKey).pipe(
       Effect.catchIf(
         (discardErr) => discardErr._tag !== "PendingSync",
         () => Effect.void,
       ),
-      Effect.andThen(Effect.fail(fallbackError)),
+      Effect.andThen(Effect.fail(written.error)),
     );
   };
+
+export const unwrapWritten =
+  (context: EditorWriteScope) =>
+  <K extends IntentKind>(written: Written<K>): Effect.Effect<WriteValue<K>, UiError> =>
+    editorWrite(context)(written).pipe(
+      Effect.flatMap((result) => {
+        if (result._tag === "Confirmed") return Effect.succeed(result.value);
+        return Effect.fail(
+          result.intent.state._tag === "NeedsSignIn" ? UiError.signedOut : UiError.offline,
+        );
+      }),
+    );
 
 export const ApiContext = createContext<ApiRunner | null>(null);
 

@@ -24,11 +24,13 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace apps/mobile"
   },
   "dependencies": {
+    "@effect/sql-sqlite-react-native": "4.2.0",
     "@expo/metro-runtime": "~58.0.17",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/brand": "workspace:*",
     "@kvitbit/domain": "workspace:*",
     "@kvitbit/ui-port": "workspace:*",
+    "@op-engineering/op-sqlite": "18.2.5",
     "@react-native-async-storage/async-storage": "3.1.1",
     "effect": "4.2.0",
     "expo": "~58.0.26",
@@ -69,6 +71,7 @@
   },
   "devDependencies": {
     "@effect/platform-bun": "4.2.0",
+    "@effect/sql-sqlite-bun": "4.2.0",
     "@happy-dom/global-registrator": "^21.0.4",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

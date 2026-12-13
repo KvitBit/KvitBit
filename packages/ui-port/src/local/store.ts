@@ -23,6 +23,7 @@ import type { UiError } from "../api/errors";
 import type { PaymentDraft, PaymentDraftRequest } from "./engine/paymentDraft";
 import type { LookupKind, LookupRequest, LookupValue } from "./lookups";
 import type { OnlineClient } from "./online";
+import type { ReviewedEdit } from "./outbox";
 import type { KeyValueShape, SiteRequest, SiteResponse } from "./ports";
 import type { CachedCollection, Intent, IntentKind, StorageScope } from "./schema";
 import type {
@@ -167,16 +168,22 @@ export interface LocalStoreShape {
   /** The signed-in user's intents in a scope, in creation order. */
   readonly outbox: (scope: OutboxScope) => Effect.Effect<ReadonlyArray<Intent>, UiError>;
   /** Drops an intent; the intents behind it on its aggregate become `Stale`. */
-  readonly discard: (scope: OutboxScope, intentId: string) => Effect.Effect<void, UiError>;
+  readonly discard: (
+    scope: OutboxScope,
+    intentId: string,
+    previousKey?: string,
+  ) => Effect.Effect<void, UiError>;
   /**
    * The user resends a `Stale` or `Blocked` intent against the server's current revision
    * (`null` keeps the one it has, for Blocked). Only a user action calls this (ADR-0014: never
-   * resent with the new revision without the user).
+   * resent with the new revision without the user). Stale contacts and draft edits require
+   * the replacement and previous decision key supplied by EditConflicts.submit.
    */
   readonly resolve: (
     scope: OutboxScope,
     intentId: string,
     revision: number | null,
+    edit?: ReviewedEdit,
   ) => Effect.Effect<void, UiError>;
   /**
    * A same-origin request outside the typed contract (Better Auth, release manifest, feedback);

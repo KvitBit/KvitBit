@@ -9,6 +9,7 @@ import type * as Schema from "effect/Schema";
 
 import { UiError } from "../../api/errors";
 import { CachePlanner } from "../cache";
+import { baseKey, editBase } from "../editBase";
 import type { ScopeStorage } from "../ports";
 import { type ProjectedPages, projectList, projectPages } from "../projection";
 import { LocalQuery } from "../query";
@@ -434,6 +435,33 @@ const fetchRecord = <C extends GettableCollection>(
 const targets = (collection: CachedCollection, id: string) => (intent: Intent) =>
   inCollection(collection)(intent) && intent.target?._tag === "Server" && intent.target.id === id;
 
+// Keep recent editor starts in this tab only. A feed refresh may replace the cached
+// record before Save. Eviction falls back to explicit review with unknown history.
+const rememberStart = Effect.fn("LocalEngine.rememberStart")(function* (
+  engine: Engine,
+  read: ReadContext,
+  request: GetRequest<GettableCollection>,
+  revision: number,
+  body: Schema.Json,
+) {
+  if (Option.isNone(read.opened) || request.collection === "expenses") return;
+  const [scope] = read.opened.value;
+  const key = baseKey(scope)(request.collection, request.id, revision);
+  const kind = request.collection === "contacts" ? "contacts.update" : "documents.editDraft";
+  if (
+    (yield* Tracking.access(engine, scope)) !== "allowed" ||
+    (yield* Ref.get(engine.paused)) ||
+    read.generation !== (yield* Ref.get(engine.push.sessionGeneration))
+  )
+    return;
+  yield* Ref.update(engine.push.editBases, (bases) => {
+    const next = new Map(bases);
+    next.set(key, editBase(kind)(body));
+    if (next.size > 16) next.delete(next.keys().next().value ?? "");
+    return next;
+  });
+});
+
 const getThrough = <C extends GettableCollection>(
   engine: Engine,
   request: GetRequest<C>,
@@ -445,6 +473,7 @@ const getThrough = <C extends GettableCollection>(
       Effect.mapError(decodeFailure),
     );
     const storage = Option.map(read.opened, ([, open]) => open);
+    yield* rememberStart(engine, read, request, value.revision, answer.body);
     const pending = yield* pendingOf(storage, targets(request.collection, request.id));
     return { value, source: answer.source, pending };
   });

@@ -77,6 +77,7 @@ export function KeyboardAwareScrollView({
 
   const controller = useMemo<KeyboardScrollController>(
     () => ({
+      reveal: (node) => revealGroup(scrollRef.current, scrollYRef.current, node),
       focusField: (node) => {
         focusedFieldRef.current = node;
         if (keyboardInsetRef.current > 0) revealFocused();
@@ -119,5 +120,18 @@ export function KeyboardAwareScrollView({
         {children}
       </ScrollView>
     </KeyboardScrollContext.Provider>
+  );
+}
+
+function revealGroup(
+  scroll: ComponentRef<typeof ScrollView> | null,
+  scrollY: number,
+  node: MeasurableView,
+) {
+  if (scroll === null) return;
+  scroll.measureInWindow((_x, top) =>
+    node.measureInWindow?.((_fx, y) =>
+      scroll.scrollTo({ y: Math.max(0, scrollY + y - top - 16), animated: true }),
+    ),
   );
 }

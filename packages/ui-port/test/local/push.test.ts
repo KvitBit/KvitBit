@@ -78,14 +78,20 @@ test("a single leader catches up on takeover and followers poll only after healt
       yield* LocalEngine.tick(b.engine);
       const before = yield* Ref.get(b.pulls);
       expect(before).toBe(0);
+      // Lose the nudge while the leader still holds the lock. The follower's periodic
+      // pull must commit the missed row before any leadership change or reconnect.
+      Fake.serverPut(server, "c-1", "Missed");
       yield* clock.advance(45_000);
       yield* LocalEngine.tick(b.engine);
       const after = yield* Ref.get(b.pulls);
       expect(after).toBe(1);
-      Fake.serverPut(server, "c-1", "Missed");
+      const storage = yield* a.engine.persistence.open(scope);
+      const caughtUp = yield* storage.readRecord("contacts", "c-1");
+      expect(Option.getOrThrow(caughtUp).body).toEqual(Fake.contactBody("c-1", 1, "Missed"));
+      Fake.serverPut(server, "c-2", "During takeover");
       yield* Fiber.interrupt(leader);
       const next = yield* Queue.take(b.opened);
-      expect(next).toBe("1");
+      expect(next).toBe("2");
     }),
   ));
 

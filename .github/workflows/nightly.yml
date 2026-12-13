@@ -127,22 +127,20 @@ jobs:
             -f trigger=nightly
           echo "Dispatched full preview E2E (all flows) for main@${GITHUB_SHA:0:7}" >> "$GITHUB_STEP_SUMMARY"
 
-  # Native Android APK E2E remains a separate guard (PWA is covered by e2e-preview-nightly).
+  # Run independently of wide models. Device-only steps live in docs/ops/offline-journeys.md.
   e2e-mobile:
-    name: e2e-mobile (Expo native APK, SKELETON)
+    name: Native storage, session and capture tests (Bun)
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Expo mobile journeys
-        run: |
-          if [ ! -d apps/mobile ]; then
-            echo "::notice::apps/mobile does not exist yet; Expo E2E is a skeleton (ADR-0005)."
-            exit 0
-          fi
-          echo "::notice::Expo PWA journeys run in e2e-preview-nightly (pwa-ui); native Android APK E2E is not yet wired."
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/turbo-run.ts @kvitbit/mobile#test:core @kvitbit/mobile#test:features --concurrency=2
 
   release-drift:
     if: github.event_name == 'schedule'

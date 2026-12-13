@@ -13,6 +13,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
+import { makeAuthFetch } from "../../session/auth-http";
+import { SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
 import { lookupResponse } from "../../testing/lookups";
@@ -267,6 +269,65 @@ describe("Workspace settings autosave sections", () => {
     await waitForRender({ check: () => revision.current === 5, attempts: 200 });
     expect(Arr.map(settingsPatches, (patch) => patch.ifMatch)).toEqual(['"3"', '"4"']);
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  test("signed-in settings can save another edit after a 412 and Reload", async () => {
+    currentWorkspace = makeWorkspaceView(3);
+    settingsPatches = [];
+    nextPatchStatus = 412;
+    const session = {
+      state: {
+        status: "signed-in",
+        user: {
+          id: Bun.randomUUIDv7(),
+          name: "Test",
+          email: "t@example.test",
+          emailVerified: true,
+        },
+        token: null,
+      } as const,
+      origin,
+      auth: makeAuthFetch(origin, () => null),
+      signedIn: () => Promise.resolve(true),
+      refresh: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    const ws = makeWorkspaceSummary();
+    await root.render(
+      <TestProviders locale="en">
+        <SessionContext.Provider value={session}>
+          <ApiProvider token="fixture" origin={origin}>
+            <WorkspaceProvider workspace={ws} workspaces={[ws]} reload={() => undefined}>
+              <DocumentDefaultsSection />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SessionContext.Provider>
+      </TestProviders>,
+    );
+    const text = () => root.container().textContent ?? "";
+    const click = (label: string) =>
+      act(() => {
+        findButtonByText(root.container(), label).click();
+      });
+    await Effect.runPromise(eventually(() => Str.includes("Whole units")(text()), text));
+    await click("Whole units");
+    await Effect.runPromise(eventually(() => Str.includes("Reload")(text()), text));
+    currentWorkspace = makeWorkspaceView(4);
+    await click("Reload");
+    await Effect.runPromise(
+      eventually(
+        () => Str.includes("Whole units")(text()) && !Str.includes("Reload")(text()),
+        text,
+      ),
+    );
+    await click("Cash");
+    await waitForRender({
+      check: () => settingsPatches.length === 2,
+      attempts: 200,
+      label: "second signed-in settings edit",
+    });
+    expect(Arr.map(settingsPatches, (patch) => patch.ifMatch)).toEqual(['"3"', '"4"']);
+    expect(text()).not.toContain("You are offline");
   });
 
   test("DocumentDefaultsSection hydrates, validates due days, autosaves discrete and text edits, and reloads on 412", async () => {

@@ -8,7 +8,8 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import type * as Schema from "effect/Schema";
+import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 
 import {
   type CachedCollection,
@@ -16,6 +17,7 @@ import {
   type IntentKind,
   type IntentState,
   isCreateKind,
+  isReviewKind,
   type Reply,
   type StorageScope,
   type TargetRef,
@@ -46,6 +48,7 @@ export interface NewIntent {
   readonly createIntentId?: string;
   readonly requestKey: string;
   readonly expectedRevision: number | null;
+  readonly base?: Schema.Json;
   readonly payload: Schema.Json;
 }
 
@@ -143,8 +146,9 @@ const enqueue = (
   const aggregate = draft.aggregate ?? aggregateKey.pending(draft.id);
   const chained = Arr.isReadonlyArrayNonEmpty(onAggregate(outbox, aggregate));
   const seq = Arr.reduce(outbox, 0, (max, row) => Math.max(max, row.seq + 1));
+  const { base, ...fields } = draft;
   const intent: Intent = {
-    ...draft,
+    ...fields,
     aggregate,
     expectedRevision: chained || isCreateKind(draft.kind) ? null : draft.expectedRevision,
     attempts: 0,
@@ -153,7 +157,8 @@ const enqueue = (
     seq,
     state: { _tag: "Queued" },
   };
-  return { outbox: Arr.append(outbox, intent), intent };
+  const pinned = chained || base === undefined ? intent : { ...intent, base };
+  return { outbox: Arr.append(outbox, pinned), intent: pinned };
 };
 
 const isDue = (state: IntentState, now: number): boolean =>
@@ -425,20 +430,70 @@ const discard = (outbox: Outbox, id: string): DiscardResult =>
           },
   });
 
+export interface ReviewedEdit {
+  readonly kind: "contacts.update" | "documents.editDraft";
+  readonly scope: Extract<StorageScope, { readonly _tag: "Workspace" }>;
+  readonly id: string;
+  readonly previousKey: string;
+  readonly payload: Schema.Json;
+  readonly base: Schema.Json;
+}
+
 export interface Resolution {
+  readonly edit?: ReviewedEdit | undefined;
   /** The server's current revision the user accepted (Stale), or `null` to keep the intent's. */
   readonly revision: number | null;
-  /** A fresh key for an `Unconfirmed` create the user chose to send again. */
+  /** Fresh for a reviewed replacement or an explicitly resubmitted unconfirmed create. */
   readonly requestKey: string;
 }
 
-const resolvable = (state: IntentState): boolean =>
-  state._tag === "Stale" || state._tag === "Blocked" || state._tag === "Unconfirmed";
+const canRetry = (intent: Intent, revision: number | null): boolean => {
+  const { state, kind, target } = intent;
+  if (state._tag !== "Stale") return state._tag === "Blocked" || state._tag === "Unconfirmed";
+  if (target?._tag === "Server" && isReviewKind(kind)) return false;
+  return state.reason !== "revisionChanged" || revision !== null;
+};
 
 /** An edit of a create that left the outbox unconfirmed (discarded) can never get its id. */
 const orphaned = (outbox: Outbox, intent: Intent): boolean => {
   const target = intent.target;
   return target?._tag === "Pending" && !Arr.some(outbox, (row) => row.id === target.intentId);
+};
+
+// Two tabs can review the same row. Its id survives a second 412, but its request key does not.
+const replaceReviewed = (
+  rows: Outbox,
+  intent: Intent,
+  edit: ReviewedEdit,
+  resolution: Resolution,
+): Option.Option<Outbox> => {
+  if (
+    intent.state._tag !== "Stale" ||
+    intent.kind !== edit.kind ||
+    intent.target?._tag !== "Server" ||
+    intent.target.id !== edit.id ||
+    !sameScope(intent.scope, edit.scope) ||
+    intent.requestKey !== edit.previousKey ||
+    resolution.revision === null ||
+    !heads(rows).includes(intent)
+  )
+    return Option.none();
+  // Accepting the latest version (including a lost acknowledgement) closes this
+  // decision under the same CAS, without sending an empty edit or advancing a revision.
+  if (Schema.is(Schema.JsonObject)(edit.payload) && Rec.size(edit.payload) === 0)
+    return Option.some(Arr.filter(staleFollowers(rows, intent), (row) => row.id !== intent.id));
+  return Option.some(
+    replace(staleFollowers(rows, intent), {
+      ...intent,
+      expectedRevision: resolution.revision,
+      requestKey: resolution.requestKey,
+      base: edit.base,
+      payload: edit.payload,
+      attempts: 0,
+      firstSentAt: null,
+      state: { _tag: "Queued" },
+    }),
+  );
 };
 
 /**
@@ -448,14 +503,9 @@ const orphaned = (outbox: Outbox, intent: Intent): boolean => {
  */
 const resolve = (outbox: Outbox, id: string, resolution: Resolution): Option.Option<Outbox> =>
   Option.flatMap(findIntent(outbox, id), (intent) => {
-    if (!resolvable(intent.state) || orphaned(outbox, intent)) return Option.none();
-    if (
-      intent.state._tag === "Stale" &&
-      intent.state.reason === "revisionChanged" &&
-      resolution.revision === null
-    ) {
-      return Option.none();
-    }
+    if (resolution.edit !== undefined)
+      return replaceReviewed(outbox, intent, resolution.edit, resolution);
+    if (!canRetry(intent, resolution.revision) || orphaned(outbox, intent)) return Option.none();
     const unconfirmed = intent.state._tag === "Unconfirmed";
     const resent: Intent = {
       ...intent,

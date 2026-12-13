@@ -5,8 +5,10 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { useCallback } from "react";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
+import { useSession } from "../../session/session-provider";
 import {
   Badge,
   Banner,
@@ -17,6 +19,7 @@ import {
   Screen,
   SegmentedChoice,
 } from "../../ui";
+import { EditReminders } from "../shared/edit-reminders";
 import { PendingWrites } from "../shared/pending-writes";
 import { workspaceName } from "./model";
 import { type Inbox, useInbox } from "./use-inbox";
@@ -24,10 +27,26 @@ import { type Inbox, useInbox } from "./use-inbox";
 const listMine = (api: OnlineClient) => api.myWorkspaces.listMine();
 
 export function InboxScreen() {
+  const { state } = useSession();
   const workspaces = useRemote(listMine);
   const all = workspaces.state._tag === "Ready" ? workspaces.state.value : [];
   const inbox = useInbox(all);
-  return <InboxView inbox={inbox} workspaces={all} />;
+  return (
+    <InboxView
+      inbox={inbox}
+      workspaces={all}
+      reminders={
+        state.status === "signed-in"
+          ? Arr.map(all, (workspace) => (
+              <View key={state.user.id + workspace.id}>
+                <EditReminders workspace={workspace} />
+                <PendingWrites inbox workspaceId={workspace.id} />
+              </View>
+            ))
+          : null
+      }
+    />
+  );
 }
 
 function InboxRow(props: {
@@ -83,6 +102,7 @@ function InboxBody(props: {
 }
 
 export function InboxView(props: {
+  readonly reminders?: import("react").ReactNode;
   readonly inbox: Inbox;
   readonly workspaces: ReadonlyArray<WorkspaceSummary>;
 }) {
@@ -121,6 +141,7 @@ export function InboxView(props: {
         />
       )}
       <PendingWrites />
+      {props.reminders}
       <InboxBody inbox={inbox} workspaces={props.workspaces} />
     </Screen>
   );

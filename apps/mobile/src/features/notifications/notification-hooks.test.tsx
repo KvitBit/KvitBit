@@ -76,8 +76,12 @@ const preferences = (enabled: boolean) => ({
 
 const requests: string[] = [];
 let failNext = false;
+let unavailableRead: string | null = null;
 
 const respond = (req: Request, path: string): Response => {
+  if (unavailableRead !== null && Str.endsWith(path, unavailableRead)) {
+    return Response.json({ _tag: "Unavailable" }, { status: 503 });
+  }
   if (failNext) {
     failNext = false;
     return Response.json({ _tag: "Unavailable" }, { status: 503 });
@@ -304,9 +308,12 @@ describe("notification hooks against a stub API", () => {
       await waitForRender({ check: () => current().page.items.length === 2, attempts: 100 });
       const [first] = current().page.items;
       if (first === undefined) throw new Error("Missing notification");
-      failNext = true;
+      // Refetches may overlap the write. Keep only this read acknowledgement unavailable
+      // until discard, including retries from the background drainer.
+      unavailableRead = `/notifications/${first.id}/read`;
       current().open(first);
       await waitForRender({
+        label: "pending read to leave the unread tab",
         check: () => current().page.items.length === 1 && overlay.toasts.length > 0,
         attempts: 100,
       });
@@ -314,6 +321,7 @@ describe("notification hooks against a stub API", () => {
       expect(refreshed).toBe(0);
       current().setTab("all");
       await waitForRender({
+        label: "all notifications with pending overlay",
         check: () => current().tab === "all" && current().page.items.length === 2,
         attempts: 100,
       });
@@ -326,9 +334,13 @@ describe("notification hooks against a stub API", () => {
       const [queued] = rows.value;
       if (queued === undefined) throw new Error("Missing queued read");
       await api.store((store) => store.discard({ _tag: "Account" }, queued.id));
-      await waitForRender({ check: () => current().page.items[0]?.unread === true, attempts: 100 });
+      await waitForRender({
+        label: "discard to restore unread state",
+        check: () => current().page.items[0]?.unread === true,
+        attempts: 100,
+      });
     } finally {
-      failNext = false;
+      unavailableRead = null;
       await root.render(null);
       await api.dispose();
     }

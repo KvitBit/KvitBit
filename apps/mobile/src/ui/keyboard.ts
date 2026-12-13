@@ -11,6 +11,7 @@ export interface MeasurableView {
 }
 
 export interface KeyboardScrollController {
+  readonly reveal?: (node: MeasurableView) => void;
   readonly focusField: (node: MeasurableView | null) => void;
   readonly blurField: (node: MeasurableView | null) => void;
 }

@@ -1,5 +1,6 @@
 import * as Fs from "node:fs/promises";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
   type BootstrappedUser,
@@ -9,6 +10,7 @@ import {
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
+import { waitForWarmWorkspace } from "../helpers/offline";
 
 const env = loadE2EEnvironment();
 // Alza.cz a.s., the live ARES record the contacts lane also reads.
@@ -609,5 +611,83 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
         await expect(main(page)).toContainText(alphaNumber);
       });
     });
+  });
+});
+
+test("offline journey automatically replays an expense edit", async ({ browser }) => {
+  await withSession(browser, "offline-edit", async (session) => {
+    const { user, ws, page } = session;
+    const id = await seedExpense(session, {
+      supplier: "Office supplier",
+      number: `OFF-${env.runId}`,
+      category: "office",
+    });
+    const category = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/expenses/${id}`);
+      expect(response.ok()).toBe(true);
+      return (await decodeJson(response, Schema.Struct({ category: Schema.String }))).category;
+    };
+    await openExpense(page, ws, id);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, expenseId: id });
+    await main(page).getByRole("link", { name: "Edit", exact: true }).click();
+    const input = page.locator("#exp-category");
+    await expect(input).toHaveValue("office");
+    await page.context().setOffline(true);
+    await input.fill("hosting");
+    await input.blur();
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
+    expect(await category()).toBe("office");
+    await page.context().setOffline(false);
+    await expect.poll(category, { timeout: 45000 }).toBe("hosting");
+    await expect(pending).toBeHidden();
+    await openExpense(page, ws, id);
+    await expect(detailValue(page, "Category")).toHaveText("hosting");
+  });
+});
+
+test("offline journey replays a PWA receipt with its original bytes", async ({ browser }) => {
+  await withSession(browser, "offline", async ({ user, ws, page }) => {
+    const base = `/api/v1/workspaces/${ws.id}/expenses`;
+    const list = async () => {
+      const response = await user.api.get(base);
+      expect(response.ok()).toBe(true);
+      return (await decodeJson(response, Schema.Struct({ items: Schema.Array(IdSchema) }))).items;
+    };
+    await page.goto(`/app/w/${ws.slug}/expenses/capture`);
+    const pick = page.getByTestId("capture-file-btn");
+    await expect(pick).toBeVisible();
+    await waitForWarmWorkspace(page, { workspaceId: ws.id });
+    await page.context().setOffline(true);
+    const chooser = page.waitForEvent("filechooser");
+    await pick.click();
+    await (await chooser).setFiles({
+      name: "offline.pdf",
+      mimeType: "application/pdf",
+      buffer: PDF_BYTES,
+    });
+    await expect(page.getByText("offline.pdf", { exact: true })).toBeVisible();
+    const upload = page.getByTestId("capture-upload-btn");
+    await upload.click();
+    await expect(upload).toContainText("Try again");
+    expect(await list()).toHaveLength(0);
+    await page.context().setOffline(false);
+    await expect.poll(list, { timeout: 45000 }).toHaveLength(1);
+    const [expense] = await list();
+    if (!expense) throw new Error("Missing replayed expense");
+    const detail = `${base}/${expense.id}`;
+    const attachments = async () => {
+      const response = await user.api.get(detail);
+      expect(response.ok()).toBe(true);
+      return (await decodeJson(response, Schema.Struct({ attachments: Schema.Array(IdSchema) })))
+        .attachments;
+    };
+    await expect.poll(attachments).toHaveLength(1);
+    const [attachment] = await attachments();
+    if (!attachment) throw new Error("Missing receipt");
+    const download = await user.api.get(`${detail}/attachments/${attachment.id}`);
+    expect(download.ok()).toBe(true);
+    expect(await download.body()).toEqual(PDF_BYTES);
+    expect(await list()).toHaveLength(1);
   });
 });

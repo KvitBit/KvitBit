@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 
 import { UiError } from "../../src/api/errors";
 import { stringifyJson } from "../../src/json";
@@ -46,6 +47,7 @@ interface Row {
 type Change = Extract<ChangesReply, { _tag: "Page" }>["changes"][number];
 
 export interface Server {
+  role?: "member" | "accountant";
   readonly contacts: Map<string, Row>;
   readonly feed: Array<Change>;
   readonly sent: Array<Intent>;
@@ -165,22 +167,40 @@ const changes = (server: Server, cursor: string | null, limit: number): ChangesR
 const unreachable = <A>(server: Server, answer: () => A) =>
   server.up ? Effect.sync(answer) : Effect.fail(UiError.offline);
 
-const offlineClient = HttpClient.make((request) =>
-  Effect.succeed(
-    HttpClientResponse.fromWeb(
-      request,
-      new Response(stringifyJson({}), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
+const offlineClient = (server: Server) =>
+  HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response(
+          stringifyJson(
+            Str.endsWith(request.url, "/workspaces")
+              ? [
+                  {
+                    id: WS,
+                    name: "Test",
+                    slug: "test",
+                    role: server.role ?? "member",
+                    memberCount: 1,
+                    taxRegime: "non_vat_payer",
+                    closed: false,
+                  },
+                ]
+              : {},
+          ),
+          {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+      ),
     ),
-  ),
-);
+  );
 
 export const remoteOf = (server: Server) =>
   Effect.map(
     HttpApiClient.make(Api, { baseUrl: "http://fake" }).pipe(
-      Effect.provideService(HttpClient.HttpClient, offlineClient),
+      Effect.provideService(HttpClient.HttpClient, offlineClient(server)),
     ),
     (client): LocalRemoteShape => ({
       lookups: () => Effect.fail(UiError.offline),

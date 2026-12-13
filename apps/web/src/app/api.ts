@@ -14,6 +14,7 @@ import {
   type GetRequest,
   type GettableCollection,
   type IntentKind,
+  isReviewKind,
   type ListRequest,
   type ListValue,
   LocalStore,
@@ -250,9 +251,7 @@ export interface WriteHandlers<K extends IntentKind, M> {
 
 /**
  * A write the server answered with a refusal or a 412 while the user is on the form: the page
- * shows today's failure and keeps the input, so the intent leaves the outbox (ADR-0014: the
- * engine never withdraws one itself). Price and expense conflicts keep their recoverable draft
- * in the outbox, just like a drained intent that fails later.
+ * keeps its input. Editors with conflict recovery also retain the stale outbox row.
  */
 const withdrawn = <K extends IntentKind>(
   store: LocalStoreShape,
@@ -262,7 +261,9 @@ const withdrawn = <K extends IntentKind>(
   const intent = written.intent;
   if (
     written._tag === "Stale" &&
-    (written.intent.kind === "priceList.update" || written.intent.kind === "expenses.edit")
+    (written.intent.kind === "priceList.update" ||
+      written.intent.kind === "expenses.edit" ||
+      (written.intent.target?._tag === "Server" && isReviewKind(written.intent.kind)))
   )
     return Effect.succeed(written);
   if (intent === null) return Effect.succeed(written);
@@ -270,7 +271,7 @@ const withdrawn = <K extends IntentKind>(
     intent.scope._tag === "Account"
       ? { _tag: "Account" }
       : { _tag: "Workspace", workspaceId: WorkspaceId.make(intent.scope.workspaceId) };
-  return store.discard(scope, intent.id).pipe(Effect.ignore, Effect.as(written));
+  return store.discard(scope, intent.id, intent.requestKey).pipe(Effect.ignore, Effect.as(written));
 };
 
 const queuedWriteImpl = <K extends IntentKind, M>(

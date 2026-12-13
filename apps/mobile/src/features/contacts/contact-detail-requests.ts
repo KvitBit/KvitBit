@@ -11,7 +11,7 @@ import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { unwrapWritten, useApi } from "../../runtime/api-runtime";
+import { editorWrite, unwrapWritten, useApi } from "../../runtime/api-runtime";
 import {
   acquireRequestKey,
   completeRequestKey,
@@ -52,6 +52,8 @@ interface ContactRequestContext {
   readonly workspace: WorkspaceSummary;
   readonly contactId: ContactId | null;
   readonly editable: boolean;
+  readonly reviewing: boolean;
+  readonly attempted: RefObject<ContactFormState | null>;
   readonly contactRemote: ContactRemote;
   readonly savingRef: RefObject<boolean>;
   readonly mounted: RefObject<boolean>;
@@ -298,7 +300,11 @@ function useContactAutosave(
 ) {
   return useAutosave<ContactFormState, ContactRecord>({
     adapter: {
-      write: (form, isCurrent) => writeExistingContact(context, draft, form, services, isCurrent),
+      write: (form, isCurrent) => {
+        if (context.reviewing) return Effect.succeed({ _tag: "Stale" });
+        context.attempted.current = form;
+        return writeExistingContact(context, draft, form, services, isCurrent);
+      },
     },
     getPayload: () => formRef.current,
     validate: () => {
@@ -326,16 +332,28 @@ function writeExistingContact(
   if (contactId === null || !editable || form.editingRevision === null) {
     return Effect.succeed({ _tag: "Confirmed" });
   }
-  return updateExistingContact(
-    workspace.id,
-    contactId,
-    form.editingRevision,
-    buildContactInput(form),
-    api,
+  const expectedRevision = form.editingRevision;
+  return Effect.promise(() =>
+    api.store((store) =>
+      store
+        .write("contacts.update", {
+          workspaceId: workspace.id,
+          contactId,
+          expectedRevision,
+          payload: buildContactInput(form),
+        })
+        .pipe(
+          Effect.flatMap(
+            editorWrite({ store, scope: { _tag: "Workspace", workspaceId: workspace.id } }),
+          ),
+        ),
+    ),
   ).pipe(
     Effect.map((result): AutosaveAdapterResult<ContactRecord> => {
       if (result._tag === "Ok") {
-        const saved = parseContactView(result.value);
+        if (result.value._tag === "Queued")
+          return { _tag: "Queued", intentId: result.value.intent.id };
+        const saved = parseContactView(result.value.value);
         return { _tag: "Confirmed", value: saved ?? undefined };
       }
       if (isCurrent()) contactSaveFailed(draft, i18n, result.error);

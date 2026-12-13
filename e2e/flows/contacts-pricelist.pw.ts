@@ -1,4 +1,5 @@
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
   type BootstrappedUser,
@@ -8,6 +9,8 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { decodeJson, IdNameSchema } from "../helpers/decode";
+import { waitForWarmWorkspace } from "../helpers/offline";
 import { waitForUiSdk } from "../helpers/ui-sdk";
 
 const env = loadE2EEnvironment();
@@ -522,5 +525,144 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await expect(page.getByText("No connected address books.", { exact: true })).toBeVisible();
       });
     });
+  });
+});
+
+test("offline journey retains a queued contact across navigation and drains it once", async ({
+  browser,
+}) => {
+  await withSession(browser, "offline", async ({ user, ws, page }) => {
+    const seed = await bootstrapContact(user, ws.id, env, "offline");
+    const names = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/contacts`);
+      expect(response.ok()).toBe(true);
+      const result = await decodeJson(
+        response,
+        Schema.Struct({ items: Schema.Array(IdNameSchema) }),
+      );
+      return result.items.map((row) => row.name).sort((a, b) => a.localeCompare(b));
+    };
+    await page.goto(contactsPath(ws.slug));
+    await expect(page.getByText(seed.name, { exact: true })).toBeVisible();
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, contactId: seed.id });
+    await page.context().setOffline(true);
+    await page.getByRole("link", { name: "New contact", exact: true }).click();
+    await fillForeignContact(page, acme);
+    await button(page, "Create").click();
+    const pending = page.getByText("New contacts waiting to sync: 1");
+    await expect(pending).toBeVisible();
+    await expect(page.getByText(seed.name, { exact: true })).toBeVisible();
+    expect(await names()).toEqual([seed.name]);
+
+    // Commit at the real server, then lose the acknowledgement before the app sees it.
+    const keys: Array<string | null> = [];
+    const path = `/api/v1/workspaces/${ws.id}/contacts`;
+    await page.route(path, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      keys.push(await route.request().headerValue("idempotency-key"));
+      if (keys.length > 1) return route.continue();
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      return route.abort("connectionreset");
+    });
+    const lost = page.waitForEvent(
+      "requestfailed",
+      (request) => request.method() === "POST" && new URL(request.url()).pathname === path,
+    );
+    await page.context().setOffline(false);
+    await lost;
+    await page.reload();
+    await expect.poll(() => keys.length, { timeout: 45000 }).toBeGreaterThan(1);
+    expect(keys[0]).toBeTruthy();
+    expect(new Set(keys).size).toBe(1);
+    await expect.poll(names, { timeout: 45000 }).toEqual([acme.name, seed.name]);
+    await expect(pending).toBeHidden();
+    await expect(page.getByText(acme.name, { exact: true })).toBeVisible();
+  });
+});
+
+test("offline journey automatically replays a queued price edit", async ({ browser }) => {
+  await withSession(browser, "offline-price", async ({ user, ws, page }) => {
+    await seedPriceItem(user, ws, otherItemName);
+    const serverPrices = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/price-list-items`);
+      expect(response.ok()).toBe(true);
+      const items = await decodeJson(
+        response,
+        Schema.Array(Schema.Struct({ unitPrice: Schema.String })),
+      );
+      return items.map((item) => Number(item.unitPrice));
+    };
+    await page.goto(`/w/${ws.slug}/price-list`);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id });
+    await editPriceItem(page, otherItemName);
+    await page.context().setOffline(true);
+    await page.locator("#pli-price").fill("1950");
+    await page.locator("#pli-price").blur();
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
+    expect(await serverPrices()).toEqual([12000]);
+    await page.context().setOffline(false);
+    await expect.poll(serverPrices, { timeout: 45000 }).toEqual([1950]);
+    await expect(pending).toBeHidden();
+    await page.reload();
+    await expect(priceRow(page, otherItemName)).toContainText("1,950.00");
+  });
+});
+
+test("offline journey detects a competing contact revision and converges after discard", async ({
+  browser,
+}) => {
+  await withSession(browser, "conflict", async ({ page, user, ws }) => {
+    const seed = await bootstrapContact(user, ws.id, env, "conflict");
+    const path = `${contactsPath(ws.slug)}/${seed.id}`;
+    const second = await openSignedInContext(browser, env, user);
+    try {
+      const other = await second.newPage();
+      const edit = async (tab: Page) => {
+        await tab.goto(path);
+        await tab.getByRole("link", { name: "Edit", exact: true }).click();
+        await expect(tab.locator("#contact-name")).toHaveValue(seed.name);
+      };
+      await Promise.all([edit(page), edit(other)]);
+      await Promise.all(
+        [page, other].map((tab) =>
+          waitForWarmWorkspace(tab, { workspaceId: ws.id, contactId: seed.id }),
+        ),
+      );
+      await page.context().setOffline(true);
+      await page.locator("#contact-name").fill("Offline edit");
+      await page.locator("#contact-name").blur();
+      const sync = page.getByTestId("sync-status");
+      await expect(sync).toHaveAccessibleName("Unsynced changes: 1");
+      await other.locator("#contact-name").fill("Confirmed edit");
+      await saveContactAutosave(other);
+      await page.context().setOffline(false);
+      await expect(sync).toHaveAccessibleName("Changes that need attention: 1", { timeout: 45000 });
+      const identity = page.locator("#review-identity");
+      await expect(identity).toContainText("Offline edit");
+      await expect(identity).toContainText("Confirmed edit");
+      await button(page, "Review later").click();
+      await expect(identity).toHaveCount(0);
+      await page.goto(contactsPath(ws.slug));
+      await sync.click();
+      const panel = page.locator("#kb-sync-panel");
+      const reminder = panel.getByRole("link", { name: "Review changes" });
+      await expect(reminder).toHaveCount(1);
+      await expect(panel).not.toContainText("Offline edit");
+      await reminder.click();
+      await expect(panel).toBeHidden();
+      await expect(identity).toContainText("Offline edit");
+      await expect(identity).toContainText("Confirmed edit");
+      await sync.click();
+      await button(panel, "Discard").click();
+      await expect(panel).toContainText("No change is waiting on you.");
+      await page.goto(path);
+      await expect(heading(page)).toHaveText("Confirmed edit");
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/contacts/${seed.id}`);
+      expect((await decodeJson(response, IdNameSchema)).name).toBe("Confirmed edit");
+    } finally {
+      await second.close();
+    }
   });
 });

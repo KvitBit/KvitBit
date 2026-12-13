@@ -16,7 +16,7 @@ import * as EffectRecord from "effect/Record";
 import * as Struct from "effect/Struct";
 import type { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { unwrapWritten, type useApi } from "../../runtime/api-runtime";
+import { editorWrite, unwrapWritten, type useApi } from "../../runtime/api-runtime";
 import {
   fromMobilePromise,
   runRequestIntent,
@@ -489,7 +489,13 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   const originalDoc = liveDocument(context);
   const base = context.controls.savedDraft.current;
   if (originalDoc === null || base === null) return { _tag: "Confirmed" as const };
-  if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
+  if (
+    base.id !== originalDoc.id ||
+    ((context.references.cachedTemplate?.seed ?? null) !== null &&
+      base.revision !== originalDoc.revision) ||
+    originalDoc.status !== "draft" ||
+    originalDoc.locked
+  ) {
     return { _tag: "Stale" as const };
   }
   const patch =
@@ -499,13 +505,38 @@ const autosaveEditDraft = Effect.fnUntraced(function* (
   if (EffectRecord.keys<string, DocumentPatch[keyof DocumentPatch]>(patch).length === 0) {
     return { _tag: "Confirmed" as const, value: originalDoc };
   }
-  const { id, revision } = originalDoc;
-  const result = yield* fromMobilePromise(() => writeDraftPatch(context, id, revision, patch));
+  const { id, revision } = base;
+  const result = yield* fromMobilePromise(() =>
+    context.store((store) =>
+      store
+        .write("documents.editDraft", {
+          workspaceId: context.workspace.id,
+          documentId: id,
+          expectedRevision: revision,
+          payload: Struct.omit(patch, ["number", "refreshParties"]),
+        })
+        .pipe(
+          Effect.flatMap(
+            editorWrite({ store, scope: { _tag: "Workspace", workspaceId: context.workspace.id } }),
+          ),
+        ),
+    ),
+  );
   if (result._tag === "Err") {
     if (isCurrent()) applyWriteError(context, result.error, false);
     return autosaveOutcomeFromError(result.error);
   }
-  const ack = yield* acknowledgeWrite(context, draft, result.value, id, revision, patch, isCurrent);
+  if (result.value._tag === "Queued")
+    return { _tag: "Queued" as const, intentId: result.value.intent.id };
+  const ack = yield* acknowledgeWrite(
+    context,
+    draft,
+    result.value.value,
+    id,
+    revision,
+    patch,
+    isCurrent,
+  );
   return ack === null
     ? ({ _tag: "Failed", error: { _tag: "Offline" } } as const)
     : ({ _tag: "Confirmed", value: ack } as const);

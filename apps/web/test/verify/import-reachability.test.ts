@@ -376,6 +376,45 @@ const check = (
     Effect.runPromise,
   );
 
+const nativeFile = /\.(?:native|android|ios)\.[^.]+$/;
+const sqliteAdapter = "apps/mobile/src/local/sqlite.native.ts";
+const sqliteDrivers = ["@effect/sql-sqlite-react-native", "@op-engineering/op-sqlite"];
+
+const forbiddenDrivers = (file: string, code: string) =>
+  file === sqliteAdapter
+    ? []
+    : Arr.filter(specifiers(file, code), (raw) => {
+        const [, path = raw] = specifierParts.exec(raw) ?? [];
+        return sqliteDrivers.includes(packageName(path));
+      });
+
+// During the driver spike even the shared runtime used by public and test sessions must
+// stay independent of SQLite. Include tests and follow barrels and Metro platform variants.
+const sqlitePaths = (root: string, workspace: Workspace) =>
+  violations({
+    root,
+    workspace,
+    sources: Arr.sort(
+      Arr.filter(
+        [...workspace.files],
+        (file) =>
+          within(root, ["apps/mobile/src", "apps/mobile/app"])(file) &&
+          (!nativeFile.test(file) ||
+            within(root, [
+              "apps/mobile/src/features",
+              "apps/mobile/src/runtime",
+              "apps/mobile/src/testing",
+            ])(file) ||
+            testFile.test(file)),
+      ),
+      Order.String,
+    ),
+    isSink: (file) => file === join(root, sqliteAdapter),
+  }).pipe(
+    Effect.map((chains) => render(root, chains)),
+    Effect.runPromise,
+  );
+
 // --- Tests ---------------------------------------------------------------------------------------
 
 const realWorkspace = () =>
@@ -383,13 +422,37 @@ const realWorkspace = () =>
     loadWorkspace(
       CHECKOUT,
       scan(CHECKOUT, ["{apps,packages}/*/package.json"]),
-      "{apps,packages}/*/{src,release}",
+      "{apps,packages}/*/{src,release,app,scripts,test}",
     ),
   );
 
 const fixtureWorkspace = () => Effect.runPromise(loadWorkspace(FIXTURE, [], "."));
 
 describe("import reachability walker (fixtures)", () => {
+  test("only the native SQLite adapter may load either driver or its subpaths", () => {
+    const code = `export * from "@effect/sql-sqlite-react-native/SqliteClient";
+      void import("@op-engineering/op-sqlite");`;
+    expect(forbiddenDrivers(sqliteAdapter, code)).toEqual([]);
+    for (const file of [
+      "local/sqlite.web.ts",
+      "features/list.ts",
+      "runtime/public.ts",
+      "local/db.test.ts",
+    ]) {
+      expect(forbiddenDrivers(`apps/mobile/src/${file}`, code)).toEqual([
+        "@effect/sql-sqlite-react-native/SqliteClient",
+        "@op-engineering/op-sqlite",
+      ]);
+    }
+  });
+
+  test("a public PWA runner cannot load native SQLite through a barrel", async () => {
+    expect(await sqlitePaths(FIXTURE, await fixtureWorkspace())).toEqual([
+      "apps/mobile/src/local/index.ts -> apps/mobile/src/local/sqlite.native.ts",
+      "apps/mobile/src/runtime/public.web.ts -> apps/mobile/src/local/index.ts -> apps/mobile/src/local/sqlite.native.ts",
+    ]);
+  });
+
   test("reports barrel re-exports, relative paths, dynamic and inline-type imports; skips type-only", async () => {
     const workspace = await fixtureWorkspace();
     expect(await check(FIXTURE, workspace, ["page"], ["transport"])).toEqual([
@@ -428,6 +491,29 @@ describe("import reachability walker (fixtures)", () => {
 });
 
 describe("import reachability (ADR-0014 layer 4)", () => {
+  test("SQLite drivers are confined to the native adapter", async () => {
+    const workspace = await realWorkspace();
+    const driverImports = await Effect.runPromise(
+      Effect.forEach(
+        [...workspace.files],
+        (file) =>
+          Effect.promise(() => Bun.file(file).text()).pipe(
+            Effect.map((code) => {
+              if (!Str.includes("sqlite")(code)) return [];
+              const path = relative(CHECKOUT, file);
+              return Arr.map(forbiddenDrivers(path, code), (driver) => `${path}: ${driver}`);
+            }),
+          ),
+        { concurrency: 32 },
+      ),
+    );
+    expect(Arr.flatten(driverImports)).toEqual([]);
+  });
+
+  test("PWA, features and public/test runners cannot reach native SQLite", async () => {
+    expect(await sqlitePaths(CHECKOUT, await realWorkspace())).toEqual([]);
+  }, 30_000);
+
   test("workspace specifiers resolve through package exports; third-party packages are leaves", async () => {
     const workspace = await realWorkspace();
     const from = join(CHECKOUT, "apps/web/src/entry.ts");

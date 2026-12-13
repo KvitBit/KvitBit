@@ -26,6 +26,7 @@ import {
   StorageQuota,
   TemplateConflicts,
 } from "../../src/local";
+import { Tracking } from "../../src/local/engine/tracking";
 import { Fake, run, setup, USER, WS, WS2 } from "./support";
 
 const preferences = (revision: number): AccountPreferences => ({
@@ -116,6 +117,7 @@ const fixture = Effect.gen(function* () {
 const rejectLookupWrites = (
   persistence: LocalPersistenceShape,
   beforeWipe: Effect.Effect<void, StorageQuota> = Effect.void,
+  beforeReset = beforeWipe,
 ): LocalPersistenceShape => ({
   ...persistence,
   open: (scope) =>
@@ -126,7 +128,7 @@ const rejectLookupWrites = (
           plan.putRecords[0]?.collection === "lookups"
             ? Effect.fail(StorageQuota.make({}))
             : db.commitCache(plan),
-        resetFeed: Effect.andThen(beforeWipe, db.resetFeed),
+        resetFeed: Effect.andThen(beforeReset, db.resetFeed),
         wipeCache: Effect.andThen(beforeWipe, db.wipeCache),
       })),
     ),
@@ -253,30 +255,43 @@ test.each([false, true])(
     ),
 );
 
-test("maintenance reports quota if even an empty replacement for revoked lookups fails", () =>
-  run(
-    Effect.gen(function* () {
-      const { engine, server, state, session, store } = yield* fixture;
-      yield* session.sync(WS);
-      const saved = yield* store.lookup(request);
-      expect(saved).toEqual([template]);
-      const target = { workspaceId: WS, documentId: DocumentId.make(WS2) };
-      const draft = { amount: "12,3", paidOn: "2026-12-", method: "cash", revision: 2 } as const;
-      yield* store.paymentDraft({ ...target, action: "save", draft });
-      state.denied = true;
-      const persistence = rejectLookupWrites(engine.persistence);
-      yield* LocalEngine.tick({ ...engine, persistence });
-      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
-      const retained = yield* store.paymentDraft({ ...target, action: "read" });
-      expect(retained).toEqual(draft);
-      server.up = false;
-      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
-      server.up = true;
-      yield* session.sync(WS);
-      expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("complete");
-      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Forbidden");
-    }),
-  ));
+test.each([false, true])(
+  "revoked lookups are removed under quota (feed reset fails: %p)",
+  (resetFails) =>
+    run(
+      Effect.gen(function* () {
+        const { engine, server, state, session, store } = yield* fixture;
+        yield* session.sync(WS);
+        const saved = yield* store.lookup(request);
+        expect(saved).toEqual([template]);
+        const target = { workspaceId: WS, documentId: DocumentId.make(WS2) };
+        const draft = { amount: "12,3", paidOn: "2026-12-", method: "cash", revision: 2 } as const;
+        yield* store.paymentDraft({ ...target, action: "save", draft });
+        state.denied = true;
+        const persistence = rejectLookupWrites(
+          engine.persistence,
+          Effect.void,
+          resetFails ? Effect.fail(StorageQuota.make({})) : Effect.void,
+        );
+        yield* LocalEngine.tick({ ...engine, persistence });
+        expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("quota");
+        const retained = yield* store.paymentDraft({ ...target, action: "read" });
+        expect(retained).toEqual(resetFails ? null : draft);
+        const marker = yield* Tracking.redaction(engine, {
+          _tag: "Workspace",
+          workspaceId: WS,
+          userId: USER,
+        });
+        expect(marker).toEqual(Option.some(false));
+        server.up = false;
+        expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
+        server.up = true;
+        yield* session.sync(WS);
+        expect((yield* SubscriptionRef.get(engine.status)).backfill).toBe("complete");
+        expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Forbidden");
+      }),
+    ),
+);
 
 test("sync warms saved templates and user preferences, then reconciles another client's deletion even on a feed 304", () =>
   run(
