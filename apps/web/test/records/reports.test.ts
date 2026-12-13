@@ -259,6 +259,29 @@ describe("Reports Suite page TEA", () => {
     expect(done.outMessage?._tag).toBe("Toast");
   });
 
+  test("a loaded VAT summary warns about excluded expenses alongside its totals", async () => {
+    const route: Reports.Route = { _tag: "Reports", ws: WS, report: "vat_summary", period: "2026" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const loaded = Reports.update(
+      Reports.init(route, ctx).model,
+      Reports.Message.LoadedReport({ seq: 1, report: { ...SAMPLE_VAT, incomplete: 2 } }),
+      ctx,
+    );
+    const report = Html.component({
+      name: "VatReportFixture",
+      model: Reports.Model,
+      message: Reports.Message,
+    }).make({
+      init: () => loaded.model,
+      update: ($) => $.model,
+      view: (h, current) =>
+        renderActions(h, Reports.view(current, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(report, {}));
+    expect(html).toContain("2 incomplete expenses are excluded from totals.");
+    expect(html).toContain("21 %");
+  });
+
   test("SSR renders stored contact labels as chart text and escaped titles", async () => {
     const label = '<contact-label class="vip">A & B</contact-label>';
     const route: Reports.Route = {
