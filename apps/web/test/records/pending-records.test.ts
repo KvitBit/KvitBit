@@ -1,0 +1,216 @@
+import { expect, test } from "bun:test";
+import type { Intent, LocalStoreShape } from "@kvitbit/ui-port/local";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import type { PageCommand } from "../../src/app/commands";
+import * as Expenses from "../../src/page/records/expenses.etsx";
+import { pendingRecords } from "../../src/page/records/pending-records";
+import * as Price from "../../src/page/records/price-list.etsx";
+import { ctxFor, WS } from "../support";
+import { testLocalStore, testRunApi } from "../support/local-store";
+
+const workspaceId = "0193a000-0000-7000-8000-000000000001";
+const scope = { _tag: "Workspace" as const, userId: "user", workspaceId };
+const run = <M>(command: PageCommand<M> | undefined, store: Partial<LocalStoreShape>) => {
+  if (command?._tag !== "Effect") throw new Error("Expected a write command");
+  return Effect.runPromise(command.effect.pipe(Effect.provide(testRunApi({ store }))));
+};
+const offline = () => {
+  const rows: Intent[] = [];
+  const inputs: unknown[] = [];
+  const store: Partial<LocalStoreShape> = {
+    write: (kind, input) => {
+      inputs.push({ kind, ...input });
+      if (!("payload" in input) || !Schema.is(Schema.Json)(input.payload))
+        throw new Error("Missing JSON payload");
+      const row: Intent = {
+        id: `intent-${rows.length}`,
+        kind,
+        scope,
+        aggregate: "pending:intent-0",
+        target: rows.length === 0 ? null : { _tag: "Pending", intentId: "intent-0" },
+        requestKey: "key",
+        expectedRevision: null,
+        payload: input.payload,
+        attempts: 0,
+        firstSentAt: null,
+        createdAt: 0,
+        seq: rows.length,
+        state: { _tag: "Queued" },
+      };
+      rows.push(row);
+      return Effect.succeed({ _tag: "Queued", intent: row });
+    },
+    outbox: (requested) =>
+      Effect.succeed(
+        requested._tag === "Workspace" && requested.workspaceId === workspaceId ? rows : [],
+      ),
+  };
+  const restart = (group: "expenses" | "priceList") =>
+    pendingRecords({ workspaceId, group })
+      .pipe(Stream.runCollect, Effect.provide(testLocalStore(store)), Effect.runPromise)
+      .then((snapshots) => snapshots[0] ?? []);
+  return { store, inputs, restart, rows };
+};
+
+test("a pending price is editable after restart without a fake server revision", async () => {
+  const { store, inputs, restart } = offline();
+  const route: Price.Route = { _tag: "PriceList", ws: WS };
+  const ctx = ctxFor({ route });
+  const init = () => Price.init(route, ctx).model;
+  let model = Price.update(init(), Price.Message.ClickedNew(), ctx).model;
+  model = Price.update(
+    model,
+    Price.Message.ChangedField({ field: "name", value: "Consulting" }),
+    ctx,
+  ).model;
+  model = Price.update(
+    model,
+    Price.Message.ChangedField({ field: "unitPrice", value: "123" }),
+    ctx,
+  ).model;
+  const saving = Price.update(model, Price.Message.SubmittedEditor(), ctx);
+  expect((await run(saving.commands?.[0], store))._tag).toBe("QueuedItem");
+  expect(inputs[0]).toMatchObject({
+    kind: "priceList.create",
+    requestKey: model.editor?.idempotencyKey,
+  });
+  model = Price.update(
+    init(),
+    Price.Message.PendingChanged({ pending: await restart("priceList") }),
+    ctx,
+  ).model;
+  model = Price.update(model, Price.Message.EditPending({ id: "intent-0" }), ctx).model;
+  expect(model.editor).toMatchObject({ name: "Consulting", revision: null });
+  model = Price.update(
+    model,
+    Price.Message.ChangedField({ field: "name", value: "Revised" }),
+    ctx,
+  ).model;
+  const edit = Price.update(model, Price.Message.BlurredEditor(), ctx);
+  await run(edit.commands?.[0], store);
+  expect(inputs[1]).toMatchObject({
+    kind: "priceList.update",
+    itemId: { pendingIntentId: "intent-0" },
+    expectedRevision: null,
+  });
+  expect(await restart("priceList")).toMatchObject([
+    { id: "intent-0", payload: { name: "Revised" } },
+  ]);
+  expect(await restart("expenses")).toEqual([]);
+});
+
+test("expense autosave chains trailing edits and reopens the latest payload after restart", async () => {
+  const { store, inputs, restart, rows } = offline();
+  const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+  const ctx = ctxFor({ route });
+  let model = Expenses.init(route, ctx).model;
+  model = Expenses.update(
+    model,
+    Expenses.Message.ChangedExpenseStatus({ status: "incomplete" }),
+    ctx,
+  ).model;
+  const note = (value: string) => Expenses.Message.ChangedEditorField({ field: "note", value });
+  model = Expenses.update(model, note("First"), ctx).model;
+  const saving = Expenses.update(model, Expenses.Message.BlurredEditor(), ctx);
+  const trailing = Expenses.update(saving.model, note("Latest"), ctx);
+  const follow = Expenses.update(trailing.model, await run(saving.commands?.[0], store), ctx);
+  expect(inputs[0]).toMatchObject({
+    kind: "expenses.record",
+    requestKey: model.editor?.idempotencyKey,
+  });
+  await run(follow.commands?.[0], store);
+  expect(inputs[1]).toMatchObject({
+    kind: "expenses.edit",
+    expenseId: { pendingIntentId: "intent-0" },
+    expectedRevision: null,
+    payload: { note: "Latest" },
+  });
+  const list: Expenses.Route = { _tag: "Expenses", ws: WS, query: {} };
+  const listCtx = ctxFor({ route: list });
+  const pending = await restart("expenses");
+  const restored = Expenses.update(
+    Expenses.init(list, listCtx).model,
+    Expenses.Message.PendingChanged({ pending }),
+    listCtx,
+  );
+  model = Expenses.update(
+    restored.model,
+    Expenses.Message.EditPending({ id: "intent-0" }),
+    listCtx,
+  ).model;
+  expect(model.editor).toMatchObject({ note: "Latest", revision: null });
+  const head = rows[0];
+  if (head === undefined) throw new Error("Missing create");
+  rows[0] = { ...head, state: { _tag: "Stale", reason: "revisionChanged" } };
+  expect(await restart("expenses")).toMatchObject([
+    { attention: true, payload: { note: "Latest" } },
+  ]);
+});
+
+test("quick capture waits for a confirmed expense and never queues a separate record", async () => {
+  const route: Expenses.Route = { _tag: "ExpenseCapture", ws: WS };
+  const ctx = ctxFor({ route });
+  const { store, inputs } = offline();
+  const selected = Expenses.update(
+    Expenses.init(route, ctx).model,
+    Expenses.Message.SelectedCaptureFiles({
+      files: [new File(["abc"], "receipt.pdf", { type: "application/pdf" })],
+    }),
+    ctx,
+  );
+  const reply = await run(selected.commands?.[0], {
+    ...store,
+    recordForCapture: () => Effect.fail({ _tag: "Offline" }),
+  });
+  expect(reply._tag).toBe("CaptureFailed");
+  expect(inputs).toEqual([]);
+  const failed = Expenses.update(selected.model, reply, ctx);
+  expect(failed.model.captureJobs[0]?.status).toBe("failed");
+  expect(failed.commands ?? []).toEqual([]);
+});
+
+test("a server item keeps its revision and cannot be archived while an edit is pending", async () => {
+  const { store, inputs } = offline();
+  const route: Price.Route = { _tag: "PriceList", ws: WS };
+  const ctx = ctxFor({ route });
+  const item = {
+    id: "server-id",
+    revision: 7,
+    name: "Service",
+    currency: "CZK",
+    unitPrice: "100",
+    unit: null,
+    vat: null,
+    description: null,
+    archived: false,
+  };
+  let model = Price.update(
+    Price.init(route, ctx).model,
+    Price.Message.ClickedEdit({ item }),
+    ctx,
+  ).model;
+  model = Price.update(
+    model,
+    Price.Message.ChangedField({ field: "unitPrice", value: "200" }),
+    ctx,
+  ).model;
+  const save = Price.update(model, Price.Message.BlurredEditor(), ctx);
+  await run(save.commands?.[0], store);
+  expect(inputs[0]).toMatchObject({
+    kind: "priceList.update",
+    itemId: item.id,
+    expectedRevision: 7,
+  });
+  model = Price.update(model, Price.Message.RequestedArchive({ item }), ctx).model;
+  model = Price.update(
+    model,
+    Price.Message.PendingChanged({
+      pending: [{ id: item.id, revision: 7, payload: item, attention: true, intentIds: ["stale"] }],
+    }),
+    ctx,
+  ).model;
+  expect(Price.update(model, Price.Message.ConfirmedArchive(), ctx).commands).toBeUndefined();
+  expect(model.editor?.unitPrice).toBe("200");
+});

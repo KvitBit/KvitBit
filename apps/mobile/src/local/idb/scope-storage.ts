@@ -35,6 +35,7 @@ export const scopeStorage = (connection: Connection): ScopeStorage => {
         ),
       ),
     readOutbox: connection.run(OUTBOX_READ, Bodies.readOutbox),
+    readConfirmations: connection.run(RETENTION_READ, Bodies.readConfirmations),
     updateOutbox: (f) => connection.run(OUTBOX_WRITE, Bodies.updateOutbox(f)),
     wipeCache,
     readLostAt: connection.run(RETENTION_READ, Bodies.readLostAt),

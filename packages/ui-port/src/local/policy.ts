@@ -34,7 +34,7 @@ type Operation =
   | { readonly kind: "queue"; readonly intent: IntentKind }
   | { readonly kind: "lookup"; readonly lookup: LookupKind }
   | { readonly kind: "lookupSync" | "templateDetail" | "feed" | "stream" }
-  | ({ readonly kind: "read" | "write" | "download" | "upload" } & Exception)
+  | ({ readonly kind: "paymentRemoval" | "read" | "write" | "download" | "upload" } & Exception)
   | ({ readonly kind: "scheduled"; readonly intent: "templates.update" } & Exception)
   | ({ readonly kind: "issued"; readonly intent: "documents.editDraft" } & Exception);
 
@@ -49,8 +49,6 @@ const snapshot = (view: ViewCodec) =>
     ...server("Exact workspace snapshot on connection loss, invalidated by the change feed"),
     view,
   }) as const;
-const migration = (issue: number, reason: string) =>
-  ({ authority: "migration", issue, reason }) as const;
 
 export const LOCAL_POLICY = {
   config: {
@@ -256,17 +254,11 @@ export const LOCAL_POLICY = {
   },
   priceList: {
     list: { kind: "list", collection: "priceListItems" },
-    create: {
-      kind: "write",
-      ...migration(713, "The shared outbox lacks replay and reconciliation for this change"),
-    },
-    update: {
-      kind: "write",
-      ...migration(713, "The shared outbox lacks replay and reconciliation for this change"),
-    },
+    create: { kind: "queue", intent: "priceList.create" },
+    update: { kind: "queue", intent: "priceList.update" },
     archive: {
       kind: "write",
-      ...migration(713, "The shared outbox lacks replay and reconciliation for this change"),
+      ...server("Archiving has no revision precondition"),
     },
   },
   documents: {
@@ -334,31 +326,25 @@ export const LOCAL_POLICY = {
   },
   payments: {
     record: { kind: "write", ...server("Settlement depends on current balances and locks") },
-    remove: { kind: "write", ...server("Settlement depends on current balances and locks") },
+    remove: {
+      kind: "paymentRemoval",
+      ...server("Removal must guard the parent record before changing its balance"),
+    },
     listForDocument: PaymentView.pipe(Schema.Array, snapshot),
     listForExpense: PaymentView.pipe(Schema.Array, snapshot),
   },
   expenses: {
     list: { kind: "list", collection: "expenses" },
-    record: {
-      kind: "write",
-      ...migration(713, "The shared outbox lacks replay and reconciliation for this change"),
-    },
+    record: { kind: "queue", intent: "expenses.record" },
     get: { kind: "get", collection: "expenses" },
-    edit: {
-      kind: "write",
-      ...migration(713, "The shared outbox lacks replay and reconciliation for this change"),
-    },
+    edit: { kind: "queue", intent: "expenses.edit" },
     remove: {
       kind: "write",
       ...server("Receipt storage and removal require server reconciliation"),
     },
     attach: {
       kind: "upload",
-      ...migration(
-        713,
-        "Mobile capture retries blobs separately. The shared outbox has no blob replay",
-      ),
+      ...server("The capture job owns blob retries and needs a confirmed expense id"),
     },
     attachment: { kind: "download", ...server("Attachment bytes live in object storage") },
     detach: {

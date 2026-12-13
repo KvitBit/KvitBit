@@ -581,9 +581,7 @@ test("offline journey retains a queued contact across navigation and drains it o
   });
 });
 
-test("offline journey keeps an online-only price change available for explicit retry", async ({
-  browser,
-}) => {
+test("offline journey automatically replays a queued price edit", async ({ browser }) => {
   await withSession(browser, "offline-price", async ({ user, ws, page }) => {
     await seedPriceItem(user, ws, otherItemName);
     const serverPrices = async () => {
@@ -601,12 +599,12 @@ test("offline journey keeps an online-only price change available for explicit r
     await page.context().setOffline(true);
     await page.locator("#pli-price").fill("1950");
     await page.locator("#pli-price").blur();
-    await expect(page.getByTestId("autosave-status")).toHaveAttribute("data-autosave", "Failed");
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
     expect(await serverPrices()).toEqual([12000]);
     await page.context().setOffline(false);
-    await page.getByTestId("autosave-retry").click();
-    await savePriceItemAutosave(page);
-    expect(await serverPrices()).toEqual([1950]);
+    await expect.poll(serverPrices, { timeout: 45000 }).toEqual([1950]);
+    await expect(pending).toBeHidden();
     await page.reload();
     await expect(priceRow(page, otherItemName)).toContainText("1,950.00");
   });

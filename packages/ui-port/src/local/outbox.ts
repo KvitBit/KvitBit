@@ -43,6 +43,7 @@ export interface NewIntent {
   /** `null` for creates: their aggregate is their own placeholder. */
   readonly aggregate: string | null;
   readonly target: TargetRef | null;
+  readonly createIntentId?: string;
   readonly requestKey: string;
   readonly expectedRevision: number | null;
   readonly payload: Schema.Json;
@@ -114,7 +115,16 @@ const admit = (outbox: Outbox, draft: NewIntent): Admission => {
     : Option.none();
   if (Option.isSome(duplicate)) return { _tag: "Duplicate", intent: duplicate.value };
   const target = draft.target;
-  if (target?._tag === "Pending" && !Arr.some(outbox, (row) => row.id === target.intentId)) {
+  if (
+    target?._tag === "Pending" &&
+    !Arr.some(
+      outbox,
+      (row) =>
+        row.id === target.intentId &&
+        isCreateKind(row.kind) &&
+        INTENT_SPECS[row.kind].collection === INTENT_SPECS[draft.kind].collection,
+    )
+  ) {
     return { _tag: "Orphan" };
   }
   return { _tag: "Admitted" };
@@ -134,14 +144,9 @@ const enqueue = (
   const chained = Arr.isReadonlyArrayNonEmpty(onAggregate(outbox, aggregate));
   const seq = Arr.reduce(outbox, 0, (max, row) => Math.max(max, row.seq + 1));
   const intent: Intent = {
-    id: draft.id,
-    kind: draft.kind,
-    scope: draft.scope,
+    ...draft,
     aggregate,
-    target: draft.target,
-    requestKey: draft.requestKey,
     expectedRevision: chained || isCreateKind(draft.kind) ? null : draft.expectedRevision,
-    payload: draft.payload,
     attempts: 0,
     firstSentAt: null,
     createdAt: now,
@@ -240,12 +245,20 @@ const backoffDelay = (attempts: number): number =>
   Math.min(BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), BACKOFF_MAX_MS);
 
 /** The aggregate a confirmed create's followers move to, keyed by the server id. */
-const serverAggregate = (kind: IntentKind, id: string): string =>
-  kind === "templates.create"
-    ? aggregateKey.template(id)
-    : INTENT_SPECS[kind].collection === "contacts"
-      ? aggregateKey.contact({ _tag: "Server", id })
-      : aggregateKey.document({ _tag: "Server", id });
+const serverAggregate = (kind: IntentKind, id: string): string => {
+  if (kind === "templates.create") return aggregateKey.template(id);
+  const ref = { _tag: "Server", id } as const;
+  switch (INTENT_SPECS[kind].collection) {
+    case "contacts":
+      return aggregateKey.contact(ref);
+    case "expenses":
+      return aggregateKey.expense(ref);
+    case "priceListItems":
+      return aggregateKey.item(ref);
+    default:
+      return aggregateKey.document(ref);
+  }
+};
 
 /**
  * A confirmed reply: the intent leaves the outbox, followers of a create learn its server id,
@@ -257,7 +270,12 @@ const confirm = (outbox: Outbox, intent: Intent, reply: Extract<Reply, { _tag: "
   const aggregate = created ? serverAggregate(intent.kind, reply.id) : intent.aggregate;
   const retargeted = Arr.map(rest, (other) =>
     created && other.target?._tag === "Pending" && other.target.intentId === intent.id
-      ? { ...other, target: { _tag: "Server" as const, id: reply.id }, aggregate }
+      ? {
+          ...other,
+          createIntentId: intent.id,
+          target: { _tag: "Server" as const, id: reply.id },
+          aggregate,
+        }
       : other,
   );
   return Option.match(Arr.head(onAggregate(retargeted, aggregate)), {

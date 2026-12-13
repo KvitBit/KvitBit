@@ -103,7 +103,7 @@ export function DetailDialogs({
         onClose={() => setRemovingPayment(null)}
         onSubmit={(reason) => {
           if (removingPayment !== null) {
-            handleRemovePayment(removingPayment.id, reason);
+            handleRemovePayment(doc, removingPayment.id, reason);
           }
         }}
       />

@@ -18,9 +18,12 @@ import {
   DocumentPatch,
   DocumentSummary,
   DocumentView,
+  ExpenseInput,
+  ExpensePatch,
   ExpenseSummary,
   ExpenseView,
   Page,
+  PriceListItemInput,
   PriceListItemView,
   TemplateInput,
   TemplateView,
@@ -105,6 +108,10 @@ export const aggregateKey = {
   template: (id: string) => `template:${id}`,
   document: (ref: TargetRef): string =>
     ref._tag === "Server" ? `document:${ref.id}` : `pending:${ref.intentId}`,
+  item: (ref: TargetRef): string =>
+    ref._tag === "Server" ? `item:${ref.id}` : `pending:${ref.intentId}`,
+  expense: (ref: TargetRef): string =>
+    ref._tag === "Server" ? `expense:${ref.id}` : `pending:${ref.intentId}`,
   contact: (ref: TargetRef): string =>
     ref._tag === "Server" ? `contact:${ref.id}` : `pending:${ref.intentId}`,
   pending: (intentId: string): string => `pending:${intentId}`,
@@ -135,6 +142,36 @@ const templateChange = {
   requestKey: () => null,
 } as const;
 
+interface PriceListItemCreate {
+  readonly workspaceId: WorkspaceId;
+  /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
+  readonly requestKey?: string;
+  readonly payload: PriceListItemInput;
+}
+interface PriceListItemUpdate {
+  /** Original placeholder when this save resolved the server id before admission. */
+  readonly resolvedCreateId?: string | undefined;
+  readonly afterIntentId?: string | undefined;
+  readonly workspaceId: WorkspaceId;
+  readonly itemId: RecordRef<string>;
+  readonly expectedRevision: number | null;
+  readonly payload: PriceListItemInput;
+}
+interface ExpenseCreate {
+  readonly workspaceId: WorkspaceId;
+  /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
+  readonly requestKey?: string;
+  readonly payload: ExpenseInput;
+}
+interface ExpenseUpdate {
+  /** Original placeholder when this save resolved the server id before admission. */
+  readonly resolvedCreateId?: string | undefined;
+  readonly afterIntentId?: string | undefined;
+  readonly workspaceId: WorkspaceId;
+  readonly expenseId: RecordRef<string>;
+  readonly expectedRevision: number | null;
+  readonly payload: ExpensePatch;
+}
 interface ContactsCreate {
   readonly workspaceId: WorkspaceId;
   /** The caller's Idempotency-Key, so a retry with the same key cannot create twice. */
@@ -221,6 +258,50 @@ export const INTENT_SPECS = {
     expectedRevision: () => null,
     requestKey: () => null,
   },
+  "priceList.create": {
+    payload: PriceListItemInput,
+    value: PriceListItemView,
+    collection: "priceListItems",
+    scope: "Workspace",
+    payloadOf: (input: PriceListItemCreate) => input.payload,
+    target: () => null,
+    aggregate: () => null,
+    expectedRevision: () => null,
+    requestKey: (input) => input.requestKey ?? null,
+  } satisfies Spec<PriceListItemCreate, typeof PriceListItemInput, typeof PriceListItemView>,
+  "priceList.update": {
+    payload: PriceListItemInput,
+    value: PriceListItemView,
+    collection: "priceListItems",
+    scope: "Workspace",
+    payloadOf: (input: PriceListItemUpdate) => input.payload,
+    target: (input: PriceListItemUpdate) => targetOf(input.itemId),
+    aggregate: (input: PriceListItemUpdate) => aggregateKey.item(targetOf(input.itemId)),
+    expectedRevision: (input: PriceListItemUpdate) => input.expectedRevision,
+    requestKey: () => null,
+  } satisfies Spec<PriceListItemUpdate, typeof PriceListItemInput, typeof PriceListItemView>,
+  "expenses.record": {
+    payload: ExpenseInput,
+    value: ExpenseView,
+    collection: "expenses",
+    scope: "Workspace",
+    payloadOf: (input: ExpenseCreate) => input.payload,
+    target: () => null,
+    aggregate: () => null,
+    expectedRevision: () => null,
+    requestKey: (input) => input.requestKey ?? null,
+  } satisfies Spec<ExpenseCreate, typeof ExpenseInput, typeof ExpenseView>,
+  "expenses.edit": {
+    payload: ExpensePatch,
+    value: ExpenseView,
+    collection: "expenses",
+    scope: "Workspace",
+    payloadOf: (input: ExpenseUpdate) => input.payload,
+    target: (input: ExpenseUpdate) => targetOf(input.expenseId),
+    aggregate: (input: ExpenseUpdate) => aggregateKey.expense(targetOf(input.expenseId)),
+    expectedRevision: (input: ExpenseUpdate) => input.expectedRevision,
+    requestKey: () => null,
+  } satisfies Spec<ExpenseUpdate, typeof ExpensePatch, typeof ExpenseView>,
   "contacts.create": {
     payload: ContactInput,
     value: ContactView,

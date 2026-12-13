@@ -8,7 +8,9 @@ import { entityTag, IdempotencyKey, PreconditionFailed } from "@kvitbit/api-cont
 import {
   ContactId,
   DocumentId,
+  ExpenseId,
   NotificationId,
+  PriceListItemId,
   TemplateId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -74,6 +76,56 @@ const recordOf = <T, E>(schema: Schema.Codec<T, E>, targetId: string | null) =>
   targetId === null ? Effect.fail(PayloadUndecodable.make()) : decodeStored(schema)(targetId);
 
 const sent = <A, E>(call: Effect.Effect<A, E>) => Effect.mapError(call, toUiError);
+
+const createPriceListItem = Effect.fn("priceList.create")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const headers = yield* idempotency(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["priceList.create"].payload, intent);
+  const value = yield* sent(api.priceList.create({ params: { workspaceId }, headers, payload }));
+  return yield* encodeBody(INTENT_SPECS["priceList.create"].value)(value);
+});
+
+const updatePriceListItem = Effect.fn("priceList.update")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const headers = yield* ifMatch(intent);
+  const workspaceId = yield* workspaceOf(intent);
+  const itemId = yield* recordOf(PriceListItemId, targetId);
+  const payload = yield* payloadOf(INTENT_SPECS["priceList.update"].payload, intent);
+  const params = { workspaceId, itemId };
+  const value = yield* sent(api.priceList.update({ params, headers, payload }));
+  return yield* encodeBody(INTENT_SPECS["priceList.update"].value)(value);
+});
+
+const createExpense = Effect.fn("expenses.record")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+) {
+  const workspaceId = yield* workspaceOf(intent);
+  const headers = yield* idempotency(intent);
+  const payload = yield* payloadOf(INTENT_SPECS["expenses.record"].payload, intent);
+  const value = yield* sent(api.expenses.record({ params: { workspaceId }, headers, payload }));
+  return yield* encodeBody(INTENT_SPECS["expenses.record"].value)(value);
+});
+
+const updateExpense = Effect.fn("expenses.edit")(function* (
+  api: KvitbitApiClient,
+  intent: Intent,
+  targetId: string | null,
+) {
+  const headers = yield* ifMatch(intent);
+  const workspaceId = yield* workspaceOf(intent);
+  const expenseId = yield* recordOf(ExpenseId, targetId);
+  const payload = yield* payloadOf(INTENT_SPECS["expenses.edit"].payload, intent);
+  const params = { workspaceId, expenseId };
+  const value = yield* sent(api.expenses.edit({ params, headers, payload }));
+  return yield* encodeBody(INTENT_SPECS["expenses.edit"].value)(value);
+});
 
 const createTemplate = Effect.fn("templates.create")(function* (
   api: KvitbitApiClient,
@@ -240,6 +292,10 @@ const updatePreferences = Effect.fn("account.updatePreferences")(function* (
 });
 
 export const SENDERS = {
+  "priceList.create": createPriceListItem,
+  "priceList.update": updatePriceListItem,
+  "expenses.record": createExpense,
+  "expenses.edit": updateExpense,
   "templates.create": createTemplate,
   "templates.update": updateTemplate,
   "templates.removeSchedule": removeSchedule,

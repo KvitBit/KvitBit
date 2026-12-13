@@ -96,6 +96,10 @@ export type Checkpoint = typeof Checkpoint.Type;
 
 /** Writes that may be queued offline (ADR-0014 "What may be written offline"). */
 export const INTENT_KINDS = [
+  "priceList.create",
+  "priceList.update",
+  "expenses.record",
+  "expenses.edit",
   "templates.create",
   "templates.update",
   "templates.removeSchedule",
@@ -115,6 +119,8 @@ export type IntentKind = typeof IntentKind.Type;
 /** Kinds that create a record and replay by `Idempotency-Key`. */
 export const CREATE_KINDS: ReadonlyArray<IntentKind> = [
   "templates.create",
+  "priceList.create",
+  "expenses.record",
   "contacts.create",
   "documents.createDraft",
 ];
@@ -166,6 +172,8 @@ export const Intent = Schema.Struct({
   aggregate: Schema.String,
   /** `null` for creates. */
   target: Schema.NullOr(TargetRef),
+  /** Original pending create, retained when a follower learns its server id. */
+  createIntentId: Schema.optionalKey(Schema.String),
   requestKey: Schema.String,
   /** For updates: the revision to send in `If-Match`; `null` until the intent before it confirms. */
   expectedRevision: Schema.NullOr(NonNegativeInt),

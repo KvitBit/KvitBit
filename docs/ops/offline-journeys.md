@@ -19,14 +19,13 @@ The workspace tests run on PRs. Nightly runs the mobile tasks independently of t
 - On the web, a pending contact survives loss of a successful POST response. Reload reuses its key and the server has one matching contact. A competing edit makes the offline revision stale until discarded. The follower's periodic sync recovers a missed change even while the stream leader retains its lock.
 - Editing a warmed draft uses the cached contact. Issuing waits for confirmation. Reconnect saves the edit to the original draft without issuing it. Payments, numbering and lifecycle changes still require the server.
 - The PWA can open a warmed contact while showing an offline error for unavailable data. The service worker can restart the shell. Restoring a signed-in session needs connectivity. Desktop web needs the server for a full page load.
-- Mobile receipt capture has its own queue. The PWA test compares the downloaded attachment with the picked file after reconnect. Web uploads require a connection.
+- Mobile receipt capture has its own queue. The PWA test compares the downloaded attachment with the picked file after reconnect. Web uploads require a connection. Price and expense edits show pending state offline and replay automatically on reconnect.
 
 Review [ADR 0014](../adr/0014-local-first-indexeddb-state.md) and [the operation policy](../../packages/ui-port/src/local/policy.ts) when extending coverage. Change these expectations alongside each migration.
 
 | Coverage to extend | Current boundary and next assertion |
 | --- | --- |
 | #710 | Older details explicitly visited online survive restart. Test unvisited pages after backfill completes and distinguish partial results until then. |
-| #713 | A failed price edit needs explicit retry. Once queueable, assert pending state and automatic replay. Exercise expense edits separately from receipt uploads. |
 | Saved views | The local view tests exercise roster and payment history across restart and require an exact report period. The dashboard rendering test checks the timestamp. Add browser journeys for those screens and recurring run history, including a miss for an unwarmed period. |
 | Queued changes | Template renames replay in Playwright. Schedule removal and individual notification reads have adapter tests. Add browser journeys for pending, discarded and confirmed changes. |
 | Session restoration | PWA restart currently returns to sign-in. If offline session restoration becomes supported, test authenticated cold launches, expiration and account changes on both web clients before changing this expectation. |

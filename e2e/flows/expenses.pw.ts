@@ -614,6 +614,38 @@ test.describe("Group 5: Expenses, attachments & payments", () => {
   });
 });
 
+test("offline journey automatically replays an expense edit", async ({ browser }) => {
+  await withSession(browser, "offline-edit", async (session) => {
+    const { user, ws, page } = session;
+    const id = await seedExpense(session, {
+      supplier: "Office supplier",
+      number: `OFF-${env.runId}`,
+      category: "office",
+    });
+    const category = async () => {
+      const response = await user.api.get(`/api/v1/workspaces/${ws.id}/expenses/${id}`);
+      expect(response.ok()).toBe(true);
+      return (await decodeJson(response, Schema.Struct({ category: Schema.String }))).category;
+    };
+    await openExpense(page, ws, id);
+    await waitForWarmWorkspace(page, { workspaceId: ws.id, expenseId: id });
+    await main(page).getByRole("link", { name: "Edit", exact: true }).click();
+    const input = page.locator("#exp-category");
+    await expect(input).toHaveValue("office");
+    await page.context().setOffline(true);
+    await input.fill("hosting");
+    await input.blur();
+    const pending = page.getByText("Waiting to sync", { exact: true }).first();
+    await expect(pending).toBeVisible();
+    expect(await category()).toBe("office");
+    await page.context().setOffline(false);
+    await expect.poll(category, { timeout: 45000 }).toBe("hosting");
+    await expect(pending).toBeHidden();
+    await openExpense(page, ws, id);
+    await expect(detailValue(page, "Category")).toHaveText("hosting");
+  });
+});
+
 test("offline journey replays a PWA receipt with its original bytes", async ({ browser }) => {
   await withSession(browser, "offline", async ({ user, ws, page }) => {
     const base = `/api/v1/workspaces/${ws.id}/expenses`;

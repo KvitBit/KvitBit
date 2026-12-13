@@ -3,6 +3,7 @@ import { expect, type Page } from "@playwright/test";
 interface WarmWorkspace {
   workspaceId: string;
   contactId?: string;
+  expenseId?: string;
   documentId?: string;
   templateId?: string;
 }
@@ -13,7 +14,7 @@ export const waitForWarmWorkspace = async (page: Page, expected: WarmWorkspace) 
   await expect
     .poll(
       () =>
-        page.evaluate(async ({ workspaceId, contactId, documentId, templateId }) => {
+        page.evaluate(async ({ workspaceId, contactId, expenseId, documentId, templateId }) => {
           const prefix = location.pathname.startsWith("/app/") ? "kvitbit-pwa:" : "kvitbit-web:";
           const databases = await indexedDB.databases();
           const name = databases.find(
@@ -35,6 +36,7 @@ export const waitForWarmWorkspace = async (page: Page, expected: WarmWorkspace) 
                 ),
               ];
               if (contactId) required.push(records.count(["contacts", contactId]));
+              if (expenseId) required.push(records.count(["expenses", expenseId]));
               if (documentId) required.push(records.count(["documents", documentId]));
               const lookups = records.get(["lookups", "v1"]);
               tx.onabort = () => reject(tx.error);

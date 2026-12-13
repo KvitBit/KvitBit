@@ -15,6 +15,7 @@ import {
   LocalPersistence,
   type LocalPersistenceShape,
   type PersistenceEvent,
+  RecordConfirmations,
   type ScopeStorage,
   StorageAborted,
   type StorageError,
@@ -43,12 +44,16 @@ const CachePayload = Schema.Struct({
 
 type CachePayload = typeof CachePayload.Type;
 
-const OutboxPayload = Schema.Array(Intent);
+const OutboxPayload = Schema.Struct({
+  rows: Schema.Array(Intent),
+  confirmations: RecordConfirmations,
+});
+const StoredOutbox = Schema.Union([Schema.Array(Intent), OutboxPayload]);
 const LostAtPayload = Schema.NullOr(Schema.Finite);
 
 const decodeCache = Schema.decodeUnknownOption(Schema.fromJsonString(CachePayload));
 const encodeCache = Schema.encodeEffect(Schema.fromJsonString(CachePayload));
-const decodeOutbox = Schema.decodeUnknownEffect(Schema.fromJsonString(OutboxPayload));
+const decodeOutbox = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredOutbox));
 const encodeOutbox = Schema.encodeEffect(Schema.fromJsonString(OutboxPayload));
 const decodeLostAt = Schema.decodeUnknownOption(Schema.fromJsonString(LostAtPayload));
 const encodeLostAt = Schema.encodeEffect(Schema.fromJsonString(LostAtPayload));
@@ -121,13 +126,23 @@ function makeScopeStorage(base: string, lock: Semaphore.Semaphore): ScopeStorage
           ),
         ),
       ),
-    readOutbox: locked(loadOutbox(base)),
+    readOutbox: loadOutbox(base).pipe(
+      Effect.map((x) => x.rows),
+      locked,
+    ),
+    readConfirmations: loadOutbox(base).pipe(
+      Effect.map((x) => x.confirmations),
+      locked,
+    ),
     updateOutbox: (f) =>
       locked(
         loadOutbox(base).pipe(
           Effect.flatMap((current) => {
-            const [next, result] = f(current);
-            return saveOutbox(base, next).pipe(Effect.as(result));
+            const [rows, result, confirmations = current.confirmations] = f(
+              current.rows,
+              current.confirmations,
+            );
+            return saveOutbox(base, { rows, confirmations }).pipe(Effect.as(result));
           }),
         ),
       ),
@@ -220,17 +235,24 @@ function saveCache(base: string, payload: CachePayload): Effect.Effect<void, Sto
   );
 }
 
-function loadOutbox(base: string): Effect.Effect<ReadonlyArray<Intent>, StorageError> {
+function loadOutbox(base: string): Effect.Effect<typeof OutboxPayload.Type, StorageError> {
   return getItem(outboxKeyFor(base)).pipe(
     Effect.flatMap((raw) =>
-      raw === null ? Effect.succeed([]) : decodeOutbox(raw).pipe(Effect.mapError(aborted)),
+      raw === null
+        ? Effect.succeed({ rows: [], confirmations: [] })
+        : decodeOutbox(raw).pipe(
+            Effect.mapBoth({
+              onFailure: aborted,
+              onSuccess: (value) => ("rows" in value ? value : { rows: value, confirmations: [] }),
+            }),
+          ),
     ),
   );
 }
 
 function saveOutbox(
   base: string,
-  intents: ReadonlyArray<Intent>,
+  intents: typeof OutboxPayload.Type,
 ): Effect.Effect<void, StorageError> {
   return encodeOutbox(intents).pipe(
     Effect.mapError(aborted),

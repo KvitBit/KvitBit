@@ -4,6 +4,7 @@
  * drain and sync of the Workspaces this tab read.
  */
 
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -36,6 +37,7 @@ import {
   type LocalSessionShape,
   LocalStore,
   type LocalStoreShape,
+  type OutboxScope,
   type SyncStatus,
 } from "../store";
 import { type Engine, EngineContext } from "./context";
@@ -84,13 +86,64 @@ const online = Effect.fn("LocalEngine.online")(function* <A, E>(
   return result;
 });
 
+const confirmation = (engine: Engine) =>
+  Effect.fn("LocalEngine.confirmation")(function* (scope: OutboxScope, intentId: string) {
+    if (scope._tag !== "Workspace") return null;
+    const owner = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
+    if (Option.isNone(owner)) return null;
+    const read = Effect.gen(function* () {
+      const current = yield* EngineContext.workspaceScope(engine, scope.workspaceId);
+      if (Option.isNone(current) || current.value.userId !== owner.value.userId) return null;
+      const storage = yield* EngineContext.openStorage(engine, current.value);
+      const confirmations = yield* storage.readConfirmations;
+      const ack = Option.getOrUndefined(
+        Arr.findFirst(confirmations, (row) => row.intentId === intentId),
+      );
+      return ack === undefined ? null : { id: ack.id, revision: ack.revision };
+    });
+    return yield* EngineContext.withAdmission(engine, [owner.value], read).pipe(
+      Effect.orElseSucceed(() => null),
+    );
+  });
+
 const makeStore = (engine: Engine): LocalStoreShape => ({
   online: (call) => online(engine, call),
+  recordForCapture: Effect.fn("LocalEngine.recordForCapture")(function* (
+    request: Parameters<LocalStoreShape["recordForCapture"]>[0],
+  ) {
+    const requestKey = request.headers["idempotency-key"];
+    if (requestKey === undefined) return yield* Effect.fail(UiError.unexpected());
+    const before = yield* Ref.get(engine.user);
+    yield* Intents.guard(engine, {
+      group: "expenses",
+      endpoint: "record",
+      method: "POST",
+      request,
+    });
+    const user = yield* Ref.get(engine.user);
+    if (
+      Option.isNone(user) ||
+      Option.isNone(before) ||
+      before.value !== user.value ||
+      (yield* Ref.get(engine.paused))
+    )
+      return yield* UiError.signedOut;
+    const { workspaceId } = request.params;
+    const result = yield* Writes.sendDirect(
+      engine,
+      "expenses.record",
+      { workspaceId, payload: request.payload, requestKey },
+      { _tag: "Workspace", workspaceId, userId: user.value },
+    );
+    if (result._tag === "Confirmed") return result.value;
+    return yield* Effect.fail(result._tag === "Rejected" ? result.error : UiError.unexpected());
+  }),
   lookup: (request) => Lookups.lookup(engine, request),
   list: (request) => Reads.listThrough(engine, request),
   get: (request) => Reads.getThrough(engine, request),
   snapshot: (workspaceId) => snapshot(engine, workspaceId),
   write: (kind, input) => Writes.write(engine, kind, input),
+  confirmation: confirmation(engine),
   outbox: (scope) => Intents.outbox(engine, scope),
   discard: (scope, intentId) => Intents.discard(engine, scope, intentId),
   resolve: (scope, intentId, revision) => Intents.resolve(engine, scope, intentId, revision),

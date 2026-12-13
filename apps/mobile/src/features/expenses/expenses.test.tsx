@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   ContactId,
   ExpenseId,
@@ -6,20 +6,23 @@ import {
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import { idempotencyHeaders, ifMatchHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
+import { idempotencyHeaders, UiError, uuidV7 } from "@kvitbit/ui-port/api";
+import { sessionCookie } from "@kvitbit/ui-port/api/transport";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
+import * as Network from "expo-network";
 import { act, type ReactElement } from "react";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
+import { makeSessionApiRunner } from "../../runtime/api-client-runtime";
 import { ApiProvider } from "../../runtime/api-provider-view";
-import type { ApiRunner } from "../../runtime/api-runtime";
+import { ApiContext, type ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
 import { clientRoot, waitForRender } from "../../testing/client-root";
@@ -31,6 +34,7 @@ import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "../documents/react-event.test-utils";
 import { uiShim } from "../documents/test-ui-shim";
+import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import type { ReceiptPicker } from "./capture-picker";
 import {
   buildExpensePayload,
@@ -306,6 +310,7 @@ describe("expenses screens and API/transfer integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let losePaymentResponse = false;
+  let rejectExpenseWrites = false;
   let paymentConfirmed = false;
   let paymentRemoved = false;
   let rejectPaymentRemoval = false;
@@ -362,6 +367,8 @@ describe("expenses screens and API/transfer integration", () => {
               });
             }
             if (Str.endsWith("/expenses")(url.pathname) && req.method === "POST") {
+              if (rejectExpenseWrites)
+                return Response.json({ _tag: "Unavailable" }, { status: 503 });
               return Response.json({ ...sampleExpenseView, id: EXP_2 }, { status: 201 });
             }
             if (Str.endsWith(`/expenses/${EXP_1}`)(url.pathname) && req.method === "GET") {
@@ -997,21 +1004,26 @@ describe("expenses screens and API/transfer integration", () => {
       total: "1210.00",
       note: "Updated note",
     });
-    const edited = await api.run((c) =>
-      c.expenses.edit({
-        params: { workspaceId: WS_ID, expenseId: EXP_1 },
-        headers: ifMatchHeaders(3),
+    const edited = await api.store((store) =>
+      store.write("expenses.edit", {
+        workspaceId: WS_ID,
+        expenseId: EXP_1,
+        expectedRevision: 3,
         payload: editPayload.payload,
       }),
     );
     expect(edited._tag).toBe("Ok");
-    expect(edited._tag === "Ok" ? decodeExpenseDetail(edited.value)?.revision : undefined).toBe(4);
+    expect(
+      edited._tag === "Ok" && edited.value._tag === "Confirmed"
+        ? decodeExpenseDetail(edited.value.value)?.revision
+        : undefined,
+    ).toBe(4);
     expect(Arr.some(requests, (r) => r.method === "PATCH" && r.ifMatch === '"3"')).toBe(true);
 
     // Record expense & upload receipt via Transfer
     const key = await Effect.runPromise(uuidV7);
-    const created = await api.run((c) =>
-      c.expenses.record({
+    const created = await api.store((store) =>
+      store.recordForCapture({
         params: { workspaceId: WS_ID },
         headers: idempotencyHeaders(key),
         payload: { status: "incomplete", currency: "CZK" },
@@ -1069,6 +1081,140 @@ describe("expenses screens and API/transfer integration", () => {
       },
     });
     expect(failedUp._tag).toBe("Err");
+  });
+
+  test("the open expense editor uses its replayed revision for the next edit", async () => {
+    const network = reconnectNetwork();
+    const writes = () =>
+      Arr.filter(
+        requests,
+        (request) => request.method === "PATCH" && Str.endsWith(`/expenses/${EXP_1}`)(request.path),
+      );
+    const input = (value: string) =>
+      root.container().querySelector<HTMLInputElement>(`input[value="${value}"]`);
+    const edit = (previous: string, value: string) =>
+      act(() => {
+        const field = input(previous);
+        reactEventHandler(field, "onChange")({ target: { value } });
+        field?.focus();
+        field?.blur();
+      });
+    // Use a fresh session so a cached detail cannot render during another session's startup drain.
+    const api = makeSessionApiRunner({
+      origin: server.url.origin,
+      credentials: sessionCookie,
+      acceptLanguage: () => "en",
+      userId: "expense-reconnect",
+    });
+    try {
+      requests.length = 0;
+      await root.render(
+        within(
+          <ApiContext.Provider value={api}>
+            <ExpenseDetailScreen expenseId={EXP_1} initialMode="edit" />
+          </ApiContext.Provider>,
+        ),
+      );
+      await waitForScreen(() => input("Hosting") !== null, "expense editor");
+      network.disconnect();
+      await edit("Hosting", "Travel");
+      await waitForScreen(
+        () => Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        "offline edit",
+      );
+      expect(writes()).toHaveLength(0);
+      await network.reconnect();
+      await waitForScreen(
+        () =>
+          writes().length === 1 &&
+          !Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        "expense acknowledged",
+      );
+      await edit("Travel", "Printing");
+      await waitForScreen(() => writes().length === 2, "next expense edit");
+      expect(Arr.map(writes(), (request) => request.ifMatch)).toEqual(['"3"', '"4"']);
+      expect(writes()[1]?.body).toContain('"category":"Printing"');
+    } finally {
+      network.restore();
+      await root.render(null);
+      await api.dispose();
+    }
+  });
+
+  test("reopens a queued expense after restart and chains its next edit without another create", async () => {
+    rejectExpenseWrites = true;
+    const offline = spyOn(Network, "getNetworkStateAsync").mockResolvedValue({
+      isConnected: false,
+    });
+    const clients: MountedExpenseApi = {};
+    const mount = (node: ReactElement) =>
+      root.render(
+        within(
+          <>
+            <CaptureApi clients={clients} />
+            {node}
+          </>,
+          WORKSPACE,
+          true,
+        ),
+      );
+    const input = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="expense-total"]');
+    const edit = async (value: string) => {
+      await act(() => reactEventHandler(input(), "onChange")({ target: { value } }));
+      await act(() => {
+        input()?.focus();
+        input()?.blur();
+      });
+      await waitForScreen(
+        () => Str.includes("Waiting to sync")(root.container().textContent ?? ""),
+        "queued save",
+      );
+    };
+    const pending = async () => {
+      const result = await clients.current?.store((store) =>
+        store.outbox({ _tag: "Workspace", workspaceId: WS_ID }),
+      );
+      if (result?._tag !== "Ok") throw new Error("Missing outbox");
+      return result.value;
+    };
+    try {
+      await tokenStore.write("expenses-test-session");
+      await mount(<ExpenseDetailScreen expenseId="new" />);
+      await waitForScreen(() => input() !== null);
+      await edit("123.45");
+      const [create] = await pending();
+      if (create?.kind !== "expenses.record") throw new Error("Missing expense create");
+      await root.render(null);
+      await mount(<ExpensesListScreen />);
+      await waitForScreen(() => Str.includes("123.45")(root.container().textContent ?? ""));
+      await mount(<ExpenseDetailScreen expenseId="new" pendingId={create.id} />);
+      await waitForScreen(() => input()?.value === "123.45");
+      await act(() => reactEventHandler(input(), "onChange")({ target: { value: "678.90" } }));
+      await act(() => {
+        input()?.focus();
+        input()?.blur();
+      });
+      await waitForScreen(
+        () => Str.includes("678.90")(root.container().textContent ?? ""),
+        "pending edit",
+      );
+      const rows = await pending();
+
+      expect(Arr.map(rows, (row) => row.kind)).toEqual(["expenses.record", "expenses.edit"]);
+      expect(rows[1]).toMatchObject({
+        target: { _tag: "Pending", intentId: create.id },
+        expectedRevision: null,
+        payload: { total: "678.90" },
+      });
+      await root.render(null);
+      await mount(<ExpenseDetailScreen expenseId="new" pendingId={create.id} />);
+      await waitForScreen(() => input()?.value === "678.90");
+    } finally {
+      await clients.current?.session((session) => session.signOut("discardUnsynced"));
+      rejectExpenseWrites = false;
+      offline.mockRestore();
+    }
   });
 
   test("new expense routes trailing edit to PATCH without duplicate POST", async () => {
@@ -1158,12 +1304,19 @@ describe("expenses screens and API/transfer integration", () => {
         () => Arr.some(calls, (call) => call.method === "GET" && call.path === `${prefix}changes`),
         "post-write delta read",
       );
-      // Bootstrap and the live change stream can start between writes.
+      // Bootstrap may open the change stream and refresh preferences and Workspace lookups.
       const reads = [
         "/api/v1/me/preferences",
-        `${prefix}changes/stream`,
         ...Arr.map(
-          ["changes", "lookups", "contacts", "documents", "expenses", "price-list-items"],
+          [
+            "changes",
+            "changes/stream",
+            "lookups",
+            "contacts",
+            "documents",
+            "expenses",
+            "price-list-items",
+          ],
           (name) => prefix + name,
         ),
       ];

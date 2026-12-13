@@ -5,13 +5,36 @@ set -eu
 shared=$1
 start=$2
 shift 2
-mkdir -p -m 700 -- "$shared"
+(umask 077; mkdir -p -- "$shared")
 run=$(mktemp -d "$shared/run.XXXXXXXX")
 trap 'rm -rf -- "$run"' EXIT
+child=
+cancel() {
+  trap '' HUP TERM INT
+  touch "$run/cancelled"
+  if [[ -n $child ]]; then
+    kill -TERM "$child" 2>/dev/null || true
+    wait "$child" || true
+  fi
+  exit 143
+}
+trap cancel HUP TERM INT
+
+# Bash defers traps during a foreground flock. Wait on a tracked child so
+# cancellation can release earlier locks even when another build is stuck.
+acquire() {
+  local result=0
+  bash "$run/lock.sh" "$run" "$1" "$2" "$held" &
+  child=$!
+  wait "$child" || result=$?
+  child=
+  return "$result"
+}
 touch -r "$start" "$run/start"
 # Bash reads scripts incrementally. Snapshot the launcher so edits in a
 # worktree cannot change the rest of a task that is already running.
 cp "$(dirname "$0")/task.sh" "$run/bun"
+cp "$(dirname "$0")/restore.sh" "$run/restore.sh"
 cp "$(dirname "$0")/lock.sh" "$run/lock.sh"
 ln -s "$(dirname "$0")/task-status.ts" "$run/task-status.ts"
 held=${KVITBIT_TURBO_HELD_LOCKS:-:}
@@ -22,7 +45,7 @@ wait_for_publication() {
   local key=$1 fd status i
   [[ $held != *":task-$key:"* ]] || return 0
   exec {fd}>"$shared/$key.lock"
-  if bash "$run/lock.sh" "$run" "$fd" "task-$key" "$held"; then
+  if acquire "$fd" "task-$key"; then
     if [[ $shared/$key.result -nt $run/start ]] &&
        IFS= read -r status < "$shared/$key.result" && [[ $status == 0 ]]; then
       # Never trust a status alone for output tasks. If publication fails
@@ -60,6 +83,9 @@ while [[ $1 != -- ]]; do
   kind=${1#*:}
   if [[ $kind == outputs:* ]]; then
     printf '%s\0' "${kind#outputs:}" > "$run/$hash.outputs"
+    count=$2
+    printf '%s\0' "${@:3:count}" > "$run/$hash.patterns"
+    shift "$((count+1))"
     kind=outputs
   else
     touch "$run/$hash.logs"
@@ -68,7 +94,7 @@ while [[ $1 != -- ]]; do
   # The caller supplies hashes in canonical order to avoid lock cycles.
   if [[ $kind == outputs && $held != *":output-$hash:"* ]]; then
     exec {fd}>"$shared/$hash.outputs.lock"
-    if bash "$run/lock.sh" "$run" "$fd" "output-$hash" "$held"; then
+    if acquire "$fd" "output-$hash"; then
       held+="output-$hash:"
     else
       status=$?
@@ -86,5 +112,4 @@ printf '%s\n' "$held" > "$run/held"
 export PATH="$run:$PATH"
 "$@" <&0 &
 child=$!
-trap 'kill -TERM "$child" 2>/dev/null || true; wait "$child" || true; exit 143' TERM INT
 wait "$child"

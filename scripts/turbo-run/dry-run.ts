@@ -28,26 +28,34 @@ export type DryRunOutput = typeof DryRunOutputSchema.Type;
 
 const decodeDryRunOutput = Schema.decodeUnknownResult(Schema.fromJsonString(DryRunOutputSchema));
 
+interface OutputSpec {
+  readonly directory: string;
+  readonly patterns: readonly string[];
+}
+
 export type SingleflightPlan =
   | { readonly eligible: false; readonly reason: string }
   | {
       readonly eligible: true;
       readonly hashes: ReadonlyArray<string>;
-      readonly outputs: ReadonlyMap<string, string>;
+      readonly outputs: ReadonlyMap<string, OutputSpec>;
     };
 
 const safeHash = /^[a-zA-Z0-9_-]+$/;
 
 export const analyzeDryRun = (dryRun: DryRunOutput): SingleflightPlan => {
   const cacheableHashes = new Set<string>();
-  const outputs = new Map<string, string>();
+  const outputs = new Map<string, OutputSpec>();
 
   for (const task of dryRun.tasks) {
     if (!task.resolvedTaskDefinition.cache || task.command === "<NONEXISTENT>") continue;
     if (!safeHash.test(task.hash)) return { eligible: false, reason: "invalid hash" };
     cacheableHashes.add(task.hash);
     if (task.resolvedTaskDefinition.outputs.length > 0) {
-      outputs.set(task.hash, task.directory ?? "");
+      outputs.set(task.hash, {
+        directory: task.directory ?? "",
+        patterns: task.resolvedTaskDefinition.outputs,
+      });
     }
   }
 
