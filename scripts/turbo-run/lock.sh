@@ -6,6 +6,7 @@ fd=$2
 requested=$3
 held=$4
 if flock -n "$fd"; then exit 0; fi
+printf 'Turbo waiting on %s\n' "$requested" >&2
 if [[ $held == : ]]; then exec flock -x "$fd"; fi
 
 # A nested invocation may add a lock out of order. Under a short-lived gate,
@@ -32,4 +33,7 @@ edge=$run/wait.$$
 trap 'rm -f -- "$edge"' EXIT
 printf '%s %s\n' "$held" "$requested" > "$edge"
 flock -u 8
-flock -x "$fd"
+flock -x "$fd" &
+waiter=$!
+trap 'trap "" HUP TERM INT; kill -TERM "$waiter" 2>/dev/null || true; wait "$waiter" || true; exit 143' HUP TERM INT
+wait "$waiter"

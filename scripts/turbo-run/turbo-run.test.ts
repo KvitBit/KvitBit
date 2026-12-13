@@ -7,6 +7,7 @@ import * as Fn from "effect/Function";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { resolveTurboRunConfig, withCacheDir } from "./config";
 import { analyzeDryRun, parseDryRunJson } from "./dry-run";
 
@@ -155,7 +156,7 @@ describe("turbo-run dry-run analysis", () => {
     expect(plan).toEqual({
       eligible: true,
       hashes: ["aaa", "bbb"],
-      outputs: new Map<string, string>(),
+      outputs: new Map(),
     });
   });
 
@@ -235,7 +236,7 @@ const fixture = async (exitCode = 7, queued = false) => {
           "//#other": {
             dependsOn: queued ? ["//#depOther"] : [],
             inputs: ["other.sh"],
-            outputs: ["other.txt"],
+            outputs: ["out/**"],
           },
           "//#nestBuild": {
             cache: false,
@@ -248,7 +249,7 @@ const fixture = async (exitCode = 7, queued = false) => {
           "//#build": {
             dependsOn: queued ? ["//#depBuild"] : [],
             inputs: ["build.sh"],
-            outputs: ["output.txt"],
+            outputs: ["dist/**"],
           },
           "//#nested": {
             cache: false,
@@ -278,14 +279,14 @@ exit 1
       `${base}/other.sh`,
       `echo other >> ../others
 for i in {1..1500}; do [[ ! -f ../pause || -f ../finish ]] && break; sleep .02; done
-echo other > other.txt
+rm -rf out && mkdir out && echo other > out/other.txt
 `,
     );
     await Bun.write(
       `${base}/build.sh`,
       `echo built >> ../builds
 for i in {1..1500}; do [[ ! -f ../pause || -f ../finish ]] && break; sleep .02; done
-echo artifact > output.txt
+rm -rf dist && mkdir dist && echo artifact > dist/output.txt
 `,
     );
     await Bun.write(
@@ -321,6 +322,37 @@ const waitForSupervisors = async (shared: string, count = 2) => {
 describe.skipIf(Bun.which("flock") === null || Bun.which("bash") === null)(
   "Turbo processes",
   () => {
+    test("restore rolls back earlier outputs if a later parent is blocked", async () => {
+      const dir = await makeTempDir("kvitbit-restore-");
+      const restore = await joinPath(import.meta.dir, "restore.sh");
+      await Bun.write(`${dir}/source/packages/ui/dist/new`, "new");
+      await Bun.write(`${dir}/source/packages/ui/reports/file`, "report");
+      await Bun.write(`${dir}/dist/old`, "old");
+      await Bun.write(`${dir}/reports`, "keep");
+      await Bun.write(`${dir}/patterns`, "dist/**\0reports/file\0");
+      const pack = Bun.spawn(["tar", "-cf", "entry.tar", "-C", "source", "packages"], {
+        cwd: dir,
+      });
+      expect(await pack.exited).toBe(0);
+      const replay = () =>
+        Bun.spawn(["bash", restore, "entry.tar", "packages/ui", "patterns"], {
+          cwd: dir,
+          stderr: "pipe",
+        });
+      const failure = replay();
+      expect(await failure.exited).not.toBe(0);
+      expect(await new Response(failure.stderr).text()).toContain("reports");
+      expect(await readFileText(`${dir}/dist/old`)).toBe("old");
+      expect(await Bun.file(`${dir}/dist/new`).exists()).toBe(false);
+      expect(await readFileText(`${dir}/reports`)).toBe("keep");
+      await Bun.write(`${dir}/patterns`, "dist/**\0!dist/old\0");
+      expect(await replay().exited).not.toBe(0);
+      expect(await readFileText(`${dir}/dist/old`)).toBe("old");
+      await Bun.write(`${dir}/patterns`, "dist/**\0");
+      expect(await replay().exited).toBe(0);
+      expect(await readFileText(`${dir}/dist/new`)).toBe("new");
+      expect(await Bun.file(`${dir}/dist/old`).exists()).toBe(false);
+    });
     test.each([false, true])(
       "shares failures across overlapping tasks, kill wrapper %p",
       async (kill) => {
@@ -390,10 +422,31 @@ exec turbo "$@"
       const status = await mixed.exited;
       expect(status).toBe(0);
       expect(await new Response(mixed.stdout).text()).toContain("nested-done");
-      expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
+      expect(await readFileText(`${dir}/two/dist/output.txt`)).toBe("artifact\n");
       expect(await readFileText(`${dir}/builds`)).toBe("built\n");
     }, 60000);
 
+    test("a waiting wrapper can be cancelled before the producer finishes", async () => {
+      const { dir, spawn } = await fixture();
+      await Bun.write(`${dir}/pause`, "");
+      const leader = spawn("one", "//#build");
+      await waitForFile(`${dir}/builds`);
+      const waiter = spawn("two", "//#build");
+      const decoder = new TextDecoder();
+      let messages = "";
+      for await (const chunk of waiter.stderr) {
+        messages += decoder.decode(chunk);
+        if (Str.includes(messages, "Turbo waiting on output-")) break;
+      }
+      expect(messages).toContain("Turbo waiting on output-");
+      waiter.kill("SIGTERM");
+      expect(await waiter.exited).toBe(143);
+      expect(leader.exitCode).toBeNull();
+      await Bun.write(`${dir}/finish`, "");
+      expect(await leader.exited).toBe(0);
+      expect(await spawn("two", "//#build").exited).toBe(0);
+      expect(await readFileText(`${dir}/builds`)).toBe("built\n");
+    }, 75000);
     test("a nested cold build shares outputs with an independent caller", async () => {
       const { dir, shared, spawn } = await fixture();
       await Bun.write(`${dir}/pause`, "");
@@ -405,7 +458,7 @@ exec turbo "$@"
       expect(await parent.exited).toBe(0);
       expect(await independent.exited).toBe(0);
       expect(await readFileText(`${dir}/builds`)).toBe("built\n");
-      expect(await readFileText(`${dir}/two/output.txt`)).toBe("artifact\n");
+      expect(await readFileText(`${dir}/two/dist/output.txt`)).toBe("artifact\n");
     }, 75000);
 
     test.each(["warm", "cold", "queued", "cwd", "workspace"])(
@@ -429,6 +482,11 @@ exec turbo "$@"
             ? spawn(caller, `--cwd=${dir}/${clone}`, ...tasks)
             : spawn(caller, ...tasks);
         };
+        if (queued) {
+          // Either queued outer task can miss before the nested build publishes.
+          await Bun.write(`${dir}/one/dist/obsolete`, "obsolete");
+          await Bun.write(`${dir}/two/out/obsolete`, "obsolete");
+        }
         const left = await launch("one", "//#build", "//#nestOther");
         const right = await launch("two", "//#other", "//#nestBuild");
         await Promise.all([waitForFile(`${dir}/ready-build`), waitForFile(`${dir}/ready-other`)]);
@@ -459,11 +517,21 @@ exec turbo "$@"
           for (const file of ["output.txt", "other.txt"]) {
             expect(await readFileText(`${dir}/${caller}/${file}`)).toBe("caller data");
           }
-          expect(await readFileText(`${dir}/${clone}/output.txt`)).toBe("artifact\n");
-          expect(await readFileText(`${dir}/${clone}/other.txt`)).toBe("other\n");
+          expect(await Bun.file(`${dir}/${clone}/dist/obsolete`).exists()).toBe(false);
+          expect(await Bun.file(`${dir}/${clone}/out/obsolete`).exists()).toBe(false);
+          expect(await readFileText(`${dir}/${clone}/dist/output.txt`)).toBe("artifact\n");
+          expect(await readFileText(`${dir}/${clone}/out/other.txt`)).toBe("other\n");
         }
         expect(await readFileText(`${dir}/builds`)).toBe("built\n");
         expect(await readFileText(`${dir}/others`)).toBe("other\n");
+        for (const archive of new Bun.Glob("*.tar.zst").scanSync({
+          cwd: `${dir}/cache`,
+          absolute: true,
+        })) {
+          const listing = Bun.spawn(["tar", "-tf", archive]);
+          expect(await new Response(listing.stdout).text()).not.toContain("obsolete");
+          expect(await listing.exited).toBe(0);
+        }
       },
       75000,
     );
