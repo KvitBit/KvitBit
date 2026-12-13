@@ -15,6 +15,7 @@ import { act } from "react";
 import { ApiProvider } from "../../runtime/api-provider-view";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { eventually } from "../../testing/eventually";
+import { lookupResponse } from "../../testing/lookups";
 import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
@@ -182,8 +183,8 @@ describe("Workspace settings autosave sections", () => {
       fetch: async (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
-        if (path === `/api/v1/workspaces/${WORKSPACE_ID}` && req.method === "GET") {
-          return Response.json(currentWorkspace);
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/lookups` && req.method === "GET") {
+          return lookupResponse({ workspace: currentWorkspace });
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/settings` && req.method === "PATCH") {
           const ifMatch = req.headers.get("if-match");

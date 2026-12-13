@@ -112,7 +112,7 @@ describe("LocalRemote.online", () => {
     const remote = withRemote(() => json(200)(contactJson));
     const error = await remote.run((r) => {
       const online = r.online(() => Effect.fail(UiError.pendingSync));
-      return Effect.flip(online.me.getPreferences());
+      return Effect.flip(online.registry.lookupCompany({ params: { ico: "27082440" } }));
     });
     expect<unknown>(error).toEqual(UiError.pendingSync);
     expect(remote.calls).toHaveLength(0);
@@ -123,9 +123,9 @@ describe("LocalRemote.online", () => {
     const remote = withRemote(() => json(500)({}));
     await remote.run((r) => {
       const online = r.online((guarded) => Effect.sync(() => seen.push(guarded)));
-      return Effect.ignore(online.me.getPreferences());
+      return Effect.ignore(online.registry.lookupCompany({ params: { ico: "27082440" } }));
     });
-    expect(seen[0]).toMatchObject({ group: "me", endpoint: "getPreferences", method: "GET" });
+    expect(seen[0]).toMatchObject({ group: "registry", endpoint: "lookupCompany", method: "GET" });
   });
 });
 

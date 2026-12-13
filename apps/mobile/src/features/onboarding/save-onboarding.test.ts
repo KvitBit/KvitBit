@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { makeApiRunner } from "../../runtime/api-client-runtime";
 import { isRequestIntentExpired } from "../../runtime/request-intent";
+import { lookupResponse } from "../../testing/lookups";
 import { jsonText, requestIntentSlot, sha256 } from "./onboarding.testkit";
 import {
   makeOnboardingStore,
@@ -49,7 +50,7 @@ afterEach(async () => {
 const startApi = (handlers: {
   readonly create?: (request: Request) => Response;
   readonly issuer?: (request: Request) => Response;
-  readonly current?: () => Response;
+  readonly lookups?: () => Response;
   readonly bank?: (request: Request) => Response;
 }) => {
   const server = Bun.serve({
@@ -65,8 +66,8 @@ const startApi = (handlers: {
       if (request.method === "POST" && Str.endsWith("/bank-accounts")(path)) {
         return handlers.bank?.(request) ?? unavailable();
       }
-      if (request.method === "GET" && Str.startsWith("/api/v1/workspaces/")(path)) {
-        return handlers.current?.() ?? unavailable();
+      if (request.method === "GET" && path === `/api/v1/workspaces/${WORKSPACE_ID}/lookups`) {
+        return handlers.lookups?.() ?? unavailable();
       }
       return Response.json({}, { status: 404 });
     },
@@ -214,14 +215,16 @@ test.each([true, false])(
     const api = startApi({
       issuer: () =>
         Response.json({ _tag: "PreconditionFailed", currentRevision: 3 }, { status: 412 }),
-      current: () =>
-        Response.json({
-          ...workspace,
-          revision: 3,
-          branding,
-          issuingEntity: {
-            dic: "CZ123",
-            address: { city: matches ? "Prague" : "Brno", country: "CZ" },
+      lookups: () =>
+        lookupResponse({
+          workspace: {
+            ...workspace,
+            revision: 3,
+            branding,
+            issuingEntity: {
+              dic: "CZ123",
+              address: { city: matches ? "Prague" : "Brno", country: "CZ" },
+            },
           },
         }),
     });

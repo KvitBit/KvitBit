@@ -25,6 +25,9 @@ import {
   type LocalSessionShape,
   LocalStore,
   type LocalStoreShape,
+  type LookupKind,
+  type LookupRequest,
+  type LookupValue,
   type RecordRef,
   type RecordValue,
   type SiteRequest,
@@ -52,6 +55,34 @@ type AnyListRequest = { readonly [C in CachedCollection]: ListRequest<C> }[Cache
 type AnyGetRequest = { readonly [C in GettableCollection]: GetRequest<C> }[GettableCollection];
 
 const ui = Effect.mapError(Api.toUiError);
+
+function lookupFrom<K extends LookupKind>(
+  client: KvitbitApiClient,
+  request: LookupRequest<K>,
+): Effect.Effect<LookupValue<K>, Api.UiError>;
+function lookupFrom(
+  client: KvitbitApiClient,
+  request: LookupRequest,
+): Effect.Effect<unknown, Api.UiError> {
+  if (request.kind === "preferences") return ui(client.me.getPreferences());
+  const params = { workspaceId: request.workspaceId };
+  switch (request.kind) {
+    case "workspace":
+      return ui(client.workspace.current({ params }));
+    case "series":
+      return ui(client.workspace.listSeries({ params }));
+    case "bankAccounts":
+      return ui(client.workspace.listBankAccounts({ params }));
+    case "templates":
+      return ui(client.templates.list({ params }));
+    case "branding":
+      return ui(client.branding.getBranding({ params }));
+    case "taxDefaults":
+      return ui(client.taxProfile.defaults({ params }));
+    case "taxProfile":
+      return ui(client.taxProfile.get({ params }));
+  }
+}
 
 function listFrom<C extends CachedCollection>(
   client: KvitbitApiClient,
@@ -234,6 +265,7 @@ const makeTestLocalStoreImpl = (
   overrides: Partial<LocalStoreShape>,
 ): LocalStoreShape => ({
   online: (call) => call(client),
+  lookup: (request) => lookupFrom(client, request),
   list: (request) => Effect.map(listFrom(client, request), read),
   get: (request) => Effect.map(getFrom(client, request), read),
   snapshot: () => Effect.succeed(EMPTY_SNAPSHOT),

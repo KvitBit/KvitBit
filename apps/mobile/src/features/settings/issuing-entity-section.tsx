@@ -7,7 +7,7 @@ import {
   type UiError,
 } from "@kvitbit/ui-port/api";
 import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import type { LocalStoreShape } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -15,7 +15,7 @@ import { RefreshCw } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
   Banner,
   Button,
@@ -59,12 +59,15 @@ export function IssuingEntitySection() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: OnlineClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+  const remote = useScopedStoreRemote({
+    call: useCallback(
+      (store: LocalStoreShape) =>
+        store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "networkFirst" }),
       [workspace.id],
     ),
-  );
+    workspaceId: workspace.id,
+    collections: [],
+  });
 
   const { draft, draftRef, setDraft, updateField, updateAddress } = useIssuingEntityDraft();
   const [revision, setRevision] = useState<number>(1);
@@ -108,7 +111,9 @@ export function IssuingEntitySection() {
 
   const handleReload = () => {
     resetHydration();
-    remote.reload();
+    remote.reloadWith((store) =>
+      store.lookup({ kind: "workspace", workspaceId: workspace.id, policy: "serverOnly" }),
+    );
     autosave.markReloaded();
   };
 

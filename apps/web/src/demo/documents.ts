@@ -536,6 +536,8 @@ const templates: Array<DemoTemplate> = [
   },
 ];
 
+export const demoTemplates = () => Arr.filter(templates, (t) => !t.archived);
+
 const runsByTemplate = new Map([
   [
     TPL_1_ID,
@@ -1248,7 +1250,7 @@ const templateRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/templates",
-    respond: () => Arr.filter(templates, (t) => !t.archived),
+    respond: demoTemplates,
   },
   {
     method: "GET",

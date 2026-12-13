@@ -29,21 +29,25 @@ const save: DemoRoute["respond"] = ({ body, params }) => {
   return saved;
 };
 
+export const demoTaxProfile = (workspaceId: string) => profiles.get(workspaceId) ?? empty;
+
+export const demoTaxDefaults = (workspaceId: string) => {
+  const profile = profiles.get(workspaceId)?.profile;
+  if (profile === undefined || profile === null) return {};
+  const { officeCode, workplaceCode, subjectType, defaultExpenseMode } = profile;
+  return { officeCode, workplaceCode, subjectType, defaultExpenseMode };
+};
+
 export const taxProfileRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: `${path}/defaults`,
-    respond: ({ params }) => {
-      const profile = profiles.get(params["workspaceId"] ?? "")?.profile;
-      if (profile === undefined || profile === null) return {};
-      const { officeCode, workplaceCode, subjectType, defaultExpenseMode } = profile;
-      return { officeCode, workplaceCode, subjectType, defaultExpenseMode };
-    },
+    respond: ({ params }) => demoTaxDefaults(params["workspaceId"] ?? ""),
   },
   {
     method: "GET",
     path,
-    respond: ({ params }) => profiles.get(params["workspaceId"] ?? "") ?? empty,
+    respond: ({ params }) => demoTaxProfile(params["workspaceId"] ?? ""),
   },
   { method: "PUT", path, respond: save },
 ];
