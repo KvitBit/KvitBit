@@ -177,6 +177,38 @@ const transportErrors = () => ({
 });
 type TransportErrors = ReturnType<typeof transportErrors>;
 
+const quotaHeaders = {
+  RateLimit: { $ref: "#/components/headers/RateLimit" },
+  "RateLimit-Policy": { $ref: "#/components/headers/RateLimit-Policy" },
+};
+
+const responseHeaders = {
+  RateLimit: {
+    description:
+      "Available requests (a) and seconds until the next capacity returns (w), when metered.",
+    schema: { type: "string" },
+  },
+  "RateLimit-Policy": {
+    description: "Request limit (q) and trailing window in seconds (w), when metered.",
+    schema: { type: "string" },
+  },
+};
+
+// The v1 compatibility policy freezes error statuses and shapes, including headers.
+// Document existing edge behavior in error descriptions without changing typed failures.
+const describeQuotaHeaders = (responses: JsonObject) =>
+  Rec.map(responses, (response, status) => {
+    const metadata = object(response);
+    if (Number(status) < 400) {
+      return { ...metadata, headers: { ...object(metadata["headers"]), ...quotaHeaders } };
+    }
+    const detail =
+      status === "429"
+        ? "RateLimit and RateLimit-Policy identify the exhausted quota. Retry-After gives the wait in seconds."
+        : "RateLimit and RateLimit-Policy may be present if the request was metered.";
+    return { ...metadata, description: `${metadata["description"] ?? ""} ${detail}` };
+  });
+
 const operationErrors = (
   responses: JsonObject,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
@@ -198,15 +230,19 @@ const describeOperation = (
   value: Schema.Json,
   envelope: (schema: Schema.Json | undefined) => Schema.Json,
   transport: TransportErrors,
-  versionGated: boolean,
+  isPublicConfig: boolean,
 ) => {
   const operation = object(value);
   if (operation["responses"] === undefined) return value;
   const responses = operationErrors(object(operation["responses"]), envelope);
   if (operation["requestBody"] !== undefined) responses[415] ??= transport.unsupportedMediaType;
-  if (versionGated) responses[426] ??= transport.upgradeRequired;
   responses[500] ??= transport.internalError;
-  return { ...operation, responses };
+  // Config is metered by the public metadata middleware outside the typed handler.
+  const described: Record<string, Schema.Json> =
+    isPublicConfig || responses[429] !== undefined ? describeQuotaHeaders(responses) : responses;
+  // Mobile version checks always precede metering.
+  if (!isPublicConfig) described[426] ??= transport.upgradeRequired;
+  return { ...operation, responses: described };
 };
 
 /** Describe the final HTTP responses, after the server adds the error envelope. */
@@ -217,18 +253,22 @@ export const describeApiErrors: Context.Service.Shape<typeof OpenApi.Transform> 
   const envelope = envelopeFor(schemas, errorComponents);
   const transport = transportErrors();
   const paths = Rec.map(decodeObject(spec["paths"]), (item, path) => {
-    const versionGated = path !== "/api/v1/config";
+    const isPublicConfig = path === "/api/v1/config";
     return Rec.map(object(item), (value, key) =>
       key === "x-oai-additionalOperations"
         ? Rec.map(object(value), (operation) =>
-            describeOperation(operation, envelope, transport, versionGated),
+            describeOperation(operation, envelope, transport, isPublicConfig),
           )
-        : describeOperation(value, envelope, transport, versionGated),
+        : describeOperation(value, envelope, transport, isPublicConfig),
     );
   });
   return {
     ...spec,
     paths,
-    components: { ...components, schemas: { ...schemas, ...errorComponents } },
+    components: {
+      ...components,
+      headers: { ...object(components["headers"]), ...responseHeaders },
+      schemas: { ...schemas, ...errorComponents },
+    },
   };
 };

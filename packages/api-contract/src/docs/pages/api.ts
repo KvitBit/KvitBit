@@ -3,7 +3,7 @@ import * as Rec from "effect/Record";
 import { API_PREFIX } from "../../api";
 import { API_KEY_PREFIX } from "../../api-key";
 import { PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX } from "../../http";
-import { RATE_LIMITS, rateLimitText } from "../../rateLimits";
+import { RATE_LIMITS, rateLimitText, restQuotaGuide } from "../../rateLimits";
 import { REST_API_POLICY_PATH, restApiPolicy } from "../../versioning";
 import { c, code, type DocPage, list, note, p, section, table } from "../model";
 
@@ -75,9 +75,7 @@ export const apiDoc: DocPage = {
       code("json", errorExample),
     ]),
     section("Rate limits", [
-      p(
-        "Each counter allows its limit in any trailing window. REST API responses carry `RateLimit` and `RateLimit-Policy` headers with the tightest applicable quota, and a rejected REST request also carries `Retry-After`, the wait in seconds. A rejected CardDAV request gets HTTP 503 with `Retry-After`.",
-      ),
+      p(`${restQuotaGuide} A rejected CardDAV request gets HTTP 503 with \`Retry-After\`.`),
       table(
         ["Requests", "Limit", "Counted per", "Rejected with"],
         Arr.map(Rec.values(RATE_LIMITS), (limit) => [

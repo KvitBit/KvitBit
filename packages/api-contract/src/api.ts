@@ -43,7 +43,7 @@ import {
   TeamGroup,
   WorkspaceGroup,
 } from "./groups/workspace";
-import { RATE_LIMITS, rateLimitText } from "./rateLimits";
+import { RATE_LIMITS, rateLimitText, restQuotaGuide } from "./rateLimits";
 import { SchemaErrors } from "./security";
 import { REST_API_POLICY_PATH, REST_API_POLICY_TITLE, restApiPolicy } from "./versioning";
 import { addWebhooksToOpenApi } from "./webhooks";
@@ -89,6 +89,8 @@ const restLimits = [
   RATE_LIMITS.session,
   RATE_LIMITS.publicMetadata,
   RATE_LIMITS.botChallenge,
+  RATE_LIMITS.cliAuthStart,
+  RATE_LIMITS.cliAuthPoll,
   RATE_LIMITS.invitationPeek,
   RATE_LIMITS.shareLink,
   RATE_LIMITS.registry,
@@ -103,7 +105,7 @@ const rateLimitDescription = Arr.join(
       Arr.map(restLimits, (limit) => `${limit.applies}: ${rateLimitText(limit)} per ${limit.per}.`),
       " ",
     )}`,
-    "The headers report the tightest applicable quota. On HTTP 429 they identify the policy that rejected the request, and `Retry-After` gives the wait in seconds.",
+    restQuotaGuide,
   ],
   " ",
 );

@@ -2,10 +2,9 @@ import type { LocaleSection } from "../../types";
 import type { publicScreens as en } from "../en/public";
 
 export const publicScreens = {
-  "public.landing.documentTitle": "Fakturowanie dla czeskich specjalistów IT",
-  "public.landing.title": "Fakturowanie dla czeskich freelancerów i małych firm",
+  "public.landing.documentTitle": "Fakturowanie i zarządzanie wydatkami w Czechach",
   "public.landing.subtitle":
-    "Wystawiaj poprawne faktury w kilka sekund — z komputera, telefonu lub asystenta AI.",
+    "Freelancerzy i małe firmy mogą bezpłatnie wystawiać faktury, rejestrować wydatki i dołączać paragony.",
   "public.landing.cta.signUp": "Zacznij za darmo",
   "public.landing.cta.signIn": "Mam już konto",
   "public.landing.feature.compliance.title": "Zgodność z przepisami czeskimi i unijnymi",

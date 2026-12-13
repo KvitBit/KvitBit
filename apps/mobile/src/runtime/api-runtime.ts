@@ -11,6 +11,7 @@ export {
   type StoreChangeWatchRequest,
   unwrapWritten,
   useApi,
+  useManualStoreRemote,
   useReloadSignal,
   useRemote,
   useScopedStoreRemote,

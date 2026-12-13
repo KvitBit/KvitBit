@@ -131,3 +131,6 @@ export type RateLimitName = keyof typeof RATE_LIMITS;
 /** `600` per `60` seconds as "600 per minute"; other windows name their seconds. */
 export const rateLimitText = ({ max, windowSeconds }: RateRule): string =>
   `${max.toLocaleString("en-US")} per ${windowSeconds === 60 ? "minute" : `${windowSeconds} seconds`}`;
+
+export const restQuotaGuide =
+  "Metered REST responses report the tightest applicable quota when the counter is available. In `RateLimit-Policy`, `q` is the request limit and `w` is the trailing window in seconds. In `RateLimit`, `a` is the remaining request count and `w` is the seconds until the oldest counted request expires, rounded up. Capacity returns incrementally. On HTTP 429 the headers identify the rejecting policy and `Retry-After` gives the same wait in seconds. Requests rejected before metering, such as missing credentials, have no quota headers.";

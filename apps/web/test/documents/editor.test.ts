@@ -30,6 +30,12 @@ import {
   sessionWithRole,
 } from "./fixtures";
 
+const lineInputPatterns = [
+  /<input[^>]*id="line-desc-[^"]+"[^>]*aria-label="Description"/,
+  /<input[^>]*id="line-qty-[^"]+"[^>]*aria-label="Qty"/,
+  /<input[^>]*id="line-unit-[^"]+"[^>]*aria-label="Unit"/,
+  /<input[^>]*id="line-price-[^"]+"[^>]*aria-label="Unit price"/,
+];
 const requestKeyPattern = /^[0-9a-f-]{36}$/;
 const createDraftPathPattern = /^POST .*\/documents$/;
 const disabledIssueButtonPattern = /<button[^>]*disabled[^>]*>Issue document<\/button>/;
@@ -270,6 +276,20 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(added.model.contactId).toBe(sampleContact.id);
     expect(added.model.aresOpen).toBe(false);
     expect(added.outMessage?._tag).toBe("Toast");
+  });
+
+  test("offers explicit draft saving and opens an already saved draft without another write", async () => {
+    const ctx = ctxFor({ route: newInvoiceRoute, locale: "en" });
+    const { model, update } = preparedEditor(null, ctx);
+    const { html } = await renderEditor(model, ctx);
+    expect(html).toContain(">Save draft<");
+    expect(html).toContain(">Issue document<");
+    const saved = update(
+      { ...model, savedDoc: draft, dirty: false },
+      Editor.Message.ClickedSaveDraft(),
+    );
+    expect(saved.commands).toBeUndefined();
+    expect(saved.outMessage?._tag).toBe("Navigate");
   });
 
   test("validation rejects missing contact before submitting", () => {
@@ -669,6 +689,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     const rendered = await renderEditor(readOnly.model, readOnly.ctx);
     expect(rendered.html).toContain("This document cannot be edited here.");
     expect(rendered.html).not.toContain("Issue document");
+    expect(rendered.html).not.toContain("Save draft");
     expect(
       readOnly.update(readOnly.model, Editor.Message.ClickedSaveDraft()).commands,
     ).toBeUndefined();
@@ -699,6 +720,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     const enDirty = enEditor.describeLine(enEditor.model, "Saved line updated");
     const enHtml = (await renderEditor(enDirty.model, enEditor.ctx)).html;
     expect(enHtml).toContain("Unit price");
+    for (const pattern of lineInputPatterns) expect(enHtml).toMatch(pattern);
     expect(enHtml).toContain(">Total incl. VAT<");
     expect(enHtml).toContain(">Subtotal (excl. VAT)<");
   });

@@ -96,13 +96,11 @@ describe("Landing page (Screen 01)", () => {
     expect(en.html).toContain('href="/developers"');
     expect(en.html).toContain('href="https://github.com/KvitBit"');
 
-    for (const [html, tagline, heading] of [
-      [cs.html, "Buď si kvit", "Fakturace pro české živnostníky a malé firmy"],
-      [en.html, "Stay square", "Invoicing for Czech freelancers and small companies"],
+    for (const [html, tagline] of [
+      [cs.html, "Buď si kvit"],
+      [en.html, "Stay square"],
     ] as const) {
       expect(html).toMatch(new RegExp(`data-slot="landing-tagline"[^>]*>${tagline}</span>`));
-      expect(html).toMatch(new RegExp(`data-slot="landing-title"[^>]*>${heading}</h1>`));
-      expect(Str.split(html, heading)).toHaveLength(2);
     }
   });
 
@@ -132,13 +130,46 @@ describe("Landing page (Screen 01)", () => {
     }
   });
 
-  test("SSR document title names the product and the footer links to GitHub", async () => {
-    for (const [locale, title] of [
-      ["cs", "Fakturace a evidence výdajů pro české podnikatele · Kvitbit"],
-      ["en", "Czech invoicing and expense management · Kvitbit"],
-    ] as const) {
+  test("the SSR title and single H1 identify Kvitbit and both workflows in every locale", async () => {
+    const hero = {
+      cs: {
+        topic: "Fakturace a evidence výdajů pro české podnikatele",
+        subtitle:
+          "Živnostníci a malé firmy mohou zdarma vystavovat faktury, evidovat výdaje a přikládat účtenky.",
+      },
+      en: {
+        topic: "Czech invoicing and expense management",
+        subtitle:
+          "Freelancers and small businesses can issue invoices, record expenses and attach receipts for free.",
+      },
+      pl: {
+        topic: "Fakturowanie i zarządzanie wydatkami w Czechach",
+        subtitle:
+          "Freelancerzy i małe firmy mogą bezpłatnie wystawiać faktury, rejestrować wydatki i dołączać paragony.",
+      },
+      sk: {
+        topic: "Fakturácia a evidencia výdavkov v Česku",
+        subtitle:
+          "Živnostníci a malé firmy môžu zadarmo vystavovať faktúry, evidovať výdavky a prikladať účtenky.",
+      },
+      uk: {
+        topic: "Виставлення рахунків та облік витрат у Чехії",
+        subtitle:
+          "Фрилансери й малі підприємства можуть безкоштовно виставляти рахунки, обліковувати витрати й додавати чеки.",
+      },
+      vi: {
+        topic: "Lập hóa đơn và quản lý chi phí tại Séc",
+        subtitle:
+          "Người làm tự do và doanh nghiệp nhỏ có thể lập hóa đơn, ghi lại chi phí và đính kèm biên lai miễn phí.",
+      },
+    };
+    for (const locale of I18n.LOCALES) {
       const rendered = await renderPath("/", { locale, session: anonymous });
-      expect(rendered.title).toBe(title);
+      const { topic, subtitle } = hero[locale];
+      expect(rendered.title).toBe(`${topic} · Kvitbit`);
+      expect(rendered.html).toContain(`>${subtitle}</p>`);
+      expect(Str.split(rendered.html, "<h1")).toHaveLength(2);
+      expect(rendered.html).toContain(`data-slot="landing-title">Kvitbit · ${topic}</h1>`);
       expect(rendered.html).toContain(
         '<a href="https://github.com/KvitBit" target="_blank" rel="noopener noreferrer">GitHub</a>',
       );
@@ -350,6 +381,21 @@ describe("Error pages (Screen 03)", () => {
 const englishWrapper = /<div [^>]*lang="en"[^>]*>/;
 
 describe("Developer docs", () => {
+  test("titles and main headings identify Kvitbit and the documented tool", async () => {
+    for (const [path, tool] of [
+      ["/developers", "API"],
+      ["/docs/api", "API"],
+      ["/docs/mcp", "MCP server"],
+      ["/docs/cli", "CLI"],
+    ] as const) {
+      const { html, title } = await renderPath(path, { session: anonymous });
+      for (const text of [title, h1Text(html)]) {
+        expect(text).toContain("Kvitbit");
+        expect(text).toContain(tool);
+      }
+    }
+  });
+
   // Block-level content parity lives in docs.parity.test.ts.
   test("render every registry page in English for any locale and session", async () => {
     for (const page of DEVELOPER_DOCS) {
