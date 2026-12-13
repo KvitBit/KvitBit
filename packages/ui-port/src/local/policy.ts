@@ -67,7 +67,10 @@ export const LOCAL_POLICY = {
     lookupCompany: { kind: "read", ...server("Company data comes from the live registry") },
   },
   themes: {
-    resolve: { kind: "write", ...server("The server resolves theme inputs") },
+    resolve: {
+      kind: "read",
+      ...server("Theme resolution uses the server’s current theme catalog"),
+    },
   },
   notifications: {
     list: { kind: "read", ...migration(712, "This view has no synchronized projection") },
@@ -403,8 +406,10 @@ export const LOCAL_POLICY = {
   },
   imports: {
     inspect: {
-      kind: "write",
-      ...server("Bulk import checks existing records and commits as a batch"),
+      kind: "read",
+      ...server(
+        "The server previews the uploaded bundle against existing records without committing it",
+      ),
     },
     execute: {
       kind: "write",

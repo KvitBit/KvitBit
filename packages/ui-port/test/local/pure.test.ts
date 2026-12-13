@@ -261,6 +261,18 @@ describe("touchedAggregates (fail closed)", () => {
     ).toEqual({ workspaceId: null, aggregates: ["account"] });
   });
 
+  test("theme lookup and import inspection read without committing an import", () => {
+    const call = { method: "POST", request: {} };
+    expect(touchedAggregates({ ...call, group: "themes", endpoint: "resolve" }).aggregates).toEqual(
+      [],
+    );
+    expect(
+      touchedAggregates({ ...call, group: "imports", endpoint: "inspect" }).aggregates,
+    ).toEqual([]);
+    expect(
+      touchedAggregates({ ...call, group: "imports", endpoint: "execute" }).aggregates,
+    ).toEqual(["workspace"]);
+  });
   test("the tax export POSTs read only; other report POSTs stay guarded", () => {
     const request = { params: { workspaceId: WS, form: "DPHDP3" }, payload: { year: 2026 } };
     for (const endpoint of ["taxExportPreview", "taxExport"]) {

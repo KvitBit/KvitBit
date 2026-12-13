@@ -17,8 +17,8 @@ type Approved<Group, Operations> = {
     ? (request: IssuedEdit) => ReturnType<typeof edit<"decoded-only">>
     : Group[K];
 };
-export type OnlineClient = {
-  readonly [G in keyof Policy]: Approved<ContractClient[G], Policy[G]>;
+export type OnlineClient<Client = ContractClient> = {
+  readonly [G in keyof Policy & keyof Client]: Approved<Client[G], Policy[G]>;
 };
 
 export interface OnlineCall {
@@ -88,7 +88,11 @@ const requestNode = (request: OnlineCall["request"]): Node =>
 
 export const isReadOnly = (call: OnlineCall): boolean => {
   const kind = policyFor(call)?.kind;
-  return call.method === "GET" || call.method === "HEAD" || kind === "read" || kind === "download";
+  return (
+    call.method === "GET" ||
+    call.method === "HEAD" ||
+    (call.method === "POST" && (kind === "read" || kind === "download"))
+  );
 };
 
 /**

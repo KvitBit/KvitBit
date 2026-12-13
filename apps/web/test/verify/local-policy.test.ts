@@ -15,6 +15,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as Mobile from "../../../mobile/src/local/remote/reads";
@@ -37,7 +38,7 @@ const contract = inventory(Api.groups);
 const coverage = () => {
   const rows: string[] = [];
   for (const [group, definition] of Rec.toEntries(Api.groups)) {
-    for (const [endpoint, op] of Rec.toEntries<string, { method: string }>(definition.endpoints)) {
+    for (const [endpoint, op] of Rec.toEntries<string, Endpoint>(definition.endpoints)) {
       const decision = policyFor({ group, endpoint });
       if (decision === undefined) throw new Error(`Unclassified ${group}.${endpoint}`);
       const target =
@@ -59,7 +60,7 @@ const coverage = () => {
 };
 
 type Decision = NonNullable<ReturnType<typeof policyFor>>;
-const localOperation = (d: Decision) => {
+const localOperation = (d: Decision): string | undefined => {
   if ("collection" in d) {
     const owner = d.collection === "priceListItems" ? "priceList" : d.collection;
     return `${owner}.${d.kind === "list" && owner === "contacts" ? "search" : d.kind}`;
@@ -71,16 +72,52 @@ const localOperation = (d: Decision) => {
     )(Str.replace("account.", "me.")(d.intent));
   if (d.kind === "feed") return "sync.changes";
   if (d.kind === "stream") return "sync.subscribeChanges";
-  return undefined;
 };
 
-const consistent = (key: string, method: string, d: Decision) => {
+type Endpoint = Pick<typeof Api.groups.contacts.endpoints.get, "payload" | "success"> & {
+  readonly method: string;
+};
+
+// HTTP alone cannot distinguish a lookup with a body from a mutation. Verify
+// the read-only POSTs against their semantics independently of the snapshot.
+const readPosts = new Set([
+  "themes.resolve",
+  "imports.inspect",
+  "documents.preview",
+  "documents.previewSend",
+  "documents.previewCorrection",
+  "documents.previewFinalInvoice",
+  "reports.taxExportPreview",
+  "reports.taxExport",
+  "branding.previewPdf",
+]);
+
+const compatible = (key: string, op: Endpoint, kind: Decision["kind"]) => {
+  const read = op.method === "GET" || (op.method === "POST" && readPosts.has(key));
+  const responses = Arr.fromIterable(op.success);
+  if (op.payload.has("multipart/form-data"))
+    return kind === "upload" && (op.method === "POST" || op.method === "PUT");
+  if (Arr.some(responses, Predicate.isTagged("StreamUint8Array")))
+    return read && kind === "download";
+  if (
+    Arr.some(
+      responses,
+      (schema) =>
+        Predicate.isTagged(schema, "StreamSse") || Predicate.isTagged(schema, "StreamNdjson"),
+    )
+  )
+    return op.method === "GET" && kind === "stream";
+  if (read)
+    return kind === "read" || (op.method === "GET" && ["list", "get", "feed"].includes(kind));
+  return ["write", "queue", "issued"].includes(kind);
+};
+
+const consistent = (key: string, op: Endpoint, d: Decision) => {
   const local = localOperation(d);
   if (local !== undefined && key !== local) return false;
   if ("authority" in d && Str.trim(d.reason) === "") return false;
   if ("issue" in d && !(Number.isInteger(d.issue) && d.issue > 0)) return false;
-  if (method === "GET") return !["queue", "issued", "upload", "write"].includes(d.kind);
-  return !["list", "get", "feed", "stream"].includes(d.kind);
+  return compatible(key, op, d.kind);
 };
 
 const bindings = () => {
@@ -89,11 +126,11 @@ const bindings = () => {
     intents: string[] = [],
     online: string[] = [];
   for (const [group, definition] of Rec.toEntries(Api.groups)) {
-    for (const [endpoint, op] of Rec.toEntries<string, { method: string }>(definition.endpoints)) {
+    for (const [endpoint, op] of Rec.toEntries<string, Endpoint>(definition.endpoints)) {
       const key = `${group}.${endpoint}`;
       const d = policyFor({ group, endpoint });
       if (d === undefined) throw new Error(key);
-      if (!consistent(key, op.method, d)) throw new Error(`Contradictory policy for ${key}`);
+      if (!consistent(key, op, d)) throw new Error(`Contradictory policy for ${key}`);
       if ("authority" in d) online.push(key);
       if ("collection" in d) (d.kind === "list" ? lists : gets).push(d.collection);
       if ("intent" in d) intents.push(d.intent);
@@ -140,12 +177,24 @@ describe("ADR-0014 operation coverage", () => {
     const leaked = { ...client, contacts: { ...client.contacts, create: () => Effect.void } };
     expect(exposed(leaked)).not.toEqual(bindings().online);
   });
+  test("a regenerated report cannot authorize contradictory read or file classifications", () => {
+    const groups = Api.groups;
+    const read = { kind: "read", authority: "server", reason: "fixture" } as const;
+    expect(
+      consistent("workspace.removeBankAccount", groups.workspace.endpoints.removeBankAccount, read),
+    ).toBe(false);
+    expect(compatible("imports.execute", groups.imports.endpoints.execute, "read")).toBe(false);
+    expect(compatible("themes.resolve", groups.themes.endpoints.resolve, "write")).toBe(false);
+    expect(compatible("contacts.search", groups.contacts.endpoints.search, "download")).toBe(false);
+    expect(compatible("expenses.attach", groups.expenses.endpoints.attach, "write")).toBe(false);
+    expect(compatible("documents.pdf", groups.documents.endpoints.pdf, "read")).toBe(false);
+  });
   test("unclassified endpoints and missing mobile handlers break coverage", () => {
     type Extended = ContractClient & {
       contacts: ContractClient["contacts"] & { newOperation: () => void };
     };
     expectTypeOf<typeof LOCAL_POLICY>().not.toMatchTypeOf<LocalPolicy<Extended>>();
-    expectTypeOf<OnlineClient["contacts"]>().not.toHaveProperty("newOperation");
+    expectTypeOf<OnlineClient<Extended>["contacts"]>().not.toHaveProperty("newOperation");
     expectTypeOf<
       Parameters<OnlineClient["documents"]["edit"]>[0]["status"]
     >().toEqualTypeOf<"issued">();

@@ -20,7 +20,7 @@ myWorkspaces.create | POST | write | server — Membership and workspace creatio
 oauthConsent.getConsent | GET | read | server — Consent applies to a pending authorization
 oauthConsent.decide | POST | write | server — Consent applies to a pending authorization
 registry.lookupCompany | GET | read | server — Company data comes from the live registry
-themes.resolve | POST | write | server — The server resolves theme inputs
+themes.resolve | POST | read | server — Theme resolution uses the server’s current theme catalog
 notifications.list | GET | read | migration #712 — This view has no synchronized projection
 notifications.unreadCount | GET | read | migration #712 — This view has no synchronized projection
 notifications.markRead | POST | write | migration #714 — This edit has no replay and conflict handler
@@ -136,7 +136,7 @@ reports.fxRate | GET | read | server — Exports and exchange rates use authorit
 reports.startExport | POST | write | server — Exports and exchange rates use authoritative financial data
 reports.getExport | GET | read | server — Exports and exchange rates use authoritative financial data
 reports.exportFile | GET | download | server — Exports and exchange rates use authoritative financial data
-imports.inspect | POST | write | server — Bulk import checks existing records and commits as a batch
+imports.inspect | POST | read | server — The server previews the uploaded bundle against existing records without committing it
 imports.execute | POST | write | server — Bulk import checks existing records and commits as a batch
 addressBooks.list | GET | read | migration #712 — This view has no synchronized projection
 addressBooks.get | GET | read | migration #712 — This view has no synchronized projection
