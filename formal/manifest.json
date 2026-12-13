@@ -160,7 +160,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "8d48ac12a",
+      "syncCommit": "59d350765",
       "spec": "formal/lifecycle/DocumentLifecycle.tla",
       "config": "formal/lifecycle/DocumentLifecycle.cfg",
       "wideConfig": "formal/lifecycle/DocumentLifecycle_wide.cfg",
@@ -299,7 +299,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "1fa23dc1f5d1c31feb02bc53a6e23e5b4e970e72ebce7329a18b0d653c8f5f70"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -438,7 +438,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "8d48ac12a",
+      "syncCommit": "59d350765",
       "replay": ["formal/lifecycle/lifecycle.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -452,7 +452,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "1fa23dc1f5d1c31feb02bc53a6e23e5b4e970e72ebce7329a18b0d653c8f5f70"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
@@ -3737,7 +3737,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "8d48ac12a",
+      "syncCommit": "59d350765",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -3794,7 +3794,7 @@
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "30452e7761e199017b45783484f7f512a6f74c0c0d736b2564b1f6ad019aa5c4"
+          "sha256": "068d72436516ef906539bb77734dd1986934107d3ac1353c69340ea012d96ecc"
         }
       ],
       "guardedSymbols": [
@@ -4063,7 +4063,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "7a6aa3a28",
+      "syncCommit": "59d350765",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -4076,7 +4076,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/final.ts",
-          "sha256": "b7dfb8ea14069e7059ea99558f89ce9b08a670cd707c845804591b3da8c320fc"
+          "sha256": "1fa23dc1f5d1c31feb02bc53a6e23e5b4e970e72ebce7329a18b0d653c8f5f70"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
