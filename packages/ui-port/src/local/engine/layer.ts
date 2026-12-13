@@ -123,15 +123,17 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
   scope: StorageScope,
   reason: NonNullable<StoreNotice["eviction"]>,
 ) {
-  if (scope._tag !== "Workspace" || !(yield* EngineContext.mayCache(engine, scope))) return;
-  if (reason === "quarantine") yield* Tracking.rememberRedaction(engine, scope);
+  if (scope._tag !== "Workspace") return;
+  // A paused tab may resume the same user before storage recovers.
+  if (reason === "quarantine") {
+    const user = yield* Ref.get(engine.user);
+    if (Option.contains(user, scope.userId)) yield* Tracking.rememberRedaction(engine, scope);
+  }
+  if (!(yield* EngineContext.mayCache(engine, scope))) return;
+  const warning = reason === "quarantine" ? "interrupted" : reason;
   if (!(yield* Ref.get(engine.active)).has(scope.workspaceId)) return;
   if (!(yield* Tracking.snapshotsAllowed(engine, scope)))
-    return yield* EngineContext.report(
-      engine,
-      scope.workspaceId,
-      reason === "quarantine" ? "interrupted" : reason,
-    );
+    return yield* EngineContext.report(engine, scope.workspaceId, warning);
   // A delayed notice must not undo a successful rehydrate or reopen a dropped database.
   const listed = yield* EngineContext.withAdmission(
     engine,
@@ -142,7 +144,7 @@ const onEviction = Effect.fn("LocalEngine.onEviction")(function* (
   yield* EngineContext.report(
     engine,
     scope.workspaceId,
-    reason === "quarantine" ? "interrupted" : reason,
+    warning,
     Effect.map(Backfill.complete(engine, listed.value, scope), (ready) => !ready),
   );
 });

@@ -1,5 +1,6 @@
 import { AccountPreferences, type WorkspaceLookups } from "@kvitbit/api-contract";
 import { Forbidden, WORKSPACE_LOOKUPS, WorkspaceId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -119,12 +120,36 @@ const refresh = Effect.fn("LocalEngine.refreshLookups")(function* (
       engine.activation.withPermits(1)(Sync.invalidateAccess(engine, sent, error)),
     ),
   );
-  yield* requireCurrent(engine, sent);
+  return yield* applyRefresh(engine, sent, storage, before, entries, cursor);
+});
+
+const applyRefresh = Effect.fn("LocalEngine.applyLookupRefresh")(function* (
+  engine: Engine,
+  sent: Dispatch,
+  storage: ScopeStorage | null,
+  before: Snapshot,
+  entries: Entries,
+  cursor: Option.Option<string | null>,
+) {
+  // A new activation invalidates positive replies but may retain this cache.
+  // Apply only the removal if the old request lost permission to a saved value.
+  yield* requireCurrent(engine, sent).pipe(
+    Effect.tapError(() => {
+      if (storage === null || !lostLookup(before.entries, entries)) return Effect.void;
+      return persist(engine, sent, storage, before, {}, cursor).pipe(Effect.ignore);
+    }),
+  );
   if (storage !== null && entries !== before.entries && Option.getOrUndefined(cursor) !== null) {
     yield* persist(engine, sent, storage, before, entries, cursor).pipe(Effect.ignore);
   }
   return entries;
 });
+
+const lostLookup = (before: Entries, after: Entries) =>
+  Arr.some(
+    WORKSPACE_LOOKUPS,
+    (kind) => before[kind] !== null && before[kind] !== undefined && after[kind] === null,
+  );
 
 const lookupValue = <K extends LookupKind>(
   kind: K,

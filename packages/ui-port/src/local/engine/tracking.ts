@@ -10,6 +10,7 @@ import type { Engine } from "./context";
 export const makeTracking = Effect.fn("LocalEngine.tracking")(function* (foreground: boolean) {
   return {
     foreground: yield* Ref.make(foreground),
+    // Tab-local fallback for both workspace revocations and snapshot redactions.
     pendingCleanup: yield* Ref.make<ReadonlySet<string>>(new Set()),
     activationEpoch: yield* Ref.make(0),
     // A local generation still advances when storage cannot persist the shared epoch.

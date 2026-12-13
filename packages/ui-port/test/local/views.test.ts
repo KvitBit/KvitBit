@@ -150,75 +150,96 @@ test("view quota preserves collections unless a denied reply cannot be removed",
     }),
   ));
 
-test("a deleted document stays unavailable across tabs if redaction and cleanup both fail", () =>
-  run(
-    Effect.gen(function* () {
-      const { tab, origin, server, clock } = yield* setup();
-      const state = { online: true, version: 1, deleted: false };
-      const api = yield* withViews(tab, state);
-      yield* api.payments;
-      const storage = yield* tab.engine.persistence.open(scope);
-      const peer = yield* Fake.openTab(origin, server, clock);
-      yield* peer.session.activate(USER);
-      const other = yield* withViews(peer, state);
-      state.online = false;
-      const warmed = yield* other.payments;
-      expect(snapshotTime(warmed)).toBeDefined();
-      server.up = false;
-      yield* tab.store.write("contacts.create", { workspaceId: WS, payload: { name: "Pending" } });
-      const queued = yield* storage.readOutbox;
-      expect(queued.length).toBe(1);
-      const persistence: LocalPersistenceShape = {
-        ...tab.engine.persistence,
-        open: (owner) =>
-          tab.engine.persistence.open(owner).pipe(
-            Effect.map((db) => ({
-              ...db,
-              wipeCache: Effect.fail(StorageAborted.make({ reason: "write transaction aborted" })),
-              commitCache: (plan) =>
-                plan.view === undefined ? db.commitCache(plan) : Effect.fail(StorageQuota.make({})),
-            })),
-          ),
-      };
-      const full = yield* withViews({ ...tab, engine: { ...tab.engine, persistence } }, state);
-      state.online = true;
-      state.deleted = true;
-      const peerNotice = yield* peer.engine.coordination.notices.pipe(
-        Stream.filter((event) => event.store === "cache" && event.eviction !== undefined),
-        Stream.runHead,
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      const denied = yield* Effect.flip(full.payments);
-      expect(denied).toMatchObject({ _tag: "NotFound", entity: "Document" });
-      state.online = false;
-      const notice = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
-      yield* LocalEngine.onNotice(peer.engine, Option.getOrThrow(notice));
-      expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe("quota");
-      const unavailable = yield* Effect.isFailure(api.payments);
-      const peerBlocked = yield* Effect.isFailure(other.payments);
-      const status = (yield* SubscriptionRef.get(tab.engine.status)).backfill;
-      expect({ unavailable, peerBlocked, status }).toEqual({
-        unavailable: true,
-        peerBlocked: true,
-        status: "quota",
-      });
-      yield* full.session.sync(WS);
-      const stillBlocked = yield* Effect.isFailure(api.payments);
-      expect(stillBlocked).toBe(true);
-      server.up = true;
-      yield* other.session.sync(WS);
-      const afterCleanup = yield* Effect.isFailure(api.payments);
-      expect(afterCleanup).toBe(true);
-      const after = yield* storage.readOutbox;
-      expect(after).toEqual(queued);
-      state.online = true;
-      state.deleted = false;
-      yield* api.payments;
-      state.online = false;
-      const refreshed = yield* other.payments;
-      expect(snapshotTime(refreshed)).toBeDefined();
-    }).pipe(Effect.scoped),
-  ));
+test.each([true, false])(
+  "a deleted document stays unavailable across tabs after failed cleanup (marker saved: %s)",
+  (saved) =>
+    run(
+      Effect.gen(function* () {
+        const { tab, origin, server, clock } = yield* setup();
+        const state = { online: true, version: 1, deleted: false };
+        const api = yield* withViews(tab, state);
+        yield* api.payments;
+        const storage = yield* tab.engine.persistence.open(scope);
+        const peer = yield* Fake.openTab(origin, server, clock);
+        yield* peer.session.activate(USER);
+        const other = yield* withViews(peer, state);
+        state.online = false;
+        const warmed = yield* other.payments;
+        expect(snapshotTime(warmed)).toBeDefined();
+        server.up = false;
+        yield* tab.store.write("contacts.create", {
+          workspaceId: WS,
+          payload: { name: "Pending" },
+        });
+        const queued = yield* storage.readOutbox;
+        expect(queued.length).toBe(1);
+        const persistence: LocalPersistenceShape = {
+          ...tab.engine.persistence,
+          open: (owner) =>
+            tab.engine.persistence.open(owner).pipe(
+              Effect.map((db) => ({
+                ...db,
+                wipeCache: Effect.fail(
+                  StorageAborted.make({ reason: "write transaction aborted" }),
+                ),
+                commitCache: (plan) =>
+                  plan.view === undefined
+                    ? db.commitCache(plan)
+                    : Effect.fail(StorageQuota.make({})),
+              })),
+            ),
+        };
+        const keyValue = saved
+          ? tab.engine.keyValue
+          : { ...tab.engine.keyValue, set: () => Effect.void };
+        const full = yield* withViews(
+          { ...tab, engine: { ...tab.engine, persistence, keyValue } },
+          state,
+        );
+        state.online = true;
+        state.deleted = true;
+        const peerNotice = yield* peer.engine.coordination.notices.pipe(
+          Stream.filter((item) => item.store === "cache" && item.eviction !== undefined),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const denied = yield* Effect.flip(full.payments);
+        expect(denied).toMatchObject({ _tag: "NotFound", entity: "Document" });
+        state.online = false;
+        const notice = yield* Fiber.join(peerNotice).pipe(Effect.timeout("5 seconds"));
+        const event = Option.getOrThrow(notice);
+        expect(event).toMatchObject({ eviction: saved ? "quota" : "quarantine" });
+        yield* LocalEngine.onNotice(peer.engine, event);
+        expect((yield* SubscriptionRef.get(peer.engine.status)).backfill).toBe(
+          saved ? "quota" : "interrupted",
+        );
+        const unavailable = yield* Effect.isFailure(api.payments);
+        const peerBlocked = yield* Effect.isFailure(other.payments);
+        const status = (yield* SubscriptionRef.get(tab.engine.status)).backfill;
+        expect({ unavailable, peerBlocked, status }).toEqual({
+          unavailable: true,
+          peerBlocked: true,
+          status: "quota",
+        });
+        yield* full.session.sync(WS);
+        const stillBlocked = yield* Effect.isFailure(api.payments);
+        expect(stillBlocked).toBe(true);
+        server.up = true;
+        yield* other.session.sync(WS);
+        const afterCleanup = yield* Effect.isFailure(api.payments);
+        expect(afterCleanup).toBe(true);
+        const after = yield* storage.readOutbox;
+        expect(after).toEqual(queued);
+        if (!saved) yield* api.session.sync(WS);
+        state.online = true;
+        state.deleted = false;
+        yield* api.payments;
+        state.online = false;
+        const refreshed = yield* other.payments;
+        expect(snapshotTime(refreshed)).toBeDefined();
+      }).pipe(Effect.scoped),
+    ),
+);
 
 test("confirmed workspace replies survive restart and retain the original fetch time", () =>
   run(
@@ -376,4 +397,36 @@ test("a hung warmed request restores the exact reply before the mobile operation
       const failed = yield* Fiber.join(cancelled);
       expect(failed).toMatchObject({ _tag: "Err", error: { _tag: "Timeout" } });
     }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+test("a peer sign-in during view cleanup cannot preserve deleted payments", () =>
+  run(
+    Effect.gen(function* () {
+      const { tab, origin, server, clock } = yield* setup();
+      const state = { online: true, version: 1, deleted: false };
+      const api = yield* withViews(tab, state);
+      yield* api.payments;
+      const peer = yield* Fake.openTab(origin, server, clock);
+      const persistence: LocalPersistenceShape = {
+        ...tab.engine.persistence,
+        open: (owner) =>
+          tab.engine.persistence.open(owner).pipe(
+            Effect.map((db) => ({
+              ...db,
+              commitCache: (plan) =>
+                plan.view === undefined
+                  ? db.commitCache(plan)
+                  : Fake.activatePeer(tab.engine, peer).pipe(
+                      Effect.andThen(Effect.fail(StorageQuota.make({}))),
+                    ),
+            })),
+          ),
+      };
+      const full = yield* withViews({ ...tab, engine: { ...tab.engine, persistence } }, state);
+      state.deleted = true;
+      yield* Effect.flip(full.payments);
+      state.online = false;
+      const offline = yield* Effect.result(api.payments);
+      expect(offline._tag).toBe("Failure");
+    }).pipe(Effect.scoped),
   ));

@@ -9,6 +9,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { UiError } from "../../src/api/errors";
 import {
   CachePlanner,
+  KeyValue,
   LocalEngine,
   LocalPersistence,
   type LocalPersistenceShape,
@@ -16,6 +17,7 @@ import {
   StorageQuota,
 } from "../../src/local";
 import type { Engine } from "../../src/local/engine/context";
+import { Tracking } from "../../src/local/engine/tracking";
 import { Fake, setup, USER, WS } from "./support";
 
 const zero = { amount: "0", currency: "CZK" };
@@ -214,3 +216,20 @@ export const olderDetails = Effect.fn("Test.olderDetails")(function* (
     };
   }).pipe(Effect.provide(adapter));
 });
+
+export const reopenRedaction = (adapter: Layer.Layer<KeyValue>) =>
+  Effect.gen(function* () {
+    const scope = { _tag: "Workspace", workspaceId: WS, userId: USER } as const;
+    const start = Effect.gen(function* () {
+      const { tab } = yield* setup();
+      const keyValue = yield* KeyValue;
+      return { ...tab.engine, keyValue };
+    }).pipe(Effect.provide(adapter));
+    const first = yield* start;
+    const saved = yield* Tracking.markRedaction(first, scope);
+    const restarted = yield* start;
+    const before = yield* Tracking.snapshotsAllowed(restarted, scope);
+    yield* Tracking.clearRedaction(restarted, scope);
+    const after = yield* Tracking.snapshotsAllowed(restarted, scope);
+    return { saved, before, after };
+  });

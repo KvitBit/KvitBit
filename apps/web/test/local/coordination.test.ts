@@ -167,41 +167,46 @@ describe("browser coordination: Web Locks (ADR-0014 invariant 3)", () => {
 });
 
 describe("browser coordination: notices and connectivity", () => {
-  test("notices reach other tabs only, and malformed messages are ignored", async () => {
-    const notice: StoreNotice = {
-      database: "kvitbit-web:u1:w1",
-      store: "cache",
-      generation: 3,
-      eviction: "quota",
-    };
-    const received = await Effect.runPromise(
-      Effect.gen(function* () {
-        const other = yield* LocalCoordination;
-        const seen = yield* Effect.forkChild(
-          other.notices.pipe(Stream.take(1), Stream.runCollect),
-          {
-            startImmediately: true,
-          },
-        );
-        yield* Effect.sleep("5 millis");
-        const raw = new BroadcastChannel(NOTICE_CHANNEL);
-        raw.postMessage({ database: 1 });
-        raw.close();
-        yield* Effect.provide(
-          Effect.gen(function* () {
-            const tab = yield* LocalCoordination;
-            yield* tab.notify(notice);
-          }),
-          layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) })),
-        );
-        return yield* Fiber.join(seen);
-      }).pipe(
-        Effect.provide(layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) }))),
-        Effect.timeout("2 seconds"),
-      ),
-    );
-    expect(received).toEqual([notice]);
-  });
+  test.each(["quota", "quarantine"] as const)(
+    "%s notices reach other tabs only, and malformed messages are ignored",
+    async (eviction) => {
+      const notice: StoreNotice = {
+        database: "kvitbit-web:u1:w1",
+        store: "cache",
+        generation: 3,
+        eviction,
+      };
+      const received = await Effect.runPromise(
+        Effect.gen(function* () {
+          const other = yield* LocalCoordination;
+          const seen = yield* Effect.forkChild(
+            other.notices.pipe(Stream.take(1), Stream.runCollect),
+            {
+              startImmediately: true,
+            },
+          );
+          yield* Effect.sleep("5 millis");
+          const raw = new BroadcastChannel(NOTICE_CHANNEL);
+          raw.postMessage({ database: 1 });
+          raw.close();
+          yield* Effect.provide(
+            Effect.gen(function* () {
+              const tab = yield* LocalCoordination;
+              yield* tab.notify(notice);
+            }),
+            layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) })),
+          );
+          return yield* Fiber.join(seen);
+        }).pipe(
+          Effect.provide(
+            layer(environment({ channel: () => new BroadcastChannel(NOTICE_CHANNEL) })),
+          ),
+          Effect.timeout("2 seconds"),
+        ),
+      );
+      expect(received).toEqual([notice]);
+    },
+  );
 
   const STORES: ReadonlyArray<StoreNotice["store"]> = [
     "sseHealth",

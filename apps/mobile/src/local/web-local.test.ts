@@ -320,19 +320,23 @@ describe("mobile web local adapters", () => {
 
     const out = await runKv({ local: () => local, session: () => session }, (kv) =>
       Effect.gen(function* () {
-        const marker = "kvitbit.cleanup:kvitbit-web:u1:w1";
-        local.setItem(marker, "web");
-        const absent = yield* kv.localPresence(marker);
-        expect(absent).toEqual(Option.some(false));
-        const before = yield* kv.get("local", marker);
-        expect(before).toEqual(Option.none());
-        yield* kv.set("local", marker, "pending");
-        const present = yield* kv.localPresence(marker);
-        expect(present).toEqual(Option.some(true));
-        const during = yield* kv.get("local", marker);
-        expect(during).toEqual(Option.some("pending"));
-        yield* kv.remove("local", marker);
-        expect(local.getItem(marker)).toBe("web");
+        for (const marker of [
+          "kvitbit.cleanup:kvitbit-web:u1:w1",
+          "kvitbit.redact:kvitbit-web:u1:w1",
+        ]) {
+          local.setItem(marker, "web");
+          const absent = yield* kv.localPresence(marker);
+          expect(absent).toEqual(Option.some(false));
+          const before = yield* kv.get("local", marker);
+          expect(before).toEqual(Option.none());
+          yield* kv.set("local", marker, "pending");
+          const present = yield* kv.localPresence(marker);
+          expect(present).toEqual(Option.some(true));
+          const during = yield* kv.get("local", marker);
+          expect(during).toEqual(Option.some("pending"));
+          yield* kv.remove("local", marker);
+          expect(local.getItem(marker)).toBe("web");
+        }
         yield* kv.set("local", "k", "v1");
         yield* kv.set("session", "k", "v2");
         const a = yield* kv.get("local", "k");

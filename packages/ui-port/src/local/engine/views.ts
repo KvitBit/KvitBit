@@ -100,21 +100,22 @@ const anchor = Effect.fn("LocalEngine.viewAnchor")(
 
 const commit = Effect.fn("LocalEngine.commitView")(
   function* (engine: Engine, at: Anchor, value: SavedView | null) {
-    if (!(yield* Sync.stillCurrent(engine, at.sent))) return;
+    if (value !== null && !(yield* Sync.stillCurrent(engine, at.sent))) return;
     const saved = yield* Effect.result(
       at.storage.commitCache({
         ...emptyPlan,
         view: { cursor: at.cursor, tag: at.tag, value },
       }),
     );
-    if (saved._tag === "Success" || !(yield* Sync.stillCurrent(engine, at.sent))) return;
+    if (saved._tag === "Success") return;
     const { scope } = at.sent;
     if (scope._tag !== "Workspace") return;
     const reason = saved.failure._tag === "StorageQuota" ? "quota" : "interrupted";
     // A failed warm-up must leave collections intact. A failed permission
     // redaction cannot leave the old saved view available offline.
     if (value === null) return yield* Sync.evictSnapshots(engine, at.sent, at.storage, reason);
-    yield* EngineContext.report(engine, scope.workspaceId, reason);
+    if (yield* Sync.stillCurrent(engine, at.sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
   },
   (effect) => Effect.ignore(effect),
 );

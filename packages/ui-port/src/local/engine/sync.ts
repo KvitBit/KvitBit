@@ -355,9 +355,11 @@ const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
     reason: "quota" | "interrupted",
   ) {
     const { scope } = sent;
-    if (!(yield* stillCurrent(engine, sent))) return;
+    // Activation can supersede the dispatch while retaining the same user's
+    // database. Only the warning belongs to the old dispatch, not the cleanup.
     if (scope._tag !== "Workspace") return yield* storage.wipeCache;
-    yield* EngineContext.report(engine, scope.workspaceId, reason);
+    if (yield* stillCurrent(engine, sent))
+      yield* EngineContext.report(engine, scope.workspaceId, reason);
     const wiped = yield* Effect.isSuccess(storage.wipeCache);
     // Serialize a new marker with the retry's wipe and removal. A prior retry
     // must not clear a marker for data written after its wipe.

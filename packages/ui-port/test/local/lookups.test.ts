@@ -502,3 +502,60 @@ test("an in-flight cached lookup cannot return a denied template after quarantin
       expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
     }).pipe(Effect.scoped),
   ));
+
+test("a peer sign-in during lookup cleanup cannot preserve a denied template", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, state, session, store, server, origin } = yield* fixture;
+      yield* session.sync(WS);
+      const warmed = yield* store.lookup(request);
+      expect(warmed).toEqual([template]);
+      const clock = yield* LocalMemory.clock(1_700_000_000_000);
+      const peer = yield* Fake.openTab(origin, server, clock);
+      let failures = 0;
+      const persistence: LocalPersistenceShape = {
+        ...engine.persistence,
+        open: (scope) =>
+          engine.persistence.open(scope).pipe(
+            Effect.map((db) => ({
+              ...db,
+              commitCache: (plan) =>
+                plan.putRecords[0]?.collection === "lookups"
+                  ? Effect.suspend(() => {
+                      failures++;
+                      return failures === 2 ? Fake.activatePeer(engine, peer) : Effect.void;
+                    }).pipe(Effect.andThen(Effect.fail(StorageQuota.make({}))))
+                  : db.commitCache(plan),
+            })),
+          ),
+      };
+      state.denied = true;
+      yield* Effect.flip(
+        LocalEngine.makeStore({ ...engine, persistence }).lookup({
+          ...request,
+          policy: "serverOnly",
+        }),
+      );
+      server.up = false;
+      const offline = yield* Effect.result(store.lookup(request));
+      expect(offline).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+    }).pipe(Effect.scoped),
+  ));
+
+test("a peer sign-in before a lookup reply still clears newly denied data", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, state, session, store, server, origin } = yield* fixture;
+      yield* session.sync(WS);
+      const warmed = yield* store.lookup(request);
+      expect(warmed).toEqual([template]);
+      const clock = yield* LocalMemory.clock(1_700_000_000_000);
+      const peer = yield* Fake.openTab(origin, server, clock);
+      state.denied = true;
+      state.delay = Fake.activatePeer(engine, peer);
+      yield* Effect.flip(store.lookup({ ...request, policy: "serverOnly" }));
+      server.up = false;
+      const offline = yield* Effect.result(store.lookup(request));
+      expect(offline).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+    }),
+  ));

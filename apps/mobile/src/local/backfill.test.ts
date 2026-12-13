@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { olderDetails } from "../../../../packages/ui-port/test/local/backfill.testkit";
+import {
+  olderDetails,
+  reopenRedaction,
+} from "../../../../packages/ui-port/test/local/backfill.testkit";
+import { defaultLayer as keyValue } from "./key-value";
 import { defaultLayer } from "./persistence";
 
 test("native storage resumes a failed detail batch and opens older expenses and drafts offline", async () => {
@@ -17,3 +21,8 @@ test("native storage resumes a failed detail batch and opens older expenses and 
     quota: { denial: "Forbidden", offline: "Offline", checkpoint: true, status: "quota" },
   });
 }, 30000);
+
+test("native storage retains pending snapshot cleanup across engine restarts", async () => {
+  const result = await keyValue.pipe(reopenRedaction, Effect.runPromise);
+  expect(result).toEqual({ saved: true, before: false, after: true });
+});
