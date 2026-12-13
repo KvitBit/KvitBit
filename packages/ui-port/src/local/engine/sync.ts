@@ -359,7 +359,12 @@ const evictSnapshots = Effect.fn("LocalEngine.evictSnapshots")(
     if (scope._tag !== "Workspace") return yield* storage.wipeCache;
     yield* EngineContext.report(engine, scope.workspaceId, reason);
     const wiped = yield* Effect.isSuccess(storage.wipeCache);
-    const shared = wiped || (yield* Tracking.markRedaction(engine, scope));
+    // Serialize a new marker with the retry's wipe and removal. A prior retry
+    // must not clear a marker for data written after its wipe.
+    const mark = Tracking.markRedaction(engine, scope);
+    const shared =
+      wiped ||
+      (yield* EngineContext.withAdmission(engine, [scope], mark).pipe(Effect.catch(() => mark)));
     if (yield* stillCurrent(engine, sent))
       yield* EngineContext.report(engine, scope.workspaceId, reason);
     yield* publish(
@@ -378,8 +383,16 @@ const retryRedaction = Effect.fn("LocalEngine.retryRedaction")(function* (
 ) {
   const pending = yield* Tracking.redaction(engine, scope);
   if (!Option.contains(pending, true)) return;
-  yield* storage.wipeCache;
-  yield* Tracking.clearRedaction(engine, scope);
+  yield* EngineContext.withAdmission(
+    engine,
+    [scope],
+    Effect.gen(function* () {
+      const current = yield* Tracking.redaction(engine, scope);
+      if (!Option.contains(current, true)) return;
+      yield* storage.wipeCache;
+      yield* Tracking.clearRedaction(engine, scope);
+    }),
+  );
   yield* publish(engine, { _tag: "Cache", scope, collections: [] }, "interrupted");
 });
 

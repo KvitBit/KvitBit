@@ -102,7 +102,7 @@ const fixture = Effect.gen(function* () {
 
 const rejectLookupWrites = (
   persistence: LocalPersistenceShape,
-  beforeWipe = Effect.void,
+  beforeWipe: Effect.Effect<void, StorageQuota> = Effect.void,
 ): LocalPersistenceShape => ({
   ...persistence,
   open: (scope) =>
@@ -455,3 +455,50 @@ test("concurrent lookup commits without locks cannot restore a revoked field", (
   const next = CachePlanner.applyCachePlan(first, stale);
   expect(next.records.get("lookups/v1")).toMatchObject({ stale: true, body: null });
 });
+
+test("an in-flight cached lookup cannot return a denied template after quarantine", () =>
+  run(
+    Effect.gen(function* () {
+      const { engine, state, session, store, server } = yield* fixture;
+      yield* session.sync(WS);
+      const warmed = yield* store.lookup(request);
+      expect(warmed).toEqual([template]);
+
+      const entered = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const delayed: LocalPersistenceShape = {
+        ...engine.persistence,
+        open: (owner) =>
+          engine.persistence.open(owner).pipe(
+            Effect.map((db) => ({
+              ...db,
+              readRecord: (collection, id) =>
+                collection === "lookups"
+                  ? Deferred.succeed(entered, undefined).pipe(
+                      Effect.andThen(Deferred.await(resume)),
+                      Effect.andThen(db.readRecord(collection, id)),
+                    )
+                  : db.readRecord(collection, id),
+            })),
+          ),
+      };
+      const pending = yield* LocalEngine.makeStore({ ...engine, persistence: delayed })
+        .lookup(request)
+        .pipe(Effect.result, Effect.forkScoped);
+      yield* Deferred.await(entered).pipe(Effect.timeout("5 seconds"));
+      const broken = rejectLookupWrites(engine.persistence, Effect.fail(StorageQuota.make({})));
+      state.denied = true;
+      const denial = yield* Effect.flip(
+        LocalEngine.makeStore({ ...engine, persistence: broken }).lookup({
+          ...request,
+          policy: "serverOnly",
+        }),
+      );
+      expect(denial._tag).toBe("Forbidden");
+      server.up = false;
+      expect((yield* Effect.flip(store.lookup(request)))._tag).toBe("Offline");
+      yield* Deferred.succeed(resume, undefined);
+      const result = yield* Fiber.join(pending);
+      expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "Offline" } });
+    }).pipe(Effect.scoped),
+  ));

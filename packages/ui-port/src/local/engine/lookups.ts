@@ -73,7 +73,7 @@ const lookup = <K extends LookupKind>(
     const sent = yield* Sync.dispatch(engine, scope);
     const storage = yield* open(engine, scope);
     const cacheFirst = (request.policy ?? "cacheFirst") === "cacheFirst";
-    const cached = yield* read(storage);
+    const cached = yield* read(engine, scope, storage);
     yield* requireCurrent(engine, sent);
     if (cacheFirst && cached.entries[request.kind] !== undefined)
       return yield* lookupValue(request.kind, cached.entries);
@@ -84,7 +84,7 @@ const lookup = <K extends LookupKind>(
           request.policy !== "serverOnly" &&
           Reads.isUnreachable(error) &&
           cached.entries[request.kind] !== undefined,
-        () => Effect.map(read(storage), (current) => current.entries),
+        () => Effect.map(read(engine, scope, storage), (current) => current.entries),
       ),
     );
     yield* requireCurrent(engine, sent);
@@ -103,7 +103,7 @@ const refresh = Effect.fn("LocalEngine.refreshLookups")(function* (
     storage === null
       ? Option.none<string | null>()
       : yield* EngineContext.cursorBefore(scope, storage);
-  const before = yield* read(storage);
+  const before = yield* read(engine, scope, storage);
   if (
     request !== undefined &&
     (request.policy ?? "cacheFirst") === "cacheFirst" &&
@@ -142,12 +142,17 @@ interface Snapshot {
 }
 const empty: Snapshot = { entries: {}, revision: 0 };
 
-const read = Effect.fn("LocalEngine.readLookups")(function* (storage: ScopeStorage | null) {
+const read = Effect.fn("LocalEngine.readLookups")(function* (
+  engine: Engine,
+  scope: StorageScope,
+  storage: ScopeStorage | null,
+) {
   if (storage === null) return empty;
   const row = yield* storage
     .readRecord("lookups", ROW)
     .pipe(Effect.orElseSucceed(() => Option.none()));
-  if (Option.isNone(row)) return empty;
+  // A concurrent redaction can block the snapshot while storage is reading it.
+  if (Option.isNone(row) || !(yield* Tracking.snapshotsAllowed(engine, scope))) return empty;
   const entries = row.value.stale
     ? {}
     : Option.getOrElse(decodeEntries(row.value.body), () => ({}));
@@ -312,7 +317,7 @@ const confirmed = Effect.fn("LocalEngine.confirmedLookup")(
       if (!(yield* Sync.stillCurrent(engine, sent))) return {};
       const storage = yield* open(engine, scope);
       if (storage === null) return {};
-      const before = yield* read(storage);
+      const before = yield* read(engine, scope, storage);
       if (before.entries[kind] === null) return before.entries;
       const previous = revisionOf(before.entries[kind]?.body);
       const revision = revisionOf(reply.body);
