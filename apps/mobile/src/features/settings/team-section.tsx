@@ -1,6 +1,6 @@
 import type { InvitationView, MemberView, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -121,14 +121,16 @@ export function TeamSection() {
 }
 
 function useTeamLists(workspaceId: WorkspaceSummary["id"], canInvite: boolean) {
-  const members = useRemote(
-    useCallback(
+  const members = useRemote({
+    call: useCallback(
       (client: OnlineClient) => client.team.listMembers({ params: inWorkspace(workspaceId) }),
       [workspaceId],
     ),
-  );
-  const invitations = useRemote(
-    useMemo(
+    workspaceId,
+    collections: CachedCollection.literals,
+  });
+  const invitations = useRemote({
+    call: useMemo(
       () =>
         canInvite
           ? (client: OnlineClient) =>
@@ -136,7 +138,9 @@ function useTeamLists(workspaceId: WorkspaceSummary["id"], canInvite: boolean) {
           : null,
       [workspaceId, canInvite],
     ),
-  );
+    workspaceId,
+    collections: CachedCollection.literals,
+  });
   return { members, invitations };
 }
 
@@ -388,6 +392,7 @@ function TeamMembers(props: {
         state={props.remote.state}
         onRetry={props.remote.reload}
         loading={<ListSkeleton rows={3} showLeading={false} />}
+        cachedNotice={true}
       >
         {(members) => (
           <View className="gap-4">
@@ -467,6 +472,7 @@ function TeamInvitations(props: {
         state={props.remote.state}
         onRetry={props.remote.reload}
         loading={<ListSkeleton rows={3} showLeading={false} />}
+        preserveStaleOnFailure={false}
       >
         {(invitations) =>
           invitations.length === 0 ? (

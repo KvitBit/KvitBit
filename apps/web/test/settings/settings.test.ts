@@ -129,6 +129,16 @@ const sampleWorkspace: WorkspaceDetail = {
   },
 };
 
+test("only team and notification settings watch the active workspace cache", () => {
+  for (const section of ["team", "notifications"] as const) {
+    const ctx = ctxFor({ route: { _tag: "Settings", ws: WS, section } });
+    expect(Settings.subscriptions(ctx)).toHaveLength(2);
+    expect(Settings.subscriptions({ ...ctx, workspace: null })).toHaveLength(1);
+  }
+  const branding = ctxFor({ route: { _tag: "Settings", ws: WS, section: "branding" } });
+  expect(Settings.subscriptions(branding)).toHaveLength(1);
+});
+
 describe("Settings page (Screens 18-21 & More hub)", () => {
   test("initializes and renders every Settings section in every locale", async () => {
     const renders = await Promise.all(

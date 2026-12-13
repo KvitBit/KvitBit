@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { IsoDate, TemplateId } from "@kvitbit/domain";
+import { Forbidden, IsoDate, TemplateId, Unavailable } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api } from "@kvitbit/ui-port";
 import type { LookupKind, LookupRequest, LookupValue } from "@kvitbit/ui-port/local";
@@ -197,6 +197,27 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(Templates.title(res.model, ctxEn)).toBe("Templates & Recurring");
   });
 
+  test("a warmed template lookup supplies the editor and its schedule without a detail request", async () => {
+    const ctx = ctxFor({ route: editRoute, locale: "en" });
+    const open = Templates.init(editRoute, ctx);
+    const paths: string[] = [];
+    const reply = await runCommand({
+      commands: open.commands?.slice(0, 1),
+      store: { lookup: offlineWithCachedTemplate },
+      fetch: (req) => {
+        paths.push(new URL(req.url).pathname);
+        return Response.json({ items: [], nextCursor: null });
+      },
+    });
+    const loaded = Templates.update(open.model, reply, ctx);
+    expect(loaded.model.name).toBe(sampleTemplate.name);
+    expect(loaded.model.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { id: TPL_ID, schedule: sampleTemplate.schedule } },
+    });
+    expect(paths).toEqual([`/api/v1/workspaces/${DEMO_WORKSPACE.id}/contacts`]);
+  });
+
   test("a new template from a document prefills the form and opens the chosen tab", () => {
     const route: Templates.Route = {
       _tag: "Template",
@@ -363,7 +384,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
       retry.model,
       Templates.Message.RunsLoaded({
         seq: 2,
-        page: { items: [], nextCursor: null },
+        page: { items: [], nextCursor: null, confirmedAt: null },
         append: false,
       }),
       ctx,
@@ -607,6 +628,9 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(edited.commands?.length).toBe(1);
+    const refresh = Templates.update(edited.model, Templates.Message.CacheChanged(), ctx);
+    expect(refresh.commands ?? []).toHaveLength(0);
+    expect(refresh.model.name).toBe("Renamed");
     const flushed = Templates.update(edited.model, Templates.Message.BlurredTemplateForm(), ctx);
     expect(flushed.commands?.length).toBe(1);
     expect(flushed.model.busy).toBe(false);
@@ -681,6 +705,25 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(activeEdit.commands ?? []).toHaveLength(0);
+    const background = Templates.update(activeModel, Templates.Message.CacheChanged(), ctx);
+    const during = Templates.update(
+      background.model,
+      Templates.Message.ChangedName({ value: "In progress" }),
+      ctx,
+    );
+    if (background.model.data._tag !== "Refreshing") throw new Error("expected background refresh");
+    const received = Templates.update(
+      during.model,
+      Templates.Message.Loaded({
+        seq: background.model.data.seq,
+        data: background.model.data.data,
+      }),
+      ctx,
+    );
+    expect(received.model.name).toBe("In progress");
+    expect(
+      Templates.update(activeEdit.model, Templates.Message.CacheChanged(), ctx).commands ?? [],
+    ).toHaveLength(0);
   });
 
   test("scheduleAutosaveHandlers covers due, blur, confirm, settle, retry, reload, and guards", () => {
@@ -872,6 +915,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
             },
           ],
           nextCursor: null,
+          confirmedAt: null,
         },
       }),
       ctxEn,
@@ -888,4 +932,278 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(htmlCs).toContain("Tento režim DPH není pro váš daňový režim dostupný.");
     expect(htmlCs).toContain("Upravit šablonu");
   });
+
+  test("a trailing manual edit uses the revision returned by the first save", async () => {
+    const active: TemplateViewData = {
+      ...sampleTemplate,
+      schedule:
+        sampleTemplate.schedule === null
+          ? null
+          : { ...sampleTemplate.schedule, paused: false, pausedReason: null },
+    };
+    const route: Templates.Route = { ...editRoute, tab: "template" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const data = (template: TemplateViewData) => ({
+      templates: [template],
+      contacts: [],
+      activeTemplate: template,
+      sourceDoc: null,
+    });
+    const opened = Templates.update(
+      Templates.init(route, ctx).model,
+      Templates.Message.Loaded({ seq: 1, data: data(active) }),
+      ctx,
+    ).model;
+    const edited = Templates.update(opened, Templates.Message.ChangedName({ value: "First" }), ctx);
+    const save = Templates.update(edited.model, Templates.Message.SubmittedTemplate(), ctx);
+    const trailing = Templates.update(
+      save.model,
+      Templates.Message.ChangedName({ value: "Second" }),
+      ctx,
+    );
+    const confirmed: TemplateViewData = {
+      ...active,
+      revision: 3,
+      name: "First",
+      input: { ...active.input, name: "First" },
+    };
+    const headers: Array<string | null> = [];
+    const wire = await Effect.runPromise(
+      Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(confirmed),
+    );
+    const firstReply = await runCommand({
+      commands: save.commands,
+      fetch: (request) => {
+        headers.push(request.headers.get("if-match"));
+        return Response.json(wire);
+      },
+    });
+    expect(firstReply._tag).toBe("MutationSucceeded");
+    const clean = Templates.update(save.model, firstReply, ctx).model;
+    if (clean.data._tag !== "Refreshing") throw new Error("expected post-save refresh");
+    const offline = Templates.update(
+      clean,
+      Templates.Message.Loaded({
+        seq: clean.data.seq,
+        data: data(active),
+      }),
+      ctx,
+    ).model;
+    expect(offline.name).toBe("First");
+    expect(offline.data).toMatchObject({
+      _tag: "Loaded",
+      data: { activeTemplate: { revision: 3 } },
+    });
+    const reloading = Templates.update(trailing.model, firstReply, ctx);
+    if (reloading.model.data._tag !== "Refreshing") throw new Error("expected post-save refresh");
+    const afterReload = Templates.update(
+      reloading.model,
+      Templates.Message.Loaded({ seq: reloading.model.data.seq, data: data(confirmed) }),
+      ctx,
+    );
+    expect(afterReload.model.name).toBe("Second");
+    const submitAgain = (model: Templates.Model) =>
+      runCommand({
+        commands: Templates.update(model, Templates.Message.SubmittedTemplate(), ctx).commands,
+        fetch: (request) => {
+          headers.push(request.headers.get("if-match"));
+          return Response.json(wire);
+        },
+      });
+    const afterOffline = Templates.update(
+      offline,
+      Templates.Message.ChangedName({ value: "After offline fallback" }),
+      ctx,
+    );
+    await submitAgain(afterOffline.model);
+    await submitAgain(afterReload.model);
+    expect(headers).toEqual(['"2"', '"3"', '"3"']);
+  });
+
+  test("edits during schedule creation enter autosave with the confirmed revision", async () => {
+    const route: Templates.Route = { ...editRoute, tab: "schedule" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const update = (model: Templates.Model, message: Templates.Message) =>
+      Templates.update(model, message, ctx);
+    const reply = (seq: number, activeTemplate: TemplateViewData) =>
+      Templates.Message.Loaded({
+        seq,
+        data: {
+          templates: [activeTemplate],
+          contacts: [],
+          activeTemplate,
+          sourceDoc: null,
+        },
+      });
+    const initial = update(
+      Templates.init(route, ctx).model,
+      reply(1, { ...sampleTemplate, schedule: null }),
+    );
+    const first = update(initial.model, Templates.Message.ChangedCadenceCount({ value: "2" }));
+    const save = update(first.model, Templates.Message.SubmittedSchedule());
+    const trailing = update(save.model, Templates.Message.ChangedCadenceCount({ value: "3" }));
+    if (sampleTemplate.schedule === null) throw new Error("missing fixture schedule");
+    const saved: TemplateViewData = {
+      ...sampleTemplate,
+      revision: 3,
+      schedule: { ...sampleTemplate.schedule, every: { months: 2 } },
+    };
+    const body = await Effect.runPromise(
+      Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(saved),
+    );
+    const receipt = await runCommand({ commands: save.commands, fetch: () => Response.json(body) });
+    const refresh = update(trailing.model, receipt);
+    if (refresh.model.data._tag !== "Refreshing") throw new Error("expected refresh");
+    const final = update(refresh.model, reply(refresh.model.data.seq, saved));
+    expect(final.model.cadenceCount).toBe("3");
+    expect(final.model.scheduleAutosave.status._tag).toBe("Dirty");
+    const load = (error: Api.UiError) =>
+      runCommand({
+        commands: refresh.commands?.slice(0, 1),
+        store: {
+          lookup: () => Effect.fail(error),
+        },
+      });
+    const denied = update(refresh.model, await load(Forbidden.make({ action: "document.read" })));
+    expect(denied.model.data).toMatchObject({ _tag: "Failed", failure: { tag: "Forbidden" } });
+    expect(
+      update(denied.model, Templates.Message.BlurredScheduleForm()).commands ?? [],
+    ).toHaveLength(0);
+
+    const unavailable = await load(Unavailable.make({ dependency: "database" }));
+    expect(unavailable).toMatchObject({ _tag: "Failed", failure: { tag: "Unavailable" } });
+    const interrupted = update(refresh.model, unavailable);
+    const due = await runCommand({ commands: refresh.commands?.slice(2, 3) });
+    expect(due._tag).toBe("ScheduleAutosaveDue");
+    const retry = update(interrupted.model, Templates.Message.ClickedRetry());
+    if (retry.model.data._tag !== "Refreshing")
+      throw new Error("expected retry with confirmed data");
+    const recovered = update(retry.model, reply(retry.model.data.seq, saved));
+    expect(recovered.model.cadenceCount).toBe("3");
+
+    const submit = async (model: Templates.Model, message: Templates.Message) => {
+      const requests: Request[] = [];
+      await runCommand({
+        commands: update(model, message).commands,
+        fetch: (req) => {
+          requests.push(req.clone());
+          return Response.json(body);
+        },
+      });
+      expect(requests[0]?.headers.get("if-match")).toBe('"3"');
+      expect(await requests[0]?.json()).toMatchObject({ every: { months: 3 } });
+    };
+    await submit(final.model, Templates.Message.BlurredScheduleForm());
+    await submit(interrupted.model, due);
+    await submit(recovered.model, due);
+  });
 });
+
+test("a workspace update during a refresh loads the newer template once the first reply arrives", async () => {
+  const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "template" };
+  const ctx = ctxFor({ route, locale: "en" });
+  const update = (model: Templates.Model, message: Templates.Message) =>
+    Templates.update(model, message, ctx);
+  const loaded = (seq: number, row: TemplateViewData) =>
+    Templates.Message.Loaded({
+      seq,
+      data: { activeTemplate: row, templates: [row], contacts: [], sourceDoc: null },
+    });
+  const open = update(Templates.init(route, ctx).model, loaded(1, sampleTemplate));
+  const first = update(open.model, Templates.Message.CacheChanged());
+  const second = update(first.model, Templates.Message.CacheChanged());
+  const queued = update(second.model, Templates.Message.CacheChanged());
+  expect(queued.commands ?? []).toHaveLength(0);
+  const followUp = update(queued.model, loaded(2, { ...sampleTemplate, revision: 3 }));
+  const name = "Second device change";
+  const newer = { ...sampleTemplate, revision: 4, name, input: { ...sampleTemplate.input, name } };
+  const wire = await Effect.runPromise(
+    Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(newer),
+  );
+  const reply = await runCommand({
+    commands: followUp.commands?.slice(0, 1),
+    fetch: (request) =>
+      Response.json(
+        Str.endsWith("/templates")(new URL(request.url).pathname)
+          ? [wire]
+          : { items: [], nextCursor: null },
+      ),
+  });
+  const final = update(followUp.model, reply);
+  expect(final.model.name).toBe(name);
+  expect(final.commands ?? []).toHaveLength(0);
+});
+
+for (const notice of ["before edit", "during save"] as const) {
+  for (const first of ["load", "save"] as const) {
+    test(`cache notice ${notice} survives autosave when the ${first} settles first`, async () => {
+      const route: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "template" };
+      const ctx = ctxFor({ route, locale: "en" });
+      const update = (model: Templates.Model, message: Templates.Message) =>
+        Templates.update(model, message, ctx);
+      const loaded = (seq: number) =>
+        Templates.Message.Loaded({
+          seq,
+          data: {
+            activeTemplate: sampleTemplate,
+            templates: [sampleTemplate],
+            contacts: [],
+            sourceDoc: null,
+          },
+        });
+      const open = update(Templates.init(route, ctx).model, loaded(1));
+      const refresh = update(open.model, Templates.Message.CacheChanged());
+      const initial =
+        notice === "before edit"
+          ? update(refresh.model, Templates.Message.CacheChanged())
+          : refresh;
+      const name = "First device save";
+      const edited = update(initial.model, Templates.Message.ChangedName({ value: name }));
+      const saving = update(edited.model, Templates.Message.BlurredTemplateForm());
+      const saved = {
+        ...sampleTemplate,
+        revision: 3,
+        name,
+        input: { ...sampleTemplate.input, name },
+      };
+      const wire = await Effect.runPromise(
+        Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(saved),
+      );
+      const receipt = await runCommand({
+        commands: saving.commands,
+        fetch: () => Response.json(wire),
+      });
+      expect(receipt._tag).toBe("TemplateAutosaveConfirmed");
+      const pending =
+        notice === "during save" ? update(saving.model, Templates.Message.CacheChanged()) : saving;
+      const midway = update(pending.model, first === "load" ? loaded(2) : receipt);
+      expect(midway.model.name).toBe(name);
+      expect(midway.commands ?? []).toHaveLength(0);
+      const settled = update(midway.model, first === "load" ? receipt : loaded(2));
+      expect(settled.model.name).toBe(name);
+      expect(settled.model.templateAutosave.status._tag).toBe("Saved");
+      const newerName = "Second device save";
+      const newer = {
+        ...saved,
+        revision: 4,
+        name: newerName,
+        input: { ...saved.input, name: newerName },
+      };
+      const newerWire = await Effect.runPromise(
+        Schema.encodeEffect(Schema.toCodecJson(TemplateViewData))(newer),
+      );
+      const reply = await runCommand({
+        commands: settled.commands?.slice(0, 1),
+        fetch: (request) =>
+          Response.json(
+            Str.endsWith("/templates")(new URL(request.url).pathname)
+              ? [newerWire]
+              : { items: [], nextCursor: null },
+          ),
+      });
+      const final = update(settled.model, reply);
+      expect(final.model.name).toBe(newerName);
+      expect(final.commands ?? []).toHaveLength(0);
+    });
+  }
+}

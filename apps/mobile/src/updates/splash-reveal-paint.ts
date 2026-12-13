@@ -2,7 +2,7 @@ import type { Affine, SplashRevealFrame, SplashRevealLayout } from "@kvitbit/bra
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
-import type { G, Line, Path, Rect } from "react-native-svg";
+import type { G, Path, Rect } from "react-native-svg";
 
 export type Matrix = [number, number, number, number, number, number];
 
@@ -37,9 +37,7 @@ export interface RevealPaint {
   readonly holdChevron: Matrix;
   /** Strip group transforms in `layout.strips` draw order. */
   readonly strips: readonly Matrix[];
-  readonly stripStem: Matrix;
-  readonly stripChevron: Matrix;
-  /** Seam groups sit off-screen unless flashing, so no seam ever shows during the negative hold. */
+  /** Seam paths sit off-screen unless flashing, so no seam ever shows during the negative hold. */
   readonly seams: Matrix;
   readonly seamOpacity: number;
   /** Seam stroke widths: the stem-edge cut and the other strip seams. */
@@ -93,8 +91,6 @@ export const revealPaint = ({
     holdStem: when(hold, frame.stem),
     holdChevron: when(hold, frame.chevron),
     strips: Arr.map(frame.strips, (strip) => toMatrix(strip.matrix)),
-    stripStem: toMatrix(frame.stripStem),
-    stripChevron: toMatrix(frame.stripChevron),
     seams: when(flash > 0, IDENTITY),
     seamOpacity: flash,
     seamCutWidth: 3.2 * flash,
@@ -105,7 +101,7 @@ export const revealPaint = ({
 /** Crisp fade used instead of the kinetic reveal under reduced motion and on web. */
 export const REVEAL_FADE_MS = 180;
 
-type SvgNode = G<Record<never, never>> | Rect | Path | Line;
+type SvgNode = G<Record<never, never>> | Rect | Path;
 
 interface StripNodes {
   group: SvgNode | null;
@@ -125,8 +121,6 @@ export interface RevealNodes {
   flood: SvgNode | null;
   holdStem: SvgNode | null;
   holdChevron: SvgNode | null;
-  stripStem: SvgNode | null;
-  stripChevron: SvgNode | null;
   seamCut: SvgNode | null;
   seams: SvgNode | null;
   readonly strips: StripNodes[];
@@ -146,8 +140,6 @@ export const createRevealNodes = (): RevealNodes => ({
   flood: null,
   holdStem: null,
   holdChevron: null,
-  stripStem: null,
-  stripChevron: null,
   seamCut: null,
   seams: null,
   strips: [],
@@ -176,8 +168,6 @@ const MATRIX_NODES = [
   "flood",
   "holdStem",
   "holdChevron",
-  "stripStem",
-  "stripChevron",
 ] as const;
 
 type NamedNode = (typeof MATRIX_NODES)[number] | "bitTint" | "dim" | "seamCut" | "seams";

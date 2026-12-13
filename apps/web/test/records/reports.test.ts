@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { IsoDate } from "@kvitbit/domain";
+import { IsoDate, ReportView } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 
+import { loadReportsPage } from "../../src/app/pages.etsx";
 import * as Reports from "../../src/page/records/reports.etsx";
 import {
+  normalizeReport,
   periodOptions,
   periodToRange,
   type ReportDataRecord,
@@ -42,6 +44,7 @@ const SAMPLE_REVENUE: ReportDataRecord = {
 const SAMPLE_VAT: ReportDataRecord = {
   report: "vat_summary",
   period: { from: "2026-01-01", to: "2026-12-31" },
+  incomplete: 0,
   output: [
     {
       month: "2026-11",
@@ -109,6 +112,18 @@ describe("Reports Suite page TEA", () => {
     ]);
   });
 
+  test("the lazy reports page subscribes to workspace invalidation and reloads the current query", async () => {
+    const route: Reports.Route = { _tag: "Reports", ws: WS, report: "revenue", period: "2026" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Reports.init(route, ctx);
+    const page = await loadReportsPage();
+    expect(page.subscriptions?.(model, ctx)).toHaveLength(1);
+    expect(page.subscriptions?.(model, { ...ctx, workspace: null })).toHaveLength(0);
+    const refreshed = Reports.update(model, Reports.Message.CacheChanged(), ctx);
+    expect(refreshed.commands).toHaveLength(1);
+    expect(refreshed.model.data).toMatchObject({ _tag: "Loading", seq: 2 });
+  });
+
   test("groupBy switch bumps seq and drops stale responses", () => {
     const route: Reports.Route = {
       _tag: "Reports",
@@ -128,22 +143,67 @@ describe("Reports Suite page TEA", () => {
     );
     model = grouped.model;
     expect(grouped.commands?.length).toBe(1);
+    expect(model.reportSnapshotAt).toBeNull();
+    expect(model.data._tag).toBe("Loading");
 
     // Late seq 1 dropped
     model = Reports.update(
       model,
-      Reports.Message.LoadedReport({ seq: 1, report: SAMPLE_REVENUE }),
+      Reports.Message.LoadedReport({
+        seq: 1,
+        report: SAMPLE_REVENUE,
+        snapshotAt: Date.parse("2026-12-13T10:00:00Z"),
+      }),
       ctx,
     ).model;
     expect(model.data._tag).toBe("Loading");
+    expect(model.reportSnapshotAt).toBeNull();
 
     // Current seq 2 accepted
     model = Reports.update(
       model,
-      Reports.Message.LoadedReport({ seq: 2, report: SAMPLE_REVENUE }),
+      Reports.Message.LoadedReport({
+        seq: 2,
+        report: SAMPLE_REVENUE,
+        snapshotAt: Date.parse("2026-12-13T10:15:00Z"),
+      }),
       ctx,
     ).model;
     expect(model.data._tag).toBe("Loaded");
+    expect(model.reportSnapshotAt).toBe(Date.parse("2026-12-13T10:15:00Z"));
+  });
+
+  test("normalizes incomplete profit counts and marks older responses unknown", () => {
+    const raw = ReportView.make({
+      report: "profit",
+      period: { from: "2026-01-01", to: "2026-12-31" },
+      rows: [],
+      totals: {
+        revenue: { amount: "100.00", currency: "CZK" },
+        expenses: { amount: "20.00", currency: "CZK" },
+        profit: { amount: "80.00", currency: "CZK" },
+      },
+      incomplete: 4,
+    });
+    const report = normalizeReport(raw, "profit");
+    if (report.report !== "profit") throw new Error("Expected a profit report");
+    expect(report.incomplete).toBe(4);
+
+    const legacy = normalizeReport(
+      ReportView.make({
+        report: "profit",
+        period: { from: "2026-01-01", to: "2026-12-31" },
+        rows: [],
+        totals: {
+          revenue: { amount: "100.00", currency: "CZK" },
+          expenses: { amount: "20.00", currency: "CZK" },
+          profit: { amount: "80.00", currency: "CZK" },
+        },
+      }),
+      "profit",
+    );
+    if (legacy.report !== "profit") throw new Error("Expected a profit report");
+    expect(legacy.incomplete).toBeNull();
   });
 
   test("period change navigates to the updated report route", () => {
@@ -197,6 +257,29 @@ describe("Reports Suite page TEA", () => {
     expect(done.model.exporting).toBe(false);
     expect(done.model.exportOpen).toBe(false);
     expect(done.outMessage?._tag).toBe("Toast");
+  });
+
+  test("a loaded VAT summary warns about excluded expenses alongside its totals", async () => {
+    const route: Reports.Route = { _tag: "Reports", ws: WS, report: "vat_summary", period: "2026" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const loaded = Reports.update(
+      Reports.init(route, ctx).model,
+      Reports.Message.LoadedReport({ seq: 1, report: { ...SAMPLE_VAT, incomplete: 2 } }),
+      ctx,
+    );
+    const report = Html.component({
+      name: "VatReportFixture",
+      model: Reports.Model,
+      message: Reports.Message,
+    }).make({
+      init: () => loaded.model,
+      update: ($) => $.model,
+      view: (h, current) =>
+        renderActions(h, Reports.view(current, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(report, {}));
+    expect(html).toContain("2 incomplete expenses are excluded from totals.");
+    expect(html).toContain("21 %");
   });
 
   test("SSR renders stored contact labels as chart text and escaped titles", async () => {

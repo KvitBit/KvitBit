@@ -1,6 +1,6 @@
 /**
  * `ScopeStorage` over one connection: every method is one transaction. Quota (invariant 4):
- * Backfill and lookup writes report quota to the engine. For other writes,
+ * Backfill, saved views and lookup writes report quota to the engine. For other writes,
  * a cache commit that hits `QuotaExceededError` wipes the cache and retries once, because the
  * cache rehydrates; an outbox write fails with `StorageQuota`, because the outbox cannot. The
  * retry drops the plan's checkpoint: the wipe cleared the rows behind it, and a missing

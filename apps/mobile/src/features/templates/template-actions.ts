@@ -17,7 +17,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import type { RemoteHandle } from "../../runtime/api-runtime";
@@ -56,7 +56,15 @@ interface TemplateActionContext {
   readonly setSaving: (saving: boolean) => void;
   readonly setActionBusy: (busy: boolean) => void;
   readonly remote: Pick<RemoteHandle<TemplateView>, "set"> & { readonly conflict: () => void };
+  readonly settleTemplate: TemplateSettlement;
 }
+
+interface TemplateSettlementState {
+  readonly body: boolean;
+  readonly schedule: boolean;
+}
+
+type TemplateSettlement = (template: TemplateViewData, settled: TemplateSettlementState) => void;
 
 const showFailure = (ctx: TemplateActionContext, error: UiError) =>
   ctx.setError(ctx.i18n.text(describeError(error).text));
@@ -69,8 +77,14 @@ const showIntentFailure = (ctx: TemplateActionContext, error: UiError) => {
   showFailure(ctx, error);
 };
 
-const finishUpdate = (ctx: TemplateActionContext, result: ApiResult<TemplateView>) => {
+const finishUpdate = (
+  ctx: TemplateActionContext,
+  result: ApiResult<TemplateView>,
+  settled: TemplateSettlementState,
+) => {
   if (result._tag === "Ok") {
+    const updated = decodeTemplate(result.value);
+    if (updated !== null) ctx.settleTemplate(updated, settled);
     ctx.remote.set(result.value);
     ctx.overlay.toast(ctx.i18n.t("common.toast.saved"));
     return;
@@ -122,6 +136,7 @@ const updateTemplate = Effect.fn("MobileTemplates.update")(function* (
   ctx: TemplateActionContext,
   { templateId, loaded }: ExistingTemplate,
   payload: TemplateInput,
+  formRef: { readonly current: TemplateFormState },
 ) {
   const result = yield* Effect.promise(() =>
     ctx.api.run((client) =>
@@ -133,7 +148,10 @@ const updateTemplate = Effect.fn("MobileTemplates.update")(function* (
     ),
   );
   ctx.setSaving(false);
-  finishUpdate(ctx, result);
+  finishUpdate(ctx, result, {
+    body: Equal.equals(buildTemplateInput(formRef.current).input, payload),
+    schedule: false,
+  });
 });
 
 const issueFromTemplate = Effect.fn("MobileTemplates.use")(function* (
@@ -243,7 +261,7 @@ const removeSchedule = Effect.fn("MobileTemplates.removeSchedule")(function* (
     ),
   );
   ctx.setActionBusy(false);
-  finishUpdate(ctx, result);
+  finishUpdate(ctx, result, { body: false, schedule: true });
 });
 
 const resumeSchedule = Effect.fn("MobileTemplates.resumeSchedule")(function* (
@@ -268,6 +286,7 @@ const resumeSchedule = Effect.fn("MobileTemplates.resumeSchedule")(function* (
     resumed !== null &&
     Equal.equals({ ...loaded, revision: resumed.revision, schedule }, resumed)
   ) {
+    ctx.settleTemplate(resumed, { body: false, schedule: false });
     ctx.remote.set(result.value);
   } else {
     ctx.remote.conflict();
@@ -282,11 +301,12 @@ interface DraftSave {
   readonly templateId: TemplateId | null;
   readonly existing: ExistingTemplate | null;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
+  readonly formRef: { readonly current: TemplateFormState };
 }
 
 const saveTemplate = Effect.fn("MobileTemplates.save")(function* (
   ctx: TemplateActionContext,
-  { owner, saving, form, templateId, existing, setFieldErrors }: DraftSave,
+  { owner, saving, form, templateId, existing, setFieldErrors, formRef }: DraftSave,
 ) {
   if (owner === null || saving) return;
   ctx.setError(null);
@@ -295,7 +315,7 @@ const saveTemplate = Effect.fn("MobileTemplates.save")(function* (
   if (input === null) return;
   ctx.setSaving(true);
   if (templateId === null) return yield* createTemplate(ctx, owner, input);
-  if (existing !== null) return yield* updateTemplate(ctx, existing, input);
+  if (existing !== null) return yield* updateTemplate(ctx, existing, input, formRef);
   ctx.setSaving(false);
 });
 
@@ -382,9 +402,19 @@ function useTemplateBodyAutosave(params: {
   readonly loadedRef: { current: TemplateViewData | null };
   readonly formRef: { readonly current: TemplateFormState };
   readonly remote: TemplateActionContext["remote"];
+  readonly settleTemplate: TemplateSettlement;
   readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
 }) {
-  const { api, workspaceId, templateId, loadedRef, formRef, remote, setFieldErrors } = params;
+  const {
+    api,
+    workspaceId,
+    templateId,
+    loadedRef,
+    formRef,
+    remote,
+    settleTemplate,
+    setFieldErrors,
+  } = params;
   const adapter = useMemo<WriteAdapter<TemplateInput | null>>(
     () => ({
       write: (payload, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
@@ -404,12 +434,17 @@ function useTemplateBodyAutosave(params: {
           );
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
           const updated = decodeTemplate(result.value);
-          if (updated !== null) loadedRef.current = updated;
+          if (updated !== null) {
+            settleTemplate(updated, {
+              body: Equal.equals(buildTemplateInput(formRef.current).input, payload),
+              schedule: false,
+            });
+          }
           if (isCurrent()) remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
     }),
-    [api, loadedRef, remote, templateId, workspaceId],
+    [api, formRef, loadedRef, remote, settleTemplate, templateId, workspaceId],
   );
 
   return useAutosave<TemplateInput | null>({
@@ -430,8 +465,10 @@ function useTemplateScheduleAutosave(params: {
   readonly loadedRef: { current: TemplateViewData | null };
   readonly scheduleFormRef: { readonly current: ScheduleFormState };
   readonly remote: TemplateActionContext["remote"];
+  readonly settleTemplate: TemplateSettlement;
 }) {
-  const { api, workspaceId, templateId, loadedRef, scheduleFormRef, remote } = params;
+  const { api, workspaceId, templateId, loadedRef, scheduleFormRef, remote, settleTemplate } =
+    params;
   const adapter = useMemo<WriteAdapter<SchedulePayload | null>>(
     () => ({
       write: (payload, isCurrent): Effect.Effect<AutosaveAdapterResult> =>
@@ -451,12 +488,17 @@ function useTemplateScheduleAutosave(params: {
           );
           if (result._tag === "Err") return autosaveOutcomeFromError(result.error);
           const updated = decodeTemplate(result.value);
-          if (updated !== null) loadedRef.current = updated;
+          if (updated !== null) {
+            settleTemplate(updated, {
+              body: false,
+              schedule: Equal.equals(parseSchedulePayload(scheduleFormRef.current), payload),
+            });
+          }
           if (isCurrent()) remote.set(result.value);
           return { _tag: "Confirmed" };
         }),
     }),
-    [api, loadedRef, remote, templateId, workspaceId],
+    [api, loadedRef, remote, scheduleFormRef, settleTemplate, templateId, workspaceId],
   );
 
   return useAutosave<SchedulePayload | null>({
@@ -473,6 +515,8 @@ export function useTemplateActions({
   form,
   formRef,
   scheduleFormRef,
+  loadedRef: sharedLoadedRef,
+  settleTemplate: settleTemplateForms,
 }: {
   readonly templateId: TemplateId | null;
   readonly loaded: TemplateViewData | null;
@@ -480,6 +524,8 @@ export function useTemplateActions({
   readonly form: TemplateFormState;
   readonly formRef: { readonly current: TemplateFormState };
   readonly scheduleFormRef: { readonly current: ScheduleFormState };
+  readonly loadedRef?: { current: TemplateViewData | null };
+  readonly settleTemplate?: TemplateSettlement;
 }) {
   const api = useApi();
   const i18n = useI18n();
@@ -490,10 +536,28 @@ export function useTemplateActions({
   const [saving, setSaving] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
-  const loadedRef = useRef(loaded);
+  const internalLoadedRef = useRef(loaded);
+  const loadedRef = sharedLoadedRef ?? internalLoadedRef;
   loadedRef.current = loaded;
+  const settleTemplate = useCallback<TemplateSettlement>(
+    (template, settled) => {
+      loadedRef.current = template;
+      settleTemplateForms?.(template, settled);
+    },
+    [loadedRef, settleTemplateForms],
+  );
 
-  const ctx = { api, workspace, i18n, overlay, remote, setError, setSaving, setActionBusy };
+  const ctx = {
+    api,
+    workspace,
+    i18n,
+    overlay,
+    remote,
+    setError,
+    setSaving,
+    setActionBusy,
+    settleTemplate,
+  };
   const existing = existingTemplate(templateId, loaded);
   const templateAutosave = useTemplateBodyAutosave({
     api,
@@ -502,6 +566,7 @@ export function useTemplateActions({
     loadedRef,
     formRef,
     remote,
+    settleTemplate,
     setFieldErrors,
   });
   const scheduleAutosave = useTemplateScheduleAutosave({
@@ -511,6 +576,7 @@ export function useTemplateActions({
     loadedRef,
     scheduleFormRef,
     remote,
+    settleTemplate,
   });
 
   return {
@@ -526,7 +592,7 @@ export function useTemplateActions({
     errMsg: (key: string) => fieldErrorMessage(i18n, fieldErrors[key]),
     ...dispatchTemplateEdits(
       ctx,
-      { owner, saving, form, templateId, existing, setFieldErrors },
+      { owner, saving, form, templateId, existing, setFieldErrors, formRef },
       actionBusy,
     ),
     ...dispatchScheduleEdits(ctx, existing),

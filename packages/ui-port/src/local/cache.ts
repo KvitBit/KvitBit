@@ -183,6 +183,7 @@ const planChanges = (page: ChangesPage, after: string, now: number): CachePlan =
   const checkpoint: Checkpoint = {
     cursor: page.nextCursor,
     tag: page.hasMore ? null : page.tag,
+    viewTag: page.hasMore ? undefined : page.viewTag,
     syncedAt: now,
   };
   return {
@@ -198,9 +199,19 @@ const planChanges = (page: ChangesPage, after: string, now: number): CachePlan =
 
 /** The head cursor taken before full list reads (bootstrap, read-sync contract item 2). */
 /** The head cursor taken right after a wipe, so it commits only onto an empty checkpoint. */
-const planCheckpoint = (cursor: string, tag: string | null, now: number): CachePlan => ({
+const planCheckpoint = (
+  cursor: string,
+  tag: string | null,
+  now: number,
+  viewTag?: string,
+): CachePlan => ({
   ...emptyPlan,
-  checkpoint: Option.some({ cursor, tag, syncedAt: now }),
+  checkpoint: Option.some({
+    cursor,
+    tag,
+    syncedAt: now,
+    viewTag,
+  }),
   checkpointAfter: Option.some(null),
 });
 
@@ -303,7 +314,53 @@ const movedSinceRead = (current: Option.Option<Checkpoint>, plan: CachePlan): bo
       ) !== cursor,
   });
 
-/** Whether the stored cursor is no longer the one the plan's checkpoint advances from. */
+// All adapters compare and merge under the same transaction as the feed cursor.
+// Bound the checkpoint because even an unrelated record read opens it.
+const mergeView = (
+  current: Option.Option<Checkpoint>,
+  view: NonNullable<CachePlan["view"]>,
+): CachePlan => {
+  if (Option.isNone(current)) return emptyPlan;
+  const checkpoint = current.value;
+  if (checkpoint.cursor !== view.cursor || checkpoint.viewTag !== view.tag) return emptyPlan;
+  const { value } = view;
+  if (value === null)
+    return {
+      ...emptyPlan,
+      checkpoint: Option.some({
+        cursor: checkpoint.cursor,
+        syncedAt: checkpoint.syncedAt,
+        tag: null,
+      }),
+    };
+  const views = [value, ...Arr.filter(checkpoint.views ?? [], (row) => row.key !== value.key)];
+  let remaining = 512 * 1024;
+  const bounded = Arr.take(
+    Arr.filter(views, (row) => {
+      const size = stringifyJson(row).length;
+      if (size > remaining) return false;
+      remaining -= size;
+      return true;
+    }),
+    32,
+  );
+  return { ...emptyPlan, checkpoint: Option.some({ ...checkpoint, views: bounded }) };
+};
+
+// An unconditional check after bootstrap may confirm the very same cursor.
+const preserveViews = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
+  if (Option.isNone(current) || Option.isNone(plan.checkpoint)) return plan;
+  const previous = current.value;
+  const next = plan.checkpoint.value;
+  if (
+    previous.views === undefined ||
+    next.cursor !== previous.cursor ||
+    next.viewTag !== previous.viewTag
+  )
+    return plan;
+  return { ...plan, checkpoint: Option.some({ ...next, views: previous.views }) };
+};
+
 const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): boolean =>
   Option.match(plan.checkpointAfter, {
     onNone: () => false,
@@ -319,6 +376,7 @@ const checkpointRaced = (current: Option.Option<Checkpoint>, plan: CachePlan): b
  * checkpoint whose base cursor changed (a wipe or another tab's page) is not stored.
  */
 const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePlan => {
+  if (plan.view !== undefined) return mergeView(current, plan.view);
   // Without a checkpoint we cannot distinguish first bootstrap from a workspace
   // wipe. Even a stale outbox reply would be visible to an offline reader.
   if (Option.isNone(current) && Option.isSome(plan.readAtCursor)) {
@@ -335,7 +393,8 @@ const guardPlan = (current: Option.Option<Checkpoint>, plan: CachePlan): CachePl
         putLists: [],
       }
     : plan;
-  return checkpointRaced(current, read) ? { ...read, checkpoint: Option.none() } : read;
+  if (checkpointRaced(current, read)) return { ...read, checkpoint: Option.none() };
+  return preserveViews(current, read);
 };
 
 const applyCachePlan = (state: CacheState, raw: CachePlan): CacheState => {
@@ -358,10 +417,12 @@ const readAt = (plan: CachePlan, cursor: string | null): CachePlan => ({
   readAtCursor: Option.some(cursor),
 });
 
-// Lookup refreshes and backfill handle quota in the engine. A generic retry
+// Saved views, lookup refreshes and backfill handle quota in the engine. A generic retry
 // after clearing the cache would discard unrelated collection progress.
 const preserveOnQuota = (plan: CachePlan) =>
-  plan.backfill !== undefined || Arr.some(plan.putRecords, (row) => row.collection === "lookups");
+  plan.backfill !== undefined ||
+  plan.view !== undefined ||
+  Arr.some(plan.putRecords, (row) => row.collection === "lookups");
 
 export const CachePlanner = {
   coverage,

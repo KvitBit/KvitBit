@@ -1,7 +1,7 @@
 /** Workspace webhooks (ADR-0011); the panel renders only for owners and admins. */
 import type { WorkspaceId } from "@kvitbit/domain/contract";
 import { describeError, inWorkspace } from "@kvitbit/ui-port/api";
-import type { OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type OnlineClient } from "@kvitbit/ui-port/local";
 import {
   NOTIFICATION_TOPICS,
   toggleDraftTopic,
@@ -226,14 +226,25 @@ const loadWebhooks = (workspaceId: WorkspaceId) => (api: OnlineClient) =>
   api.workspaceNotifications.listWebhooks({ params: inWorkspace(workspaceId) });
 
 export function WebhooksPanel(props: { readonly workspaceId: WorkspaceId }) {
-  const remote = useRemote(useMemo(() => loadWebhooks(props.workspaceId), [props.workspaceId]));
+  const remote = useRemote({
+    call: useMemo(() => loadWebhooks(props.workspaceId), [props.workspaceId]),
+    workspaceId: props.workspaceId,
+    collections: CachedCollection.literals,
+  });
   return (
     <RemoteView
       state={remote.state}
       onRetry={remote.reload}
       loading={<ListSkeleton rows={3} showLeading={false} />}
+      preserveStaleOnFailure={false}
     >
-      {(value) => <LoadedWebhooks workspaceId={props.workspaceId} loaded={value.webhooks} />}
+      {(value) => (
+        <LoadedWebhooks
+          workspaceId={props.workspaceId}
+          loaded={value.webhooks}
+          confirmWrite={remote.confirmWrite}
+        />
+      )}
     </RemoteView>
   );
 }

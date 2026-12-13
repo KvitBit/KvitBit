@@ -64,18 +64,27 @@ const readFeed = Effect.fnUntraced(function* (
   const collections = effectiveCollections(caller, q.collections);
   const workspaceId = yield* authorizeCollections(caller, collections);
   const mask = collectionMask(collections);
-  // The watermark first: every entry up to it is committed, so the page skips none.
-  const watermark = yield* store.changes.watermark(workspaceId, collections);
-  const after = yield* resumeAfter(q.cursor, mask, watermark);
+  // Both versions come from one snapshot. A feed page never claims a newer projection version
+  // until its change rows are complete.
+  const { watermark, viewTag } = yield* store.changes.snapshot(workspaceId, collections);
+  const viewSeq = Number(viewTag);
+  const after = yield* resumeAfter(q.cursor, mask, watermark, viewSeq);
   const limit = clampLimit(q.limit);
-  if (limit === 0) return probePage(q.cursor === undefined ? watermark : after, mask, watermark);
+  if (limit === 0) {
+    return probePage(
+      q.cursor === undefined ? { seq: watermark, viewSeq } : after,
+      mask,
+      watermark,
+      viewSeq,
+    );
+  }
   const rows = yield* store.changes.read(workspaceId, {
-    after,
+    after: after.seq,
     upTo: watermark,
     collections,
     limit: limit + 1,
   });
-  return toPage(rows, limit, mask, watermark);
+  return toPage(rows, limit, mask, watermark, viewTag, after);
 });
 
 const readCollectionTag = Effect.fnUntraced(function* (
@@ -95,29 +104,56 @@ const toPage = (
   limit: number,
   mask: number,
   watermark: number,
+  viewTag: string,
+  after: FeedCursor,
 ): ChangeFeedPage => {
   const hasMore = rows.length > limit;
   const changes = EffectArray.take(rows, limit);
   const last = hasMore ? EffectArray.last(changes) : Option.none();
   const nextSeq = Option.match(last, { onNone: () => watermark, onSome: (e) => e.seq });
-  return { changes, nextCursor: encodeCursor(mask, nextSeq), hasMore, tag: `${watermark}.${mask}` };
+  const page = {
+    changes,
+    nextCursor: encodeCursor(mask, nextSeq, hasMore ? after.viewSeq : Number(viewTag)),
+    hasMore,
+    tag: `${watermark}.${mask}.${viewTag}`,
+  };
+  return hasMore ? page : { ...page, viewTag };
 };
 
 /**
  * `limit: 0`: no entries. Without a cursor it returns the head (bootstrap); with one it echoes
  * the cursor and says whether entries follow it, so nothing is skipped.
  */
-const probePage = (seq: number, mask: number, watermark: number): ChangeFeedPage => ({
-  changes: [],
-  nextCursor: encodeCursor(mask, seq),
-  hasMore: seq < watermark,
-  tag: `${watermark}.${mask}`,
-});
+const probePage = (
+  cursor: FeedCursor,
+  mask: number,
+  watermark: number,
+  viewSeq: number,
+): ChangeFeedPage => {
+  const hasMore = cursor.seq < watermark || cursor.viewSeq < viewSeq;
+  const page = {
+    changes: [],
+    nextCursor: encodeCursor(mask, cursor.seq, cursor.viewSeq),
+    hasMore,
+    tag: `${watermark}.${mask}.${viewSeq}`,
+  };
+  return hasMore ? page : { ...page, viewTag: String(viewSeq) };
+};
 
-const resumeAfter = (cursor: string | undefined, mask: number, watermark: number) =>
+interface FeedCursor {
+  readonly seq: number;
+  readonly viewSeq: number;
+}
+
+const resumeAfter = (
+  cursor: string | undefined,
+  mask: number,
+  watermark: number,
+  viewSeq: number,
+) =>
   cursor === undefined
-    ? Effect.succeed(0)
-    : decodeCursor(cursor, mask, watermark).pipe(
+    ? Effect.succeed({ seq: 0, viewSeq: 0 })
+    : decodeCursor(cursor, mask, watermark, viewSeq).pipe(
         Effect.fromOption,
         Effect.mapError(() => cursorMismatch),
       );
@@ -134,20 +170,29 @@ const cursorMismatch = Invalid.make({
   issues: [{ path: ["cursor"], code: "page.cursor_mismatch" }],
 });
 
-/** Cursor = `<collection mask>.<seq>`; opaque to clients. */
-const encodeCursor = (mask: number, seq: number): string => `${mask}.${seq}`;
+/** Cursor = `<collection mask>.<feed seq>.<view seq>`; opaque to clients. */
+const encodeCursor = (mask: number, seq: number, viewSeq: number): string =>
+  `${mask}.${seq}.${viewSeq}`;
 
-const CURSOR = /^([1-9]\d{0,3})\.(0|[1-9]\d{0,14})$/;
+const CURSOR = /^([1-9]\d{0,3})\.(0|[1-9]\d{0,14})(?:\.(0|[1-9]\d{0,14}))?$/;
 
 /**
  * The `seq` a cursor resumes after, if it was issued for `mask` and lies within the log
  * (`watermark`): a cursor from another collection set would skip entries of the new ones.
  */
-const decodeCursor = (cursor: string, mask: number, watermark: number): Option.Option<number> => {
+const decodeCursor = (
+  cursor: string,
+  mask: number,
+  watermark: number,
+  currentViewSeq: number,
+): Option.Option<FeedCursor> => {
   const match = CURSOR.exec(cursor);
   if (match === null || Number(match[1]) !== mask) return Option.none();
   const seq = Number(match[2]);
-  return seq <= watermark ? Option.some(seq) : Option.none();
+  const viewSeq = Number(match[3] ?? 0);
+  return seq <= watermark && viewSeq <= currentViewSeq
+    ? Option.some({ seq, viewSeq })
+    : Option.none();
 };
 
 /** The collections a feed reads: the requested ones, or every one the caller can read. */

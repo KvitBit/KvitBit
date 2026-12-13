@@ -318,7 +318,7 @@ const rehydrate = Effect.fn("LocalEngine.rehydrate")(function* (
   );
   if (head._tag !== "Page") return;
   const now = yield* engine.clock.now;
-  yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now));
+  yield* storage.commitCache(CachePlanner.planCheckpoint(head.nextCursor, null, now, head.viewTag));
   yield* repair(engine, scope, storage, head.nextCursor);
   yield* publish(engine, { _tag: "Cache", scope, collections: [] });
 });

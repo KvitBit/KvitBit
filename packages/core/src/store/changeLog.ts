@@ -8,7 +8,7 @@
 import type { ChangeEntry, SyncCollection, WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Option from "effect/Option";
-import type { ChangeRange } from "./CoreStore";
+import type { ChangeRange, ChangeSnapshot } from "./CoreStore";
 import type { CollectionDef, Row } from "./tables";
 
 /** One synced entity a frame wrote, through its own row or a child row. */
@@ -205,11 +205,17 @@ export interface MemoryChangeLog {
     workspaceId: WorkspaceId,
     collections: ReadonlyArray<SyncCollection>,
   ) => number;
+  readonly snapshot: (
+    workspaceId: WorkspaceId,
+    collections: ReadonlyArray<SyncCollection>,
+  ) => ChangeSnapshot;
+  readonly bumpView: (workspaceId: WorkspaceId) => void;
   readonly read: (workspaceId: WorkspaceId, range: ChangeRange) => ReadonlyArray<ChangeEntry>;
 }
 
 export const makeChangeLog = (): MemoryChangeLog => {
   const log: ChangeLog = new Map();
+  const viewSeqs = new Map<WorkspaceId, number>();
   const entityTables: EntityTables = new Map();
   return {
     register: (definition, checkedRow) =>
@@ -218,6 +224,11 @@ export const makeChangeLog = (): MemoryChangeLog => {
     promote: promoteTouches,
     flush: (buffer, table) => flushTouches(log, buffer, entityTables, table),
     watermark: (workspaceId, collections) => changeWatermark(log, workspaceId, collections),
+    snapshot: (workspaceId, collections) => ({
+      watermark: changeWatermark(log, workspaceId, collections),
+      viewTag: `${viewSeqs.get(workspaceId) ?? 0}`,
+    }),
+    bumpView: (workspaceId) => viewSeqs.set(workspaceId, (viewSeqs.get(workspaceId) ?? 0) + 1),
     read: (workspaceId, range) => readChanges(log, workspaceId, range),
   };
 };

@@ -112,6 +112,13 @@ export interface ChangeRange {
   readonly limit: number;
 }
 
+export interface ChangeSnapshot {
+  /** Highest committed feed sequence among the requested collections. */
+  readonly watermark: number;
+  /** Workspace-wide version for projections that are not represented in the feed. */
+  readonly viewTag: string;
+}
+
 // The port ----------------------------------------------------------------------------------
 
 export interface CoreStoreShape {
@@ -166,6 +173,11 @@ export interface CoreStoreShape {
    * `CollectionDef.sync` flag), never by modules. Reads need no transaction.
    */
   readonly changes: {
+    /** One consistent view of the collection feed and workspace projection version. */
+    readonly snapshot: (
+      workspaceId: WorkspaceId,
+      collections: ReadonlyArray<SyncCollection>,
+    ) => Effect.Effect<ChangeSnapshot, StoreUnavailable>;
     /**
      * The highest committed `seq` among `collections` in the Workspace, 0 when none. Every
      * entry at or below it is committed (commit order equals `seq` order per Workspace).

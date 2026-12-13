@@ -340,6 +340,27 @@ const toChangeEntry = (row: DbRow): ChangeEntry =>
  * S8). The watermark takes the newest entry per collection through its index.
  */
 const changeLogSql = (sql: SqlClient.SqlClient): CoreStoreShape["changes"] => ({
+  snapshot: Effect.fn("CoreStoreSql.changes.snapshot")(function* (workspaceId, collections) {
+    const rows = yield* unavailable(
+      sql<DbRow>`select
+        coalesce((
+          select max(newest.seq)
+          from unnest(${[...collections]}::text[]) as wanted(collection)
+          cross join lateral (
+            select seq from sync_changes
+            where workspace_id = ${workspaceId} and collection = wanted.collection
+            order by seq desc limit 1
+          ) newest
+        ), 0)::text as seq,
+        coalesce((
+          select view_seq from sync_watermarks where workspace_id = ${workspaceId}
+        ), 0)::text as view_seq`,
+    );
+    return {
+      watermark: Number(rows[0]?.["seq"] ?? 0),
+      viewTag: String(rows[0]?.["view_seq"] ?? 0),
+    };
+  }),
   watermark: Effect.fn("CoreStoreSql.changes.watermark")(function* (workspaceId, collections) {
     if (collections.length === 0) {
       return 0;

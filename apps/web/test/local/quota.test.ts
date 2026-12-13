@@ -58,6 +58,15 @@ describe("quota policy (ADR-0014 invariant 4)", () => {
     expect(log).toEqual(["readwrite:records,lists,meta"]);
   });
 
+  test("warming a saved view cannot evict offline collections on quota", async () => {
+    const { storage, log } = await Effect.runPromise(quotaConnection(1));
+    const view = { cursor: "a", tag: "1", value: { key: "team", savedAt: 1, body: [] } };
+    expect(await Effect.runPromiseExit(storage.commitCache({ ...emptyPlan, view }))).toEqual(
+      Exit.fail(StorageQuota.make({})),
+    );
+    expect(log).toEqual(["readwrite:records,lists,meta"]);
+  });
+
   test("a cache commit over quota wipes the cache and retries once", async () => {
     const { exit, log } = await quotaConnection(1).pipe(
       Effect.flatMap(({ storage, log: calls }) =>

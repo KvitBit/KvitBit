@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
 
 import type { UiError } from "../api/errors";
+import type { ViewRead } from "./facade";
 import type { OnlineCall, OnlineClient } from "./online";
 import type {
   CachedCollection,
@@ -21,6 +22,7 @@ import type {
   Checkpoint,
   Intent,
   Reply,
+  SavedView,
   StorageScope,
 } from "./schema";
 import type { GettableCollection, ListQuery } from "./specs";
@@ -92,6 +94,12 @@ export interface CachePlan {
     readonly id: string;
   }>;
   readonly checkpoint: Option.Option<Checkpoint>;
+  /** Merge one reply inside the checkpoint transaction, or forget all views on denial. */
+  readonly view?: {
+    readonly cursor: string;
+    readonly tag: string;
+    readonly value: SavedView | null;
+  };
   /**
    * The checkpoint cursor (`null`: none yet) when the read behind `putRecords`/`putLists` began.
    * If the stored cursor differs at commit, a feed page landed in between: records are stored
@@ -259,6 +267,7 @@ export type ChangesReply =
         readonly revision: number;
       }>;
       readonly nextCursor: string;
+      readonly viewTag?: string | undefined;
       readonly hasMore: boolean;
       readonly tag: string;
     }
@@ -334,7 +343,10 @@ export interface LocalRemoteShape {
     ifNoneMatch: string | null,
   ) => Effect.Effect<ChangesReply, UiError>;
   /** The typed client minus store-owned endpoints; `guard` runs before every call. */
-  readonly online: (guard: (call: OnlineCall) => Effect.Effect<void, UiError>) => OnlineClient;
+  readonly online: (
+    guard: (call: OnlineCall) => Effect.Effect<void, UiError>,
+    read?: ViewRead,
+  ) => OnlineClient;
   readonly site: (request: SiteRequest) => Effect.Effect<SiteResponse, UiError>;
 }
 

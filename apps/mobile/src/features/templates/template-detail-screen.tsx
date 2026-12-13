@@ -6,13 +6,13 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { type Remote, UiError } from "@kvitbit/ui-port/api";
-import type { LocalStoreShape, OnlineClient } from "@kvitbit/ui-port/local";
+import { CachedCollection, type LocalStoreShape, type OnlineClient } from "@kvitbit/ui-port/local";
 import type { AutosaveInput } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Archive, Check } from "lucide-react-native";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote, useScopedStoreRemote } from "../../runtime/api-runtime";
 import {
@@ -26,23 +26,27 @@ import {
   SegmentedChoice,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { todayIsoDate } from "../expenses/model";
 import { AutosaveStatus } from "../shared/autosave-status";
 import { useConflictReload } from "../shared/use-conflict-reload";
-import {
-  decodeTemplate,
-  emptyTemplateForm,
-  scheduleFormFromView,
-  scheduleStateOf,
-  type TemplateViewData,
-  templateFormFromView,
-} from "./model";
+import { decodeTemplate, scheduleStateOf, type TemplateViewData } from "./model";
 import { useTemplateActions } from "./template-actions";
 import { TemplateEditor, type TemplateFormUpdater } from "./template-editor";
+import { useTemplateFormSession } from "./template-form-session";
 import { TemplateRuns } from "./template-runs";
 import { type ScheduleFormUpdater, TemplateSchedule } from "./template-schedule";
 
 export type TemplateDetailTab = "template" | "schedule" | "runs";
+
+const templateScreenState = (isNew: boolean, loaded: TemplateViewData | null) => {
+  const canUse = !isNew && loaded !== null;
+  const hasActiveSchedule = canUse && scheduleStateOf(loaded.schedule) === "active";
+  return {
+    loaded,
+    canUse,
+    hasActiveSchedule,
+    autosavesBody: canUse && !hasActiveSchedule,
+  };
+};
 
 interface TemplateDetailProps {
   readonly id: TemplateId | "new";
@@ -75,35 +79,33 @@ function TemplateDetail({
   const { remote, loaded: observed } = useTemplateDetails(workspace.id, templateId);
   const contactChoices = useTemplateContactChoices(workspace.id);
   const runs = useTemplateRunHistory(workspace.id, templateId, tab);
-  const forms = useTemplateForms(observed);
-  const { loaded } = forms;
+  const forms = useTemplateFormSession(observed);
+  const detail = templateScreenState(isNew, forms.baseLoaded ?? observed);
   const actions = useTemplateActions({
     templateId,
-    loaded,
-    remote: {
-      set: (raw) => {
-        forms.setLoaded(decodeTemplate(raw));
-        remote.set(raw);
-      },
-      conflict: () => forms.setConflict(true),
-    },
+    loaded: detail.loaded,
+    loadedRef: forms.baseRef,
+    settleTemplate: forms.settleTemplate,
+    remote: { set: remote.set, conflict: () => forms.setConflict(true) },
     form: forms.form,
     formRef: forms.formRef,
     scheduleFormRef: forms.scheduleFormRef,
   });
-  const canUse = !isNew && loaded !== null;
-  const hasActiveSchedule = canUse && scheduleStateOf(loaded.schedule) === "active";
-  const autosavesBody = canUse && !hasActiveSchedule;
-  const handlers = useTemplateScreenHandlers({ forms, actions, remote, autosavesBody });
+  const handlers = useTemplateScreenHandlers({
+    forms,
+    actions,
+    remote,
+    autosavesBody: detail.autosavesBody,
+  });
 
   return (
     <Screen
-      title={isNew ? t("templates.list.new") : (loaded?.name ?? t("templates.editor.title"))}
+      title={isNew ? t("templates.list.new") : (detail.loaded?.name ?? t("templates.editor.title"))}
       back
       actions={
-        canUse ? (
+        detail.canUse ? (
           <>
-            {tab === "template" && hasActiveSchedule && (
+            {tab === "template" && detail.hasActiveSchedule && (
               <IconButton
                 icon={Check}
                 className="mr-2"
@@ -153,14 +155,14 @@ function TemplateDetail({
         reload={remote.reload}
         editor={
           <TemplateEditor
-            canUse={canUse}
+            canUse={detail.canUse}
             actionBusy={actions.actionBusy}
             onUse={actions.use}
             form={forms.form}
             onFieldChange={handlers.onTemplateFieldChange}
-            onBlur={autosavesBody ? actions.templateAutosave.flush : () => undefined}
+            onBlur={detail.autosavesBody ? actions.templateAutosave.flush : () => undefined}
             autosaveStatus={
-              autosavesBody ? (
+              detail.autosavesBody ? (
                 <AutosaveStatus
                   state={actions.templateAutosave.state}
                   onRetry={actions.templateAutosave.retry}
@@ -174,7 +176,7 @@ function TemplateDetail({
         }
         schedule={(template) => (
           <TemplateSchedule
-            schedule={loaded === null ? template.schedule : loaded.schedule}
+            schedule={detail.loaded === null ? template.schedule : detail.loaded.schedule}
             scheduleForm={forms.scheduleForm}
             onScheduleChange={handlers.onScheduleFieldChange}
             onBlur={actions.scheduleAutosave.flush}
@@ -233,12 +235,20 @@ function useTemplateScreenHandlers({
   remote,
   autosavesBody,
 }: {
-  readonly forms: ReturnType<typeof useTemplateForms>;
+  readonly forms: ReturnType<typeof useTemplateFormSession>;
   readonly actions: ReturnType<typeof useTemplateActions>;
   readonly remote: { readonly set: (raw: TemplateView) => void };
   readonly autosavesBody: boolean;
 }) {
-  const { formRef, setForm, scheduleFormRef, setScheduleForm, hydrate } = forms;
+  const {
+    formRef,
+    setForm,
+    scheduleFormRef,
+    setScheduleForm,
+    markBodyDirty,
+    markScheduleDirty,
+    hydrate,
+  } = forms;
   const { templateAutosave, scheduleAutosave } = actions;
 
   const onTemplateFieldChange = useCallback(
@@ -246,9 +256,10 @@ function useTemplateScreenHandlers({
       const next = updater(formRef.current);
       formRef.current = next;
       setForm(next);
+      markBodyDirty();
       if (autosavesBody) templateAutosave.markDirty(input);
     },
-    [autosavesBody, formRef, setForm, templateAutosave],
+    [autosavesBody, formRef, markBodyDirty, setForm, templateAutosave],
   );
 
   const onScheduleFieldChange = useCallback(
@@ -256,20 +267,21 @@ function useTemplateScreenHandlers({
       const next = updater(scheduleFormRef.current);
       scheduleFormRef.current = next;
       setScheduleForm(next);
+      markScheduleDirty();
       scheduleAutosave.markDirty(input);
     },
-    [scheduleAutosave, scheduleFormRef, setScheduleForm],
+    [markScheduleDirty, scheduleAutosave, scheduleFormRef, setScheduleForm],
   );
 
   const { workspace } = useWorkspace();
   const draft = useMemo(
-    () => [forms.form, forms.scheduleForm, forms.loaded],
-    [forms.form, forms.scheduleForm, forms.loaded],
+    () => [forms.form, forms.scheduleForm, forms.baseLoaded],
+    [forms.form, forms.scheduleForm, forms.baseLoaded],
   );
   const validate = useConflictReload({ scope: workspace.id, draft });
   const reloadTemplate = () => {
-    if (forms.loaded === null) return;
-    const { id } = forms.loaded;
+    if (forms.baseLoaded === null) return;
+    const { id } = forms.baseLoaded;
     validate(
       (store) => readTemplate(store, workspace.id, id, "serverOnly"),
       (raw) => {
@@ -315,7 +327,20 @@ function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | n
   });
   const ready = remote.state._tag === "Ready" ? remote.state.value : null;
   const loaded = useMemo(() => (ready === null ? null : decodeTemplate(ready)), [ready]);
-  return { remote, loaded };
+  // A sync can observe a later revision before the preceding write is acknowledged.
+  const observed = useRef(loaded);
+  observed.current = loaded;
+  const set = (raw: TemplateView) => {
+    const incoming = decodeTemplate(raw);
+    if (
+      incoming !== null &&
+      observed.current !== null &&
+      observed.current.revision > incoming.revision
+    )
+      return;
+    remote.set(raw);
+  };
+  return { remote: { ...remote, set }, loaded };
 }
 
 function useTemplateRunHistory(
@@ -331,7 +356,7 @@ function useTemplateRunHistory(
         query: { limit: 30 },
       });
   }, [workspaceId, templateId, tab]);
-  return useRemote(query);
+  return useRemote({ call: query, workspaceId, collections: CachedCollection.literals });
 }
 
 const decodeContactChoice = Schema.decodeUnknownOption(
@@ -362,49 +387,6 @@ function useTemplateContactChoices(workspaceId: WorkspaceId) {
     () => (state._tag === "Ready" ? Arr.flatMap(state.value.items, contactChoice) : []),
     [state],
   );
-}
-
-function useTemplateForms(observed: TemplateViewData | null) {
-  const [form, setForm] = useState(emptyTemplateForm);
-  const [scheduleForm, setScheduleForm] = useState(() =>
-    scheduleFormFromView(null, "invoice", todayIsoDate()),
-  );
-  const formRef = useRef(form);
-  formRef.current = form;
-  const scheduleFormRef = useRef(scheduleForm);
-  scheduleFormRef.current = scheduleForm;
-  const [loaded, setLoaded] = useState<TemplateViewData | null>(null);
-  const [conflict, setConflict] = useState(false);
-
-  const hydrate = useCallback((record: TemplateViewData) => {
-    formRef.current = templateFormFromView(record);
-    scheduleFormRef.current = scheduleFormFromView(record.schedule, record.kind, todayIsoDate());
-    setForm(formRef.current);
-    setScheduleForm(scheduleFormRef.current);
-    setLoaded(record);
-    setConflict(false);
-  }, []);
-
-  // A background lookup may warn about newer data, but cannot rebase either draft.
-  useEffect(() => {
-    if (observed === null) return;
-    if (loaded === null) hydrate(observed);
-    else if (observed.revision > loaded.revision) setConflict(true);
-  }, [hydrate, loaded, observed]);
-
-  return {
-    form,
-    formRef,
-    setForm,
-    scheduleForm,
-    scheduleFormRef,
-    setScheduleForm,
-    loaded,
-    setLoaded,
-    hydrate,
-    conflict,
-    setConflict,
-  };
 }
 
 function TemplateTabs({

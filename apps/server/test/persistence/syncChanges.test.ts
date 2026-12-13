@@ -123,6 +123,46 @@ const draftInput = (contact: ContactId) =>
   }) as const;
 
 describe("sync_record_change triggers", () => {
+  test("projection invalidations are deferred and cover Workspace read dependencies", async () => {
+    const triggers = await runStore(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql<{ target: string; deferred: boolean }>`select
+            n.nspname || '.' || c.relname as target,
+            bool_and(t.tgdeferrable and t.tginitdeferred) as deferred
+          from pg_trigger t
+          join pg_class c on c.oid = t.tgrelid
+          join pg_namespace n on n.oid = c.relnamespace
+          join pg_proc p on p.oid = t.tgfoid
+          where t.tgconstraint <> 0 and p.proname in (
+            'sync_record_view_change', 'sync_record_user_profile_view_change',
+            'sync_record_user_preference_view_change'
+          )
+          group by n.nspname, c.relname order by target`;
+      }),
+    );
+    const targets = Arr.map(triggers, (trigger) => trigger.target);
+    for (const target of [
+      "public.templates",
+      "public.template_lines",
+      "public.schedules",
+      "public.schedule_runs",
+      "public.deliveries",
+      "public.share_view_events",
+      "public.audit_entries",
+      "public.memberships",
+      "public.invitations",
+      "public.notifications",
+      "public.notification_preferences",
+      "public.notification_settings",
+      "public.workspace_notification_preferences",
+      "auth.user",
+    ]) {
+      expect(targets).toContain(target);
+    }
+    expect(Arr.every(triggers, (trigger) => trigger.deferred)).toBe(true);
+  });
+
   test("every synced table carries a deferred constraint trigger", async () => {
     const triggers = await runStore(
       Effect.gen(function* () {
@@ -446,6 +486,71 @@ describe("change log transactions", () => {
 });
 
 describe("CoreStore.changes reads", () => {
+  test("a view-only audit write advances the Workspace snapshot without a feed row", async () => {
+    const result = await runStore(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* CoreStore;
+        const { workspaceId } = yield* seedWorkspace;
+        const before = yield* store.changes.snapshot(workspaceId, ALL);
+        yield* sql`insert into audit_entries
+          (id, workspace_id, actor_system_job, actor_job, subject_entity, subject_id, action)
+          values (gen_random_uuid(), ${workspaceId}, 'RecurringIssuance', '{}'::jsonb,
+            'Document', 'document-id', 'document.issue')`;
+        return {
+          before,
+          after: yield* store.changes.snapshot(workspaceId, ALL),
+          entries: yield* store.changes.read(workspaceId, {
+            after: 0,
+            upTo: 100,
+            collections: ALL,
+            limit: 100,
+          }),
+        };
+      }).pipe(Effect.orDie),
+    );
+    expect(Number(result.after.viewTag)).toBeGreaterThan(Number(result.before.viewTag));
+    expect(result.after.watermark).toBe(result.before.watermark);
+    expect(result.entries).toEqual([]);
+  });
+
+  test("roster profiles and inherited account preferences advance member Workspaces", async () => {
+    const result = await runStore(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* CoreStore;
+        const { workspaceId } = yield* seedWorkspace;
+        const userId = "sync-view-user@example.test";
+        const initial = yield* store.changes.snapshot(workspaceId, ALL);
+        yield* store.transaction(
+          Effect.gen(function* () {
+            yield* sql`insert into auth.user (id, name, email)
+              values (${userId}, 'Before', ${userId})`;
+            yield* sql`insert into memberships (workspace_id, user_id, role)
+              values (${workspaceId}, ${userId}, 'owner')`;
+          }),
+        );
+        const member = yield* store.changes.snapshot(workspaceId, ALL);
+        yield* store.transaction(sql`update auth.user set name = 'After' where id = ${userId}`);
+        const profile = yield* store.changes.snapshot(workspaceId, ALL);
+        yield* store.transaction(
+          sql`insert into notification_preferences (user_id, topic, channel, enabled)
+            values (${userId}, 'document.sent', 'in_app', true)`,
+        );
+        const preference = yield* store.changes.snapshot(workspaceId, ALL);
+        yield* store.transaction(
+          sql`insert into notification_settings (user_id) values (${userId})`,
+        );
+        const settings = yield* store.changes.snapshot(workspaceId, ALL);
+        return { initial, member, profile, preference, settings };
+      }).pipe(Effect.orDie),
+    );
+    expect(Number(result.member.viewTag)).toBeGreaterThan(Number(result.initial.viewTag));
+    expect(Number(result.profile.viewTag)).toBeGreaterThan(Number(result.member.viewTag));
+    expect(Number(result.preference.viewTag)).toBeGreaterThan(Number(result.profile.viewTag));
+    expect(Number(result.settings.viewTag)).toBeGreaterThan(Number(result.preference.viewTag));
+  });
+
   test("watermark and read filter by Workspace, range, collection and limit", async () => {
     const result = await runStore(
       Effect.gen(function* () {
