@@ -953,6 +953,47 @@ for (const path of ["recovery401", "recovery404", "direct404"] as const) {
   });
 }
 
+test("lookup reply after workspace revocation is neither returned nor stored", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { tab } = yield* setup();
+      yield* quiesce;
+      yield* tab.session.sync(WS);
+      const remote = tab.engine.remote;
+      const revoked = LocalEngine.makeSession({
+        ...tab.engine,
+        remote: {
+          ...remote,
+          changes: () => Effect.fail(NotFound.make({ entity: "Workspace", id: WS })),
+        },
+      });
+      const denied = { _tag: "Denied" } as const;
+      const store = LocalEngine.makeStore({
+        ...tab.engine,
+        remote: {
+          ...remote,
+          lookups: () =>
+            revoked.sync(WS).pipe(
+              Effect.as({
+                workspace: denied,
+                branding: denied,
+                taxDefaults: denied,
+                bankAccounts: denied,
+                series: denied,
+                templates: { _tag: "Fresh", tag: "before", value: [] },
+              } as const),
+            ),
+        },
+      });
+      const result = yield* Effect.flip(store.lookup({ workspaceId: WS, kind: "templates" }));
+      expect(result._tag).toBe("Forbidden");
+      const storage = yield* tab.engine.persistence.open(SCOPE);
+      const row = yield* storage.readRecord("lookups", "v1");
+      expect(Option.isNone(row)).toBe(true);
+    }),
+  );
+});
+
 // A push witness exposes environmental inputs between complete pulls. The ordinary
 // feed replay above checks the individual calls inside a pull.
 const pushWorld = Effect.gen(function* () {
