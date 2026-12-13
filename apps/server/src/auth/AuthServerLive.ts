@@ -10,7 +10,7 @@ import { type EmailTemplate, renderEmail } from "@kvitbit/adapters/templates/ema
 import { Caller, type Locale, UserId, Workspaces } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import type { BetterAuthOptions } from "better-auth";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,7 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { acceptLanguageLocale } from "../http/edge/request";
 import { Analytics, type SignUpMethod } from "../runtime/analytics";
-import { authActions } from "../runtime/productActions";
+import { accountActions, authActions, type ProductAction } from "../runtime/productActions";
 import { AuthServer } from "./AuthServer";
 import {
   makeAuthEffectRunner,
@@ -142,7 +142,15 @@ const makeAuthEmailCallbacks = (
         Effect.andThen(
           event === "account_deleted"
             ? Effect.void
-            : analytics.capture({ event: "product_action", action: event, userId: user.id }),
+            : analytics.capture({
+                event: "product_action",
+                action:
+                  request !== undefined &&
+                  stripTrailingSlashes(new URL(request.url).pathname) === "/api/auth/reset-password"
+                    ? "password_reset"
+                    : event,
+                userId: user.id,
+              }),
           sendTemplate(
             user.email,
             {
@@ -175,7 +183,41 @@ const registrationMethod = (path: string | undefined): SignUpMethod | undefined 
   if (action === "signed_in_with_magic_link") return "magic_link";
 };
 
+const accountOperations = new Map<string, ProductAction>(Record.toEntries(accountActions));
+
+// A single request can revoke multiple sessions. Publish at most once and
+// only after the outer transaction for sign-in method removal commits.
+const accountObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEffectRunner) => {
+  const pending = new WeakMap<Request, { action: ProductAction; userId: string }>();
+  const deleted = new WeakSet<Request>();
+  const hooks = {
+    after: createAuthMiddleware((ctx) =>
+      runAuthEffect(
+        Effect.sync(() => {
+          const action = accountOperations.get(ctx.path);
+          const user = ctx.context.session?.user;
+          if (action === undefined || user === undefined || ctx.request === undefined) return;
+          if (Str.startsWith("/revoke-")(ctx.path) && !deleted.has(ctx.request)) return;
+          pending.set(ctx.request, { action, userId: user.id });
+        }),
+      ),
+    ),
+  };
+  return {
+    hooks,
+    deleted,
+    capture: (request: Request, response: Response) =>
+      Effect.suspend(() => {
+        const action = pending.get(request);
+        pending.delete(request);
+        if (!response.ok || action === undefined) return Effect.void;
+        return analytics.capture({ event: "product_action", ...action });
+      }),
+  };
+};
+
 const makeAuthObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEffectRunner) => {
+  const account = accountObserver(analytics, runAuthEffect);
   const createdSignups = new WeakMap<Request, string>();
   const databaseHooks = {
     session: {
@@ -196,13 +238,15 @@ const makeAuthObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEf
       delete: {
         after: (session, ctx) =>
           runAuthEffect(
-            analytics
-              .capture({
+            Effect.suspend(() => {
+              if (ctx?.request !== undefined) account.deleted.add(ctx.request);
+              if (ctx?.path !== "/sign-out") return Effect.void;
+              return analytics.capture({
                 event: "product_action",
                 action: "signed_out",
                 userId: session.userId,
-              })
-              .pipe(Effect.when(Effect.succeed(ctx?.path === "/sign-out")), Effect.asVoid),
+              });
+            }),
           ),
       },
     },
@@ -237,6 +281,7 @@ const makeAuthObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEf
   } satisfies NonNullable<BetterAuthOptions["databaseHooks"]>;
   return {
     databaseHooks,
+    account,
     capture: (request: Request, method: SignUpMethod) =>
       Effect.suspend(() => {
         const userId = createdSignups.get(request);
@@ -330,9 +375,11 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
       };
 
       const observer = makeAuthObserver(analytics, runAuthEffect);
-      const auth = yield* makeWorkspaceAuth(sql)(authConfig, observer.databaseHooks).pipe(
-        Effect.orDie,
-      );
+      const auth = yield* makeWorkspaceAuth(sql)(
+        authConfig,
+        observer.databaseHooks,
+        observer.account.hooks,
+      ).pipe(Effect.orDie);
       const withInvitations = yield* makeAuthWithInvitationSignUp(
         auth,
         authConfig,
@@ -340,7 +387,12 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         clock,
         observer,
       ).pipe(Effect.orDie);
-      const handler = routeAuthRequests(withInvitations.handler, sql, runAuthEffect);
+      const handler = routeAuthRequests(
+        withInvitations.handler,
+        sql,
+        runAuthEffect,
+        observer.account,
+      );
       return AuthServer.of({ ...withInvitations, handler, fetch: handler });
     }),
   );
@@ -351,13 +403,16 @@ const routeAuthRequests =
     handler: (request: Request) => Promise<Response>,
     sql: SqlClient.SqlClient,
     runAuthEffect: AuthEffectRunner,
+    account: ReturnType<typeof accountObserver>,
   ) =>
   (request: Request) => {
     const path = stripTrailingSlashes(new URL(request.url).pathname);
-    if (request.method === "POST" && signInMethodDeletes.has(path)) {
-      return runAuthEffect(sql.withTransaction(withDrizzleSqlContext(() => handler(request))));
-    }
-    return handler(request);
+    if (request.method !== "POST" || !accountOperations.has(Str.slice("/api/auth".length)(path)))
+      return handler(request);
+    const response = signInMethodDeletes.has(path)
+      ? sql.withTransaction(withDrizzleSqlContext(() => handler(request)))
+      : withDrizzleSqlContext(() => handler(request));
+    return runAuthEffect(response.pipe(Effect.tap((result) => account.capture(request, result))));
   };
 
 /** Production `AuthServer` layer. */

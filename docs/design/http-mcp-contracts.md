@@ -400,14 +400,6 @@ handlers.handle("edit", ({ params, headers, payload }) =>
 
 Any other `Conflict` reason (for example `document_locked`) stays 409.
 
-#### Product analytics
-
-Count an action when the server accepts it. An offline save counts when it syncs. A queued document or reminder counts as a send request, even if delivery later fails. A file request measures the successful response, since the server cannot tell whether the visitor saved the file. Repeated successful operations can include no-op updates. Idempotency replays do not count as new actions.
-
-For a new write, choose one owner in the [analytics policy test](../../apps/server/test/runtime/productActions.test.ts). The [operation map](../../apps/server/src/runtime/productActions.ts) covers authenticated actions with a fixed meaning. Use a handler when the result or a validated choice determines the event, as with draft edits and OAuth decisions. Exclude automatic previews, polls and technical handshakes. Browser pageviews already measure navigation. Avoid counting client clicks and the resulting write separately.
-
-Signed-in activity uses the internal user ID and may include a workspace ID, channel and allowlisted categories. An API key acts on behalf of its creator. Filter by channel when measuring interactive activity where available. Keep public share events anonymous and exclude issuer views from recipient opens. Never forward a request, document, filename, recipient, amount or free text to analytics.
-
 ### 3.3 Errors and status mapping
 
 The five core errors carry their status through `HttpApiSchema.status` (core-ports section 3), so every endpoint lists them in `error` and the encoder needs no per-endpoint mapping. The HTTP edge adds required `code` and `message` fields and an optional `hint` to the encoded tagged error. For example, a locked document returns `{ "_tag": "Conflict", "code": "Conflict", "message": "The request conflicts with the current resource state.", "reason": "document_locked" }`.

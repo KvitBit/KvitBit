@@ -89,7 +89,17 @@ export const authActions = {
   "/callback/:id": "signed_in_with_oauth",
   "/callback/google": "signed_in_with_oauth",
   "/oauth2/callback/:providerId": "signed_in_with_oauth",
-  "/reset-password": "password_reset",
+} as const;
+
+export const accountActions = {
+  "/update-user": "account_updated",
+  "/change-email": "email_change_requested",
+  "/passkey/delete-passkey": "passkey_removed",
+  "/passkey/update-passkey": "passkey_updated",
+  "/unlink-account": "sign_in_account_unlinked",
+  "/revoke-session": "session_revoked",
+  "/revoke-sessions": "sessions_revoked",
+  "/revoke-other-sessions": "other_sessions_revoked",
 } as const;
 
 const handledActions = [
@@ -98,6 +108,7 @@ const handledActions = [
   "email_verified",
   "signed_out",
   "password_changed",
+  "password_reset",
   "passkey_added",
   "issued_document_updated",
   "document_send_requested",
@@ -107,11 +118,13 @@ const handledActions = [
 export type ProductAction =
   | (typeof productActions)[keyof typeof productActions]
   | (typeof authActions)[keyof typeof authActions]
+  | (typeof accountActions)[keyof typeof accountActions]
   | (typeof handledActions)[number];
 
 const allowed = new Set<string>([
   ...Record.values(productActions),
   ...Record.values(authActions),
+  ...Record.values(accountActions),
   ...handledActions,
 ]);
 export const isProductAction = (name: string) => allowed.has(name);

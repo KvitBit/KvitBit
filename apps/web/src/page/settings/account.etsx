@@ -454,6 +454,7 @@ const cmdEnrollPush = (publicKey: string) =>
         ? request(
             (c) =>
               c.notifications.registerPushDevice({
+                headers: { "x-kvitbit-push-intent": "user" },
                 payload: {
                   platform: "web_push",
                   token: enrollment.token,
@@ -474,7 +475,11 @@ const cmdRemovePushDevice = (id: PushDeviceId) =>
     Message,
     "Account.RemovePushDevice",
     request(
-      (c) => c.notifications.revokePushDevice({ params: { id } }),
+      (c) =>
+        c.notifications.revokePushDevice({
+          headers: { "x-kvitbit-push-intent": "user" },
+          params: { id },
+        }),
       (): Message => Message.RemovedPushDevice({ id }),
       (failure): Message => Message.FailedPushAction({ failure }),
     ),
