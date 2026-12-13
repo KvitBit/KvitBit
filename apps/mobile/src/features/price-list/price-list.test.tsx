@@ -22,7 +22,9 @@ import { ApiContext } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { PendingRecordRow } from "../shared/pending-records";
 import { reconnectNetwork } from "../shared/reconnect.test-utils";
 import {
   buildPriceListInput,
@@ -550,9 +552,10 @@ describe("usePriceList autosave", () => {
       api = start();
       await mount();
       await waitForRender({
-        check: () => current().pending.length === 1,
+        check: () =>
+          current().pending.length === 1 && current().pending[0]?.head.state._tag !== "InFlight",
         attempts: 100,
-        label: "restored pending create",
+        label: "restored pending create available for discard",
       });
       const [restored] = current().pending;
       if (restored === undefined) throw new Error("Missing restored item");
@@ -563,6 +566,35 @@ describe("usePriceList autosave", () => {
         editingRevision: null,
       });
       expect(restored.latest.target).toEqual({ _tag: "Pending", intentId: initial.head.id });
+      const overlay = recordedOverlay();
+      const tree = hostTree(
+        <PendingRecordRow record={restored} title="Edited locally" />,
+        (node) => (
+          <TestProviders overlay={overlay}>
+            <ApiContext.Provider value={api}>{node}</ApiContext.Provider>
+          </TestProviders>
+        ),
+      );
+      const discard = Arr.findFirst(
+        findAll<{ onPress: () => Promise<void> }>(tree, "Pressable"),
+        (button) => allText(button) === "Discard",
+      );
+      if (Option.isNone(discard)) throw new Error("Missing discard action");
+      overlay.answer = false;
+      await act(async () => {
+        await discard.value.props.onPress();
+      });
+      expect(current().pending[0]?.head.id).toBe(initial.head.id);
+      overlay.answer = true;
+      await act(async () => {
+        await discard.value.props.onPress();
+      });
+      await waitForRender({
+        check: () => current().pending[0]?.head.state._tag === "Stale",
+        label: "discarded create leaves its follow-up for review",
+        attempts: 100,
+      });
+      expect(current().pending[0]?.head.id).toBe(restored.latest.id);
     } finally {
       await root.render(null);
       await api.session((session) => session.signOut("discardUnsynced"));
